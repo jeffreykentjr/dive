@@ -152,7 +152,7 @@ fn implication(
             eval::node(cx.ir, call.expr)?.level,
             Level::Constant | Level::State
         )
-        || (cx.ir.walked(conclusion).is_none() && one_test(cx.ir, eval::node(cx.ir, conclusion)?)?)
+        || (!cx.ir.walks_replacement(conclusion) && one_test(cx.ir, eval::node(cx.ir, conclusion)?)?)
     {
         return Ok(false);
     }

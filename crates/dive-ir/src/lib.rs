@@ -1153,7 +1153,19 @@ impl Ir {
                 };
                 to = next;
             }
-            if self.branching_guard(self.def(to).body, &target) {
+            let choice = |e| {
+                matches!(
+                    self.expr(e),
+                    Expr::Junction {
+                        kind: JunctionKind::Or,
+                        ..
+                    } | Expr::Quant {
+                        kind: QuantKind::Exists,
+                        ..
+                    } | Expr::FcnCons { .. }
+                )
+            };
+            if self.guard_contains(self.def(to).body, choice, target) {
                 out.walked.insert(expr, to);
             }
         }
@@ -1167,30 +1179,37 @@ impl Ir {
         self.walked.get(&e).copied()
     }
 
+    /// Whether an action walks a replacement inside this guard. A
+    /// conjunction or implication can hide the replaced reference from a
+    /// caller that would otherwise read the whole guard as one test.
+    #[must_use]
+    pub fn walks_replacement(&self, e: ExprId) -> bool {
+        !self.walked.is_empty() && self.guard_contains(e, |e| self.walked(e).is_some(), |_| None)
+    }
+
     /// Follow only positions walked as actions. Conditions and ordinary
     /// references are values. Substitutions may refer back to one another.
-    fn branching_guard(&self, e: ExprId, target: &impl Fn(ExprId) -> Option<DefId>) -> bool {
+    fn guard_contains(
+        &self,
+        e: ExprId,
+        matches: impl Fn(ExprId) -> bool,
+        target: impl Fn(ExprId) -> Option<DefId>,
+    ) -> bool {
         let mut pending = vec![e];
         let mut seen = std::collections::HashSet::new();
         while let Some(e) = pending.pop() {
             if !seen.insert(e) {
                 continue;
             }
+            if matches(e) {
+                return true;
+            }
             match self.expr(e) {
-                Expr::Junction {
-                    kind: JunctionKind::Or,
-                    ..
-                }
-                | Expr::Quant {
-                    kind: QuantKind::Exists,
-                    ..
-                } => return true,
                 Expr::Junction { items, .. } => pending.extend(items.iter().copied()),
                 Expr::Label { body, .. }
                 | Expr::Selected(body)
                 | Expr::Let { body, .. }
                 | Expr::Implies(_, body)
-                | Expr::FcnCons { body, .. }
                 | Expr::FcnApply { fcn: body, .. }
                 | Expr::Quant {
                     kind: QuantKind::Forall,
