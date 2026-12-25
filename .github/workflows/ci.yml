@@ -144,7 +144,9 @@ jobs:
           python3 -I scripts/test-symbolic-lane.py
           python3 -I scripts/test-scoreboard.py
       - name: Symbolic regression runner tests
-        run: python3 -I scripts/symbolic/test-regression-runner.py
+        run: |
+          python3 -I scripts/symbolic/test-regression-runner.py
+          python3 -I scripts/symbolic/test-lowering-differential.py
       - name: Pre-commit hook and ai-markers pin tests
         run: |
           python3 -I tools/test_pre_commit.py
