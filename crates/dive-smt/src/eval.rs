@@ -411,13 +411,51 @@ impl<'a> Eval<'a> {
         match self.term(set)? {
             Term::Infinite(_) => {}
             Term::PowerSet(base) => self.build(*base)?,
-            Term::FunctionSet(a, b) | Term::SetOp(_, a, b) => {
+            Term::FunctionSet(a, b) => {
                 self.build(*a)?;
                 self.build(*b)?;
+            }
+            // The operator itself compares elements of one operand with those
+            // of the other.
+            Term::SetOp(op, a, b) => {
+                self.build(*a)?;
+                self.build(*b)?;
+                let (left, right) = (self.finite(*a)?, self.finite(*b)?);
+                if left && right {
+                    self.eval(set)?;
+                } else if *op != SetOp::Union {
+                    // The members of a finite operand are looked up in the
+                    // other.
+                    if left {
+                        self.look_up(*a, *b)?;
+                    } else if right && *op == SetOp::Intersect {
+                        self.look_up(*b, *a)?;
+                    }
+                }
             }
             _ => {
                 self.eval(set)?;
             }
+        }
+        Ok(())
+    }
+
+    /// Whether `set` is built without an infinite set.
+    fn finite(&self, set: TermId) -> Outcome<bool> {
+        Ok(match self.term(set)? {
+            Term::Infinite(_) => false,
+            Term::PowerSet(base) => self.finite(*base)?,
+            Term::FunctionSet(a, b) | Term::SetOp(_, a, b) => {
+                self.finite(*a)? && self.finite(*b)?
+            }
+            _ => true,
+        })
+    }
+
+    /// Records the faults of looking each member of `set` up in `other`.
+    fn look_up(&mut self, set: TermId, other: TermId) -> Outcome<()> {
+        for elem in self.members(set)? {
+            self.under(&elem.guard, |e| e.member(&elem.value, other))?;
         }
         Ok(())
     }
@@ -494,7 +532,7 @@ impl<'a> Eval<'a> {
                     SetOp::Union => self.script.not(&left),
                     SetOp::Intersect | SetOp::Difference => left.clone(),
                 };
-                self.build(*b)?;
+                self.build(set)?;
                 let right = self.under(&reached, |e| e.member(x, *b))?;
                 match op {
                     SetOp::Union => self.script.or(&left, &right),
@@ -996,6 +1034,10 @@ impl<'a> Eval<'a> {
                 Value::set(elems)
             }
             Term::Map { binds, body } => {
+                // TLC builds every domain before it binds any.
+                for &(_, domain) in binds {
+                    self.build(domain)?;
+                }
                 let mut elems = Vec::new();
                 self.map(binds, *body, &Script::truth(true), &mut elems)?;
                 Value::set(elems)

@@ -169,3 +169,21 @@ fn the_tlc_profile_is_refused() {
         "{refused:?}"
     );
 }
+
+#[test]
+fn every_domain_of_several_bounds_is_built() {
+    let system = lower(
+        r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == \E a \in {}, b \in x .. 1 : x' = a
+Inv == \A a \in {}, b \in x .. 1 : a = b
+====
+",
+        CFG,
+    )
+    .unwrap_or_else(|detail| panic!("{detail}"));
+    assert_eq!(system.actions[0].branches[0].faults.len(), 2);
+    assert_eq!(system.invariants[0].faults.len(), 2);
+}
