@@ -351,6 +351,7 @@ fn replay_tiny() -> Result<SymbolicInput, String> {
         specification: None,
         init_properties: Vec::new(),
         step_properties: None,
+        temporal: Vec::new(),
         symmetry: Some(Symmetry {
             atoms: procs.iter().map(|&name| name.to_owned()).collect(),
             maps: vec![

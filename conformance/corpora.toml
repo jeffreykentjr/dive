@@ -1033,6 +1033,13 @@ path = "conformance/corpus/symbolic-step"
 license = "MIT"
 layout = "examples-manifest"
 
+# Temporal properties under fairness in the symbolic strategy (#1973).
+[[corpus]]
+id = "symbolic-temporal"
+path = "conformance/corpus/symbolic-temporal"
+license = "MIT"
+layout = "examples-manifest"
+
 # A specification used as a property: refinement in the symbolic strategies.
 [[corpus]]
 id = "symbolic-refinement"
@@ -1081,5 +1088,27 @@ layout = "examples-manifest"
 [[corpus]]
 id = "substitution-resolution"
 path = "conformance/corpus/substitution-resolution"
+license = "MIT"
+layout = "examples-manifest"
+
+# A cfg entry on a standard operator beside other INSTANCE copies of it (#2230).
+[[corpus]]
+id = "standard-operator-copies"
+path = "conformance/corpus/standard-operator-copies"
+license = "MIT"
+layout = "examples-manifest"
+
+# Constants too large to enumerate that no action enumerates, graded against
+# the pinned TLC.
+[[corpus]]
+id = "startup-large-set"
+path = "conformance/corpus/startup-large-set"
+license = "MIT"
+layout = "examples-manifest"
+
+# A module-scoped value on a definition a substitution also targets (#2270 review).
+[[corpus]]
+id = "scoped-value-target"
+path = "conformance/corpus/scoped-value-target"
 license = "MIT"
 layout = "examples-manifest"
