@@ -229,6 +229,7 @@ number of initial states. `Next` may use bounded choices, disjunction,
 `UNCHANGED` of variables and of tuples and definitions of them at any depth,
 such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions or as a value
 (without `OTHER`, a reached state with no true guard is refused), labels,
+`UNION`, tuple patterns such as `\E <<a, b>> \in S` in any binder,
 `RECURSIVE`
 operators, whose recursion must end in the states that reach it (`--strategy
 compiled` answers `unsupported` for a deadlock through a recursive action,

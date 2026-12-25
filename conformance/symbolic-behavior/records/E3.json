@@ -1,13 +1,13 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024)","slice":"E3","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"the symbolic strategies evaluate UNION and tuple binders (#1976)","slice":"E3","entries":[
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-let","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-filter","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-map","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-let-operator","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"reason":"filter over a non-atomic set","verdict":"unsupported"}],"exit":3,"id":"assume-filter-nonatomic"},
-{"answers":[{"reason":"unbounded or tuple binder","verdict":"unsupported"}],"exit":3,"id":"assume-filter-tuple"},
+{"answers":[{"reason":"tuple binder arity differs from domain element","verdict":"unsupported"}],"exit":3,"id":"assume-filter-tuple"},
 {"answers":[{"reason":"expected a Boolean expression","verdict":"unsupported"}],"exit":3,"id":"assume-filter-predicate"},
 {"answers":[{"reason":"ASSUME 1 did not evaluate to TRUE","verdict":"unsupported"}],"exit":3,"id":"assume-map-compound"},
 {"answers":[{"reason":"set map of compound values","verdict":"unsupported"}],"exit":3,"id":"assume-map-boolean"},
-{"answers":[{"reason":"unbounded or tuple binder","verdict":"unsupported"}],"exit":3,"id":"assume-map-tuple"},
+{"answers":[{"reason":"tuple binder arity differs from domain element","verdict":"unsupported"}],"exit":3,"id":"assume-map-tuple"},
 {"answers":[{"reason":"binder over a non-atomic set","verdict":"unsupported"}],"exit":3,"id":"assume-map-domain"}
 ]}
