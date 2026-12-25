@@ -42,3 +42,55 @@ fn large_constant_sets_match_tlc_in_both_profiles() {
         }
     }
 }
+
+/// An infinite domain makes accidental enumeration visible without allocating
+/// a huge finite set. The filter predicate still has to run on each member.
+#[test]
+fn selected_filters_stay_lazy() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("dive-projected-set-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let file = dir.join("Projected.tla");
+    let config = dir.join("Projected.cfg");
+    std::fs::write(
+        &file,
+        r"---- MODULE Projected ----
+EXTENDS Naturals
+VARIABLE x
+Big == {i \in Nat : i < 2}
+T == <<[r |-> Big], 0>>
+R == [a |-> <<1, <<Big>>>>]
+F == [a \in 1..2 |-> [k |-> Big]]
+Init == x = 0
+Step == x < 3 /\ x' = x + 1
+Tuple == x \in T[1].r /\ Step
+Record == x \in R.a[2][1] /\ Step
+Function == x \in F[2].k /\ Step
+Negative == x \notin T[1].r /\ Step
+BadDomain == x \in F[3].k /\ Step
+Sibling == x \in <<1 \div x, Big>>[2] /\ Step
+====",
+    )?;
+    let cases = [("Tuple", 3), ("Record", 3), ("Function", 3), ("Negative", 1)];
+    for (next, depth) in cases {
+        std::fs::write(
+            &config,
+            format!("INIT Init\nNEXT {next}\nCHECK_DEADLOCK FALSE\n"),
+        )?;
+        for compat_tlc in [false, true] {
+            let report = check_file(&CheckRequest {
+                file: file.clone(),
+                config: Some(config.clone()),
+                workers: Some(1),
+                compat_tlc,
+                ..Default::default()
+            })?;
+            let doc = report.to_json();
+            assert_eq!(report.exit_code(), 0, "{next}: {doc}");
+            for field in ["distinct", "generated", "depth"] {
+                assert_eq!(doc["statistics"][field], depth, "{next}: {doc}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
