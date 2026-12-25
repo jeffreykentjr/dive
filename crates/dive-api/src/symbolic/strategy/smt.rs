@@ -283,7 +283,7 @@ mod tests {
     clippy::panic,
     reason = "test code: a failed expectation fails the test"
 )]
-mod tests {
+mod constant_invariant_tests {
     use dive_smt::Question;
     use dive_symbolic::InputFormat;
 
