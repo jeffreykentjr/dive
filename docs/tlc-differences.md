@@ -772,6 +772,14 @@ With `INVARIANT InvAlpha InvZeta`, the pinned TLC reports `InvZeta` after 2 stat
 
 **What dive does.** In the default profile, dive explores sets in the canonical order, as it does for `CHOOSE`, so the whole default profile is independent of the module text. Complete searches give the same states, totals and depth as TLC. Only *which* of several violations at the same depth is reported first, and the counts and the depth at that stop, can differ: at a stop, depth is the deepest level admitted before the stop, so it depends on order like the counts. `--compat=tlc` reproduces TLC's order.
 
+**Symbolic strategies.** `dive check --strategy symbolic` and
+`symbolic-path` expand a whole depth at once and keep no queue order. Where
+several violations lie at one depth, they report an invariant first, then a
+deadlock, then an action property. TLC reports whichever its queue reaches
+first, so it can report a deadlock (exit 11) or an action property (exit 13)
+where these strategies report an invariant (exit 12), and an action property
+where they report a deadlock. The depth and the trace length are the same.
+
 **Measured.** These Examples models report the same violated property, depth
 and counterexample length as TLC in the default profile, and only the counts at
 the stop differ. Under `--compat=tlc` they agree with TLC. The order of
@@ -1686,6 +1694,12 @@ The symbolic strategies count the same way in both profiles: with
 `s = [a : {1, 2}]` held in a variable, `x' \in s \cup {[a |-> 1]}` generates
 7 states where TLC generates 10.
 
+The same counts apply to `x' \in UNION {s, {[a |-> 1]}}` when `x` starts at
+`[a |-> 0]` and `s` stays fixed. TLC generates 10 states. Core and the
+symbolic strategy generate 7 in both profiles. All find 3 distinct states
+at depth 2. If both inner sets are explicit record lists, as in
+`UNION {{[a |-> 1]}, {[a |-> 1], [a |-> 2]}}`, TLC also generates 7.
+
 This can also change the initial count. With
 `Init == x \in ([a : {0}] \cup [a : {0,1}])` and `Next == UNCHANGED x`,
 TLC emits `[a |-> 0]` twice and reports five generated states. Default Core
@@ -1922,6 +1936,14 @@ CONSTANTS
 dive reads `H` as the body of `B`, which is 1, and `B` as `E`, which is 4.
 TLC reads 1 for both, because computing the constant `H` overwrites the entry
 on `B`. This holds under `--compat=tlc` too.
+
+A module-scoped value can also be a target. For example, replace
+`B <- [M] E` with `B = [M] 4`. In the default profile, `H` still reads 1
+and `B` reads 4. With a declared `CONSTANT H`, TLC can overwrite the value
+on `B` while computing `H`. For this value assignment, `--compat=tlc`
+follows TLC and can report 1 for both. If the body of `B` is a numeral or
+string literal, such as `B == 1`, both profiles and TLC read 4 for both
+names.
 
 ---
 
