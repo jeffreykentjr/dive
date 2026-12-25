@@ -13,6 +13,17 @@ pub(super) fn guard_builtin(op: BuiltinOp) -> bool {
     )
 }
 
+/// `node` without the labels around it.
+fn unlabeled<'a>(
+    ir: &'a dive_ir::Ir,
+    mut node: &'a dive_ir::Node,
+) -> Result<&'a dive_ir::Node, Error> {
+    while let Expr::Label { body, .. } = &node.expr {
+        node = eval::node(ir, *body)?;
+    }
+    Ok(node)
+}
+
 /// Refuses `node` unless it is an action conjunct read as one Boolean
 /// guard. Kept out of line so that the witness walk's frame stays small on
 /// long conjunctions.
@@ -22,6 +33,7 @@ pub(super) fn guard_builtin(op: BuiltinOp) -> bool {
 /// The refusal `unsupported action guard: <tag>`.
 #[inline(never)]
 pub(super) fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), Error> {
+    let node = unlabeled(ir, node)?;
     let admitted = match &node.expr {
         Expr::Bool(_)
         | Expr::Not(_)
@@ -60,6 +72,7 @@ fn local_field(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<bool, Error> {
 
 /// Whether the conclusion `node` of an implication is read as one test.
 pub(super) fn one_test(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<bool, Error> {
+    let node = unlabeled(ir, node)?;
     Ok(match &node.expr {
         Expr::Bool(_) | Expr::Const(_) | Expr::Var { .. } | Expr::Not(_) | Expr::Equiv(..) => true,
         Expr::Builtin { op, .. } => guard_builtin(*op),
@@ -82,6 +95,7 @@ pub(super) fn one_path(
     node: &dive_ir::Node,
     depth: usize,
 ) -> Result<bool, Error> {
+    let node = unlabeled(ir, node)?;
     if depth > ONE_PATH_DEPTH || !matches!(node.level, Level::Constant | Level::State) {
         return Ok(false);
     }
@@ -140,7 +154,7 @@ pub(super) const ONE_PATH_DEPTH: usize = 64;
 /// a negation, a comparison, or a conjunction of such guards. A disjunct of
 /// this shape gives one witness where it holds.
 pub(super) fn plain_guard(ir: &dive_ir::Ir, expr: ExprId) -> Result<bool, Error> {
-    Ok(match &eval::node(ir, expr)?.expr {
+    Ok(match &unlabeled(ir, eval::node(ir, expr)?)?.expr {
         Expr::Const(_) | Expr::Bool(_) | Expr::Not(_) => true,
         Expr::Builtin { op, .. } => guard_builtin(*op),
         Expr::Apply {
