@@ -76,6 +76,7 @@ Finite strategies:
 --path-bound N               smt bound in Next steps (or --prove-inductive)
 --solver PATH                Z3-compatible solver for smt (default: sail on PATH)
 --type-invariant NAME        select the finite layout invariant
+--const-init NAME            check every value NAME allows the unassigned constants
 --property-proof NAME        prove a named invariant with symbolic
 --prove-inductive            discharge induction obligations for the configured invariants
 --write-predicate FILE | --verify-predicate FILE
