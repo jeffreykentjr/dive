@@ -62,7 +62,8 @@ const NOT_A_SEQUENCE: &str = "Seq membership of a value that is not a sequence";
 pub fn membership<'a>(
     cx: &mut Cx<'a>,
     value: &Value,
-    element: &mut dyn FnMut(&mut Cx<'a>, &Value) -> Result<Bdd, Error>,
+    arity: Option<usize>,
+    element: &mut dyn FnMut(&mut Cx<'a>, usize, &Value) -> Result<Bdd, Error>,
 ) -> Result<Bdd, Error> {
     let value = super::records::tuple_of(cx, value.clone())?;
     let mut inside = cx.manager.constant(false);
@@ -73,14 +74,15 @@ pub fn membership<'a>(
                     continue;
                 }
                 match key {
+                    Key::Tuple(items) if arity.is_some_and(|arity| arity != items.len()) => {}
                     Key::Tuple(items) => {
                         let mut holds = guard.clone();
-                        for item in items {
+                        for (index, item) in items.iter().enumerate() {
                             if cx.manager.is_false(&holds) {
                                 break;
                             }
                             let item = ops::bound_value(cx, item)?;
-                            let term = ops::narrowed(cx, &holds, |cx| element(cx, &item))?;
+                            let term = ops::narrowed(cx, &holds, |cx| element(cx, index, &item))?;
                             holds = cx.manager.and(&holds, &term)?;
                         }
                         inside = cx.manager.or(&inside, &holds)?;
@@ -97,12 +99,15 @@ pub fn membership<'a>(
                 };
                 let length = usize::try_from(*length)
                     .map_err(|_| Error::Bug("a negative sequence length".to_owned()))?;
+                if arity.is_some_and(|arity| arity != length) {
+                    continue;
+                }
                 let mut holds = guard.clone();
-                for slot in sequence.slots.iter().take(length) {
+                for (index, slot) in sequence.slots.iter().take(length).enumerate() {
                     if cx.manager.is_false(&holds) {
                         break;
                     }
-                    let term = ops::narrowed(cx, &holds, |cx| element(cx, slot))?;
+                    let term = ops::narrowed(cx, &holds, |cx| element(cx, index, slot))?;
                     holds = cx.manager.and(&holds, &term)?;
                 }
                 inside = cx.manager.or(&inside, &holds)?;

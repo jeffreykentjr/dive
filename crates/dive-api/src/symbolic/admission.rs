@@ -1,6 +1,6 @@
 //! What a symbolic check admits of a configuration and a model.
 
-use super::{ExportError, NamedExpr, Profile, internal, rejected, unsupported};
+use super::{Applies, ExportError, NamedExpr, Profile, internal, rejected, unsupported};
 use dive_ir::{DefId, ExprId, Ir};
 
 /// Whether `e` is a fairness condition: `WF_v(A)` or `SF_v(A)`, under
@@ -57,19 +57,22 @@ pub(super) fn check_config(
     cfg: &dive_config::ModelConfig,
     orbits: bool,
     profile: Profile,
-    searches: bool,
+    applies: Applies,
 ) -> Result<(), ExportError> {
     // TLC identifies states by their `VIEW`; the engines identify them by
     // their values, which the TLC profile must not report as TLC's result.
     if cfg.view.is_some() && profile == Profile::Tlc {
         return Err(unsupported("VIEW under --compat=tlc"));
     }
-    if !cfg.action_constraints.is_empty() && (!searches || cfg.symmetry.is_some()) {
+    if !cfg.action_constraints.is_empty() && (!applies.action_constraints || cfg.symmetry.is_some())
+    {
         return Err(unsupported(
             "ACTION_CONSTRAINT outside an exhaustive symbolic or symbolic-path search without symmetry",
         ));
     }
-    if (!orbits && !cfg.properties.is_empty())
+    if (!orbits
+        && !cfg.properties.is_empty()
+        && (!applies.action_properties || cfg.symmetry.is_some()))
         || !cfg.postconditions.is_empty()
         || cfg.periodic.is_some()
         || cfg.rl_reward.is_some()
@@ -143,9 +146,7 @@ pub(super) fn check_substitutions(
     Ok(())
 }
 
-/// The name of the invariant that evaluates a `VIEW`. No definition can
-/// have it, and no report shows it.
-pub(super) const VIEW_OBLIGATION: &str = "the VIEW expression";
+pub(super) use dive_symbolic::VIEW_OBLIGATION;
 
 /// Binds the model, with a `VIEW` that could fail checked on every state.
 ///
@@ -268,13 +269,17 @@ fn total(m: &dive_model::Model, e: ExprId, depth: usize) -> bool {
 /// Fairness in the behavior specification constrains infinite behaviors
 /// only; Core and TLC check invariants and deadlock on the reachable states
 /// without it. Any other temporal premise keeps the refusal.
-pub(super) fn safety_only(ir: &Ir, m: &dive_model::Model, orbits: bool) -> Result<(), ExportError> {
+pub(super) fn safety_only(
+    ir: &Ir,
+    m: &dive_model::Model,
+    actions: bool,
+) -> Result<(), ExportError> {
     let mut seen = std::collections::HashMap::new();
     if !m
         .temporals
         .iter()
         .all(|t| fairness(ir, t.pred.expr, 0, &mut seen))
-        || (!orbits && !m.implied_actions.is_empty())
+        || (!actions && !m.implied_actions.is_empty())
         || !m.implied_inits.is_empty()
         || !m.implied_temporals.is_empty()
     {

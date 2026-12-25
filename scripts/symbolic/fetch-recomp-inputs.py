@@ -6,30 +6,41 @@
 Files go to $DIVE_CACHE_DIR/recomp-verify/<commit> (default ~/.cache/dive).
 Every file is checked against its pinned SHA-256 on each use, so a partial
 or damaged cache is repaired, and nothing is downloaded once the cache is
-complete. Each download goes to its own temporary file beside the target and
-is renamed into place only after its digest matches, so concurrent runs on
-one cache never see or remove each other's partial files.
+complete. Otherwise the pinned commit is downloaded once, as one archive,
+with exponential backoff between attempts, and the missing files are read
+from it. Each file goes to its own temporary file beside the target and is
+renamed into place only after its digest matches, so concurrent runs on one
+cache never see or remove each other's partial files.
 
 Standard output carries only the directory, and only after every file has
 verified. A download or digest failure exits 1 with the file named on
-stderr. Tests: scripts/symbolic/test-fetch-recomp-inputs.py.
+stderr. The archive's own bytes are not pinned: GitHub does not promise
+they are stable, and each file taken from it is checked. Tests: scripts/symbolic/test-fetch-recomp-inputs.py.
 """
 
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
+import http.client
+import io
 import os
 from pathlib import Path
 import sys
+import tarfile
 import tempfile
 import time
 from typing import Callable
 import urllib.error
 import urllib.request
+import zlib
 
 COMMIT = "0cbd95f0002af10f70f25c87638e8f2673229f2e"
-URL = f"https://raw.githubusercontent.com/cmu-soda/recomp-verify/{COMMIT}/benchmarks/tla/"
+URL = f"https://codeload.github.com/cmu-soda/recomp-verify/tar.gz/{COMMIT}"
+PREFIX = f"recomp-verify-{COMMIT}/benchmarks/tla/"
+ATTEMPTS = 7
+"""Tries for the archive; the waits between them double from 2 s, 126 s in all."""
 PINS = """\
 91d0a91cf1c83255c486cc5d50fd9f5ca5966dc96e293bba4599bfeee41eeb83 client_server_ae/2-4-2/client_server_ae.tla
 57782959ca6e9d9a576aa5dac95004b7784cebb543904bc68ed320ce28b5a3f2 client_server_ae/2-4-2/client_server_ae.cfg
@@ -60,17 +71,17 @@ def pins() -> list[tuple[str, str]]:
     return [(digest, path) for digest, path in (line.split() for line in PINS.splitlines() if line.strip())]
 
 
-def download(url: str, attempts: int = 3) -> bytes:
+def download(url: str, attempts: int = ATTEMPTS) -> bytes:
     """The bytes at ``url``, retrying any failure up to ``attempts`` times."""
     request = urllib.request.Request(url, headers={"User-Agent": "dive-fetch-recomp-inputs"})
     for attempt in range(attempts):
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
                 return response.read()
-        except OSError:
+        except (OSError, http.client.HTTPException) as error:
             if attempt == attempts - 1:
-                raise
-            time.sleep(1 + attempt)
+                raise OSError(f"{attempts} attempts: {error}") from None
+            time.sleep(2 ** (attempt + 1))
     raise AssertionError("unreachable")
 
 
@@ -82,28 +93,50 @@ def sha256(path: Path) -> str | None:
         return None
 
 
+def member(archive: tarfile.TarFile, name: str) -> bytes:
+    """The bytes of one pinned file in the archive; only a regular file counts."""
+    try:
+        info = archive.getmember(PREFIX + name)
+    except KeyError:
+        raise Failure(f"not in the archive: {name}") from None
+    stream = archive.extractfile(info) if info.isfile() else None
+    if stream is None:
+        raise Failure(f"not a regular file in the archive: {name}")
+    return stream.read()
+
+
+def store(path: Path, data: bytes) -> None:
+    """Write ``data`` to ``path`` through a private temporary file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".part", dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as out:
+            out.write(data)
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
 def fetch_all(cache: Path, fetch: Download = download) -> None:
-    """Make every pinned file under ``cache`` match its digest, downloading only those that do not."""
-    for digest, name in pins():
-        path = cache / name
-        if sha256(path) == digest:
-            continue
-        try:
-            data = fetch(URL + name)
-        except OSError as error:
-            raise Failure(f"download failed: {name} ({error})") from None
-        if hashlib.sha256(data).hexdigest() != digest:
-            raise Failure(f"digest mismatch: {name}")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".part", dir=path.parent)
-        try:
-            with os.fdopen(handle, "wb") as out:
-                out.write(data)
-            os.chmod(temporary, 0o644)
-            os.replace(temporary, path)
-        except BaseException:
-            Path(temporary).unlink(missing_ok=True)
-            raise
+    """Make every pinned file under ``cache`` match its digest, downloading only if one does not."""
+    missing = [(digest, name) for digest, name in pins() if sha256(cache / name) != digest]
+    if not missing:
+        return
+    try:
+        data = fetch(URL)
+    except OSError as error:
+        raise Failure(f"download failed: {URL} ({error})") from None
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            for digest, name in missing:
+                content = member(archive, name)
+                if hashlib.sha256(content).hexdigest() != digest:
+                    raise Failure(f"digest mismatch: {name}")
+                store(cache / name, content)
+    except (tarfile.TarError, EOFError, zlib.error, gzip.BadGzipFile) as error:
+        raise Failure(f"unreadable archive: {URL} ({error})") from None
 
 
 def cache_dir() -> Path:

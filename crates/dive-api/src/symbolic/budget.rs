@@ -79,6 +79,13 @@ impl Watch {
         }
     }
 
+    /// The most rows a sparse packed membership set may hold: half of
+    /// `--max-memory`, the dense bitset's share, at [`SPARSE_ROW_BYTES`] a row.
+    pub(super) fn sparse_rows(&self) -> u64 {
+        self.max_memory
+            .map_or(u64::MAX, |budget| budget / 2 / SPARSE_ROW_BYTES)
+    }
+
     /// Whether a packed membership bitset of `bytes` fits the memory
     /// budget: at most half of `--max-memory`, the share the decision
     /// diagrams get on the other routes. Call it before the search
@@ -98,6 +105,10 @@ impl Watch {
         }
     }
 }
+
+/// The bytes one reached row costs a sparse packed search: the hash set entry
+/// while the set doubles, and the row in its layer.
+const SPARSE_ROW_BYTES: u64 = 32;
 
 /// The engine limits of `budget`. The deadline starts now.
 ///
