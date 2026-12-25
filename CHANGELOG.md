@@ -7,6 +7,7 @@ are in git history.
 
 - `--strategy symbolic` counts generated states as TLC does for a guard definition that SANY levels constant but that names a state variable, as in an unused `LET` value.
 - `--strategy symbolic` reads a guard that TLC follows along several paths: a disjunction with a quantified arm, and `A => B` with a `B` that branches. It refused both.
+- The symbolic strategies store a record chosen as one value, such as `\E r \in S : f' = [f EXCEPT ![c] = r]`, in a function of records; they refused it as a function domain mismatch.
 - `--strategy symbolic` reads a `SPECIFICATION` that reaches `Init /\ [][Next]_v` through definition names, such as `LiveSpec == Spec /\ WF_v(Next)`. It refused it.
 - `--strategy symbolic-path` reports `success` for a model whose `CONSTRAINT` excludes every initial state, as TLC does. It reported `executions-too-short`.
 - `ENABLED` of an action with a bounded `CHOOSE` as a guard is computed, as in TLC. It stopped with "unbounded CHOOSE".
