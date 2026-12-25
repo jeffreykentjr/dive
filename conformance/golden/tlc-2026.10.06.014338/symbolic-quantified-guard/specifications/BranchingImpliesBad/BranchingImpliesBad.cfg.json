@@ -200,7 +200,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:b4072289b734f37d199a6d32bb39606c9db8e4b2c232dc0bcb619a821d45416e",
+    "corpus_commit": "sha256:d3f0632af1c0f2f8af5a9a9b6c82aac851d1878b1edfc4186e07f763fcf6907f",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -263,9 +263,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "TLC results for guards with several paths",
+    "reason": "TLC results for a CHOOSE disjunct",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T23:41:16Z",
-    "elapsed_ms": 444
+    "generated_at": "2026-12-25T10:29:17Z",
+    "elapsed_ms": 424
   }
 }
