@@ -25,9 +25,8 @@ independent trace validator before it is reported.
 Named inductive predicates and source obligations are checked from Rust
 ([below](#named-induction-and-source-obligations)).
 
-A symbolic strategy checks safety only: invariants, deadlock and, where noted
-below, action properties. Temporal
-properties, fairness and expressions outside the
+A symbolic strategy checks invariants, deadlock and, where noted below,
+action and temporal properties. Expressions outside the
 supported fragment are refused by name
 ([what is refused](#what-is-refused-by-name)). For those, run `dive check`
 without `--strategy`. `--strategy symbolic` also applies `ACTION_CONSTRAINT`, as TLC does, when it
@@ -47,6 +46,16 @@ A specification used as a property, `PROPERTY Abs!Spec` of an `INSTANCE` or a
 formula `Init /\ [][A]_v`, is checked the same way: its initial predicate on
 every initial state (`verdict: "property-violation"` with a one-state trace)
 and its steps as an action property.
+
+Temporal properties, with `WF`, `SF` and `ENABLED`, are checked by the
+exhaustive `symbolic` search of one revision without symmetry, once it has
+found no invariant, action-property or deadlock violation. A violation is
+`verdict: "liveness-violation"`, exit 13, with a validated trace that ends in
+a lasso or in stuttering and names every property its word violates. A
+successful row lists the checked names in `temporal_properties`. The other
+strategies, `symbolic-path` among them, refuse temporal properties, and `auto`
+runs Core. The search keeps every layer and repeats images until it reaches a
+fixed point, so it can take much longer than the reachability search.
 
 ## A first check
 
@@ -229,6 +238,7 @@ number of initial states. `Next` may use bounded choices, disjunction,
 `UNCHANGED` of variables and of tuples and definitions of them at any depth,
 such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions or as a value
 (without `OTHER`, a reached state with no true guard is refused), labels,
+`UNION`, tuple patterns such as `\E <<a, b>> \in S` in any binder,
 `RECURSIVE`
 operators, whose recursion must end in the states that reach it (`--strategy
 compiled` answers `unsupported` for a deadlock through a recursive action,
@@ -685,10 +695,6 @@ with an integer beyond 64 bits is also `inconclusive`. Constructs without an enc
 operators, folds, `ACTION_CONSTRAINT`, `CHOOSE` with more than one witness
 over non-integers, and `\o`, `SubSeq` and `SelectSeq`.
 
-Known gap: where TLC ends with an error on a constant-level invariant that
-compares unlike values, such as `<<"a">> \in {<<{}>>, <<"a">>}`, this strategy
-can report `bounded-safe` or `inductive`, and `dive check` success.
-
 ## Choose a strategy automatically
 
 ```sh
@@ -864,7 +870,8 @@ the number of states.
 These end with `verdict: "unsupported"`, exit 3, and a reason naming the
 feature:
 
-- temporal properties, fairness, `VIEW` under `--compat=tlc`, in proofs and path
+- temporal properties outside an exhaustive `symbolic` check of one revision
+  without symmetry or `VIEW`, `VIEW` under `--compat=tlc`, in proofs and path
   queries a `VIEW` that is more than state variables and literals in tuples and
   records, `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one
   revision or a `symbolic-path` check, both without symmetry, action properties

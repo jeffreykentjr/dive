@@ -66,6 +66,22 @@ impl Recurrence {
         values[self.root]
     }
 
+    /// The condition as formula nodes and their root.
+    pub(crate) fn parts(&self) -> (Vec<Node>, usize) {
+        let nodes = self
+            .nodes
+            .iter()
+            .map(|node| match node {
+                Boolean::Bool(b) => Node::Bool(*b),
+                Boolean::Atom(a) => Node::Atom(*a),
+                Boolean::Not(c) => Node::Not(*c),
+                Boolean::And(cs) => Node::And(cs.clone()),
+                Boolean::Or(cs) => Node::Or(cs.clone()),
+            })
+            .collect();
+        (nodes, self.root)
+    }
+
     pub(crate) fn scratch_len(&self) -> usize {
         self.nodes.len()
     }

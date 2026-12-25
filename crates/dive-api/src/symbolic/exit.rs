@@ -42,7 +42,7 @@ enum Ending {
 /// | --- | --- |
 /// | [`Status::Success`] | 0 |
 /// | [`Status::Violation`], an invariant | 12 (TLC convention) or 10 (native) |
-/// | [`Status::Violation`], an action property | 13 (TLC convention) or 10 (native) |
+/// | [`Status::Violation`], an action or temporal property | 13 (TLC convention) or 10 (native) |
 /// | [`Status::Violation`], a deadlock | 11 |
 /// | [`Status::Violation`], a failed assumption | 10 (TLC convention) or 12 (native) |
 /// | [`Status::Violation`], an evaluation error | 75 or 76 (TLC convention) or 13 (native) |
@@ -81,7 +81,9 @@ impl ExitStatus {
         self.first = match row.get("verdict") {
             Some(Json::Str(verdict)) if verdict == "invariant-violation" => Some(Ending::Invariant),
             Some(Json::Str(verdict))
-                if verdict == "action-property-violation" || verdict == "property-violation" =>
+                if verdict == "action-property-violation"
+                    || verdict == "property-violation"
+                    || verdict == "liveness-violation" =>
             {
                 Some(Ending::Property)
             }
