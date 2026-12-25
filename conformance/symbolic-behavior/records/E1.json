@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"a refined pass that leaves the declared layout is searched over an inferred layout (#2024)","slice":"E1","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024), recorded on main with #2083","slice":"E1","entries":[
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"numeric-naturals","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"numeric-integers","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"numeric-cardinality","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},

@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"a refined pass that leaves the declared layout is searched over an inferred layout (#2024)","slice":"P1","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024), recorded on main with #2083","slice":"P1","entries":[
 {"answers":[{"depth":2,"ending":{"kind":"invariant","name":"Empty"},"length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"packed-receipts","tlc":[{"depth":2,"distinct":2,"generated":2,"length":2,"property":"Empty","verdict":"safety-violation"}]},
 {"answers":[{"depth":2,"ending":{"kind":"invariant","name":"OnlyRed"},"length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"packed-wide-receipts","tlc":[{"depth":2,"distinct":3,"generated":9,"length":2,"property":"OnlyRed","verdict":"safety-violation"}]}
 ]}
