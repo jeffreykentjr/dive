@@ -1582,6 +1582,13 @@ impl Core {
         match callee {
             OpRef::Def(d0) => {
                 let d = self.redirect(*d0);
+                // `Nat = {0}` on the root's own definition, where another copy
+                // of `Nat` keeps the operator.
+                if args.is_empty()
+                    && let Some(value) = self.def_values.get(&d)
+                {
+                    return Ok(Ev::V(value.clone()));
+                }
                 if let Some(op) = self.ir.def(d).std {
                     return self.eval_std(env, st, op, args, e);
                 }

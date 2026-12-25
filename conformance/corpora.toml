@@ -81,6 +81,22 @@ path = "conformance/corpus/compiled-constraint"
 license = "MIT"
 layout = "examples-manifest"
 
+# `RECURSIVE` operators in the symbolic strategies, graded against the pinned
+# TLC.
+[[corpus]]
+id = "symbolic-recursion"
+path = "conformance/corpus/symbolic-recursion"
+license = "MIT"
+layout = "examples-manifest"
+
+# `CASE` values and labels in the symbolic strategies, graded against the
+# pinned TLC.
+[[corpus]]
+id = "symbolic-case-values"
+path = "conformance/corpus/symbolic-case-values"
+license = "MIT"
+layout = "examples-manifest"
+
 # The compiled search over a layout inferred from Init, graded against the
 # pinned TLC.
 [[corpus]]
@@ -1002,6 +1018,13 @@ path = "conformance/corpus/symbolic-step"
 license = "MIT"
 layout = "examples-manifest"
 
+# A specification used as a property: refinement in the symbolic strategies.
+[[corpus]]
+id = "symbolic-refinement"
+path = "conformance/corpus/symbolic-refinement"
+license = "MIT"
+layout = "examples-manifest"
+
 # Guards that TLC walks along several paths.
 [[corpus]]
 id = "symbolic-quantified-guard"
@@ -1015,4 +1038,12 @@ layout = "examples-manifest"
 id = "symbolic-lowering"
 path = "conformance/corpus/symbolic-lowering"
 license = "Apache-2.0"
+layout = "examples-manifest"
+
+# A constant definition used as an action through `LET`, graded against the
+# pinned TLC.
+[[corpus]]
+id = "let-constant-action"
+path = "conformance/corpus/let-constant-action"
+license = "MIT"
 layout = "examples-manifest"

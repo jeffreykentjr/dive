@@ -747,6 +747,7 @@ fn run(
         runtime_name_order: false,
         stateful_checking: None,
         deferred_constants: std::mem::take(&mut b.deferred),
+        unevaluated_constants: std::collections::BTreeSet::new(),
         deferred_assumptions: b
             .defer
             .as_ref()
@@ -758,6 +759,9 @@ fn run(
     // core keeps the rest.
     for d in b.keep_temporal_startup_values(&model)? {
         model.deferred_constants.remove(&d);
+    }
+    if let Some(defer) = &b.defer {
+        model.unevaluated_constants = defer.skip.difference(&defer.evaluate).copied().collect();
     }
     model.unsupported = reach::unsupported(b, &model);
     let sequential = reach::sequential(b, &model)?;

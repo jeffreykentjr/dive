@@ -178,6 +178,10 @@ pub struct Model {
     /// Core ([`crate::bind_deferring_constants`]); empty
     /// otherwise. The evaluator evaluates them lazily.
     pub deferred_constants: std::collections::BTreeSet<dive_ir::DefId>,
+    /// The other start-up definitions the binder left unevaluated: no role
+    /// reaches them as far as the binder looks. TLC has a value for each, so
+    /// an action Core finds naming one tests that value.
+    pub unevaluated_constants: std::collections::BTreeSet<dive_ir::DefId>,
     /// The root module's pure `ASSUME`s, in order, that Core
     /// evaluates when it compiles its plan
     /// ([`crate::bind_deferring_constants`]); empty otherwise. Their value

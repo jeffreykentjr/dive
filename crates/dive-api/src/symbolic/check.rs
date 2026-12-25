@@ -4,7 +4,10 @@
 //! a strategy fills that file and leaves this one alone. The option rules
 //! are in [`usage`](super::usage).
 
+use std::sync::Arc;
+
 use super::VIEW_OBLIGATION;
+use dive_symbolic::StopReason;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::{
     Constant, Error, Flow, InputFormat, Json, Options, Profile, Row, Session, SymbolicInput,
@@ -12,7 +15,7 @@ use dive_symbolic::{
 use serde_json::Value;
 
 use super::request::{
-    Budget, CheckOptions, CheckRequest, Mode, Outcome, Status, Strategy, UsageError,
+    Budget, CheckOptions, CheckRequest, Fallback, Mode, Outcome, Status, Strategy, UsageError,
 };
 use super::{Flags, budget, constants, files, strategy, usage};
 
@@ -67,14 +70,43 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
         }
         outer(&row);
     };
-    let result = budget::supervise(request, rows, dispatch).map(|finished| match finished {
+    let fallback = Fallback::default();
+    let mut request = request.clone();
+    request.budget.fallback = Arc::clone(&fallback);
+    let result = budget::supervise(&request, rows, dispatch).map(|finished| match finished {
         Finished::Ordinary(outcome) => outcome,
         Finished::Compiled(completion) => completion.deliver(rows),
     });
     Ok(result.unwrap_or_else(|error| {
+        if let Some(status) = report_held(&fallback, &error, rows) {
+            return Outcome::Done(status);
+        }
         rows(&Row::terminal(&error));
         Outcome::Done(error.status())
     }))
+}
+
+/// Delivers the finding held in `fallback` if `error` is a time or memory
+/// stop, and returns its status. An interrupt and every other error stand.
+fn report_held(fallback: &Fallback, error: &Error, rows: &mut dyn FnMut(&Row)) -> Option<Status> {
+    let Error::Stopped(reason @ (StopReason::Budget(_) | StopReason::NodeBudget { .. })) = error
+    else {
+        return None;
+    };
+    let mut held = fallback
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()?;
+    if let Some((path, bytes)) = &held.trace_file
+        && let Err(failure) = files::write_atomic(path, bytes)
+    {
+        let failure = Error::refusal(failure.to_string());
+        rows(&Row::terminal(&failure));
+        return Some(failure.status());
+    }
+    held.row.insert("core_search_stopped", reason.to_string());
+    rows(&held.row);
+    Some(Status::Violation)
 }
 
 /// Takes the obligation that evaluates a `VIEW` out of the row's invariants.
