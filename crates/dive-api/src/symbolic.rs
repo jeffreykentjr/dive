@@ -56,7 +56,7 @@ use std::sync::Arc;
 
 use dive_eval::ConstBinding;
 
-pub use dive_ir::{DefId, ExprId, Ir};
+pub use dive_ir::{ConstId, DeclId, DefId, ExprId, Ir};
 use dive_symbolic::input::sorted_ir;
 pub use dive_symbolic::input::{
     Constant, InputFormat, NamedExpr, Profile, SymbolicInput, Symmetry,
@@ -357,6 +357,38 @@ struct Exported {
     unspecialized: Option<dive_ir::Unspecialized>,
 }
 
+/// The initial predicates and step formulas of the configured properties,
+/// each with the instance substitution it was found under written around it.
+struct Refined {
+    ir: Ir,
+    inits: Vec<dive_model::Named>,
+    actions: Vec<dive_model::Named>,
+}
+
+/// TLC takes a property `Spec` of an instance apart and reads each part
+/// under the instance's substitution. A part under a second, nested
+/// substitution is refused.
+fn refined(m: &dive_model::Model) -> Result<Refined, ExportError> {
+    let mut ir = (*m.ir).clone();
+    let mut wrap = |roles: &[dive_model::Named]| {
+        let mut out = roles.to_vec();
+        for role in &mut out {
+            if role.pred.location == role.pred.expr {
+                continue;
+            }
+            let (next, expr) = ir
+                .with_substitution(role.pred.location, role.pred.expr)
+                .ok_or_else(|| unsupported("a property found under nested instances"))?;
+            ir = next;
+            role.pred.expr = expr;
+        }
+        Ok::<_, ExportError>(out)
+    };
+    let inits = wrap(&m.implied_inits)?;
+    let actions = wrap(&m.implied_actions)?;
+    Ok(Refined { ir, inits, actions })
+}
+
 /// The expression of a role, evaluated in the exported specification.
 fn role(
     m: &dive_model::Model,
@@ -403,6 +435,32 @@ fn named(
         .collect()
 }
 
+/// The constant operator of `decl` and the definition the configuration
+/// replaces it with (`Op <- D`), when the engines can apply `D` wherever
+/// `Op` is applied: `D` is a top-level constant-level pure definition of a
+/// module that is not instantiated, with `Op`'s number of parameters.
+fn operator_constant(m: &dive_model::Model, decl: DeclId) -> Option<(ConstId, DefId)> {
+    let declared = m.ir.decl(decl);
+    let id = declared.constant?;
+    if declared.arity == 0 || declared.substituted {
+        return None;
+    }
+    let Some(ConstBinding::Def(target)) = m.evaluator.constant_binding(id) else {
+        return None;
+    };
+    let target = m.evaluator.redirected(target);
+    let def = m.ir.def(target);
+    let forbidden = dive_ir::Effects::IMPURE.union(dive_ir::Effects::LIVE_TLCGET);
+    let applies = u32::try_from(def.params.len()) == Ok(declared.arity)
+        && def.params.iter().all(|param| param.arity == 0)
+        && def.scope == dive_ir::DefScope::TopLevel
+        && def.std.is_none()
+        && def.level == dive_ir::Level::Constant
+        && !def.effects.intersects(forbidden)
+        && !m.ir.module(def.module).instantiated;
+    applies.then_some((id, target))
+}
+
 fn constants(m: &dive_model::Model, orbits: bool) -> Result<Vec<Constant>, ExportError> {
     // A constant of an instantiated module that every instance renames is
     // no longer read; it is written with the value of its target.
@@ -427,8 +485,11 @@ fn constants(m: &dive_model::Model, orbits: bool) -> Result<Vec<Constant>, Expor
     for &decl in m.ir.consts() {
         let c = m.ir.decl(decl);
         let id = c.constant.ok_or_else(|| internal("constant"))?;
-        if m.evaluator.constant_binding(id).is_none()
-            && (inlined.contains(&id) || !declared.contains(&decl) && !renamed.contains_key(&id))
+        // An operator the export writes out is no longer read.
+        if operator_constant(m, decl).is_some()
+            || m.evaluator.constant_binding(id).is_none()
+                && (inlined.contains(&id)
+                    || !declared.contains(&decl) && !renamed.contains_key(&id))
         {
             constants.push(Constant::Value(serde_json::json!({ "set": [] })));
             continue;
@@ -592,9 +653,9 @@ fn profile_options(profile: Profile) -> (dive_config::Options, dive_model::BindO
 /// as values.
 fn exported(
     ir: &Ir,
+    refined: &Refined,
     m: &dive_model::Model,
     cfg: &dive_config::ModelConfig,
-    orbits: bool,
     overrides: Option<&BTreeMap<DefId, serde_json::Value>>,
 ) -> Exported {
     // `Op <- Other` defines `Op` as `Other` for every reader.
@@ -613,27 +674,40 @@ fn exported(
         };
         let std = ir.def(d).std;
         let to = m.evaluator.redirected(d);
-        let configured = to != d
-            || (m.evaluator.value_override(d).is_some()
-                && others.iter().any(|(from, _)| ir.def(*from).std == std));
+        let competing = || {
+            use dive_config::ConstantEntry::{Assignment, Substitution};
+            cfg.constants.iter().any(|entry| match entry {
+                Assignment {
+                    name: n, module, ..
+                }
+                | Substitution {
+                    name: n, module, ..
+                } => module.is_some() && n.text == *name,
+            })
+        };
+        let configured = to != d || (m.evaluator.value_override(d).is_some() && competing());
         (!name.contains('!') && std.is_some() && configured).then_some((d, to))
     });
     let redirects: Vec<(DefId, DefId)> = root_standard.chain(others.iter().copied()).collect();
     let redirected = ir.with_redirects(&redirects);
     let redirected = redirected.as_ref().unwrap_or(ir);
     let replaced = redirected.with_boolean_bodies(&configured_booleans(m));
+    let replaced = replaced.as_ref().unwrap_or(redirected);
+    let operators: Vec<(ConstId, DefId)> =
+        m.ir.consts()
+            .iter()
+            .filter_map(|&decl| operator_constant(m, decl))
+            .collect();
     let resolved = replaced
-        .as_ref()
-        .unwrap_or(redirected)
+        .with_constant_operators(&operators)
         .with_renamings_resolved();
     let mut roots: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();
     roots.extend(m.next.iter().map(|p| p.expr));
     roots.extend(m.invariants.iter().map(|x| x.pred.expr));
     roots.extend(m.constraints.iter().map(|p| p.pred.expr));
     roots.extend(m.action_constraints.iter().map(|p| p.pred.expr));
-    if orbits {
-        roots.extend(m.implied_actions.iter().map(|x| x.pred.expr));
-    }
+    roots.extend(refined.inits.iter().map(|x| x.pred.expr));
+    roots.extend(refined.actions.iter().map(|x| x.pred.expr));
     let fixed = overrides
         .map(|o| o.keys().copied().collect())
         .unwrap_or_default();
@@ -678,22 +752,30 @@ fn initial(m: &dive_model::Model, exported: &Exported) -> Result<(Arc<Ir>, ExprI
         .ok_or_else(|| internal("initial predicates"))
 }
 
+/// Whether the configuration itself asks for deadlock checking, which
+/// `-deadlock` overrides.
+fn explicit_deadlock(cfg: &dive_config::ModelConfig, no_deadlock: bool) -> bool {
+    !no_deadlock && cfg.check_deadlock.as_ref().is_some_and(|flag| flag.value)
+}
+
 fn bind(
     ir: &Arc<Ir>,
     config: &str,
     format: InputFormat,
     profile: Profile,
     applies: Applies,
+    no_deadlock: bool,
 ) -> Result<SymbolicInput, ExportError> {
     let orbits = format == InputFormat::OrbitProof;
-    let (reading, binding) = profile_options(profile);
+    let (reading, mut binding) = profile_options(profile);
+    binding.no_deadlock = no_deadlock;
     let parsed = dive_config::parse_with(config, reading);
     let reason = parsed.error().map_or_else(
         || "invalid configuration".to_owned(),
         |error| format!("invalid configuration: {}", error.message),
     );
     let cfg = parsed.into_config().ok_or_else(|| rejected(reason))?;
-    check_config(&cfg, orbits, profile, applies.action_constraints)?;
+    check_config(&cfg, orbits, profile, applies)?;
     check_substitutions(&cfg, ir)?;
     let (m, viewed) = bind_viewing(ir, &cfg, &binding, applies.failing_views)?;
     let symmetry = m
@@ -714,13 +796,15 @@ fn bind(
     {
         return Err(unsupported(reason.feature.clone()));
     }
-    if !m.output.is_empty() {
+    // An invariant that is the constant TRUE is a warning and nothing else;
+    // every other diagnostic is still refused.
+    if !m.output.iter().all(is_constant_invariant) {
         return Err(unsupported(format!(
             "unsupported startup diagnostic {:?}",
             m.output
         )));
     }
-    safety_only(ir, &m, orbits)?;
+    safety_only(ir, &m, orbits, applies.action_properties)?;
     if m.init.is_empty() {
         return Err(unsupported("no initial predicate"));
     }
@@ -733,7 +817,8 @@ fn bind(
     // The engines read the bound IR, which carries the Java overrides TLC
     // loads (the pinned Hanoi `Bits.class`) in place of the module's TLA+
     // bodies.
-    let exported = exported(&m.ir, &m, &cfg, orbits, overrides.as_ref().ok());
+    let refined = refined(&m)?;
+    let exported = exported(&refined.ir, &refined, &m, &cfg, overrides.as_ref().ok());
     let (ir, init) = initial(&m, &exported)?;
     let next = role(
         &m,
@@ -765,18 +850,16 @@ fn bind(
     let action_constraints = predicates(&m, &exported, &m.action_constraints)?;
     let constants = constants(&m, orbits)?;
     let overrides = overrides?;
-    let step_properties = if orbits {
-        Some(named(&m, &exported, &m.implied_actions)?)
-    } else {
-        None
-    };
+    let step_properties = (orbits || !m.implied_actions.is_empty())
+        .then(|| named(&m, &exported, &refined.actions))
+        .transpose()?;
     Ok(SymbolicInput {
         action_constraints,
         assumptions,
         check_deadlock: m.settings.check_deadlock,
         constants,
         constraints,
-        explicit_deadlock: cfg.check_deadlock.as_ref().is_some_and(|flag| flag.value),
+        explicit_deadlock: explicit_deadlock(&cfg, no_deadlock),
         format,
         init,
         invariants,
@@ -785,6 +868,7 @@ fn bind(
         overrides,
         profile,
         specification: cfg.specification.as_ref().map(|n| n.text.clone()),
+        init_properties: named(&m, &exported, &refined.inits)?,
         step_properties,
         symmetry,
     })
@@ -800,6 +884,73 @@ fn lower(analysis: &dive_sema::Analysis) -> Result<Arc<Ir>, ExportError> {
     Ok(Arc::new(
         dive_ir::lower(analysis).map_err(|e| rejected(format!("{e:?}")))?,
     ))
+}
+
+fn is_constant_invariant(message: &dive_model::Message) -> bool {
+    matches!(
+        message,
+        dive_model::Message::Warning {
+            code: dive_model::Ec::TlcInvariantConstantLevel,
+            ..
+        }
+    )
+}
+
+/// What binding a model says before any state is explored, beyond what the
+/// strategies report themselves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Startup {
+    /// TLC's warnings for invariants that are the constant TRUE.
+    Warnings(Vec<String>),
+    /// An invariant is a constant other than TRUE, a configuration error
+    /// that `dive check` reports.
+    CoreReports,
+}
+
+/// Binds `revision` and returns what [`Startup`] lists. Anything
+/// else that is wrong with them yields no warnings here; the check reports it.
+///
+/// ```no_run
+/// use dive_api::symbolic::{self, Profile, Revision, Startup};
+///
+/// let startup = symbolic::startup(&Revision::new("M.tla", "M.cfg"), Profile::Default);
+/// assert_eq!(startup, Startup::Warnings(Vec::new()));
+/// ```
+#[must_use]
+pub fn startup(revision: &Revision, profile: Profile) -> Startup {
+    let none = Startup::Warnings(Vec::new());
+    let Ok(analysis) = dive_sema::analyze_file(&revision.module, &search_options(revision)) else {
+        return none;
+    };
+    let (Ok(ir), Ok(text)) = (lower(&analysis), std::fs::read_to_string(&revision.config)) else {
+        return none;
+    };
+    let (reading, binding) = profile_options(profile);
+    let Some(cfg) = dive_config::parse_with(&text, reading).into_config() else {
+        return none;
+    };
+    on_binding_stack(
+        || match dive_model::bind_reachable(ir.clone(), &cfg, &binding) {
+            Ok(model) => Startup::Warnings(
+                model
+                    .output
+                    .iter()
+                    .filter(|message| is_constant_invariant(message))
+                    .filter_map(|message| match message {
+                        dive_model::Message::Warning { message, .. } => Some(message.clone()),
+                        dive_model::Message::Print(_) => None,
+                    })
+                    .collect(),
+            ),
+            Err(failure)
+                if failure.error.kind
+                    == dive_model::ErrorKind::Tlc(dive_model::Ec::TlcConfigIdHasValue) =>
+            {
+                Startup::CoreReports
+            }
+            Err(_) => Startup::Warnings(Vec::new()),
+        },
+    )
 }
 
 /// The profile `DIVE_COMPAT` selects, by the rule of `dive check`'s
@@ -874,7 +1025,7 @@ pub fn export(
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
     let ir = lower(analysis)?;
-    on_binding_stack(|| bind(&ir, config, format, profile, Applies::default()))
+    on_binding_stack(|| bind(&ir, config, format, profile, Applies::default(), false))
 }
 
 /// Reads a module and a model configuration from disk and builds the
@@ -904,7 +1055,20 @@ pub fn export_file(
     format: InputFormat,
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
-    read_and_bind(module, config, format, profile, Applies::default())
+    export_revision(&Revision::new(module, config), format, profile)
+}
+
+/// [`export_file`] for a [`Revision`], with its module search directories.
+///
+/// # Errors
+///
+/// As [`export_file`].
+pub fn export_revision(
+    revision: &Revision,
+    format: InputFormat,
+    profile: Profile,
+) -> Result<SymbolicInput, ExportError> {
+    read_and_bind(revision, format, profile, Applies::default())
 }
 
 /// What the run that reads an export does with the parts of a configuration
@@ -917,22 +1081,35 @@ pub(in crate::symbolic) struct Applies {
     /// It is the exhaustive symbolic search or `symbolic-path`, which alone
     /// apply an `ACTION_CONSTRAINT`.
     pub(in crate::symbolic) action_constraints: bool,
+    /// It is one of those two, which check action properties.
+    pub(in crate::symbolic) action_properties: bool,
 }
 
-/// [`export_file`], for a caller that also [`Applies`] what the engines alone
-/// cannot take from the document.
+/// [`export_revision`], for a caller that also [`Applies`] what the engines
+/// alone cannot take from the document.
 pub(in crate::symbolic) fn read_and_bind(
-    module: &Path,
-    config: &Path,
+    revision: &Revision,
     format: InputFormat,
     profile: Profile,
     applies: Applies,
 ) -> Result<SymbolicInput, ExportError> {
-    let analysis = dive_sema::analyze_file(module, &dive_sema::Options::default())
-        .map_err(|e| io(module, &e))?;
+    let (module, config) = (&revision.module, &revision.config);
+    let analysis =
+        dive_sema::analyze_file(module, &search_options(revision)).map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
     let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
-    on_binding_stack(|| bind(&ir, &text, format, profile, applies))
+    on_binding_stack(|| bind(&ir, &text, format, profile, applies, revision.no_deadlock))
+}
+
+/// Where the modules of `revision` are searched for.
+fn search_options(revision: &Revision) -> dive_sema::Options {
+    dive_sema::Options {
+        search: dive_sema::SearchPath {
+            library_paths: revision.library_paths.clone(),
+            after_standard: revision.module_paths.clone(),
+        },
+        ..dive_sema::Options::default()
+    }
 }
 
 /// Runs the binding of an export on a stack that fits the deepest

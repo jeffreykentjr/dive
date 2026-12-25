@@ -95,11 +95,7 @@ pub fn apply_std(
         op,
         StdOp::NaturalsNat | StdOp::IntegersNat | StdOp::IntegersInt
     ) && args.is_empty()
-        && let Some((_, value)) = cx
-            .model
-            .overrides
-            .iter()
-            .find(|(def, _)| cx.ir.def(**def).std == Some(op))
+        && let Some(value) = super::core::configured_std(cx, op)
     {
         return Ok(value.clone());
     }

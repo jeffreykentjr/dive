@@ -14,6 +14,8 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 | Name (dive option) | TLC behavior (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
+| `EXCEPT` at a model value (D-070) | An untyped model value as key of a tuple, a record or a function on an interval `a..b` stops with an error | Symbolic checking leaves the value unchanged: the key is outside the domain | Symbolic checking reports `unsupported` under `--compat=tlc`, also for a function whose domain is consecutive integers written another way. Core errors on a tuple in both profiles and accepts the record in both | changing | default (ADR 0172) | `except-model-key`; `crates/dive-api/tests/symbolic_except_model_key.rs`; D-070 |
+| A constant both substituted and a target (D-071) | With `H <- B` and `B <- [M] E` on zero-arity `B`, precomputing `H` stores the body of `B` over the module-scoped entry, so `B` no longer means `E`; with a literal body it stops with an evaluation error | `H` has the body of `B` and `B` means `E`, as for operators with parameters | None; `--compat=tlc` does the same, a documented gap | permanent | default (standing correct-by-default ruling) | `substitution-precedence` `ChainedConstant/ChainedConstant.cfg`; D-071 |
 | Non-terminating self-referential substitution (D-069) | `Op <- B`, where `B` uses `Op` without ever stopping, overflows the Java stack (`This was a Java StackOverflowError`, exit 255, or 75 when an invariant, `Init`, a `CONSTRAINT` or `VIEW` reaches it) | Refuses at the recursion depth limit (`unsupported`, exit 3), as for a non-terminating `RECURSIVE` operator | `--compat=tlc` does the same; a documented gap | refusing | default (a resource limit) | `a_self_referential_substitution_is_a_recursive_operator` in `crates/dive-api/tests/core_self_substitution.rs`; D-069 |
 | `VIEW` in symbolic checks (D-067) | Identifies states by their `VIEW`, so it can report success while a skipped state violates an invariant | The symbolic strategies visit every state and name `VIEW` in the row's `not_applied`; a search does not report success where the view fails, and other strategies refuse a view that could fail | `--compat=tlc` refuses `VIEW` in the symbolic strategies | changing | default (owner may overrule) | `crates/dive-api/tests/symbolic_alias.rs` |
 | `EXCEPT` on a record at a tuple (D-068) | `[[a \|-> 1] EXCEPT ![<<1, 2>>] = 2]` stops with an error, as a record takes string arguments only | The record is unchanged: a tuple of another length than each field name is outside the domain | Core and symbolic checking report `unsupported` under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `except-record-tuple-key` `ExceptRecordTupleKey`; `crates/dive-api/tests/symbolic_except_record_tuple_key.rs`; D-068 |
@@ -1575,6 +1577,23 @@ the harness records no golden for TLC's exit 75.
 See
 [the user explanation](tlc-differences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free).
 
+## D-070: EXCEPT at a model value
+
+An untyped model value is unequal to every other value (ADR 0172), so as the
+key of a tuple or a record it is outside the domain and `EXCEPT` leaves the
+value unchanged. The `except-model-key` corpus holds the TLC goldens,
+evaluation errors. See
+[the user explanation](tlc-differences.md#d-070-except-at-a-model-value).
+## D-071: A constant that is both substituted and a target
+
+`ChainedConstant` of the `substitution-precedence` corpus has `H <- B` and
+`B <- [ChainedZero] E`, with `B == 0 + 1`. TLC looks a substituted name up
+once, so `H` has the body of `B` and `B` means `E`: dive reads `H = 1` and
+`B = 4`. TLC precomputes zero-arity constant definitions, and precomputing `H`
+stores the value 1 over the entry on `B`. With a parameter on `B` there is no
+precomputation and TLC agrees. See
+[the user explanation](tlc-differences.md#d-071-a-constant-that-is-both-substituted-and-a-target).
+
 ## D-069: A self-referential substitution that never stops
 
 With `Op == 1`, `B == Op + 1` and the cfg entry `Op <- B`, `B` calls itself
@@ -2070,20 +2089,34 @@ See [the user explanation](tlc-differences.md#d-052-negative-and-wide-integers-i
 
 ## D-067
 
-**Symbolic checks do not apply `VIEW`.** TLC, and `dive check --compat=tlc`,
-identify states by the value of the `VIEW` expression, so they expand one
-state per view and can report success while a state they skipped violates an
-invariant. The symbolic strategies visit every state, report counts of states
-rather than views, and name `VIEW` in the row's `not_applied`. `dive check` in
-the default profile also reports such a violation
-([D-058](#d-058-liveness-under-an-uncertified-view)). TLC evaluates the view on
-every state and ends with an error where it fails. A `symbolic`, `compiled` or
-`auto` check of one revision evaluates a view that can fail as one more
-obligation on every state, and refuses where it has no value; `auto` then
-hands the model to Core. State variables and literals, in tuples, records and
-definitions without parameters, cannot fail and are not evaluated. Proofs,
-path queries, occupancy search and checks of several revisions refuse any
-other view. Under `--compat=tlc` they refuse a configuration with `VIEW`.
-Corpus: `symbolic-alias` `ViewHides`; tests:
-`crates/dive-api/tests/symbolic_alias.rs`. See
-[the user explanation](tlc-differences.md#d-067-symbolic-checks-do-not-apply-view).
+**Symbolic checks do not apply `VIEW`.** TLC identifies states by the value of
+the `VIEW` expression, so it expands one state per view and can report success
+while a state it skipped violates an invariant. The symbolic strategies visit
+every state, report counts of states rather than views, and name `VIEW` in the
+row's `not_applied`. `dive check` reports such a violation in both profiles,
+under `--compat=tlc` as a compat gap
+([D-058](#d-058-liveness-under-an-uncertified-view)). TLC evaluates the view
+on each state it fingerprints, those the constraints admit, and ends with an
+error where it fails. A `symbolic`, `compiled` or `auto` check of one revision
+evaluates a view that can fail as one more obligation, and refuses where it
+has no value; `auto` then hands the model to Core. `symbolic` leaves out the
+states `CONSTRAINT` or `ACTION_CONSTRAINT` excludes, as TLC does. State
+variables and literals, in tuples, records and definitions without parameters,
+cannot fail and are not evaluated. Proofs, path queries, occupancy search and
+checks of several revisions refuse any other view. Under `--compat=tlc` they
+refuse a configuration with `VIEW`. Corpus: `symbolic-alias` `ViewHides`;
+tests: `crates/dive-api/tests/symbolic_alias.rs`. See [the user
+explanation](tlc-differences.md#d-067-symbolic-checks-do-not-apply-view).
+
+## D-072 SMT reports no verdict where an evaluation may fail
+
+The transition form raises a partial operator's failure under a quantifier, set
+map or function constructor when any element would fail, although TLC stops at
+the element that decides the result. `--strategy smt` therefore reports
+`inconclusive`, never an evaluation error, when such a failure can be reached,
+including on models where TLC succeeds. The same holds for a set written with
+members of different kinds that TLC never sorts, and for comparisons that TLC
+settles by size or at an earlier position. Corpus: `symbolic-lowering`
+`ShortExists`; tests: `scripts/symbolic/lowering-differential.py` lists each
+such model. See
+[the user explanation](tlc-differences.md#d-072-smt-reports-no-verdict-where-an-evaluation-may-fail).

@@ -17,11 +17,13 @@
 use crate::bdd::{Bdd, Manager};
 use crate::dialect;
 use crate::error::{Coord, Error, LayoutExit};
+use crate::input::VIEW_OBLIGATION;
 use crate::model::{Complete, Counts, Cx, Parts};
 use crate::partition;
 use crate::pyjson::Json;
 use crate::report::{Count, Ending, Row};
 use crate::schedule;
+use crate::step_box;
 use crate::witness::Trace;
 
 /// Which set a layer expanded.
@@ -125,7 +127,8 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
 
     // TLC reads the invariants of a state as it adds it, and fails on a
     // partial operator there before any of them is judged.
-    cx.model.check_invariant_partials(cx.manager, states)?;
+    cx.model
+        .check_state_partials(cx.manager, states, &admitted)?;
     let mut found = Vec::new();
     for (name, property) in &cx.model.properties {
         let bad = cx.manager.not(property)?;
@@ -157,7 +160,9 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
             // come in its search order, which is not ported.
             if !cx.model.invariant_partials.is_empty() {
                 let successors = crate::schedule::forward(cx, &admitted)?;
-                cx.model.check_invariant_partials(cx.manager, &successors)?;
+                let inside = cx.manager.and(&successors, &constraint)?;
+                cx.model
+                    .check_state_partials(cx.manager, &successors, &inside)?;
             }
             found.push((Ending::Deadlock, bad));
         }
@@ -333,7 +338,14 @@ fn walk(
         if let Some(retained) = &mut layers {
             retained.push(frontier.clone());
         }
-        if let Some((ending, bad)) = first_violation(cx, &frontier)? {
+        let mut violated = first_violation(cx, &frontier)?;
+        if depth == 1
+            && !matches!(violated, Some((Ending::Invariant { .. }, _)))
+            && let Some(found) = broken_initially(cx, &frontier)?
+        {
+            violated = Some(found);
+        }
+        if let Some((ending, bad)) = violated {
             let target = cx.manager.and(&frontier, &bad)?;
             return Ok(Walk::Violation {
                 layers,
@@ -377,10 +389,22 @@ fn walk(
                 ending,
             });
         }
+        let expanded = cx.manager.and(&frontier, &constraint)?;
         let successors = forward.image(cx, &sources)?;
         let unseen = cx.manager.not(&reached)?;
         frontier = cx.manager.and(&successors, &unseen)?;
         reached = cx.manager.or(&reached, &frontier)?;
+        if let Some((ending, target)) = broken_step(cx, &expanded, &frontier)? {
+            if let Some(retained) = &mut layers {
+                retained.push(target.clone());
+            }
+            return Ok(Walk::Violation {
+                layers,
+                depth: depth + 1,
+                target,
+                ending,
+            });
+        }
         if layers.is_some() && history_budget.is_some_and(|cap| cx.manager.stats().nodes >= cap) {
             layers = None;
             drop((sources, successors, unseen));
@@ -397,6 +421,40 @@ fn walk(
         depth: admitted_depth,
         reached,
     })
+}
+
+/// The first property, in configured order, that a state of `initial`
+/// breaks: its ending and the states that break it. TLC reads these after
+/// each initial state's invariants and before its successors.
+pub(crate) fn broken_initially(
+    cx: &mut Cx<'_>,
+    initial: &Bdd,
+) -> Result<Option<(Ending, Bdd)>, Error> {
+    for (name, holds) in &cx.model.init_properties {
+        let fails = cx.manager.not(holds)?;
+        let shown = cx.manager.and(initial, &fails)?;
+        if !cx.manager.is_false(&shown) {
+            let ending = Ending::Initial { name: name.clone() };
+            return Ok(Some((ending, shown)));
+        }
+    }
+    Ok(None)
+}
+
+/// The action property a step from `expanded` breaks, with the successors
+/// of those steps, unless a state of `frontier` fails an invariant: TLC
+/// reads that before the step. Earlier layers' steps passed when they were
+/// expanded.
+fn broken_step(
+    cx: &mut Cx<'_>,
+    expanded: &Bdd,
+    frontier: &Bdd,
+) -> Result<Option<(Ending, Bdd)>, Error> {
+    let Some(broken) = step_box::violation(cx, expanded)? else {
+        return Ok(None);
+    };
+    let first = first_violation(cx, frontier)?;
+    Ok((!matches!(first, Some((Ending::Invariant { .. }, _)))).then_some(broken))
 }
 
 /// The successors of `sources` by the steps an `ACTION_CONSTRAINT`
@@ -428,8 +486,11 @@ fn rejected_violation(
     // A state already reached has passed.
     let unseen = cx.manager.not(reached)?;
     let beyond = cx.manager.and(&beyond, &unseen)?;
-    cx.model.check_invariant_partials(cx.manager, &beyond)?;
+    cx.model.check_unviewed_partials(cx.manager, &beyond)?;
     for (name, property) in &cx.model.properties {
+        if name == VIEW_OBLIGATION {
+            continue;
+        }
         let bad = cx.manager.not(property)?;
         let target = cx.manager.and(&beyond, &bad)?;
         if !cx.manager.is_false(&target) {
@@ -635,6 +696,7 @@ mod tests {
             overrides: BTreeMap::new(),
             profile: crate::input::Profile::Tlc,
             specification: None,
+            init_properties: Vec::new(),
             step_properties: None,
             symmetry: None,
         };

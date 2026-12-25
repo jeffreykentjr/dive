@@ -135,26 +135,30 @@ fn guarded_assignment_violations_replay_at_cores_depth() -> Checked {
     Ok(())
 }
 
-/// Where the guard holds, the step does leave the layout: Core reports the
-/// type invariant false at 3, and the symbolic route refuses once it
-/// reaches 2, a source of the step (#1847).
-#[test]
-fn an_assignment_leaving_the_layout_under_its_guard_is_refused() -> Checked {
-    let dir = folder("refused")?;
-    write(&dir.0, "count' = count + 1 /\\ seen' = seen", CONFIG)?;
-    let core = core(&dir.0)?;
-    assert_eq!(core["verdict"], "invariant-violation", "{core}");
-    let (status, row) = symbolic(&dir.0)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(
-        field(&row, "reason")?,
-        &Json::from("reachable source emits an assignment outside finite layout")
-    );
+/// The symbolic search reports the violation Core reports, at its depth,
+/// with a validated trace.
+fn violates_as_core(dir: &Path, next: &str) -> Checked {
+    let core = core(dir)?;
+    assert_eq!(core["verdict"], "invariant-violation", "{next}: {core}");
+    let (status, row) = symbolic(dir)?;
+    assert_eq!(status, Status::Violation, "{next}: {row:?}");
+    assert_eq!(field(&row, "trace_validated")?, &Json::from(true), "{next}");
+    assert_eq!(field(&row, "depth")?, &number(&core, "depth")?, "{next}");
     Ok(())
 }
 
+/// Where the guard holds, the step does leave the layout: the type invariant
+/// is false at 3 (#2024).
+#[test]
+fn an_assignment_leaving_the_layout_under_its_guard_is_a_violation() -> Checked {
+    let dir = folder("refused")?;
+    let next = "count' = count + 1 /\\ seen' = seen";
+    write(&dir.0, next, CONFIG)?;
+    violates_as_core(&dir.0, next)
+}
+
 /// Guards that are false in some states but true in a state where the step
-/// leaves the layout: the symbolic route must refuse each one.
+/// leaves the layout, and breaks the type invariant with it.
 const ESCAPES_UNDER_GUARD: &[&str] = &[
     // True at `count = 2`, through a second disjunct of the guard.
     "(count < 2 \\/ seen = {}) /\\ count' = count + 1 /\\ seen' = seen",
@@ -181,15 +185,28 @@ const SAFE_UNDER_GUARD: &[&str] = &[
         \\/ count = 2 /\\ count' = 0 /\\ seen' = seen",
 ];
 
+/// The entries of [`ESCAPES_UNDER_GUARD`] outside the fragment for a reason
+/// of their own, by index: the layout escape is never reached.
+const UNSUPPORTED_GUARDS: &[(usize, &str)] = &[
+    (1, "choice without assignment in action guard"),
+    (
+        3,
+        "unsupported action guard: overlapping boolean alternatives",
+    ),
+];
+
 #[test]
-fn a_guard_true_where_the_step_escapes_is_refused() -> Checked {
+fn a_guard_true_where_the_step_escapes_is_a_violation() -> Checked {
     let dir = folder("escapes")?;
-    for next in ESCAPES_UNDER_GUARD {
+    for (index, next) in ESCAPES_UNDER_GUARD.iter().enumerate() {
         write(&dir.0, next, CONFIG)?;
-        let core = core(&dir.0)?;
-        assert_eq!(core["verdict"], "invariant-violation", "{next}: {core}");
+        let Some((_, reason)) = UNSUPPORTED_GUARDS.iter().find(|(at, _)| *at == index) else {
+            violates_as_core(&dir.0, next)?;
+            continue;
+        };
         let (status, row) = symbolic(&dir.0)?;
         assert_eq!(status, Status::Unsupported, "{next}: {row:?}");
+        assert_eq!(field(&row, "reason")?, &Json::from(*reason), "{next}");
     }
     Ok(())
 }

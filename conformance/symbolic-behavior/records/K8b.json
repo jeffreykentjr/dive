@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"K8b","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024)","slice":"K8b","entries":[
 {"answers":[{"depth":1,"distinct":2,"generated":6,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"init-domain-01","tlc":[{"depth":1,"distinct":2,"generated":6,"verdict":"success"}]},
 {"answers":[{"depth":1,"distinct":2,"generated":6,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"init-domain-01-refined","tlc":[{"depth":1,"distinct":2,"generated":6,"verdict":"success"}]},
 {"answers":[{"depth":1,"distinct":2,"generated":6,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"init-domain-02","tlc":[{"depth":1,"distinct":2,"generated":6,"verdict":"success"}]},
@@ -44,7 +44,7 @@
 {"answers":[{"reason":"ASSUME 1 did not evaluate to TRUE","verdict":"unsupported"}],"exit":3,"id":"limits-cap"},
 {"answers":[{"depth":2,"distinct":3,"generated":10,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"limits-net","tlc":[{"depth":2,"distinct":3,"generated":10,"verdict":"success"}]},
 {"answers":[{"depth":2,"ending":{"kind":"invariant","name":"NoOne"},"length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"limits-net-bad","tlc":[{"depth":2,"distinct":3,"generated":3,"length":2,"property":"NoOne","verdict":"safety-violation"}]},
-{"answers":[{"reason":"finite layout exceeds 512 state bits at got (2048 bits so far)","verdict":"unsupported"}],"exit":3,"id":"wide-2048-search"},
+{"answers":[{"depth":1,"distinct":1,"generated":2,"invariants":["TypeInvariant","Empty"],"layout":"inferred","reused":false,"verdict":"success"}],"exit":0,"id":"wide-2048-search","tlc":[{"depth":1,"distinct":1,"generated":2,"verdict":"success"}]},
 {"answers":[{"proof":"inductive-safety"}],"exit":0,"id":"wide-2048-prove","tlc":[{"depth":1,"distinct":1,"generated":2,"verdict":"success"}]},
 {"answers":[{"failed_obligation":"Next closure","proof":"inconclusive"}],"exit":3,"id":"wide-2048-grow"},
 {"answers":[{"reason":"finite layout exceeds 2048 state bits at got (2049 bits so far)","verdict":"unsupported"}],"exit":3,"id":"wide-2049-grow"},

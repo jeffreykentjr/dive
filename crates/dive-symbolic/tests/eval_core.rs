@@ -76,6 +76,7 @@ fn document(ir: Arc<Ir>) -> Outcome<SymbolicInput> {
         overrides: BTreeMap::new(),
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
+        init_properties: Vec::new(),
         step_properties: None,
         symmetry: None,
         ir,
@@ -601,20 +602,14 @@ Order == \A p \in {"a", "b"}, q \in {1, 2} : {p} = {q}
 #[test]
 fn calls_are_refused_outside_top_level_definitions() -> Outcome<()> {
     let defs = r"
-RECURSIVE R(_)
-R(n) == TRUE
 Id(v) == v
 Twice(F(_), v) == F(F(v))
-Recursive == R(1)
+One == TRUE
 Argument == Twice(Id, TRUE)
 Pair(F(_, _)) == F({1}, {2})
 Builtin == Pair(\cup)
 ";
     with_defs(defs, |cx| {
-        assert_eq!(
-            refusal(value(cx, "Recursive"))?,
-            "local, instantiated, recursive or standard operator: R"
-        );
         // A user definition passed as an operator argument is called by
         // name; a built-in one is refused.
         assert!(truth(cx, "Argument")?);
@@ -650,7 +645,7 @@ Builtin == Pair(\cup)
         // A definition the configuration replaces, applied with arguments.
         let replaced = atom(cx, &[Key::Int(1)]);
         cx.model.overrides.insert(id, replaced);
-        let one = body(cx.ir, "Recursive")?;
+        let one = body(cx.ir, "One")?;
         let args = [Arg::Expr {
             expr: one,
             pass: Pass::Direct,
@@ -717,7 +712,7 @@ Unary == UNION {1}
 NotAFunction == DOMAIN 1
 SetKind == {1} \cup [p \in {1} |-> 1]
 Mixed == {1, "one"}
-Case == CASE TRUE -> TRUE
+NoArm == CASE FALSE -> TRUE
 "#,
         &[
             ("Application", "function application"),
@@ -729,8 +724,44 @@ Case == CASE TRUE -> TRUE
             ("NotAFunction", "DOMAIN of a value that is not a function"),
             ("SetKind", "set operation kind"),
             ("Mixed", "incomparable finite values"),
-            ("Case", "IR expression Case"),
+            ("NoArm", "CASE with no conditions true"),
         ],
+    )
+}
+
+/// The first true guard wins, no later guard is read, `OTHER` covers the rest
+/// and a label is its body.
+#[test]
+fn a_case_takes_its_first_true_arm() -> Outcome<()> {
+    with_defs(
+        r"
+First == CASE FALSE -> FALSE [] TRUE -> TRUE [] TRUE -> FALSE
+Unread == CASE TRUE -> TRUE [] {1}[1] -> FALSE
+Fallback == CASE FALSE -> FALSE [] OTHER -> TRUE
+Labeled == L:: TRUE
+",
+        |cx| {
+            for name in ["First", "Unread", "Fallback", "Labeled"] {
+                assert!(truth(cx, name)?, "{name}");
+            }
+            Ok(())
+        },
+    )
+}
+
+/// A `RECURSIVE` operator unrolls while its base case can fail.
+#[test]
+fn a_recursive_operator_over_a_finite_set_ends() -> Outcome<()> {
+    with_defs(
+        r"
+RECURSIVE Sum(_)
+Sum(S) == IF S = {} THEN 0 ELSE LET e == CHOOSE e \in S : TRUE IN e + Sum(S \ {e})
+Six == Sum({1, 2, 3}) = 6
+",
+        |cx| {
+            assert!(truth(cx, "Six")?);
+            Ok(())
+        },
     )
 }
 
@@ -1180,11 +1211,6 @@ fn a_specification_is_init_and_a_stuttering_next() -> Outcome<()> {
             r"Init /\ [][Next]_<<x, {y}>>",
             "",
             "unsupported stuttering subscript",
-        ),
-        (
-            r"Init /\ [][Next]_Rec",
-            "RECURSIVE Rec\nRec == <<x, y>>",
-            "local, instantiated, recursive or standard operator: Rec",
         ),
     ];
     for (spec, extra, reason) in refused {

@@ -15,6 +15,9 @@ use super::{Json, Row, Status};
 /// TLC's `EC.ExitStatus.VIOLATION_SAFETY`, Core's status for an invariant
 /// violation under the TLC convention.
 const TLC_SAFETY: u8 = 12;
+/// TLC's `EC.ExitStatus.VIOLATION_LIVENESS`, also its status for an action
+/// property.
+const TLC_PROPERTY: u8 = 13;
 /// TLC's `EC.ExitStatus.VIOLATION_ASSUMPTION`.
 const TLC_ASSUMPTION: u8 = 10;
 
@@ -22,8 +25,12 @@ const TLC_ASSUMPTION: u8 = 10;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ending {
     Invariant,
+    Property,
     Deadlock,
     Assumption,
+    /// An evaluation error, with Core's status for it under the TLC
+    /// convention.
+    Evaluation(u8),
 }
 
 /// Watches the rows of a symbolic check and gives its `dive check` status.
@@ -35,8 +42,10 @@ enum Ending {
 /// | --- | --- |
 /// | [`Status::Success`] | 0 |
 /// | [`Status::Violation`], an invariant | 12 (TLC convention) or 10 (native) |
+/// | [`Status::Violation`], an action property | 13 (TLC convention) or 10 (native) |
 /// | [`Status::Violation`], a deadlock | 11 |
 /// | [`Status::Violation`], a failed assumption | 10 (TLC convention) or 12 (native) |
+/// | [`Status::Violation`], an evaluation error | 75 or 76 (TLC convention) or 13 (native) |
 /// | [`Status::Unsupported`]: a refusal or an inconclusive proof | 3 |
 /// | [`Status::Error`] | 4 |
 /// | [`Status::Stopped`]: a budget ran out or the check was interrupted | 5 |
@@ -71,8 +80,18 @@ impl ExitStatus {
         }
         self.first = match row.get("verdict") {
             Some(Json::Str(verdict)) if verdict == "invariant-violation" => Some(Ending::Invariant),
+            Some(Json::Str(verdict))
+                if verdict == "action-property-violation" || verdict == "property-violation" =>
+            {
+                Some(Ending::Property)
+            }
             Some(Json::Str(verdict)) if verdict == "deadlock" => Some(Ending::Deadlock),
             Some(Json::Str(verdict)) if verdict == "assumption-failure" => Some(Ending::Assumption),
+            Some(Json::Str(_)) => row
+                .get("tlc_exit_status")
+                .and_then(Json::as_int)
+                .and_then(|status| u8::try_from(status).ok())
+                .map(Ending::Evaluation),
             _ => None,
         };
     }
@@ -86,7 +105,10 @@ impl ExitStatus {
                 (Some(Ending::Deadlock), _) => exit::DEADLOCK,
                 (Some(Ending::Assumption), ExitConvention::Native) => exit::ASSUMPTION,
                 (Some(Ending::Assumption), _) => TLC_ASSUMPTION,
+                (Some(Ending::Evaluation(_)), ExitConvention::Native) => exit::EVALUATION,
+                (Some(Ending::Evaluation(status)), _) => status,
                 (_, ExitConvention::Native) => exit::VIOLATION,
+                (Some(Ending::Property), _) => TLC_PROPERTY,
                 _ => TLC_SAFETY,
             },
             Status::Unsupported => exit::UNSUPPORTED,
@@ -132,5 +154,17 @@ mod tests {
         }
         assert_eq!(exit.code(Status::Violation, Tlc), 11);
         assert_eq!(exit.code(Status::Violation, Native), 11);
+    }
+
+    #[test]
+    fn a_verdict_with_cores_status_exits_with_it() {
+        for (verdict, status) in [("assertion-failure", 14_u64), ("overflow", 255)] {
+            let mut first = row(verdict);
+            first.insert("tlc_exit_status", status);
+            let mut exit = ExitStatus::default();
+            exit.observe(&first);
+            assert_eq!(u64::from(exit.code(Status::Violation, Tlc)), status);
+            assert_eq!(exit.code(Status::Violation, Native), 13);
+        }
     }
 }

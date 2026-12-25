@@ -13,11 +13,11 @@ use std::time::Instant;
 
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::report::Ending;
-use dive_symbolic::{Error, Finding, Flow, Row, Session, StopReason, formats, pyjson};
+use dive_symbolic::{Error, Finding, Flow, Json, Row, Session, StopReason, formats, pyjson};
 
 use super::super::budget;
-use super::super::request::{CheckRequest, Mode, Outcome, Replay, Revision};
-use super::super::{files, validate};
+use super::super::request::{CheckRequest, Fallback, Held, Mode, Outcome, Replay, Revision};
+use super::super::{core_search, files, validate};
 use super::symbolic::{deliver, export, options, printed, python_path, read_predicate, settle};
 
 /// Refusal: the validator rejected the counterexample candidate.
@@ -80,7 +80,16 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
         .map_err(|error| settle(&watch, error))?;
         let mut row = step.row;
         if let Some(finding) = &step.finding {
-            validated(request, revision, &mut row, finding)
+            // Whether a configured check besides the proved property could
+            // end Core's search first.
+            let competing = input.check_deadlock
+                || matches!(&request.mode, Mode::PropertyProof { property }
+                    if input.invariants.iter().any(|other| &other.name != property));
+            let envelope = |row: &mut Row| {
+                row.envelope(formats::PROPERTY_PROOF, &module, &config)
+                    .seconds(started.elapsed().as_secs_f64());
+            };
+            validated(request, revision, &mut row, finding, competing, &envelope)
                 .map_err(|error| settle(&watch, error))?;
         }
         if let Some((path, bytes)) = request.write_predicate.as_deref().zip(step.predicate) {
@@ -108,18 +117,108 @@ fn validated(
     revision: &Revision,
     row: &mut Row,
     finding: &Finding,
+    competing: bool,
+    envelope: &dyn Fn(&mut Row),
 ) -> Result<(), Error> {
-    let trace = finding.trace.to_json();
     let replay = Replay::of(request.profile());
-    let checked = match (&request.mode, &finding.trace.ending) {
+    // Neither search reads every configured check: the deadlock search reads
+    // no other invariant, and the property's search no other invariant and no
+    // deadlock. Where one of those may fail or error first, Core's exact
+    // search decides.
+    let undecided = match finding.trace.ending {
+        Ending::Deadlock => unproved(row),
+        _ => competing,
+    };
+    let trace = finding.trace.to_json();
+    let checked = || match (&request.mode, &finding.trace.ending) {
         (Mode::PropertyProof { property }, Ending::Invariant { .. }) => {
             validate::validate_property_trace(revision, &trace, replay, property)
         }
         _ => validate::validate_trace(revision, &trace, replay),
     };
-    if checked.is_err() {
+    if undecided {
+        // Core only decides which failure comes first: hold this one in case
+        // the budget stops that search.
+        if checked().is_ok() {
+            hold(request, row.clone(), trace.clone(), envelope)?;
+        }
+        reachable(request, revision, row)?;
+        release(&request.budget.fallback);
+        return Ok(());
+    }
+    if checked().is_err() {
         return Err(Error::refusal(UNVALIDATED));
     }
+    publish(request, row, trace)
+}
+
+/// Holds the validated `trace` for the supervisor to report.
+fn hold(
+    request: &CheckRequest,
+    mut row: Row,
+    trace: Json,
+    envelope: &dyn Fn(&mut Row),
+) -> Result<(), Error> {
+    let trace_file = if let Some(path) = request.trace.as_deref() {
+        let mut raw = pyjson::dumps(&trace)?;
+        raw.push('\n');
+        row.validated(Some(&python_path(path)), trace);
+        Some((path.to_path_buf(), raw.into_bytes()))
+    } else {
+        row.validated(None, trace);
+        None
+    };
+    envelope(&mut row);
+    *lock(&request.budget.fallback) = Some(Held { row, trace_file });
+    Ok(())
+}
+
+/// Drops the held finding: Core's answer replaced it.
+fn release(fallback: &Fallback) {
+    lock(fallback).take();
+}
+
+fn lock(fallback: &Fallback) -> std::sync::MutexGuard<'_, Option<Held>> {
+    fallback
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whether the row names a configured invariant the proof leaves unchecked.
+fn unproved(row: &Row) -> bool {
+    matches!(row.get("unchecked_invariants"), Some(Json::Array(names)) if !names.is_empty())
+}
+
+/// Reports in `row` the first failure Core finds, replayed in the request's
+/// profile, in place of the violation the symbolic search reached.
+fn reachable(request: &CheckRequest, revision: &Revision, row: &mut Row) -> Result<(), Error> {
+    let (found, status) =
+        core_search::first_failure(revision, request.profile(), request.budget.cancel.clone())?;
+    if validate::replay_value(revision, &found.trace, Replay::of(request.profile())).is_err() {
+        return Err(Error::refusal(UNVALIDATED));
+    }
+    let trace = validate::from_value(&found.trace);
+    let depth = found
+        .trace
+        .get("states")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, Vec::len);
+    // The exit status of a verdict without a code of its own, such as an
+    // evaluation error or a failed `Assert`, is Core's.
+    if !matches!(
+        found.verdict.as_str(),
+        "invariant-violation" | "action-property-violation" | "deadlock" | "assumption-failure"
+    ) {
+        row.insert("tlc_exit_status", status);
+    }
+    row.insert("verdict", found.verdict)
+        .insert("ending", trace.get("ending").cloned().unwrap_or(Json::Null))
+        .insert("depth", depth);
+    publish(request, row, trace)
+}
+
+/// Records the validated `trace` in `row` and in the request's trace file.
+fn publish(request: &CheckRequest, row: &mut Row, trace: Json) -> Result<(), Error> {
     match request.trace.as_deref() {
         Some(path) => {
             let mut raw = pyjson::dumps(&trace)?;

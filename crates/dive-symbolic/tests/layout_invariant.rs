@@ -17,7 +17,7 @@ use dive_symbolic::input::{InputFormat, NamedExpr, Profile, SymbolicInput};
 use dive_symbolic::path::{self, Answer, Query};
 use dive_symbolic::pyjson::Json;
 
-use dive_symbolic::{Error, LayoutExit, Limits, Options, Session};
+use dive_symbolic::{Error, Limits, Options, Session};
 
 type Outcome<T> = Result<T, String>;
 
@@ -74,6 +74,7 @@ fn document(source: &str, names: &[&str]) -> Outcome<SymbolicInput> {
         overrides: BTreeMap::new(),
         profile: Profile::Default,
         specification: None,
+        init_properties: Vec::new(),
         step_properties: None,
         symmetry: None,
         ir,
@@ -205,12 +206,16 @@ fn a_source_outside_the_chosen_layout_hands_the_check_to_an_inferred_layout() ->
 }
 
 #[test]
-fn a_named_layout_invariant_is_the_layout_or_the_refusal() -> Outcome<()> {
-    let refused = check(TIGHT, &["Small"], Some("Small"), 4)?;
-    assert!(
-        matches!(&refused, Err(Error::LeavesLayout(LayoutExit::PathSource))),
-        "{refused:?}"
+fn a_named_layout_invariant_is_the_layout_until_a_step_leaves_it() -> Outcome<()> {
+    let answer = check(TIGHT, &["Small"], Some("Small"), 4)?.map_err(text)?;
+    assert_eq!(answer.layout, "inferred");
+    assert_eq!(
+        answer.result.get("path_depth"),
+        Some(&Json::from(3_u64)),
+        "{:?}",
+        answer.result
     );
+    assert!(answer.trace.is_some());
     let answer = check(COUNTER, &["Wide", "TypeOK"], Some("TypeOK"), 4)?.map_err(text)?;
     assert_eq!(answer.layout, "invariant:TypeOK");
     Ok(())

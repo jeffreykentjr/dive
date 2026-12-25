@@ -1,0 +1,185 @@
+//! A constant invariant under the symbolic strategies: TRUE is TLC's warning
+//! and does not change the verdict; any other constant is the configuration
+//! error `dive check` reports. The exit codes are those of the TLC goldens.
+
+use std::path::Path;
+use std::process::{Command, Output};
+
+const STRATEGIES: [&[&str]; 4] = [
+    &["--strategy", "symbolic"],
+    &["--strategy", "compiled"],
+    &["--strategy", "symbolic-path", "--path-bound", "4"],
+    &["--strategy", "auto"],
+];
+
+fn check(name: &str, options: &[&str]) -> std::io::Result<Output> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/symbolic-constant-invariant/specifications")
+        .join(name);
+    Command::new(env!("CARGO_BIN_EXE_dive"))
+        .arg("check")
+        .arg(folder.join(format!("{name}.tla")))
+        .args(options)
+        .env_remove("DIVE_COMPAT")
+        .output()
+}
+
+fn exits(name: &str, options: &[&str], code: i32) -> std::io::Result<()> {
+    let done = check(name, options)?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&done.stdout),
+        String::from_utf8_lossy(&done.stderr)
+    );
+    assert_eq!(done.status.code(), Some(code), "{name} {options:?}: {text}");
+    Ok(())
+}
+
+#[test]
+fn a_true_constant_invariant_warns_and_keeps_the_verdict() -> std::io::Result<()> {
+    for options in STRATEGIES {
+        let done = check("ConstantTrue", options)?;
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&done.stdout),
+            String::from_utf8_lossy(&done.stderr)
+        );
+        // A bounded search that closes nothing has no verdict of its own.
+        assert_eq!(done.status.code(), Some(0), "{options:?}: {text}");
+        assert!(
+            text.contains("is a constant-level formula"),
+            "{options:?}: {text}"
+        );
+        exits("ConstantTrueViolated", options, 12)?;
+        exits("ConstantTrueDeadlock", options, 11)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_false_constant_invariant_is_the_error_dive_check_reports() -> std::io::Result<()> {
+    let core = check("ConstantFalse", &[])?
+        .status
+        .code()
+        .unwrap_or_default();
+    assert_ne!(core, 0);
+    for options in STRATEGIES {
+        exits("ConstantFalse", options, core)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_constant_from_a_searched_module_is_read() -> std::io::Result<()> {
+    for flag in ["--library-path", "--module-path"] {
+        let folder = std::env::temp_dir().join(format!(
+            "dive-constant-invariant{flag}-{}",
+            std::process::id()
+        ));
+        let library = folder.join("library");
+        std::fs::create_dir_all(&library)?;
+        std::fs::write(
+            folder.join("M.tla"),
+            "---- MODULE M ----\nEXTENDS Lib\nVARIABLE x\nTypeOK == x \\in {0}\n\
+             Init == x = 0\nNext == x' = x\n====\n",
+        )?;
+        std::fs::write(
+            folder.join("M.cfg"),
+            "INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n",
+        )?;
+        for (value, code) in [("TRUE", 0), ("FALSE", 151)] {
+            std::fs::write(
+                library.join("Lib.tla"),
+                format!("---- MODULE Lib ----\nInv == {value}\n====\n"),
+            )?;
+            for options in STRATEGIES {
+                let done = Command::new(env!("CARGO_BIN_EXE_dive"))
+                    .arg("check")
+                    .arg(folder.join("M.tla"))
+                    .args(options)
+                    .arg(flag)
+                    .arg(&library)
+                    .env_remove("DIVE_COMPAT")
+                    .output()?;
+                let text = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&done.stdout),
+                    String::from_utf8_lossy(&done.stderr)
+                );
+                assert_eq!(done.status.code(), Some(code), "{flag} {options:?}: {text}");
+                // With a search path `auto` is `dive check`, whose report
+                // does not print the warning.
+                if value == "TRUE" && options[1] != "auto" {
+                    assert!(
+                        text.contains("is a constant-level formula"),
+                        "{flag} {options:?}: {text}"
+                    );
+                }
+            }
+        }
+        std::fs::remove_dir_all(&folder)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_later_revision_does_not_hide_an_earlier_result() -> std::io::Result<()> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/symbolic-constant-invariant/specifications");
+    let broken = folder.join("ConstantFalse");
+    for (first, verdict) in [
+        ("ConstantTrueViolated", "invariant-violation"),
+        ("ConstantTrueDeadlock", "deadlock"),
+    ] {
+        let done = Command::new(env!("CARGO_BIN_EXE_dive"))
+            .arg("check")
+            .arg(folder.join(first).join(format!("{first}.tla")))
+            .args(["--strategy", "symbolic", "--recheck"])
+            .arg(broken.join("ConstantFalse.tla"))
+            .arg(broken.join("ConstantFalse.cfg"))
+            .env_remove("DIVE_COMPAT")
+            .output()?;
+        let text = String::from_utf8_lossy(&done.stdout);
+        assert!(
+            text.lines().next().is_some_and(|row| row.contains(verdict)),
+            "{first}: {text}"
+        );
+        assert_ne!(done.status.code(), Some(151), "{first}: {text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn dive_check_prints_the_warning_for_each_constant_invariant_once() -> std::io::Result<()> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/symbolic-constant-invariant/specifications/ConstantTrue");
+    let live = std::env::temp_dir().join(format!("dive-constant-live-{}", std::process::id()));
+    std::fs::create_dir_all(&live)?;
+    let module = std::fs::read_to_string(folder.join("ConstantTrue.tla"))?;
+    std::fs::write(
+        live.join("ConstantTrue.tla"),
+        module.replace("\n====", "\nLive == <>TRUE\n===="),
+    )?;
+    let config = std::fs::read_to_string(folder.join("ConstantTrue.cfg"))?;
+    std::fs::write(
+        live.join("ConstantTrue.cfg"),
+        format!("{config}\nPROPERTY Live\n"),
+    )?;
+    for folder in [folder.as_path(), live.as_path()] {
+        for options in [&[][..], &["--compat=tlc"], &["--workers", "4"]] {
+            let done = Command::new(env!("CARGO_BIN_EXE_dive"))
+                .arg("check")
+                .arg(folder.join("ConstantTrue.tla"))
+                .args(options)
+                .env_remove("DIVE_COMPAT")
+                .output()?;
+            let text = String::from_utf8_lossy(&done.stdout);
+            assert_eq!(done.status.code(), Some(0), "{options:?}: {text}");
+            for name in ["Inv", "Also"] {
+                let warning = format!("Warning: The invariant {name} is a constant-level formula");
+                assert_eq!(text.matches(&warning).count(), 1, "{options:?}: {text}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(live)
+}

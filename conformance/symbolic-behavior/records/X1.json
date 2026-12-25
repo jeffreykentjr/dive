@@ -1,3 +1,3 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"X1","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024)","slice":"X1","entries":[
 {"answers":[{"depth":12,"distinct":96,"generated":481,"invariants":["TypeInvariant","TxLifecycle"],"reused":false,"verdict":"success"}],"exit":0,"id":"kvs-budget","tlc":[{"depth":12,"distinct":96,"generated":481,"verdict":"success"}]}
 ]}

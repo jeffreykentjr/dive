@@ -72,6 +72,7 @@ fn document(source: &str, invariants: &[&str], check_deadlock: bool) -> Symbolic
         overrides: BTreeMap::new(),
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
+        init_properties: Vec::new(),
         step_properties: None,
         symmetry: None,
         ir,
@@ -141,6 +142,17 @@ fn on_stack<T: Send>(body: impl FnOnce() -> T + Send) -> T {
     limits::on_engine_stack(body).expect("the engine stack")
 }
 
+/// Cases the search answers over an inferred layout.
+const INFERRED: [(&str, u64, u64); 7] = [
+    ("init-disjunction", 4, 12),
+    ("layout-disjunction", 4, 8),
+    ("layout-nonconstant-domain", 2, 4),
+    ("layout-not-equality", 4, 8),
+    ("layout-not-ground", 2, 4),
+    ("layout-unresolved", 2, 4),
+    ("reserved-name", 4, 8),
+];
+
 #[test]
 fn fresh_checks_agree_with_python() {
     on_stack(|| {
@@ -153,9 +165,25 @@ fn fresh_checks_agree_with_python() {
             let mut session = Session::new(Limits::default());
             let step = session.step(&doc, &Options::default());
             let outcome = &case["outcome"];
+            // The Python engine refused these; the search now infers a
+            // layout. Distinct and generated counts are TLC's.
+            if let Some(&(_, distinct, generated)) = INFERRED.iter().find(|(name, ..)| *name == id)
+            {
+                let step = step.unwrap_or_else(|error| panic!("{id}: {error:?}"));
+                assert_eq!(step.row.get("layout"), Some(&Json::from("inferred")));
+                assert_eq!(
+                    step.row.get("distinct"),
+                    Some(&Json::from(distinct)),
+                    "{id}"
+                );
+                assert_eq!(
+                    step.row.get("generated"),
+                    Some(&Json::from(generated)),
+                    "{id}"
+                );
             // Declared differences (FIX1959.toml): TLC reads a repeated
             // assignment as a test, which holds in both of these.
-            if ["repeated-assignment", "repeated-frame"].contains(&id) {
+            } else if ["repeated-assignment", "repeated-frame"].contains(&id) {
                 let step = step.unwrap_or_else(|error| panic!("{id}: {error:?}"));
                 assert!(step.finding.is_none(), "{id}");
             } else if outcome == "bits" {

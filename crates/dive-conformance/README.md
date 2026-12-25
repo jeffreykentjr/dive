@@ -255,7 +255,14 @@ is not reinterpreted by this feature.
   `RandomSetOfSubsets` drawn in `Init` and `Next` of a check, thirteen models
   with TLC goldens at `-seed 0 -fp 0`. Run it with
   `--corpus random-subset --tier all`, in both profiles.
+- `symbolic-refinement` (`conformance/corpus/symbolic-refinement/`, `examples-manifest` layout): specifications used as properties in the symbolic strategies. Run it with `--corpus symbolic-refinement --tier all`.
+- `symbolic-let-field` (`conformance/corpus/symbolic-let-field/`, `examples-manifest` layout): a field of a `LET` value as an action guard. Run it with `--corpus symbolic-let-field --tier all`.
+- `symbolic-quantified-guard` (`conformance/corpus/symbolic-quantified-guard/`, `examples-manifest` layout): guards with several paths. Run it with `--corpus symbolic-quantified-guard --tier all`.
+- `symbolic-record-store` (`conformance/corpus/symbolic-record-store/`, `examples-manifest` layout): chosen records stored in a function of records. Run it with `--corpus symbolic-record-store --tier all`.
+- `symbolic-nested-specification` (`conformance/corpus/symbolic-nested-specification/`, `examples-manifest` layout): a `SPECIFICATION` that names other definitions. Run it with `--corpus symbolic-nested-specification --tier all`.
+- `symbolic-step` (`conformance/corpus/symbolic-step/`, `examples-manifest` layout): action properties in the symbolic strategies. Run it with `--corpus symbolic-step --tier all`.
 - `symbolic-induction` (`conformance/corpus/symbolic-induction/`, `examples-manifest` layout): inductive steps as TLC models, starting from every state that satisfies the candidate. Run it with `--corpus symbolic-induction --tier all`.
+- `let-constant-action` (`conformance/corpus/let-constant-action/`, `examples-manifest` layout): a constant definition used as an action through `LET`. Run it with `--corpus let-constant-action --tier all`.
 - `substitution-recursion` (`conformance/corpus/substitution-recursion/`, `examples-manifest` layout): a cfg substitution that makes a definition call itself. Run it with `--corpus substitution-recursion --tier all`.
 - `substitution-standard-set` (`conformance/corpus/substitution-standard-set/`, `examples-manifest` layout): a cfg substitution naming a standard set that also has a cfg value. Run it with `--corpus substitution-standard-set --tier all`.
 - `isfinite-nonset` (`conformance/corpus/isfinite-nonset/`, `examples-manifest` layout): `IsFiniteSet` of numbers, Booleans, strings, model values and functions. Run it with `--corpus isfinite-nonset --tier all`.
@@ -719,3 +726,22 @@ It covers every corpus with model goldens and writes `DIR/record.json`: per
 strategy, the totals, every disagreement and the refusal reasons ranked by
 models affected. The committed record is
 `conformance/studies/symbolic-lane.json`.
+
+## Scoreboard
+
+`conformance/studies/scoreboard.json` is the 0.3 work queue: construct and
+configuration rows graded on the `scoreboard` corpus, command rows checked
+against the pinned `--help`, and every Examples and holdout specification with
+its scope, each strategy's outcome and every blocker. A row blocker is found by
+reading the source text, so it can miss or over-count a use. A row passes only
+on `agree`, and `symbolic-path` agreement is bounded and verdict-only. Rebuild
+it from a lane run on the same machine:
+
+```sh
+python3 scripts/symbolic-lane.py run --out EMPTY_DIR
+python3 scripts/scoreboard.py EMPTY_DIR/*/*.json --sha "$(git rev-parse HEAD)"
+```
+
+For the second blockers of temporal specifications, run the same corpora again
+with `--dive-bin scripts/dive-without-properties.py` and pass those reports as
+`--after-property`.

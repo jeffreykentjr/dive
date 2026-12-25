@@ -1889,6 +1889,42 @@ TLC reports "The action formula A appearing in a WF_v(A) or SF_v(A) operator doe
 
 ---
 
+## D-070: EXCEPT at a model value
+
+With `m1` an untyped model value, `[<<0, 1>> EXCEPT ![m1] = 2]` is `<<0, 1>>`
+in TLA+: `m1` differs from every value, so it is not in the domain. TLC stops
+with an error on a tuple, a record or a function on an interval such as `0..1`,
+and leaves functions on the other sets we tried, such as `{1, 3}`, unchanged.
+
+| Mode | Behavior |
+|---|---|
+| **Default** | Symbolic checking leaves the value unchanged. `dive check` does so for a record, and stops on a tuple or a function on an interval. |
+| `--compat=tlc` | Symbolic checking reports `unsupported` for a tuple, a record, or a function on an empty domain or on consecutive integers. TLC accepts some such domains written as sets, such as `{0, 1}`. `dive check` accepts the record. |
+## D-071: A constant that is both substituted and a target
+
+```tla
+---- MODULE M ----
+EXTENDS Naturals
+B == 0 + 1
+====
+---- MODULE Spec ----
+EXTENDS Naturals, M
+E == 4
+H == 0
+```
+
+```
+CONSTANTS
+    H <- B
+    B <- [M] E
+```
+
+dive reads `H` as the body of `B`, which is 1, and `B` as `E`, which is 4.
+TLC reads 1 for both, because computing the constant `H` overwrites the entry
+on `B`. This holds under `--compat=tlc` too.
+
+---
+
 ## D-069: A self-referential substitution that never stops
 
 ```tla
@@ -2760,10 +2796,11 @@ clock at every evaluation is a [compat gap](#compat-gaps).
 
 ## D-067 Symbolic checks do not apply `VIEW`
 
-TLC treats two states with the same `VIEW` value as one, and so does
-`dive check --compat=tlc`. The symbolic strategies check every state, so their
-counts are counts of states, and they report a violation that the view hides
-from TLC, as `dive check` in its default profile does. Each row names `VIEW` in
+TLC treats two states with the same `VIEW` value as one. `dive check` does so
+only where it can prove that this hides nothing, also under `--compat=tlc` (a
+compat gap, [D-058](#compat-gaps)). The symbolic strategies check every state,
+so their counts are counts of states, and they report a violation that the
+view hides from TLC, as `dive check` does. Each row names `VIEW` in
 `not_applied`.
 
 TLC ends with an error where a view fails. A `symbolic`, `compiled` or `auto`
@@ -2773,3 +2810,11 @@ Proofs, path queries, occupancy search and checks of several revisions admit
 only a view that cannot fail: state variables and literals, in tuples, records
 and definitions without parameters. With
 `--compat=tlc` the symbolic strategies refuse a configuration that has `VIEW`.
+
+## D-072 SMT reports no verdict where an evaluation may fail
+
+`dive check --strategy smt` does not model the order in which TLC visits the
+elements of a set. A model such as `\E i \in {1, 2} : i = 1 \/ 1 \div (i - 2) = 5`
+passes TLC and reports `inconclusive` here. So does a comparison such as
+`{1} = {"a", "b"}`, which TLC settles by size. Check it with the default
+strategy.

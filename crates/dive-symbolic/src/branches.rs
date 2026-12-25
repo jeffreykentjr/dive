@@ -217,10 +217,26 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         Expr::Apply { callee, args } => {
             let args: &[Arg] = args;
             let (body, frame) = applied(cx, call, callee, args)?;
-            return recurse(cx, call, body, &frame, call.action_conjunct, emit);
+            let walked = recurse(cx, call, body, &frame, call.action_conjunct, emit);
+            return core::named_recursion(cx, &frame, walked);
         }
         Expr::Junction { kind, items, .. } => {
             return junction(cx, call, node.level, *kind, items, emit);
+        }
+        // `lab :: e` is `e`, in action position too.
+        Expr::Label { body, .. } => {
+            return recurse(cx, call, *body, call.env, call.action_conjunct, emit);
+        }
+        // `CHOOSE` names a value, not a choice of successors: TLC evaluates
+        // it and tests the one Boolean.
+        Expr::Quant {
+            kind: QuantKind::Choose,
+            ..
+        } if !call.init => {
+            let value = evaluated(cx, call, call.expr)?;
+            let holds = dialect::boolean(cx, &value)?;
+            let active = cx.manager.and(&call.guard, &holds)?;
+            return emit(cx, active, call.assigned);
         }
         // Out of line, so that this recursive walk keeps a small frame.
         Expr::Quant { kind, bounds, body } if !call.init && node.level == Level::State => {
@@ -469,7 +485,10 @@ fn walk_arm(
     guard: Bdd,
     emit: &mut EmitBranch<'_>,
 ) -> Result<(), Error> {
-    if false_arm(cx, call, formula)? {
+    // A recursive action ends where no state takes the arm.
+    if (call.env.unrolling.is_some() && cx.manager.is_false(&guard))
+        || false_arm(cx, call, formula)?
+    {
         return Ok(());
     }
     // TLC walks the selected arm in the IF's or CASE's own position.

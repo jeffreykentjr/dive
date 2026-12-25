@@ -87,10 +87,11 @@ fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention), String> {
         Some("occupancy") => StrategyKind::Occupancy,
         Some("compiled") => StrategyKind::Compiled,
         Some("symbolic-path") => StrategyKind::SymbolicPath,
+        Some("smt") => StrategyKind::Smt,
         Some("finite-induction") => StrategyKind::FiniteInduction,
         _ => {
             return Err(
-                "--strategy expects auto, symbolic, occupancy, compiled, finite-induction or symbolic-path"
+                "--strategy expects auto, symbolic, occupancy, compiled, finite-induction, symbolic-path or smt"
                     .to_owned(),
             );
         }
@@ -136,6 +137,15 @@ fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention), String> {
                 .map_err(|_| "--k-induction exceeds the largest induction length".to_owned())?,
             families.path.receipt(),
         ),
+        StrategyKind::Smt => Strategy::smt(
+            flags
+                .path_bounds
+                .first()
+                .map(|bound| u32::try_from(*bound))
+                .transpose()
+                .map_err(|_| "--path-bound exceeds the largest path bound".to_owned())?,
+            families.path.solver.take(),
+        ),
         _ => Strategy::Symbolic,
     };
     let mut request = CheckRequest::new(module, config, strategy);
@@ -159,9 +169,23 @@ fn rejected(
     err: &mut impl std::io::Write,
 ) -> Option<ExitCode> {
     let revision = request.revisions.iter().find(|revision| {
-        dive_api::analyze_file(&revision.module, &dive_api::AnalyzeOptions::default())
-            .is_ok_and(|report| !report.accepted())
+        let search = dive_api::AnalyzeOptions {
+            library_paths: revision.library_paths.clone(),
+            after_standard: revision.module_paths.clone(),
+        };
+        dive_api::analyze_file(&revision.module, &search).is_ok_and(|report| !report.accepted())
     })?;
+    Some(core_report(request, revision, args, out, err))
+}
+
+/// `dive check` of `revision`, in the request's profile and output format.
+fn core_report(
+    request: &CheckRequest,
+    revision: &symbolic::Revision,
+    args: &[String],
+    out: &mut impl std::io::Write,
+    err: &mut impl std::io::Write,
+) -> ExitCode {
     let mut core = vec![
         revision.module.to_string_lossy().into_owned(),
         "--config".to_owned(),
@@ -170,11 +194,19 @@ fn rejected(
     if auto::json_output(args) {
         core.extend(["--output".to_owned(), "json".to_owned()]);
     }
+    for (flag, directories) in [
+        ("--library-path", &revision.library_paths),
+        ("--module-path", &revision.module_paths),
+    ] {
+        for directory in directories {
+            core.extend([flag.to_owned(), directory.to_string_lossy().into_owned()]);
+        }
+    }
     core.push(format!(
         "--compat={}",
         if request.compat_tlc { "tlc" } else { "dive" }
     ));
-    Some(super::check_command(&core, out, err))
+    super::check_command(&core, out, err)
 }
 
 /// Whether the request runs in the TLC profile, from `--compat` (`flag`)
@@ -222,6 +254,23 @@ pub(super) fn run(
     {
         return status;
     }
+    let profile = if request.compat_tlc {
+        symbolic::Profile::Tlc
+    } else {
+        symbolic::Profile::Default
+    };
+    let mut warnings = Vec::new();
+    for (index, revision) in request.revisions.iter().enumerate() {
+        match symbolic::startup(revision, profile) {
+            symbolic::Startup::Warnings(found) => warnings.extend(found),
+            // `auto` reaches Core on its own. A later `--recheck` revision
+            // is reached only after the ones before it are reported.
+            symbolic::Startup::CoreReports if core.is_none() && index == 0 => {
+                return core_report(&request, revision, args, out, err);
+            }
+            symbolic::Startup::CoreReports => {}
+        }
+    }
     let mut request = request;
     request.budget.cancel = Some(super::signals::flag());
     // One table for every strategy: the exit code is Core's for the same
@@ -233,7 +282,13 @@ pub(super) fn run(
     });
     match checked {
         Err(error) => super::simulation_usage_error(err, error.message()),
-        Ok(Outcome::Done(status)) => ExitCode::from(exit.code(status, convention)),
+        Ok(Outcome::Done(status)) => {
+            // An `auto` run that goes on to Core prints what `dive check` does.
+            for warning in &warnings {
+                let _ = writeln!(err, "Warning: {warning}");
+            }
+            ExitCode::from(exit.code(status, convention))
+        }
         Ok(Outcome::UseCore { reason, .. }) => match (&core, request.revisions.first()) {
             (Some(core), Some(revision)) => {
                 // Core gets what is left of the invocation's time limit.

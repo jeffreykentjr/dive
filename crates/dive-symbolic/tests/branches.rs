@@ -79,6 +79,7 @@ fn document(source: &str, constants: &[serde_json::Value]) -> Outcome<SymbolicIn
         overrides: BTreeMap::new(),
         profile: dive_symbolic::input::Profile::Tlc,
         specification: None,
+        init_properties: Vec::new(),
         step_properties: None,
         symmetry: None,
         ir,
@@ -189,7 +190,8 @@ fn shapes() -> Vec<(String, Option<u32>)> {
             format!(r"(IF x=x THEN {GUARD} ELSE FALSE) /\ {KEEP}"),
             Some(3),
         ),
-        (format!(r"(x=x => {GUARD}) /\ {KEEP}"), None),
+        (format!(r"(x=x => {GUARD}) /\ {KEEP}"), Some(3)),
+        (format!(r"(x = A \/ (TRUE /\ {GUARD})) /\ {KEEP}"), Some(4)),
         (format!(r"(\A i \in Colors : {GUARD}) /\ {KEEP}"), None),
         (format!(r"UNCHANGED x /\ {GUARD} /\ UNCHANGED got"), Some(3)),
         (format!(r"UNCHANGED x /\ UNCHANGED got /\ {GUARD}"), None),
@@ -270,21 +272,12 @@ fn refused_action_shapes_name_the_python_reason() -> Outcome<()> {
             "CASE with no conditions true",
         ),
         (
-            format!(r"(x=x => {GUARD}) /\ {KEEP}"),
-            "unsupported action guard: Implies",
-        ),
-        (
             format!(r"(\A i \in Colors : {GUARD}) /\ {KEEP}"),
             "unsupported action guard: Quant",
         ),
         (
             format!(r"Forced({STATE_GUARD})"),
             "unsupported action guard: Local",
-        ),
-        (
-            // An arm that may branch is not one path.
-            format!(r"(x = A \/ (TRUE /\ {GUARD})) /\ {KEEP}"),
-            "unsupported action guard: Junction",
         ),
     ];
     for (action, reason) in cases {

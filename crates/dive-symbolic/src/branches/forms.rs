@@ -1,11 +1,13 @@
 //! The hook for expression forms the action walk has no arm for: support for
 //! one is added here, not in [`super::base`].
 
-use dive_ir::Expr;
+use dive_ir::{Expr, ExprId, Level};
 
-use super::Call;
-use crate::dialect::EmitBranch;
+use super::guard::one_test;
+use super::{Call, evaluated};
+use crate::dialect::{self, EmitBranch};
 use crate::error::Error;
+use crate::eval;
 use crate::model::Cx;
 
 /// Walks `expr` as an action, and says whether it did. A form not taken here
@@ -14,15 +16,50 @@ use crate::model::Cx;
 /// # Errors
 ///
 /// The walk's errors.
-#[allow(
-    clippy::unnecessary_wraps,
-    reason = "the forms added here evaluate, which can fail"
-)]
 pub(super) fn walk(
-    _cx: &mut Cx<'_>,
-    _call: &Call<'_>,
-    _expr: &Expr,
-    _emit: &mut EmitBranch<'_>,
+    cx: &mut Cx<'_>,
+    call: &Call<'_>,
+    expr: &Expr,
+    emit: &mut EmitBranch<'_>,
 ) -> Result<bool, Error> {
-    Ok(false)
+    match expr {
+        Expr::Implies(premise, conclusion) => implication(cx, call, *premise, *conclusion, emit),
+        _ => Ok(false),
+    }
+}
+
+/// `A => B` with a `B` that may branch, while a variable is unassigned:
+/// TLC's `getNextStates` takes one step where `A` is false and walks `B`
+/// where it holds.
+fn implication(
+    cx: &mut Cx<'_>,
+    call: &Call<'_>,
+    premise: ExprId,
+    conclusion: ExprId,
+    emit: &mut EmitBranch<'_>,
+) -> Result<bool, Error> {
+    if call.init
+        || call.assigned.len() >= cx.model.names.len()
+        || eval::node(cx.ir, call.expr)?.level != Level::State
+        || one_test(cx.ir, eval::node(cx.ir, conclusion)?)?
+    {
+        return Ok(false);
+    }
+    let value = evaluated(cx, call, premise)?;
+    let holds = dialect::boolean(cx, &value)?;
+    let fails = cx.manager.not(&holds)?;
+    let vacuous = cx.manager.and(&call.guard, &fails)?;
+    if !cx.manager.is_false(&vacuous) {
+        emit(cx, vacuous, call.assigned)?;
+    }
+    let taken = Call {
+        expr: conclusion,
+        env: call.env,
+        init: false,
+        guard: cx.manager.and(&call.guard, &holds)?,
+        assigned: call.assigned,
+        action_conjunct: call.action_conjunct,
+    };
+    cx.nested(|cx| dialect::branches(cx, &taken, emit))?;
+    Ok(true)
 }

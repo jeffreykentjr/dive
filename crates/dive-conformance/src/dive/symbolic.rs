@@ -23,7 +23,10 @@
 //!   compared;
 //! - D-030: a refutation may name another violation than TLC's when it is at
 //!   a depth no greater than TLC's and its word validates. It is reported as
-//!   `expected-divergence`, never as agreement.
+//!   `expected-divergence`, never as agreement;
+//! - D-062, D-067 and D-070, each for the models named with its rule.
+//!
+//! A divergence is excused only in the default profile.
 //!
 //! `auto`'s Core fallback takes no `--seed` or `--fp`, so a fallback is run a
 //! second time with the goldens' `--seed 0 --fp 0`. Fallbacks are graded
@@ -204,6 +207,20 @@ fn row_result(
                 );
             }
         }
+        "action-property-violation" => {
+            let word = &row["trace"];
+            result.trace = word["states"].as_array().map(|states| Trace {
+                length: states.len() as u64,
+                ending: TraceEnding::Finite,
+                json: Some(word.clone()),
+                steps: None,
+                omitted: None,
+                json_unavailable: None,
+            });
+            result.verdict = Verdict::ActionPropertyViolation;
+            result.violated_property = row["ending"]["name"].as_str().map(str::to_owned);
+            result.error_class = Some("TLC_ACTION_PROPERTY_VIOLATED_BEHAVIOR".to_owned());
+        }
         "assumption-failure" => {
             let reason = reason();
             let falsified = reason
@@ -378,8 +395,10 @@ impl SymbolicImplementation {
 
 /// Drops the counts a row does not report: after a violation, and on paths.
 fn mask(strategy: SymbolicStrategy, result: &OracleResult, diffs: &mut Vec<FieldDiff>) {
-    if result.engine.is_none() && (refutation(result.verdict) || strategy == SymbolicStrategy::Path)
-    {
+    // An action property's counterexample reports no counts either. D-030
+    // does not extend to it.
+    let refuted = refutation(result.verdict) || result.verdict == Verdict::ActionPropertyViolation;
+    if result.engine.is_none() && (refuted || strategy == SymbolicStrategy::Path) {
         diffs.retain(|d| !(d.field.starts_with("counts.") && d.actual.is_null()));
     }
 }
@@ -419,6 +438,66 @@ fn d062(
         && result.exit_code == Some(0)
         && diffs.iter().all(covered))
     .then(|| "expected divergence D-062: the invariant holds".to_owned())
+}
+
+/// The two models whose `VIEW` hides a state that breaks `Small`, four states
+/// deep, from TLC.
+const D067_MODELS: [&str; 2] = [
+    "specifications/ViewComputed/ViewComputed.cfg",
+    "specifications/ViewHides/ViewHides.cfg",
+];
+
+/// D-067: the strategies do not apply `VIEW`, so they report the violation it
+/// hides from TLC. The trace has been validated, or `diffs` would say not.
+fn d067(
+    model: &str,
+    golden: &OracleResult,
+    result: &OracleResult,
+    diffs: &[FieldDiff],
+) -> Option<String> {
+    let covered = [
+        "verdict",
+        "error_class",
+        "exit_code",
+        "trace.length",
+        "trace.ending",
+    ];
+    (D067_MODELS.contains(&model)
+        && golden.verdict == Verdict::Success
+        && result.verdict == Verdict::SafetyViolation
+        && canonical(result)
+        && result.violated_property.as_deref() == Some("Small")
+        && result.trace.as_ref().is_some_and(|t| t.length == 4)
+        && diffs.iter().all(|d| covered.contains(&d.field.as_str())))
+    .then(|| "expected divergence D-067: the VIEW is not applied".to_owned())
+}
+
+/// The model whose `EXCEPT` of a tuple at a model value TLC cannot evaluate.
+const D070_MODEL: &str = "specifications/ModelKeyOnSequence/ModelKeyOnSequence.cfg";
+
+/// D-070: the strategies leave the tuple unchanged, so the model's two states
+/// pass. A count may be missing, as on paths, but not different.
+fn d070(
+    model: &str,
+    golden: &OracleResult,
+    result: &OracleResult,
+    diffs: &[FieldDiff],
+) -> Option<String> {
+    let covered = |diff: &FieldDiff| {
+        let count = |n: u64| diff.actual.is_null() || diff.actual == n;
+        match diff.field.as_str() {
+            "verdict" | "error_class" | "exit_code" => true,
+            "counts.distinct_states" | "counts.depth" => count(2),
+            "counts.states_generated" => count(3),
+            _ => false,
+        }
+    };
+    (model == D070_MODEL
+        && golden.verdict == Verdict::EvaluationError
+        && result.verdict == Verdict::Success
+        && result.exit_code == Some(0)
+        && diffs.iter().all(covered))
+    .then(|| "expected divergence D-070: the tuple is unchanged".to_owned())
 }
 
 /// D-030: another violation than TLC's, no deeper than TLC's. It is reported
@@ -506,14 +585,15 @@ impl Implementation for SymbolicImplementation {
         result: &OracleResult,
         diffs: &[FieldDiff],
     ) -> Option<String> {
-        if !Self::own(result) {
+        // The divergences are authorized for the default profile only: under
+        // the TLC profiles every difference is a finding.
+        if !Self::own(result) || !matches!(self.profile(), Some(Profile::Dive)) {
             return None;
         }
-        // D-062 is registered for the default profile only.
-        matches!(self.profile(), Some(Profile::Dive))
-            .then(|| d062(model, golden, result, diffs))
-            .flatten()
+        d062(model, golden, result, diffs)
             .or_else(|| d030(golden, result, diffs))
+            .or_else(|| d067(model, golden, result, diffs))
+            .or_else(|| d070(model, golden, result, diffs))
     }
 
     fn trace_validated(
@@ -538,7 +618,10 @@ impl Implementation for SymbolicImplementation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compare::{CompareContext, diff_results};
     use crate::dive::DiveEngine;
+    use crate::trace_check::{tlc_document, validate_counterexample};
+    use dive_api::trace::{Ending, SpecModel, TraceDoc, TraceOptions};
     use serde_json::json;
 
     fn result(row: &Value) -> Option<OracleResult> {
@@ -610,6 +693,63 @@ mod tests {
         }
     }
 
+    fn goldens_under(dir: &Path, found: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                goldens_under(&path, found)?;
+            } else if path.to_string_lossy().ends_with(".cfg.json") {
+                found.push(path);
+            }
+        }
+        Ok(())
+    }
+
+    /// A mutant that calls every model safe, in the strategy's own word, must
+    /// agree with none of the scoreboard goldens that TLC did not pass.
+    #[test]
+    fn a_constant_safe_mutant_agrees_with_no_failing_golden() -> Result<()> {
+        use SymbolicStrategy::{Auto, Compiled, Path as Paths, Symbolic};
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../conformance/golden/tlc-2026.10.06.014338/scoreboard");
+        let mut files = Vec::new();
+        goldens_under(&dir, &mut files).map_err(|e| crate::error::Error::io(&dir, &e))?;
+        let context = CompareContext {
+            workers: 1,
+            counts_comparable: true,
+        };
+        let mut failing = 0;
+        for file in files {
+            let golden = crate::golden::read_model_golden(&file)?;
+            if golden.result.verdict == Verdict::Success {
+                continue;
+            }
+            failing += 1;
+            for (strategy, word) in [
+                (Paths, "bounded-safe"),
+                (Symbolic, "success"),
+                (Compiled, "success"),
+                (Auto, "success"),
+            ] {
+                let row = json!({"verdict": word});
+                let Some(safe) = asked(strategy, Some(&golden.result), &row) else {
+                    continue;
+                };
+                let mut diffs = diff_results(&golden.result, &safe, context);
+                mask(strategy, &safe, &mut diffs);
+                let model = &golden.model.id;
+                assert_ne!(diffs, [], "{model} {}", strategy.name());
+                assert!(d030(&golden.result, &safe, &diffs).is_none(), "{model}");
+                assert!(
+                    d062(model, &golden.result, &safe, &diffs).is_none(),
+                    "{model}"
+                );
+            }
+        }
+        assert!(failing > 0);
+        Ok(())
+    }
+
     #[test]
     fn a_model_with_no_behavior_has_no_paths_to_bound() {
         let mut golden = bare(Verdict::Success, Some(0), String::new());
@@ -644,6 +784,74 @@ mod tests {
                 None
             ))
         );
+    }
+
+    #[test]
+    fn a_broken_action_property_maps_and_is_not_covered_by_d030() {
+        let row = json!({"verdict": "action-property-violation",
+            "ending": {"kind": "property", "name": "Small"}, "trace": {"states": [0, 1]}});
+        let mut broken =
+            result(&row).unwrap_or_else(|| bare(Verdict::Success, None, String::new()));
+        broken.exit_code = Some(13);
+        assert_eq!(broken.verdict, Verdict::ActionPropertyViolation);
+        assert_eq!(broken.violated_property.as_deref(), Some("Small"));
+        assert_eq!(broken.trace.as_ref().map(|t| t.length), Some(2));
+        let golden = refuted("Safe", 3, 12);
+        let diffs = [diff("violated_property", json!("Small"))];
+        assert!(d030(&golden, &broken, &diffs).is_none());
+        let mut diffs = vec![diff("counts.depth", Value::Null)];
+        mask(SymbolicStrategy::Symbolic, &broken, &mut diffs);
+        assert_eq!(diffs, []);
+    }
+
+    /// The refutation counts only if the harness validates its trace and its
+    /// property is TLC's.
+    #[test]
+    #[allow(clippy::expect_used, reason = "test fixtures")]
+    fn an_action_property_refutation_needs_a_valid_trace_and_tlcs_name() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let golden = crate::golden::read_model_golden(&root.join(
+            "conformance/golden/tlc-2026.10.06.014338/symbolic-step/specifications/StepRejected/StepRejected.cfg.json",
+        ))
+        .expect("golden")
+        .result;
+        let dir = root.join("conformance/corpus/symbolic-step/specifications/StepRejected");
+        let spec = SpecModel::load(
+            &dir.join("StepRejected.tla"),
+            &dir.join("StepRejected.cfg"),
+            &TraceOptions::default(),
+        )
+        .expect("model");
+        let (_, trace) = spec.read(&tlc_document(&golden).expect("TLC document"));
+        let document = spec.to_doc(&trace.expect("trace")).expect("document");
+
+        let judge = |name: &str, document: &TraceDoc| {
+            let mut word = document
+                .clone()
+                .with_ending(Ending::Property(name.into()))
+                .to_json();
+            // A strategy's row lists its states where `TraceDoc` does.
+            let row = json!({"verdict": "action-property-violation",
+                "ending": {"kind": "property", "name": name}, "trace": word.take()});
+            let mut found = result(&row).expect("a result");
+            found.exit_code = golden.exit_code;
+            let context = CompareContext {
+                workers: 1,
+                counts_comparable: true,
+            };
+            let mut diffs = diff_results(&golden, &found, context);
+            mask(SymbolicStrategy::Symbolic, &found, &mut diffs);
+            (
+                diffs,
+                validate_counterexample(&spec, &found, &golden).validated,
+            )
+        };
+        assert_eq!(judge("Small", &document), (Vec::new(), true));
+        let (diffs, validated) = judge("Other", &document);
+        assert!(!validated && diffs.iter().any(|d| d.field == "violated_property"));
+        let mut tampered = document.clone();
+        tampered.states[1].insert("x".to_owned(), json!(1));
+        assert!(!judge("Small", &tampered).1);
     }
 
     #[test]
@@ -734,7 +942,7 @@ mod tests {
     }
 
     #[test]
-    fn d062_is_excused_only_in_the_default_profile() {
+    fn divergences_are_excused_only_in_the_default_profile() {
         let mut implementation = SymbolicImplementation {
             dive: DiveImplementation {
                 options: Vec::new(),
@@ -751,6 +959,49 @@ mod tests {
         let golden = bare(Verdict::EvaluationError, Some(75), String::new());
         let good = bare(Verdict::Success, Some(0), String::new());
         let diffs = [diff("verdict", json!("success"))];
+        let unsafe_golden = refuted("Safe", 3, 12);
+        let another = refuted("Other", 3, 12);
+        let renamed = [diff("violated_property", json!("Other"))];
+        implementation.dive.profile = Profile::Dive;
+        assert!(
+            implementation
+                .excuse("M.cfg", &unsafe_golden, &another, &renamed)
+                .is_some()
+        );
+        for profile in [Profile::Tlc, Profile::TlcWithOverrides(Vec::new())] {
+            implementation.dive.profile = profile;
+            assert!(
+                implementation
+                    .excuse("M.cfg", &unsafe_golden, &another, &renamed)
+                    .is_none()
+            );
+        }
+        let holds = bare(Verdict::Success, Some(0), String::new());
+        let mut hidden = refuted("Small", 4, 12);
+        hidden.error_class = Some("TLC_INVARIANT_VIOLATED_BEHAVIOR".to_owned());
+        let seen = [diff("verdict", json!("safety-violation"))];
+        let cases = D067_MODELS
+            .map(|model| (model, &holds, &hidden, &seen))
+            .into_iter()
+            .chain([(D070_MODEL, &golden, &good, &diffs)]);
+        for (model, golden, result, diffs) in cases {
+            implementation.dive.profile = Profile::Dive;
+            let excused = |i: &SymbolicImplementation, m: &str, d: &[FieldDiff]| {
+                i.excuse(m, golden, result, d).is_some()
+            };
+            assert!(excused(&implementation, model, diffs), "{model}");
+            // Another model, or a trace the validator did not accept.
+            assert!(!excused(&implementation, "M.cfg", diffs));
+            for field in ["trace.validated", "trace.invalid"] {
+                let mut unproved = diffs.to_vec();
+                unproved.push(diff(field, json!(false)));
+                assert!(!excused(&implementation, model, &unproved));
+            }
+            for profile in [Profile::Tlc, Profile::TlcWithOverrides(Vec::new())] {
+                implementation.dive.profile = profile;
+                assert!(!excused(&implementation, model, diffs));
+            }
+        }
         for model in D062_MODELS {
             implementation.dive.profile = Profile::Dive;
             assert!(

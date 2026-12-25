@@ -9,7 +9,15 @@ use crate::symbolic_golden::{self, Checked};
 
 #[test]
 fn a_configured_standard_set_is_read() -> Checked {
-    for name in ["ConfiguredNat", "ConfiguredNatChoice", "ConfiguredInt"] {
+    for (name, holds) in [
+        ("ConfiguredNat", true),
+        ("ConfiguredNatChoice", false),
+        ("ConfiguredInt", true),
+        ("CopyKeepsNat", false),
+        ("CopyKeepsInt", false),
+        ("CopyBesideRoot", true),
+        ("CopyBesideSubstitution", false),
+    ] {
         let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../conformance/corpus/symbolic-standard-sets/specifications")
             .join(name);
@@ -17,13 +25,13 @@ fn a_configured_standard_set_is_read() -> Checked {
         let config = std::fs::read_to_string(folder.join(format!("{name}.cfg")))?;
         let module = module.replace(&format!("MODULE {name}"), "MODULE Model");
         let (core, status, row) = symbolic_golden::inline(name, &module, &config)?;
-        if name == "ConfiguredNatChoice" {
-            assert_eq!(core["verdict"], "invariant-violation", "{name}: {core}");
-            assert_eq!(status, Status::Violation, "{name}: {row:?}");
+        let (verdict, expected) = if holds {
+            ("success", Status::Success)
         } else {
-            assert_eq!(core["verdict"], "success", "{name}: {core}");
-            assert_eq!(status, Status::Success, "{name}: {row:?}");
-        }
+            ("invariant-violation", Status::Violation)
+        };
+        assert_eq!(core["verdict"], verdict, "{name}: {core}");
+        assert_eq!(status, expected, "{name}: {row:?}");
     }
     Ok(())
 }

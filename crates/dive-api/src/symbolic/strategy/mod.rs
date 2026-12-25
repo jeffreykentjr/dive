@@ -7,4 +7,5 @@ pub(super) mod finite_induction;
 pub(super) mod occupancy;
 pub(super) mod path;
 pub(super) mod property;
+pub(super) mod smt;
 pub(super) mod symbolic;

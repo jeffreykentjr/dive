@@ -20,17 +20,33 @@ independent trace validator before it is reported.
 | `--strategy occupancy` | Exhaustive search over population counts of interchangeable processes | `dive-occupancy-report-v1` |
 | `--strategy finite-induction` | A portable certificate that a finite predicate is inductive | `dive-finite-induction-report-v1` |
 | `--strategy symbolic-path` | Exact-depth path queries and k-induction over one relation | `strategy: "symbolic-path"` rows |
+| `--strategy smt` | Bounded paths, or induction, by an SMT solver, with unbounded integers | `strategy: "smt"` rows |
 
 Named inductive predicates and source obligations are checked from Rust
 ([below](#named-induction-and-source-obligations)).
 
-A symbolic strategy checks safety only: invariants and deadlock. Temporal
+A symbolic strategy checks safety only: invariants, deadlock and, where noted
+below, action properties. Temporal
 properties, fairness and expressions outside the
 supported fragment are refused by name
 ([what is refused](#what-is-refused-by-name)). For those, run `dive check`
 without `--strategy`. `--strategy symbolic` also applies `ACTION_CONSTRAINT`, as TLC does, when it
 searches one revision exhaustively, and so does `--strategy symbolic-path`; the
 other strategies refuse it, and `auto` runs Core.
+
+Action properties, `PROPERTY [][A]_v`, are checked by that exhaustive
+`symbolic` search, without symmetry, and by `symbolic-path` within its bounds
+and in its induction step. As in TLC, every step is checked, also one to a
+state already reached, one that leaves the `CONSTRAINT` and one an
+`ACTION_CONSTRAINT` rejects. A violation is `verdict:
+"action-property-violation"`, exit 13, with a validated trace that ends on the
+violating step. `PROPERTY []P` for a state predicate `P` is checked as an
+invariant. The other strategies refuse action properties, and `auto` runs Core.
+
+A specification used as a property, `PROPERTY Abs!Spec` of an `INSTANCE` or a
+formula `Init /\ [][A]_v`, is checked the same way: its initial predicate on
+every initial state (`verdict: "property-violation"` with a one-state trace)
+and its steps as an action property.
 
 ## A first check
 
@@ -90,7 +106,8 @@ the bound from a configured invariant: the one `--type-invariant NAME` names,
 otherwise `TypeInvariant`, otherwise the first configured invariant that bounds
 every variable finitely, such as `TypeOK`. The checker verifies that every initial
 state and every successor fits the layout. A bound never silently drops a
-state: a value outside the layout is a named refusal.
+state: a reached step that leaves it is checked over a layout inferred from
+Init, described below, or refused by name.
 
 `--strategy symbolic` also accepts an action that leaves the layout only
 from states the search never reaches, as CoffeeCan's
@@ -99,16 +116,32 @@ white = 2` while every reachable can holds at most `MaxBeanCount` beans. It
 records the states the step leaves from and refuses with `reachable source
 emits an assignment outside finite layout` only when it reaches one that its
 `CONSTRAINT` admits. `--prove-inductive` and `--verify-predicate` refuse the
-same way when the predicate holds such a state. The compiled, occupancy and
+same way when the predicate holds such a state. The occupancy and
+records the states the step leaves from. When it reaches one that its
+`CONSTRAINT` admits, it searches again over an inferred layout, so a state
+that breaks the invariant is reported as its violation with a trace;
+`symbolic-path` does the same. Where no inferred layout holds the values, as
+under `SYMMETRY` or when a value changes kind, it refuses with `reachable
+source emits an assignment outside finite layout`, as it does with
+`--order-by-path`, `--single-partition` or `--write-predicate`. With
+`--refine-domains` the row of the inferred search has no refinement fields.
+`--prove-inductive` and `--verify-predicate` refuse the same way when the
+predicate holds such a state. The compiled, occupancy and
 property-proof routes, and any check under `SYMMETRY`, still refuse such an
-action with `scalar assignment outside finite layout`.
+action with `scalar assignment outside finite layout`; the compiled strategy
+infers a layout instead.
 
 When it chooses such an invariant, the row's `layout` is `invariant:NAME`; the
 invariant is still checked, so a state outside it is its violation or a named
-refusal. Without one, `--strategy symbolic-path` and a property proof infer
-the layout from Init, and the other strategies refuse. A symbolic path also
-checks again over an inferred layout when a state leaves the chosen one
-(`layout: "inferred"`).
+refusal, never a success that drops it. When no invariant gives a finite layout, as with `x \in Nat`, a
+variable it does not declare, or no type invariant at all,
+`--strategy symbolic`, `symbolic-path` and a property proof infer the layout
+from Init and grow it by the values reached states assign (`layout:
+"inferred"`). `symbolic` does not do this under `SYMMETRY`, `--prove-inductive`
+or a predicate file. `--strategy compiled` infers the layout the same way, also
+not under `SYMMETRY`, so an inferred layout wider than 32 bits is refused. The
+occupancy strategy does not infer one. A symbolic path also checks again over
+an inferred layout when a state leaves the chosen one.
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
@@ -194,7 +227,12 @@ choices, except for an `Init` that gives each variable its own `x \in S` or
 `x = e` over values of the layout: that one is built directly, whatever the
 number of initial states. `Next` may use bounded choices, disjunction,
 `UNCHANGED` of variables and of tuples and definitions of them at any depth,
-such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions, conjuncts that
+such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions or as a value
+(without `OTHER`, a reached state with no true guard is refused), labels,
+`RECURSIVE`
+operators, whose recursion must end in the states that reach it (`--strategy
+compiled` answers `unsupported` for a deadlock through a recursive action,
+which Core cannot replay), conjuncts that
 apply a standard operator the checker reads, such as
 `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through indices and record
 fields with any number of clauses, also an index that depends on the state,
@@ -423,6 +461,16 @@ fails, it computes a closed predicate over the variables the property depends
 on, or finds a concrete counterexample. The row has format
 `dive-property-proof-v1` and names the `property`.
 
+A counterexample from a property proof is validated against the proved
+invariant alone. `dive validate-trace` on its `--trace` file with the full
+config can fail, because another invariant breaks earlier in the trace.
+
+Where another invariant or a deadlock could come first, the proof searches the
+model as `dive check` does and reports the first failure. If a time or memory
+budget stops that search, the row keeps the violation the proof found and
+validated, and `core_search_stopped` names the stop; an earlier failure may
+exist.
+
 The proved set holds `Init` and every successor of its admitted states,
 including successors a `CONSTRAINT` excludes, so it holds every state
 `dive check` would check. Each other configured invariant is checked on it:
@@ -434,20 +482,27 @@ naming the first. The check is conservative: an invariant that holds on every
 reachable state but not on the whole proved set is unchecked. Run
 `--property-proof` for it, or a search, to decide it.
 
-With deadlock checking on (the default), the proved set is also checked for
-deadlock: `deadlock` is `proved` when every state of the set that satisfies
-the `CONSTRAINT` enables an action, and `unchecked` when one does not; the
-proof is then `inconclusive` and the run ends `unsupported` (exit code 3),
-naming the deadlock when no invariant is unchecked. This is conservative in
-the same way: a stuck state the set holds but no behavior reaches leaves
-deadlock unchecked. With `CHECK_DEADLOCK FALSE`, `deadlock` is `disabled`.
+With deadlock checking on (the default), deadlock is checked too. When every
+state of the proved set that satisfies the `CONSTRAINT` enables an action,
+`deadlock` is `proved`. Otherwise the proof searches the reachable states: a
+reachable deadlock reports `deadlock: "reachable"` with `verdict: "deadlock"`
+and a validated trace and exits 11, and a stuck state no behavior reaches
+leaves `deadlock` `proved`. When a configured invariant is left unchecked, it
+may fail or error before that deadlock, so Core's exact search decides: the row
+reports the failure Core finds first, such as `verdict: "invariant-violation"`
+or `"evaluation-error"` (with `tlc_exit_status`, TLC's exit status for it, and
+exit 13 with `--exit-codes native`). With `CHECK_DEADLOCK FALSE` or `-deadlock`,
+`deadlock` is `disabled`.
+
+The same holds when `NAME` itself is violated while another invariant or
+deadlock checking is configured: the row reports what Core finds first.
 
 A named proof accepts finite relations such as
 `sent \in SUBSET (Clients \X Requests)`, tuple patterns, and Init choices of
 finite functions such as `table \in [Node -> SUBSET Key]`. Without
-`--type-invariant` and without a `TypeInvariant` operator, the checker infers a
-layout from Init and the actions and certifies it before use
-(`layout: "inferred"`).
+`--type-invariant` and without a `TypeInvariant` operator, or when the one
+named gives no finite layout, the checker infers a layout from Init and the
+actions and certifies it before use (`layout: "inferred"`).
 
 Passing both `--verify-predicate OLD --write-predicate NEW` repairs a
 candidate: if the old predicate still proves, it is reused
@@ -464,9 +519,12 @@ dive check MCKVS.tla --config MCKVSSafetyMedium.cfg --strategy compiled \
 
 `--strategy compiled` lowers the finite layout to a packed program and
 searches it breadth first over a membership bitset, with `--workers` from 1 to
-8 (default 1). It accepts layouts up to 32 bits directly, and 33 to 63 bits
-when the model has proved index symmetry with two to six interchangeable
-lanes. Under `SYMMETRY` it takes only model values that index functions or sets
+8 (default 1). It accepts layouts up to 63 bits. Up to 32 bits the bitset is
+indexed by the state. From 33 bits, a model with proved index symmetry over two
+to six interchangeable lanes indexes it by the orbit; any other keeps the
+states it reaches in a hash set, which shares the bitset's half of
+`--max-memory` and stops with `compiled state bitset exceeds available memory`
+beyond it. Under `SYMMETRY` it takes only model values that index functions or sets
 directly; model values in scalar fields, records, or set members used as indexes
 are refused, and `--strategy symbolic` counts them. It needs complete `Init` and `Next` and supports configured invariants,
 deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
@@ -507,7 +565,8 @@ the reachable ones, and only when that set is inductive; otherwise the row
 names the failing obligation in `predicate_not_written` and no file is
 written. `--verify-predicate` proves an edited model safe with the file, even
 when process names, their number or the order of statuses change.
-`--prove-inductive` proves the support directly.
+`--prove-inductive` proves the support directly. Core evaluates any `ASSUME`
+first; a false one ends the check with `assumption-failure`.
 
 ## Finite-induction certificates
 
@@ -523,6 +582,12 @@ configured invariants against the certificate, including successors that
 leave a state constraint. Passing `--verify-predicate IN --write-predicate OUT`
 transfers a candidate from another proof and writes a certificate for the
 current model.
+
+The configuration names `INIT` and `NEXT`, or a `SPECIFICATION`, of which the
+safety part is checked. A false `ASSUME` ends the check with
+`assumption-failure`. `SYMMETRY`, `VIEW`, `ACTION_CONSTRAINT` and properties
+are refused. A reachable deadlock or invariant violation is found by an exact
+Core search and reported with its validated trace.
 
 The row has format `dive-finite-induction-report-v1` and reports
 `transition_obligations`, `reused_obligations`, `action_inventory` and
@@ -547,7 +612,10 @@ says `CHECK_DEADLOCK FALSE`, deadlock. Each answer is an entry of
 `completed_bounds`. The row's `verdict` is `bounded-safe`,
 `executions-too-short` (no execution reaches the bound), or
 `invariant-violation` or `deadlock` with a validated trace and its
-`path_depth`. Only `Next` steps count toward length.
+`path_depth`. Only `Next` steps count toward length. When a `CONSTRAINT`
+excludes every initial state there is no behavior: after their invariants are
+checked, the row is `success` with `distinct: 0`, as TLC reports, and no
+induction step is run.
 
 When the path checker infers a layout, it starts with the values `Init`
 assigns and grows the layout, one trial at a time, by the values a reachable
@@ -581,6 +649,45 @@ configured `TypeInvariant`.
 `--verify-path-receipt FILE` repeats the query on the current files and fails
 unless the answer is the same. This strategy refuses symmetry, an explicit
 `CHECK_DEADLOCK TRUE` and a configuration without an invariant.
+
+## SMT solving
+
+`--strategy smt` translates the model to SMT-LIB and has a solver decide it.
+Integers are unbounded, so no finite layout is needed. dive ships no solver: it
+runs `sail runtime execute` with the `sail` found on `PATH`, or the
+Z3-compatible binary named by `--solver`.
+
+```sh
+dive check Spec.tla --strategy smt --path-bound 10
+dive check Spec.tla --strategy smt --prove-inductive --solver /usr/bin/z3
+```
+
+With `--path-bound N`, every behavior of at most `N` steps is checked against
+the invariants, and for deadlock when the configuration asks. The verdict is
+`bounded-safe`, `invariant-violation` or `deadlock`. A counterexample is
+reported only after the independent trace validator has replayed it.
+
+With `--prove-inductive`, dive checks that the initial states satisfy the
+configured invariants and that no step leaves them. Each variable needs a type
+conjunct in an invariant, `x \in S` or `x \subseteq S`, which gives the states
+the step starts from. The verdict `inductive` means the invariants hold in every
+reachable state. When the configuration checks deadlock, the step also asks
+that every state satisfying the invariants has a successor; if one might not,
+the verdict is `inconclusive`. `deadlock_checked` in the row says whether this
+was asked.
+
+The verdict is `inconclusive`, with a `reason` and exit status 3,
+when the solver answers `unknown` (each question has a fixed resource limit,
+reported as `resource_limit`), when a step from an arbitrary typed state breaks
+an invariant, or when some operator could be applied outside its domain or
+type or some values that do not compare could be compared. A counterexample
+with an integer beyond 64 bits is also `inconclusive`. Constructs without an encoding are refused by name, among them recursive
+operators, folds, `ACTION_CONSTRAINT`, `CHOOSE` with more than one witness
+over non-integers, and `\o`, `SubSeq` and `SelectSeq`.
+
+Known gap: where TLC ends with an error on a constant-level invariant that
+compares unlike values, such as `<<"a">> \in {<<{}>>, <<"a">>}`, this strategy
+can report `bounded-safe` or `inductive`, and `dive check` success.
 
 ## Choose a strategy automatically
 
@@ -617,6 +724,12 @@ finite layout; Core checks every configured invariant and does not read it.
 output and the TLC profile (`--compat=tlc` or `DIVE_COMPAT=tlc`), route
 directly to Core. That route prints `dive: auto selected Core` and uses the
 ordinary Core report.
+
+Every strategy takes `--library-path`, `--module-path` and `-deadlock` as
+`dive check` does. Only property-proof rows say that deadlock was unchecked;
+other proof rows do not record `-deadlock`. Other `dive check` options, such as `--seed`,
+`--max-states` and `--store`, are rejected by the named strategies: they
+search deterministically and have no state limit.
 
 ## Named induction and source obligations
 
@@ -679,7 +792,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `proof` | `inductive-safety` or `inconclusive` on induction, predicate and property-proof rows |
 | `failed_obligation` | The obligation an inconclusive proof could not discharge |
 | `implied_invariants`, `unchecked_invariants` | On property-proof rows, the other configured invariants the proved set implies, and each it does not with its `reason` |
-| `deadlock` | On property-proof rows: `proved` when every state of the proved set inside `CONSTRAINT` enables an action, `unchecked` when one does not, `disabled` under `CHECK_DEADLOCK FALSE` |
+| `deadlock` | On property-proof rows: `proved` when no reachable state inside `CONSTRAINT` is stuck, `reachable` with the trace to one that is, `disabled` under `CHECK_DEADLOCK FALSE` or `-deadlock` |
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
@@ -735,7 +848,7 @@ and `SIGHUP` stop a check the same way, with reason `interrupted`.
 | --- | --- |
 | Search and predicate layouts | 512 state bits |
 | Direct induction (`--prove-inductive`) | 2,048 state bits |
-| Compiled layouts | 32 bits; 33 to 63 bits with index symmetry |
+| Compiled layouts | 63 state bits |
 | Symmetry | Up to six model values per group |
 | Occupancy | 8 statuses, 8,192 processes, `--max-orbits` default 1,000,000 |
 | Portable predicate files | 100,000 nodes and 16 MiB |
@@ -754,8 +867,9 @@ feature:
 - temporal properties, fairness, `VIEW` under `--compat=tlc`, in proofs and path
   queries a `VIEW` that is more than state variables and literals in tuples and
   records, `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one
-  revision or a `symbolic-path` check, both without symmetry, stateful
-  operators and expressions outside the supported fragment;
+  revision or a `symbolic-path` check, both without symmetry, action properties
+  outside those checks, a `PROPERTY` that is a state predicate without `[]`,
+  stateful operators and expressions outside the supported fragment;
 - configuration substitutions other than `CONSTANT C <- D` for a pure,
   constant-level, zero-arity definition `D` of a module that is not
   instantiated. `C` gets the value `dive check` gives it in the same
@@ -763,10 +877,10 @@ feature:
   `D` with an intermediate result beyond 32 bits is refused under
   `DIVE_COMPAT=tlc`, where `dive check` reports TLC's overflow.
   Operator substitutions (`Op <- Other`) and module-scoped bindings
-  (`Op <- [M] Other`) are read as `dive check` reads them. A substitution
-  whose target is itself configured, such as `H <- B` beside
-  `B <- [M] E`, and operator constants with parameters (`Op(a) = v`) are
-  refused;
+  (`Op <- [M] Other`) are read as `dive check` reads them, including
+  `H <- B` beside `B <- [M] E`. A substitution whose target is otherwise
+  configured, such as by `B = [M] 7`, and operator constants with parameters
+  (`Op(a) = v`) are refused;
 - any enumeration of `Int` or `Nat`;
 - a state value outside the declared layout, an unbounded set in Init, and an
   Init choice whose duplicates TLC's enumeration would count differently, and
