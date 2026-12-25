@@ -100,6 +100,7 @@ mod check;
 mod constants;
 mod core_search;
 mod exit;
+mod family;
 mod files;
 pub mod finite;
 mod keyfile;
