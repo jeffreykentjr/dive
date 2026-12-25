@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"K2","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"the symbolic strategies evaluate UNION and tuple binders (#1976)","slice":"K2","entries":[
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-literals","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"reason":"expected a Boolean expression","verdict":"unsupported"}],"exit":3,"id":"assume-values"},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-core","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
@@ -20,9 +20,9 @@
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-binder-domain","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"reason":"set operation kind","verdict":"unsupported"}],"exit":3,"id":"assume-set-kind"},
 {"answers":[{"reason":"quantifier exceeds 100000 bindings","verdict":"unsupported"}],"exit":3,"id":"assume-bindings"},
-{"answers":[{"reason":"unbounded or tuple binder","verdict":"unsupported"}],"exit":3,"id":"assume-tuple-binder"},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-tuple-binder","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"reason":"incomparable finite values","verdict":"unsupported"}],"exit":3,"id":"assume-mixed"},
-{"answers":[{"reason":"unbounded or tuple CHOOSE","verdict":"unsupported"}],"exit":3,"id":"assume-first-error"},
+{"answers":[{"reason":"unbounded CHOOSE","verdict":"unsupported"}],"exit":3,"id":"assume-first-error"},
 {"answers":[{"depth":1,"distinct":1,"generated":2,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"spec-vars","tlc":[{"depth":1,"distinct":1,"generated":2,"verdict":"success"}]},
 {"answers":[{"depth":1,"distinct":1,"generated":2,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"spec-nested","tlc":[{"depth":1,"distinct":1,"generated":2,"verdict":"success"}]},
 {"answers":[{"reason":"unsupported stuttering subscript","verdict":"unsupported"}],"exit":3,"id":"spec-subscript"},
