@@ -529,7 +529,7 @@ id = "itf-trace"
 title = "ITF trace output"
 source = "release"
 subcommand = "check"
-flag = "itf"
+flag = "--itf"
 
 [[command]]
 id = "inductive"
@@ -557,7 +557,7 @@ id = "smt-obligations"
 title = "SMT-LIB obligations for unbounded integers"
 source = "release"
 subcommand = "check"
-flag = "smt"
+flag = "--strategy smt"
 
 [[command]]
 id = "open-constants"
@@ -571,14 +571,14 @@ id = "symbolic-simulate"
 title = "Random symbolic simulation"
 source = "release"
 subcommand = "simulate"
-flag = "symbolic"
+flag = "--strategy symbolic"
 
 [[command]]
 id = "json-report"
 title = "JSON report"
 source = "release"
 subcommand = "check"
-flag = "--output human|json"
+flag = "print JSON lines"
 
 [[command]]
 id = "init-flag"
@@ -635,13 +635,14 @@ title = "Turn deadlock checking off"
 source = "apalache"
 subcommand = "check"
 flag = "-deadlock"
+shared = true  # symbolic/options/search.rs takes it
 
 [[command]]
 id = "example-traces"
 title = "Enumerate example traces (test, simulate --output-traces)"
 source = "apalache"
-subcommand = "simulate"
-flag = "--trace-dir"
+subcommand = "check"
+flag = "--output-traces"
 
 [[command]]
 id = "single-action-test"
@@ -655,7 +656,7 @@ id = "trace-evaluation"
 title = "Evaluate expressions over a trace"
 source = "apalache"
 subcommand = "validate-trace"
-flag = "--trace "
+flag = ""  # #2100: validate-trace --trace only validates
 
 [[command]]
 id = "generate"
