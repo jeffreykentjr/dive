@@ -347,7 +347,7 @@ impl Session {
     /// configured layout `refusal` says is unusable. The refusal stands when
     /// the inferred layout does not answer either, and when the options need
     /// the declared layout or name no configured invariant.
-    fn inferred(
+    pub(crate) fn inferred(
         &mut self,
         input: &SymbolicInput,
         options: &Options,
