@@ -1039,3 +1039,11 @@ id = "symbolic-lowering"
 path = "conformance/corpus/symbolic-lowering"
 license = "Apache-2.0"
 layout = "examples-manifest"
+
+# A constant definition used as an action through `LET`, graded against the
+# pinned TLC.
+[[corpus]]
+id = "let-constant-action"
+path = "conformance/corpus/let-constant-action"
+license = "MIT"
+layout = "examples-manifest"

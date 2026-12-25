@@ -158,3 +158,5 @@ mod core_view_liveness;
 mod core_view_shift;
 #[path = "../core_wide_forall.rs"]
 mod core_wide_forall;
+#[path = "../let_constant_action.rs"]
+mod let_constant_action;
