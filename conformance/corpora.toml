@@ -949,3 +949,10 @@ id = "symbolic-step"
 path = "conformance/corpus/symbolic-step"
 license = "MIT"
 layout = "examples-manifest"
+
+# Zero-argument definitions that SANY levels constant and that name a variable.
+[[corpus]]
+id = "symbolic-let-level"
+path = "conformance/corpus/symbolic-let-level"
+license = "MIT"
+layout = "examples-manifest"

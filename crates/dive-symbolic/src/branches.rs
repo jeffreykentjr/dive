@@ -191,7 +191,9 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         // arguments once, before the search (`processConstantDefns`), and
         // reads its value wherever it stands: one test, one witness, however
         // many of its disjuncts hold. A `LET` definition is walked.
-        Expr::Def(_) if node.level == Level::Constant => {
+        // One that names a state variable, as in an unused `LET` value, is
+        // not evaluated before the search, and is walked.
+        Expr::Def(def) if node.level == Level::Constant && !names_state(ir, *def) => {
             return yield_guard(cx, call, emit);
         }
         Expr::Def(def) if !cx.model.overrides.contains_key(def) => {
@@ -499,6 +501,37 @@ fn false_arm(cx: &mut Cx<'_>, call: &Call<'_>, formula: ExprId) -> Result<bool, 
         }
     }
     Ok(false)
+}
+
+/// Whether the body of `def` names a state variable, itself or through the
+/// definitions and `LET` values it names.
+fn names_state(ir: &dive_ir::Ir, def: dive_ir::DefId) -> bool {
+    let mut seen = std::collections::HashSet::from([def]);
+    let mut pending = vec![ir.def(def).body];
+    while let Some(expr) = pending.pop() {
+        let node = ir.expr(expr);
+        let mut defs = Vec::new();
+        match node {
+            Expr::Var { .. } => return true,
+            Expr::Def(d) => defs.push(*d),
+            Expr::Let { defs: local, .. } => defs.extend(local.iter().copied()),
+            _ => {}
+        }
+        for op in node.op_refs() {
+            if let OpRef::Def(d) = op {
+                defs.push(*d);
+            }
+        }
+        for d in defs {
+            // A referenced constant definition is evaluated on its own.
+            let own = ir.def(d);
+            if own.std.is_none() && own.level != Level::Constant && seen.insert(d) {
+                pending.push(own.body);
+            }
+        }
+        node.for_each_child(|child| pending.push(child));
+    }
+    false
 }
 
 /// The most definitions [`false_arm`] follows.
