@@ -47,16 +47,19 @@ fn folder(name: &str) -> std::io::Result<Directory> {
 }
 
 fn predicates(init: Option<&str>, next: Option<&str>) -> Predicates {
-    let mut named = Predicates::default();
-    named.init = init.map(str::to_owned);
-    named.next = next.map(str::to_owned);
-    named
+    Predicates {
+        init: init.map(str::to_owned),
+        next: next.map(str::to_owned),
+    }
 }
 
 fn request(dir: &Path, strategy: Strategy, named: &Predicates) -> CheckRequest {
     let mut request = CheckRequest::new(dir.join("Roles.tla"), dir.join("Roles.cfg"), strategy);
     request.proof_key = ProofKey::None;
-    request.type_invariant = Some("TypeOK".to_owned());
+    // Finite induction takes its layout from the invariants it is given.
+    if request.strategy != Strategy::FiniteInduction {
+        request.type_invariant = Some("TypeOK".to_owned());
+    }
     for revision in &mut request.revisions {
         revision.predicates.clone_from(named);
     }

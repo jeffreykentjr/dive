@@ -38,7 +38,11 @@ pub fn parse_config_source(file: &str, source: &str) -> ConfigReport {
 /// [`ApiError::Unsupported`] for a configuration embedded in a `.tla` file
 /// (TLC reads those through `MonolithSpecExtractor`; dive does not yet).
 pub fn parse_config_file(path: &Path) -> Result<ConfigReport, ApiError> {
-    parse_config_file_in(path, dive_eval::Profile::Dive, &dive_config::Predicates::default())
+    parse_config_file_in(
+        path,
+        dive_eval::Profile::Dive,
+        &dive_config::Predicates::default(),
+    )
 }
 
 /// [`parse_config_file`] in `profile`: `--compat=tlc` reads the file exactly
