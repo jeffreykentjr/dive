@@ -1839,6 +1839,12 @@ fn evaluate_operands(
             }
             Ok(())
         }
+        Expr::Cartesian(items) => {
+            for &factor in &**items {
+                cx.nested(|cx| evaluate_operands(cx, factor, env, assigned))?;
+            }
+            Ok(())
+        }
         Expr::Builtin { args, .. } => {
             for &operand in &**args {
                 cx.nested(|cx| evaluate_operands(cx, operand, env, assigned))?;
@@ -1865,7 +1871,8 @@ pub fn by_member(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Er
 /// `Int` with one bound name (`{n \in Nat : P}`), or a difference whose left
 /// operand is one of these or `Nat` or `Int` (`Nat \ {0}`), alone or as such a
 /// codomain; `Seq(S)`; a union or a set of records with such a part; and a
-/// name for any of these ([`named_sets`]). Bare `Nat` and `Int` are decided
+/// name for any of these ([`named_sets`]); a product with such a factor
+/// (`Nat \X Nat`). Bare `Nat` and `Int` are decided
 /// by [`integer_membership`].
 fn pointwise_set(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Error> {
     match &eval::node(cx.ir, set)?.expr {
@@ -1884,6 +1891,14 @@ fn pointwise_set(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Er
         Expr::RecordSet(fields) => {
             for field in &**fields {
                 if by_member(cx, field.value, env)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        Expr::Cartesian(items) => {
+            for &factor in &**items {
+                if by_member(cx, factor, env)? {
                     return Ok(true);
                 }
             }
@@ -1996,7 +2011,7 @@ fn pointwise_membership(
         } else {
             Some(eval::eval(cx, range, env, assigned)?)
         };
-        return super::sequences::membership(cx, value, &mut |cx, item| match &space {
+        return super::sequences::membership(cx, value, None, &mut |cx, _, item| match &space {
             None => cx.nested(|cx| pointwise_membership(cx, item, range, env, assigned)),
             Some(space) => cx.nested(|cx| ops::contains(cx, item, space)),
         });
@@ -2054,6 +2069,9 @@ fn pointwise_membership(
             }
             Ok(found)
         }
+        Expr::Cartesian(items) if pointwise_set(cx, set, Some(env))? => {
+            product_membership(cx, value, set, items, env, assigned)
+        }
         Expr::Builtin {
             op: BuiltinOp::SetMinus,
             args,
@@ -2077,6 +2095,54 @@ fn pointwise_membership(
             ops::contains(cx, value, &space)
         }
     }
+}
+
+/// Whether `value` is a tuple of one component from each of `factors`, the
+/// operands of the product `set`.
+fn product_membership(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    set: ExprId,
+    factors: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    evaluate_operands(cx, set, env, assigned)?;
+    super::sequences::membership(cx, value, Some(factors.len()), &mut |cx, index, item| {
+        let Some(&factor) = factors.get(index) else {
+            return Err(Error::Bug("a component past the product".to_owned()));
+        };
+        cx.nested(|cx| pointwise_membership(cx, item, factor, env, assigned))
+    })
+}
+
+/// `value \subseteq set` for a `set` decided point by point: every member of
+/// `value` is in it.
+fn subset_by_member(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    let Value::Members(members) = value else {
+        return Err(Error::refusal("subset of non-set"));
+    };
+    evaluate_operands(cx, set, env, assigned)?;
+    let mut inside = cx.manager.constant(true);
+    for (key, when) in members.items.iter() {
+        if key.is_padding() || cx.manager.is_false(when) {
+            continue;
+        }
+        let item = ops::bound_value(cx, key)?;
+        let term = ops::narrowed(cx, when, |cx| {
+            pointwise_membership(cx, &item, set, env, assigned)
+        })?;
+        let outside = cx.manager.not(when)?;
+        let term = cx.manager.or(&outside, &term)?;
+        inside = cx.manager.and(&inside, &term)?;
+    }
+    Ok(Value::Bool(inside))
 }
 
 /// `BOOLEAN`, `=`, `/=`, `\in`, `\notin`, `\subseteq`, `\cup`, `\cap`, `\`,
@@ -2136,6 +2202,9 @@ pub fn builtin(
         } else {
             inside
         }));
+    }
+    if op == BuiltinOp::Subseteq && by_member(cx, second, Some(env))? {
+        return subset_by_member(cx, &a, second, env, assigned);
     }
     let b = eval::eval(cx, second, env, assigned)?;
     match op {

@@ -1,4 +1,4 @@
-//! `CASE` values and labels.
+//! `CASE` values, labels and `UNCHANGED` read as a value.
 
 use dive_ir::{CaseArm, Expr, ExprId};
 
@@ -19,6 +19,7 @@ pub(super) fn expr(cx: &mut Cx<'_>, expr: &Expr, env: &Env, assigned: &Assigned)
     match expr {
         Expr::Label { body, .. } => Some(eval::eval(cx, *body, env, assigned)),
         Expr::Case { arms, other } => Some(case(cx, arms, *other, env, assigned)),
+        Expr::Unchanged(operand) => Some(unchanged(cx, *operand, env, assigned)),
         _ => None,
     }
 }
@@ -72,4 +73,17 @@ fn case(
         result = ops::select(cx, &here, &value, &result)?;
     }
     Ok(result)
+}
+
+/// `UNCHANGED e` where an action is read as a value, as in an
+/// `ACTION_CONSTRAINT`: `e' = e`.
+fn unchanged(
+    cx: &mut Cx<'_>,
+    operand: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    let after = eval::core::prime(cx, operand, env, assigned)?;
+    let before = eval::eval(cx, operand, env, assigned)?;
+    Ok(Value::Bool(dialect::same(cx, &after, &before)?))
 }
