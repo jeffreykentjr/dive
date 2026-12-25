@@ -538,9 +538,8 @@ fn names_state(ir: &dive_ir::Ir, def: dive_ir::DefId) -> bool {
             }
         }
         for d in defs {
-            // A referenced constant definition is evaluated on its own.
             let own = ir.def(d);
-            if own.std.is_none() && own.level != Level::Constant && seen.insert(d) {
+            if own.std.is_none() && seen.insert(d) {
                 pending.push(own.body);
             }
         }

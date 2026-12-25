@@ -141,7 +141,10 @@ fn implication(
 ) -> Result<bool, Error> {
     if call.init
         || call.assigned.len() >= cx.model.names.len()
-        || eval::node(cx.ir, call.expr)?.level != Level::State
+        || !matches!(
+            eval::node(cx.ir, call.expr)?.level,
+            Level::Constant | Level::State
+        )
         || one_test(cx.ir, eval::node(cx.ir, conclusion)?)?
     {
         return Ok(false);
