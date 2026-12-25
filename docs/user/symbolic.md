@@ -100,7 +100,8 @@ the bound from a configured invariant: the one `--type-invariant NAME` names,
 otherwise `TypeInvariant`, otherwise the first configured invariant that bounds
 every variable finitely, such as `TypeOK`. The checker verifies that every initial
 state and every successor fits the layout. A bound never silently drops a
-state: a value outside the layout is a named refusal.
+state: a reached step that leaves it is checked over a layout inferred from
+Init, described below, or refused by name.
 
 `--strategy symbolic` also accepts an action that leaves the layout only
 from states the search never reaches, as CoffeeCan's
@@ -109,19 +110,29 @@ white = 2` while every reachable can holds at most `MaxBeanCount` beans. It
 records the states the step leaves from and refuses with `reachable source
 emits an assignment outside finite layout` only when it reaches one that its
 `CONSTRAINT` admits. `--prove-inductive` and `--verify-predicate` refuse the
+same way when the predicate holds such a state. The occupancy and
+records the states the step leaves from. When it reaches one that its
+`CONSTRAINT` admits, it searches again over an inferred layout, so a state
+that breaks the invariant is reported as its violation with a trace;
+`symbolic-path` does the same. Where no inferred layout holds the values, as
+under `SYMMETRY` or when a value changes kind, it refuses with `reachable
+source emits an assignment outside finite layout`. `--prove-inductive` and `--verify-predicate` refuse the
 same way when the predicate holds such a state. The compiled, occupancy and
 property-proof routes, and any check under `SYMMETRY`, still refuse such an
-action with `scalar assignment outside finite layout`.
+action with `scalar assignment outside finite layout`; the compiled strategy
+infers a layout instead.
 
 When it chooses such an invariant, the row's `layout` is `invariant:NAME`; the
 invariant is still checked, so a state outside it is its violation or a named
-refusal. When no invariant gives a finite layout, as with `x \in Nat`, a
+refusal, never a success that drops it. When no invariant gives a finite layout, as with `x \in Nat`, a
 variable it does not declare, or no type invariant at all,
 `--strategy symbolic`, `symbolic-path` and a property proof infer the layout
 from Init and grow it by the values reached states assign (`layout:
 "inferred"`). `symbolic` does not do this under `SYMMETRY`, `--prove-inductive`
-or a predicate file, and the other strategies refuse. A symbolic path also
-checks again over an inferred layout when a state leaves the chosen one.
+or a predicate file. `--strategy compiled` infers the layout the same way, also
+not under `SYMMETRY`, so an inferred layout wider than 32 bits is refused. The
+occupancy strategy does not infer one. A symbolic path also checks again over
+an inferred layout when a state leaves the chosen one.
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
@@ -435,6 +446,10 @@ checker first tries the invariant itself as an inductive invariant; if that
 fails, it computes a closed predicate over the variables the property depends
 on, or finds a concrete counterexample. The row has format
 `dive-property-proof-v1` and names the `property`.
+
+A counterexample from a property proof is validated against the proved
+invariant alone. `dive validate-trace` on its `--trace` file with the full
+config can fail, because another invariant breaks earlier in the trace.
 
 The proved set holds `Init` and every successor of its admitted states,
 including successors a `CONSTRAINT` excludes, so it holds every state
