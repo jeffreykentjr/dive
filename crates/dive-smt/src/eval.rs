@@ -546,7 +546,7 @@ impl<'a> Eval<'a> {
                 reached = self.script.and(&reached, present);
             }
             for (key, domain) in product.fields.iter() {
-                let Some((_, item)) = entries.get(key) else {
+                let (Some((_, item)), Some(domain)) = (entries.get(key), domain) else {
                     break;
                 };
                 let member = self.under(&reached, |e| {
@@ -1192,8 +1192,16 @@ impl<'a> Eval<'a> {
                         _ => return Err("a product without a record or tuple".to_owned()),
                     };
                     let mut fields = Vec::new();
+                    let mut empty = false;
                     for (key, &(_, domain)) in keys.into_iter().zip(binds) {
-                        fields.push((key, self.eval(domain)?));
+                        let component = if empty {
+                            None
+                        } else {
+                            let set = self.eval(domain)?;
+                            empty = self.elements(&set)?.is_empty();
+                            Some(set)
+                        };
+                        fields.push((key, component));
                     }
                     value.products.push(Product {
                         guard: Script::truth(true),

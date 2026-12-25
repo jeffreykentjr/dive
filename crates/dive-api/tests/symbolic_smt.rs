@@ -96,6 +96,7 @@ fn empty_products_still_check_the_kind_of_the_candidate() {
         (r"rung \notin {<<y, rung>> : y \in {}}", false),
         (r"[a |-> rung] \notin [a : {}]", false),
         (r"<<rung, rung>> \notin ({} \X {rung})", false),
+        (r"<<rung, rung>> \notin ({} \X Nat)", false),
         (r"rung \notin (IF rung = 1 THEN [a : {}] ELSE {})", false),
     ] {
         let source = SOURCE.replace("rung < 2", predicate);

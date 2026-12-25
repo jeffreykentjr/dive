@@ -29,7 +29,9 @@ pub(crate) type Entries = BTreeMap<Datum, (Name, Rc<Value>)>;
 pub(crate) struct Product {
     pub(crate) guard: Name,
     pub(crate) record: bool,
-    pub(crate) fields: Rc<Vec<(Datum, Value)>>,
+    /// After a statically empty domain, only the remaining keys are
+    /// needed. Their domains are built but never enumerated.
+    pub(crate) fields: Rc<Vec<(Datum, Option<Value>)>>,
 }
 
 /// A value with one guarded alternative per kind; the guards are disjoint.
