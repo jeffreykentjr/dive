@@ -8,8 +8,15 @@ use dive_api::symbolic::{self, Json, PathReceipt, Row, Strategy};
 use dive_api::{CheckRequest, check_file};
 
 fn file(name: &str) -> PathBuf {
+    let corpus = if name == "IndexedInit" {
+        "indexed-init-guard"
+    } else {
+        "replaced-guard"
+    };
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../conformance/corpus/replaced-guard/specifications")
+        .join("../../conformance/corpus")
+        .join(corpus)
+        .join("specifications")
         .join(name)
         .join(format!("{name}.tla"))
 }
@@ -21,6 +28,7 @@ fn replaced_guards_generate_what_tlc_generates() {
         ("ReplacedDefinition", 5),
         ("ReplacedInWalkedBody", 5),
         ("ReplacedFunction", 5),
+        ("IndexedInit", 5),
         ("ReplacedExists", 5),
         ("ReplacedInit", 4),
         ("UnreplacedDefinition", 3),
