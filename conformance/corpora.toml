@@ -1033,6 +1033,13 @@ path = "conformance/corpus/symbolic-step"
 license = "MIT"
 layout = "examples-manifest"
 
+# Temporal properties under fairness in the symbolic strategy (#1973).
+[[corpus]]
+id = "symbolic-temporal"
+path = "conformance/corpus/symbolic-temporal"
+license = "MIT"
+layout = "examples-manifest"
+
 # A specification used as a property: refinement in the symbolic strategies.
 [[corpus]]
 id = "symbolic-refinement"
