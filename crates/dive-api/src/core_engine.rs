@@ -1947,10 +1947,10 @@ pub(crate) fn check(
         // The start-up output and symmetry diagnostics are retained, as a
         // stop in the search retains them.
         let Startup {
-        mut sym,
-        startup,
-        mut warnings,
-    } = start;
+            mut sym,
+            startup,
+            mut warnings,
+        } = start;
         let mut stopped = result(verdict, options, ir);
         stopped.warnings.append(&mut warnings);
         stopped.warnings.append(&mut sym.warnings);
