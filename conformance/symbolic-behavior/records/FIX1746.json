@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024)","slice":"FIX1746","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"FIX1746","entries":[
 {"answers":[{"depth":3,"ending":{"kind":"invariant","name":"Far"},"length":3,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"sets-of-sets-configured","tlc":[{"depth":3,"distinct":3,"generated":4,"length":3,"property":"Far","verdict":"safety-violation"}]},
 {"answers":[{"depth":3,"ending":{"kind":"invariant","name":"Small"},"length":3,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"sets-of-sets-mapped","tlc":[{"depth":3,"distinct":5,"generated":5,"length":3,"property":"Small","verdict":"safety-violation"}]},
 {"answers":[{"reason":"set-valued element with state-dependent members","verdict":"unsupported"}],"exit":3,"id":"sets-of-sets-state-dependent"}
