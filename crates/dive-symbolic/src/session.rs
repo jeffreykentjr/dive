@@ -26,7 +26,7 @@ use dive_ir::ExprId;
 
 use crate::bdd::Manager;
 use crate::bind;
-use crate::error::{Coord, Error};
+use crate::error::{Coord, Error, require};
 use crate::formats;
 use crate::inferred;
 use crate::input::SymbolicInput;
@@ -415,6 +415,17 @@ impl Session {
         });
         let inductive = options.mode == Mode::ProveInductive;
         let proof_key = options.proof_key.as_deref();
+        // Only a search of one revision reads the steps.
+        require(
+            input.step_properties.as_ref().is_none_or(Vec::is_empty)
+                || !(inductive
+                    || options.refine_domains
+                    || options.write_predicate
+                    || options.verify_predicate.is_some()
+                    || self.previous.is_some()
+                    || self.previous_whole.is_some()),
+            "action properties outside a search of one revision",
+        )?;
         if self.manager.is_none() {
             self.manager = Some(Manager::new(&self.limits)?);
         }
@@ -441,7 +452,11 @@ impl Session {
             || options.order_by_path
             || options.single_partition
             || inductive
-            || !input.action_constraints.is_empty());
+            || !input.action_constraints.is_empty()
+            || input
+                .step_properties
+                .as_ref()
+                .is_some_and(|p| !p.is_empty()));
         let bits = match bind::step(manager, &request, &self.limits) {
             // A bind that deferred an escape takes the whole-values route
             // where that route took the refused bind before.

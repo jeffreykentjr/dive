@@ -94,6 +94,8 @@ fn replay_checks(
             Replay::Default => None,
             Replay::Seeded { seed, fp, .. } => Some((i64::from_ne_bytes(seed.to_ne_bytes()), fp)),
         },
+        library_paths: revision.library_paths.clone(),
+        module_paths: revision.module_paths.clone(),
         ..TraceOptions::default()
     };
     let document = TraceDoc::from_json(trace)?;

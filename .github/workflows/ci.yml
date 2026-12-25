@@ -139,6 +139,10 @@ jobs:
         run: python3 -I scripts/perf/release/test-campaign-tools.py
       - name: Scale recipe tests
         run: python3 -I scripts/perf/scale/test_scale_recipes.py
+      - name: Scoreboard tests
+        run: |
+          python3 -I scripts/test-symbolic-lane.py
+          python3 -I scripts/test-scoreboard.py
       - name: Symbolic regression runner tests
         run: python3 -I scripts/symbolic/test-regression-runner.py
       - name: Pre-commit hook and ai-markers pin tests
@@ -201,7 +205,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      DIVE_CACHE_DIR: ${{ github.workspace }}/../dive-cache
+      # Beside the checkout. actions/cache rejects a path containing "..",
+      # which silently left these caches unsaved.
+      DIVE_CACHE_DIR: ${{ github.workspace }}-cache
       # This job checks results, not speed. The release profile's fat LTO
       # with one codegen unit spends most of the job linking four binaries;
       # these overrides keep optimization and drop that cost. Release
