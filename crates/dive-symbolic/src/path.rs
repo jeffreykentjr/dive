@@ -598,12 +598,19 @@ fn with_rejected(cx: &mut Cx<'_>, layer: &Bdd, beyond: Option<&Bdd>) -> Result<B
     }
 }
 
-/// The property the initial layer breaks, at the first depth only.
-fn initially(cx: &mut Cx<'_>, layers: &[Bdd], layer: &Bdd) -> Result<Option<(Ending, Bdd)>, Error> {
-    if layers.len() > 1 {
-        return Ok(None);
-    }
-    search::broken_initially(cx, layer)
+/// The property broken at the depth of the last of `layers`: by an initial
+/// state at the first depth, otherwise by a step into the layer.
+fn broken_property(
+    cx: &mut Cx<'_>,
+    layers: &[Bdd],
+    layer: &Bdd,
+) -> Result<Option<(Ending, Bdd)>, Error> {
+    let Some(previous) = layers.len().checked_sub(2).and_then(|i| layers.get(i)) else {
+        return search::broken_initially(cx, layer);
+    };
+    let constraint = cx.model.constraint.clone();
+    let sources = cx.manager.and(previous, &constraint)?;
+    step_box::violation(cx, &sources)
 }
 
 /// The row and path of the first invariant that fails in `seen`, the states
@@ -856,16 +863,9 @@ fn layers(
                 .insert("model_proved", false);
             return Ok((row, trace, timings));
         }
-        if let Some((ending, target)) = initially(cx, &layers, &layer)? {
+        // After the layer's invariants.
+        if let Some((ending, target)) = broken_property(cx, &layers, &layer)? {
             return found(cx, &layers, &target, &ending, completed, timings);
-        }
-        // The steps into this layer, after its invariants.
-        if let Some(previous) = layers.len().checked_sub(2).and_then(|i| layers.get(i)) {
-            let constraint = cx.model.constraint.clone();
-            let sources = cx.manager.and(previous, &constraint)?;
-            if let Some((ending, target)) = step_box::violation(cx, &sources)? {
-                return found(cx, &layers, &target, &ending, completed, timings);
-            }
         }
         // Every admitted state of the layer, the last one too, is one whose
         // actions TLC evaluates: after the layer's invariants, before

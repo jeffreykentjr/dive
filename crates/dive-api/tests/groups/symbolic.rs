@@ -165,10 +165,10 @@ mod symbolic_record_apply;
 mod symbolic_record_functions;
 #[path = "../symbolic_record_init.rs"]
 mod symbolic_record_init;
-#[path = "../symbolic_refinement.rs"]
-mod symbolic_refinement;
 #[path = "../symbolic_record_store.rs"]
 mod symbolic_record_store;
+#[path = "../symbolic_refinement.rs"]
+mod symbolic_refinement;
 #[path = "../symbolic_rejection_diagnostics.rs"]
 mod symbolic_rejection_diagnostics;
 #[path = "../symbolic_repeated_assignment.rs"]

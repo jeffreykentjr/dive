@@ -112,7 +112,8 @@ fn refinement_agrees_with_tlc() {
 /// may reach it.
 #[test]
 fn an_orbit_proof_refuses_a_property_with_an_initial_predicate() {
-    let directory = repository("conformance/corpus/symbolic-refinement/specifications/RefineInitBad");
+    let directory =
+        repository("conformance/corpus/symbolic-refinement/specifications/RefineInitBad");
     let refused = symbolic::export_file(
         &directory.join("RefineInitBad.tla"),
         &directory.join("RefineInitBad.cfg"),
