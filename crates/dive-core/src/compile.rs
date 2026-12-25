@@ -491,6 +491,8 @@ enum InitialSet {
     #[default]
     Ordinary,
     Lazy,
+    /// A function whose domain stays lazy, even if the body folds.
+    LazyDomain,
     Uncertain,
 }
 
@@ -1625,6 +1627,7 @@ impl Compiler<'_> {
         use InitialSet::{Lazy, Ordinary, Uncertain};
         let form = |p: P| self.info[p as usize].initial_set;
         let lazy = |p| form(p) == Lazy || self.red(p) == Red::No;
+        let selected = |p| if lazy(p) { Lazy } else { form(p) };
         match n {
             Node::Spec(p)
             | Node::Lazy { body: p, .. }
@@ -1639,7 +1642,11 @@ impl Compiler<'_> {
                 Ordinary
             }
             Node::SetBin(_, a, b) if form(*a) != Ordinary || form(*b) != Ordinary => Uncertain,
-            Node::Filter { bind, .. } => form(bind.domain),
+            Node::Filter { bind, .. } => selected(bind.domain),
+            Node::FcnCons { binds, .. } if binds.len() == 1 && lazy(binds[0].domain) => {
+                InitialSet::LazyDomain
+            }
+            Node::Domain(f) if form(*f) == InitialSet::LazyDomain => Lazy,
             Node::Record(fields) if fields.iter().all(|&(_, p)| lazy(p)) => Lazy,
             Node::Tuple(items) if items.iter().copied().all(lazy) => Lazy,
             Node::Select(value, _) | Node::Apply(value, _) => match form(*value) {
@@ -1650,7 +1657,7 @@ impl Compiler<'_> {
                 if let Some(Node::Const(h)) = self.code.nodes.get(*c as usize)
                     && let Some(test) = h.as_bool()
                 {
-                    form(if test { *a } else { *b })
+                    selected(if test { *a } else { *b })
                 } else if lazy(*a) && lazy(*b) {
                     Lazy
                 } else if form(*a) != Ordinary || form(*b) != Ordinary {
@@ -1660,6 +1667,13 @@ impl Compiler<'_> {
                 }
             }
             Node::Case(arms, other) => {
+                for &(guard, value) in arms {
+                    match self.code.nodes.get(guard as usize) {
+                        Some(Node::Const(h)) if *h == Handle::TRUE => return selected(value),
+                        Some(Node::Const(h)) if *h == Handle::FALSE => {}
+                        _ => break,
+                    }
+                }
                 let mut choices = arms.iter().map(|&(_, p)| p).chain(other.iter().copied());
                 if choices.clone().all(lazy) {
                     Lazy
@@ -2020,10 +2034,7 @@ impl Compiler<'_> {
         let Some(Node::FcnCons { binds, .. }) = self.code.nodes.get(fc as usize) else {
             return Ok(None);
         };
-        if !binds.iter().any(|b| {
-            self.red(b.domain) == Red::No
-                || (self.init_mode && self.info[b.domain as usize].initial_set == InitialSet::Lazy)
-        }) {
+        if !binds.iter().any(|b| self.red(b.domain) == Red::No) {
             return Ok(None);
         }
         if binds.len() == 1 && (binds[0].tuple || binds[0].slots.len() == 1) {
@@ -5927,16 +5938,27 @@ impl Compiler<'_> {
 
     /// UNION of enumerations combines their elements eagerly. With an
     /// interval among its operands even a singleton union stays lazy.
-    fn initial_union(&self, args: &[ExprId]) -> InitialSet {
+    fn initial_union(&self, args: &[ExprId], env: usize) -> InitialSet {
         let [arg] = args else {
             return InitialSet::Uncertain;
         };
-        let Expr::SetEnum(items) = &self.ir.node(*arg).expr else {
-            return InitialSet::Uncertain;
+        let items = match &self.ir.node(*arg).expr {
+            Expr::SetEnum(items) => items,
+            Expr::Builtin {
+                op: BuiltinOp::PowerSet,
+                ..
+            } => return InitialSet::Lazy,
+            _ => return InitialSet::Uncertain,
         };
         let mut form = InitialSet::Ordinary;
         for &member in items {
             let mut item = member;
+            if let Expr::Local(r) = self.ir.node(item).expr
+                && let Ok(fe) = self.frame_env(env, r.up)
+                && let Some(Sb::LetVal { def, .. }) = self.envs[fe].slots.get(r.slot.index())
+            {
+                item = self.ir.def(*def).body;
+            }
             while let Expr::If { cond, then, other } = self.ir.node(item).expr
                 && let Expr::Bool(test) = self.ir.node(cond).expr
             {
@@ -5944,10 +5966,11 @@ impl Compiler<'_> {
             }
             match &self.ir.node(item).expr {
                 Expr::SetEnum(_) => {}
-                Expr::Apply { callee, .. } if matches!(
-                    self.std_callee(callee),
-                    Some(StdOp::NaturalsDotDot | StdOp::IntegersDotDot)
-                ) =>
+                Expr::Apply { callee, .. }
+                    if matches!(
+                        self.std_callee(callee),
+                        Some(StdOp::NaturalsDotDot | StdOp::IntegersDotDot)
+                    ) =>
                 {
                     return InitialSet::Lazy;
                 }
@@ -6085,7 +6108,7 @@ impl Compiler<'_> {
             B::PowerSet => Node::Powerset(a(0)?),
             B::BigUnion if self.init_mode => {
                 let p = self.push(Node::BigUnion(a(0)?))?;
-                self.info[p as usize].initial_set = self.initial_union(args);
+                self.info[p as usize].initial_set = self.initial_union(args, env);
                 return Ok(p);
             }
             B::BigUnion => Node::BigUnion(a(0)?),
