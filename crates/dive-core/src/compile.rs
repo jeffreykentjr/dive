@@ -292,6 +292,8 @@ struct ThunkOrigin {
 enum Sb {
     Unset,
     Flat(u32),
+    /// A large named constant supplied as an evaluated split argument.
+    SplitConstant(DefId),
     Arg {
         expr: ExprId,
         env: usize,
@@ -2881,12 +2883,16 @@ impl Compiler<'_> {
     fn role_env(&mut self, r: &Role) -> Result<(usize, Vec<(u32, Handle)>), Error> {
         self.next_slot = 0;
         self.new_frame();
-        self.role_env_after(r)
+        self.role_env_after(r, false)
     }
 
     /// [`Self::role_env`] for a role compiled into the same frame as the
     /// previous one: its slots follow the previous role's.
-    fn role_env_after(&mut self, r: &Role) -> Result<(usize, Vec<(u32, Handle)>), Error> {
+    fn role_env_after(
+        &mut self,
+        r: &Role,
+        split: bool,
+    ) -> Result<(usize, Vec<(u32, Handle)>), Error> {
         self.reset_stack.clear();
         self.def_cache.clear();
         self.at_stack.clear();
@@ -2907,6 +2913,14 @@ impl Compiler<'_> {
         {
             let env = self.new_env(def, parent);
             for (slot, v) in slots {
+                if split
+                    && slot.index() < self.ir.def(def).params.len()
+                    && let Some(d) = self.split_constant(v)
+                    && let Some(binding) = self.envs[env].slots.get_mut(slot.index())
+                {
+                    *binding = Sb::SplitConstant(d);
+                    continue;
+                }
                 let flat = self.alloc();
                 let h = self.convert(v)?;
                 if let Some(s) = self.envs[env].slots.get_mut(slot.index()) {
@@ -2992,7 +3006,9 @@ impl Compiler<'_> {
 
     fn action(&mut self, r: &Role, init: bool) -> Result<Action, Error> {
         self.init_mode = init;
-        let (env, preset) = self.role_env(r)?;
+        self.next_slot = 0;
+        self.new_frame();
+        let (env, preset) = self.role_env_after(r, !init)?;
         let g = self.g(r.expr, env)?;
         Ok(Action {
             name: r.name.clone(),
@@ -3018,7 +3034,7 @@ impl Compiler<'_> {
             let (env, preset) = if i == 0 {
                 self.role_env(r)?
             } else {
-                self.role_env_after(r)?
+                self.role_env_after(r, false)?
             };
             presets.extend(preset);
             let g = self.g(r.expr, env)?;
@@ -3968,6 +3984,8 @@ impl Compiler<'_> {
             .unwrap_or(Sb::Unset);
         match sb {
             Sb::Flat(f) => self.push(Node::Slot(f)),
+            // The argument was a constant before the role's substitutions.
+            Sb::SplitConstant(d) => self.outside(0, |c| c.def_use(d, fe, Mode::Plain)),
             Sb::Arg {
                 expr,
                 env: aenv,

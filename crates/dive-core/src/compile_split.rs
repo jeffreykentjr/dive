@@ -44,6 +44,38 @@ impl Compiler<'_> {
         FOLD_BUDGET.saturating_sub(self.stats.fold_fuel + self.shared_fold_fuel)
     }
 
+    /// The binder passed the startup value itself to a split action.
+    /// Reuse the normal definition fallback only for the same allocation,
+    /// never by comparing or hashing a possibly enormous set.
+    pub(super) fn split_constant(&self, value: &dive_value::Value) -> Option<DefId> {
+        let dive_value::Value::Set(set) = value else {
+            return None;
+        };
+        if !set.exceeds_startup_enumeration(self.h.ctx) {
+            return None;
+        }
+        self.h
+            .precomputed
+            .iter()
+            .filter_map(|(&d, v)| {
+                if !matches!(v, dive_value::Value::Set(s) if s.ptr_eq(set)) {
+                    return None;
+                }
+                let def = self.ir.def(d);
+                (def.scope == dive_ir::DefScope::TopLevel
+                    && def.level == dive_ir::Level::Constant
+                    && def.params.is_empty()
+                    && def.source.is_none()
+                    && def.std.is_none()
+                    && !def.recursive
+                    && !def.effects.intersects(dive_ir::Effects::IMPURE)
+                    && !self.h.overrides.contains(&d)
+                    && !self.h.redirects.contains_key(&d))
+                .then_some(d)
+            })
+            .min()
+    }
+
     pub(super) fn next_actions(&mut self, roles: &[Role]) -> Result<Vec<Action>, Error> {
         let mut bodies: HashMap<(DefId, ExprId, Vec<Slot>), Option<SplitBody>> = HashMap::new();
         let mut actions = Vec::with_capacity(roles.len());
@@ -64,6 +96,9 @@ impl Compiler<'_> {
                 || !role.outer.is_empty()
                 || !role.substs.is_empty()
                 || self.code.source_map.is_some()
+                // A compiled split constant depends on the actual value.
+                // Never share that body or reuse a previous flat-slot body.
+                || role.slots.iter().any(|(_, v)| self.split_constant(v).is_some())
             {
                 actions.push(self.action(role, false)?);
                 continue;
