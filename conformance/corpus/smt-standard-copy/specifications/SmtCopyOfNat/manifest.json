@@ -1,0 +1,25 @@
+{
+  "sources": [
+    "docs/user/symbolic.md"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/SmtCopyOfNat/SmtCopyOfNat.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SmtCopyOfNat/SmtCopyOfNat.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        }
+      ]
+    }
+  ]
+}

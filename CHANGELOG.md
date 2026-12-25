@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `--strategy smt` keeps an `INSTANCE` copy of `Nat` or `Int`, such as `I!Nat`, as the standard set when the configuration values the root's. It gave the copy the configured value and could report `bounded-safe` on a violating specification.
 - `dive check` counts one successor for a constant definition used as an action through `LET`, such as `LET m == G IN m` with `G == TRUE \/ TRUE`, as TLC does. It generated one for each disjunct.
 - A `--property-proof` of a violated invariant reports the failure `dive check` reports: another invariant, a deadlock or an evaluation error that comes first, with its trace and exit code. It reported the proved invariant. If a time or memory budget stops the search for the first failure, it reports the validated violation it found, with `core_search_stopped`.
 - A global cfg entry on a standard operator also reaches it where it is passed as an operator or named in `WITH`, when another `INSTANCE` copy of the operator is in use.

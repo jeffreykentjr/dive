@@ -1047,3 +1047,10 @@ id = "let-constant-action"
 path = "conformance/corpus/let-constant-action"
 license = "MIT"
 layout = "examples-manifest"
+
+# A configured `Nat` or `Int` beside an `INSTANCE` copy of it, under `--strategy smt`.
+[[corpus]]
+id = "smt-standard-copy"
+path = "conformance/corpus/smt-standard-copy"
+license = "MIT"
+layout = "examples-manifest"
