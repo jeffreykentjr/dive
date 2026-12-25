@@ -1,0 +1,8 @@
+---- MODULE UnusedConstant ----
+EXTENDS Integers
+VARIABLES x, y
+Init == x = 0 /\ y = 0
+G == LET d == 1 IN \E v \in 0..2 : ~v = 2
+Next == G /\ x' = (x + 1) % 3 /\ y' = y
+TypeOK == x \in 0..2 /\ y \in 0..2
+====

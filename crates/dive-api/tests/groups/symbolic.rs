@@ -117,6 +117,8 @@ mod symbolic_layout_invariant;
 mod symbolic_lazy_arguments;
 #[path = "../symbolic_let_field.rs"]
 mod symbolic_let_field;
+#[path = "../symbolic_let_level.rs"]
+mod symbolic_let_level;
 #[path = "../symbolic_let_operators.rs"]
 mod symbolic_let_operators;
 #[path = "../symbolic_lower.rs"]

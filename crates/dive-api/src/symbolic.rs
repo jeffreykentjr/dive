@@ -604,15 +604,30 @@ fn substituted(
     dive_trace::value_json::to_json(&value, m.evaluator.options().ctx).map_err(unsupported)
 }
 
-/// The operators with parameters that the configuration replaces by `TRUE`
-/// or `FALSE`, which TLC admits for no other value.
-fn configured_booleans(m: &dive_model::Model) -> Vec<(DefId, bool)> {
+/// Boolean definitions the symbolic engines must read as a single test.
+/// Besides configured operators with parameters, this includes a guard
+/// SANY levels as state because of an operator argument, but which the
+/// binder evaluated at start-up. If it needed the state, precomputation
+/// failed and the action walk must still enumerate its witnesses.
+fn bound_booleans(m: &dive_model::Model) -> Vec<(DefId, bool)> {
     (0..m.ir.defs().len())
         .filter_map(|i| u32::try_from(i).ok().map(DefId))
-        .filter(|id| !m.ir.def(*id).params.is_empty())
-        .filter_map(|id| match m.evaluator.value_override(id)? {
-            dive_value::Value::Bool(value) => Some((id, value)),
-            _ => None,
+        .filter_map(|id| {
+            let def = m.ir.def(id);
+            let value = if !def.params.is_empty() {
+                m.evaluator.value_override(id)?
+            } else if def.level == dive_ir::Level::State
+                && !m.evaluator.is_value_override(id)
+                && m.evaluator.redirected(id) == id
+            {
+                m.evaluator.precomputed(id)?
+            } else {
+                return None;
+            };
+            match value {
+                dive_value::Value::Bool(value) => Some((id, value)),
+                _ => None,
+            }
         })
         .collect()
 }
@@ -625,7 +640,7 @@ fn value_overrides(
     for (i, _) in m.ir.defs().iter().enumerate() {
         let id = DefId(u32::try_from(i).map_err(|e| internal(e.to_string()))?);
         // `Op <- FALSE` for an operator with parameters is written into the
-        // specification instead ([`configured_booleans`]).
+        // specification instead ([`bound_booleans`]).
         if let Some(v) = m.evaluator.value_override(id)
             && m.ir.def(id).params.is_empty()
         {
@@ -693,7 +708,7 @@ fn exported(
     let redirects: Vec<(DefId, DefId)> = root_standard.chain(others.iter().copied()).collect();
     let redirected = ir.with_redirects(&redirects);
     let redirected = redirected.as_ref().unwrap_or(ir);
-    let replaced = redirected.with_boolean_bodies(&configured_booleans(m));
+    let replaced = redirected.with_boolean_bodies(&bound_booleans(m));
     let replaced = replaced.as_ref().unwrap_or(redirected);
     let operators: Vec<(ConstId, DefId)> =
         m.ir.consts()
