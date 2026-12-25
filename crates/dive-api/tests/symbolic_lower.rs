@@ -1,0 +1,171 @@
+//! Lowering a bound source model to the transition form both symbolic
+//! backends read.
+
+#![allow(
+    clippy::panic,
+    reason = "test code: a failed expectation fails the test"
+)]
+
+use dive_api::symbolic::{self, InputFormat, Profile};
+use dive_symbolic::system::{System, Update};
+
+fn lower(source: &str, cfg: &str) -> Result<System, String> {
+    let analysis = dive_api::dive_sema::analyze_source(
+        "Lowered.tla",
+        source,
+        &dive_api::dive_sema::Options::default(),
+    );
+    let input = symbolic::export(&analysis, cfg, InputFormat::Safety, Profile::Default)
+        .unwrap_or_else(|error| panic!("{}", error.message()));
+    dive_symbolic::lower::lower(&input).map_err(|unsupported| unsupported.detail)
+}
+
+const CFG: &str = "INIT Init\nNEXT Next\nINVARIANT Inv\n";
+
+#[test]
+fn each_disjunct_is_a_branch_with_one_update_per_variable() {
+    let system = lower(
+        r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLES x, y
+Init == x \in 0..1 /\ y = 0
+Next == \/ x = 0 /\ x' = 1 /\ UNCHANGED y
+        \/ \E v \in {1, 2} : y' = v /\ UNCHANGED x
+Inv == y # 3
+====
+",
+        CFG,
+    )
+    .unwrap_or_else(|detail| panic!("{detail}"));
+    assert_eq!(system.vars.len(), 2);
+    assert_eq!(system.invariants.len(), 1);
+    assert_eq!(system.init.len(), 1);
+    assert_eq!(system.init[0].choices.len(), 1);
+    let [step] = system.actions.as_slice() else {
+        panic!("one action: {:?}", system.actions.len());
+    };
+    let unchanged: Vec<_> = step
+        .branches
+        .iter()
+        .map(|branch| {
+            branch
+                .updates
+                .iter()
+                .map(|update| *update == Update::Unchanged)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(unchanged, [vec![false, true], vec![true, false]]);
+    assert_eq!(step.branches[1].choices.len(), 1);
+}
+
+#[test]
+fn a_partial_operator_leaves_a_fault_behind() {
+    let system = lower(
+        r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 1
+Next == x' = 2 \div x
+Inv == x < 3
+====
+",
+        CFG,
+    )
+    .unwrap_or_else(|detail| panic!("{detail}"));
+    assert_eq!(system.actions[0].branches[0].faults.len(), 1);
+}
+
+#[test]
+fn except_at_and_cartesian_products_are_lowered() {
+    let system = lower(
+        r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE f
+Init == f = [p \in {1, 2} \X {3} |-> 0]
+Next == f' = [f EXCEPT ![<<1, 3>>] = @ + 1]
+Inv == f[<<1, 3>>] < 3
+====
+",
+        CFG,
+    );
+    assert!(system.is_ok(), "{:?}", system.err());
+}
+
+#[test]
+fn a_partial_operator_under_a_set_map_leaves_a_fault_behind() {
+    let system = lower(
+        r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE f
+Init == f = [p \in {1, 2} |-> 0]
+Next == f' = f
+Inv == {f[i] : i \in {1, 2}} = {0}
+====
+",
+        CFG,
+    )
+    .unwrap_or_else(|detail| panic!("{detail}"));
+    assert_eq!(system.invariants[0].faults.len(), 1);
+}
+
+#[test]
+fn a_construct_outside_the_fragment_is_refused_by_name() {
+    let refused = lower(
+        r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+RECURSIVE Sum(_)
+Sum(n) == IF n = 0 THEN 0 ELSE n + Sum(n - 1)
+Init == x = 0
+Next == x' = x
+Inv == Sum(x) = 0
+====
+",
+        CFG,
+    );
+    assert!(
+        refused
+            .as_ref()
+            .is_err_and(|detail| detail.contains("recursi")),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_let_definition_used_as_an_action_splits_the_step() {
+    let system = lower(
+        r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+Init == LET I == x = 0 \/ x = 1 IN I
+Next == LET A == x = 0 \/ x >= 0
+            E == \E i \in {1, 2} : x' = i
+        IN x < 2 /\ A /\ E
+Inv == x < 3
+====
+",
+        CFG,
+    )
+    .unwrap_or_else(|detail| panic!("{detail}"));
+    assert_eq!(system.init.len(), 2);
+    let branches = &system.actions[0].branches;
+    assert_eq!(branches.len(), 2);
+    assert!(branches.iter().all(|branch| branch.choices.len() == 1));
+}
+
+#[test]
+fn the_tlc_profile_is_refused() {
+    let analysis = dive_api::dive_sema::analyze_source(
+        "Lowered.tla",
+        "---- MODULE Lowered ----\nVARIABLE x\nInit == x = 0\nNext == x' = x\nInv == x = 0\n====\n",
+        &dive_api::dive_sema::Options::default(),
+    );
+    let input = symbolic::export(&analysis, CFG, InputFormat::Safety, Profile::Tlc)
+        .unwrap_or_else(|error| panic!("{}", error.message()));
+    let refused = dive_symbolic::lower::lower(&input).map_err(|unsupported| unsupported.detail);
+    assert!(
+        refused.as_ref().is_err_and(|detail| detail.contains("TLC")),
+        "{refused:?}"
+    );
+}

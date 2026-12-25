@@ -117,6 +117,8 @@ mod symbolic_lazy_arguments;
 mod symbolic_let_field;
 #[path = "../symbolic_let_operators.rs"]
 mod symbolic_let_operators;
+#[path = "../symbolic_lower.rs"]
+mod symbolic_lower;
 #[path = "../symbolic_multiple_binders.rs"]
 mod symbolic_multiple_binders;
 #[path = "../symbolic_nat_function_space.rs"]
