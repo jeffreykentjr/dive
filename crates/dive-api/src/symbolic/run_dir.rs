@@ -35,6 +35,29 @@ const FILES: [(&str, &str); 4] = [
     ("violation", ".json"),
 ];
 
+/// Whether writing a separate output would occupy the run directory,
+/// one of its counterexample files, or a directory needed by either.
+pub(super) fn conflicts(dir: &Path, output: &Path) -> bool {
+    if dir.starts_with(output) {
+        return true;
+    }
+    let Some(name) = output
+        .strip_prefix(dir)
+        .ok()
+        .and_then(|rest| rest.iter().next())
+        .and_then(|name| name.to_str())
+    else {
+        return false;
+    };
+    // The empty suffix denotes the latest result. Numbering starts at one.
+    let reserved = |n: &str| !n.starts_with('0') && n.bytes().all(|digit| digit.is_ascii_digit());
+    FILES.iter().any(|&(stem, suffix)| {
+        name.strip_prefix(stem)
+            .and_then(|rest| rest.strip_suffix(suffix))
+            .is_some_and(reserved)
+    })
+}
+
 impl RunDir {
     /// The run directory `dir`, which must be absent or empty, so that every
     /// file in it after the run belongs to the run.

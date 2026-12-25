@@ -458,7 +458,8 @@ directory, under the names Apalache uses:
 | `violation.json` | The trace `dive validate-trace --trace` reads |
 
 A second counterexample, as from `--recheck`, adds `violation2.*`; the names
-without a number hold the latest one. With `--const-init`, only the
+without a number hold the latest one. Give `--trace` and other outputs
+paths distinct from these files and the directory itself. With `--const-init`, only the
 reported member writes files. Use the assignment in the row's `constants`
 field when replaying its trace. The row lists what was written in
 `counterexample_files`. `--strategy auto` does not take `--run-dir`.

@@ -56,6 +56,30 @@ fn each_strategy_writes_files_that_read_back() -> Checked {
     std::fs::create_dir_all(&folder)?;
     std::fs::write(folder.join("Files.tla"), MODULE)?;
     std::fs::write(folder.join("Files.cfg"), CONFIG)?;
+    let reserved = folder.join("reserved");
+    std::fs::create_dir(&reserved)?;
+    for path in [
+        "reserved",
+        "reserved/violation.tla",
+        "reserved/violation1.itf.json",
+        "reserved/MCviolation2.out",
+        "reserved/../reserved/violation.json",
+    ] {
+        let args = [
+            "check",
+            "Files.tla",
+            "--strategy",
+            "symbolic",
+            "--run-dir",
+            "reserved",
+            "--trace",
+            path,
+        ];
+        let done = dive(&folder, &args)?;
+        assert_eq!(done.status.code(), Some(2), "{path}: {}", text(&done));
+        assert!(text(&done).contains("separate paths"), "{}", text(&done));
+        assert!(std::fs::read_dir(&reserved)?.next().is_none());
+    }
     let routes: [(&str, &[&str]); 3] = [
         ("symbolic", &["--type-invariant", "TypeOK"]),
         ("compiled", &["--type-invariant", "TypeOK"]),
