@@ -1585,6 +1585,7 @@ key of a tuple or a record it is outside the domain and `EXCEPT` leaves the
 value unchanged. The `except-model-key` corpus holds the TLC goldens,
 evaluation errors. See
 [the user explanation](tlc-differences.md#d-070-except-at-a-model-value).
+
 ## D-071: A constant that is both substituted and a target
 
 `ChainedConstant` of the `substitution-precedence` corpus has `H <- B` and

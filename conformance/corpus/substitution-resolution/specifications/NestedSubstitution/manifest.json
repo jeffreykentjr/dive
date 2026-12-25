@@ -1,0 +1,33 @@
+{
+  "sources": [],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/NestedSubstitution/NestedSubstitution.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/NestedSubstitution/NestedSubstitution.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/NestedSubstitution/NestedSubstitutionLeaf.tla",
+      "features": [],
+      "models": []
+    },
+    {
+      "path": "specifications/NestedSubstitution/NestedSubstitutionMid.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}
