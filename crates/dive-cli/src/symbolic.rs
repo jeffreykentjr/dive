@@ -289,6 +289,11 @@ pub(super) fn run(
     let mut exit = symbolic::ExitStatus::default();
     let checked = symbolic::check(&request, &mut |row| {
         exit.observe(row);
+        // A family's members report their start-up warnings in its row.
+        if let Some(symbolic::Json::Array(found)) = row.get("warnings") {
+            let found = found.iter().filter_map(symbolic::Json::as_str);
+            warnings.extend(found.map(str::to_owned));
+        }
         print(out, row);
     });
     match checked {

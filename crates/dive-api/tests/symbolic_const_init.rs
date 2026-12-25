@@ -97,6 +97,12 @@ fn a_violation_of_one_member_names_its_constants() {
 
 /// Checks the module `body` with its family `ConstInit` and the invariant `Inv`.
 fn check_source(name: &str, body: &str, mode: Mode) -> (Status, Row) {
+    check_configured(name, &format!("CONSTANT N\n{body}"), "", mode)
+}
+
+/// Checks the module `body`, which declares its constants, with `entries`
+/// added to the configuration.
+fn check_configured(name: &str, body: &str, entries: &str, mode: Mode) -> (Status, Row) {
     let directory = std::env::temp_dir().join(format!(
         "dive-const-init-test-{name}-{}",
         std::process::id()
@@ -107,13 +113,13 @@ fn check_source(name: &str, body: &str, mode: Mode) -> (Status, Row) {
     std::fs::write(
         &module,
         format!(
-            "---- MODULE {name} ----\nEXTENDS Naturals\nCONSTANT N\nVARIABLE x\n{body}\n====\n"
+            "---- MODULE {name} ----\nEXTENDS Naturals\nVARIABLE x\n{body}\n====\n"
         ),
     )
     .unwrap();
     std::fs::write(
         &config,
-        "INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n",
+        format!("{entries}\nINIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n"),
     )
     .unwrap();
     let mut request = CheckRequest::new(module, config, Strategy::Symbolic);
@@ -190,6 +196,92 @@ fn a_family_beyond_the_limit_is_refused_before_it_runs() {
         assert!(reason.contains("more than 10000 assignments"), "{reason}");
         assert_eq!(row.get("instances"), None);
     }
+}
+
+/// Counts up to `N`; `Inv` holds only while `N <= 2`.
+const COUNTER: &str = "Init == x = 0
+Next == x' = IF x < N THEN x + 1 ELSE x
+TypeOK == x \\in 0..5
+Inv == x < 3";
+
+/// `ConstInit`, its conjuncts and what they read are the definitions the
+/// configuration substitutes for them, as TLC reads them.
+#[test]
+fn a_family_is_read_through_the_configuration_substitutions() {
+    let bounds = "Narrow == N \\in 1..2\nWide == N \\in 1..5";
+    for (name, const_init, entry) in [
+        ("Conjunct", "ConstInit == Narrow", "CONSTANT Narrow <- Wide"),
+        ("Root", "ConstInit == Narrow", "CONSTANT ConstInit <- Wide"),
+        (
+            "Filter",
+            "ConstInit == N \\in 1..5 /\\ Small\nSmall == N <= 2",
+            "CONSTANT Small <- Any\n",
+        ),
+    ] {
+        let body = format!("CONSTANT N\n{bounds}\nAny == TRUE\n{const_init}\n{COUNTER}");
+        let (status, row) = check_configured(name, &body, entry, Mode::Search);
+        assert_eq!(status, Status::Violation, "{name}: {row:?}");
+        assert_eq!(number(&row, "instances"), 5, "{name}");
+        assert_eq!(
+            row.get("constants").and_then(|c| c.get("N")),
+            Some(&Json::from(3_u64)),
+            "{name}"
+        );
+    }
+    let body = format!("CONSTANT N\n{bounds}\nConstInit == Wide\n{COUNTER}");
+    let (status, row) = check_configured(
+        "Narrowed",
+        &body,
+        "CONSTANT Wide <- Narrow",
+        Mode::Search,
+    );
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(number(&row, "instances"), 2);
+}
+
+/// A substituted domain that reads a constant bounded later would see its
+/// placeholder and cut the family.
+#[test]
+fn a_substituted_bound_that_reads_a_later_constant_is_refused() {
+    let definitions = "Dom == 1..2\nOther == 1..(C + 2)";
+    for (name, declared, const_init, entry) in [
+        (
+            "Definition",
+            "CONSTANT N, C",
+            "ConstInit == N \\in Dom /\\ C \\in 1..3",
+            "CONSTANT Dom <- Other",
+        ),
+        (
+            "Constant",
+            "CONSTANT N, C, D",
+            "ConstInit == N \\in D /\\ C \\in 1..3",
+            "CONSTANT D <- Other",
+        ),
+    ] {
+        let body = format!("{declared}\n{definitions}\n{const_init}\n{COUNTER}");
+        let (status, row) = check_configured(name, &body, entry, Mode::Search);
+        assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+        let reason = row.get("reason").and_then(Json::as_str).unwrap();
+        assert!(reason.contains("reads C"), "{name}: {reason}");
+    }
+    let body = format!(
+        "CONSTANT N, C\n{definitions}\nConstInit == C \\in 1..3 /\\ N \\in Dom\n{COUNTER}"
+    );
+    let (status, row) = check_configured("Ordered", &body, "CONSTANT Dom <- Other", Mode::Search);
+    assert_eq!(status, Status::Violation, "{row:?}");
+    // `N` ranges over `1..(C + 2)`.
+    assert_eq!(number(&row, "instances"), 12);
+}
+
+#[test]
+fn a_family_keeps_the_warnings_of_its_members() {
+    let body = format!("CONSTANT N\nConstInit == N \\in 1..2\nTrue == TRUE\n{COUNTER}");
+    let (status, row) = check_configured("Warned", &body, "INVARIANT True", Mode::Search);
+    assert_eq!(status, Status::Success, "{row:?}");
+    let Some(Json::Array(warnings)) = row.get("warnings") else {
+        panic!("{row:?}");
+    };
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
 }
 
 #[test]

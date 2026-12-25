@@ -23,8 +23,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-use dive_eval::{AssumptionOutcome, St};
-use dive_ir::{BuiltinOp, DefId, Expr, ExprId, Ir, JunctionKind, Level, OpRef};
+use dive_eval::{AssumptionOutcome, ConstBinding, St};
+use dive_ir::{BuiltinOp, ConstId, DefId, Expr, ExprId, Ir, JunctionKind, Level, OpRef, StdOp};
 use dive_symbolic::{Error, Json, Profile, Row, StopReason, formats, pyjson};
 use serde_json::Value;
 
@@ -94,6 +94,8 @@ struct Member {
     rows: Vec<Row>,
     status: Status,
     trace: Option<PathBuf>,
+    /// What binding the member says before any state is explored.
+    warnings: Vec<String>,
 }
 
 impl Member {
@@ -103,6 +105,7 @@ impl Member {
             rows: vec![Row::terminal(error)],
             status: error.status(),
             trace: None,
+            warnings: Vec::new(),
         }
     }
 
@@ -142,6 +145,14 @@ fn run_member(
         .then(|| scratch.0.join(format!("member-{index}.trace.json")));
     single.trace.clone_from(&trace);
     single.budget.time_limit = remaining(request, started)?;
+    let warnings = match single
+        .revisions
+        .first()
+        .map(|revision| super::startup(revision, request.profile()))
+    {
+        Some(super::Startup::Warnings(found)) => found,
+        _ => Vec::new(),
+    };
     let mut rows = Vec::new();
     let outcome = super::check(&single, &mut |row| rows.push(row.clone()));
     Ok(match outcome {
@@ -150,6 +161,7 @@ fn run_member(
             rows,
             status,
             trace,
+            warnings,
         }),
         Ok(Outcome::UseCore { .. }) => {
             return Err(Error::Bug("a family member asked for Core".to_owned()));
@@ -184,7 +196,17 @@ fn report(
         .min_by_key(|(at, run)| (run.number("depth").unwrap_or(u64::MAX), *at))
         .map(|(at, _)| at);
     let other = violation.or_else(|| results.iter().position(|run| run.status != Status::Success));
+    let mut warnings: Vec<&str> = Vec::new();
+    for warning in results.iter().flat_map(|run| &run.warnings) {
+        if !warnings.contains(&warning.as_str()) {
+            warnings.push(warning);
+        }
+    }
+    let warnings: Vec<Json> = warnings.into_iter().map(Json::from).collect();
     let annotate = |row: &mut Row| {
+        if !warnings.is_empty() {
+            row.insert("warnings", Json::Array(warnings.clone()));
+        }
         row.insert("const_init", name)
             .insert("instances", family.members.len())
             .insert("excluded_by_assume", family.excluded);
@@ -243,8 +265,23 @@ fn report(
     Outcome::Done(Status::Success)
 }
 
-/// Turns the first member's success row into the family's.
+/// Turns the first member's success row into the family's: counts are summed,
+/// `depth` is the maximum, and a field on which members differ is dropped.
 fn sum(row: &mut Row, results: &[Member]) {
+    let differing: Vec<String> = row
+        .iter()
+        .filter(|(key, value)| {
+            results
+                .iter()
+                .any(|run| run.rows.last().and_then(|other| other.get(key)) != Some(*value))
+        })
+        .map(|(key, _)| key.to_owned())
+        .collect();
+    for key in &differing {
+        if !matches!(key.as_str(), "distinct" | "generated" | "depth") {
+            row.remove(key);
+        }
+    }
     for key in ["distinct", "generated"] {
         let total = results
             .iter()
@@ -270,7 +307,8 @@ fn sum(row: &mut Row, results: &[Member]) {
     if let Some(depth) = results.iter().filter_map(|run| run.number("depth")).max() {
         row.insert("depth", depth);
     }
-    // The size of one member's diagram says nothing about the family.
+    // The size of one member's diagram says nothing about the family, even
+    // where every member's is the same.
     row.remove("reachable_bdd_nodes");
 }
 
@@ -390,7 +428,22 @@ struct Bound {
     domain: ExprId,
 }
 
-fn conjuncts(ir: &Ir, def: DefId, expr: ExprId, out: &mut Vec<Conjunct>) {
+/// The definition whose body a use of `def` evaluates under the
+/// configuration, as the evaluator resolves it: the target of `def <- D`, or
+/// `def` itself. `None` when the configuration assigns `def` a value, so that
+/// no body is read.
+fn resolved(model: &dive_model::Model, def: DefId) -> Option<DefId> {
+    let target = model.evaluator.redirected(def);
+    if target != def {
+        Some(target)
+    } else {
+        (!model.evaluator.is_value_override(def)).then_some(def)
+    }
+}
+
+/// The conjuncts of `expr`, through the definitions it names.
+fn conjuncts(model: &dive_model::Model, def: DefId, expr: ExprId, out: &mut Vec<Conjunct>) {
+    let ir = model.evaluator.ir();
     match ir.expr(expr) {
         Expr::Junction {
             kind: JunctionKind::And,
@@ -398,13 +451,16 @@ fn conjuncts(ir: &Ir, def: DefId, expr: ExprId, out: &mut Vec<Conjunct>) {
             ..
         } => {
             for &item in items {
-                conjuncts(ir, def, item, out);
+                conjuncts(model, def, item, out);
             }
         }
-        Expr::Label { body, .. } => conjuncts(ir, def, *body, out),
-        Expr::Def(inner) if ir.def(*inner).params.is_empty() && ir.def(*inner).std.is_none() => {
-            conjuncts(ir, *inner, ir.def(*inner).body, out);
-        }
+        Expr::Label { body, .. } => conjuncts(model, def, *body, out),
+        Expr::Def(inner) => match resolved(model, *inner).map(|d| (d, ir.def(d))) {
+            Some((d, target)) if target.params.is_empty() && target.std.is_none() => {
+                conjuncts(model, d, target.body, out);
+            }
+            _ => out.push((def, expr)),
+        },
         _ => out.push((def, expr)),
     }
 }
@@ -422,28 +478,64 @@ fn constant_name(ir: &Ir, expr: ExprId) -> Option<&str> {
     Some(ir.decl(decl).name.as_str())
 }
 
-/// The constants `root` reads, through the definitions it uses.
-fn reads(ir: &Ir, root: ExprId) -> BTreeSet<&str> {
+/// The constants `root` reads, through the definitions it uses as the
+/// configuration resolves them: `D <- E`, a substituted constant and a
+/// replaced standard operator.
+fn reads(model: &dive_model::Model, root: ExprId) -> BTreeSet<String> {
+    let ir = model.evaluator.ir();
+    // Every copy of a standard operator may be reached through a replacement
+    // of any one of them.
+    let replaced: Vec<(StdOp, DefId)> = (0..ir.defs().len())
+        .filter_map(|i| {
+            let def = DefId(u32::try_from(i).ok()?);
+            let target = model.evaluator.redirected(def);
+            (target != def).then(|| ir.def(def).std.map(|op| (op, target)))?
+        })
+        .collect();
+    let replacements = |op: StdOp| {
+        replaced
+            .iter()
+            .filter(move |(other, _)| *other == op)
+            .map(|&(_, target)| target)
+    };
+    let bound = |id: ConstId| match model.evaluator.constant_binding(id) {
+        Some(ConstBinding::Def(target)) => resolved(model, target),
+        _ => None,
+    };
     let mut names = BTreeSet::new();
     let mut seen = BTreeSet::new();
     let mut exprs = vec![root];
     while let Some(e) = exprs.pop() {
-        if let Some(name) = constant_name(ir, e) {
-            names.insert(name);
-        }
         let node = ir.expr(e);
-        let mut defs = Vec::new();
+        let mut used = Vec::new();
+        let mut targets = Vec::new();
+        if let Some(name) = constant_name(ir, e) {
+            names.insert(name.to_owned());
+        }
         match node {
-            Expr::Def(d) => defs.push(*d),
-            Expr::Let { defs: local, .. } => defs.extend(local.iter().copied()),
+            Expr::Def(d) => used.push(*d),
+            Expr::Let { defs: local, .. } => used.extend(local.iter().copied()),
+            Expr::Const(id) => targets.extend(bound(*id)),
+            Expr::SubstRef { decl, .. } => {
+                targets.extend(ir.decl(*decl).constant.and_then(bound));
+            }
             _ => {}
         }
         for op in node.op_refs() {
-            if let OpRef::Def(d) = op {
-                defs.push(*d);
+            match op {
+                OpRef::Def(d) => used.push(*d),
+                OpRef::Std(op) => targets.extend(replacements(*op)),
+                OpRef::Const(id) => targets.extend(bound(*id)),
+                _ => {}
             }
         }
-        for d in defs {
+        for d in used {
+            if let Some(op) = ir.def(d).std {
+                targets.extend(replacements(op));
+            }
+            targets.extend(resolved(model, d));
+        }
+        for d in targets {
             if seen.insert(d.index()) && ir.def(d).std.is_none() {
                 exprs.push(ir.def(d).body);
             }
@@ -478,7 +570,11 @@ impl Source {
             || "invalid configuration".to_owned(),
             |error| format!("invalid configuration: {}", error.message),
         );
-        let cfg = parsed.into_config().ok_or_else(|| Error::refusal(reason))?;
+        let mut cfg = parsed.into_config().ok_or_else(|| Error::refusal(reason))?;
+        // Enumeration reads constants, definitions and `ASSUME`s only. An
+        // invariant of the constants must not be read against a placeholder.
+        cfg.invariants.clear();
+        cfg.properties.clear();
         dive_model::bind_reachable(self.ir.clone(), &cfg, &binding)
             .map_err(|error| Error::refusal(format!("{error:?}")))
     }
@@ -579,6 +675,24 @@ fn constant_names(
     Ok((assigned.into_iter().collect(), open))
 }
 
+/// The definition and body `--const-init name` reads.
+fn root(model: &dive_model::Model, name: &str) -> Result<(DefId, ExprId), Error> {
+    let ir = model.evaluator.ir();
+    ir.root_def(name)
+        .filter(|&def| ir.def(def).params.is_empty())
+        .and_then(|def| resolved(model, def))
+        .map(|def| (def, ir.def(def)))
+        .filter(|(_, def)| {
+            def.params.is_empty() && def.std.is_none() && def.level == Level::Constant
+        })
+        .map(|(id, def)| (id, def.body))
+        .ok_or_else(|| {
+            Error::refusal(format!(
+                "--const-init {name} is not a constant-level definition without parameters"
+            ))
+        })
+}
+
 /// The source, the bounding conjuncts and the filters of `name`.
 fn plan(request: &CheckRequest, name: &str) -> Result<(Source, Vec<Bound>, Vec<Conjunct>), Error> {
     let revision = request
@@ -598,19 +712,19 @@ fn plan(request: &CheckRequest, name: &str) -> Result<(Source, Vec<Bound>, Vec<C
     );
     let cfg = parsed.into_config().ok_or_else(|| Error::refusal(reason))?;
     let (assigned, open) = constant_names(&ir, &cfg)?;
-    let root = ir
-        .root_def(name)
-        .filter(|&def| {
-            let def = ir.def(def);
-            def.params.is_empty() && def.level == Level::Constant
-        })
-        .ok_or_else(|| {
-            Error::refusal(format!(
-                "--const-init {name} is not a constant-level definition without parameters"
-            ))
-        })?;
+    let source = Source {
+        ir,
+        base,
+        open,
+        profile,
+    };
+    // Every open constant holds a placeholder here: the walks below read only
+    // the shape of the definitions, as the configuration resolves them.
+    let model = source.bind(&Vec::new())?;
+    let (def, body) = root(&model, name)?;
     let mut items = Vec::new();
-    conjuncts(&ir, root, ir.def(root).body, &mut items);
+    conjuncts(&model, def, body, &mut items);
+    let (ir, open) = (model.evaluator.ir(), &source.open);
     let mut bounds: Vec<Bound> = Vec::new();
     let mut filters = Vec::new();
     for (def, expr) in items {
@@ -619,7 +733,7 @@ fn plan(request: &CheckRequest, name: &str) -> Result<(Source, Vec<Bound>, Vec<C
                 op: op @ (BuiltinOp::Eq | BuiltinOp::In | BuiltinOp::Subseteq),
                 args,
             } => match args.as_ref() {
-                [left, right] => constant_name(&ir, *left).map(|c| (c, *op, *right)),
+                [left, right] => constant_name(ir, *left).map(|c| (c, *op, *right)),
                 _ => None,
             },
             _ => None,
@@ -635,8 +749,8 @@ fn plan(request: &CheckRequest, name: &str) -> Result<(Source, Vec<Bound>, Vec<C
                 if open.iter().any(|c| c == constant)
                     && bounds.iter().all(|bound| bound.name != constant) =>
             {
-                if let Some(early) = reads(&ir, right).into_iter().find(|read| {
-                    open.iter().any(|c| c == read) && bounds.iter().all(|bound| bound.name != *read)
+                if let Some(early) = reads(&model, right).into_iter().find(|read| {
+                    open.contains(read) && bounds.iter().all(|bound| bound.name != *read)
                 }) {
                     return Err(Error::refusal(format!(
                         "--const-init: the bound of {constant} reads {early}, which is not \
@@ -662,12 +776,6 @@ fn plan(request: &CheckRequest, name: &str) -> Result<(Source, Vec<Bound>, Vec<C
              {missing} \\in S or {missing} \\subseteq S)"
         )));
     }
-    let source = Source {
-        ir,
-        base,
-        open,
-        profile,
-    };
     Ok((source, bounds, filters))
 }
 
@@ -787,6 +895,7 @@ mod tests {
                     rows: vec![row],
                     status,
                     trace: None,
+                    warnings: vec![format!("member {}", index % 1)],
                 }
             })
             .collect();
