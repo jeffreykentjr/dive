@@ -172,6 +172,33 @@ impl dive_value::DeferredSet for Provider {
 }
 
 #[test]
+fn lazy_ranges_are_hashed_only_on_demand() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    for ctx in [Ctx::dive(), Ctx::tlc()] {
+        let names = dive_value::Interner::new();
+        let provider = std::sync::Arc::new(Provider(AtomicUsize::new(0)));
+        let wrap = |leaf: Value| {
+            let pair = Value::tuple(vec![leaf.clone(), Value::Int(1)]);
+            let record = Value::record(vec![(names.intern("a"), leaf)], ctx).expect("record");
+            Value::fcn(vec![(Value::Int(0), Value::tuple(vec![pair, record]))], ctx)
+                .expect("function")
+        };
+        let mut lazy = wrap(Value::deferred(provider.clone(), ctx));
+        let mut eager = wrap(Value::set(vec![], ctx).expect("empty"));
+        for _ in 0..10_000 {
+            lazy = Value::tuple(vec![lazy]);
+            eager = Value::tuple(vec![eager]);
+        }
+        assert_eq!(provider.0.load(Ordering::Relaxed), 0);
+        assert_eq!(lazy.hash64(), eager.hash64());
+        assert_eq!(lazy, eager);
+        assert_eq!(lazy.hash64(), eager.hash64());
+        assert_eq!(provider.0.load(Ordering::Relaxed), 1);
+    }
+}
+
+#[test]
 fn an_ineligible_nested_provider_does_not_normalize_any_prior_component() {
     for ctx in [Ctx::dive(), Ctx::tlc()] {
         let provider = std::sync::Arc::new(Provider(std::sync::atomic::AtomicUsize::new(0)));
