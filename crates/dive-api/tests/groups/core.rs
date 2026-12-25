@@ -54,6 +54,8 @@ mod core_enabled_instance;
 mod core_enabled_step;
 #[path = "../core_engine.rs"]
 mod core_engine;
+#[path = "../core_except_model_key.rs"]
+mod core_except_model_key;
 #[path = "../core_forced_formal.rs"]
 mod core_forced_formal;
 #[path = "../core_framed_choices.rs"]
