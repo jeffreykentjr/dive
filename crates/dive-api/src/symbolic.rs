@@ -47,6 +47,7 @@
 
 mod admission;
 pub(in crate::symbolic) use admission::VIEW_OBLIGATION;
+use admission::check_features;
 use admission::safety_only;
 use admission::{bind_viewing, check_config, check_substitutions, view_obligation};
 
@@ -107,6 +108,7 @@ mod obligations;
 mod request;
 mod select;
 mod strategy;
+mod temporal;
 mod usage;
 mod validate;
 
@@ -788,14 +790,7 @@ fn bind(
     if symmetry.as_ref().is_some_and(|p| !p.warnings.is_empty()) {
         return Err(unsupported("symmetry startup warning"));
     }
-    let symmetry_flag = m.symmetry.as_ref().map(|name| format!("SYMMETRY {name}"));
-    if let Some(reason) = m
-        .unsupported
-        .iter()
-        .find(|reason| Some(&reason.feature) != symmetry_flag.as_ref())
-    {
-        return Err(unsupported(reason.feature.clone()));
-    }
+    check_features(&m, applies.temporal)?;
     // An invariant that is the constant TRUE is a warning and nothing else;
     // every other diagnostic is still refused.
     if !m.output.iter().all(is_constant_invariant) {
@@ -804,7 +799,10 @@ fn bind(
             m.output
         )));
     }
-    safety_only(ir, &m, orbits, applies.action_properties)?;
+    // TLC's liveness under a `VIEW` is not the engine's, and temporal
+    // properties beside a property's initial predicate are not checked yet.
+    let temporal = applies.temporal && cfg.view.is_none() && m.implied_inits.is_empty();
+    safety_only(ir, &m, orbits, applies.action_properties, temporal)?;
     if m.init.is_empty() {
         return Err(unsupported("no initial predicate"));
     }
@@ -853,7 +851,13 @@ fn bind(
     let step_properties = (orbits || !m.implied_actions.is_empty())
         .then(|| named(&m, &exported, &refined.actions))
         .transpose()?;
+    let temporal = if m.implied_temporals.is_empty() {
+        Vec::new()
+    } else {
+        temporal::plan(&exported.ir, &cfg, &binding)?
+    };
     Ok(SymbolicInput {
+        temporal,
         action_constraints,
         assumptions,
         check_deadlock: m.settings.check_deadlock,
@@ -872,6 +876,109 @@ fn bind(
         step_properties,
         symmetry,
     })
+}
+
+/// Restores to `input` what binding evaluated, for a backend that reports
+/// TLC's evaluation errors. The binder compares as TLA+ does, so it can give a
+/// value where TLC ends with an error. A constant the configuration replaces
+/// by a definition reads that definition again, and an invariant or constraint
+/// binding took for the constant TRUE is listed again.
+pub(super) fn as_written(input: &mut SymbolicInput, config: &Path) -> Result<(), ExportError> {
+    let text = std::fs::read_to_string(config).map_err(|e| rejected(e.to_string()))?;
+    let cfg = dive_config::parse_with(&text, profile_options(input.profile).0)
+        .into_config()
+        .ok_or_else(|| rejected("unreadable configuration"))?;
+    constant_definitions(input, &cfg)?;
+    for name in &cfg.invariants {
+        let name = name.text.as_str();
+        if input.invariants.iter().any(|known| known.name == name) {
+            continue;
+        }
+        if let Some(expr) = constant_body(input, &cfg, name)? {
+            input.invariants.push(NamedExpr {
+                name: name.to_owned(),
+                expr,
+            });
+        }
+    }
+    for name in &cfg.constraints {
+        if let Some(expr) = constant_body(input, &cfg, &name.text)?
+            && input.ir.node(expr).level == dive_ir::Level::Constant
+        {
+            input.constraints.push(expr);
+        }
+    }
+    Ok(())
+}
+
+/// Replaces each constant the configuration substitutes (`C <- D`) by `D`.
+fn constant_definitions(
+    input: &mut SymbolicInput,
+    cfg: &dive_config::ModelConfig,
+) -> Result<(), ExportError> {
+    let mut replacements = Vec::new();
+    for entry in &cfg.constants {
+        let dive_config::ConstantEntry::Substitution {
+            name,
+            module,
+            target,
+        } = entry
+        else {
+            continue;
+        };
+        for &decl in input.ir.consts() {
+            let constant = input.ir.decl(decl);
+            let Some(id) = constant.constant else {
+                continue;
+            };
+            // An operator with parameters is already written out.
+            if constant.name != name.text || constant.arity != 0 {
+                continue;
+            }
+            let definition = input.ir.root_def(&target.text);
+            match definition {
+                Some(to) if module.is_none() => replacements.push((id, to)),
+                _ => {
+                    return Err(unsupported(format!(
+                        "the constant substitution {} <- {}",
+                        name.text, target.text
+                    )));
+                }
+            }
+        }
+    }
+    if !replacements.is_empty() {
+        input.ir = Arc::new(input.ir.with_constant_definitions(&replacements));
+    }
+    Ok(())
+}
+
+/// The expression of the definition a configured predicate `name` stands for,
+/// or `None` where the configuration gives it a value.
+fn constant_body(
+    input: &SymbolicInput,
+    cfg: &dive_config::ModelConfig,
+    name: &str,
+) -> Result<Option<ExprId>, ExportError> {
+    let mut definition = name;
+    for entry in &cfg.constants {
+        match entry {
+            dive_config::ConstantEntry::Assignment { name: of, .. } if of.text == name => {
+                return Ok(None);
+            }
+            dive_config::ConstantEntry::Substitution {
+                name: of, target, ..
+            } if of.text == name => definition = &target.text,
+            _ => {}
+        }
+    }
+    input
+        .ir
+        .root_def(definition)
+        .map(|id| input.ir.def(id))
+        .filter(|def| def.params.is_empty())
+        .map(|def| Some(def.body))
+        .ok_or_else(|| unsupported(format!("the constant predicate {name}")))
 }
 
 fn lower(analysis: &dive_sema::Analysis) -> Result<Arc<Ir>, ExportError> {
@@ -1074,6 +1181,10 @@ pub fn export_revision(
 /// What the run that reads an export does with the parts of a configuration
 /// that not every run honors.
 #[derive(Clone, Copy, Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one run"
+)]
 pub(in crate::symbolic) struct Applies {
     /// It visits every reachable state of one revision, so it can evaluate a
     /// `VIEW` that could fail.
@@ -1083,6 +1194,9 @@ pub(in crate::symbolic) struct Applies {
     pub(in crate::symbolic) action_constraints: bool,
     /// It is one of those two, which check action properties.
     pub(in crate::symbolic) action_properties: bool,
+    /// It is the exhaustive symbolic search, which alone checks temporal
+    /// properties.
+    pub(in crate::symbolic) temporal: bool,
 }
 
 /// [`export_revision`], for a caller that also [`Applies`] what the engines
