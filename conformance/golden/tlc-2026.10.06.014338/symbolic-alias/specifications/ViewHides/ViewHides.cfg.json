@@ -77,7 +77,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:4a908fab94fdf78265ea0027f1e2d67e91653fafdcd1f7ab538dd6010487305c",
+    "corpus_commit": "sha256:e86c2766d02b697b621f0128fe65548ffef992b9784a3a00d398a11e203402e1",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -108,9 +108,9 @@
       "$TMP/states"
     ],
     "timeout_seconds": 300,
-    "reason": "the corpus gained specifications, which changes its recorded identity",
+    "reason": "a VIEW that fails only on an excluded state",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T13:45:01Z",
-    "elapsed_ms": 443
+    "generated_at": "2026-12-24T18:17:08Z",
+    "elapsed_ms": 442
   }
 }
