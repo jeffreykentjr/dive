@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies check a configuration with an invariant that is the constant `TRUE`, printing TLC's warning on standard error; they refused it. A constant invariant with another value is reported as `dive check` reports it.
 - A large symbolic check that collected garbage over and over now keeps more of it and of the computed results, within `--max-memory`, instead of computing them again. TransactionCommit with 256 resource managers runs about eight times faster and MCKVS with 6 keys about three times faster, and they hold up to several gigabytes more. A check with fewer than eight collections is unchanged.
 - The symbolic strategies evaluate `UNCHANGED` where an action is read as a value, as in an `ACTION_CONSTRAINT`. They refused it.
 - `--strategy compiled` checks layouts of 33 to 63 bits without index symmetry, keeping the states it reaches in a hash set bounded by half of `--max-memory`. It refused them with `wide compiled states require proved index symmetry`.
