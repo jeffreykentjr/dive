@@ -138,6 +138,10 @@ pub struct Ir {
     /// The root definitions [`Ir::split_std_uses`] has set apart.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) split_std: Vec<DefId>,
+    /// The references [`Ir::with_walked_replacements`] marked, with the
+    /// definition each stands for.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) walked: std::collections::BTreeMap<ExprId, DefId>,
 }
 
 /// An expression node with its annotations.
@@ -1101,44 +1105,39 @@ impl Ir {
         out
     }
 
-    /// A copy of this IR in which an action walks what the configuration put
-    /// in place of a name without arguments, disjunct by disjunct, as TLC
-    /// does: a constant of `constants` comes to name its definition, and the
-    /// uses of each of `definitions` stop counting as constant.
-    ///
-    /// Only a disjunction is written out, and not where the initial
-    /// predicates `init` read it: an engine walking one there needs each
-    /// disjunct to assign a variable.
+    /// A copy of this IR that marks the references an action may walk in
+    /// place of testing, because the configuration put a disjunctive
+    /// definition there: TLC's lookup gives that definition itself, not its
+    /// value. A constant of `constants` stands for its definition, and each
+    /// of `definitions` for itself. [`Ir::walked`] reads the marks; the
+    /// expressions are unchanged.
     #[must_use]
     pub fn with_walked_replacements(
         &self,
         constants: &[(ConstId, DefId)],
         definitions: &[DefId],
-        init: &[ExprId],
     ) -> Self {
-        let initial = self.reached(init);
         let mut out = self.clone();
-        for (i, node) in out.exprs.iter_mut().enumerate() {
-            if initial.get(i).copied().unwrap_or(false) {
-                continue;
-            }
-            let walked = match &node.expr {
-                Expr::Const(c) => constants
-                    .iter()
-                    .find(|(from, to)| from == c && self.disjunctive(self.def(*to).body, 0))
-                    .map(|&(_, to)| Expr::Def(to)),
-                Expr::Def(d) => (definitions.contains(d) && self.disjunctive(self.def(*d).body, 0))
-                    .then(|| node.expr.clone()),
+        for (i, node) in self.exprs.iter().enumerate() {
+            let to = match &node.expr {
+                Expr::Const(c) => constants.iter().find(|(from, _)| from == c).map(|x| x.1),
+                Expr::Def(d) => definitions.contains(d).then_some(*d),
                 _ => None,
             };
-            if let Some(expr) = walked {
-                node.expr = expr;
-                node.level = Level::State;
+            if let Some(to) = to
+                && self.disjunctive(self.def(to).body, 0)
+            {
+                out.walked.insert(ExprId::from_index(i), to);
             }
         }
-        analysis::compute_effects(&mut out);
-        analysis::compute_hashes(&mut out);
         out
+    }
+
+    /// The definition an action walks at `e`, if the configuration put one
+    /// there ([`Ir::with_walked_replacements`]).
+    #[must_use]
+    pub fn walked(&self, e: ExprId) -> Option<DefId> {
+        self.walked.get(&e).copied()
     }
 
     /// Whether `e` holds a disjunction where an action walking it would take
@@ -1151,41 +1150,15 @@ impl Ir {
                 ..
             } => true,
             Expr::Junction { items, .. } => items.iter().any(|&i| next(i)),
-            Expr::Label { body, .. } | Expr::Selected(body) | Expr::Let { body, .. } => next(*body),
+            Expr::Label { body, .. } | Expr::Selected(body) | Expr::Let { body, .. } => {
+                next(*body)
+            }
             Expr::If { then, other, .. } => next(*then) || next(*other),
             Expr::Case { arms, other } => {
                 arms.iter().any(|a| next(a.value)) || other.is_some_and(next)
             }
             _ => false,
         }
-    }
-
-    /// The expressions reachable from `roots`, indexed by [`ExprId`].
-    fn reached(&self, roots: &[ExprId]) -> Vec<bool> {
-        let mut seen = vec![false; self.exprs.len()];
-        let mut work = roots.to_vec();
-        while let Some(e) = work.pop() {
-            let Some(s) = seen.get_mut(e.index()) else {
-                continue;
-            };
-            if std::mem::replace(s, true) {
-                continue;
-            }
-            let node = self.node(e);
-            work.extend(node.expr.children());
-            if let Expr::Let { defs, .. } = &node.expr {
-                work.extend(defs.iter().map(|&d| self.def(d).body));
-            }
-            for op in node.expr.op_refs() {
-                if let OpRef::Def(d) = op {
-                    work.push(self.def(*d).body);
-                }
-            }
-            if let Expr::Def(d) = node.expr {
-                work.push(self.def(d).body);
-            }
-        }
-        seen
     }
 
     /// The definitions reachable from `roots`: through uses, `LET`s and

@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use dive_api::symbolic::{self, Json, Row, Strategy};
+use dive_api::symbolic::{self, Json, PathReceipt, Row, Strategy};
 use dive_api::{CheckRequest, check_file};
 
 fn file(name: &str) -> PathBuf {
@@ -59,5 +59,34 @@ fn the_symbolic_strategy_walks_a_replaced_disjunction() {
         let row = rows.pop().expect("a row");
         assert_eq!(row.get("verdict"), Some(&Json::from("success")), "{name}");
         assert_eq!(row.get("generated"), Some(&Json::from(5_u64)), "{name}");
+    }
+}
+
+/// Where the walk cannot give more witnesses, a replaced guard stays the test
+/// it was: after every variable is assigned, and under a condition.
+#[test]
+fn a_replaced_disjunction_stays_a_test_where_it_cannot_branch() {
+    for name in [
+        "ReplacedAfterAssignment",
+        "ReplacedInConjunctionAfter",
+        "ReplacedInBranchAfter",
+        "ReplacedInImplicationAfter",
+    ] {
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ] {
+            let request =
+                symbolic::CheckRequest::new(file(name), file(name).with_extension("cfg"), strategy);
+            let mut rows: Vec<Row> = Vec::new();
+            symbolic::check(&request, &mut |row| rows.push(row.clone())).expect("check");
+            let row = rows.pop().expect("a row");
+            let verdict = row.get("verdict");
+            assert!(
+                verdict == Some(&Json::from("success"))
+                    || verdict == Some(&Json::from("bounded-safe")),
+                "{name}: {row:?}"
+            );
+        }
     }
 }
