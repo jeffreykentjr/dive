@@ -348,7 +348,6 @@ mod as_written_tests {
                 "CONSTANT K <- Bad\nINVARIANT Inv",
             ),
             (bad.to_owned(), "CONSTRAINT Bad"),
-            (bad.to_owned(), "ACTION_CONSTRAINT Bad"),
             (replaced, "CONSTANT K <- Bad\nCONSTRAINT K"),
         ];
         for (number, (definitions, lines)) in cases.iter().enumerate() {

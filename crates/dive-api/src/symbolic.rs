@@ -854,9 +854,7 @@ pub(super) fn as_written(input: &mut SymbolicInput, config: &Path) -> Result<(),
             });
         }
     }
-    // A constraint that is TRUE excludes nothing wherever it is applied, so an
-    // action constraint can be listed with the state constraints.
-    for name in cfg.constraints.iter().chain(&cfg.action_constraints) {
+    for name in &cfg.constraints {
         if let Some(expr) = constant_body(input, &cfg, &name.text)?
             && input.ir.node(expr).level == dive_ir::Level::Constant
         {
