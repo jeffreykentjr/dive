@@ -13,11 +13,11 @@ use std::time::Instant;
 
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::report::Ending;
-use dive_symbolic::{Error, Finding, Flow, Row, Session, StopReason, formats, pyjson};
+use dive_symbolic::{Error, Finding, Flow, Json, Row, Session, StopReason, formats, pyjson};
 
 use super::super::budget;
 use super::super::request::{CheckRequest, Mode, Outcome, Replay, Revision};
-use super::super::{files, validate};
+use super::super::{core_search, files, validate};
 use super::symbolic::{deliver, export, options, printed, python_path, read_predicate, settle};
 
 /// Refusal: the validator rejected the counterexample candidate.
@@ -109,8 +109,13 @@ fn validated(
     row: &mut Row,
     finding: &Finding,
 ) -> Result<(), Error> {
-    let trace = finding.trace.to_json();
     let replay = Replay::of(request.profile());
+    // The deadlock search reads no other invariant, so one that is not
+    // proved may fail or error first: Core's exact search decides.
+    if matches!(finding.trace.ending, Ending::Deadlock) && unproved(row) {
+        return reachable(request, revision, row);
+    }
+    let trace = finding.trace.to_json();
     let checked = match (&request.mode, &finding.trace.ending) {
         (Mode::PropertyProof { property }, Ending::Invariant { .. }) => {
             validate::validate_property_trace(revision, &trace, replay, property)
@@ -120,6 +125,39 @@ fn validated(
     if checked.is_err() {
         return Err(Error::refusal(UNVALIDATED));
     }
+    publish(request, row, trace)
+}
+
+/// Whether the row names a configured invariant the proof leaves unchecked.
+fn unproved(row: &Row) -> bool {
+    matches!(row.get("unchecked_invariants"), Some(Json::Array(names)) if !names.is_empty())
+}
+
+/// Reports in `row` the first failure Core finds, replayed in the request's
+/// profile, in place of the deadlock the symbolic search reached.
+fn reachable(request: &CheckRequest, revision: &Revision, row: &mut Row) -> Result<(), Error> {
+    let (found, status) =
+        core_search::first_failure(revision, request.profile(), request.budget.cancel.clone())?;
+    if validate::replay_value(revision, &found.trace, Replay::of(request.profile())).is_err() {
+        return Err(Error::refusal(UNVALIDATED));
+    }
+    let trace = validate::from_value(&found.trace);
+    let depth = found
+        .trace
+        .get("states")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, Vec::len);
+    if found.verdict == "evaluation-error" {
+        row.insert("tlc_exit_status", status);
+    }
+    row.insert("verdict", found.verdict)
+        .insert("ending", trace.get("ending").cloned().unwrap_or(Json::Null))
+        .insert("depth", depth);
+    publish(request, row, trace)
+}
+
+/// Records the validated `trace` in `row` and in the request's trace file.
+fn publish(request: &CheckRequest, row: &mut Row, trace: Json) -> Result<(), Error> {
     match request.trace.as_deref() {
         Some(path) => {
             let mut raw = pyjson::dumps(&trace)?;

@@ -337,3 +337,79 @@ fn replay_order_word(folder: &Path, name: &str, trace: &Value, claim: &str) -> C
     assert_eq!(report["result"], "valid", "{name}: {report}");
     Ok(())
 }
+
+/// Modules in other directories are found through `--library-path` and
+/// `--module-path`, by every strategy and by the trace validator.
+#[test]
+fn strategies_search_the_named_module_directories() -> Checked {
+    let folder = Directory::new("search-paths")?;
+    let library = folder.0.join("library");
+    let after = folder.0.join("after");
+    std::fs::create_dir_all(&library)?;
+    std::fs::create_dir_all(&after)?;
+    std::fs::write(
+        library.join("Bound.tla"),
+        "---- MODULE Bound ----\nBound == 2\n====\n",
+    )?;
+    std::fs::write(
+        after.join("Step.tla"),
+        "---- MODULE Step ----\nEXTENDS Naturals\nStep(n) == n + 1\n====\n",
+    )?;
+    std::fs::write(
+        folder.0.join("M.tla"),
+        "---- MODULE M ----\nEXTENDS Naturals, Bound, Step\nVARIABLE x\n\
+         TypeOK == x \\in 0..3\nSmall == x < Bound\nInit == x = 0\n\
+         Next == x < 3 /\\ x' = Step(x)\n====\n",
+    )?;
+    std::fs::write(
+        folder.0.join("M.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK Small\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let directories = ["--library-path", "library", "--module-path", "after"];
+    for strategy in [
+        &["--strategy", "symbolic"][..],
+        &["--strategy", "compiled"],
+        &["--strategy", "symbolic-path", "--path-bound", "3"],
+        &["--strategy", "auto"],
+    ] {
+        let mut args = vec!["M.tla", "--output", "json"];
+        args.extend(strategy);
+        args.extend(directories);
+        let (status, out, err) = dive(&folder.0, &args)?;
+        // The invariant fails at `x = 2`, on a validated trace.
+        assert_eq!(status, 12, "{strategy:?}: {out}{err}");
+    }
+    Ok(())
+}
+
+/// `-deadlock` turns deadlock checking off in every strategy, over a
+/// configuration that asks for it.
+#[test]
+fn strategies_take_the_deadlock_flag() -> Checked {
+    let folder = Directory::new("deadlock-flag")?;
+    std::fs::write(
+        folder.0.join("M.tla"),
+        "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\nTypeOK == x \\in 0..3\n\
+         Init == x = 0\nNext == x < 2 /\\ x' = x + 1\n====\n",
+    )?;
+    std::fs::write(
+        folder.0.join("M.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK TRUE\n",
+    )?;
+    for strategy in [
+        &["--strategy", "symbolic"][..],
+        &["--strategy", "compiled"],
+        &["--strategy", "symbolic-path", "--path-bound", "2"],
+        &["--strategy", "auto"],
+    ] {
+        let mut args = vec!["M.tla", "--output", "json"];
+        args.extend(strategy);
+        args.push("-deadlock");
+        let (status, out, err) = dive(&folder.0, &args)?;
+        assert_eq!(status, 0, "{strategy:?}: {out}{err}");
+    }
+    // Without it the deadlock at `x = 2` is reported.
+    let (status, out, err) = dive(&folder.0, &["M.tla", "--strategy", "symbolic"])?;
+    assert_eq!(status, 11, "{out}{err}");
+    Ok(())
+}

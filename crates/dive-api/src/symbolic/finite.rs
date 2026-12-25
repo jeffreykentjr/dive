@@ -49,7 +49,7 @@ use serde_json::Value;
 use dive_symbolic::CancelHook;
 
 use super::{
-    ExportError, candidate, failed, internal, io, limit, rejected, sorted_ir, unsupported,
+    ExportError, Revision, candidate, failed, internal, io, limit, rejected, sorted_ir, unsupported,
 };
 
 const MAX_STATES: usize = 100_000;
@@ -77,7 +77,7 @@ fn lower(analysis: &dive_sema::Analysis) -> Result<Arc<Ir>, ExportError> {
     ))
 }
 
-fn load(ir: Arc<Ir>, text: &str) -> Result<Model, ExportError> {
+fn load(ir: Arc<Ir>, text: &str, no_deadlock: bool) -> Result<Model, ExportError> {
     let cfg = dive_config::parse_with(text, dive_config::Options::dive())
         .into_config()
         .ok_or_else(|| rejected("invalid finite safety configuration"))?;
@@ -107,7 +107,11 @@ fn load(ir: Arc<Ir>, text: &str) -> Result<Model, ExportError> {
             "finite induction requires unscoped value constant assignments",
         ));
     }
-    let model = dive_model::bind_reachable(ir, &cfg, &BindOptions::dive())
+    let options = BindOptions {
+        no_deadlock,
+        ..BindOptions::dive()
+    };
+    let model = dive_model::bind_reachable(ir, &cfg, &options)
         .map_err(|error| rejected(format!("{error:?}")))?;
     if let Some(reason) = model.unsupported.first() {
         return Err(unsupported(reason.feature.clone()));
@@ -146,6 +150,10 @@ fn load(ir: Arc<Ir>, text: &str) -> Result<Model, ExportError> {
     Ok(model)
 }
 
+/// The failure of a cover that reaches a state without successors while
+/// deadlock is checked.
+pub(super) const DEADLOCK: &str = "deadlock at an admitted prestate";
+
 /// The start of the failure a false or unevaluable `ASSUME` ends a load
 /// with.
 pub(super) const ASSUMPTION: &str = "assumption failure: ";
@@ -164,11 +172,11 @@ fn assumption_failure(model: &Model) -> Option<String> {
 /// bind to in `profile`, for a route whose own engine does not evaluate
 /// `ASSUME`.
 pub(super) fn failed_assumption(
-    module: &Path,
-    config: &Path,
+    revision: &Revision,
     profile: dive_symbolic::Profile,
 ) -> Result<Option<String>, ExportError> {
-    let analysis = dive_sema::analyze_file(module, &dive_sema::Options::default())
+    let (module, config) = (&revision.module, &revision.config);
+    let analysis = dive_sema::analyze_file(module, &super::search_options(revision))
         .map_err(|error| io(module, &error))?;
     let text = std::fs::read_to_string(config).map_err(|error| io(config, &error))?;
     let (reading, binding) = super::profile_options(profile);
@@ -481,7 +489,7 @@ fn exact_cover(
             ordinal += outcome.emitted;
         }
         if ordinal == 0 && model.settings.check_deadlock {
-            return Err(failed("deadlock at an admitted prestate"));
+            return Err(failed(DEADLOCK));
         }
         coverage.expansions += 1;
     }
@@ -1075,7 +1083,7 @@ impl FiniteQuestion {
     /// effectful or representation-sensitive operators, or a missing `INIT`,
     /// `NEXT` or `INVARIANT`. A false `ASSUME` is [`ExportError::Failed`].
     pub fn bind(analysis: &dive_sema::Analysis, config: &str) -> Result<Self, ExportError> {
-        let model = load(lower(analysis)?, config)?;
+        let model = load(lower(analysis)?, config, false)?;
         Ok(Self {
             model,
             cancel: None,
@@ -1089,11 +1097,22 @@ impl FiniteQuestion {
     ///
     /// A file cannot be read, or [`FiniteQuestion::bind`] refuses the model.
     pub fn load(module: &Path, config: &Path) -> Result<Self, ExportError> {
-        let analysis = dive_sema::analyze_file(module, &dive_sema::Options::default())
+        Self::load_revision(&Revision::new(module, config))
+    }
+
+    /// [`load`](Self::load) for a [`Revision`], with its module search
+    /// directories.
+    ///
+    /// # Errors
+    ///
+    /// As [`load`](Self::load).
+    pub fn load_revision(revision: &Revision) -> Result<Self, ExportError> {
+        let (module, config) = (&revision.module, &revision.config);
+        let analysis = dive_sema::analyze_file(module, &super::search_options(revision))
             .map_err(|error| io(module, &error))?;
         let ir = lower(&analysis)?;
         let text = std::fs::read_to_string(config).map_err(|error| io(config, &error))?;
-        let model = load(ir, &text)?;
+        let model = load(ir, &text, revision.no_deadlock)?;
         Ok(Self {
             model,
             cancel: None,
