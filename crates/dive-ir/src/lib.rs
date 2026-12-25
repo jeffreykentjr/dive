@@ -907,24 +907,20 @@ impl Ir {
         Some(out)
     }
 
-    /// Points every application of the standard operator `op` at `to`.
+    /// Points every use of the standard operator `op` at `to`: applied,
+    /// passed as an operator, or named in `WITH`.
     fn redirect_std(&mut self, op: StdOp, to: DefId) {
         for node in &mut self.exprs {
-            let Expr::Apply { callee, args } = &mut node.expr else {
+            if let Expr::Apply { callee, args } = &node.expr
+                && *callee == OpRef::Std(op)
+                && args.is_empty()
+            {
+                node.expr = Expr::Def(to);
                 continue;
-            };
-            for arg in args.iter_mut() {
-                if let Arg::Op { op: named, .. } = arg
-                    && *named == OpRef::Std(op)
-                {
-                    *named = OpRef::Def(to);
-                }
             }
-            if *callee == OpRef::Std(op) {
-                if args.is_empty() {
-                    node.expr = Expr::Def(to);
-                } else {
-                    *callee = OpRef::Def(to);
+            for named in node.expr.op_refs_mut() {
+                if *named == OpRef::Std(op) {
+                    *named = OpRef::Def(to);
                 }
             }
         }
