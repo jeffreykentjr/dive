@@ -407,8 +407,8 @@ fn action_roles(
     actions
         .iter()
         .map(|a| {
-            let scope = a.scope();
-            let (expr, scope) = split_tail(model, a.expr(), &scope).unwrap_or((a.expr(), scope));
+            let (expr, scope) = a.compilation_predicate();
+            let (expr, scope) = split_tail(model, expr, &scope).unwrap_or((expr, scope));
             role(model, a.label().to_owned(), expr, &scope)
         })
         .collect()

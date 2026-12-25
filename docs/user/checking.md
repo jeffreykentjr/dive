@@ -21,6 +21,17 @@ and `dive` in any of these forms selects the default profile. The flag wins
 over the environment. Any other value, such as `TLC` or `none`, is a usage
 error (exit 2). The symbolic strategies read the profile the same way.
 
+If `Next == Move(Big)` and `Big` is a large filtered set, Core can test
+membership inside `Move` without enumerating the filter. This works when
+the argument is the startup value of a pure, constant-level definition
+in the module. The action label can show the set's name, as in `Move(Big)`.
+For a single action such as `Move(s) == f \in s /\ Step`, Core can also
+compile the original call with a pure, constant-level inline filter or
+configuration substitution. Its label may show the filter's source location.
+If keeping a large argument lazy would repeat an effect or change the split,
+Core can report an unsupported split argument. An operation that needs
+every element can still run out of memory.
+
 For message types written as unions of finite record sets, Core can check
 membership directly against the fields. This also works inside a containing
 record or a powerset, such as `MessagePool \in SUBSET Message`. Asking for the
