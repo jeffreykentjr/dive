@@ -176,9 +176,7 @@ impl Lower<'_> {
             }
             Some(Term::Filter { domain, .. }) => self.enumerable(*domain),
             Some(Term::SetOp(SetOp::Union, a, b)) => self.enumerable(*a) && self.enumerable(*b),
-            Some(Term::SetOp(SetOp::Intersect, a, b)) => {
-                self.enumerable(*a) || self.enumerable(*b)
-            }
+            Some(Term::SetOp(SetOp::Intersect, a, b)) => self.enumerable(*a) || self.enumerable(*b),
             Some(Term::SetOp(SetOp::Difference, a, _)) => self.enumerable(*a),
             _ => true,
         }
