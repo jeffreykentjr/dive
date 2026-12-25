@@ -234,3 +234,92 @@ fn split_occurrences_still_cross_the_plan_fold_budget() -> Result<(), Box<dyn st
     assert_eq!(report["core"]["metrics"]["thunks"]["forced"], 74);
     Ok(())
 }
+
+/// Keep a filter over Nat lazy even when its split action has the same
+/// expression and parameter slots as another occurrence with a different
+/// argument. A regression here fails without allocating an enormous set.
+#[test]
+fn split_actions_keep_distinct_lazy_arguments() -> Result<(), Box<dyn std::error::Error>> {
+    let source = r"---- MODULE SplitSets ----
+EXTENDS Naturals
+VARIABLE x
+Accept == {n \in Nat : n = 0}
+Reject == {n \in Nat : n = 1}
+Init == x = 0
+Step == x < 2 /\ x' = x + 1
+Act(s) == 0 \in s /\ Step
+Guard(s) == (x < 0 => s # {}) /\ Step
+Outer(s) == LET Inner(a) == a = 1 /\ 0 \in s /\ Step IN Inner(1)
+Unreached == Guard(Accept)
+Negative == Act(Reject)
+First == Act(Reject) \/ Act(Accept)
+Last == Act(Accept) \/ Act(Reject)
+Flat == Act({}) \/ Act(Accept)
+Twice == Act(Accept) \/ Act(Accept)
+Deep == Outer(Accept)
+Small == x < 2
+====";
+    let dir = std::env::temp_dir().join(format!("dive-split-sets-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let file = dir.join("SplitSets.tla");
+    let config = dir.join("SplitSets.cfg");
+    std::fs::write(&file, source)?;
+    for (next, generated, distinct) in [
+        ("Unreached", 3, 3),
+        ("Negative", 1, 1),
+        ("First", 3, 3),
+        ("Last", 3, 3),
+        ("Flat", 3, 3),
+        ("Twice", 5, 3),
+        ("Deep", 3, 3),
+    ] {
+        let violation = next == "First";
+        let mut cfg = format!("INIT Init\nNEXT {next}\nCHECK_DEADLOCK FALSE\n");
+        if violation {
+            cfg.push_str("INVARIANT Small\n");
+        }
+        std::fs::write(&config, &cfg)?;
+        for compat_tlc in [false, true] {
+            let report = check_file(&CheckRequest {
+                file: file.clone(),
+                config: Some(config.clone()),
+                workers: Some(1),
+                seed: Some(0),
+                fp: Some(0),
+                compat_tlc,
+                ..Default::default()
+            })?;
+            let status = report.exit_code_for(ExitConvention::Tlc);
+            let doc = report.to_json();
+            assert_eq!(status, if violation { 12 } else { 0 }, "{next}: {doc}");
+            assert_eq!(doc["statistics"]["generated"], generated, "{next}");
+            assert_eq!(doc["statistics"]["distinct"], distinct, "{next}");
+            assert_eq!(doc["statistics"]["depth"], distinct, "{next}");
+            if violation {
+                assert_eq!(doc["property"], "Small");
+                let model = SpecModel::from_source(
+                    "SplitSets.tla",
+                    source,
+                    &cfg,
+                    &TraceOptions {
+                        compat_tlc,
+                        run: Some((0, 0)),
+                        ..Default::default()
+                    },
+                )?;
+                let mut trace = doc["counterexample"]["trace"].clone();
+                assert_eq!(
+                    model.validate(&TraceDoc::from_json(&trace)?).validation,
+                    Validation::Valid
+                );
+                trace["states"][1]["values"]["x"] = json!(2);
+                assert!(matches!(
+                    model.validate(&TraceDoc::from_json(&trace)?).validation,
+                    Validation::Invalid(ref e) if e.check == Check::Next
+                ));
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
