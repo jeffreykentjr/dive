@@ -116,8 +116,11 @@ records the states the step leaves from. When it reaches one that its
 that breaks the invariant is reported as its violation with a trace;
 `symbolic-path` does the same. Where no inferred layout holds the values, as
 under `SYMMETRY` or when a value changes kind, it refuses with `reachable
-source emits an assignment outside finite layout`. `--prove-inductive` and `--verify-predicate` refuse the
-same way when the predicate holds such a state. The compiled, occupancy and
+source emits an assignment outside finite layout`, as it does with
+`--order-by-path`, `--single-partition` or `--write-predicate`. With
+`--refine-domains` the row of the inferred search has no refinement fields.
+`--prove-inductive` and `--verify-predicate` refuse the same way when the
+predicate holds such a state. The compiled, occupancy and
 property-proof routes, and any check under `SYMMETRY`, still refuse such an
 action with `scalar assignment outside finite layout`; the compiled strategy
 infers a layout instead.

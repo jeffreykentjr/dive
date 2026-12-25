@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"a reached step that leaves the declared layout is searched over an inferred layout (#2024), recorded on main with #2083","slice":"P3","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024)","slice":"P3","entries":[
 {"answers":[{"depth":4,"distinct":8,"generated":33,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"compiled-receipts","tlc":[{"depth":4,"distinct":8,"generated":33,"verdict":"success"}]},
 {"answers":[{"depth":4,"distinct":4,"generated":17,"invariants":["TypeInvariant","OnlyRed"],"reused":false,"verdict":"success"}],"exit":0,"id":"compiled-wide-receipts","tlc":[{"depth":4,"distinct":4,"generated":17,"verdict":"success"}]}
 ]}
