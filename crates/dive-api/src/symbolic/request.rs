@@ -25,6 +25,9 @@ pub struct Revision {
     pub module: PathBuf,
     /// The model configuration.
     pub config: PathBuf,
+    /// The predicates that stand in for the configuration's (`--init`,
+    /// `--next`). Every route reads the configuration through them.
+    pub predicates: dive_config::Predicates,
     /// Module directories searched before the standard modules
     /// (`--library-path`).
     pub library_paths: Vec<PathBuf>,
@@ -42,9 +45,37 @@ impl Revision {
         Self {
             module: module.into(),
             config: config.into(),
+            predicates: dive_config::Predicates::default(),
             library_paths: Vec::new(),
             module_paths: Vec::new(),
             no_deadlock: false,
+        }
+    }
+
+    /// The configuration as the check reads it: the file, with
+    /// [`predicates`](Self::predicates) in place of its own.
+    pub(super) fn config_text(&self) -> std::io::Result<String> {
+        self.with_predicates(std::fs::read_to_string(&self.config)?)
+    }
+
+    /// [`config_text`](Self::config_text) of a file that need not be UTF-8:
+    /// what digests of the configuration cover.
+    pub(super) fn config_bytes(&self) -> std::io::Result<Vec<u8>> {
+        let bytes = std::fs::read(&self.config)?;
+        if self.predicates.is_empty() {
+            return Ok(bytes);
+        }
+        self.with_predicates(String::from_utf8_lossy(&bytes).into_owned())
+            .map(String::into_bytes)
+    }
+
+    fn with_predicates(&self, text: String) -> std::io::Result<String> {
+        // Both profiles place the statements alike; the default one accepts
+        // every text the other does.
+        match self.predicates.apply(&text, dive_config::Options::dive()) {
+            Ok(std::borrow::Cow::Borrowed(_)) => Ok(text),
+            Ok(std::borrow::Cow::Owned(replaced)) => Ok(replaced),
+            Err(error) => Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, error)),
         }
     }
 }
