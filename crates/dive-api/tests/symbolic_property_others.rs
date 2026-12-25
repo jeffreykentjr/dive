@@ -220,12 +220,7 @@ fn a_violated_property_reports_what_core_finds_first() -> Checked {
             "Odd == 6 % (1 - x) # 5\nHigh == x < 2",
             "INVARIANT Odd\nINVARIANT High\n",
         ),
-        (
-            "the-property",
-            AROUND,
-            "High == x < 2",
-            "INVARIANT High\n",
-        ),
+        ("the-property", AROUND, "High == x < 2", "INVARIANT High\n"),
     ] {
         let dir = folder(name)?;
         let cfg = format!("INIT Init\nNEXT Next\nINVARIANT TypeInvariant\n{cfg}");
