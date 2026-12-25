@@ -12,7 +12,7 @@
 
 use super::program::Program;
 use super::rank;
-use super::search::{out_of_memory, outside, push, rank_missing};
+use super::search::{Seen, out_of_memory, push, rank_missing};
 use crate::error::Error;
 use crate::limits::Limits;
 
@@ -74,19 +74,16 @@ pub fn witness(
     property: usize,
     limits: &Limits,
 ) -> Result<Vec<u64>, Error> {
-    // A plain bitset: the pass is serial and admits no state twice.
-    let words =
-        usize::try_from(program.membership_bits.div_ceil(64)).map_err(|_| out_of_memory())?;
-    let mut seen: Vec<u64> = Vec::new();
-    seen.try_reserve_exact(words).map_err(|_| out_of_memory())?;
-    seen.resize(words, 0);
+    // The pass visits no row the search did not, so the search's row limit
+    // already bounds it.
+    let seen = Seen::new(program, u64::MAX).map_err(|_| out_of_memory())?;
     let mut nodes: Vec<(u64, usize)> = Vec::new();
     let (mut start, mut end) = (0, 0);
     for layer in 1..=depth {
         limits.check()?;
         let mut visit = Visit {
             program,
-            seen: &mut seen,
+            seen: &seen,
             nodes: &mut nodes,
             terminal: layer == depth,
             property,
@@ -135,7 +132,7 @@ pub fn witness(
 /// The visit of one layer's rows.
 struct Visit<'a> {
     program: &'a Program,
-    seen: &'a mut [u64],
+    seen: &'a Seen,
     nodes: &'a mut Vec<(u64, usize)>,
     terminal: bool,
     property: usize,
@@ -161,13 +158,7 @@ impl Visit<'_> {
             let Some((_, rank)) = rank::identity(self.program, row) else {
                 return Err(rank_missing());
             };
-            let word = usize::try_from(rank / 64)
-                .ok()
-                .and_then(|index| self.seen.get_mut(index))
-                .ok_or_else(outside)?;
-            let mask = 1_u64 << (rank % 64);
-            if *word & mask == 0 {
-                *word |= mask;
+            if self.seen.mark(rank)? {
                 push(self.nodes, (row, parent))?;
             }
         }

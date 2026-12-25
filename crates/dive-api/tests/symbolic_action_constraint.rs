@@ -39,6 +39,7 @@ fn action_constraints_agree_with_tlc() {
         "ActionWitness",
         "ActionRejectedState",
         "ActionNoDeadlock",
+        "ActionUnchanged",
     ] {
         let golden = std::fs::read_to_string(repository(&format!(
             "conformance/golden/tlc-2026.10.06.014338/symbolic-action/specifications/{model}/{model}.cfg.json"
@@ -114,7 +115,11 @@ fn path(model: &str, bound: u32, k_induction: Option<u32>) -> Row {
 #[test]
 fn symbolic_path_applies_action_constraints() {
     // TLC reaches the violation of each of these at this depth.
-    for (model, states) in [("ActionWitness", 3), ("ActionRejectedState", 4)] {
+    for (model, states) in [
+        ("ActionWitness", 3),
+        ("ActionRejectedState", 4),
+        ("ActionUnchanged", 7),
+    ] {
         let row = path(model, states - 1, None);
         assert_eq!(
             row.get("verdict"),
