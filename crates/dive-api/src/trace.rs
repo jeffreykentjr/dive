@@ -230,12 +230,9 @@ impl SpecModel {
             } else {
                 dive_eval::Profile::Dive
             };
-            if let Some(feature) = crate::config::dropped_fairness(
-                &Arc::new(ir),
-                &original,
-                &opts.predicates,
-                profile,
-            ) {
+            if let Some(feature) =
+                crate::config::dropped_fairness(&Arc::new(ir), &original, &opts.predicates, profile)
+            {
                 return Err(ApiError::Unsupported { feature });
             }
         }

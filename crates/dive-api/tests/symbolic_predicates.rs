@@ -244,7 +244,9 @@ fn fairness_is_not_dropped_from_under_a_property() -> Checked {
     }
     let refused = core(&named).err().map(|error| error.to_string());
     assert!(
-        refused.as_deref().is_some_and(|why| why.contains("fairness")),
+        refused
+            .as_deref()
+            .is_some_and(|why| why.contains("fairness")),
         "{refused:?}"
     );
     for config in [

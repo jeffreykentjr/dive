@@ -1108,8 +1108,7 @@ fn dropped_fairness(revision: &Revision, profile: Profile) -> Option<String> {
     if revision.predicates.is_empty() {
         return None;
     }
-    let analysis =
-        dive_sema::analyze_file(&revision.module, &search_options(revision)).ok()?;
+    let analysis = dive_sema::analyze_file(&revision.module, &search_options(revision)).ok()?;
     let ir = lower(&analysis).ok()?;
     let config = std::fs::read(&revision.config).ok()?;
     let profile = match profile {
