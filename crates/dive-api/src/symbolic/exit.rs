@@ -153,4 +153,16 @@ mod tests {
         assert_eq!(exit.code(Status::Violation, Tlc), 11);
         assert_eq!(exit.code(Status::Violation, Native), 11);
     }
+
+    #[test]
+    fn a_verdict_with_cores_status_exits_with_it() {
+        for (verdict, status) in [("assertion-failure", 14_u64), ("overflow", 255)] {
+            let mut first = row(verdict);
+            first.insert("tlc_exit_status", status);
+            let mut exit = ExitStatus::default();
+            exit.observe(&first);
+            assert_eq!(u64::from(exit.code(Status::Violation, Tlc)), status);
+            assert_eq!(exit.code(Status::Violation, Native), 13);
+        }
+    }
 }

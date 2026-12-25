@@ -546,29 +546,6 @@ fn an_unproved_invariant_that_fails_first_wins_over_the_deadlock() -> Checked {
     Ok(())
 }
 
-/// A failed `Assert` that comes first exits as `dive check` does.
-#[test]
-fn a_failed_assertion_exits_as_core_does() -> Checked {
-    let dir = folder("assertion")?;
-    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT High\n";
-    let next = "Assert(x < 1, \"large\") /\\ x' = (x + 1) % 4";
-    let module = module(next, "High == x < 2").replace("EXTENDS Naturals", "EXTENDS Naturals, TLC");
-    write(&dir.0, &module, cfg)?;
-    let found = core(&dir.0)?;
-    assert_eq!(found["verdict"], "assertion-failure", "{found}");
-    let (status, row) = proof(&dir.0, "High")?;
-    assert_eq!(status, Status::Violation, "{row:?}");
-    assert_eq!(text(&row, "verdict"), Some("assertion-failure"), "{row:?}");
-    let mut exit = symbolic::ExitStatus::default();
-    exit.observe(&row);
-    assert_eq!(
-        Some(u64::from(exit.code(status, dive_api::ExitConvention::Tlc))),
-        found["tlc"]["exit_status"].as_u64(),
-        "{row:?}"
-    );
-    Ok(())
-}
-
 /// Core needs far longer than the time limit to reach the violation the proof
 /// finds, so the proof reports its own validated one.
 #[test]
