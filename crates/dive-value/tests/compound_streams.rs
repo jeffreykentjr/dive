@@ -159,6 +159,9 @@ fn empty_function_domain_normalizes_only_the_domain_and_yields_a_function() {
 #[derive(Debug)]
 struct Provider(std::sync::atomic::AtomicUsize);
 impl dive_value::DeferredSet for Provider {
+    fn defer_hash(&self) -> bool {
+        true
+    }
     fn kind(&self) -> dive_value::DeferredKind {
         dive_value::DeferredKind::Filter
     }

@@ -258,6 +258,12 @@ pub trait DeferredSet: Send + Sync + fmt::Debug + std::any::Any {
     fn as_any(&self) -> Option<&dyn std::any::Any> {
         None
     }
+    /// Whether a containing function may delay hashing this set until its
+    /// own hash is needed. Opt in only if delaying enumeration is harmless.
+    /// By default construction retains the provider's eager callbacks.
+    fn defer_hash(&self) -> bool {
+        false
+    }
     /// An upper bound on the elements [`Self::elements`] visits, found
     /// without computing them ([`Set::enumeration_bound`]). The default,
     /// `None`, is unknown.
@@ -836,18 +842,21 @@ pub enum FcnKind {
 /// can enumerate its entire domain even when only membership is ever used.
 fn fcn_hash<'a>(pairs: impl Iterator<Item = (u64, &'a Value)>, len: usize) -> AtomicU64 {
     let mut sum = 0_u64;
+    let mut pending = false;
     for (key, value) in pairs {
         let hash = match value {
-            Value::Set(set) if set.as_deferred().is_some() => return AtomicU64::new(0),
+            Value::Set(set) if set.as_deferred().is_some_and(|s| s.defer_hash()) => 0,
             Value::Fcn(child) => child.cached_hash(),
             _ => value.hash64(),
         };
-        if hash == 0 {
-            return AtomicU64::new(0);
-        }
+        pending |= hash == 0;
         sum = sum.wrapping_add(mix2(key, hash));
     }
-    AtomicU64::new(mix2(K_FCN ^ (len as u64), sum))
+    if pending {
+        AtomicU64::new(0)
+    } else {
+        AtomicU64::new(mix2(K_FCN ^ (len as u64), sum))
+    }
 }
 
 impl Fcn {
