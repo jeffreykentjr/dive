@@ -363,19 +363,9 @@ fn every_refusal_carries_python_text() -> Outcome<()> {
             "powerset binder exceeds 4096 subsets",
         ),
         (
-            "\\E <<i, j>> \\in {0, 1} \\X {0, 1}, k \\in {0, 1} : x' = k /\\ n' = n",
-            ok,
-            "tuple pattern mixed with other binders",
-        ),
-        (
             "\\E <<i, j>> \\in [{0} -> {0, 1}] : x' = x /\\ n' = n",
             ok,
-            "tuple binder requires a finite domain",
-        ),
-        (
-            "\\E <<i, j>> \\in {0, 1} : x' = i /\\ n' = n",
-            ok,
-            "tuple binder arity differs from domain element",
+            "binder over a non-atomic set",
         ),
     ];
     for (next, safe, expected) in cases {
@@ -488,13 +478,17 @@ fn a_tuple_pattern_needs_a_domain_and_distinct_names() -> Outcome<()> {
         let first = bound["vars"][0].clone();
         bound["vars"][1] = first;
     })?;
-    for doc in [unbounded, repeated] {
+    for (doc, reason) in [
+        (unbounded, "unbounded binder"),
+        (
+            repeated,
+            "expected distinct names in a bounded tuple pattern",
+        ),
+    ] {
         let mut manager = Manager::new(&Limits::default()).map_err(text)?;
         assert_eq!(
             bind(&mut manager, &doc, Some("TypeOK"), "Safe").err(),
-            Some(Error::refusal(
-                "expected distinct names in a bounded tuple pattern"
-            ))
+            Some(Error::refusal(reason))
         );
     }
     Ok(())

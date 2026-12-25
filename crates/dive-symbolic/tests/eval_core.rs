@@ -500,7 +500,7 @@ Choose == Three((CHOOSE k : TRUE), {[p \in {1} |-> "b"]}, "c")
     // An unbounded CHOOSE is refused before any argument after it is read.
     assert_eq!(
         order(defs, "Choose")?,
-        (Vec::new(), Some("unbounded or tuple CHOOSE".to_owned()))
+        (Vec::new(), Some("unbounded CHOOSE".to_owned()))
     );
     Ok(())
 }
@@ -676,18 +676,18 @@ fn binders_are_refused_as_in_python() -> Outcome<()> {
     refusals(
         r"
 Unbounded == \A k : TRUE
-Tuple == \A <<a, b>> \in {1} \X {1} : TRUE
+Tuple == \A <<a, b>> \in {1} : TRUE
 Powerset == \A s \in SUBSET (0..12) : TRUE
 Many == \A a, b, c, d, e \in {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10} : TRUE
 Empty == \A a, b, c, d, e, f \in {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10} \cap {} : FALSE
-Choose == CHOOSE <<a, b>> \in {1} \X {1} : TRUE
+Choose == CHOOSE k : TRUE
 ",
         &[
-            ("Unbounded", "unbounded or tuple binder"),
-            ("Tuple", "unbounded or tuple binder"),
+            ("Unbounded", "unbounded binder"),
+            ("Tuple", "tuple binder arity differs from domain element"),
             ("Powerset", "powerset binder exceeds 4096 subsets"),
             ("Many", "quantifier exceeds 100000 bindings"),
-            ("Choose", "unbounded or tuple CHOOSE"),
+            ("Choose", "unbounded CHOOSE"),
         ],
     )?;
     // Python's product is exact: an empty domain admits any other.
@@ -721,7 +721,7 @@ NoArm == CASE FALSE -> TRUE
             ("Symbolic", "expected a ground model value"),
             ("Nonscalars", "set of nonscalars"),
             ("Through", "EXCEPT through a nonfunction"),
-            ("Unary", "unsupported builtin BigUnion"),
+            ("Unary", "UNION of a value that is not a set of finite sets"),
             ("NotAFunction", "DOMAIN of a value that is not a function"),
             ("SetKind", "set operation kind"),
             ("Mixed", "incomparable finite values"),
