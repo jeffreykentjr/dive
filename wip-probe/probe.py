@@ -32,7 +32,7 @@ fetch = subprocess.run(["cargo", "run", "-q", "-p", "dive-conformance", "--relea
                        capture_output=True, text=True, check=True).stdout
 print(fetch)
 jar = glob.glob(os.path.expanduser("~/.cache/dive/apalache/*/apalache.jar"))[0]
-java = [w for w in fetch.split() if w.endswith("/bin/java")][0]
+java = glob.glob(os.path.expanduser("~/.cache/dive/jre/2edef9e4*/**/bin/java"), recursive=True)[0]
 for name, cfg, args in CASES:
     d = pathlib.Path(tempfile.mkdtemp())
     (d / "M.tla").write_text(MOD)
