@@ -592,7 +592,13 @@ pub fn formula(cx: &mut Cx<'_>, call: &Call<'_>) -> Result<Value, Error> {
 
 /// One witness that assigns nothing, guarded by the formula's value.
 fn yield_guard(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Result<(), Error> {
-    let value = formula(cx, call)?;
+    // Once Init has assigned every variable, a pending guard is a value.
+    // In particular, TRUE \/ e no longer reaches a partial second arm.
+    let value = if call.init && call.assigned.len() == cx.model.names.len() {
+        evaluated(cx, call, call.expr)?
+    } else {
+        formula(cx, call)?
+    };
     let holds = dialect::boolean(cx, &value)?;
     let active = cx.manager.and(&call.guard, &holds)?;
     emit(cx, active, call.assigned)
