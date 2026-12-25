@@ -831,6 +831,53 @@ fn bind(
     })
 }
 
+/// Adds to `input` the configured invariants that binding took for the
+/// constant TRUE. The binder compares as TLA+ does, TLC may end with an error
+/// instead, and a backend that reports such errors must read these too.
+pub(super) fn constant_invariants(
+    input: &mut SymbolicInput,
+    config: &Path,
+) -> Result<(), ExportError> {
+    let text = std::fs::read_to_string(config).map_err(|e| rejected(e.to_string()))?;
+    let cfg = dive_config::parse_with(&text, profile_options(input.profile).0)
+        .into_config()
+        .ok_or_else(|| rejected("unreadable configuration"))?;
+    for invariant in &cfg.invariants {
+        let name = invariant.text.as_str();
+        if input.invariants.iter().any(|known| known.name == name) {
+            continue;
+        }
+        let mut definition = name;
+        let mut configured = false;
+        for entry in &cfg.constants {
+            match entry {
+                dive_config::ConstantEntry::Assignment { name: of, .. } if of.text == name => {
+                    configured = true;
+                }
+                dive_config::ConstantEntry::Substitution {
+                    name: of, target, ..
+                } if of.text == name => definition = &target.text,
+                _ => {}
+            }
+        }
+        // A value from the configuration has no expression to evaluate.
+        if configured {
+            continue;
+        }
+        let def = input
+            .ir
+            .root_def(definition)
+            .map(|id| input.ir.def(id))
+            .filter(|def| def.params.is_empty())
+            .ok_or_else(|| unsupported(format!("the constant invariant {name}")))?;
+        input.invariants.push(NamedExpr {
+            name: name.to_owned(),
+            expr: def.body,
+        });
+    }
+    Ok(())
+}
+
 fn lower(analysis: &dive_sema::Analysis) -> Result<Arc<Ir>, ExportError> {
     if !analysis.accepted() {
         return Err(rejected(format!(

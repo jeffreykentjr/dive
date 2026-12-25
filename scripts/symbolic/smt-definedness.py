@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import re
 import shlex
 import subprocess
 import sys
@@ -81,6 +82,10 @@ SPECIAL = (
     '{<<x + 1>>} # {0 - x}',
     '[p |-> "a", q |-> (x = 1)] \\notin [p : 0..3, q : BOOLEAN]',
     '<<x>> \\notin {m2, <<2>>}',
+    '<<"a">> \\in {<<{}>>, <<"a">>}',
+    'Cardinality({<<"b">>, 1}) \\in Int',
+    '{"a"} \\subseteq ({[i \\in {} |-> "a"]} \\cup {"a"})',
+    '{<<(0..1)>>, <<"a">>} # {<<"b">>}',
     '[a |-> x] \\in (Int \\cup [a : {x}]) \\/ TRUE',
     '[a |-> x] \\notin (Nat \\cup [a : {x}]) \\/ TRUE',
     '{} \\in (Nat \\cup ({m2} \\cup UNION {SUBSET {x}})) \\/ TRUE',
@@ -107,6 +112,9 @@ SPECIAL = (
 
 #: TLC exit codes: no error, a false invariant, and an evaluation error.
 HOLDS, VIOLATED, ERRORS = 0, 12, (75, 76)
+#: TLC's exit for a configuration error, such as a constant invariant that is
+#: not TRUE.
+CONFIG_ERROR = 151
 
 
 #: Operands whose elements may not compare with one another's.
@@ -172,7 +180,9 @@ def cases() -> list[str]:
         for wrapper, atom, operator in itertools.product(WRAPPERS, ATOMS, OPERATORS)
     )
     actions = (ACTION + case for case in (*SPECIAL, *cross()))
-    return list(dict.fromkeys([*SPECIAL, *generated, *cross(), *actions]))
+    # With 1 for x each case is a constant-level invariant.
+    constants = (re.sub(r"\bx\b", "1", case.removeprefix("x = 1 /\\ ")) for case in cross())
+    return list(dict.fromkeys([*SPECIAL, *generated, *cross(), *actions, *constants]))
 
 
 def module(predicate: str) -> tuple[str, str]:
@@ -198,6 +208,10 @@ def module(predicate: str) -> tuple[str, str]:
 def judge(tlc: int, bounded: str | None, induction: str | None) -> str:
     """``agree``, ``conservative`` (dive has no verdict) or what is wrong."""
     none = ("inconclusive", "unsupported")
+    if tlc == CONFIG_ERROR:
+        # dive reports the configuration error itself, with no verdict.
+        wrong = [a for a in (bounded, induction) if a in ("bounded-safe", "inductive")]
+        return f"TLC errors, dive reports {wrong[0]}" if wrong else "agree"
     if tlc in ERRORS:
         wrong = [answer for answer in (bounded, induction) if answer not in none]
         return f"TLC errors, dive reports {wrong[0]}" if wrong else "agree"

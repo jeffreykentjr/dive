@@ -19,7 +19,7 @@ use dive_symbolic::{Error, InputFormat, Json, Row, Status, pyjson};
 use self::solver::{RESOURCE_LIMIT, Solver};
 use super::super::budget;
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
-use super::super::{ExportError, export_file, files, validate};
+use super::super::{ExportError, constant_invariants, export_file, files, validate};
 
 const INCONCLUSIVE: &str = "inconclusive";
 
@@ -55,6 +55,7 @@ fn check(
         InputFormat::Safety,
         request.profile(),
     )
+    .and_then(|mut input| constant_invariants(&mut input, &revision.config).map(|()| input))
     .map_err(|error: ExportError| Error::refusal(format!("Dive frontend: {}", error.message())))?;
     let system = dive_symbolic::lower::lower(&input)
         .map_err(|unsupported| Error::refusal(format!("smt: {}", unsupported.detail)))?;
@@ -274,5 +275,65 @@ mod tests {
         let wide = Datum::Int((i128::from(i64::MAX) + 1).into());
         assert!(!beyond_64_bits(&Datum::Tuple(vec![narrow])));
         assert!(beyond_64_bits(&Datum::Set(vec![Datum::Tuple(vec![wide])])));
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::panic,
+    reason = "test code: a failed expectation fails the test"
+)]
+mod tests {
+    use dive_smt::Question;
+    use dive_symbolic::InputFormat;
+
+    use super::super::super::{Profile, constant_invariants, export_file};
+
+    /// Whether the questions for a model with the constant invariant
+    /// `invariant` include a fault.
+    fn faults(number: usize, invariant: &str) -> std::io::Result<bool> {
+        let folder = std::env::temp_dir().join(format!(
+            "dive-smt-constant-{}-{number}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&folder)?;
+        let module = folder.join("Case.tla");
+        let config = folder.join("Case.cfg");
+        std::fs::write(
+            &module,
+            format!(
+                "---- MODULE Case ----\nEXTENDS Integers, FiniteSets\nVARIABLE x\n\
+                 Inv == {invariant}\nInit == x = 0\nNext == x' = x\n====\n"
+            ),
+        )?;
+        std::fs::write(&config, "INIT Init\nNEXT Next\nINVARIANT Inv\n")?;
+        let mut input = export_file(&module, &config, InputFormat::Safety, Profile::Default)
+            .unwrap_or_else(|error| panic!("{}", error.message()));
+        constant_invariants(&mut input, &config)
+            .unwrap_or_else(|error| panic!("{}", error.message()));
+        std::fs::remove_dir_all(folder)?;
+        let system = dive_symbolic::lower::lower(&input)
+            .unwrap_or_else(|unsupported| panic!("{}", unsupported.detail));
+        let obligations =
+            dive_smt::bounded(&system, 1).unwrap_or_else(|error| panic!("{error}"));
+        Ok(obligations
+            .checks
+            .iter()
+            .any(|check| check.question == Question::Fault))
+    }
+
+    #[test]
+    fn a_constant_invariant_where_tlc_errors_is_asked_as_a_fault() -> std::io::Result<()> {
+        let errors = [
+            r#"<<"a">> \in {<<{}>>, <<"a">>}"#,
+            r#"Cardinality({<<"b">>, 1}) \in Int"#,
+            r#"{"a"} \subseteq ({[i \in {} |-> "a"]} \cup {"a"})"#,
+            r#"{<<(0..1)>>, <<"a">>} # {<<"b">>}"#,
+        ];
+        for (number, invariant) in errors.into_iter().enumerate() {
+            assert!(faults(number, invariant)?, "{invariant}");
+        }
+        assert!(!faults(errors.len(), "1 = 1")?);
+        Ok(())
     }
 }
