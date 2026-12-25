@@ -982,6 +982,68 @@ impl Ir {
         out
     }
 
+    /// A copy of this IR in which an action walks what the configuration put
+    /// in place of a name without arguments, disjunct by disjunct, as TLC
+    /// does: a constant of `constants` comes to name its definition, and the
+    /// uses of each of `definitions` stop counting as constant. Only a body
+    /// with more than one way to hold is written out.
+    #[must_use]
+    pub fn with_walked_replacements(
+        &self,
+        constants: &[(ConstId, DefId)],
+        definitions: &[DefId],
+    ) -> Self {
+        let mut out = self.clone();
+        for node in &mut out.exprs {
+            let walked = match &node.expr {
+                Expr::Const(c) => constants
+                    .iter()
+                    .find(|(from, to)| from == c && self.branches(self.def(*to).body, constants, 0))
+                    .map(|&(_, to)| Expr::Def(to)),
+                Expr::Def(d) => (definitions.contains(d)
+                    && self.branches(self.def(*d).body, constants, 0))
+                .then(|| node.expr.clone()),
+                _ => None,
+            };
+            if let Some(expr) = walked {
+                node.expr = expr;
+                node.level = Level::State;
+            }
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        out
+    }
+
+    /// Whether an action walking `e` can hold in more than one way, itself or
+    /// as a function body.
+    fn branches(&self, e: ExprId, constants: &[(ConstId, DefId)], depth: u32) -> bool {
+        let next = |e| depth < 64 && self.branches(e, constants, depth + 1);
+        match &self.node(e).expr {
+            Expr::Junction {
+                kind: JunctionKind::Or,
+                ..
+            }
+            | Expr::Quant {
+                kind: QuantKind::Exists,
+                ..
+            } => true,
+            Expr::Junction { items, .. } => items.iter().any(|&i| next(i)),
+            Expr::Label { body, .. }
+            | Expr::Selected(body)
+            | Expr::Let { body, .. }
+            | Expr::FcnCons { body, .. } => next(*body),
+            Expr::If { then, other, .. } => next(*then) || next(*other),
+            Expr::Case { arms, other } => {
+                arms.iter().any(|a| next(a.value)) || other.is_some_and(next)
+            }
+            Expr::Const(c) => constants
+                .iter()
+                .any(|&(from, to)| from == *c && next(self.def(to).body)),
+            _ => false,
+        }
+    }
+
     /// The definitions reachable from `roots`: through uses, `LET`s and
     /// operator arguments, but not into the TLA+ bodies of Java overrides,
     /// which are never evaluated. Indexed by [`DefId`].
