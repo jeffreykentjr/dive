@@ -106,7 +106,9 @@ pub(crate) fn exceeds_enumeration(v: &Value, ctx: Ctx) -> bool {
             s.components()
                 .iter()
                 .any(|(_, base)| exceeds_enumeration(base, ctx))
-                || s.stored_elements().or_else(|| s.raw_elements()).is_some_and(any)
+                || s.stored_elements()
+                    .or_else(|| s.raw_elements())
+                    .is_some_and(any)
         }
         Value::Fcn(f) => match f.as_tuple() {
             Some(items) => any(items),
@@ -376,14 +378,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_set_past_any_memory_is_left_unconverted() -> dive_value::Result<()> {
+    fn only_a_set_past_any_memory_is_left_unconverted() {
         let ctx = Ctx::dive();
         // The bases of `SUBSET (1..25)` and `[1..2 -> 1..4100]` convert.
-        for (bound, left) in [
-            (1 << 25, false),
-            (4100 * 4100, false),
-            (387_420_489, true),
-        ] {
+        for (bound, left) in [(1 << 25, false), (4100 * 4100, false), (387_420_489, true)] {
             let set = Value::deferred(std::sync::Arc::new(Bounded(bound)), ctx);
             assert_eq!(exceeds_enumeration(&set, ctx), left, "{bound}");
             let wrapped = Value::set(vec![set], Ctx::dive());
@@ -391,7 +389,6 @@ mod tests {
                 assert_eq!(exceeds_enumeration(&wrapped, ctx), left, "{bound}");
             }
         }
-        Ok(())
     }
 
     #[test]
