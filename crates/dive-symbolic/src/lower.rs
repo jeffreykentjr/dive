@@ -143,9 +143,10 @@ impl Lower<'_> {
     }
 
     /// TLC builds every domain of a list of bounds before it binds any, so
-    /// each is built even where an earlier one is empty. For each of several
-    /// domains this is a condition that never holds and reads the domain, to
-    /// be raised as a fault so that a backend evaluates it.
+    /// each is built even where an earlier one is empty, and a domain it cannot
+    /// enumerate is an error. For each of several domains this is a condition
+    /// to be raised as a fault: one that never holds and reads the domain, so
+    /// that a backend evaluates it, or one that always holds.
     fn unbuilt(&mut self, domains: &[(u32, TermId)]) -> Vec<TermId> {
         if domains.len() < 2 {
             return Vec::new();
@@ -153,11 +154,34 @@ impl Lower<'_> {
         domains
             .iter()
             .map(|&(_, domain)| {
+                if !self.enumerable(domain) {
+                    return self.truth(true);
+                }
                 let none = self.konst(Datum::set(Vec::new()));
                 let built = self.t(Term::Subset(none, domain));
                 self.not(built)
             })
             .collect()
+    }
+
+    /// Whether TLC can enumerate `set`, as far as its form tells.
+    fn enumerable(&self, set: TermId) -> bool {
+        match self.terms.get(set) {
+            Some(Term::Infinite(_)) => false,
+            Some(Term::PowerSet(base)) => self.enumerable(*base),
+            // `[{} -> S]` has one member whatever `S` is.
+            Some(Term::FunctionSet(domain, range)) => {
+                self.members_of(*domain) == Some((Vec::new(), true))
+                    || (self.enumerable(*domain) && self.enumerable(*range))
+            }
+            Some(Term::Filter { domain, .. }) => self.enumerable(*domain),
+            Some(Term::SetOp(SetOp::Union, a, b)) => self.enumerable(*a) && self.enumerable(*b),
+            Some(Term::SetOp(SetOp::Intersect, a, b)) => {
+                self.enumerable(*a) || self.enumerable(*b)
+            }
+            Some(Term::SetOp(SetOp::Difference, a, _)) => self.enumerable(*a),
+            _ => true,
+        }
     }
 
     fn build_all(&mut self, domains: &[(u32, TermId)]) {

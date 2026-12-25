@@ -452,6 +452,31 @@ impl<'a> Eval<'a> {
         })
     }
 
+    /// Whether TLC holds `set` enumerated: it puts such an operand of a union
+    /// first when the other is not, so that one is asked for a member first.
+    /// A record set is a map here and counts as enumerated, which only asks
+    /// for more.
+    fn enumerated(&self, set: TermId) -> Outcome<bool> {
+        Ok(match self.term(set)? {
+            Term::Infinite(_) | Term::PowerSet(_) | Term::FunctionSet(..) => false,
+            Term::Filter { domain, .. } => self.enumerated(*domain)?,
+            Term::SetOp(SetOp::Union, a, b) => self.enumerated(*a)? && self.enumerated(*b)?,
+            Term::SetOp(SetOp::Intersect, a, b) => self.enumerated(*a)? || self.enumerated(*b)?,
+            Term::SetOp(SetOp::Difference, a, _) => self.enumerated(*a)?,
+            _ => true,
+        })
+    }
+
+    /// Whether membership in `set` asks a `SUBSET`, which TLC cannot do for
+    /// every value: asking about a model value is an error there.
+    fn asks_powerset(&self, set: TermId) -> Outcome<bool> {
+        Ok(match self.term(set)? {
+            Term::PowerSet(_) => true,
+            Term::SetOp(_, a, b) => self.asks_powerset(*a)? || self.asks_powerset(*b)?,
+            _ => false,
+        })
+    }
+
     /// Records the faults of looking each member of `set` up in `other`.
     fn look_up(&mut self, set: TermId, other: TermId) -> Outcome<()> {
         for elem in self.members(set)? {
@@ -525,6 +550,8 @@ impl<'a> Eval<'a> {
                 all
             }
             Term::SetOp(op, a, b) => {
+                let swap = *op == SetOp::Union && !self.enumerated(*a)? && self.enumerated(*b)?;
+                let (a, b) = if swap { (b, a) } else { (a, b) };
                 let left = self.member(x, *a)?;
                 // The right operand is asked only when the left does not
                 // settle the answer.
@@ -1317,6 +1344,12 @@ impl<'a> Eval<'a> {
                 self.push(&mut elems, elem);
             }
         } else {
+            // TLC filters one operand by membership in the other.
+            if self.asks_powerset(y)? {
+                self.look_up(x, y)?;
+            } else if op == SetOp::Intersect && self.asks_powerset(x)? {
+                self.look_up(y, x)?;
+            }
             for elem in m {
                 let mut there = self.under(&elem.guard, |e| {
                     Ok(e.holds_member(&n, &elem.value, elem.datum.as_ref()))

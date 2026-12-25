@@ -81,6 +81,20 @@ SPECIAL = (
     '{<<x + 1>>} # {0 - x}',
     '[p |-> "a", q |-> (x = 1)] \\notin [p : 0..3, q : BOOLEAN]',
     '<<x>> \\notin {m2, <<2>>}',
+    'x \\in (Nat \\cup {{x}}) \\/ TRUE',
+    'x \\in ({x} \\cup Nat) \\/ TRUE',
+    '"a" \\in (Nat \\cup {"a"}) \\/ TRUE',
+    'x \\in ({m2} \\ SUBSET {x}) \\/ TRUE',
+    '({m2} \\ SUBSET {x}) = {m2} \\/ TRUE',
+    '\\A y \\in (SUBSET {x} \\cap {m2}) : TRUE',
+    'x \\in ({m2} \\ [{x} -> {x}]) \\/ TRUE',
+    'x \\in ({m2} \\ Nat) \\/ TRUE',
+    '\\A a \\in {}, b \\in Nat : a = b',
+    '{a : a \\in {}, b \\in Nat} = {}',
+    '\\E a \\in {}, b \\in Nat : TRUE',
+    '\\A a \\in {} : \\A b \\in Nat : TRUE',
+    '\\A a \\in {}, b \\in [{} -> Nat] : TRUE',
+    '\\A a \\in {}, b \\in Nat \\X {} : TRUE',
 )
 
 #: TLC exit codes: no error, a false invariant, and an evaluation error.
@@ -88,7 +102,7 @@ HOLDS, VIOLATED, ERRORS = 0, 12, (75, 76)
 
 
 #: Operands whose elements may not compare with one another's.
-OPERANDS = ("{x}", "{x = 0}", '{"a"}', "{2}", "{}", "{<<x>>}", "(x .. \"a\")", "Nat")
+OPERANDS = ("{x}", "{x = 0}", '{"a"}', "{2}", "{}", "{<<x>>}", "(x .. \"a\")", "Nat", "{{x}}", "SUBSET {x}", "{m2}")
 
 #: The set operators, which compare across their operands.
 SET_OPERATORS = ("\\cup", "\\cap", "\\")
@@ -99,6 +113,7 @@ CONTEXTS = (
     "x \\notin ({{}} \\cap ({0}))",
     "x \\in {{1}} \\cup ({0})",
     "{{}} \\subseteq SUBSET ({0})",
+    "x \\in ({0}) \\/ TRUE",
 )
 
 #: Products and bounds with an empty domain before one that fails.
@@ -108,6 +123,18 @@ PRODUCTS = (
     "\\A a \\in {{}}, b \\in ({0}) : a = b",
     "{{a : a \\in {{}}, b \\in ({0})}} = {{}}",
     "~(\\E a \\in {{}}, b \\in ({0}) : a = b)",
+)
+
+#: The sets those products and bounds are taken over.
+DOMAINS = (
+    'x .. "a"',
+    '{x} \\cup {"a"}',
+    "{x}",
+    "Nat",
+    "Nat \\ {x}",
+    "{x} \\cap Nat",
+    "SUBSET Nat",
+    "Nat \\cup {x}",
 )
 
 
@@ -120,7 +147,7 @@ def cross() -> list[str]:
     built = (context.format(one) for context, one in itertools.product(CONTEXTS, sets))
     products = (
         product.format(one)
-        for product, one in itertools.product(PRODUCTS, ('x .. "a"', '{x} \\cup {"a"}', "{x}"))
+        for product, one in itertools.product(PRODUCTS, DOMAINS)
     )
     # Reading x keeps TLC from deciding the invariant before the first state.
     return [f"x = 1 /\\ ({case})" for case in (*built, *products)]
