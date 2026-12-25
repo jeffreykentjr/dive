@@ -1469,6 +1469,16 @@ fn build(input: &SymbolicInput) -> R<System> {
     if !input.action_constraints.is_empty() {
         return Err("ACTION_CONSTRAINT".into());
     }
+    if let Some(property) = input
+        .step_properties
+        .as_ref()
+        .and_then(|steps| steps.first())
+    {
+        return Err(format!("action property {}", property.name));
+    }
+    if let Some(property) = input.init_properties.first() {
+        return Err(format!("initial property {}", property.name));
+    }
     let ir = input.ir.clone();
     let root = |e: ExprId| -> Rc<Env> {
         let def = ir
