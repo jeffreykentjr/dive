@@ -1150,9 +1150,7 @@ impl Ir {
                 ..
             } => true,
             Expr::Junction { items, .. } => items.iter().any(|&i| next(i)),
-            Expr::Label { body, .. } | Expr::Selected(body) | Expr::Let { body, .. } => {
-                next(*body)
-            }
+            Expr::Label { body, .. } | Expr::Selected(body) | Expr::Let { body, .. } => next(*body),
             Expr::If { then, other, .. } => next(*then) || next(*other),
             Expr::Case { arms, other } => {
                 arms.iter().any(|a| next(a.value)) || other.is_some_and(next)
