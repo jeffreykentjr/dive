@@ -1469,7 +1469,11 @@ fn build(input: &SymbolicInput) -> R<System> {
     if !input.action_constraints.is_empty() {
         return Err("ACTION_CONSTRAINT".into());
     }
-    if let Some(property) = input.step_properties.as_ref().and_then(|steps| steps.first()) {
+    if let Some(property) = input
+        .step_properties
+        .as_ref()
+        .and_then(|steps| steps.first())
+    {
         return Err(format!("action property {}", property.name));
     }
     if let Some(property) = input.init_properties.first() {
