@@ -256,6 +256,7 @@ is not reinterpreted by this feature.
   with TLC goldens at `-seed 0 -fp 0`. Run it with
   `--corpus random-subset --tier all`, in both profiles.
 - `symbolic-quantified-guard` (`conformance/corpus/symbolic-quantified-guard/`, `examples-manifest` layout): guards with several paths. Run it with `--corpus symbolic-quantified-guard --tier all`.
+- `symbolic-nested-specification` (`conformance/corpus/symbolic-nested-specification/`, `examples-manifest` layout): a `SPECIFICATION` that names other definitions. Run it with `--corpus symbolic-nested-specification --tier all`.
 - `symbolic-step` (`conformance/corpus/symbolic-step/`, `examples-manifest` layout): action properties in the symbolic strategies. Run it with `--corpus symbolic-step --tier all`.
 - `symbolic-induction` (`conformance/corpus/symbolic-induction/`, `examples-manifest` layout): inductive steps as TLC models, starting from every state that satisfies the candidate. Run it with `--corpus symbolic-induction --tier all`.
 - `substitution-recursion` (`conformance/corpus/substitution-recursion/`, `examples-manifest` layout): a cfg substitution that makes a definition call itself. Run it with `--corpus substitution-recursion --tier all`.
