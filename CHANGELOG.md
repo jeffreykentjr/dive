@@ -14,6 +14,7 @@ are in git history.
 - The symbolic strategies read a configured value for `Nat` or `Int`, as in `Nat = {0, 1, 2}`. They refused it as `IR standard operator NaturalsNat`.
 - `--strategy symbolic --const-init NAME` checks every value the operator `NAME` allows for the constants the configuration leaves unassigned, and names the values of a counterexample.
 - `--run-dir DIR` writes each counterexample of a symbolic strategy as a TLA+ module, TLC `-tool` output, ITF and the trace `dive validate-trace` reads.
+- `--strategy symbolic --const-init NAME` checks every value the operator `NAME` allows for the constants the configuration leaves unassigned. It names the values for the shortest trace found and leaves `shortest` false if a member has a liveness violation or could not finish.
 - `dive check` counts one successor for a constant definition used as an action through `LET`, such as `LET m == G IN m` with `G == TRUE \/ TRUE`, as TLC does. It generated one for each disjunct.
 - A `--property-proof` of a violated invariant reports the failure `dive check` reports: another invariant, a deadlock or an evaluation error that comes first, with its trace and exit code. It reported the proved invariant. If a time or memory budget stops the search for the first failure, it reports the validated violation it found, with `core_search_stopped`.
 - A global cfg entry on a standard operator also reaches it where it is passed as an operator or named in `WITH`, when another `INSTANCE` copy of the operator is in use.

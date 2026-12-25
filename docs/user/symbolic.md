@@ -435,11 +435,16 @@ counts what it removed. An empty family is never a success.
 A family of more than 10,000 assignments, or a `\subseteq` bound over more than
 13 elements, is refused before any member is checked.
 
-Each member is checked on its own. A violation of any member is reported with
-its values in `constants`, the shortest one first; `shortest` is false when
-another member could not be finished. A family succeeds only if every member
-does: `distinct` and `generated` are then sums over the members and `depth` is
-the largest. `instances` is the number of members.
+Each member is checked on its own. If several members fail, the checker
+reports the shortest trace it found and the member's values in `constants`.
+For a liveness violation, `depth` measures the state graph and the trace
+can be shorter or longer. A liveness search can choose any violating fair
+cycle, so `shortest` is false if any member has a liveness violation or could
+not finish.
+
+A family succeeds only if every member does. On success, `distinct` and
+`generated` are sums over the members and `depth` is the largest.
+`instances` is the number of members.
 
 This works with `--strategy symbolic` and `auto`, with a search or
 `--prove-inductive`. Bounds over `Nat` or `Int`, and values that a
