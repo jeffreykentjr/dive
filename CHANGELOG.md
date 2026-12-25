@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check` leaves a tuple or a function on an integer interval unchanged when `EXCEPT` uses an untyped model value as the key. It could report an evaluation error.
 - A module-scoped entry that also reaches an unused parameterized `INSTANCE` copy no longer refuses the model.
 - `--strategy smt` checks the kind of a value tested for membership in a record set or Cartesian product even when the set is empty. It could report success where TLC reports an evaluation error.
 - A module-scoped value on a definition is kept when a substitution such as `K <- Op` also targets it.
