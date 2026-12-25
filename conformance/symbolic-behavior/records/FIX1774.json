@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"records after merging the symbolic fixes on main","slice":"FIX1774","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"refinement checks search over an inferred layout when a step leaves the declared one (#2024)","slice":"FIX1774","entries":[
 {"answers":[{"depth":3,"ending":{"kind":"invariant","name":"Inv"},"length":3,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"symmetric-padded-index-three","tlc":[{"depth":3,"distinct":4,"generated":11,"length":3,"property":"Inv","verdict":"safety-violation"}]},
 {"answers":[{"depth":3,"ending":{"kind":"invariant","name":"Inv"},"length":3,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"symmetric-padded-index-four","tlc":[{"depth":3,"distinct":4,"generated":14,"length":3,"property":"Inv","verdict":"safety-violation"}]},
 {"answers":[{"reason":"asymmetric Init, constraint or invariant","verdict":"unsupported"}],"exit":3,"id":"symmetric-padded-index-asymmetric"}

@@ -24,7 +24,7 @@ use dive_symbolic::{
 
 use super::super::budget;
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
-use super::super::{ExportError, export_file, files, validate};
+use super::super::{ExportError, export_revision, files, finite, validate};
 use super::symbolic::{os_error, python_path};
 
 /// The prefix of an exporter refusal, as `occupancy.py` labels its
@@ -98,14 +98,21 @@ fn first(request: &CheckRequest) -> Result<&Revision, Error> {
 /// status, without the envelope.
 fn check(request: &CheckRequest, watch: &budget::Watch) -> Result<(Row, Status), Error> {
     let revision = first(request)?;
-    let input = export_file(
-        &revision.module,
-        &revision.config,
-        InputFormat::Safety,
-        request.profile(),
-    )
-    .map_err(|error: ExportError| Error::refusal(format!("{EXPORTER}{}", error.message())))?;
+    let mut input = export_revision(revision, InputFormat::Safety, request.profile())
+        .map_err(|error: ExportError| Error::refusal(format!("{EXPORTER}{}", error.message())))?;
     separate_from_sources(request, &input)?;
+    // The population engine reads no `ASSUME`; Core decides them first.
+    if !input.assumptions.is_empty() {
+        let failed = finite::failed_assumption(revision, request.profile())
+            .map_err(|error| Error::refusal(format!("{EXPORTER}{}", error.message())))?;
+        if let Some(reason) = failed {
+            let mut row = Row::new();
+            row.insert("verdict", "assumption-failure")
+                .insert("reason", reason);
+            return Ok((row, Status::Violation));
+        }
+        input.assumptions.clear();
+    }
     let model = admit(request, &input)?;
     watch.limits().check()?;
     if request.mode == Mode::ProveInductive || request.verify_predicate.is_some() {

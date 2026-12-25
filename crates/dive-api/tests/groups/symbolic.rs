@@ -9,12 +9,16 @@ mod symbolic_action_agreement;
 mod symbolic_action_constraint;
 #[path = "../symbolic_action_position.rs"]
 mod symbolic_action_position;
+#[path = "../symbolic_action_property.rs"]
+mod symbolic_action_property;
 #[path = "../symbolic_action_quantifiers.rs"]
 mod symbolic_action_quantifiers;
 #[path = "../symbolic_action_selection.rs"]
 mod symbolic_action_selection;
 #[path = "../symbolic_alias.rs"]
 mod symbolic_alias;
+#[path = "../symbolic_assume.rs"]
+mod symbolic_assume;
 #[path = "../symbolic_bigint.rs"]
 mod symbolic_bigint;
 #[path = "../symbolic_boolean_cells.rs"]
@@ -35,6 +39,8 @@ mod symbolic_check;
 mod symbolic_choose;
 #[path = "../symbolic_choose_compound.rs"]
 mod symbolic_choose_compound;
+#[path = "../symbolic_choose_guard.rs"]
+mod symbolic_choose_guard;
 #[path = "../symbolic_closures.rs"]
 mod symbolic_closures;
 #[path = "../symbolic_constants.rs"]
@@ -55,6 +61,10 @@ mod symbolic_except_domain;
 mod symbolic_except_index;
 #[path = "../symbolic_except_key_kind.rs"]
 mod symbolic_except_key_kind;
+#[path = "../symbolic_except_key_shapes.rs"]
+mod symbolic_except_key_shapes;
+#[path = "../symbolic_except_model_key.rs"]
+mod symbolic_except_model_key;
 #[path = "../symbolic_except_record_tuple_key.rs"]
 mod symbolic_except_record_tuple_key;
 #[path = "../symbolic_finite_set.rs"]
@@ -75,6 +85,8 @@ mod symbolic_golden;
 mod symbolic_guarded_assignment;
 #[path = "../symbolic_implies_equiv.rs"]
 mod symbolic_implies_equiv;
+#[path = "../symbolic_inferred_fallback.rs"]
+mod symbolic_inferred_fallback;
 #[path = "../symbolic_init_conjunction.rs"]
 mod symbolic_init_conjunction;
 #[path = "../symbolic_init_functions.rs"]
@@ -95,6 +107,8 @@ mod symbolic_integer_guards;
 mod symbolic_java_override;
 #[path = "../symbolic_kvs.rs"]
 mod symbolic_kvs;
+#[path = "../symbolic_layout_escape.rs"]
+mod symbolic_layout_escape;
 #[path = "../symbolic_layout_invariant.rs"]
 mod symbolic_layout_invariant;
 #[path = "../symbolic_lazy_arguments.rs"]
@@ -105,6 +119,8 @@ mod symbolic_let_operators;
 mod symbolic_multiple_binders;
 #[path = "../symbolic_nat_function_space.rs"]
 mod symbolic_nat_function_space;
+#[path = "../symbolic_nat_subsets.rs"]
+mod symbolic_nat_subsets;
 #[path = "../symbolic_next_sets.rs"]
 mod symbolic_next_sets;
 #[path = "../symbolic_occupancy.rs"]
