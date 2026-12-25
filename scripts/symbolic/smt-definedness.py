@@ -56,6 +56,19 @@ OPERATORS = (
 
 #: Comparisons the wrappers do not produce.
 SPECIAL = (
+    r'x \notin [a : {}]',
+    r'x \notin ({} \X {x})',
+    r'<<x>> \notin [a : {}]',
+    r'[a |-> x] \notin ({} \X {x})',
+    r'{x} \ [a : {}] = {x}',
+    r'x \notin (IF x = 1 THEN [a : {}] ELSE {})',
+    r'x \notin (IF x = 0 THEN [a : {}] ELSE {})',
+    r'x \notin {[a |-> y] : y \in {}}',
+    r'x \notin {<<y, x>> : y \in {}}',
+    r'[a |-> x] \notin [a : {}]',
+    r'<<x, x>> \notin ({} \X {x})',
+    r'x = 1 /\ m2 \notin [a : {}]',
+    r'x = 1 /\ m2 \notin ({} \X {x})',
     '[a |-> 0] # <<0>>',
     '[a |-> x] = [b |-> x]',
     '<<x, x>> = <<"a">>',

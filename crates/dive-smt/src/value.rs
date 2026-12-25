@@ -33,6 +33,10 @@ pub(crate) struct Value {
     /// Functions, records, tuples and sequences.
     pub(crate) fun: Option<(Name, Rc<Entries>)>,
     pub(crate) set: Option<(Name, Rc<Vec<Elem>>)>,
+    /// Guards under which membership requires a record or a tuple, even
+    /// when enumeration gives no elements to compare with.
+    pub(crate) record_set: Option<Name>,
+    pub(crate) tuple_set: Option<Name>,
 }
 
 impl Value {
@@ -165,7 +169,12 @@ impl Value {
             add(guard);
             add(term);
         }
-        for guard in self.atoms.values() {
+        for guard in self
+            .atoms
+            .values()
+            .chain(&self.record_set)
+            .chain(&self.tuple_set)
+        {
             add(guard);
         }
         if let Some((guard, entries)) = &self.fun {
