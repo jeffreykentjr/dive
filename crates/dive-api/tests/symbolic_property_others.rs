@@ -238,7 +238,10 @@ fn a_violated_property_reports_what_core_finds_first() -> Checked {
             Some(&Json::from(true)),
             "{name}: {row:?}"
         );
-        let length = found["trace"]["states"].as_array().map(Vec::len);
+        let length = found["counterexample"]["trace"]["states"]
+            .as_array()
+            .map(Vec::len);
+        assert!(length.is_some(), "{name}: {found}");
         assert_eq!(
             row.get("depth"),
             length.map(Json::from).as_ref(),
