@@ -593,7 +593,10 @@ says `CHECK_DEADLOCK FALSE`, deadlock. Each answer is an entry of
 `completed_bounds`. The row's `verdict` is `bounded-safe`,
 `executions-too-short` (no execution reaches the bound), or
 `invariant-violation` or `deadlock` with a validated trace and its
-`path_depth`. Only `Next` steps count toward length.
+`path_depth`. Only `Next` steps count toward length. When a `CONSTRAINT`
+excludes every initial state there is no behavior: after their invariants are
+checked, the row is `success` with `distinct: 0`, as TLC reports, and no
+induction step is run.
 
 When the path checker infers a layout, it starts with the values `Init`
 assigns and grows the layout, one trial at a time, by the values a reachable
