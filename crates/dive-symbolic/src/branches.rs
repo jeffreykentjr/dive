@@ -225,7 +225,11 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
             return junction(cx, call, node.level, *kind, items, emit);
         }
         // Out of line, so that this recursive walk keeps a small frame.
-        Expr::Quant { kind, bounds, body } if !call.init && node.level == Level::State => {
+        // TLC walks a constant-level quantifier as it walks one over the
+        // state.
+        Expr::Quant { kind, bounds, body }
+            if !call.init && matches!(node.level, Level::Constant | Level::State) =>
+        {
             let forall = matches!(kind, QuantKind::Forall);
             return state_quantifier(cx, call, forall, bounds, *body, emit);
         }
