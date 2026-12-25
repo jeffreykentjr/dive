@@ -1,23 +1,162 @@
 //! `UNION` and `IsFiniteSet`.
+//!
+//! `UNION {a, b}` and `UNION {e : x \in S}` are read as written, so their
+//! sets may have members that depend on the state: the result is their
+//! `\cup`. Any other operand is a set whose members are sets, each held by
+//! the key of its members.
+
+use std::rc::Rc;
 
 use dive_ir::{Arg, BuiltinOp, Expr, ExprId, StdOp};
 
 use super::Taken;
+use crate::bdd::Bdd;
+use crate::dialect::{self, Binder};
 use crate::error::Error;
-use crate::eval;
+use crate::eval::{self, records};
 use crate::model::{Assigned, Cx, Env};
+use crate::ops;
+use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
-use crate::value::Value;
+use crate::value::{Enumeration, Members, Value};
 
 /// The value of `op` applied to `args`, if it is one of this family's.
 pub(super) fn builtin(
-    _cx: &mut Cx<'_>,
-    _op: BuiltinOp,
-    _args: &[ExprId],
-    _env: &Env,
-    _assigned: &Assigned,
+    cx: &mut Cx<'_>,
+    op: BuiltinOp,
+    args: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
 ) -> Taken {
-    None
+    match (op, args) {
+        (BuiltinOp::BigUnion, &[operand]) => Some(union(cx, operand, env, assigned)),
+        _ => None,
+    }
+}
+
+/// `UNION operand`.
+fn union(cx: &mut Cx<'_>, operand: ExprId, env: &Env, assigned: &Assigned) -> Result<Value, Error> {
+    let mut result: Option<Members> = None;
+    match &eval::node(cx.ir, operand)?.expr {
+        Expr::SetEnum(items) => {
+            for &item in items {
+                let part = eval::eval(cx, item, env, assigned)?;
+                let always = cx.manager.constant(true);
+                add(cx, &mut result, part, &always)?;
+            }
+        }
+        Expr::SetMap { expr, bounds } => {
+            let element = *expr;
+            let binder = Binder {
+                bounds,
+                multiple: true,
+                known_domains: None,
+            };
+            dialect::bindings(cx, &binder, env, assigned, &mut |cx, _, active, scope| {
+                if cx.manager.is_false(&active) {
+                    return Ok(());
+                }
+                let part =
+                    ops::narrowed(cx, &active, |cx| eval::eval(cx, element, scope, assigned))?;
+                add(cx, &mut result, part, &active)
+            })?;
+        }
+        _ => match eval::eval(cx, operand, env, assigned)? {
+            // `UNION SUBSET S` is `S`.
+            Value::PowerSet(set) => return Ok(set.domain.clone()),
+            Value::Members(sets) => {
+                for (key, present) in sets.items.iter() {
+                    if cx.manager.is_false(present) {
+                        continue;
+                    }
+                    let part = ops::atom(cx, key)?;
+                    add(cx, &mut result, part, present)?;
+                }
+            }
+            _ => return Err(Error::refusal(NOT_SETS)),
+        },
+    }
+    let result = result.unwrap_or_else(|| Members::new([], Enumeration::Reducible));
+    ops::comparable([result.items.keys()])?;
+    Ok(Value::Members(Rc::new(result)))
+}
+
+/// The refusal of a `UNION` of something other than a set of finite sets.
+const NOT_SETS: &str = "UNION of a value that is not a set of finite sets";
+
+/// Joins the set `part`, there where `present` holds, to `result`, as `\cup`
+/// does.
+fn add(
+    cx: &mut Cx<'_>,
+    result: &mut Option<Members>,
+    part: Value,
+    present: &Bdd,
+) -> Result<(), Error> {
+    let part = members(cx, part, present)?;
+    let mut items = OrderedMap::new();
+    for (key, when) in part.items.iter() {
+        items.insert(key.clone(), cx.manager.and(present, when)?);
+    }
+    let part = Members::new(items, part.enumeration);
+    let Some(before) = result.take() else {
+        *result = Some(part);
+        return Ok(());
+    };
+    // TLC yields each member of a union of built sets once; a lazy part can
+    // repeat its own.
+    let enumeration = if [before.enumeration, part.enumeration].contains(&Enumeration::Unproved) {
+        Enumeration::Unproved
+    } else {
+        Enumeration::Reducible
+    };
+    let mut items = before.items;
+    for (key, when) in part.items.iter() {
+        let joined = match items.get(key) {
+            Some(earlier) => cx.manager.or(earlier, when)?,
+            None => when.clone(),
+        };
+        items.insert(key.clone(), joined);
+    }
+    *result = Some(Members::new(items, enumeration));
+    Ok(())
+}
+
+/// The members of one of the sets of a `UNION`, which is there where
+/// `present` holds: a set, the subsets of a `SUBSET`, the tuples of a
+/// function set on `1..n`, or a scalar whose alternatives are sets.
+fn members(cx: &mut Cx<'_>, set: Value, present: &Bdd) -> Result<Rc<Members>, Error> {
+    match set {
+        Value::Members(set) => Ok(set),
+        Value::PowerSet(power) => match ops::subset_choices(cx, &power.domain)? {
+            Value::Members(set) => Ok(set),
+            _ => Err(Error::Bug("subset choices that are no set".to_owned())),
+        },
+        Value::FunctionSpace(space) => records::function_tuples(cx, &space)?
+            .map(Rc::new)
+            .ok_or_else(|| Error::refusal(NOT_SETS)),
+        Value::Atom(atom) => {
+            let mut items: OrderedMap<Key, Bdd> = OrderedMap::new();
+            for (key, taken) in atom.0.iter() {
+                if key.is_padding() || cx.manager.is_false(taken) {
+                    continue;
+                }
+                let Key::Subset(elements) = key else {
+                    let bad = cx.manager.and(present, taken)?;
+                    ops::partial(cx, &bad, NOT_SETS)?;
+                    continue;
+                };
+                for element in elements {
+                    let joined = match items.get(element) {
+                        Some(earlier) => cx.manager.or(earlier, taken)?,
+                        None => taken.clone(),
+                    };
+                    items.insert(element.clone(), joined);
+                }
+            }
+            Ok(Rc::new(Members::new(items, Enumeration::Unique)))
+        }
+        _ => Err(Error::refusal(NOT_SETS)),
+    }
 }
 
 /// The value of an application of `op`, if it is one of this family's.

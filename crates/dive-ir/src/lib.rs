@@ -1022,24 +1022,20 @@ impl Ir {
         Some(out)
     }
 
-    /// Points every application of the standard operator `op` at `to`.
+    /// Points every use of the standard operator `op` at `to`: applied,
+    /// passed as an operator, or named in `WITH`.
     fn redirect_std(&mut self, op: StdOp, to: DefId) {
         for node in &mut self.exprs {
-            let Expr::Apply { callee, args } = &mut node.expr else {
+            if let Expr::Apply { callee, args } = &node.expr
+                && *callee == OpRef::Std(op)
+                && args.is_empty()
+            {
+                node.expr = Expr::Def(to);
                 continue;
-            };
-            for arg in args.iter_mut() {
-                if let Arg::Op { op: named, .. } = arg
-                    && *named == OpRef::Std(op)
-                {
-                    *named = OpRef::Def(to);
-                }
             }
-            if *callee == OpRef::Std(op) {
-                if args.is_empty() {
-                    node.expr = Expr::Def(to);
-                } else {
-                    *callee = OpRef::Def(to);
+            for named in node.expr.op_refs_mut() {
+                if *named == OpRef::Std(op) {
+                    *named = OpRef::Def(to);
                 }
             }
         }
@@ -1172,6 +1168,33 @@ impl Ir {
         copy.recursive = false;
         self.defs.push(copy);
         uses
+    }
+
+    /// [`Ir::split_uses`] for a Java-implemented definition whose uses have a
+    /// module-scoped substitution: every copy's uses name the new, ordinary
+    /// definition, and `d` and its operator keep the built-in meaning, which
+    /// is what TLC gives an `H <- d`.
+    pub fn split_std_target(&mut self, d: DefId) -> Option<DefId> {
+        let op = self.defs.get(d.index())?.std?;
+        let uses = self.split_uses(d);
+        for node in &mut self.exprs {
+            let mut applied = false;
+            for (slot, named) in (0u32..).zip(node.expr.op_refs_mut()) {
+                if *named == OpRef::Std(op) {
+                    *named = OpRef::Def(uses);
+                    applied |= slot == 0;
+                }
+            }
+            if applied && let Expr::Apply { args, .. } = &mut node.expr {
+                for arg in args.iter_mut() {
+                    if let Arg::Expr { pass, .. } = arg {
+                        *pass = Pass::Lazy;
+                    }
+                }
+            }
+        }
+        self.defs.get_mut(uses.index())?.std = None;
+        Some(uses)
     }
 
     /// For each expression, the definition whose frame it is evaluated in

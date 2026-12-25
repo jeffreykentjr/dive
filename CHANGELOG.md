@@ -5,7 +5,12 @@ are in git history.
 
 ## Unreleased
 
-- `--strategy symbolic` and `compiled` count generated states as TLC does for guards with unused `LET` definitions that name a variable and for guards that pass an operator whose body skips a state read.
+- The symbolic strategies evaluate `UNION`, and tuple patterns such as `\E <<a, b>> \in S` in quantifiers, maps, filters, functions and `CHOOSE`. `--strategy symbolic-path` and `compiled` refused them.
+- A module-scoped cfg entry reaches a definition through nested `INSTANCE`s, and `H <- [M] Nat` names the standard set beside a cfg value for `Nat`, as in TLC. `K <- Any` is refused by name where the specification or cfg also defines or values `Any`.
+- When module-scoped cfg entries sit on both an `INSTANCE` copy of an operator and its original, the copy takes the nearer one, as TLC does; `dive check` could use the original's substitution instead.
+- With `H <- Len` beside `Len <- [Sequences] E`, `H` is the built-in `Len`, as in TLC; `dive check` gave it `E`.
+- The symbolic strategies apply a cfg substitution for a standard operator, such as `Len <- M1`, where `WITH` names that operator.
+- The symbolic strategies read a configured value for `Nat` or `Int`, as in `Nat = {0, 1, 2}`. They refused it as `IR standard operator NaturalsNat`.
 - `dive check` counts one successor for a constant definition used as an action through `LET`, such as `LET m == G IN m` with `G == TRUE \/ TRUE`, as TLC does. It generated one for each disjunct.
 - A `--property-proof` of a violated invariant reports the failure `dive check` reports: another invariant, a deadlock or an evaluation error that comes first, with its trace and exit code. It reported the proved invariant. If a time or memory budget stops the search for the first failure, it reports the validated violation it found, with `core_search_stopped`.
 - A global cfg entry on a standard operator also reaches it where it is passed as an operator or named in `WITH`, when another `INSTANCE` copy of the operator is in use.
@@ -17,6 +22,7 @@ are in git history.
 - The symbolic strategies read `CASE` as a value, and labels. They refused these as `IR expression Case` and `IR expression Label`.
 - The symbolic strategies accept a field of a `LET` or bound value as an action guard; they refused it as `unsupported action guard: RecordSelect`.
 - `--strategy symbolic` reads a guard that TLC follows along several paths: a disjunction with a quantified arm, and `A => B` with a `B` that branches. It refused both.
+- `--strategy symbolic` and `compiled` count generated states as TLC does for guards with unused `LET` definitions that name a variable and for guards that pass an operator whose body skips a state read.
 - The symbolic strategies store a record chosen as one value, such as `\E r \in S : f' = [f EXCEPT ![c] = r]`, in a function of records; they refused it as a function domain mismatch.
 - `--strategy symbolic` reads a `SPECIFICATION` that reaches `Init /\ [][Next]_v` through definition names, such as `LiveSpec == Spec /\ WF_v(Next)`. It refused it.
 - `--strategy symbolic-path` reports `success` for a model whose `CONSTRAINT` excludes every initial state, as TLC does. It reported `executions-too-short`.
@@ -29,7 +35,6 @@ are in git history.
 - A large symbolic check that collected garbage over and over now keeps more of it and of the computed results, within `--max-memory`, instead of computing them again. TransactionCommit with 256 resource managers runs about eight times faster and MCKVS with 6 keys about three times faster, and they hold up to several gigabytes more. A check with fewer than eight collections is unchanged.
 - The symbolic strategies evaluate `UNCHANGED` where an action is read as a value, as in an `ACTION_CONSTRAINT`. They refused it.
 - `--strategy compiled` checks layouts of 33 to 63 bits without index symmetry, keeping the states it reaches in a hash set bounded by half of `--max-memory`. It refused them with `wide compiled states require proved index symmetry`.
-- `--strategy symbolic` reads a guard that TLC follows along several paths: a disjunction with a quantified arm, and `A => B` with a `B` that branches. It refused both.
 - `dive check --strategy` accepts `--library-path` and `--module-path`, as `dive check` does. It rejected them, so a specification with modules in another directory could not be checked. `dive_api::symbolic::Revision` carries the directories.
 - `--strategy symbolic` and `symbolic-path` check a specification used as a property, such as `PROPERTY Abs!Spec` without fairness: its initial predicate on the initial states and its steps as an action property. They refused it.
 - `dive check --strategy` accepts `-deadlock`, which turns off deadlock checking as in `dive check`. It rejected the flag.

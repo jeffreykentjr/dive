@@ -81,10 +81,88 @@ SPECIAL = (
     '{<<x + 1>>} # {0 - x}',
     '[p |-> "a", q |-> (x = 1)] \\notin [p : 0..3, q : BOOLEAN]',
     '<<x>> \\notin {m2, <<2>>}',
+    '[a |-> x] \\in (Int \\cup [a : {x}]) \\/ TRUE',
+    '[a |-> x] \\notin (Nat \\cup [a : {x}]) \\/ TRUE',
+    '{} \\in (Nat \\cup ({m2} \\cup UNION {SUBSET {x}})) \\/ TRUE',
+    '{} \\in ([{1} -> Nat] \\cup UNION {SUBSET {x}}) \\/ TRUE',
+    '\\A v \\in ({} \\cap ({"a"} \\ {x})) : TRUE',
+    '\\A v \\in ({x} \\cup {"a"}) : TRUE',
+    '\\E v \\in ({} \\cap ({"a"} \\ {x})) : TRUE',
+    '"a" \\in (Nat \\cup {v : v \\in {"a"}}) \\/ TRUE',
+    'x \\in (Nat \\cup {{x}}) \\/ TRUE',
+    'x \\in ({x} \\cup Nat) \\/ TRUE',
+    '"a" \\in (Nat \\cup {"a"}) \\/ TRUE',
+    'x \\in ({m2} \\ SUBSET {x}) \\/ TRUE',
+    '({m2} \\ SUBSET {x}) = {m2} \\/ TRUE',
+    '\\A y \\in (SUBSET {x} \\cap {m2}) : TRUE',
+    'x \\in ({m2} \\ [{x} -> {x}]) \\/ TRUE',
+    'x \\in ({m2} \\ Nat) \\/ TRUE',
+    '\\A a \\in {}, b \\in Nat : a = b',
+    '{a : a \\in {}, b \\in Nat} = {}',
+    '\\E a \\in {}, b \\in Nat : TRUE',
+    '\\A a \\in {} : \\A b \\in Nat : TRUE',
+    '\\A a \\in {}, b \\in [{} -> Nat] : TRUE',
+    '\\A a \\in {}, b \\in Nat \\X {} : TRUE',
 )
 
 #: TLC exit codes: no error, a false invariant, and an evaluation error.
 HOLDS, VIOLATED, ERRORS = 0, 12, (75, 76)
+
+
+#: Operands whose elements may not compare with one another's.
+OPERANDS = ("{x}", "{x = 0}", '{"a"}', "{2}", "{}", "{<<x>>}", "(x .. \"a\")", "Nat", "{{x}}", "SUBSET {x}", "{m2}")
+
+#: The set operators, which compare across their operands.
+SET_OPERATORS = ("\\cup", "\\cap", "\\")
+
+#: Places that build a set without looking much into it.
+CONTEXTS = (
+    "{{}} \\subseteq ({0})",
+    "x \\notin ({{}} \\cap ({0}))",
+    "x \\in {{1}} \\cup ({0})",
+    "{{}} \\subseteq SUBSET ({0})",
+    "x \\in ({0}) \\/ TRUE",
+)
+
+#: Products and bounds with an empty domain before one that fails.
+PRODUCTS = (
+    "[a |-> x] \\notin [a : {{}}, b : ({0})]",
+    "<<x, x>> \\notin (({{}}) \\X ({0}))",
+    "\\A a \\in {{}}, b \\in ({0}) : a = b",
+    "{{a : a \\in {{}}, b \\in ({0})}} = {{}}",
+    "~(\\E a \\in {{}}, b \\in ({0}) : a = b)",
+)
+
+#: The sets those products and bounds are taken over.
+DOMAINS = (
+    'x .. "a"',
+    '{x} \\cup {"a"}',
+    "{x}",
+    "Nat",
+    "Nat \\ {x}",
+    "{x} \\cap Nat",
+    "SUBSET Nat",
+    "Nat \\cup {x}",
+)
+
+
+def cross() -> list[str]:
+    """Set operators over operands of mixed kinds, where little is asked."""
+    sets = [
+        f"{left} {operator} {right}"
+        for left, operator, right in itertools.product(OPERANDS, SET_OPERATORS, OPERANDS)
+    ]
+    built = (context.format(one) for context, one in itertools.product(CONTEXTS, sets))
+    products = (
+        product.format(one)
+        for product, one in itertools.product(PRODUCTS, DOMAINS)
+    )
+    # Reading x keeps TLC from deciding the invariant before the first state.
+    return [f"x = 1 /\\ ({case})" for case in (*built, *products)]
+
+
+#: Marks a case whose predicate guards an action instead of being invariant.
+ACTION = "ACTION "
 
 
 def cases() -> list[str]:
@@ -93,20 +171,25 @@ def cases() -> list[str]:
         operator.format(wrapper.format("x"), wrapper.format(atom))
         for wrapper, atom, operator in itertools.product(WRAPPERS, ATOMS, OPERATORS)
     )
-    return [*SPECIAL, *generated]
+    actions = (ACTION + case for case in (*SPECIAL, *cross()))
+    return list(dict.fromkeys([*SPECIAL, *generated, *cross(), *actions]))
 
 
 def module(predicate: str) -> tuple[str, str]:
     """The module and configuration of one case."""
+    inv, step = predicate, "x' = x"
+    if predicate.startswith(ACTION):
+        # The second disjunct keeps a false predicate from being a deadlock.
+        inv, step = "TRUE", f"(({predicate.removeprefix(ACTION)}) /\\ x' = x) \\/ x' = x"
     text = (
         "---- MODULE Case ----\n"
         "EXTENDS Integers, Sequences, FiniteSets\n"
         "CONSTANT m2\n"
         "VARIABLE x\n"
         "TypeOK == x \\in {1}\n"
-        f"Inv == {predicate}\n"
+        f"Inv == {inv}\n"
         "Init == x = 1\n"
-        "Next == x' = x\n"
+        f"Next == {step}\n"
         "====\n"
     )
     return text, "CONSTANT m2 = m2\nINIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n"

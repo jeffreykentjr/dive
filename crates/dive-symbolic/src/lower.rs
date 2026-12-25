@@ -142,6 +142,68 @@ impl Lower<'_> {
         });
     }
 
+    /// TLC builds every domain of a list of bounds before it binds any, so
+    /// each is built even where an earlier one is empty, and a domain it cannot
+    /// enumerate is an error. For each of several domains this is a condition
+    /// to be raised as a fault: one that never holds and reads the domain, so
+    /// that a backend evaluates it, or one that always holds.
+    fn unbuilt(&mut self, domains: &[(u32, TermId)], least: usize) -> Vec<TermId> {
+        if domains.len() < least {
+            return Vec::new();
+        }
+        domains
+            .iter()
+            .map(|&(_, domain)| {
+                if !self.enumerable(domain) {
+                    return self.truth(true);
+                }
+                let none = self.konst(Datum::set(Vec::new()));
+                let built = self.t(Term::Subset(none, domain));
+                self.not(built)
+            })
+            .collect()
+    }
+
+    /// Whether TLC can enumerate `set`, as far as its form tells.
+    fn enumerable(&self, set: TermId) -> bool {
+        match self.terms.get(set) {
+            Some(Term::Infinite(_)) => false,
+            Some(Term::PowerSet(base)) => self.enumerable(*base),
+            // `[{} -> S]` has one member whatever `S` is.
+            Some(Term::FunctionSet(domain, range)) => {
+                self.members_of(*domain) == Some((Vec::new(), true))
+                    || (self.enumerable(*domain) && self.enumerable(*range))
+            }
+            Some(Term::Filter { domain, .. }) => self.enumerable(*domain),
+            Some(Term::SetOp(SetOp::Union, a, b)) => self.enumerable(*a) && self.enumerable(*b),
+            Some(Term::SetOp(SetOp::Intersect, a, b)) => self.enumerable(*a) || self.enumerable(*b),
+            Some(Term::SetOp(SetOp::Difference, a, _)) => self.enumerable(*a),
+            _ => true,
+        }
+    }
+
+    fn build_all(&mut self, domains: &[(u32, TermId)]) {
+        for never in self.unbuilt(domains, 2) {
+            self.fault(never);
+        }
+    }
+
+    /// [`Self::build_all`] in action position.
+    fn build_all_on(&mut self, domains: &[(u32, TermId)], least: usize, path: &mut Path) -> R<()> {
+        for never in self.unbuilt(domains, least) {
+            let mut items = path.guard.clone();
+            items.push(never);
+            let when = self.and(items);
+            path.faults.push(Fault {
+                after: u32::try_from(path.choices.len()).map_err(|_| "too many choices")?,
+                when,
+                class: FaultClass::Evaluation,
+                at: self.at,
+            });
+        }
+        Ok(())
+    }
+
     fn datum(json: &serde_json::Value) -> R<Datum> {
         use serde_json::Value as J;
         Ok(match json {
@@ -522,6 +584,7 @@ impl Lower<'_> {
                 };
                 let b = Self::single(bounds)?;
                 let b = self.domains(&b, env)?;
+                self.build_all(&b);
                 self.quant(k, &b, *body, env)?
             }
             Expr::SetFilter { bound, pred } => {
@@ -537,6 +600,7 @@ impl Lower<'_> {
             Expr::SetMap { expr, bounds } => {
                 let b = Self::single(bounds)?;
                 let b = self.domains(&b, env)?;
+                self.build_all(&b);
                 let mut binds = Vec::new();
                 let body = self.map_body(&b, *expr, env, &mut binds)?;
                 self.t(Term::Map { binds, body })
@@ -724,7 +788,7 @@ impl Lower<'_> {
         if let Some((_, v)) = input
             .overrides
             .iter()
-            .find(|(d, _)| input.ir.def(**d).std == Some(op))
+            .find(|(d, _)| input.ir.def(**d).std == Some(op) && input.ir.reaches_std_uses(**d))
         {
             let v = Self::datum(v)?;
             return Ok(self.konst(v));
@@ -1011,6 +1075,12 @@ impl Lower<'_> {
         for &(slot, d) in bounds {
             domains.push((slot, self.on_path(d, env, &mut path)?));
         }
+        // The members read below need not evaluate a domain that is not a
+        // constant, which TLC does even when it has none.
+        let unread = domains
+            .iter()
+            .any(|&(_, d)| !matches!(self.terms.get(d), Some(Term::Const(_))));
+        self.build_all_on(&domains, if unread { 1 } else { 2 }, &mut path)?;
         let mut envs = vec![(env.clone(), Vec::new())];
         for (slot, domain) in domains {
             let Some((members, exact)) = self.members_of(domain) else {
@@ -1162,6 +1232,7 @@ impl Lower<'_> {
                 for (slot, d) in Self::single(bounds)? {
                     domains.push((slot, self.on_path(d, env, &mut path)?));
                 }
+                self.build_all_on(&domains, 2, &mut path)?;
                 let mut env = env.clone();
                 for (slot, domain) in domains {
                     let bind = self.fresh();
