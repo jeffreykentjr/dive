@@ -1,0 +1,6 @@
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"Check the branch counts for literal record fields against pinned TLC (#2034)","slice":"RecordGuard","entries":[
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"literal","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":2,"generated":2,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"overlap","tlc":[{"depth":2,"distinct":2,"generated":2,"verdict":"success"}]},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"short-circuit","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
+{"answers":[{"depth":2,"ending":{"kind":"invariant","name":"Inv"},"length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"mutant","tlc":[{"depth":2,"distinct":2,"generated":2,"length":2,"property":"Inv","verdict":"safety-violation"}]}
+]}
