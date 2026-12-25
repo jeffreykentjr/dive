@@ -110,7 +110,7 @@
     "timeout_seconds": 300,
     "reason": "one config resolution rule (#2216, #2221)",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-24T19:02:00Z",
-    "elapsed_ms": 418
+    "generated_at": "2026-12-24T22:37:32Z",
+    "elapsed_ms": 417
   }
 }
