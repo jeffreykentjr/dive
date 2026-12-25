@@ -35,12 +35,7 @@ pub(super) fn builtin(
 }
 
 /// `UNION operand`.
-fn union(
-    cx: &mut Cx<'_>,
-    operand: ExprId,
-    env: &Env,
-    assigned: &Assigned,
-) -> Result<Value, Error> {
+fn union(cx: &mut Cx<'_>, operand: ExprId, env: &Env, assigned: &Assigned) -> Result<Value, Error> {
     let mut result: Option<Members> = None;
     match &eval::node(cx.ir, operand)?.expr {
         Expr::SetEnum(items) => {
@@ -61,9 +56,8 @@ fn union(
                 if cx.manager.is_false(&active) {
                     return Ok(());
                 }
-                let part = ops::narrowed(cx, &active, |cx| {
-                    eval::eval(cx, element, scope, assigned)
-                })?;
+                let part =
+                    ops::narrowed(cx, &active, |cx| eval::eval(cx, element, scope, assigned))?;
                 add(cx, &mut result, part, &active)
             })?;
         }

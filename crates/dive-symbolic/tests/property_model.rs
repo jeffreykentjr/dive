@@ -484,7 +484,10 @@ fn a_tuple_pattern_needs_a_domain_and_distinct_names() -> Outcome<()> {
     })?;
     for (doc, reason) in [
         (unbounded, "unbounded binder"),
-        (repeated, "expected distinct names in a bounded tuple pattern"),
+        (
+            repeated,
+            "expected distinct names in a bounded tuple pattern",
+        ),
     ] {
         let mut manager = Manager::new(&Limits::default()).map_err(text)?;
         assert_eq!(

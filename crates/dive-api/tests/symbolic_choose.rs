@@ -383,11 +383,7 @@ fn unported_choices_are_refused_by_name() -> Checked {
             r"CHOOSE v \in {1, TRUE} : TRUE",
             "incomparable finite values",
         ),
-        (
-            "unbounded",
-            r"CHOOSE v : v = 1",
-            "unbounded CHOOSE",
-        ),
+        ("unbounded", r"CHOOSE v : v = 1", "unbounded CHOOSE"),
     ] {
         let module = format!(
             "---- MODULE Model ----\nVARIABLE x\nTypeOK == x \\in {{0, 1}}\nInit == x = 0\n\

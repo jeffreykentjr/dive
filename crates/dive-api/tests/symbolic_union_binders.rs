@@ -4,7 +4,9 @@
 
 use std::path::PathBuf;
 
-use dive_api::symbolic::{self, CheckRequest, Outcome, PathReceipt, ProofKey, Row, Status, Strategy};
+use dive_api::symbolic::{
+    self, CheckRequest, Outcome, PathReceipt, ProofKey, Row, Status, Strategy,
+};
 use dive_symbolic::Json;
 
 type Checked = Result<(), Box<dyn std::error::Error>>;
