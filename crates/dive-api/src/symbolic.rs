@@ -795,12 +795,10 @@ fn bind(
             m.output
         )));
     }
-    safety_only(ir, &m, orbits || applies.action_properties)?;
     // The orbit prover reads the steps of a property and not its initial
     // predicate, so a document with one would hold vacuously there.
-    if orbits && !m.implied_inits.is_empty() {
-        return Err(unsupported("temporal or implied obligations"));
-    }
+    let inits = !orbits && applies.action_properties;
+    safety_only(ir, &m, orbits || applies.action_properties, inits)?;
     if m.init.is_empty() {
         return Err(unsupported("no initial predicate"));
     }
