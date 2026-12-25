@@ -1112,3 +1112,10 @@ id = "scoped-value-target"
 path = "conformance/corpus/scoped-value-target"
 license = "MIT"
 layout = "examples-manifest"
+
+# Action guards selected by label or position (#2265).
+[[corpus]]
+id = "symbolic-selectors"
+path = "conformance/corpus/symbolic-selectors"
+license = "MIT"
+layout = "examples-manifest"

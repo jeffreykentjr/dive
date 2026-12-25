@@ -79,6 +79,25 @@ Inv == x < 3
 }
 
 #[test]
+fn a_selected_disjunction_still_splits_an_action() {
+    let source = r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+B == /\ lbl::(x = 0 \/ x < 2)
+     /\ TRUE
+Next == Selected /\ x' = x + 1
+Inv == x < 2
+====
+";
+    for selected in ["B!lbl", "B!1"] {
+        let system = lower(&source.replace("Selected", selected), CFG)
+            .unwrap_or_else(|detail| panic!("{selected}: {detail}"));
+        assert_eq!(system.actions[0].branches.len(), 2, "{selected}");
+    }
+}
+
+#[test]
 fn except_at_and_cartesian_products_are_lowered() {
     let system = lower(
         r"---- MODULE Lowered ----
