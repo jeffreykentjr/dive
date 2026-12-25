@@ -7,28 +7,28 @@ use std::process::{Command, Output};
 
 type Checked = Result<(), Box<dyn std::error::Error>>;
 
-const MODULE: &str = r#"---- MODULE Files ----
-EXTENDS Naturals, Sequences
+const MODULE: &str = r"---- MODULE Files ----
+EXTENDS Naturals
 CONSTANT Procs
 VARIABLES n, seen, log, owner
 vars == <<n, seen, log, owner>>
 TypeOK == /\ n \in 0..2
           /\ seen \in [Procs -> BOOLEAN]
-          /\ log \in {<<>>} \cup [1..1 -> Procs] \cup [1..2 -> Procs]
+          /\ log \in [1..2 -> 0..2]
           /\ owner \in [who : Procs, at : 0..2]
 Init == /\ n = 0
         /\ seen = [p \in Procs |-> FALSE]
-        /\ log = <<>>
+        /\ log = <<0, 0>>
         /\ owner \in [who : Procs, at : {0}]
 Next == \E p \in Procs :
           /\ n < 2 /\ ~seen[p]
           /\ n' = n + 1
           /\ seen' = [seen EXCEPT ![p] = TRUE]
-          /\ log' = Append(log, p)
+          /\ log' = [log EXCEPT ![n + 1] = n + 1]
           /\ owner' = [who |-> p, at |-> n + 1]
 Small == n < 2
 ====
-"#;
+";
 
 const CONFIG: &str = "CONSTANT Procs = {p1, p2}\nINIT Init\nNEXT Next\n\
                       INVARIANT TypeOK\nINVARIANT Small\nCHECK_DEADLOCK FALSE\n";
