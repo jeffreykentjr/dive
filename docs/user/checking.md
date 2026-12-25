@@ -132,6 +132,11 @@ application without evaluating its arguments. Passing that substitute to a
 native higher-order operator reports an unsupported feature.
 [WiredTiger graph and test generation](../developer/large-models.md#generate-executable-tests-from-the-wiredtiger-storage-model).
 
+In a specification that does not load the `TLC` module, a substitution
+such as `CONSTANT Small <- Any` uses your definition of `Any`. When the
+module is loaded, a collision with its built-in `Any` can make the check
+`unsupported`.
+
 ## Search for a fair counterexample from a cold start
 
 `--lncheck cold-fair`, `--cold-roots` and `--cold-init-emissions` are
