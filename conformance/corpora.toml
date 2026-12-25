@@ -105,6 +105,14 @@ path = "conformance/corpus/compiled-inferred-layout"
 license = "MIT"
 layout = "examples-manifest"
 
+# A `CHOOSE` used as an action guard in the symbolic strategies, graded
+# against the pinned TLC.
+[[corpus]]
+id = "symbolic-choose-guard"
+path = "conformance/corpus/symbolic-choose-guard"
+license = "MIT"
+layout = "examples-manifest"
+
 # Symmetry over model values inside set keys, and the neighboring symbolic
 # symmetry and whole-value cases, graded against the pinned TLC.
 [[corpus]]
@@ -937,6 +945,13 @@ path = "conformance/corpus/symbolic-power"
 license = "MIT"
 layout = "examples-manifest"
 
+# A record chosen as one value, stored in a function of records.
+[[corpus]]
+id = "symbolic-record-store"
+path = "conformance/corpus/symbolic-record-store"
+license = "MIT"
+layout = "examples-manifest"
+
 # Inclusion in and membership of sets built on `Nat` in the symbolic strategies.
 [[corpus]]
 id = "symbolic-nat-subsets"
@@ -959,6 +974,13 @@ path = "conformance/corpus/bits-instance"
 license = "MIT"
 layout = "examples-manifest"
 
+# A SPECIFICATION that reaches its box through definition names.
+[[corpus]]
+id = "symbolic-nested-specification"
+path = "conformance/corpus/symbolic-nested-specification"
+license = "MIT"
+layout = "examples-manifest"
+
 # One tiny model per construct and configuration form of the 0.3 scoreboard
 # (conformance/scoreboard/rows.toml).
 [[corpus]]
@@ -978,5 +1000,12 @@ layout = "examples-manifest"
 [[corpus]]
 id = "symbolic-step"
 path = "conformance/corpus/symbolic-step"
+license = "MIT"
+layout = "examples-manifest"
+
+# Guards that TLC walks along several paths.
+[[corpus]]
+id = "symbolic-quantified-guard"
+path = "conformance/corpus/symbolic-quantified-guard"
 license = "MIT"
 layout = "examples-manifest"

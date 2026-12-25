@@ -227,6 +227,17 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         Expr::Label { body, .. } => {
             return recurse(cx, call, *body, call.env, call.action_conjunct, emit);
         }
+        // `CHOOSE` names a value, not a choice of successors: TLC evaluates
+        // it and tests the one Boolean.
+        Expr::Quant {
+            kind: QuantKind::Choose,
+            ..
+        } if !call.init => {
+            let value = evaluated(cx, call, call.expr)?;
+            let holds = dialect::boolean(cx, &value)?;
+            let active = cx.manager.and(&call.guard, &holds)?;
+            return emit(cx, active, call.assigned);
+        }
         // Out of line, so that this recursive walk keeps a small frame.
         Expr::Quant { kind, bounds, body } if !call.init && node.level == Level::State => {
             let forall = matches!(kind, QuantKind::Forall);

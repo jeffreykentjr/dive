@@ -65,6 +65,7 @@ fn run(
     )?;
     let mut request = CheckRequest::new(dir.join("M.tla"), dir.join("M.cfg"), strategy);
     request.proof_key = ProofKey::None;
+    request.refine_domains = name.starts_with("refine-");
     request.type_invariant = named.then(|| "TypeInvariant".to_owned());
     let mut rows = Vec::new();
     let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()));
@@ -115,4 +116,10 @@ fn symbolic_path_reports_the_violation() -> Checked {
         &Strategy::symbolic_path(vec![5], None, PathReceipt::default()),
         "path",
     )
+}
+
+/// Set-domain refinement takes the same fallback as a plain search.
+#[test]
+fn symbolic_with_refined_domains_reports_the_violation() -> Checked {
+    check(&Strategy::Symbolic, "refine")
 }
