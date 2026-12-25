@@ -3,7 +3,8 @@
 
 use std::path::PathBuf;
 
-use dive_api::symbolic::Status;
+use dive_api::symbolic::{self, InputFormat, Profile, Status};
+use dive_smt::Question;
 
 use crate::symbolic_golden::{self, Checked};
 
@@ -48,5 +49,30 @@ fn a_substitution_of_nat_is_not_the_configured_value() -> Checked {
     let (core, status, row) = symbolic_golden::inline("nat-substitution", module, config)?;
     assert_eq!(core["verdict"], "invariant-violation", "{core}");
     assert_eq!(status, Status::Unsupported, "{row:?}");
+    Ok(())
+}
+
+/// The lowering behind `--strategy smt` keeps the copy apart too: `3 \in
+/// I!Nat` holds, so whether `Inv` is violated is asked of the solver rather
+/// than settled by the configured value.
+#[test]
+fn lowering_keeps_a_copy_of_nat_apart_from_the_configured_value() -> Checked {
+    let module = "---- MODULE Model ----\nEXTENDS Naturals\nI == INSTANCE Naturals\n\
+                  VARIABLE x\nInit == x = 3\nNext == x' = x\nInv == x \\notin I!Nat\n====\n";
+    let analysis = dive_api::dive_sema::analyze_source(
+        "Model.tla",
+        module,
+        &dive_api::dive_sema::Options::default(),
+    );
+    let config = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT Nat = {0, 1}\n";
+    let input = symbolic::export(&analysis, config, InputFormat::Safety, Profile::Default)
+        .map_err(|error| error.message().to_owned())?;
+    let system = dive_symbolic::lower::lower(&input).map_err(|refused| refused.detail)?;
+    let checks = dive_smt::bounded(&system, 0)?.checks;
+    assert!(
+        checks
+            .iter()
+            .any(|check| check.question == Question::Violation("Inv".to_owned()))
+    );
     Ok(())
 }

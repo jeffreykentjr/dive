@@ -724,7 +724,9 @@ impl Lower<'_> {
         if let Some((_, v)) = input
             .overrides
             .iter()
-            .find(|(d, _)| input.ir.def(**d).std == Some(op))
+            .find(|(d, _)| {
+                input.ir.def(**d).std == Some(op) && input.ir.reaches_std_uses(**d)
+            })
         {
             let v = Self::datum(v)?;
             return Ok(self.konst(v));
