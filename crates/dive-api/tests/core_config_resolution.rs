@@ -19,12 +19,19 @@ fn a_user_definition_named_any_can_replace_a_filter() {
         "CONSTANT Small <- Any\nINIT Init\nNEXT Next\nINVARIANT Inv\n",
     )
     .expect("config");
-    for (body, verdict) in [("TRUE", "invariant-violation"), ("FALSE", "success")] {
+    for (body, verdict) in [
+        ("Any == TRUE", "invariant-violation"),
+        ("Any == FALSE", "success"),
+        (
+            "---- MODULE TLC ----\nUnused == FALSE\n====\nAny == TRUE",
+            "invariant-violation",
+        ),
+    ] {
         std::fs::write(
             &file,
             format!(
                 "---- MODULE Filter ----\nEXTENDS Naturals\nVARIABLE x\n\
-                 Small == FALSE\nAny == {body}\nInit == x = 0\n\
+                 Small == FALSE\n{body}\nInit == x = 0\n\
                  Next == x' = IF Small THEN 1 ELSE 0\nInv == x = 0\n====\n"
             ),
         )

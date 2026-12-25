@@ -531,10 +531,15 @@ impl<'a> Binder<'a> {
     /// `rhs`, used as it is and never looked up again.
     fn named(&self, lhs: &str, rhs: &str) -> R<Look> {
         let val = self.defns.get(rhs).cloned();
-        // Only a loaded TLC module installs its built-in Any in the
-        // table. Without it, Any is an ordinary user-defined name.
+        // Test the override itself. An inner module called TLC or a user
+        // module without Any does not install the built-in definition.
         if rhs == "Any"
-            && self.t.ir.modules().iter().any(|m| m.name == "TLC")
+            && self
+                .t
+                .ir
+                .defs()
+                .iter()
+                .any(|def| def.std == Some(StdOp::TlcAny))
             && !matches!(val, Some(Look::Java(StdOp::TlcAny, d)) if !self.t.tool_obj.contains_key(&d))
         {
             return Err(BindError::unsupported(format!(
