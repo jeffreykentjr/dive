@@ -301,9 +301,15 @@ pub(crate) fn selected_product(
 pub(crate) fn check_product_member(
     cx: &mut Cx<'_>,
     value: &Value,
-    product: &Bdd,
+    space: &Value,
 ) -> Result<(), Error> {
     const NON_TUPLE: &str = "Cartesian product membership of a non-tuple";
+    let Value::Members(set) = space else {
+        return Ok(());
+    };
+    let Some(product) = &set.tuple_required else {
+        return Ok(());
+    };
     match value {
         Value::Atom(atom) => {
             for (key, when) in atom.0.iter() {
