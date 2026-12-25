@@ -860,6 +860,24 @@ fn layers(
         }
         timings.push(((clock() - started) * 1e9).round() / 1e9);
     }
+    // Every initial state passed its invariants and partial operators above.
+    // When a `CONSTRAINT` excludes each one there is no behavior, so TLC
+    // succeeds with no distinct state: no bound or induction is left to ask.
+    let first = layers
+        .first()
+        .ok_or_else(|| Error::Bug("a path without layers".to_owned()))?;
+    let constraint = cx.model.constraint.clone();
+    let survivors = cx.manager.and(first, &constraint)?;
+    if cx.manager.is_false(&survivors) {
+        let mut row = Row::new();
+        row.insert("verdict", "success")
+            .insert("distinct", 0_u64)
+            .insert("generated", Count(cx.model.initial_generated.clone()))
+            .insert("depth", 1_u64)
+            .insert("completed_bounds", Json::Array(completed))
+            .insert("model_proved", true);
+        return Ok((row, None, timings));
+    }
     let admitted_last = completed
         .last()
         .and_then(|bound| bound.get("admitted_states"))

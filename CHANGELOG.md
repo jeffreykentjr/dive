@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `--strategy symbolic-path` reports `success` for a model whose `CONSTRAINT` excludes every initial state, as TLC does. It reported `executions-too-short`.
 - `--strategy symbolic` and `symbolic-path` report a reachable state that breaks the invariant which gives the layout, with a validated trace. They refused it as an assignment outside the finite layout. A value that changes kind, such as a set where the invariant allows numbers, is still refused.
 - The symbolic strategies check a configuration with an invariant that is the constant `TRUE`, printing TLC's warning on standard error; they refused it. A constant invariant with another value is reported as `dive check` reports it.
 - A large symbolic check that collected garbage over and over now keeps more of it and of the computed results, within `--max-memory`, instead of computing them again. TransactionCommit with 256 resource managers runs about eight times faster and MCKVS with 6 keys about three times faster, and they hold up to several gigabytes more. A check with fewer than eight collections is unchanged.
