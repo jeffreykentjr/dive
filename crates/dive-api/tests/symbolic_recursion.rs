@@ -110,3 +110,18 @@ fn a_changed_recursive_step_is_caught() -> Checked {
     assert_eq!(symbolic(&dir.0)?.0, Status::Violation);
     Ok(())
 }
+
+/// A recursion nothing ends is refused by the operator's name, not cut short.
+#[test]
+fn an_endless_recursion_is_refused_by_name() -> Checked {
+    let endless = SPEC.replace("ELSE k + Triangle(k - 1)", "ELSE k + Triangle(k)");
+    assert_ne!(endless, SPEC);
+    let dir = written("endless", &endless, "Holds")?;
+    let (status, row) = symbolic(&dir.0)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        field(&row, "reason")?,
+        &Json::from("RECURSIVE operator Triangle does not end within the depth limit")
+    );
+    Ok(())
+}

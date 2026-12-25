@@ -77,10 +77,9 @@ pub struct Env {
     /// The bindings `e'` must not read ([`Stale`]); absent when there are
     /// none, behind one pointer for the same reason.
     stale: Option<Rc<Stale>>,
-    /// Whether this is the frame of a `RECURSIVE` operator, or a scope
-    /// inside one. There a branch no state takes is not read, which ends the
+    /// The `RECURSIVE` operator whose frame this is, or a scope inside one. There a branch no state takes is not read, which ends the
     /// recursion.
-    pub unrolling: bool,
+    pub unrolling: Option<DefId>,
 }
 
 /// The value `@` stands for inside an `EXCEPT` update, and which update

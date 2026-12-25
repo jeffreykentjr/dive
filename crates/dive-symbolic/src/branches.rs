@@ -217,7 +217,8 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         Expr::Apply { callee, args } => {
             let args: &[Arg] = args;
             let (body, frame) = applied(cx, call, callee, args)?;
-            return recurse(cx, call, body, &frame, call.action_conjunct, emit);
+            let walked = recurse(cx, call, body, &frame, call.action_conjunct, emit);
+            return core::named_recursion(cx, &frame, walked);
         }
         Expr::Junction { kind, items, .. } => {
             return junction(cx, call, node.level, *kind, items, emit);
@@ -474,7 +475,7 @@ fn walk_arm(
     emit: &mut EmitBranch<'_>,
 ) -> Result<(), Error> {
     // A recursive action ends where no state takes the arm.
-    if (call.env.unrolling && cx.manager.is_false(&guard)) || false_arm(cx, call, formula)? {
+    if (call.env.unrolling.is_some() && cx.manager.is_false(&guard)) || false_arm(cx, call, formula)? {
         return Ok(());
     }
     // TLC walks the selected arm in the IF's or CASE's own position.

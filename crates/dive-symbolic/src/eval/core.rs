@@ -349,7 +349,32 @@ pub fn apply(
         return super::numeric::numeric(cx, StdOp::BitsAnd, &values);
     }
     let (body, frame) = call_frame(cx, bound, args, env, assigned, through)?;
-    eval::eval(cx, body, &frame, assigned)
+    let value = eval::eval(cx, body, &frame, assigned);
+    named_recursion(cx, &frame, value)
+}
+
+/// `result` of reading the body of `frame`'s operator, with a nesting refusal
+/// inside a `RECURSIVE` operator naming it: nothing showed that its recursion
+/// ends, and it is never cut short.
+///
+/// # Errors
+///
+/// `result`'s, renamed.
+pub(crate) fn named_recursion<T>(
+    cx: &Cx<'_>,
+    frame: &Env,
+    result: Result<T, Error>,
+) -> Result<T, Error> {
+    let (Some(def), Err(Error::Refusal(reason))) = (frame.unrolling, &result) else {
+        return result;
+    };
+    if !reason.starts_with("expression nesting exceeds") {
+        return result;
+    }
+    Err(Error::refusal(format!(
+        "RECURSIVE operator {} does not end within the depth limit",
+        cx.ir.def(def).name
+    )))
 }
 
 /// The operator an operator names, with the frame it encloses: a user
@@ -457,7 +482,8 @@ pub(super) fn apply_values(
         }
         Ok(())
     })?;
-    eval::eval(cx, body, &frame, assigned)
+    let value = eval::eval(cx, body, &frame, assigned);
+    named_recursion(cx, &frame, value)
 }
 
 /// The body of a user operator and the environment of its arguments:
@@ -576,7 +602,7 @@ fn open_frame(
     )?;
     require(count == definition.params.len(), "operator arity")?;
     let mut frame = Env::default();
-    frame.unrolling = definition.recursive;
+    frame.unrolling = definition.recursive.then_some(def);
     let mut operators = OrderedMap::new();
     fill(cx, &mut frame, &mut operators)?;
     // A body written inside an update and applied under another reads the
@@ -1608,7 +1634,7 @@ pub fn equiv(
 ///
 /// A stop.
 pub(crate) fn decided(cx: &mut Cx<'_>, env: &Env, condition: &Bdd) -> Result<Option<bool>, Error> {
-    let Some(context) = cx.context.clone().filter(|_| env.unrolling) else {
+    let Some(context) = cx.context.clone().filter(|_| env.unrolling.is_some()) else {
         return Ok(None);
     };
     // No search reaches a padding code, and no member stands for one.
