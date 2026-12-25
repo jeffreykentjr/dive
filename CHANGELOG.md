@@ -6,10 +6,8 @@ are in git history.
 ## Unreleased
 
 - Symbolic and compiled searches count each true alternative of a constant disjunction or bounded existential in `Init` until the last variable is assigned. They test an indexed replacement such as `K[1]` once in `Init`.
-
-- A guard the cfg replaces by a definition, such as `K <- G`, is walked disjunct by disjunct, so the states generated match TLC's. The symbolic strategies also count witnesses of a replaced existential or indexed guard in `Next` and detect a division by zero in a later witness.
+- The symbolic strategies count witnesses of a replaced existential or indexed guard in `Next` and detect a division by zero in a later witness.
 - Symbolic search accepts local Boolean action guards and counts the branches of a `LET` or an operator argument where it is used.
-
 - Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.
 - The symbolic strategies evaluate `UNION`, and tuple patterns such as `\E <<a, b>> \in S` in quantifiers, maps, filters, functions and `CHOOSE`. `--strategy symbolic-path` and `compiled` refused them.
 - A module-scoped cfg entry reaches a definition through nested `INSTANCE`s, and `H <- [M] Nat` names the standard set beside a cfg value for `Nat`, as in TLC. `K <- Any` is refused by name where the specification or cfg also defines or values `Any`.
