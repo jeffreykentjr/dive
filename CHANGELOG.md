@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- A module-scoped value on a definition is kept when a substitution such as `K <- Op` also targets it.
 - `dive check` no longer runs out of memory on a very large constant set that an action names and never enumerates, such as `f \in {g \in [1..9 -> 1..9] : TRUE}`. Some other uses of such a set still run out of memory.
 - The symbolic strategies evaluate `UNION`, and tuple patterns such as `\E <<a, b>> \in S` in quantifiers, maps, filters, functions and `CHOOSE`. `--strategy symbolic-path` and `compiled` refused them.
 - A module-scoped cfg entry reaches a definition through nested `INSTANCE`s, and `H <- [M] Nat` names the standard set beside a cfg value for `Nat`, as in TLC. `K <- Any` is refused by name where the specification or cfg also defines or values `Any`.
