@@ -737,6 +737,30 @@ two elections, a membership change and propagation to other servers. Removing
 one voting guard allowed two primaries in term 1 after two steps.
 [Source, reproduction, controls and timings](../../conformance/reports/perf/2026-11-22-mongo-reconfiguration-induction.json)
 
+### Check the MongoDB proof with dive
+
+Use the [trial preparation below](#reproduce-an-action-edit-and-undo) to
+write the three-server candidate into a fresh `WORK` directory. The
+[named induction command](../user/symbolic.md#named-induction-and-source-obligations)
+needs only the `dive` binary once the files are prepared.
+
+```sh
+dive check "$WORK/ProofTrial.tla" --config "$WORK/ProofTrial.cfg" \
+  --strategy symbolic --prove-inductive --type-invariant Layout \
+  --candidate IndAuto --property Safety --output json
+```
+
+Expect `inductive-safety` and `property_proved: true`. The proof covers
+`Safety` for this finite configuration. It counts candidate valuations,
+including ones that may be unreachable.
+
+To compare both server counts and all four actions with the published
+record, export `I3DP` as the path to the pinned benchmark directory and
+run `python3 scripts/perf/scale/test_mongo_induction.py` from the repository
+root. It uses `target/release/dive`, or the binary named by `DIVE_BIN`.
+It also removes the voting guard in a temporary copy and checks that the
+reported step breaks the induction obligation.
+
 ### Retain authenticated source obligations across edits
 
 With a [proof key](../user/symbolic.md#proof-key) and `--obligation-cache`,
@@ -772,8 +796,8 @@ measurements below come from the recorded run.
 
 #### Reproduce an action edit and undo
 
-Fetch the pinned I3DP checkout named in the [Mongo proof record](../../conformance/reports/perf/2026-11-22-mongo-reconfiguration-induction.json)
-and build the `symbolic_input` and `named_induction` examples. Point `I3DP`
+Fetch the pinned I3DP checkout named in the [Mongo proof record](../../conformance/reports/perf/2026-11-22-mongo-reconfiguration-induction.json).
+For the cached check, also build the `symbolic_input` and `named_induction` examples. Point `I3DP`
 to its MongoLoglessDynamicRaft benchmark directory and use a new directory
 for `WORK`.
 

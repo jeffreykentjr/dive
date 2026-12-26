@@ -854,6 +854,9 @@ dive check ProofTrial.tla --strategy symbolic --prove-inductive \
     --type-invariant Layout --candidate IndAuto --property Safety
 ```
 
+The [MongoDB proof recipe](../developer/symbolic-preview.md#check-the-mongodb-proof-with-dive)
+prepares this example from the published I3DP model.
+
 Name three state predicates without parameters. The checker uses the
 configured initial states and actions. The selected property need not
 appear in the configuration. A proof returns `inductive-safety` with
