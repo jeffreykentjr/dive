@@ -671,7 +671,10 @@ fn mark_precomputed_functions(m: &dive_model::Model, resolved: &mut Ir) {
     for id in (0..m.ir.defs().len()).filter_map(|i| u32::try_from(i).ok().map(DefId)) {
         let def = m.ir.def(id);
         if def.level == dive_ir::Level::State
-            && matches!(m.ir.expr(def.body), dive_ir::Expr::FcnCons { .. })
+            && matches!(
+                m.ir.expr(def.body),
+                dive_ir::Expr::FcnCons { .. } | dive_ir::Expr::Record(_)
+            )
             && def.params.is_empty()
             && !m.evaluator.is_value_override(id)
             && m.evaluator.redirected(id) == id
