@@ -262,14 +262,9 @@ pub(super) fn run(
     {
         return status;
     }
-    let profile = if request.compat_tlc {
-        symbolic::Profile::Tlc
-    } else {
-        symbolic::Profile::Default
-    };
     let mut warnings = Vec::new();
     for (index, revision) in request.revisions.iter().enumerate() {
-        match symbolic::startup(revision, profile) {
+        match request.startup(revision) {
             symbolic::Startup::Warnings(found) => warnings.extend(found),
             // `auto` reaches Core on its own. A later `--recheck` revision
             // is reached only after the ones before it are reported.

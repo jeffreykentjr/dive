@@ -148,23 +148,40 @@ pub(super) fn check_substitutions(
 
 pub(super) use dive_symbolic::VIEW_OBLIGATION;
 
+impl Applies {
+    pub(super) fn bind_model(
+        self,
+        ir: &std::sync::Arc<Ir>,
+        cfg: &dive_config::ModelConfig,
+        binding: &dive_model::BindOptions,
+    ) -> Result<dive_model::Model, Box<dive_model::Failure>> {
+        if self.occupancy {
+            dive_model::bind_reachable_predicates(ir.clone(), cfg, binding)
+        } else {
+            dive_model::bind_reachable(ir.clone(), cfg, binding)
+        }
+    }
+}
+
 /// Binds the model, with a `VIEW` that could fail checked on every state.
 ///
 /// TLC evaluates the view on each state it generates, and a view that fails
 /// there ends its check in an error. The strategies do not use the view, so
 /// one that cannot fail needs nothing: state variables and literals, under
 /// tuples, records and definitions without parameters. An exhaustive search
-/// (`searches`) evaluates any other as one more invariant, which refuses
+/// (`failing_views`) evaluates any other as one more invariant, which refuses
 /// where it has no value; the other strategies do not visit every state, and
 /// refuse it. The flag returned says that the last invariant is the view.
 pub(super) fn bind_viewing(
     ir: &std::sync::Arc<Ir>,
     cfg: &dive_config::ModelConfig,
     binding: &dive_model::BindOptions,
-    searches: bool,
+    applies: Applies,
 ) -> Result<(dive_model::Model, bool), ExportError> {
     let bind = |cfg: &dive_config::ModelConfig| {
-        dive_model::bind_reachable(ir.clone(), cfg, binding).map_err(|e| rejected(format!("{e:?}")))
+        applies
+            .bind_model(ir, cfg, binding)
+            .map_err(|e| rejected(format!("{e:?}")))
     };
     let m = bind(cfg)?;
     let (Some(view), Some(bound)) = (&cfg.view, &m.view) else {
@@ -175,7 +192,7 @@ pub(super) fn bind_viewing(
     }
     let refused =
         || unsupported("a VIEW that can fail, outside an exhaustive search of one revision");
-    if !searches {
+    if !applies.failing_views {
         return Err(refused());
     }
     // Binding it as an invariant rejects a view with primes or temporal
