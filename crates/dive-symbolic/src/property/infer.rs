@@ -116,19 +116,17 @@ pub(crate) fn initial_layout_with_sequences(
             "incomplete inferred Init layout",
         )?;
         for (var, value) in values.iter() {
-            let tuple;
-            let initial = if cx
+            let bound = if cx
                 .model
                 .names
                 .get(var.index())
                 .is_some_and(|name| sequences.contains(name))
             {
-                tuple = crate::eval::records::tuple_of(cx, value.clone())?;
-                &tuple
+                let tuple = crate::eval::records::tuple_of(cx, value.clone())?;
+                value_layout(cx, &tuple)?
             } else {
-                value
+                value_layout(cx, value)?
             };
-            let bound = value_layout(cx, initial)?;
             let joined = match found.get(var) {
                 Some(known) => join_layout(cx, known, &bound)?,
                 None => bound,

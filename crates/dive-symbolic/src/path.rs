@@ -183,9 +183,10 @@ pub struct InferredPathDialect {
 
 impl InferredPathDialect {
     /// The dialect of the trial over `inferred`; `None` reads `Init`.
-    pub(crate) fn over(inferred: Option<Types>) -> Self {
+    fn over(inferred: Option<Types>, sequences: Rc<RefCell<BTreeSet<String>>>) -> Self {
         Self {
             inferred,
+            sequences,
             ..Self::default()
         }
     }
@@ -1069,11 +1070,7 @@ fn inferred(
         // Each trial builds its own relation; the row reports the last one,
         // as `bounded_path.py` does.
         let started = clock();
-        let dialect = Box::new(InferredPathDialect {
-            inferred: layout.take(),
-            ..InferredPathDialect::default()
-        });
-        let mut bound = bind_path(manager, input, None, dialect, limits)?;
+        let mut bound = bind_inferred(manager, input, layout.take(), limits)?;
         match answer(manager, &mut bound, query, limits, clock, started) {
             Err(TrialError::Other(Error::LeavesLayout(_))) => {}
             done => return done.map_err(Error::from),
@@ -1100,6 +1097,27 @@ fn inferred(
     Err(infer::gave_up(&escaped))
 }
 
+/// Keep the fixed function layout first. A sequence introduces variable
+/// lengths, which would make some fixed-size maps partial. On a tuple
+/// assignment to a function, retry only if this bind identified a new
+/// variable. At most one retry per variable, all before the first search.
+pub(crate) fn bind_inferred(
+    manager: &mut Manager,
+    input: &SymbolicInput,
+    mut layout: Option<Types>,
+    limits: &Limits,
+) -> Result<Bound, Error> {
+    let sequences = Rc::new(RefCell::new(BTreeSet::new()));
+    loop {
+        let trial = InferredPathDialect::over(layout.take(), Rc::clone(&sequences));
+        let before = sequences.borrow().len();
+        let result = bind_path(manager, input, None, Box::new(trial), limits);
+        if !matches!(result, Err(Error::Refusal(_))) || sequences.borrow().len() == before {
+            return result;
+        }
+    }
+}
+
 /// Binds `input` with `dialect` for a path query.
 pub(crate) fn bind_path(
     manager: &mut Manager,
@@ -1122,27 +1140,7 @@ pub(crate) fn bind_path(
         table_order: Some(TableOrder::Inner),
         state_bit_limit: SEARCH_BIT_LIMIT,
     };
-    // Try the fixed function layout first. A sequence introduces
-    // variable lengths, which would make some fixed-size maps partial.
-    let mut dialect = dialect;
-    loop {
-        let sequences = dialect
-            .as_any()
-            .downcast_ref::<InferredPathDialect>()
-            .map(|trial| Rc::clone(&trial.sequences));
-        let before = sequences.as_ref().map_or(0, |seen| seen.borrow().len());
-        let result = bind::source_model(manager, &request, dialect, &plan, limits);
-        let Some(sequences) = sequences else {
-            return result;
-        };
-        if !matches!(result, Err(Error::Refusal(_))) || sequences.borrow().len() == before {
-            return result;
-        }
-        dialect = Box::new(InferredPathDialect {
-            sequences,
-            ..InferredPathDialect::default()
-        });
-    }
+    bind::source_model(manager, &request, dialect, &plan, limits)
 }
 
 /// The layers and induction step of `query` on a bound relation.
