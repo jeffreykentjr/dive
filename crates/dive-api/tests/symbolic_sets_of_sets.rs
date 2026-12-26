@@ -546,5 +546,16 @@ fn an_inferred_temporary_keeps_its_initial_value_distinct_from_the_empty_set() -
     let (status, row) = folder.check(&live, cfg, 2)?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(text(&row, "reason"), "binder over a non-atomic set");
+    // Once the layout holds both alternatives, putting the model value
+    // back before enumeration must still fail at that source.
+    let (prefix, _) = TEMPORARY.split_once("Safe ==").ok_or("missing invariant")?;
+    let later = format!(
+        r"{prefix}        \/ pc = 2 /\ pc' = 1 /\ temp' = [temp EXCEPT ![1] = unset]
+Safe == pc \in 0..2
+===="
+    );
+    let (status, row) = folder.check(&later, cfg, 7)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "expected a finite set");
     Ok(())
 }
