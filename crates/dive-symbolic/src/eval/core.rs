@@ -2205,10 +2205,53 @@ fn finite_membership(
             }
         } else {
             let tuple = super::records::tuple_of(cx, value.clone())?;
+            if let Value::Atom(atom) = &tuple
+                && let Expr::Cartesian(axes) = &eval::node(cx.ir, expr)?.expr
+                && let Err(Error::Refusal(reason)) =
+                    ops::comparable([atom.0.keys(), set.items.keys()])
+            {
+                if set.tuple_required.is_some() {
+                    return ordered_components(cx, &tuple, axes, env, assigned);
+                }
+                // In the default profile an empty product has no members,
+                // even if comparing a component would be unspecified.
+                let present = cx.manager.any(set.items.values())?;
+                ops::partial(cx, &present, &reason)?;
+                return Ok(cx.manager.constant(false));
+            }
             return ops::contains(cx, &tuple, space);
         }
     }
     ops::contains(cx, value, space)
+}
+
+/// TLC compares each component only after the earlier ones matched.
+/// The product itself has already been constructed, so even a skipped
+/// axis has incurred its construction checks.
+fn ordered_components(
+    cx: &mut Cx<'_>,
+    tuple: &Value,
+    operands: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    let factors = operands
+        .iter()
+        .map(|&axis| eval::eval(cx, axis, env, assigned))
+        .collect::<Result<Vec<_>, _>>()?;
+    super::sequences::membership(cx, tuple, Some(factors.len()), &mut |cx, index, item| {
+        let axis = factors
+            .get(index)
+            .ok_or_else(|| Error::Bug("a component past the product".to_owned()))?;
+        if let (Value::Atom(atom), Value::Members(set)) = (item, axis)
+            && let Err(Error::Refusal(reason)) = ops::comparable([atom.0.keys(), set.items.keys()])
+        {
+            let bad = cx.manager.constant(true);
+            ops::partial(cx, &bad, &reason)?;
+            return Ok(cx.manager.constant(false));
+        }
+        ops::contains(cx, item, axis)
+    })
 }
 
 /// Whether `value` is a tuple of one component from each of `factors`, the

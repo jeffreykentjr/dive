@@ -173,7 +173,9 @@ v]` or a member of `[1..n -> S]`, with `[i \in 1..0 |-> v] = <<>>`; a function
 on another domain compared with a tuple is refused as `mixed-type equality`.
 A function on `1..n` is also a tuple when tested for membership in
 a finite set of tuples. For example, `[i \in 1..2 |-> x] \in (S \X S)`
-tests whether both components belong to `S`.
+tests whether both components belong to `S`. If a factor is empty in the
+current state, the product is empty there. With `--compat=tlc` the checker
+can still encounter a comparison error in an earlier factor.
 `Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o` and
 `SelectSeq` with a defined test operator, and `SequencesExt`'s `IsPrefix`,
 work on sequences the layout bounds, also when the sequence depends on the state; a test that reads the
