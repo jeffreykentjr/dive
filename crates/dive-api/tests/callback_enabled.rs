@@ -5,11 +5,6 @@ use dive_api::{CheckRequest, ExitConvention, Store};
 use serde_json::Value;
 use std::path::Path;
 
-/// Cutoff runs Core refuses; a change means Core gained or lost the feature.
-/// Today Core refuses all of them: both fixtures, both profiles, both stores
-/// and both worker counts.
-const REFUSED_CUTOFF_RUNS: usize = 16;
-
 #[test]
 fn callback_enabled_cutoff_keeps_initial_invariant_and_real_enabled_control()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -28,7 +23,6 @@ fn callback_enabled_cutoff_keeps_initial_invariant_and_real_enabled_control()
     assert_eq!(primary["seed"], 0);
     assert_eq!(primary["fingerprint"], 0);
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/callback-enabled");
-    let mut refusals = 0;
     for name in ["disabled", "enabled"] {
         let expected = &primary["cases"][name];
         let file = root.join(name).join("CallbackEnabled.tla");
@@ -47,8 +41,12 @@ fn callback_enabled_cutoff_keeps_initial_invariant_and_real_enabled_control()
                         ..Default::default()
                     })?;
                     let value = report.to_json_with_exit_convention(ExitConvention::Tlc);
-                    if instance_enabled_refused(&value) {
-                        refusals += 1;
+                    assert_eq!(
+                        instance_enabled_refused(&value),
+                        compat_tlc,
+                        "{name}: {value}"
+                    );
+                    if compat_tlc {
                         // The independent validator still rejects the
                         // disabled case's word against the enabled spec.
                         if name == "enabled" {
@@ -96,12 +94,10 @@ fn callback_enabled_cutoff_keeps_initial_invariant_and_real_enabled_control()
             }
         }
     }
-    assert_eq!(refusals, REFUSED_CUTOFF_RUNS);
     Ok(())
 }
 
-/// Core refuses ENABLED through an INSTANCE whose variables are substituted
-/// or hidden (#910); only the retired reference engine evaluated it (#791).
+/// The TLC profile still refuses these nonidentity mappings.
 fn instance_enabled_refused(value: &Value) -> bool {
     if value["verdict"] != "unsupported" {
         return false;
