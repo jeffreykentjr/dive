@@ -195,8 +195,8 @@ pub fn set_filter(
     };
     // `SUBSET S` is filtered as its subsets, as a binder walks them, and a
     // set of functions on 1..n as the set of their tuples.
-    let domain = match dialect::member_domain(cx, domain, env, assigned)? {
-        Value::PowerSet(power) => ops::subset_choices(cx, &power.domain)?,
+    let domain = dialect::member_domain(cx, domain, env, assigned)?;
+    let domain = match core::binder_domain(cx, domain)? {
         Value::FunctionSpace(space) => match records::function_tuples(cx, &space)? {
             Some(tuples) => tuples.into(),
             None => Value::FunctionSpace(space),

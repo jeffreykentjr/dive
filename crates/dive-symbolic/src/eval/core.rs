@@ -653,6 +653,17 @@ fn advance(positions: &mut [usize], sizes: &[usize]) -> bool {
     false
 }
 
+/// A binding or a set filter needs one key per member. Expand finite
+/// sets of records here, leaving structural Init and assignment choices
+/// to work with the individual fields.
+pub(super) fn binder_domain(cx: &mut Cx<'_>, domain: Value) -> Result<Value, Error> {
+    match domain {
+        Value::PowerSet(power) => ops::subset_choices(cx, &power.domain),
+        Value::RecordSpace(_) => Ok(super::records::record_choices(cx, &domain)?.unwrap_or(domain)),
+        other => Ok(other),
+    }
+}
+
 /// The bindings of a binder, in domain order. Base body of the
 /// [`bindings`](crate::dialect::Dialect::bindings) hook.
 ///
@@ -696,12 +707,7 @@ pub fn bindings(
                 Error::Bug("a binder with fewer known domains than bounds".to_owned())
             })?,
         };
-        // `SUBSET S` is walked as its subsets, each a set whose members do
-        // not depend on the state.
-        let domain = match domain {
-            Value::PowerSet(power) => ops::subset_choices(cx, &power.domain)?,
-            other => other,
-        };
+        let domain = binder_domain(cx, domain)?;
         let Value::Members(members) = domain else {
             return Err(Error::refusal("binder over a non-atomic set"));
         };
