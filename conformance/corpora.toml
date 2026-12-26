@@ -918,6 +918,13 @@ path = "conformance/corpus/symbolic-action"
 license = "MIT"
 layout = "examples-manifest"
 
+# Reading action constraints in order and only on eligible steps.
+[[corpus]]
+id = "symbolic-action-partials"
+path = "conformance/corpus/symbolic-action-partials"
+license = "MIT"
+layout = "examples-manifest"
+
 # Membership in `Seq(S)` in the symbolic strategies (#1978).
 [[corpus]]
 id = "symbolic-seq-membership"
