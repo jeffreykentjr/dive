@@ -64,7 +64,7 @@ fn split_names_and_bound_parameters_follow_the_actual_edge() -> Checked {
                     .is_some_and(|s| s.contains(&format!("Move({i})"))),
                 "{action}"
             );
-            if action["parameters"].is_object() {
+            if strategy == ["symbolic"] || action["parameters"].is_object() {
                 assert_eq!(action["parameters"]["i"], i, "{action}");
             }
         }
