@@ -845,7 +845,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
-| `not_applied` | Configuration statements the check accepted and did not apply: `ALIAS`, so a counterexample holds the states themselves; `VIEW`, so every state is visited ([D-067](../tlc-differences.md#d-067-symbolic-checks-do-not-apply-view)) |
+| `not_applied` | Lists unused options. The checker ignores `ALIAS` to show the original states and `VIEW` to keep all states distinct ([D-067](../tlc-differences.md#d-067-symbolic-checks-do-not-apply-view)). Property proofs also list `SYMMETRY` when they keep every labeling ([D-075](../tlc-differences.md#d-075-property-proofs-check-unreduced-states)). |
 | `ending`, `trace` or `trace_file`, `trace_validated` | The counterexample, always validated |
 | `strategy` | The route that ran. `auto` reports its selected finite strategy |
 | `reused`, `reused_layer_images` | Reuse across `--recheck` revisions |

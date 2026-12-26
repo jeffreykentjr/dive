@@ -2848,10 +2848,11 @@ reports success after six distinct states. Removing that line reveals a
 violation of `IA` at depth 2.
 
 `--strategy symbolic --property-proof IA` checks the invariant on the full
-model. When a second invariant or deadlock might fail first, that search also
-keeps both counter orders. In this example the proof reports the violation
-at depth 2 with or without the declaration. Ordinary symbolic search refuses
-the asymmetric invariant under `SYMMETRY`.
+model and lists `SYMMETRY` in `not_applied`. When a second invariant or
+deadlock might fail first, that search also keeps both counter orders. In
+this example the proof reports the violation at depth 2 with or without
+the declaration. Ordinary symbolic search refuses the asymmetric invariant
+under `SYMMETRY`.
 
 The proof also runs without reduction under `--compat=tlc` where supported.
 That profile refuses this example's `CHOOSE` over model names. To compare a

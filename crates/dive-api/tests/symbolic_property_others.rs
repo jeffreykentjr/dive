@@ -299,6 +299,11 @@ fn the_first_failure_of_a_property_proof_keeps_asymmetric_states() -> Checked {
         };
         let (status, row) = check(&request)?;
         assert_eq!(status, Status::Violation, "{row:?}");
+        if cfg == "Reduced" {
+            assert_eq!(names(&row, "not_applied"), ["SYMMETRY"]);
+        } else {
+            assert!(row.get("not_applied").is_none());
+        }
         let mut exit = ExitStatus::default();
         exit.observe(&row);
         assert_eq!(
@@ -324,6 +329,42 @@ fn the_first_failure_of_a_property_proof_keeps_asymmetric_states() -> Checked {
             Some("CHOOSE over names in TLC's intern order")
         );
     }
+    Ok(())
+}
+
+/// The declaration changes between revisions. Only the proof that sees
+/// it should list it, alongside the existing ALIAS notice.
+#[test]
+fn a_property_proof_reports_symmetry_per_revision() -> Checked {
+    let dir = folder("unreduced")?;
+    let base = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/symbolic-proof-symmetry/specifications/Asymmetric");
+    let source = std::fs::read_to_string(base.join("Asymmetric.tla"))?
+        .replace("MODULE Asymmetric", "MODULE M")
+        .replace("====", "Shown == [counters |-> f]\n====");
+    let cfg =
+        std::fs::read_to_string(base.join("Unreduced.cfg"))?.replace("INVARIANT IA", "ALIAS Shown");
+    write(&dir.0, &source, &cfg)?;
+    let second = dir.0.join("Second.cfg");
+    std::fs::write(&second, format!("{cfg}SYMMETRY Sym\n"))?;
+    let module = dir.0.join("M.tla");
+    let mut request = CheckRequest::new(module.clone(), dir.0.join("M.cfg"), Strategy::Symbolic);
+    request.proof_key = ProofKey::None;
+    request.type_invariant = Some("TypeOK".into());
+    request.mode = symbolic::Mode::PropertyProof {
+        property: "TypeOK".into(),
+    };
+    request
+        .revisions
+        .push(symbolic::Revision::new(module, second));
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    assert_eq!(outcome, Outcome::Done(Status::Success), "{rows:?}");
+    let [first, second] = rows.as_slice() else {
+        return Err("missing proof revision".into());
+    };
+    assert_eq!(names(first, "not_applied"), ["ALIAS"]);
+    assert_eq!(names(second, "not_applied"), ["ALIAS", "SYMMETRY"]);
     Ok(())
 }
 
