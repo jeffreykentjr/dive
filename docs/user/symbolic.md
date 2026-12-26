@@ -65,6 +65,11 @@ For example, `R(k) == k = 0 \/ R(k - 1)` ends at zero when read as an
 invariant. A disjunction used to generate successors still explores every
 alternative, even after one has succeeded.
 
+For a scalar lookup such as `Find(i) == IF leaf[i] THEN i ELSE Find(child[i])`,
+the layout may admit a cycle that no reachable state contains. A recursive
+call past the nesting limit records the states that require it. Reaching any
+of those states still refuses the check and names the operator.
+
 ## A first check
 
 Save this model, which delivers each receipt at most once:
