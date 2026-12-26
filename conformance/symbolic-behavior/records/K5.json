@@ -1,5 +1,5 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"K5","entries":[
-{"answers":[{"reason":"empty Init","verdict":"unsupported"}],"exit":3,"id":"bind-order-init"},
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"Allow an empty initial predicate and check the remaining formulas (#2044)","slice":"K5","entries":[
+{"answers":[{"reason":"expected a Boolean expression","verdict":"unsupported"}],"exit":3,"id":"bind-order-init"},
 {"answers":[{"reason":"expected a Boolean expression","verdict":"unsupported"}],"exit":3,"id":"bind-order-constraint"},
 {"answers":[{"reason":"expected a Boolean expression","verdict":"unsupported"}],"exit":3,"id":"bind-order-property"},
 {"answers":[{"reason":"scalar assignment outside finite layout","verdict":"unsupported"}],"exit":3,"id":"bind-order-witness"},
