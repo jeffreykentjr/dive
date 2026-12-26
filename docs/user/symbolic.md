@@ -233,7 +233,9 @@ reached state. A value read under more than 1,024 distinct contexts, as in
 a chain of `LET` values that each read the one before under its own `IF`,
 is refused as `a LET value read under too many contexts`. An operator argument that can fail is read where the body uses it. A disjunction in an action, including
 one behind an operator, a `LET` or an argument, has every disjunct read, as
-TLC explores each when it computes successors. A constant definition without
+TLC explores each when it computes successors. An argument used as an action
+keeps its branches even if a previous conjunct tested its value. This can
+increase the generated count ([D-047](../tlc-differences.md#d-047-forced-boolean-formals)). A constant definition without
 arguments, such as `C == TRUE \/ TRUE`, is read as one value, as TLC
 evaluates it once before the search. A tuple
 compared with a function or record that equals it in TLA+, such as
@@ -273,8 +275,9 @@ such as `![home].state` (an integer index or field name outside the domain
 of a function, record, tuple or sequence leaves it unchanged), reads `f[i]`, `t[i]` and `s[i]` of a function, tuple or
 sequence at such an index, and the usual Boolean, set and arithmetic
 operators, including unary minus, `\div` and `^`, where a negative exponent and
-`0^0` are partial. A Boolean field of a state variable, or of its
-function's value, such as `Dir.Pending`, can stand as a conjunct of an action.
+`0^0` are partial. A Boolean field such as `Dir.Pending` can stand as a
+conjunct of an action. A field of a literal record also counts as one test,
+even when both arms of a disjunction in the field are true.
 An `IF` may choose between a Boolean expression and a Boolean read from
 the state, such as `IF Dir.Dirty THEN [Dir EXCEPT !.Dirty = FALSE] ELSE Dir`;
 alternatives of different scalar kinds make a value of either kind, but
@@ -317,12 +320,19 @@ A `\A` or `\E` guard over a finite set, such as
 variable is still unassigned: `\E` gives one successor per element that
 holds, and `\A` reads each element's body in turn, so the generated counts
 match TLC's.
+Both sides of `=` and `#` are values. For example, in an action guard
+`LET ok == TRUE \/ (1 \div 0 = 1) IN ok = TRUE` gives one witness
+and never evaluates the division.
 A guard defined without parameters counts once when the checker has already
 computed its Boolean value at start-up. An unused `LET` definition that
 names a variable can prevent that evaluation. For example, a guard
 `G == LET d == x IN TRUE \/ TRUE` contributes two witnesses when an action
 still has a variable to assign. A guard that passes an operator can still
 count once if the operator returns before reading a variable.
+An action guard can apply a function defined at the top level, such as
+`CanServe[e, c]`. A lookup counts once if the checker computed the whole
+function at start-up. Otherwise the checker follows the enabled paths
+through the function body with the indices bound.
 A function may be applied to an index that depends on the state, such as
 `load[boat]` or `who_is_on_bank[bank_of_boat]`. An index value outside the
 function's domain is a partial operator. It stops the check with `index outside
@@ -453,6 +463,63 @@ whole, fairness included, so it takes both options; where it assumes fairness
 and there is a `PROPERTY`, the check is `unsupported`. `dive check` without a
 strategy takes them too, and `dive validate-trace` needs the same ones to replay
 a trace of such a check.
+
+## Leave constants open
+
+`--const-init NAME` checks every assignment that the operator `NAME` admits to
+the constants the configuration does not assign, as Apalache's `--cinit` does.
+
+```tla
+CONSTANTS N, Values
+ConstInit == /\ N \in 1..3
+             /\ Values \in SUBSET {"a", "b"}
+             /\ Values # {}
+```
+
+```sh
+dive check Ring.tla --config Ring.cfg --strategy symbolic --const-init ConstInit
+```
+
+`NAME` is a conjunction. Each open constant needs a conjunct `C = e`,
+`C \in S` or `C \subseteq S`, which may read constants bounded before it; the
+other conjuncts filter. An `ASSUME` filters too, and `excluded_by_assume`
+counts what it removed. An empty family is never a success.
+A family of more than 10,000 assignments, or a `\subseteq` bound over more than
+13 elements, is refused before any member is checked.
+
+Each member is checked on its own. If several members fail, the checker
+reports the shortest trace it found and the member's values in `constants`.
+For a liveness violation, `depth` measures the state graph and the trace
+can be shorter or longer. A liveness search can choose any violating fair
+cycle, so `shortest` is false if any member has a liveness violation or could
+not finish.
+
+A family succeeds only if every member does. On success, `distinct` and
+`generated` are sums over the members and `depth` is the largest.
+`instances` is the number of members.
+
+This works with `--strategy symbolic` and `auto`, with a search or
+`--prove-inductive`. Bounds over `Nat` or `Int`, and values that a
+configuration file cannot spell (functions, sequences, records), are refused.
+
+## Counterexample files
+
+`--run-dir DIR` writes each validated counterexample into an absent or empty
+directory, under the names Apalache uses:
+
+| File | Contents |
+|---|---|
+| `violation.tla` | A module that extends the checked one and defines `State0` onwards |
+| `MCviolation.out` | TLC's `-tool` output |
+| `violation.itf.json` | ITF. Model values are strings |
+| `violation.json` | The trace `dive validate-trace --trace` reads |
+
+A second counterexample, as from `--recheck`, adds `violation2.*`; the names
+without a number hold the latest one. Give `--trace` and other outputs
+paths distinct from these files and the directory itself. With `--const-init`, only the
+reported member writes files. Use the assignment in the row's `constants`
+field when replaying its trace. The row lists what was written in
+`counterexample_files`. `--strategy auto` does not take `--run-dir`.
 
 ## Prove safety by induction
 

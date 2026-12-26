@@ -38,6 +38,11 @@ record or a powerset, such as `MessagePool \in SUBSET Message`. Asking for the
 elements of the type still requires actual enumeration. The [LuPastry+ example](../developer/large-models.md#lupastry-message-and-leaf-domains)
 shows how to distinguish a large type from a large set of reachable states.
 
+A filtered set can also stay lazy at start-up inside a constant tuple or
+record. For example, with `Big == {f \in [1..9 -> 1..9] : TRUE}`, building
+`<<Big, 1>>` or `[a |-> Big]` leaves the filter unevaluated. Accessing the
+set through a field or tuple index can still exhaust memory.
+
 When an action chooses messages from a queue, Core can enumerate only those
 addressed to the receiver. For example, this guard permits two choices if a
 40-message queue contains one matching message.
@@ -243,6 +248,12 @@ before any search, for example at a false `ASSUME`, names no engine.
   variables remain unassigned. An indexed replacement such as `g[1]` tests
   one value in `Init`. In `Next`, both true arms of the function body can
   generate the same successor.
+  When `g[1]` guards an incomplete initial state directly, TLC builds the
+  function over a finite interval first. An error at `g[0]` can therefore
+  stop the check. After the last assignment, or inside `g[1] = TRUE`, the
+  same lookup can succeed because it needs only the entry at index 1.
+  For a domain such as `IF b THEN 0..1 ELSE Nat`, the selected branch
+  determines whether to build the function or read one entry.
 - **Printing.** `Print`, `PrintT` and `ToString` print what TLC prints, in
   TLC's order. Ordinary in-memory safety checking with `Print` or `PrintT`
   can use several workers. If a worker reaches a print, the coordinator

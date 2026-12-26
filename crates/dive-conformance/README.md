@@ -256,6 +256,7 @@ is not reinterpreted by this feature.
   with TLC goldens at `-seed 0 -fp 0`. Run it with
   `--corpus random-subset --tier all`, in both profiles.
 - `symbolic-operator-frames` (`conformance/corpus/symbolic-operator-frames/`, `examples-manifest` layout) checks local operators and lambdas passed through other operators. Run it with `--corpus symbolic-operator-frames --tier all`.
+- `symbolic-function-guard` (`conformance/corpus/symbolic-function-guard/`, `examples-manifest` layout): guards that apply a function. Run it with `--corpus symbolic-function-guard --tier all`.
 - `symbolic-let-level` (`conformance/corpus/symbolic-let-level/`, `examples-manifest` layout): guard definitions with unused `LET` values. Run it with `--corpus symbolic-let-level --tier all`.
 - `symbolic-temporal` (`conformance/corpus/symbolic-temporal/`, `examples-manifest` layout): temporal properties and fairness in the symbolic strategy. Run it with `--corpus symbolic-temporal --tier all`.
 - `symbolic-refinement` (`conformance/corpus/symbolic-refinement/`, `examples-manifest` layout): specifications used as properties in the symbolic strategies. Run it with `--corpus symbolic-refinement --tier all`.
@@ -726,6 +727,13 @@ its bound from the golden and is compared on the verdict and counterexample;
 and a refutation covered by D-030 is `expected-divergence`. A `symbolic-path`
 agreement is bounded. `auto`'s Core fallbacks are graded from a second run with
 `--seed 0 --fp 0`.
+
+For the [D-062](../../docs/divergences.md#registry) literal membership models `RawScalarPrefixError` and
+`RawTuplePrefixError`, the default path check can report `bounded-safe`
+where TLC fails on the second state. The adapter records an expected
+divergence only for the registered evaluation error and a successful
+path without a count, violated property or trace. Whole searches still
+have to match the registered pair of generated counts.
 
 The whole measurement runs on a build host on demand, not in CI:
 

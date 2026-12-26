@@ -2320,7 +2320,19 @@ pub fn builtin(
             builtin_name(op)
         )));
     };
-    let a = eval::eval(cx, first, env, assigned)?;
+    // Both sides of a comparison are values. Even in an action guard,
+    // a disjunction there short-circuits, including through a lazy LET
+    // or operator argument. Restore the action context on errors too.
+    let read = |cx: &mut Cx<'_>, expr| {
+        if !cx.action_formula || !matches!(op, BuiltinOp::Eq | BuiltinOp::Neq) {
+            return eval::eval(cx, expr, env, assigned);
+        }
+        cx.action_formula = false;
+        let result = eval::eval(cx, expr, env, assigned);
+        cx.action_formula = true;
+        result
+    };
+    let a = read(cx, first)?;
     if op == BuiltinOp::PowerSet {
         return Ok(Value::powerset(a));
     }
@@ -2355,7 +2367,7 @@ pub fn builtin(
     if op == BuiltinOp::Subseteq && by_member(cx, second, Some(env))? {
         return subset_by_member(cx, &a, second, env, assigned);
     }
-    let b = eval::eval(cx, second, env, assigned)?;
+    let b = read(cx, second)?;
     match op {
         BuiltinOp::Eq | BuiltinOp::Neq => {
             let result = dialect::same(cx, &a, &b);

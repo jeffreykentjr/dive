@@ -185,8 +185,11 @@ fn shapes() -> Vec<(String, Option<u32>)> {
         (format!(r"{KEEP} /\ {SOME}"), Some(2)),
         (format!(r"G /\ {KEEP}"), Some(2)),
         (format!(r"([i \in Colors |-> {GUARD}])[A] /\ {KEEP}"), None),
-        (format!(r"Identity({GUARD}) /\ {KEEP}"), None),
-        (format!(r"Twice((x=x \/ x=x)) /\ {KEEP}"), None),
+        (format!(r"Identity({GUARD}) /\ {KEEP}"), Some(3)),
+        (format!(r"Twice((x=x \/ x=x)) /\ {KEEP}"), Some(5)),
+        (format!(r"(LET y == {GUARD} IN y) /\ {KEEP}"), Some(3)),
+        (format!(r"(LET y == G IN y) /\ {KEEP}"), Some(2)),
+        (format!(r"(\E b \in {{TRUE}} : b) /\ {KEEP}"), Some(2)),
         (
             format!(r"(IF x=x THEN {GUARD} ELSE FALSE) /\ {KEEP}"),
             Some(3),
@@ -242,12 +245,49 @@ fn action_guard_shapes_have_tlc_generated_counts() -> Outcome<()> {
 }
 
 #[test]
+fn a_literal_record_field_is_one_guard() -> Outcome<()> {
+    for guard in [
+        "[a |-> TRUE, b |-> 2].a",
+        r"[a |-> x = A \/ x = A].a",
+        r"[a |-> \E i \in Colors : TRUE].a",
+        "[outer |-> [a |-> TRUE]].outer.a",
+    ] {
+        let action = format!(r"{guard} /\ {KEEP}");
+        let doc = document(&paint(&action), &paint_constants())?;
+        assert_eq!(generated(&doc)?, 2, "{action}");
+    }
+    // An unselected field is evaluated too.
+    let action = format!(r"[a |-> TRUE, b |-> 1 \div 0].a /\ {KEEP}");
+    let source = paint(&action).replace("CONSTANTS", "EXTENDS Naturals\nCONSTANTS");
+    assert!(refusal(&source)?.contains("division by zero"));
+    // A function selected from a literal can still have several witnesses.
+    let applied = format!(r"[a |-> [i \in Colors |-> {GUARD}]].a[A] /\ {KEEP}");
+    assert_eq!(
+        refusal(&paint(&applied))?,
+        "unsupported action guard: FcnApply"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_function_field_read_contributes_one_witness_per_enabled_arm() -> Outcome<()> {
     let source = include_str!("fixtures/stored-guard/StoredGuard.tla");
     let doc = document(source, &[model("Key")])?;
     let bound = bind_with(&doc).map_err(text)?;
     assert_eq!(bound.model.initial_generated, 1_u32.into());
     // The initial state and one witness for each enabled arm.
+    assert_eq!(generated(&doc)?, 3);
+    Ok(())
+}
+
+#[test]
+fn a_forced_formal_still_expands_in_action_position() -> Outcome<()> {
+    // D-047. TLC reuses the Boolean forced by the first comparison and
+    // generates two states. The canonical walk keeps both witnesses.
+    let doc = document(
+        &paint(&format!("Forced({STATE_GUARD})")),
+        &paint_constants(),
+    )?;
     assert_eq!(generated(&doc)?, 3);
     Ok(())
 }
@@ -267,10 +307,6 @@ fn refused_action_shapes_name_the_python_reason() -> Outcome<()> {
         (
             format!(r"CASE x = A -> {KEEP}"),
             "CASE with no conditions true",
-        ),
-        (
-            format!(r"Forced({STATE_GUARD})"),
-            "unsupported action guard: Local",
         ),
     ];
     for (action, reason) in cases {

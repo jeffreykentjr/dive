@@ -1792,8 +1792,8 @@ Next == Use(x = 0 \/ x = 0)
 TLC evaluates `p` once for `p = TRUE` and then reuses that Boolean for the
 second conjunct, so it emits one successor. Without the first conjunct, TLC
 expands `x = 0 \/ x = 0` as an action and emits two identical successors.
-dive always expands an argument used as an action, whatever an earlier
-conjunct evaluated, so it emits two identical successors in both cases.
+Core and symbolic search expand an argument used as an action, whatever an earlier
+conjunct evaluated, so each emits two identical successors in both cases.
 
 With `Init == x = 0`, TLC generates 2 states for this `Next` and dive 3, with
 the same 1 distinct state, depth 1 and successful verdict. Nothing else
@@ -2852,3 +2852,13 @@ error, because a `SPECIFICATION` has no statement for the other predicate to
 keep. Where that `SPECIFICATION` assumes fairness and the configuration has a
 `PROPERTY`, dive refuses the run as `unsupported`: the property would be
 checked without the fairness. TLC has no such options.
+
+## D-074 Initial function guard errors
+
+For `f == [i \in 0..1 |-> 1 \div i = 1]`, the initial predicate
+`f[1] /\ x = 1` can fail because building the function evaluates its
+entry at zero. Both tools stop with exit 75 before generating a state.
+TLC classifies this error as `TLC_FINGERPRINT_EXCEPTION` (2147).
+Core in both profiles reports `TLC_NESTED_EXPRESSION` (2103) with
+`tlc.verified` false and the division error in the message. When `x` is
+the only variable, `x = 1 /\ f[1]` evaluates only the selected entry.
