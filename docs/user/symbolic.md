@@ -55,7 +55,15 @@ a lasso or in stuttering and names every property its word violates. A
 successful row lists the checked names in `temporal_properties`. The other
 strategies, `symbolic-path` among them, refuse temporal properties, and `auto`
 runs Core. The search keeps every layer and repeats images until it reaches a
-fixed point, so it can take much longer than the reachability search.
+fixed point, so it can take much longer than the reachability search. A
+property is refused when one of its predicates is undefined in a reached state,
+such as a sequence index out of range there, where TLC stops with an error, and
+when an action in it leaves a variable without a primed value.
+
+A recursive Boolean expression can stop at a short-circuiting operand.
+For example, `R(k) == k = 0 \/ R(k - 1)` ends at zero when read as an
+invariant. A disjunction used to generate successors still explores every
+alternative, even after one has succeeded.
 
 ## A first check
 
@@ -216,7 +224,9 @@ reached state. A value read under more than 1,024 distinct contexts, as in
 a chain of `LET` values that each read the one before under its own `IF`,
 is refused as `a LET value read under too many contexts`. An operator argument that can fail is read where the body uses it. A disjunction in an action, including
 one behind an operator, a `LET` or an argument, has every disjunct read, as
-TLC explores each when it computes successors. A constant definition without
+TLC explores each when it computes successors. An argument used as an action
+keeps its branches even if a previous conjunct tested its value. This can
+increase the generated count ([D-047](../tlc-differences.md#d-047-forced-boolean-formals)). A constant definition without
 arguments, such as `C == TRUE \/ TRUE`, is read as one value, as TLC
 evaluates it once before the search. A tuple
 compared with a function or record that equals it in TLA+, such as
@@ -240,9 +250,10 @@ such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions or as a value
 (without `OTHER`, a reached state with no true guard is refused), labels,
 `UNION`, tuple patterns such as `\E <<a, b>> \in S` in any binder,
 `RECURSIVE`
-operators, whose recursion must end in the states that reach it (`--strategy
-compiled` answers `unsupported` for a deadlock through a recursive action,
-which Core cannot replay), conjuncts that
+operators, whose recursion must end in the states that reach it (compiled
+deadlock replay through a recursive action requires Core to follow the
+action, as it can for a fixed integer countdown that reaches its assignment
+within 64 tests), conjuncts that
 apply a standard operator the checker reads, such as
 `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through indices and record
 fields with any number of clauses, also an index that depends on the state,
@@ -294,12 +305,19 @@ A `\A` or `\E` guard over a finite set, such as
 variable is still unassigned: `\E` gives one successor per element that
 holds, and `\A` reads each element's body in turn, so the generated counts
 match TLC's.
+Both sides of `=` and `#` are values. For example, in an action guard
+`LET ok == TRUE \/ (1 \div 0 = 1) IN ok = TRUE` gives one witness
+and never evaluates the division.
 A guard defined without parameters counts once when the checker has already
 computed its Boolean value at start-up. An unused `LET` definition that
 names a variable can prevent that evaluation. For example, a guard
 `G == LET d == x IN TRUE \/ TRUE` contributes two witnesses when an action
 still has a variable to assign. A guard that passes an operator can still
 count once if the operator returns before reading a variable.
+An action guard can apply a function defined at the top level, such as
+`CanServe[e, c]`. A lookup counts once if the checker computed the whole
+function at start-up. Otherwise the checker follows the enabled paths
+through the function body with the indices bound.
 A function may be applied to an index that depends on the state, such as
 `load[boat]` or `who_is_on_bank[bank_of_boat]`. An index value outside the
 function's domain is a partial operator: it is refused with `index outside
@@ -731,6 +749,11 @@ Z3-compatible binary named by `--solver`.
 dive check Spec.tla --strategy smt --path-bound 10
 dive check Spec.tla --strategy smt --prove-inductive --solver /usr/bin/z3
 ```
+
+An action can pass a local `LET` operator or a `LAMBDA` to another operator.
+The passed operator keeps access to the variables where it was defined, even
+if another operator forwards it. For example, in
+`Step(k) == Apply(LAMBDA v : v + k, x)`, the lambda reads `k` from `Step`.
 
 With `--path-bound N`, every behavior of at most `N` steps is checked against
 the invariants, and for deadlock when the configuration asks. The verdict is
