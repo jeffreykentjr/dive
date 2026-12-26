@@ -34,6 +34,7 @@ fn empty_graph_and_trivial_paths_match_tlc() -> Checked {
                 assert_eq!(expected["verdict"], "success");
             }
             for strategy in [Strategy::Symbolic, Strategy::compiled(1), paths()] {
+                let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
                 let (status, row) = check(corpus, name, strategy, false)?;
                 if violation {
                     assert_eq!(status, Status::Violation, "{name}: {row:?}");
@@ -41,9 +42,14 @@ fn empty_graph_and_trivial_paths_match_tlc() -> Checked {
                 } else {
                     assert_eq!(status, Status::Success, "{name}: {row:?}");
                 }
-                if let Some(depth) = number(&row, "path_depth") {
+                if bounded {
                     if violation {
-                        assert_eq!(depth, 2);
+                        assert_eq!(number(&row, "path_depth"), Some(2));
+                    } else {
+                        assert_eq!(
+                            row.get("verdict").and_then(Json::as_str),
+                            Some("executions-too-short")
+                        );
                     }
                 } else {
                     for (ours, theirs) in [
