@@ -870,7 +870,10 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
             Ok(found)
         }
         _ => {
+            // A function on 1..n denotes a tuple, just as it does in
+            // equality and in the enumeration of the set itself.
             let whole = structural::whole(cx, value)?;
+            let whole = records::tuple_of(cx, whole)?;
             let scalar;
             let value = match &whole {
                 Value::Bool(function) => {

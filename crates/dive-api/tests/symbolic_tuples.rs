@@ -256,3 +256,46 @@ Inv == IF x = 0 THEN x \notin S ELSE {candidate} \notin S
     }
     Ok(())
 }
+
+#[test]
+fn a_function_on_one_to_n_is_a_tuple_in_a_product() -> Checked {
+    let models = ["OrdinaryProductFunctionMember"];
+    crate::symbolic_golden::search_matches_tlc("product-operations", &models)?;
+    crate::symbolic_golden::paths_match_tlc("product-operations", &models)
+}
+
+#[test]
+fn a_function_leaving_a_product_has_a_validated_trace() -> Checked {
+    let dir = folder("function-product")?;
+    std::fs::write(
+        dir.0.join("Pairs.tla"),
+        r"---- MODULE Pairs ----
+EXTENDS Naturals
+VARIABLE x
+TypeOK == x \in 0..2
+Init == x = 0
+Next == x < 2 /\ x' = x + 1
+Safe == [i \in 1..2 |-> x] \in (0..2 \X 0..1)
+====",
+    )?;
+    std::fs::write(dir.0.join("Pairs.cfg"), format!("{CONFIG}INVARIANT Safe\n"))?;
+    for (strategy, key, depth) in [
+        (Strategy::Symbolic, "depth", 3_u64),
+        (Strategy::compiled(1), "depth", 3),
+        (
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+            "path_depth",
+            2,
+        ),
+    ] {
+        let (status, row) = symbolic(&dir.0, strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(field(&row, key)?, &Json::from(depth), "{row:?}");
+        assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+        assert_eq!(
+            field(&row, "ending")?.get("name"),
+            Some(&Json::from("Safe"))
+        );
+    }
+    Ok(())
+}

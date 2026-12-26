@@ -171,6 +171,9 @@ inside a set, or as a function argument, is refused by name. A
 sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
 v]` or a member of `[1..n -> S]`, with `[i \in 1..0 |-> v] = <<>>`; a function
 on another domain compared with a tuple is refused as `mixed-type equality`.
+A function on `1..n` is also a tuple when tested for membership in
+a finite set of tuples. For example, `[i \in 1..2 |-> x] \in (S \X S)`
+tests whether both components belong to `S`.
 `Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o` and
 `SelectSeq` with a defined test operator, and `SequencesExt`'s `IsPrefix`,
 work on sequences the layout bounds, also when the sequence depends on the state; a test that reads the
