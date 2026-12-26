@@ -565,6 +565,15 @@ fn pointwise(
 /// with a Boolean-valued scalar), of keys of different kinds, and of
 /// function spaces and powersets.
 pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> {
+    if matches!(
+        (left, right),
+        (Value::Sparse(_), _)
+            | (_, Value::Sparse(_))
+            | (Value::Sequence(_), Value::Function(_))
+            | (Value::Function(_), Value::Sequence(_))
+    ) {
+        return crate::eval::sparse::same(cx, left, right);
+    }
     // Boolean expressions and Boolean-valued function cells have different
     // representations. Preserve the full alternatives when comparing them.
     let (left, right) = match (left, right) {
@@ -782,6 +791,36 @@ pub fn subset(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error
     Ok(inside)
 }
 
+/// A finite codomain has already been evaluated, even for an empty map.
+fn function_member(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    functions: &crate::value::FunctionSpace,
+) -> Result<Bdd, Error> {
+    if matches!(value, Value::Sparse(_) | Value::Sequence(_)) {
+        let map = crate::eval::sparse::entries(cx, value)?;
+        return crate::eval::sparse::test(cx, &map, &functions.domain, |cx, _, member| {
+            contains(cx, member, &functions.codomain)
+        });
+    }
+    let Value::Function(function) = value else {
+        return Err(Error::refusal("function-space element kind"));
+    };
+    let truth = cx.manager.constant(true);
+    let domain: Members = function
+        .0
+        .keys()
+        .map(|key| (key.clone(), truth.clone()))
+        .collect();
+    let domain = dialect::same(cx, &Value::from(domain), &functions.domain)?;
+    let mut inside = truth;
+    for member in function.0.values() {
+        let term = cx.nested(|cx| contains(cx, member, &functions.codomain))?;
+        inside = cx.manager.and(&inside, &term)?;
+    }
+    cx.manager.and(&domain, &inside)
+}
+
 /// Whether `value` is in `space`.
 ///
 /// # Errors
@@ -806,24 +845,7 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
         return over_records(cx, &records, |cx, record| dialect::same(cx, value, record));
     }
     match space {
-        Value::FunctionSpace(functions) => {
-            let Value::Function(function) = value else {
-                return Err(Error::refusal("function-space element kind"));
-            };
-            let truth = cx.manager.constant(true);
-            let domain: Members = function
-                .0
-                .keys()
-                .map(|key| (key.clone(), truth.clone()))
-                .collect();
-            let domain = dialect::same(cx, &Value::from(domain), &functions.domain)?;
-            let mut inside = truth;
-            for member in function.0.values() {
-                let term = cx.nested(|cx| contains(cx, member, &functions.codomain))?;
-                inside = cx.manager.and(&inside, &term)?;
-            }
-            cx.manager.and(&domain, &inside)
-        }
+        Value::FunctionSpace(functions) => function_member(cx, value, functions),
         Value::RecordSpace(records) => {
             // A record is the function on its field names.
             let Value::Function(function) = value else {

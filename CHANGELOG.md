@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic checks can compare integer maps with changing domains and test whether they belong to a function set.
 - A symbolic update such as `[k \in DOMAIN f \ {id} |-> f[k]]` can remove an integer key and preserve the indices that remain.
 - Symbolic checks can infer storage for an integer map with gaps, preserving absent keys as the domain changes.
 - Symbolic checks can read functions built with `:>` and `@@` when an integer key depends on the state, including a log that grows one entry at a time.

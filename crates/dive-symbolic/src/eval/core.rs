@@ -2105,6 +2105,30 @@ fn union_membership(
     cx.manager.or(&first, &second)
 }
 
+/// A map with a changing domain contributes only its present results
+/// to the codomain check.
+fn changing_domain_member(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    domain: &Value,
+    range: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    let map = super::sparse::entries(cx, value)?;
+    // An empty map still constructs both operands.
+    let codomain = if by_member(cx, range, Some(env))? {
+        evaluate_operands(cx, range, env, assigned)?;
+        None
+    } else {
+        Some(eval::eval(cx, range, env, assigned)?)
+    };
+    super::sparse::test(cx, &map, domain, |cx, _, member| match &codomain {
+        None => pointwise_membership(cx, member, range, env, assigned),
+        Some(set) => ops::contains(cx, member, set),
+    })
+}
+
 /// Whether `value` is in `set`, decided point by point and never by
 /// enumerating `Nat` or `Int`. A function is in `[S -> T]` when its domain
 /// equals `S` and each of its values is in `T`; an integer is in `{n \in
@@ -2149,6 +2173,9 @@ fn pointwise_membership(
         Expr::FcnSet { domain, range } => {
             let (domain, range) = (*domain, *range);
             let domain = eval::eval(cx, domain, env, assigned)?;
+            if matches!(value, Value::Sparse(_) | Value::Sequence(_)) {
+                return changing_domain_member(cx, value, &domain, range, env, assigned);
+            }
             let Value::Function(function) = value else {
                 return Err(Error::refusal("function-space element kind"));
             };

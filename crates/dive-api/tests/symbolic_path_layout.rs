@@ -715,6 +715,70 @@ Inv == TEST
 }
 
 #[test]
+fn log_comparisons_check_the_domain_and_present_results() -> Checked {
+    let folder = Folder::new("compare-domain")?;
+    let module = r"---- MODULE Model ----
+EXTENDS Integers, TLC
+VARIABLES f,i
+Init == i=0 /\ f = <<>>
+Next == i<2 /\ i'=i+1 /\ f' = f @@ ((2*i) :> i+2)
+Inv == PROP
+====
+";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    for (predicate, expected) in [
+        (r"f=[j \in DOMAIN f |-> 2+j \div 2]", Status::Success),
+        (r"f \in [DOMAIN f -> 2..3]", Status::Success),
+        (r"f \in [DOMAIN f -> Nat]", Status::Success),
+        (r"i<2 \/ f=((0 :> 2) @@ (2 :> 3))", Status::Success),
+        (r"f \in [DOMAIN f -> {2}]", Status::Violation),
+        (r"i<2 \/ f \in [{0,1} -> Nat]", Status::Violation),
+        (r"f=[j \in DOMAIN f |-> 2]", Status::Violation),
+    ] {
+        let input = module.replace("PROP", predicate);
+        std::fs::write(folder.file("Model.tla"), &input)?;
+        std::fs::write(folder.file("Model.cfg"), cfg)?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ] {
+            let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+            let mut request =
+                CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+            request.proof_key = symbolic::ProofKey::None;
+            let (status, row) = folder.run(request)?;
+            assert_eq!(status, expected, "{input} {row:?}");
+            if status == Status::Violation {
+                let (key, at) = if bounded {
+                    ("path_depth", 2_u64)
+                } else {
+                    ("depth", 3_u64)
+                };
+                assert_eq!(row.get(key), Some(&Json::from(at)));
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                folder.replay()?;
+            } else if bounded {
+                assert_eq!(text(&row, "verdict"), "bounded-safe");
+            } else {
+                for key in ["generated", "distinct", "depth"] {
+                    assert_eq!(row.get(key), Some(&Json::from(3_u64)), "{row:?}");
+                }
+            }
+        }
+    }
+    for (predicate, reason) in [
+        (r"f \in [DOMAIN f -> {1 \div 0}]", "division by zero"),
+        (r"f \in [DOMAIN f -> BOOLEAN]", "incomparable finite values"),
+    ] {
+        let (status, row) = folder.check(&module.replace("PROP", predicate), cfg, 2)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(text(&row, "reason"), reason);
+    }
+    Ok(())
+}
+
+#[test]
 fn removing_a_log_entry_keeps_the_original_indices() -> Checked {
     let folder = Folder::new("deleted-key")?;
     let module = r"---- MODULE Model ----
