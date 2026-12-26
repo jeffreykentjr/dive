@@ -882,7 +882,9 @@ every execution ends before the bound, so every state was checked. A refusal
 or an inconclusive proof, `induction-inconclusive` among them, exits 3, an
 internal error 4, and a time or
 memory budget that runs out, or an interrupt, 5. An invalid combination of
-options exits 2, and a module SANY rejects exits 150 with Core's report. When
+options exits 2. A module SANY rejects exits 150. An undefined name in the
+first configuration, such as a missing `INVARIANT`, exits 151. Both print
+Core's report and exit 1 under `--exit-codes native`. When
 a `--recheck` session reports several counterexamples, the first decides the
 code. A refused, inconclusive or stopped check proves nothing about the model.
 

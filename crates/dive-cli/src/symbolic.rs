@@ -158,12 +158,13 @@ fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention), String> {
 }
 
 /// Core's report of the first revision whose module SANY rejects, as
-/// `dive check` prints it: the diagnostics, exit 150. The strategies refuse
+/// `dive check` prints it, exit 150 by default. The strategies refuse
 /// such a module without its diagnostics. `auto` reaches Core on its own.
 /// `None` when every module is accepted or cannot be read, which the
 /// strategy reports.
 fn rejected(
     request: &CheckRequest,
+    convention: ExitConvention,
     args: &[String],
     out: &mut impl std::io::Write,
     err: &mut impl std::io::Write,
@@ -175,13 +176,14 @@ fn rejected(
         };
         dive_api::analyze_file(&revision.module, &search).is_ok_and(|report| !report.accepted())
     })?;
-    Some(core_report(request, revision, args, out, err))
+    Some(core_report(request, revision, convention, args, out, err))
 }
 
 /// `dive check` of `revision`, in the request's profile and output format.
 fn core_report(
     request: &CheckRequest,
     revision: &symbolic::Revision,
+    convention: ExitConvention,
     args: &[String],
     out: &mut impl std::io::Write,
     err: &mut impl std::io::Write,
@@ -190,6 +192,8 @@ fn core_report(
         revision.module.to_string_lossy().into_owned(),
         "--config".to_owned(),
         revision.config.to_string_lossy().into_owned(),
+        "--exit-codes".to_owned(),
+        convention.as_str().to_owned(),
     ];
     if auto::json_output(args) {
         core.extend(["--output".to_owned(), "json".to_owned()]);
@@ -258,7 +262,7 @@ pub(super) fn run(
         return super::simulation_usage_error(err, &reason);
     }
     if core.is_none()
-        && let Some(status) = rejected(&request, args, out, err)
+        && let Some(status) = rejected(&request, convention, args, out, err)
     {
         return status;
     }
@@ -269,7 +273,7 @@ pub(super) fn run(
             // `auto` reaches Core on its own. A later `--recheck` revision
             // is reached only after the ones before it are reported.
             symbolic::Startup::CoreReports if core.is_none() && index == 0 => {
-                return core_report(&request, revision, args, out, err);
+                return core_report(&request, revision, convention, args, out, err);
             }
             symbolic::Startup::CoreReports => {}
         }
