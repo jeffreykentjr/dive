@@ -80,6 +80,48 @@ pub fn record(
     Ok(Atom(items).into())
 }
 
+/// A record containing a ground set, read as a single member of a
+/// family of messages. Keep each field's condition on the record so a
+/// choice of sender cannot change which set that sender contributed.
+pub(crate) fn record_element(cx: &mut Cx<'_>, function: &Function) -> Result<Option<Value>, Error> {
+    if cx.model.doc.symmetry.is_some()
+        || !function.0.values().any(|v| matches!(v, Value::Members(_)))
+    {
+        return Ok(None);
+    }
+    let mut fields = Vec::with_capacity(function.0.len());
+    for (key, value) in function.0.iter() {
+        let Key::Str(name) = key else {
+            return Ok(None);
+        };
+        let item = match value {
+            Value::Members(set) => {
+                let key = ops::set_key(cx, set)?;
+                Atom::from_iter([(key, cx.manager.constant(true))]).into()
+            }
+            Value::Bool(flag) => ops::boolean_atom(cx, flag)?,
+            Value::Atom(_) => value.clone(),
+            _ => return Ok(None),
+        };
+        let Value::Atom(atom) = item else {
+            return Ok(None);
+        };
+        fields.push((name.clone(), atom));
+    }
+    fields.sort_by(|a, b| a.0.cmp(&b.0));
+    let factors: Vec<_> = fields.iter().map(|(_, item)| &item.0).collect();
+    let items = product(cx, &factors, RECORD_SIZE, |keys| {
+        Key::Record(
+            fields
+                .iter()
+                .map(|(name, _)| name.clone())
+                .zip(keys)
+                .collect(),
+        )
+    })?;
+    Ok(Some(Atom(items).into()))
+}
+
 /// `[f : S, ...]` (`RecordSet`): a set with one candidate per combination of
 /// the fields' candidates. Its enumeration is unique when no field set's
 /// enumeration is unproved.
