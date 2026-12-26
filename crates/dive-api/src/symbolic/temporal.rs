@@ -1,12 +1,12 @@
 //! Temporal plans for the symbolic engine: Core's planner and tableau,
-//! exported as plain data over the exported specification. The same binder
-//! reads that specification again, so the planner's expressions are the
-//! engine's.
+//! exported as plain data over the exported specification. A refinement
+//! claim with an initial predicate is split by the original binder. Its
+//! temporal atoms follow the same substitutions as the safety predicates.
 
 use std::sync::Arc;
 
 use dive_eval::{Evaluator, Scope, SlotView};
-use dive_ir::{Ir, LocalRef, Slot};
+use dive_ir::{ExprId, Ir, LocalRef, Slot};
 use dive_liveness::formula::{self, AtomKind};
 use dive_liveness::plan::AtomTest;
 use dive_symbolic::temporal as out;
@@ -58,24 +58,135 @@ fn conditions(list: &[(Vec<formula::Node>, usize)]) -> Result<Vec<out::Cond>, Ex
     list.iter().map(condition).collect()
 }
 
+/// The symbolic export adds shared expression nodes for instance
+/// substitutions. Keep that graph out of the source evaluator. Lower a
+/// mixed claim on the original model and specialize its atoms together
+/// with the initial and step predicates checked by the safety search.
+#[derive(Default)]
+pub(super) struct Mixed {
+    plans: Vec<out::Property>,
+    pub(super) roots: Vec<ExprId>,
+}
+
+fn visit_slots(
+    bindings: &mut [(u32, out::Binding)],
+    visit: &mut impl FnMut(&mut ExprId) -> Result<(), ExportError>,
+) -> Result<(), ExportError> {
+    for (_, binding) in bindings {
+        if let out::Binding::Lazy(expr, inner) = binding {
+            visit(expr)?;
+            visit_slots(inner, visit)?;
+        }
+    }
+    Ok(())
+}
+
+fn expressions(
+    property: &mut out::Property,
+    mut visit: impl FnMut(&mut ExprId) -> Result<(), ExportError>,
+) -> Result<(), ExportError> {
+    for atom in &mut property.atoms {
+        visit(&mut atom.expr)?;
+        match &mut atom.test {
+            out::Test::Enabled(Some(expr))
+            | out::Test::NegatedEnabled(expr)
+            | out::Test::Nonstuttering(expr) => visit(expr)?,
+            out::Test::Predicate | out::Test::Enabled(None) => {}
+        }
+        visit_slots(&mut atom.slots, &mut visit)?;
+    }
+    Ok(())
+}
+
+pub(super) fn mixed(m: &dive_model::Model, ir: &mut Ir) -> Result<Mixed, ExportError> {
+    let mut mixed = Mixed::default();
+    if m.implied_inits.is_empty() || m.implied_temporals.is_empty() {
+        return Ok(mixed);
+    }
+    let names = m.implied_temporal_action_names();
+    if names.len() != m.implied_temporals.len() {
+        return Err(super::internal("temporal refinement origins"));
+    }
+    // The planner includes the behavior's fairness atoms in each claim.
+    // Never interpret them under an instance of the property instead.
+    if m.temporals
+        .iter()
+        .any(|a| super::reaches_substitution(&m.ir, a.pred.expr))
+    {
+        return Err(unsupported("temporal refinement under instance fairness"));
+    }
+    let claims = names
+        .iter()
+        .zip(m.implied_temporals.iter().map(|p| &p.pred));
+    mixed.plans = lower(m, claims)?;
+    for (property, role) in mixed.plans.iter_mut().zip(&m.implied_temporals) {
+        let mut wrappers = std::collections::HashMap::<ExprId, ExprId>::new();
+        expressions(property, |expr| {
+            if let Some(written) = wrappers.get(expr) {
+                *expr = *written;
+            } else if super::reaches_substitution(&m.ir, *expr) {
+                let (next, wrapped) = ir
+                    .with_substitution(role.pred.location, *expr)
+                    .ok_or_else(|| unsupported("unsupported temporal refinement substitution"))?;
+                *ir = next;
+                wrappers.insert(*expr, wrapped);
+                *expr = wrapped;
+            }
+            mixed.roots.push(*expr);
+            Ok(())
+        })?;
+    }
+    Ok(mixed)
+}
+
+impl Mixed {
+    pub(super) fn finish(
+        mut self,
+        exported: &super::Exported,
+        cfg: &dive_config::ModelConfig,
+        binding: &dive_model::BindOptions,
+    ) -> Result<Vec<out::Property>, ExportError> {
+        if self.plans.is_empty() {
+            return plan(&exported.ir, cfg, binding);
+        }
+        for property in &mut self.plans {
+            expressions(property, |expr| {
+                *expr = exported.written.get(expr).copied().unwrap_or(*expr);
+                if super::reaches_substitution(&exported.ir, *expr) {
+                    return Err(unsupported("unsupported temporal refinement substitution"));
+                }
+                Ok(())
+            })?;
+        }
+        Ok(self.plans)
+    }
+}
+
 /// The plans of the configured temporal properties, bound over `ir`.
-pub(super) fn plan(
+fn plan(
     ir: &Arc<Ir>,
     cfg: &dive_config::ModelConfig,
     binding: &dive_model::BindOptions,
 ) -> Result<Vec<out::Property>, ExportError> {
     let m = dive_model::bind_reachable(ir.clone(), cfg, binding)
         .map_err(|e| rejected(format!("{e:?}")))?;
+    let names = m.implied_temporal_action_names();
+    let claims = m
+        .property_claims()
+        .iter()
+        .filter(|property| names.contains(&property.name))
+        .map(|property| (&property.name, &property.pred));
+    lower(&m, claims)
+}
+
+fn lower<'a>(
+    m: &dive_model::Model,
+    claims: impl IntoIterator<Item = (&'a String, &'a dive_model::Pred)>,
+) -> Result<Vec<out::Property>, ExportError> {
     let limits = formula::Limits::default();
     let mut found = Vec::new();
-    // A claim that is only invariants and action properties is checked by
-    // the search itself.
-    let temporal = m.implied_temporal_action_names();
-    for property in m.property_claims() {
-        if !temporal.contains(&property.name) {
-            continue;
-        }
-        let plan = dive_liveness::plan::lower_violation(&m, &property.pred, limits)
+    for (name, pred) in claims {
+        let plan = dive_liveness::plan::lower_violation(m, pred, limits)
             .map_err(|e| unsupported(e.to_string()))?;
         let split =
             formula::split(&plan.formula, limits).map_err(|e| unsupported(e.to_string()))?;
@@ -136,7 +247,7 @@ pub(super) fn plan(
             .map(|(p, q)| Ok((condition(p)?, condition(q)?)))
             .collect::<Result<_, ExportError>>()?;
         found.push(out::Property {
-            name: property.name.clone(),
+            name: name.clone(),
             atoms,
             components,
             pairs,

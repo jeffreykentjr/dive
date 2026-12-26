@@ -965,8 +965,11 @@ pub(crate) fn step(
             ending,
         }));
     }
+    // One refinement property can have several temporal conjuncts.
+    let mut listed = std::collections::BTreeSet::new();
     let names = properties
         .iter()
+        .filter(|property| listed.insert(&property.name))
         .map(|property| Json::from(property.name.as_str()))
         .collect();
     row.insert("temporal_properties", Json::Array(names));

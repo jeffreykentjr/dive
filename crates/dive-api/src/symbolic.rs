@@ -367,6 +367,7 @@ struct Refined {
     ir: Ir,
     inits: Vec<dive_model::Named>,
     actions: Vec<dive_model::Named>,
+    mixed: temporal::Mixed,
 }
 
 /// TLC takes a property `Spec` of an instance apart and reads each part
@@ -390,7 +391,13 @@ fn refined(m: &dive_model::Model) -> Result<Refined, ExportError> {
     };
     let inits = wrap(&m.implied_inits)?;
     let actions = wrap(&m.implied_actions)?;
-    Ok(Refined { ir, inits, actions })
+    let mixed = temporal::mixed(m, &mut ir)?;
+    Ok(Refined {
+        ir,
+        inits,
+        actions,
+        mixed,
+    })
 }
 
 /// The expression of a role, evaluated in the exported specification.
@@ -778,6 +785,7 @@ fn exported(
     let fixed = overrides
         .map(|o| o.keys().copied().collect())
         .unwrap_or_default();
+    roots.extend_from_slice(&refined.mixed.roots);
     // The engines find the next-state relation inside the `SPECIFICATION`
     // too, so its body is written out with the roles.
     let bodies: Vec<DefId> = cfg
@@ -864,9 +872,8 @@ fn bind(
             m.output
         )));
     }
-    // TLC's liveness under a `VIEW` is not the engine's, and temporal
-    // properties beside a property's initial predicate are not checked yet.
-    let temporal = applies.temporal && cfg.view.is_none() && m.implied_inits.is_empty();
+    // TLC's liveness under a `VIEW` is not the engine's.
+    let temporal = applies.temporal && cfg.view.is_none();
     safety_only(ir, &m, orbits, applies.action_properties, temporal)?;
     if m.init.is_empty() {
         return Err(unsupported("no initial predicate"));
@@ -919,7 +926,7 @@ fn bind(
     let temporal = if m.implied_temporals.is_empty() {
         Vec::new()
     } else {
-        temporal::plan(&exported.ir, &cfg, &binding)?
+        refined.mixed.finish(&exported, &cfg, &binding)?
     };
     Ok(SymbolicInput {
         temporal,
