@@ -89,6 +89,14 @@ pub enum Error {
     /// The finite fragment or this layout cannot represent the program.
     /// Nothing was approximated. The text is the reason the row carries.
     Refusal(String),
+    /// The binder evaluated an assumption to false. A source checker can
+    /// confirm that same premise without parsing a refusal's text.
+    FalseAssumption {
+        /// Zero-based position in the bound assumptions.
+        index: usize,
+        /// The named or numbered refusal for an engine without sources.
+        reason: String,
+    },
     /// A refusal that binding answers by retrying with value-permutation
     /// symmetry: a scalar value or a group action cannot be represented by
     /// swapping simple indices.
@@ -131,7 +139,10 @@ impl Error {
     pub fn is_unsupported(&self) -> bool {
         matches!(
             self,
-            Self::Refusal(_) | Self::NeedsValuePermutation(_) | Self::LeavesLayout(_)
+            Self::Refusal(_)
+                | Self::FalseAssumption { .. }
+                | Self::NeedsValuePermutation(_)
+                | Self::LeavesLayout(_)
         )
     }
 
@@ -148,7 +159,7 @@ impl Error {
     #[must_use]
     pub fn refusal_reason(&self) -> Option<String> {
         match self {
-            Self::Refusal(reason) => Some(reason.clone()),
+            Self::Refusal(reason) | Self::FalseAssumption { reason, .. } => Some(reason.clone()),
             Self::LeavesLayout(exit) => Some(exit.reason().to_owned()),
             _ => None,
         }
@@ -158,9 +169,10 @@ impl Error {
     #[must_use]
     pub fn status(&self) -> Status {
         match self {
-            Self::Refusal(_) | Self::NeedsValuePermutation(_) | Self::LeavesLayout(_) => {
-                Status::Unsupported
-            }
+            Self::Refusal(_)
+            | Self::FalseAssumption { .. }
+            | Self::NeedsValuePermutation(_)
+            | Self::LeavesLayout(_) => Status::Unsupported,
             Self::Stopped(_) => Status::Stopped,
             Self::Grow(_) | Self::ChangedRelation | Self::Bug(_) => Status::Error,
         }
@@ -170,9 +182,10 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Refusal(reason) | Self::NeedsValuePermutation(reason) | Self::Bug(reason) => {
-                f.write_str(reason)
-            }
+            Self::Refusal(reason)
+            | Self::FalseAssumption { reason, .. }
+            | Self::NeedsValuePermutation(reason)
+            | Self::Bug(reason) => f.write_str(reason),
             Self::LeavesLayout(exit) => f.write_str(exit.reason()),
             Self::Grow(_) => f.write_str("set-domain growth outside refinement"),
             Self::ChangedRelation => f.write_str("changed relation outside refinement"),

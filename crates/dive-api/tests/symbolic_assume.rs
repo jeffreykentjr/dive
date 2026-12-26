@@ -185,3 +185,15 @@ fn a_recheck_reports_its_own_failed_assumption() -> Checked {
     std::fs::remove_dir_all(folder)?;
     Ok(())
 }
+
+/// A refusal on a mixed comparison or a nondecimal literal does not prove
+/// a premise false. The source evaluator cannot confirm either class here.
+#[test]
+fn unconfirmed_assumptions_keep_the_refusal() -> Checked {
+    for (name, assumption) in [("mixed", r#"{1, "one"} = {}"#), ("hex", r"\h1F = 31")] {
+        let (status, row) = run(name, assumption, Strategy::Symbolic)?;
+        assert_eq!(status, Status::Unsupported, "{name}: {row}");
+        assert!(row["error_class"].is_null(), "{name}: {row}");
+    }
+    Ok(())
+}

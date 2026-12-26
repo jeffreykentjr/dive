@@ -28,8 +28,26 @@ fn assumption(
         return None;
     }
     let (class, message) = match model.check_assumptions() {
-        AssumptionOutcome::False { message, .. } => ("TLC_ASSUMPTION_FALSE", message),
+        AssumptionOutcome::False { message, def, .. } => {
+            // Core can report false where TLC rejects a comparison, such
+            // as a mixed set against the empty set. Require both evaluators
+            // to have reached the same false premise.
+            let dive_symbolic::Error::FalseAssumption { index, .. } = error else {
+                return None;
+            };
+            if model.assumptions.get(*index) != Some(&def) {
+                return None;
+            }
+            ("TLC_ASSUMPTION_FALSE", message)
+        }
         AssumptionOutcome::Error { error, message, .. } if error.class() == ErrorClass::Eval => {
+            // Core's source evaluator currently parses only decimal
+            // numerals. A valid base-prefixed literal can fail there.
+            if model.ir.nodes().iter().any(
+                |node| matches!(&node.expr, dive_ir::Expr::Num(text) if text.starts_with('\\')),
+            ) {
+                return None;
+            }
             ("TLC_ASSUMPTION_EVALUATION_ERROR", message)
         }
         _ => return None,

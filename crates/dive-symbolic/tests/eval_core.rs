@@ -116,7 +116,7 @@ fn value(cx: &mut Cx<'_>, name: &str) -> Result<Value, Error> {
 
 fn refusal<T: std::fmt::Debug>(result: Result<T, Error>) -> Outcome<String> {
     match result {
-        Err(Error::Refusal(reason)) => Ok(reason),
+        Err(Error::Refusal(reason) | Error::FalseAssumption { reason, .. }) => Ok(reason),
         other => Err(format!("expected a refusal: {other:?}")),
     }
 }
