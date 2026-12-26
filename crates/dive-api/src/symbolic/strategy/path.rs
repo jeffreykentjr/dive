@@ -116,7 +116,7 @@ fn solve(
         started.elapsed().as_secs_f64()
     });
     if let Err(error) = &answer
-        && let Some(row) = super::diagnosis(request, revision, bound, error, watch)?
+        && let Some(row) = super::diagnosis(request, revision, bound, error, watch, true)?
     {
         watch.limits().check()?;
         return Ok((row, Status::Violation));

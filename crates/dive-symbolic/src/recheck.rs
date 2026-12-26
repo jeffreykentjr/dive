@@ -344,7 +344,7 @@ fn count_reused(row: &mut Row, reused_images: usize) {
 fn reuse_closure(cx: &mut Cx<'_>, complete: &Complete) -> Result<(Row, Option<Trace>), Error> {
     if search::first_violation(cx, &complete.reached)?.is_some() {
         for (index, layer) in complete.layers.iter().enumerate() {
-            if let Some((ending, bad)) = search::first_violation(cx, layer)? {
+            if let Some((ending, bad)) = search::first_at_layer(cx, layer, index + 1)? {
                 let target = cx.manager.and(layer, &bad)?;
                 let layers = &complete.layers[..=index];
                 let result = search::failure(cx, layers, &target, &ending, true)?;
@@ -402,7 +402,7 @@ pub fn step(cx: &mut Cx<'_>, previous: &Bound) -> Result<(Row, Option<Trace>), E
     let mut forward = schedule::Forward::default();
     while !cx.manager.is_false(&frontier) {
         layers.push(frontier.clone());
-        if let Some((ending, bad)) = search::first_violation(cx, &frontier)? {
+        if let Some((ending, bad)) = search::first_at_layer(cx, &frontier, layers.len())? {
             let target = cx.manager.and(&frontier, &bad)?;
             let (mut row, trace) = search::failure(cx, &layers, &target, &ending, false)?;
             count_reused(&mut row, reused_images);
