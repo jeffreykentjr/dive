@@ -141,15 +141,26 @@ fn a_late_recursive_argument_still_replays() -> Result<(), Box<dyn std::error::E
     let config = file.with_extension("cfg");
     let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT Op <- B\n";
     std::fs::write(&config, cfg)?;
-    for limit in [215, 255, 399] {
+    for (limit, initial, argument, stride) in [
+        (215, "0", "m+1", 1),
+        (255, "0", "m+1", 1),
+        (399, "0", "m+1", 1),
+        (399, "1-1", "Bump(m)", 2),
+        (215, "0", "Inc(m)", 1),
+        (215, "0", "Bump(m)", 2),
+        (215, "0", "LET a == m+1 IN a", 1),
+        (215, "1-1", "Bump(m)", 2),
+    ] {
         let source = format!(
             r"---- MODULE Late ----
 EXTENDS Naturals
 VARIABLE x
 Op(n, m) == x' = 1
-B(n, m) == x' = (IF n = {limit} THEN m ELSE n) \/ Op(n+1, m+1)
+Inc(t) == t+1
+Bump(t) == Inc(Inc(t))
+B(n, m) == x' = (IF n = {limit} THEN m ELSE n) \/ Op(n+1, {argument})
 Init == x = 0
-Next == Op(0, 0)
+Next == Op(0, {initial})
 Inv == x < {limit}
 ====
 "
@@ -169,6 +180,10 @@ Inv == x < {limit}
             assert_eq!(report["statistics"]["generated"], limit + 2);
             assert_eq!(report["statistics"]["distinct"], limit + 1);
             assert_eq!(report["statistics"]["depth"], 2);
+            assert_eq!(
+                report["counterexample"]["trace"]["states"][1]["values"]["x"],
+                limit * stride
+            );
             let trace = TraceDoc::from_json(&report["counterexample"]["trace"])?;
             let model = SpecModel::from_source(
                 "Late.tla",
