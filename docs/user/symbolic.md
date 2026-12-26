@@ -171,9 +171,11 @@ can also hold functions and sets, as in `[slots : [0..3 -> V], readers :
 message keeps the exact set at the time of sending. For example,
 `msgs \subseteq [src : Voters, votes : SUBSET Voters]` allows any subset
 of voters. Each set field can have up to 4,096 choices and the full set
-can have up to 16,384 candidate records. A function field inside a
-message or a record with set fields used as a function argument
-can still give a named refusal. A sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
+can have up to 16,384 candidate records. Messages in a set
+can also carry a table on `1..n` with scalar values, as in
+`msgs \subseteq [table : [1..2 -> 0..2]]`. A table on another domain or a
+record with set fields used as a function argument can still give a named
+refusal. A sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
 v]` or a member of `[1..n -> S]`, with `[i \in 1..0 |-> v] = <<>>`; a function
 on another domain compared with a tuple is refused as `mixed-type equality`.
 `Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o` and
