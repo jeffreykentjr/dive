@@ -47,6 +47,7 @@
 
 mod admission;
 pub(in crate::symbolic) use admission::VIEW_OBLIGATION;
+use admission::check_features;
 use admission::safety_only;
 use admission::{bind_viewing, check_config, check_substitutions, view_obligation};
 
@@ -100,13 +101,16 @@ mod check;
 mod constants;
 mod core_search;
 mod exit;
+mod family;
 mod files;
 pub mod finite;
 mod keyfile;
 mod obligations;
 mod request;
+mod run_dir;
 mod select;
 mod strategy;
+mod temporal;
 mod usage;
 mod validate;
 
@@ -602,15 +606,30 @@ fn substituted(
     dive_trace::value_json::to_json(&value, m.evaluator.options().ctx).map_err(unsupported)
 }
 
-/// The operators with parameters that the configuration replaces by `TRUE`
-/// or `FALSE`, which TLC admits for no other value.
-fn configured_booleans(m: &dive_model::Model) -> Vec<(DefId, bool)> {
+/// Boolean definitions the symbolic engines must read as a single test.
+/// Besides configured operators with parameters, this includes a guard
+/// SANY levels as state because of an operator argument, but which the
+/// binder evaluated at start-up. If it needed the state, precomputation
+/// failed and the action walk must still enumerate its witnesses.
+fn bound_booleans(m: &dive_model::Model) -> Vec<(DefId, bool)> {
     (0..m.ir.defs().len())
         .filter_map(|i| u32::try_from(i).ok().map(DefId))
-        .filter(|id| !m.ir.def(*id).params.is_empty())
-        .filter_map(|id| match m.evaluator.value_override(id)? {
-            dive_value::Value::Bool(value) => Some((id, value)),
-            _ => None,
+        .filter_map(|id| {
+            let def = m.ir.def(id);
+            let value = if !def.params.is_empty() {
+                m.evaluator.value_override(id)?
+            } else if def.level == dive_ir::Level::State
+                && !m.evaluator.is_value_override(id)
+                && m.evaluator.redirected(id) == id
+            {
+                m.evaluator.precomputed(id)?
+            } else {
+                return None;
+            };
+            match value {
+                dive_value::Value::Bool(value) => Some((id, value)),
+                _ => None,
+            }
         })
         .collect()
 }
@@ -623,7 +642,7 @@ fn value_overrides(
     for (i, _) in m.ir.defs().iter().enumerate() {
         let id = DefId(u32::try_from(i).map_err(|e| internal(e.to_string()))?);
         // `Op <- FALSE` for an operator with parameters is written into the
-        // specification instead ([`configured_booleans`]).
+        // specification instead ([`bound_booleans`]).
         if let Some(v) = m.evaluator.value_override(id)
             && m.ir.def(id).params.is_empty()
         {
@@ -644,6 +663,24 @@ fn profile_options(profile: Profile) -> (dive_config::Options, dive_model::BindO
             dive_config::Options::dive(),
             dive_model::BindOptions::dive(),
         ),
+    }
+}
+
+/// Binding can compute an entire function without reading a state variable
+/// passed through an operator argument. Keep its indices and values intact
+/// and let the action walk know when a lookup returns a single value.
+fn mark_precomputed_functions(m: &dive_model::Model, resolved: &mut Ir) {
+    for id in (0..m.ir.defs().len()).filter_map(|i| u32::try_from(i).ok().map(DefId)) {
+        let def = m.ir.def(id);
+        if def.level == dive_ir::Level::State
+            && matches!(m.ir.expr(def.body), dive_ir::Expr::FcnCons { .. })
+            && def.params.is_empty()
+            && !m.evaluator.is_value_override(id)
+            && m.evaluator.redirected(id) == id
+            && matches!(m.evaluator.precomputed(id), Some(dive_value::Value::Fcn(_)))
+        {
+            resolved.mark_precomputed_function(id);
+        }
     }
 }
 
@@ -691,16 +728,46 @@ fn exported(
     let redirects: Vec<(DefId, DefId)> = root_standard.chain(others.iter().copied()).collect();
     let redirected = ir.with_redirects(&redirects);
     let redirected = redirected.as_ref().unwrap_or(ir);
-    let replaced = redirected.with_boolean_bodies(&configured_booleans(m));
+    let replaced = redirected.with_boolean_bodies(&bound_booleans(m));
     let replaced = replaced.as_ref().unwrap_or(redirected);
     let operators: Vec<(ConstId, DefId)> =
         m.ir.consts()
             .iter()
             .filter_map(|&decl| operator_constant(m, decl))
             .collect();
-    let resolved = replaced
+    // TLC's lookup gives a replacement's definition itself, so an action
+    // walks its body (#2271).
+    let walkable = |id: DefId| {
+        let def = replaced.def(id);
+        def.params.is_empty()
+            && def.std.is_none()
+            && !def.recursive
+            && def.scope == dive_ir::DefScope::TopLevel
+            && def.level == dive_ir::Level::Constant
+    };
+    let constants: Vec<(ConstId, DefId)> =
+        m.ir.consts()
+            .iter()
+            .filter_map(|&decl| {
+                let declared = m.ir.decl(decl);
+                let id = declared.constant?;
+                let ConstBinding::Def(target) = m.evaluator.constant_binding(id)? else {
+                    return None;
+                };
+                let target = m.evaluator.redirected(target);
+                (declared.arity == 0 && walkable(target)).then_some((id, target))
+            })
+            .collect();
+    let definitions: Vec<DefId> = others
+        .iter()
+        .map(|&(from, _)| from)
+        .filter(|&from| walkable(from))
+        .collect();
+    let mut resolved = replaced
+        .with_walked_replacements(&constants, &definitions)
         .with_constant_operators(&operators)
         .with_renamings_resolved();
+    mark_precomputed_functions(m, &mut resolved);
     let mut roots: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();
     roots.extend(m.next.iter().map(|p| p.expr));
     roots.extend(m.invariants.iter().map(|x| x.pred.expr));
@@ -788,14 +855,7 @@ fn bind(
     if symmetry.as_ref().is_some_and(|p| !p.warnings.is_empty()) {
         return Err(unsupported("symmetry startup warning"));
     }
-    let symmetry_flag = m.symmetry.as_ref().map(|name| format!("SYMMETRY {name}"));
-    if let Some(reason) = m
-        .unsupported
-        .iter()
-        .find(|reason| Some(&reason.feature) != symmetry_flag.as_ref())
-    {
-        return Err(unsupported(reason.feature.clone()));
-    }
+    check_features(&m, applies.temporal)?;
     // An invariant that is the constant TRUE is a warning and nothing else;
     // every other diagnostic is still refused.
     if !m.output.iter().all(is_constant_invariant) {
@@ -804,7 +864,10 @@ fn bind(
             m.output
         )));
     }
-    safety_only(ir, &m, orbits, applies.action_properties)?;
+    // TLC's liveness under a `VIEW` is not the engine's, and temporal
+    // properties beside a property's initial predicate are not checked yet.
+    let temporal = applies.temporal && cfg.view.is_none() && m.implied_inits.is_empty();
+    safety_only(ir, &m, orbits, applies.action_properties, temporal)?;
     if m.init.is_empty() {
         return Err(unsupported("no initial predicate"));
     }
@@ -853,7 +916,13 @@ fn bind(
     let step_properties = (orbits || !m.implied_actions.is_empty())
         .then(|| named(&m, &exported, &refined.actions))
         .transpose()?;
+    let temporal = if m.implied_temporals.is_empty() {
+        Vec::new()
+    } else {
+        temporal::plan(&exported.ir, &cfg, &binding)?
+    };
     Ok(SymbolicInput {
+        temporal,
         action_constraints,
         assumptions,
         check_deadlock: m.settings.check_deadlock,
@@ -879,9 +948,8 @@ fn bind(
 /// value where TLC ends with an error. A constant the configuration replaces
 /// by a definition reads that definition again, and an invariant or constraint
 /// binding took for the constant TRUE is listed again.
-pub(super) fn as_written(input: &mut SymbolicInput, config: &Path) -> Result<(), ExportError> {
-    let text = std::fs::read_to_string(config).map_err(|e| rejected(e.to_string()))?;
-    let cfg = dive_config::parse_with(&text, profile_options(input.profile).0)
+fn as_written(input: &mut SymbolicInput, text: &str) -> Result<(), ExportError> {
+    let cfg = dive_config::parse_with(text, profile_options(input.profile).0)
         .into_config()
         .ok_or_else(|| rejected("unreadable configuration"))?;
     constant_definitions(input, &cfg)?;
@@ -1025,7 +1093,7 @@ pub fn startup(revision: &Revision, profile: Profile) -> Startup {
     let Ok(analysis) = dive_sema::analyze_file(&revision.module, &search_options(revision)) else {
         return none;
     };
-    let (Ok(ir), Ok(text)) = (lower(&analysis), std::fs::read_to_string(&revision.config)) else {
+    let (Ok(ir), Ok(text)) = (lower(&analysis), revision.config_text()) else {
         return none;
     };
     let (reading, binding) = profile_options(profile);
@@ -1177,6 +1245,10 @@ pub fn export_revision(
 /// What the run that reads an export does with the parts of a configuration
 /// that not every run honors.
 #[derive(Clone, Copy, Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one run"
+)]
 pub(in crate::symbolic) struct Applies {
     /// It visits every reachable state of one revision, so it can evaluate a
     /// `VIEW` that could fail.
@@ -1186,6 +1258,9 @@ pub(in crate::symbolic) struct Applies {
     pub(in crate::symbolic) action_constraints: bool,
     /// It is one of those two, which check action properties.
     pub(in crate::symbolic) action_properties: bool,
+    /// It is the exhaustive symbolic search, which alone checks temporal
+    /// properties.
+    pub(in crate::symbolic) temporal: bool,
 }
 
 /// [`export_revision`], for a caller that also [`Applies`] what the engines
@@ -1196,12 +1271,48 @@ pub(in crate::symbolic) fn read_and_bind(
     profile: Profile,
     applies: Applies,
 ) -> Result<SymbolicInput, ExportError> {
+    read_input(revision, format, profile, applies).map(|(input, _)| input)
+}
+
+/// Retain the exact configuration used for binding so SMT can recover the
+/// constant obligations from it without a second file read.
+fn read_input(
+    revision: &Revision,
+    format: InputFormat,
+    profile: Profile,
+    applies: Applies,
+) -> Result<(SymbolicInput, String), ExportError> {
     let (module, config) = (&revision.module, &revision.config);
     let analysis =
         dive_sema::analyze_file(module, &search_options(revision)).map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
-    let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
-    on_binding_stack(|| bind(&ir, &text, format, profile, applies, revision.no_deadlock))
+    let text = revision.config_text().map_err(|e| io(config, &e))?;
+    let input =
+        on_binding_stack(|| bind(&ir, &text, format, profile, applies, revision.no_deadlock))?;
+    Ok((input, text))
+}
+
+fn smt_input(revision: &Revision, profile: Profile) -> Result<SymbolicInput, ExportError> {
+    let (mut input, text) = read_input(revision, InputFormat::Safety, profile, Applies::default())?;
+    as_written(&mut input, &text)?;
+    Ok(input)
+}
+
+/// [`dropped_fairness`](crate::config::dropped_fairness) of the files of
+/// `revision`. Files that cannot be read or lowered are the strategy's to
+/// report.
+fn dropped_fairness(revision: &Revision, profile: Profile) -> Option<String> {
+    if revision.predicates.is_empty() {
+        return None;
+    }
+    let analysis = dive_sema::analyze_file(&revision.module, &search_options(revision)).ok()?;
+    let ir = lower(&analysis).ok()?;
+    let config = std::fs::read(&revision.config).ok()?;
+    let profile = match profile {
+        Profile::Tlc => dive_eval::Profile::Tlc,
+        Profile::Default => dive_eval::Profile::Dive,
+    };
+    crate::config::dropped_fairness(&ir, &config, &revision.predicates, profile)
 }
 
 /// Where the modules of `revision` are searched for.

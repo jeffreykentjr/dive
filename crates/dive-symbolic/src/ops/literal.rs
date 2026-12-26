@@ -50,6 +50,7 @@ pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Erro
                     Ok(Members {
                         items,
                         enumeration: Enumeration::Reducible,
+                        tuple_required: None,
                     }
                     .into())
                 }

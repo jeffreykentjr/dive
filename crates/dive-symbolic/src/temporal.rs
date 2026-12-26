@@ -1,0 +1,974 @@
+//! Temporal properties under fairness: a fair-cycle search over the reached
+//! graph.
+//!
+//! The graph is the model's (guard, effect) pairs, between reached states
+//! inside the `CONSTRAINT`, plus a stuttering self-loop on each of them. The
+//! planner and tableau live outside this crate; a [`Property`] is their
+//! plain-data export: the negation of one property under the behavior's
+//! fairness. The product with a tableau has a fair cycle exactly when the
+//! property has a violating behavior (Emerson-Lei, with a Streett pair for
+//! each strong fairness).
+
+#![allow(
+    clippy::needless_range_loop,
+    reason = "a node and an edge index several parallel tables"
+)]
+
+use std::cell::{Cell, RefCell};
+
+use dive_ir::{ExprId, Slot};
+
+use crate::bdd::{Bdd, Bit};
+use crate::branches::Call;
+use crate::dialect;
+use crate::error::{Error, require};
+use crate::eval::{self, families::enabled};
+use crate::model::{Assigned, Cx, Effect, Env, Lazy, Parts};
+use crate::ops;
+use crate::partition;
+use crate::pyjson::Json;
+use crate::pyrepr::Key;
+use crate::report::{Ending, Row};
+use crate::search;
+use crate::step_box;
+use crate::value::{Atom as Scalar, Value};
+use crate::witness::{StateValues, Trace};
+
+/// A bound value of an atom's scope.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Binding {
+    /// A value in the trace value form.
+    Value(serde_json::Value),
+    /// An unevaluated operator argument and its own scope.
+    Lazy(ExprId, Vec<(u32, Binding)>),
+}
+
+/// What an atom asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Test {
+    /// The expression is true.
+    Predicate,
+    /// `ENABLED A`, or `ENABLED <<A>>_sub`.
+    Enabled(Option<ExprId>),
+    /// `~ENABLED A`.
+    NegatedEnabled(ExprId),
+    /// `<<A>>_sub`.
+    Nonstuttering(ExprId),
+}
+
+/// An atom of the plan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Atom {
+    /// Whether it reads a step.
+    pub action: bool,
+    /// What it asks.
+    pub test: Test,
+    /// Its expression.
+    pub expr: ExprId,
+    /// Its scope.
+    pub slots: Vec<(u32, Binding)>,
+}
+
+/// A boolean condition over atoms.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Node {
+    /// Constant.
+    Bool(bool),
+    /// Atom by index.
+    Atom(usize),
+    /// Negation.
+    Not(usize),
+    /// Conjunction.
+    And(Vec<usize>),
+    /// Disjunction.
+    Or(Vec<usize>),
+}
+
+/// Nodes and root.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cond {
+    /// Children precede parents.
+    pub nodes: Vec<Node>,
+    /// The result.
+    pub root: usize,
+}
+
+/// A tableau node.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableauNode {
+    /// Atom index and required truth.
+    pub literals: Vec<(usize, bool)>,
+    /// Following nodes.
+    pub successors: Vec<usize>,
+    /// Promise bits.
+    pub fulfilled: Vec<bool>,
+}
+
+/// One conjunction of cycle conditions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Alternative {
+    /// On every cycle edge.
+    pub always: Vec<Cond>,
+    /// Infinitely often.
+    pub recurring: Vec<Cond>,
+}
+
+/// A tableau and its alternatives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Component {
+    /// Nodes.
+    pub nodes: Vec<TableauNode>,
+    /// Initial nodes.
+    pub roots: Vec<usize>,
+    /// Number of promises.
+    pub promises: usize,
+    /// Alternatives.
+    pub alternatives: Vec<Alternative>,
+}
+
+/// The negation of one property under the behavior's fairness.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Property {
+    /// Its name.
+    pub name: String,
+    /// The atoms.
+    pub atoms: Vec<Atom>,
+    /// Components.
+    pub components: Vec<Component>,
+    /// Strong fairness pairs `(persistent, recurring)`.
+    pub pairs: Vec<(Cond, Cond)>,
+}
+
+/// A violating behavior.
+#[derive(Debug)]
+pub struct Lasso {
+    /// The violated property.
+    pub property: String,
+    /// The states.
+    pub states: Vec<StateValues>,
+    /// The state the last one steps back to.
+    pub back_to: usize,
+    /// Whether the cycle is one stuttering step.
+    pub stuttering: bool,
+}
+
+struct Edge {
+    guard: Bdd,
+    /// Destinations reached from the guard. Stuttering needs no filter.
+    range: Option<Bdd>,
+    change: Vec<(Bit, Bdd)>,
+    /// `None` for stuttering.
+    parts: Option<Parts>,
+}
+
+fn environment(cx: &mut Cx<'_>, slots: &[(u32, Binding)]) -> Result<Env, Error> {
+    let mut env = Env::default();
+    for (slot, binding) in slots {
+        match binding {
+            Binding::Value(value) => {
+                let value = ops::literal(cx, value)?;
+                env.locals.insert(Slot(*slot), as_quantified(cx, value));
+            }
+            Binding::Lazy(body, inner) => {
+                let scope = environment(cx, inner)?;
+                env.bind_lazy(
+                    Slot(*slot),
+                    Lazy {
+                        body: *body,
+                        env: scope,
+                        memo: RefCell::default(),
+                        readings: Cell::default(),
+                    },
+                );
+            }
+        }
+    }
+    Ok(env)
+}
+
+/// `value` as a quantifier would bind it: a record of scalars is one scalar
+/// of the layout, which a tuple can hold, not the function on its field
+/// names that a literal reads as.
+fn as_quantified(cx: &Cx<'_>, value: Value) -> Value {
+    match (&value, scalar(cx, &value)) {
+        (Value::Function(_), Some(key)) => {
+            Scalar::from_iter([(key, cx.manager.constant(true))]).into()
+        }
+        _ => value,
+    }
+}
+
+/// The one key a constant scalar or record of scalars has.
+fn scalar(cx: &Cx<'_>, value: &Value) -> Option<Key> {
+    match value {
+        Value::Bool(truth) => (*truth == cx.manager.constant(true) || cx.manager.is_false(truth))
+            .then(|| Key::Bool(!cx.manager.is_false(truth))),
+        Value::Atom(atom) => {
+            let mut live = atom.0.iter().filter(|(_, when)| !cx.manager.is_false(when));
+            match (live.next(), live.next()) {
+                (Some((key, _)), None) => Some(key.clone()),
+                _ => None,
+            }
+        }
+        Value::Function(function) => {
+            let mut fields = function
+                .0
+                .iter()
+                .map(|(name, member)| match name {
+                    Key::Str(name) => Some((name.clone(), scalar(cx, member)?)),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()?;
+            fields.sort_by(|left, right| left.0.cmp(&right.0));
+            Some(Key::Record(fields))
+        }
+        _ => None,
+    }
+}
+
+fn predicate(cx: &mut Cx<'_>, expr: ExprId, env: &Env) -> Result<Bdd, Error> {
+    let value = eval::eval(cx, expr, env, &Assigned::default())?;
+    dialect::boolean(cx, &value)
+}
+
+/// An atom as state predicates: one for a state atom, one per edge for an
+/// action atom.
+enum Truth {
+    State(Bdd),
+    Action(Vec<Bdd>),
+}
+
+impl Truth {
+    fn on(&self, edge: usize) -> &Bdd {
+        match self {
+            Self::State(f) => f,
+            Self::Action(per) => &per[edge],
+        }
+    }
+}
+
+/// Where the effects `left` and `right` give the same successor.
+fn same_effect(cx: &mut Cx<'_>, left: &[(Bit, Bdd)], right: &[(Bit, Bdd)]) -> Result<Bdd, Error> {
+    let mut bits: Vec<Bit> = left.iter().chain(right).map(|(bit, _)| *bit).collect();
+    bits.sort_by_key(|bit| bit.0);
+    bits.dedup();
+    let mut same = cx.manager.constant(true);
+    for bit in bits {
+        let current = cx.manager.current(bit)?;
+        let find = |list: &[(Bit, Bdd)]| {
+            list.iter()
+                .find(|(b, _)| *b == bit)
+                .map_or_else(|| current.clone(), |(_, f)| f.clone())
+        };
+        let (a, b) = (find(left), find(right));
+        let equal = cx.manager.equiv(&a, &b)?;
+        same = cx.manager.and(&same, &equal)?;
+    }
+    Ok(same)
+}
+
+fn atom(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<Truth, Error> {
+    let env = environment(cx, &atom.slots)?;
+    Ok(match atom.test {
+        Test::Predicate => {
+            require(!atom.action, "temporal action predicate atom")?;
+            Truth::State(predicate(cx, atom.expr, &env)?)
+        }
+        Test::Enabled(sub) => Truth::State(enabled::enabled(cx, atom.expr, &env, sub)?),
+        Test::NegatedEnabled(action) => {
+            let on = enabled::enabled(cx, action, &env, None)?;
+            Truth::State(cx.manager.not(&on)?)
+        }
+        Test::Nonstuttering(sub) => {
+            require(atom.action, "a state atom over a step")?;
+            let mut witnesses = Vec::new();
+            let empty = Assigned::default();
+            let call = Call {
+                expr: atom.expr,
+                env: &env,
+                init: false,
+                guard: states.clone(),
+                assigned: &empty,
+                action_conjunct: false,
+            };
+            dialect::branches(cx, &call, &mut |cx, guard, values| {
+                let same = step_box::unchanged(cx, sub, &env, values)?;
+                let changed = cx.manager.not(&same)?;
+                let guard = cx.manager.and(&guard, &changed)?;
+                if !cx.manager.is_false(&guard) {
+                    witnesses.push(witness(cx, &guard, values)?);
+                }
+                Ok(())
+            })?;
+            let mut per = Vec::with_capacity(edges.len());
+            for edge in edges {
+                let mut holds = cx.manager.constant(false);
+                for (guard, effect) in &witnesses {
+                    let same = same_effect(cx, &edge.change, effect)?;
+                    let both = cx.manager.and(guard, &same)?;
+                    holds = cx.manager.or(&holds, &both)?;
+                }
+                per.push(holds);
+            }
+            Truth::Action(per)
+        }
+    })
+}
+
+/// The effect of the step to `values` where `guard` holds, without the
+/// sources from which it leaves the layout: no edge of the graph, whose
+/// states are all inside, is that step.
+fn witness(cx: &mut Cx<'_>, guard: &Bdd, values: &Assigned) -> Result<(Bdd, Effect), Error> {
+    let none = cx.manager.constant(false);
+    let recorded = cx.model.swap_invalid(none);
+    let change = dialect::encode(cx, values, Some(guard));
+    let outside = cx.model.swap_invalid(recorded);
+    let change = change?;
+    let inside = cx.manager.not(&outside)?;
+    let guard = cx.manager.and(guard, &inside)?;
+    Ok((guard, partition::effect(&change)))
+}
+
+fn condition(cx: &mut Cx<'_>, cond: &Cond, atoms: &[Truth], edge: usize) -> Result<Bdd, Error> {
+    let mut values: Vec<Bdd> = Vec::with_capacity(cond.nodes.len());
+    for node in &cond.nodes {
+        let value = match node {
+            Node::Bool(b) => cx.manager.constant(*b),
+            Node::Atom(a) => atoms[*a].on(edge).clone(),
+            Node::Not(c) => cx.manager.not(&values[*c])?,
+            Node::And(cs) => {
+                let mut out = cx.manager.constant(true);
+                for c in cs {
+                    out = cx.manager.and(&out, &values[*c])?;
+                }
+                out
+            }
+            Node::Or(cs) => {
+                let mut out = cx.manager.constant(false);
+                for c in cs {
+                    out = cx.manager.or(&out, &values[*c])?;
+                }
+                out
+            }
+        };
+        values.push(value);
+    }
+    Ok(values[cond.root].clone())
+}
+
+/// A set of product states: one set of states per tableau node.
+type Set = Vec<Bdd>;
+
+struct Product<'a> {
+    edges: &'a [Edge],
+    nodes: &'a [TableauNode],
+    /// `label[n][e]`: sources from which node `n` may take edge `e`.
+    label: Vec<Vec<Bdd>>,
+}
+
+impl Product<'_> {
+    fn empty(&self, cx: &Cx<'_>) -> Set {
+        vec![cx.manager.constant(false); self.nodes.len()]
+    }
+
+    fn is_empty(cx: &Cx<'_>, set: &Set) -> bool {
+        set.iter().all(|f| cx.manager.is_false(f))
+    }
+
+    /// The successors of the states of `from` over edge `e`.
+    fn image(&self, cx: &mut Cx<'_>, from: &Bdd, e: usize) -> Result<Bdd, Error> {
+        let edge = &self.edges[e];
+        match &edge.parts {
+            Some(parts) => search::image(cx, from, &edge.guard, parts),
+            None => Ok(from.clone()),
+        }
+    }
+
+    /// The successors of `from` under the edge labels `t`.
+    fn post(&self, cx: &mut Cx<'_>, from: &Set, t: &[Vec<Bdd>]) -> Result<Set, Error> {
+        let mut out = self.empty(cx);
+        for (n, states) in from.iter().enumerate() {
+            if cx.manager.is_false(states) {
+                continue;
+            }
+            for e in 0..self.edges.len() {
+                let sources = cx.manager.and(states, &t[n][e])?;
+                if cx.manager.is_false(&sources) {
+                    continue;
+                }
+                let next = self.image(cx, &sources, e)?;
+                for &m in &self.nodes[n].successors {
+                    out[m] = cx.manager.or(&out[m], &next)?;
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// The sources in node `n` that take edge `e` into `to`.
+    fn pre_edge(
+        &self,
+        cx: &mut Cx<'_>,
+        to: &Set,
+        n: usize,
+        e: usize,
+        t: &[Vec<Bdd>],
+    ) -> Result<Bdd, Error> {
+        let mut into = cx.manager.constant(false);
+        for &m in &self.nodes[n].successors {
+            into = cx.manager.or(&into, &to[m])?;
+        }
+        if cx.manager.is_false(&into) || cx.manager.is_false(&t[n][e]) {
+            return Ok(cx.manager.constant(false));
+        }
+        // Every label in t implies this edge's guard, even after fairness
+        // narrows it. Targets outside its image can only yield sources the
+        // label rejects. Remove them before substituting the update.
+        let edge = &self.edges[e];
+        if let Some(range) = &edge.range {
+            into = cx.manager.and(&into, range)?;
+            if cx.manager.is_false(&into) {
+                return Ok(into);
+            }
+        }
+        let before = cx.manager.compose(&into, &edge.change)?;
+        cx.manager.and(&before, &t[n][e])
+    }
+
+    fn pre(&self, cx: &mut Cx<'_>, to: &Set, t: &[Vec<Bdd>]) -> Result<Set, Error> {
+        let mut out = self.empty(cx);
+        for n in 0..self.nodes.len() {
+            for e in 0..self.edges.len() {
+                let sources = self.pre_edge(cx, to, n, e, t)?;
+                out[n] = cx.manager.or(&out[n], &sources)?;
+            }
+        }
+        Ok(out)
+    }
+
+    /// The states of `z` that reach, inside `z`, an edge of `goal`.
+    fn reaching(
+        &self,
+        cx: &mut Cx<'_>,
+        z: &Set,
+        t: &[Vec<Bdd>],
+        goal: &[Vec<Bdd>],
+    ) -> Result<Set, Error> {
+        let mut y = self.empty(cx);
+        for n in 0..self.nodes.len() {
+            for e in 0..self.edges.len() {
+                let sources = self.pre_edge(cx, z, n, e, t)?;
+                let sources = cx.manager.and(&sources, &goal[n][e])?;
+                y[n] = cx.manager.or(&y[n], &sources)?;
+            }
+            y[n] = cx.manager.and(&y[n], &z[n])?;
+        }
+        let within = closure(cx, self, &y, z, t, true)?;
+        Ok(within)
+    }
+}
+
+fn intersect(cx: &mut Cx<'_>, a: &Set, b: &Set) -> Result<Set, Error> {
+    a.iter().zip(b).map(|(x, y)| cx.manager.and(x, y)).collect()
+}
+
+fn union(cx: &mut Cx<'_>, a: &Set, b: &Set) -> Result<Set, Error> {
+    a.iter().zip(b).map(|(x, y)| cx.manager.or(x, y)).collect()
+}
+
+fn minus(cx: &mut Cx<'_>, a: &Set, b: &Set) -> Result<Set, Error> {
+    let mut out = Vec::with_capacity(a.len());
+    for (x, y) in a.iter().zip(b) {
+        let not = cx.manager.not(y)?;
+        out.push(cx.manager.and(x, &not)?);
+    }
+    Ok(out)
+}
+
+/// One concrete product state.
+#[derive(Clone)]
+struct Point {
+    node: usize,
+    bits: Vec<bool>,
+}
+
+fn pick(cx: &mut Cx<'_>, set: &Set) -> Result<Option<Point>, Error> {
+    let bits: Vec<Bit> = cx.model.variables().collect();
+    for (node, states) in set.iter().enumerate() {
+        if let Some(point) = cx.manager.pick(states, &bits)? {
+            return Ok(Some(Point { node, bits: point }));
+        }
+    }
+    Ok(None)
+}
+
+fn cube(cx: &mut Cx<'_>, point: &[bool]) -> Result<Bdd, Error> {
+    let literals: Vec<(Bit, bool)> = cx.model.variables().zip(point.iter().copied()).collect();
+    cx.manager.cube(&literals)
+}
+
+fn single(cx: &mut Cx<'_>, product: &Product<'_>, point: &Point) -> Result<Set, Error> {
+    let mut set = product.empty(cx);
+    set[point.node] = cube(cx, &point.bits)?;
+    Ok(set)
+}
+
+fn closure(
+    cx: &mut Cx<'_>,
+    product: &Product<'_>,
+    from: &Set,
+    within: &Set,
+    t: &[Vec<Bdd>],
+    backward: bool,
+) -> Result<Set, Error> {
+    let mut seen = from.clone();
+    // Only the states found last can lead to new ones.
+    let mut newest = from.clone();
+    while !Product::is_empty(cx, &newest) {
+        cx.limits.check()?;
+        let more = if backward {
+            product.pre(cx, &newest, t)?
+        } else {
+            product.post(cx, &newest, t)?
+        };
+        let more = intersect(cx, &more, within)?;
+        newest = minus(cx, &more, &seen)?;
+        seen = union(cx, &seen, &newest)?;
+    }
+    Ok(seen)
+}
+
+/// The shortest walk from a state of `from` whose last step is an edge of
+/// `goal`, staying in `within`: the states after the first, the first state.
+fn path(
+    cx: &mut Cx<'_>,
+    product: &Product<'_>,
+    from: &Set,
+    within: &Set,
+    t: &[Vec<Bdd>],
+    goal: &[Vec<Bdd>],
+) -> Result<Vec<Point>, Error> {
+    let mut layers: Vec<Set> = vec![from.clone()];
+    let mut seen = from.clone();
+    loop {
+        cx.limits.check()?;
+        let layer = layers[layers.len() - 1].clone();
+        let mut found = None;
+        'search: for n in 0..product.nodes.len() {
+            for e in 0..product.edges.len() {
+                let sources = product.pre_edge(cx, within, n, e, t)?;
+                let sources = cx.manager.and(&sources, &goal[n][e])?;
+                let sources = cx.manager.and(&sources, &layer[n])?;
+                if !cx.manager.is_false(&sources) {
+                    found = Some((n, e, sources));
+                    break 'search;
+                }
+            }
+        }
+        if let Some((n, e, sources)) = found {
+            let mut only = product.empty(cx);
+            only[n] = sources;
+            let source =
+                pick(cx, &only)?.ok_or_else(|| Error::Bug("an empty source".to_owned()))?;
+            // The destination of that step.
+            let from_cube = cube(cx, &source.bits)?;
+            let image = product.image(cx, &from_cube, e)?;
+            let mut targets = product.empty(cx);
+            for &m in &product.nodes[n].successors {
+                targets[m] = cx.manager.and(&image, &within[m])?;
+            }
+            let target =
+                pick(cx, &targets)?.ok_or_else(|| Error::Bug("an empty target".to_owned()))?;
+            // Walk back through the layers to the start.
+            let mut walk = vec![target, source];
+            for depth in (0..layers.len() - 1).rev() {
+                let at = walk[walk.len() - 1].clone();
+                let goal_set = single(cx, product, &at)?;
+                let before = product.pre(cx, &goal_set, t)?;
+                let before = intersect(cx, &before, &layers[depth])?;
+                walk.push(
+                    pick(cx, &before)?
+                        .ok_or_else(|| Error::Bug("a layer without a predecessor".to_owned()))?,
+                );
+            }
+            walk.reverse();
+            return Ok(walk);
+        }
+        let next = product.post(cx, &layer, t)?;
+        let next = intersect(cx, &next, within)?;
+        let next = minus(cx, &next, &seen)?;
+        require(
+            !Product::is_empty(cx, &next),
+            "temporal: goal not reachable",
+        )?;
+        seen = union(cx, &seen, &next)?;
+        layers.push(next);
+    }
+}
+
+/// A behavior violating `property` among the states of a closed search.
+///
+/// # Errors
+///
+/// A refusal of an atom, or a stop.
+pub fn check(cx: &mut Cx<'_>, property: &Property) -> Result<Option<Lasso>, Error> {
+    let reached = cx
+        .model
+        .complete
+        .as_ref()
+        .map(|complete| complete.reached.clone())
+        .ok_or_else(|| Error::refusal("temporal search needs a closed layered search"))?;
+    // An operator undefined in a reached state refuses the property: the
+    // search has already checked the reads it recorded.
+    cx.model.deferring = None;
+    let states = cx.manager.and(&reached, &cx.model.constraint)?;
+    let initial = cx.manager.and(&states, &cx.model.initial)?;
+    let mut edges = Vec::new();
+    let effects: Vec<_> = cx.model.effects.keys().cloned().collect();
+    for (guard, effect) in effects {
+        let parts = partition::effect_parts(cx, &effect)?;
+        let change = effect.to_vec();
+        let into = cx.manager.compose(&states, &change)?;
+        let guard = cx.manager.and(&guard, &states)?;
+        let guard = cx.manager.and(&guard, &into)?;
+        let range = search::image(cx, &states, &guard, &parts)?;
+        edges.push(Edge {
+            guard,
+            range: Some(range),
+            change,
+            parts: Some(parts),
+        });
+    }
+    edges.push(Edge {
+        guard: states.clone(),
+        range: None,
+        change: Vec::new(),
+        parts: None,
+    });
+    // An atom is read in the states of the graph only: one may be undefined
+    // in a state of the layout that no behavior reaches.
+    let atoms = property
+        .atoms
+        .iter()
+        .map(|a| ops::narrowed(cx, &states, |cx| atom(cx, a, &states, &edges)))
+        .collect::<Result<Vec<_>, _>>()?;
+    for component in &property.components {
+        let mut label = Vec::with_capacity(component.nodes.len());
+        for node in &component.nodes {
+            let mut per = Vec::with_capacity(edges.len());
+            for (e, edge) in edges.iter().enumerate() {
+                let mut holds = edge.guard.clone();
+                for &(a, positive) in &node.literals {
+                    let mut f = atoms[a].on(e).clone();
+                    if !positive {
+                        f = cx.manager.not(&f)?;
+                    }
+                    holds = cx.manager.and(&holds, &f)?;
+                }
+                per.push(holds);
+            }
+            label.push(per);
+        }
+        let product = Product {
+            edges: &edges,
+            nodes: &component.nodes,
+            label,
+        };
+        let mut start = product.empty(cx);
+        for &root in &component.roots {
+            start[root] = initial.clone();
+        }
+        let whole = vec![states.clone(); component.nodes.len()];
+        let all = closure(cx, &product, &start, &whole, &product.label, false)?;
+        for alternative in &component.alternatives {
+            let found = fair(
+                cx,
+                &property.pairs,
+                &product,
+                component,
+                alternative,
+                &atoms,
+                &all,
+            )?;
+            if let Some(found) = found {
+                return extract(cx, &property.name, &product, found, &start, &all).map(Some);
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// A set of sources per tableau node and edge.
+type Labels = Vec<Vec<Bdd>>;
+
+/// What the fixed point of one alternative leaves.
+struct Fair {
+    /// The states of a fair cycle and those that reach one.
+    states: Set,
+    /// The edge labels a fair cycle may take.
+    edges: Vec<Vec<Bdd>>,
+    /// The goals every fair cycle meets.
+    recurring: Vec<Vec<Vec<Bdd>>>,
+    /// Each strong fairness pair's persistent and recurring labels.
+    pairs: Vec<(Labels, Labels)>,
+}
+
+/// The fair states of `alternative`, when there are any.
+fn fair(
+    cx: &mut Cx<'_>,
+    pairs: &[(Cond, Cond)],
+    product: &Product<'_>,
+    component: &Component,
+    alternative: &Alternative,
+    atoms: &[Truth],
+    all: &Set,
+) -> Result<Option<Fair>, Error> {
+    let nodes = product.nodes.len();
+    let edges = product.edges.len();
+    let each = |cx: &mut Cx<'_>, cond: &Cond| -> Result<Vec<Vec<Bdd>>, Error> {
+        let per = (0..edges)
+            .map(|e| condition(cx, cond, atoms, e))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(vec![per; nodes])
+    };
+    let mut t = product.label.clone();
+    for cond in &alternative.always {
+        let holds = each(cx, cond)?;
+        for n in 0..nodes {
+            for e in 0..edges {
+                t[n][e] = cx.manager.and(&t[n][e], &holds[n][e])?;
+            }
+        }
+    }
+    let mut recurring = Vec::new();
+    for cond in &alternative.recurring {
+        recurring.push(each(cx, cond)?);
+    }
+    for promise in 0..component.promises {
+        let goal = component
+            .nodes
+            .iter()
+            .map(|node| vec![cx.manager.constant(node.fulfilled[promise]); edges])
+            .collect();
+        recurring.push(goal);
+    }
+    let mut streett = Vec::new();
+    for (persistent, again) in pairs {
+        streett.push((each(cx, persistent)?, each(cx, again)?));
+    }
+    let mut z = all.clone();
+    loop {
+        let mut changed = false;
+        loop {
+            cx.limits.check()?;
+            let has = product.pre(cx, &z, &t)?;
+            let next = intersect(cx, &z, &has)?;
+            if next == z {
+                break;
+            }
+            z = next;
+            changed = true;
+        }
+        for goal in &recurring {
+            let next = product.reaching(cx, &z, &t, goal)?;
+            changed |= next != z;
+            z = next;
+        }
+        for (persistent, again) in &streett {
+            let can = product.reaching(cx, &z, &t, again)?;
+            for n in 0..nodes {
+                for e in 0..edges {
+                    let keep = cx.manager.or(&can[n], &persistent[n][e])?;
+                    let next = cx.manager.and(&t[n][e], &keep)?;
+                    changed |= next != t[n][e];
+                    t[n][e] = next;
+                }
+            }
+        }
+        if Product::is_empty(cx, &z) {
+            return Ok(None);
+        }
+        if !changed {
+            break;
+        }
+    }
+    Ok(Some(Fair {
+        states: z,
+        edges: t,
+        recurring,
+        pairs: streett,
+    }))
+}
+
+/// A walk from a state of `start` to `entry`, `entry` last. The prefix may
+/// use any edge the tableau allows.
+fn prefix(
+    cx: &mut Cx<'_>,
+    product: &Product<'_>,
+    entry: &Point,
+    start: &Set,
+    all: &Set,
+) -> Result<Vec<Point>, Error> {
+    let nodes = product.nodes.len();
+    let edges = product.edges.len();
+    let here = single(cx, product, entry)?;
+    Ok(
+        if intersect(cx, start, &here)?
+            .iter()
+            .any(|f| !cx.manager.is_false(f))
+        {
+            vec![entry.clone()]
+        } else {
+            let into = {
+                let set = single(cx, product, entry)?;
+                (0..nodes)
+                    .map(|n| {
+                        (0..edges)
+                            .map(|e| product.pre_edge(cx, &set, n, e, &product.label))
+                            .collect()
+                    })
+                    .collect::<Result<Vec<Vec<Bdd>>, Error>>()?
+            };
+            let mut walk = path(cx, product, start, all, &product.label, &into)?;
+            // The last step of the walk goes to the entry itself.
+            let last = walk.len() - 1;
+            walk[last] = entry.clone();
+            walk
+        },
+    )
+}
+
+/// A lasso through a terminal strongly connected part of the fair states.
+fn extract(
+    cx: &mut Cx<'_>,
+    name: &str,
+    product: &Product<'_>,
+    fair: Fair,
+    start: &Set,
+    all: &Set,
+) -> Result<Lasso, Error> {
+    let Fair {
+        states: z,
+        edges: t,
+        recurring,
+        pairs,
+    } = fair;
+    let nodes = product.nodes.len();
+    let edges = product.edges.len();
+    // A terminal strongly connected part of the fair set.
+    let mut entry = pick(cx, &z)?.ok_or_else(|| Error::Bug("an empty fair set".to_owned()))?;
+    let part = loop {
+        let here = single(cx, product, &entry)?;
+        let forward = closure(cx, product, &here, &z, &t, false)?;
+        let backward = closure(cx, product, &here, &z, &t, true)?;
+        let outside = minus(cx, &forward, &backward)?;
+        match pick(cx, &outside)? {
+            Some(point) => entry = point,
+            None => break forward,
+        }
+    };
+    let arrive = |cx: &mut Cx<'_>, point: &Point| -> Result<Vec<Vec<Bdd>>, Error> {
+        let set = single(cx, product, point)?;
+        (0..nodes)
+            .map(|n| {
+                (0..edges)
+                    .map(|e| product.pre_edge(cx, &set, n, e, &t))
+                    .collect()
+            })
+            .collect()
+    };
+    let mut prefix = prefix(cx, product, &entry, start, all)?;
+    let mut cycle = vec![entry.clone()];
+    let mut goals = recurring;
+    for (_, again) in &pairs {
+        let mut met = false;
+        for n in 0..nodes {
+            for e in 0..edges {
+                let sources = product.pre_edge(cx, &part, n, e, &t)?;
+                let sources = cx.manager.and(&sources, &again[n][e])?;
+                let sources = cx.manager.and(&sources, &part[n])?;
+                met |= !cx.manager.is_false(&sources);
+            }
+        }
+        if met {
+            goals.push(again.clone());
+        }
+    }
+    for goal in &goals {
+        let at = cycle[cycle.len() - 1].clone();
+        let from = single(cx, product, &at)?;
+        let walk = path(cx, product, &from, &part, &t, goal)?;
+        cycle.extend(walk.into_iter().skip(1));
+    }
+    // Back to the entry, with at least one step.
+    let at = cycle[cycle.len() - 1].clone();
+    let returned = cycle.len() > 1 && at.node == entry.node && at.bits == entry.bits;
+    if !returned {
+        let from = single(cx, product, &at)?;
+        let into = arrive(cx, &entry)?;
+        let mut walk = path(cx, product, &from, &part, &t, &into)?;
+        let last = walk.len() - 1;
+        walk[last] = entry.clone();
+        cycle.extend(walk.into_iter().skip(1));
+    }
+    cycle.pop();
+    let stuttering = cycle.iter().all(|p| p.bits == entry.bits);
+    if stuttering {
+        cycle.truncate(1);
+    }
+    prefix.pop();
+    let back_to = prefix.len();
+    prefix.extend(cycle);
+    let states = prefix
+        .iter()
+        .map(|p| dialect::decode(cx, &p.bits))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Lasso {
+        property: name.to_owned(),
+        states,
+        back_to,
+        stuttering,
+    })
+}
+
+/// Searches the closed search of `cx` for a behavior that violates one of
+/// `properties`, in their order: `row` then reports it, and the trace is its
+/// candidate. A row without one names the properties that hold.
+///
+/// # Errors
+///
+/// As [`check`].
+pub(crate) fn step(
+    cx: &mut Cx<'_>,
+    properties: &[Property],
+    row: &mut Row,
+) -> Result<Option<Trace>, Error> {
+    for property in properties {
+        let Some(lasso) = check(cx, property)? else {
+            continue;
+        };
+        let ending = if lasso.stuttering {
+            Ending::Stuttering {
+                property: lasso.property,
+            }
+        } else {
+            Ending::Lasso {
+                back_to: lasso.back_to,
+                property: lasso.property,
+            }
+        };
+        row.insert("verdict", ending.verdict())
+            .insert("ending", ending.to_json());
+        return Ok(Some(Trace {
+            variables: cx.model.names.clone(),
+            states: lasso.states,
+            ending,
+        }));
+    }
+    let names = properties
+        .iter()
+        .map(|property| Json::from(property.name.as_str()))
+        .collect();
+    row.insert("temporal_properties", Json::Array(names));
+    Ok(None)
+}

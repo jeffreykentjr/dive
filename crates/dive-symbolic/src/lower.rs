@@ -242,14 +242,15 @@ impl Lower<'_> {
         Ok((e, b))
     }
 
-    /// The frame for applying `def` to `args` from `env`.
-    fn frame(&mut self, def: DefId, args: &[Arg], env: &Rc<Env>) -> R<Rc<Env>> {
+    /// A passed operator closes over the frame where it was named. Its
+    /// actual arguments instead refer to the caller, even after forwarding.
+    fn frame(&self, def: DefId, args: &[Arg], caller: &Rc<Env>, lexical: &Rc<Env>) -> R<Rc<Env>> {
         let input = self.input;
         let d = input.ir.def(def);
         let parent = match d.scope {
             DefScope::TopLevel => None,
             DefScope::Local { parent } | DefScope::Inline { parent } => {
-                let mut e = env.clone();
+                let mut e = lexical.clone();
                 while e.def != parent {
                     e = e.parent.clone().ok_or_else(|| {
                         format!(
@@ -265,8 +266,8 @@ impl Lower<'_> {
         let mut slots = BTreeMap::new();
         for (i, arg) in args.iter().enumerate() {
             let binding = match arg {
-                Arg::Expr { expr, .. } => Binding::Thunk(*expr, env.clone()),
-                Arg::Op { op, .. } => Binding::Op(op.clone(), env.clone()),
+                Arg::Expr { expr, .. } => Binding::Thunk(*expr, caller.clone()),
+                Arg::Op { op, .. } => Binding::Op(op.clone(), caller.clone()),
             };
             slots.insert(
                 u32::try_from(i).map_err(|_| "too many parameters")?,
@@ -280,10 +281,7 @@ impl Lower<'_> {
     fn resolve(callee: &OpRef, env: &Rc<Env>) -> R<(OpRef, Rc<Env>)> {
         match callee {
             OpRef::Param(r) => match Self::local(env, r.up, r.slot.0)?.1 {
-                Some(Binding::Op(op, at)) => {
-                    // Arguments are evaluated where they are written.
-                    Self::resolve(&op, &at).map(|(op, _)| (op, at))
-                }
+                Some(Binding::Op(op, at)) => Self::resolve(&op, &at),
                 _ => Err("operator parameter".into()),
             },
             other => Ok((other.clone(), env.clone())),
@@ -637,7 +635,6 @@ impl Lower<'_> {
                 }
                 self.t(Term::Record(out))
             }
-            // `[a : S, b : T]` as a map over binds; the ADR has no record set.
             Expr::RecordSet(fields) => {
                 let mut binds = Vec::new();
                 let mut body = Vec::new();
@@ -648,7 +645,7 @@ impl Lower<'_> {
                     body.push((f.name.to_string(), self.t(Term::Bound(bind))));
                 }
                 let body = self.t(Term::Record(body));
-                self.t(Term::Map { binds, body })
+                self.t(Term::Product { binds, body })
             }
             Expr::FcnSet { domain, range } => {
                 let a = self.value(*domain, env)?;
@@ -705,7 +702,7 @@ impl Lower<'_> {
                     body.push(self.t(Term::Bound(bind)));
                 }
                 let body = self.t(Term::Tuple(body));
-                self.t(Term::Map { binds, body })
+                self.t(Term::Product { binds, body })
             }
             other => return Err(format!("construct {}", other.tag())),
         })
@@ -850,7 +847,7 @@ impl Lower<'_> {
 
     fn apply(&mut self, callee: &OpRef, args: &[Arg], env: &Rc<Env>) -> R<TermId> {
         let input = self.input;
-        let (op, _) = Self::resolve(callee, env)?;
+        let (op, lexical) = Self::resolve(callee, env)?;
         let values = |s: &mut Self| -> R<Vec<TermId>> {
             args.iter()
                 .map(|a| match a {
@@ -880,7 +877,7 @@ impl Lower<'_> {
                 if input.ir.def(d).recursive {
                     return Err("recursive operator".into());
                 }
-                let frame = self.frame(d, args, env)?;
+                let frame = self.frame(d, args, env, &lexical)?;
                 self.value(input.ir.def(d).body, &frame)
             }
             _ => Err("operator reference".into()),
@@ -1007,7 +1004,7 @@ impl Lower<'_> {
                 Ok(paths)
             }
             Expr::Def(d) if !input.overrides.contains_key(d) => {
-                let frame = self.frame(*d, &[], env)?;
+                let frame = self.frame(*d, &[], env, env)?;
                 self.unchanged(input.ir.def(*d).body, &frame, path)
             }
             _ => Err("UNCHANGED of a general expression".into()),
@@ -1254,7 +1251,9 @@ impl Lower<'_> {
                 out.extend(self.act(*other, env, no)?);
                 Ok(out)
             }
-            Expr::Let { body, .. } | Expr::Label { body, .. } => self.act(*body, env, path),
+            Expr::Let { body, .. } | Expr::Label { body, .. } | Expr::Selected(body) => {
+                self.act(*body, env, path)
+            }
             Expr::Quant {
                 kind: IrQuant::Forall,
                 bounds,
@@ -1287,15 +1286,25 @@ impl Lower<'_> {
                     _ => self.guard(id, env, path),
                 }
             }
+            // A module definition which TLC computed at startup is a
+            // single Boolean test. Its witnesses do not generate branches.
+            // Even an unused LET that reads state can prevent that startup
+            // evaluation. An inline LET definition still splits as written.
+            Expr::Def(d)
+                if ir.node(id).level == dive_ir::Level::Constant
+                    && !crate::branches::names_state(ir, *d) =>
+            {
+                self.guard(id, env, path)
+            }
             Expr::Def(d) if ir.def(*d).std.is_none() && !input.overrides.contains_key(d) => {
                 if ir.def(*d).recursive {
                     return Err("recursive action".into());
                 }
-                let frame = self.frame(*d, &[], env)?;
+                let frame = self.frame(*d, &[], env, env)?;
                 self.act(ir.def(*d).body, &frame, path)
             }
             Expr::Apply { callee, args } => {
-                let (op, _) = Self::resolve(callee, env)?;
+                let (op, lexical) = Self::resolve(callee, env)?;
                 match op {
                     OpRef::Def(d)
                         if ir.def(d).std.is_none() && !input.overrides.contains_key(&d) =>
@@ -1303,7 +1312,7 @@ impl Lower<'_> {
                         if ir.def(d).recursive {
                             return Err("recursive action".into());
                         }
-                        let frame = self.frame(d, args, env)?;
+                        let frame = self.frame(d, args, env, &lexical)?;
                         self.act(ir.def(d).body, &frame, path)
                     }
                     _ => self.guard(id, env, path),
@@ -1409,6 +1418,10 @@ fn map_term(term: &Term, f: &mut impl FnMut(TermId) -> TermId) -> Term {
             binds: binds.iter().map(|(b, d)| (*b, f(*d))).collect(),
             body: f(*body),
         },
+        T::Product { binds, body } => T::Product {
+            binds: binds.iter().map(|(b, d)| (*b, f(*d))).collect(),
+            body: f(*body),
+        },
         T::SetOp(o, a, b) => T::SetOp(*o, f(*a), f(*b)),
         T::BigUnion(a) => T::BigUnion(f(*a)),
         T::Member(a, b) => T::Member(f(*a), f(*b)),
@@ -1468,6 +1481,16 @@ fn build(input: &SymbolicInput) -> R<System> {
     }
     if !input.action_constraints.is_empty() {
         return Err("ACTION_CONSTRAINT".into());
+    }
+    if let Some(property) = input
+        .step_properties
+        .as_ref()
+        .and_then(|steps| steps.first())
+    {
+        return Err(format!("action property {}", property.name));
+    }
+    if let Some(property) = input.init_properties.first() {
+        return Err(format!("initial property {}", property.name));
     }
     let ir = input.ir.clone();
     let root = |e: ExprId| -> Rc<Env> {

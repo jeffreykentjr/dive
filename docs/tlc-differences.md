@@ -772,6 +772,14 @@ With `INVARIANT InvAlpha InvZeta`, the pinned TLC reports `InvZeta` after 2 stat
 
 **What dive does.** In the default profile, dive explores sets in the canonical order, as it does for `CHOOSE`, so the whole default profile is independent of the module text. Complete searches give the same states, totals and depth as TLC. Only *which* of several violations at the same depth is reported first, and the counts and the depth at that stop, can differ: at a stop, depth is the deepest level admitted before the stop, so it depends on order like the counts. `--compat=tlc` reproduces TLC's order.
 
+**Symbolic strategies.** `dive check --strategy symbolic` and
+`symbolic-path` expand a whole depth at once and keep no queue order. Where
+several violations lie at one depth, they report an invariant first, then a
+deadlock, then an action property. TLC reports whichever its queue reaches
+first, so it can report a deadlock (exit 11) or an action property (exit 13)
+where these strategies report an invariant (exit 12), and an action property
+where they report a deadlock. The depth and the trace length are the same.
+
 **Measured.** These Examples models report the same violated property, depth
 and counterexample length as TLC in the default profile, and only the counts at
 the stop differ. Under `--compat=tlc` they agree with TLC. The order of
@@ -1686,6 +1694,12 @@ The symbolic strategies count the same way in both profiles: with
 `s = [a : {1, 2}]` held in a variable, `x' \in s \cup {[a |-> 1]}` generates
 7 states where TLC generates 10.
 
+The same counts apply to `x' \in UNION {s, {[a |-> 1]}}` when `x` starts at
+`[a |-> 0]` and `s` stays fixed. TLC generates 10 states. Core and the
+symbolic strategy generate 7 in both profiles. All find 3 distinct states
+at depth 2. If both inner sets are explicit record lists, as in
+`UNION {{[a |-> 1]}, {[a |-> 1], [a |-> 2]}}`, TLC also generates 7.
+
 This can also change the initial count. With
 `Init == x \in ([a : {0}] \cup [a : {0,1}])` and `Next == UNCHANGED x`,
 TLC emits `[a |-> 0]` twice and reports five generated states. Default Core
@@ -1778,8 +1792,8 @@ Next == Use(x = 0 \/ x = 0)
 TLC evaluates `p` once for `p = TRUE` and then reuses that Boolean for the
 second conjunct, so it emits one successor. Without the first conjunct, TLC
 expands `x = 0 \/ x = 0` as an action and emits two identical successors.
-dive always expands an argument used as an action, whatever an earlier
-conjunct evaluated, so it emits two identical successors in both cases.
+Core and symbolic search expand an argument used as an action, whatever an earlier
+conjunct evaluated, so each emits two identical successors in both cases.
 
 With `Init == x = 0`, TLC generates 2 states for this `Next` and dive 3, with
 the same 1 distinct state, depth 1 and successful verdict. Nothing else
@@ -1898,8 +1912,9 @@ and leaves functions on the other sets we tried, such as `{1, 3}`, unchanged.
 
 | Mode | Behavior |
 |---|---|
-| **Default** | Symbolic checking leaves the value unchanged. `dive check` does so for a record, and stops on a tuple or a function on an interval. |
-| `--compat=tlc` | Symbolic checking reports `unsupported` for a tuple, a record, or a function on an empty domain or on consecutive integers. TLC accepts some such domains written as sets, such as `{0, 1}`. `dive check` accepts the record. |
+| **Default** | Core and symbolic checking leave the value unchanged. |
+| `--compat=tlc` | Symbolic checking reports `unsupported` for a tuple, a record, or a function on an empty domain or on consecutive integers. TLC accepts some such domains written as sets, such as `{0, 1}`. Core accepts the record and reports an evaluation error for the tuple and the function on `1..2`. For `2..3`, Core reports `unsupported` when independent replay cannot confirm the error. |
+
 ## D-071: A constant that is both substituted and a target
 
 ```tla
@@ -1922,6 +1937,14 @@ CONSTANTS
 dive reads `H` as the body of `B`, which is 1, and `B` as `E`, which is 4.
 TLC reads 1 for both, because computing the constant `H` overwrites the entry
 on `B`. This holds under `--compat=tlc` too.
+
+A module-scoped value can also be a target. For example, replace
+`B <- [M] E` with `B = [M] 4`. In the default profile, `H` still reads 1
+and `B` reads 4. With a declared `CONSTANT H`, TLC can overwrite the value
+on `B` while computing `H`. For this value assignment, `--compat=tlc`
+follows TLC and can report 1 for both. If the body of `B` is a numeral or
+string literal, such as `B == 1`, both profiles and TLC read 4 for both
+names.
 
 ---
 
@@ -2818,3 +2841,24 @@ elements of a set. A model such as `\E i \in {1, 2} : i = 1 \/ 1 \div (i - 2) = 
 passes TLC and reports `inconclusive` here. So does a comparison such as
 `{1} = {"a", "b"}`, which TLC settles by size. Check it with the default
 strategy.
+
+## D-073 `--init` and `--next` replace a `SPECIFICATION`
+
+`--init` and `--next` name the initial and next-state predicates on the command
+line, as in Apalache. Where the configuration has a `SPECIFICATION`, Apalache
+ignores both options. dive does what they say: together they replace the
+`SPECIFICATION`, its fairness included, and one without the other is a usage
+error, because a `SPECIFICATION` has no statement for the other predicate to
+keep. Where that `SPECIFICATION` assumes fairness and the configuration has a
+`PROPERTY`, dive refuses the run as `unsupported`: the property would be
+checked without the fairness. TLC has no such options.
+
+## D-074 Initial function guard errors
+
+For `f == [i \in 0..1 |-> 1 \div i = 1]`, the initial predicate
+`f[1] /\ x = 1` can fail because building the function evaluates its
+entry at zero. Both tools stop with exit 75 before generating a state.
+TLC classifies this error as `TLC_FINGERPRINT_EXCEPTION` (2147).
+Core in both profiles reports `TLC_NESTED_EXPRESSION` (2103) with
+`tlc.verified` false and the division error in the message. When `x` is
+the only variable, `x = 1 /\ f[1]` evaluates only the selected entry.

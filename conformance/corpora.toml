@@ -878,6 +878,14 @@ path = "conformance/corpus/isfinite-nonset"
 license = "MIT"
 layout = "examples-manifest"
 
+# Constants left open (#1974): TLC on each family written with its constants
+# as variables.
+[[corpus]]
+id = "symbolic-const-init"
+path = "conformance/corpus/symbolic-const-init"
+license = "MIT"
+layout = "examples-manifest"
+
 # Configurations with ALIAS, which the symbolic strategies accept (#1984).
 [[corpus]]
 id = "symbolic-alias"
@@ -1033,6 +1041,13 @@ path = "conformance/corpus/symbolic-step"
 license = "MIT"
 layout = "examples-manifest"
 
+# Temporal properties under fairness in the symbolic strategy (#1973).
+[[corpus]]
+id = "symbolic-temporal"
+path = "conformance/corpus/symbolic-temporal"
+license = "MIT"
+layout = "examples-manifest"
+
 # A specification used as a property: refinement in the symbolic strategies.
 [[corpus]]
 id = "symbolic-refinement"
@@ -1044,6 +1059,20 @@ layout = "examples-manifest"
 [[corpus]]
 id = "symbolic-quantified-guard"
 path = "conformance/corpus/symbolic-quantified-guard"
+license = "MIT"
+layout = "examples-manifest"
+
+# Zero-argument definitions that SANY levels constant and that name a variable.
+[[corpus]]
+id = "symbolic-let-level"
+path = "conformance/corpus/symbolic-let-level"
+license = "MIT"
+layout = "examples-manifest"
+
+# Guards that apply a function defined at the top level.
+[[corpus]]
+id = "symbolic-function-guard"
+path = "conformance/corpus/symbolic-function-guard"
 license = "MIT"
 layout = "examples-manifest"
 
@@ -1081,5 +1110,48 @@ layout = "examples-manifest"
 [[corpus]]
 id = "standard-operator-copies"
 path = "conformance/corpus/standard-operator-copies"
+license = "MIT"
+layout = "examples-manifest"
+
+# Constants too large to enumerate that no action enumerates, graded against
+# the pinned TLC.
+[[corpus]]
+id = "startup-large-set"
+path = "conformance/corpus/startup-large-set"
+license = "MIT"
+layout = "examples-manifest"
+
+# A module-scoped value on a definition a substitution also targets (#2270 review).
+[[corpus]]
+id = "scoped-value-target"
+path = "conformance/corpus/scoped-value-target"
+license = "MIT"
+layout = "examples-manifest"
+
+# Action guards selected by label or position (#2265).
+[[corpus]]
+id = "symbolic-selectors"
+path = "conformance/corpus/symbolic-selectors"
+license = "MIT"
+layout = "examples-manifest"
+
+# Guards the configuration replaces by a definition that holds in two ways (#2271).
+[[corpus]]
+id = "replaced-guard"
+path = "conformance/corpus/replaced-guard"
+license = "MIT"
+layout = "examples-manifest"
+
+# A function replacement is a test in Init and branches in Next (#2271).
+[[corpus]]
+id = "indexed-init-guard"
+path = "conformance/corpus/indexed-init-guard"
+license = "MIT"
+layout = "examples-manifest"
+
+# LET operators and LAMBDAs forwarded through two operator parameters (#2267).
+[[corpus]]
+id = "symbolic-operator-frames"
+path = "conformance/corpus/symbolic-operator-frames"
 license = "MIT"
 layout = "examples-manifest"

@@ -119,6 +119,52 @@ fn a_changed_recursive_step_is_caught() -> Checked {
     Ok(())
 }
 
+/// In a value position, all remaining states reach the base case.
+/// Stopping before the last state would hide the failing invariant.
+#[test]
+fn boolean_operands_can_end_recursion() -> Checked {
+    for (name, body) in [
+        ("or", r"k = 0 \/ R(k - 1)"),
+        ("implies", "k # 0 => R(k - 1)"),
+        ("and", r"~(k # 0 /\ ~R(k - 1))"),
+    ] {
+        let source = format!(
+            r"---- MODULE Recursion ----
+EXTENDS Integers
+VARIABLE x
+RECURSIVE R(_)
+R(k) == {body}
+Init == x = 0
+Next == x < 2 /\ x' = x + 1
+TypeInvariant == x \in 0..2
+Holds == R(x)
+Fails == R(x) => x < 2
+===="
+        );
+        for (inv, status) in [("Holds", Status::Success), ("Fails", Status::Violation)] {
+            // The finite chain ends at x = 2. Match the TLC invariant run.
+            let dir = written(name, &source, &format!("{inv}\nCHECK_DEADLOCK FALSE"))?;
+            for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+                let (got, row) = run(
+                    dir.0.join("Recursion.tla"),
+                    dir.0.join("Recursion.cfg"),
+                    strategy,
+                )?;
+                assert_eq!(got, status, "{name} {inv} {row:?}");
+                assert_eq!(field(&row, "depth")?, &Json::from(3_u64));
+                if inv == "Holds" {
+                    for key in ["distinct", "generated"] {
+                        assert_eq!(field(&row, key)?, &Json::from(3_u64));
+                    }
+                } else {
+                    assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// A recursion nothing ends is refused by the operator's name, not cut short.
 #[test]
 fn an_endless_recursion_is_refused_by_name() -> Checked {
@@ -134,30 +180,22 @@ fn an_endless_recursion_is_refused_by_name() -> Checked {
     Ok(())
 }
 
-/// TLC reports the deadlock of `Countdown`, whose action is a `RECURSIVE`
-/// operator. Core cannot replay it, so the compiled strategy, which takes a
-/// deadlock trace from Core, says so.
+/// Both strategies must return the deadlock that TLC finds, including
+/// the compiled strategy which obtains its witness from Core.
 #[test]
 fn a_deadlock_through_a_recursive_action() -> Checked {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../conformance/corpus/symbolic-recursion/specifications/Countdown");
-    let check = |strategy| {
-        run(
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let (status, row) = run(
             dir.join("Countdown.tla"),
             dir.join("Deadlock.cfg"),
             strategy,
-        )
-    };
-    let (status, row) = check(Strategy::Symbolic)?;
-    assert_eq!(status, Status::Violation, "{row:?}");
-    assert_eq!(field(&row, "verdict")?, &Json::from("deadlock"));
-    assert_eq!(field(&row, "depth")?, &Json::from(3_u64));
-    let (status, row) = check(Strategy::compiled(1))?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    let reason = format!("{:?}", field(&row, "reason")?);
-    assert!(
-        reason.contains("Core cannot replay the compiled finding"),
-        "{reason}"
-    );
+        )?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(field(&row, "verdict")?, &Json::from("deadlock"));
+        assert_eq!(field(&row, "depth")?, &Json::from(3_u64));
+        assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+    }
     Ok(())
 }

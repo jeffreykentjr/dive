@@ -20,6 +20,7 @@ use crate::path::{self, InferredPathDialect};
 use crate::property::infer;
 use crate::report::Row;
 use crate::search;
+use crate::temporal;
 use crate::witness::Trace;
 
 /// The most layouts one check searches. Every trial adds an alternative to
@@ -40,7 +41,11 @@ pub fn search(
 ) -> Result<(Row, Option<Trace>), Error> {
     over_layouts(input, limits, |cx| {
         cx.image_threads = image_threads;
-        search::step(cx)
+        let (mut row, mut trace) = search::step(cx)?;
+        if trace.is_none() && !input.temporal.is_empty() {
+            trace = temporal::step(cx, &input.temporal, &mut row)?;
+        }
+        Ok((row, trace))
     })
 }
 
