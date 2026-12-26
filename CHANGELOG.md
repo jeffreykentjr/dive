@@ -13,6 +13,7 @@ are in git history.
 - The symbolic strategies count witnesses of a replaced existential or indexed guard in `Next` and detect a division by zero in a later witness.
 - `--run-dir DIR` writes each counterexample of a symbolic strategy as a TLA+ module, TLC `-tool` output, ITF and the trace `dive validate-trace` reads.
 - The symbolic strategies read a guard that applies a function defined at the top level, such as `CanServe[e, c]`, and count a lookup in a function computed at start-up as one test.
+- Symbolic, compiled and bounded checks could report success after assigning a nonempty tuple, a nonempty record or a number to a function with an empty domain. They now check each such assignment.
 - Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.
 - Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
 

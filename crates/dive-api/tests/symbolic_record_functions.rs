@@ -302,3 +302,68 @@ fn a_scalar_record_equals_the_function_on_its_fields_as_core_says() -> Checked {
     }
     Ok(())
 }
+
+/// A field with no state bits still has a domain. A counter supplies
+/// bits for compiled search and exercises an assignment after one step.
+#[test]
+fn empty_function_assignments_check_every_alternative() -> Checked {
+    let dir = folder("empty-function")?;
+    std::fs::write(
+        dir.0.join("M.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    for (initial, update, valid) in [
+        ("<<>>", "(<<>> @@ <<>>)", true),
+        ("Nil", "<<>>", true),
+        ("42", "Nil", false),
+        ("<<1>>", "Nil", false),
+        ("Nil", "<<1>>", false),
+        ("Nil", "[a |-> 1]", false),
+        ("Nil", "IF tick = 1 THEN <<1>> ELSE <<>>", false),
+    ] {
+        for nested in [false, true] {
+            let (bound, init, next) = if nested {
+                (
+                    "[1..2 -> [{} -> {0}]]",
+                    format!(r"[j \in 1..2 |-> ({initial})]"),
+                    format!("[f EXCEPT ![2] = ({update})]"),
+                )
+            } else {
+                ("[{} -> {0}]", initial.to_owned(), update.to_owned())
+            };
+            let module = format!(
+                r"---- MODULE M ----
+EXTENDS Naturals, TLC
+VARIABLES f, tick
+Nil == [i \in {{}} |-> 1]
+Init == /\ f = {init} /\ tick = 0
+Next == /\ tick < 2 /\ tick' = tick + 1 /\ f' = {next}
+TypeOK == /\ f \in {bound} /\ tick \in 0..2
+====
+"
+            );
+            std::fs::write(dir.0.join("M.tla"), &module)?;
+            let path = Strategy::symbolic_path(vec![5], None, symbolic::PathReceipt::default());
+            for strategy in [Strategy::Symbolic, Strategy::compiled(1), path.clone()] {
+                let bounded = strategy == path;
+                let (status, row) = symbolic(&dir.0, strategy)?;
+                if valid {
+                    assert_eq!(status, Status::Success, "{module} {row:?}");
+                    if !bounded {
+                        for key in ["generated", "distinct", "depth"] {
+                            assert_eq!(field(&row, key)?, &Json::from(3_u64), "{row:?}");
+                        }
+                    }
+                } else {
+                    assert_eq!(status, Status::Unsupported, "{module} {row:?}");
+                    assert_eq!(
+                        field(&row, "reason")?,
+                        &Json::from("function domain mismatch"),
+                        "{module} {row:?}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
