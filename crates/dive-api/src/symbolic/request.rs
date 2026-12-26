@@ -254,6 +254,8 @@ pub struct Budget {
     /// The validated finding to report if the budget stops the check while
     /// a search that could only replace it is still running.
     pub(super) fallback: Fallback,
+    /// Replaced for every call to the supervisor, even on a cloned request.
+    pub(super) trace_stage: super::files::TraceStage,
 }
 
 /// Where a strategy holds a [`Held`] finding for the supervisor.

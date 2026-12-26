@@ -660,6 +660,11 @@ first, or found by an exact Core search for a deadlock or several failing
 invariants; `witness_strategy` says which, and the trace is validated either
 way.
 
+For a compiled check with `--trace`, dive stages the validated trace beside
+the requested file. If a deadline or interrupt stops the check during the
+write or sync, dive removes the temporary file and leaves the destination
+unchanged. Only an accepted result replaces the destination.
+
 ## Population counts
 
 ```sh
