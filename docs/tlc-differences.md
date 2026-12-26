@@ -1971,7 +1971,7 @@ non-string argument".
 
 | Mode | Behavior |
 |---|---|
-| **Default** | The record is unchanged, in Core and in symbolic checking. |
+| **Default** | Core, symbolic checking and trace replay leave the record unchanged. |
 | `--compat=tlc` | Core and symbolic checking report `unsupported`. |
 
 A key that TLA+ does not decide, such as `1`, `TRUE` or `<<"a">>`, is an error
