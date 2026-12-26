@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic search accepts a Boolean field of a literal record as an action guard, such as `[a |-> TRUE, b |-> 2].a`.
+
 - `--run-dir DIR` writes each counterexample of a symbolic strategy as a TLA+ module, TLC `-tool` output, ITF and the trace `dive validate-trace` reads.
 - The symbolic strategies read a guard that applies a function defined at the top level, such as `CanServe[e, c]`, and count a lookup in a function computed at start-up as one test.
 - Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.
