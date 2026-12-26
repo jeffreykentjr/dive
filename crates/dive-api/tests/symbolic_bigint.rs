@@ -696,6 +696,13 @@ fn strategy(
             name: parsed["ending"]["name"].as_str().unwrap_or("").to_owned(),
             depth: usize::try_from(parsed["depth"].as_u64().unwrap_or(0)).unwrap_or(0),
         },
+        Status::Violation if text("verdict") == "evaluation-error" => {
+            crate::symbolic_golden::evaluation(status, row, 76, true);
+            Answer::NoVerdict {
+                kind: text("verdict"),
+                reason: text("reason"),
+            }
+        }
         Status::Unsupported | Status::Stopped => Answer::NoVerdict {
             kind: text("verdict"),
             reason: text("reason"),
@@ -846,6 +853,16 @@ fn compare(model: &Model, folder: &Path, tally: &mut Tally) -> Checked<()> {
                 // A cfg file Core rejects has no model to check.
                 (Answer::Success { .. } | Answer::Violation { .. }, _) if rejected => {
                     finding(format!("{label} {answer:?}, Core rejected the cfg file"));
+                }
+                (Answer::NoVerdict { kind, .. }, _) if kind == "evaluation-error" => {
+                    if matches!(&expected, Answer::NoVerdict { kind, .. } if kind == "evaluation-error")
+                    {
+                        tally.agreed += 1;
+                    } else {
+                        finding(format!(
+                            "{label} reported an evaluation error, Core {expected:?}"
+                        ));
+                    }
                 }
                 (Answer::NoVerdict { reason, kind }, _) => {
                     // The rejection names the reader's error.

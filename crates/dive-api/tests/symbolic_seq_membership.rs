@@ -2,7 +2,6 @@
 
 use crate::symbolic_golden;
 
-use dive_api::symbolic::Status;
 use symbolic_golden::Checked;
 
 const CORPUS: &str = "symbolic-seq-membership";
@@ -35,7 +34,7 @@ fn a_failing_operand_of_an_empty_sequence_is_not_success() -> Checked {
         let config = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n";
         let (core, status, row) = symbolic_golden::inline(name, &module, config)?;
         assert_ne!(core["verdict"], "success", "{set}: {core}");
-        assert_eq!(status, Status::Unsupported, "{set}: {row:?}");
+        symbolic_golden::evaluation(status, &row, 75, false);
     }
     Ok(())
 }
