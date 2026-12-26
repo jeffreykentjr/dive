@@ -333,6 +333,16 @@ pub fn static_set(cx: &mut Cx<'_>, value: &Value) -> Result<Vec<Key>, Error> {
     pyrepr::sorted(present)
 }
 
+/// A singleton Boolean domain still has one spare bit pattern. That
+/// pattern never denotes a value. Reject an empty or all-padding atom.
+fn boolean_domain(atom: &Atom) -> bool {
+    atom.0.keys().any(|key| matches!(key, Key::Bool(_)))
+        && atom
+            .0
+            .keys()
+            .all(|key| matches!(key, Key::Bool(_) | Key::Padding(_)))
+}
+
 /// `value` as a Boolean expression: a Boolean expression, or a scalar over
 /// `FALSE` and `TRUE`, such as a variable whose layout is `BOOLEAN`. Base
 /// body of the [`boolean`](crate::dialect::Dialect::boolean) hook.
@@ -343,15 +353,11 @@ pub fn static_set(cx: &mut Cx<'_>, value: &Value) -> Result<Vec<Key>, Error> {
 pub fn boolean(cx: &mut Cx<'_>, value: &Value) -> Result<Bdd, Error> {
     match value {
         Value::Bool(function) => Ok(function.clone()),
-        Value::Atom(atom)
-            if !atom.0.is_empty() && atom.0.keys().all(|key| matches!(key, Key::Bool(_))) =>
-        {
-            Ok(atom
-                .0
-                .get(&Key::Bool(true))
-                .cloned()
-                .unwrap_or_else(|| cx.manager.constant(false)))
-        }
+        Value::Atom(atom) if boolean_domain(atom) => Ok(atom
+            .0
+            .get(&Key::Bool(true))
+            .cloned()
+            .unwrap_or_else(|| cx.manager.constant(false))),
         _ => Err(Error::refusal("expected a Boolean expression")),
     }
 }
@@ -574,13 +580,7 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
     let bridged;
     let right = match (left, right) {
         // A spare layout code is no value, so it does not stop the bridge.
-        (Value::Atom(atom), Value::Bool(function))
-            if atom.0.keys().any(|key| matches!(key, Key::Bool(_)))
-                && atom
-                    .0
-                    .keys()
-                    .all(|key| matches!(key, Key::Bool(_) | Key::Padding(_))) =>
-        {
+        (Value::Atom(atom), Value::Bool(function)) if boolean_domain(atom) => {
             bridged = boolean_atom(cx, function)?;
             &bridged
         }
