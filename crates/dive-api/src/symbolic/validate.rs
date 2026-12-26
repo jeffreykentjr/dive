@@ -134,7 +134,7 @@ pub(super) const FORGED: &str = "ForgedCandidate";
 
 /// Under test, the candidate of a module named [`FORGED`] loses its last
 /// state, so its ending no longer holds and the validator rejects it.
-/// ForgedLater loses a state only on the second, longer path.
+/// `ForgedLater` loses a state only on the second, longer path.
 #[cfg(test)]
 pub(super) fn candidate(revision: &Revision, mut trace: Json) -> Json {
     let name = revision.module.file_stem();
