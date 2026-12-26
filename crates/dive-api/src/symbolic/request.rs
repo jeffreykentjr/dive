@@ -349,6 +349,9 @@ pub struct CheckRequest {
     pub verify_predicate: Option<PathBuf>,
     /// Where to write the first counterexample (`--trace`).
     pub trace: Option<PathBuf>,
+    /// Save a validated behavior or counterexample from a symbolic path
+    /// search (`--example-trace`). Mutually exclusive with `trace`.
+    pub example_trace: Option<PathBuf>,
     /// The resource budget.
     pub budget: Budget,
     /// The local proof key.
@@ -371,6 +374,7 @@ impl CheckRequest {
             write_predicate: None,
             verify_predicate: None,
             trace: None,
+            example_trace: None,
             budget: Budget::default(),
             proof_key: ProofKey::default(),
             ablation: Ablation::default(),

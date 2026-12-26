@@ -1,0 +1,157 @@
+//! Bounded examples are independently validated without changing the verdict.
+
+use std::path::Path;
+use std::process::{Command, Output};
+
+use serde_json::Value;
+
+type Checked = Result<(), Box<dyn std::error::Error>>;
+
+const MODULE: &str = r"---- MODULE Path ----
+EXTENDS Naturals
+VARIABLE x
+TypeOK == x \in 0..3
+Init == x = 0
+Next == x' = (x + 1) % 4
+Bad == x < 2
+Stop == x < 2 /\ x' = x + 1
+Stay == UNCHANGED x
+Empty == x > 0
+Exclude == x' # 2
+====
+";
+
+fn dive(dir: &Path, args: &[&str]) -> std::io::Result<Output> {
+    Command::new(env!("CARGO_BIN_EXE_dive"))
+        .env_remove("DIVE_COMPAT")
+        .current_dir(dir)
+        .args(args)
+        .output()
+}
+
+fn row(out: &Output, code: i32) -> Result<Value, Box<dyn std::error::Error>> {
+    assert_eq!(out.status.code(), Some(code), "{out:?}");
+    Ok(serde_json::from_slice(&out.stdout)?)
+}
+
+#[test]
+fn the_longest_admitted_example_replays() -> Checked {
+    let dir = std::env::temp_dir().join(format!("dive-cli-path-example-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("Path.tla"), MODULE)?;
+    let trace = dir.join("path.json");
+    for (next, extra, verdict, values) in [
+        ("Next", "", "bounded-safe", &[0, 1, 2, 3, 0, 1][..]),
+        ("Stop", "", "executions-too-short", &[0, 1, 2]),
+        ("Stay", "", "bounded-safe", &[0, 0, 0, 0, 0, 0]),
+        (
+            "Next",
+            "ACTION_CONSTRAINT Exclude",
+            "executions-too-short",
+            &[0, 1],
+        ),
+        ("Next", "CONSTRAINT Empty", "success", &[]),
+        ("Next", "INVARIANT Bad", "invariant-violation", &[0, 1, 2]),
+    ] {
+        std::fs::write(
+            dir.join("Path.cfg"),
+            format!("INIT Init\nNEXT {next}\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n{extra}\n"),
+        )?;
+        let args = [
+            "check",
+            "Path.tla",
+            "--strategy",
+            "symbolic-path",
+            "--path-bound",
+            "5",
+        ];
+        let out = dive(
+            &dir,
+            &[&args[..], &["--example-trace", "path.json"]].concat(),
+        )?;
+        let code = if verdict == "invariant-violation" {
+            12
+        } else {
+            0
+        };
+        let report = row(&out, code)?;
+        assert_eq!(report["verdict"], verdict, "{next} {extra}: {report}");
+        assert_eq!(report["example_available"], !values.is_empty());
+        let plain = row(&dive(&dir, &args)?, code)?;
+        for key in ["verdict", "model_proved", "completed_bounds", "query"] {
+            assert_eq!(report[key], plain[key], "{key}");
+        }
+        if values.is_empty() {
+            assert!(!trace.exists());
+            continue;
+        }
+        assert_eq!(report["trace_validated"], true, "{report}");
+        let saved: Value = serde_json::from_slice(&std::fs::read(&trace)?)?;
+        let states = saved["states"].as_array().ok_or("states")?;
+        assert_eq!(states.len(), values.len());
+        for (state, expected) in states.iter().zip(values) {
+            assert_eq!(state["values"]["x"], *expected);
+        }
+        let kind = if code == 0 { "behavior" } else { "invariant" };
+        assert_eq!(saved["ending"]["kind"], kind);
+        let replay = dive(
+            &dir,
+            &[
+                "validate-trace",
+                "Path.tla",
+                "--trace",
+                "path.json",
+                "--output",
+                "json",
+            ],
+        )?;
+        assert_eq!(row(&replay, 0)?["result"], "valid");
+        std::fs::remove_file(&trace)?;
+    }
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn a_path_example_is_separate_from_inputs_and_evidence() -> Checked {
+    let dir =
+        std::env::temp_dir().join(format!("dive-path-receipt-example-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("Path.tla"), MODULE)?;
+    std::fs::write(
+        dir.join("Path.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK\n",
+    )?;
+    let args = [
+        "check",
+        "Path.tla",
+        "--strategy",
+        "symbolic-path",
+        "--path-bound",
+        "2",
+        "--example-trace",
+    ];
+    for extra in [
+        &["Path.tla"][..],
+        &["Path.cfg"],
+        &["a.json", "--trace", "t.json"],
+        &["a.json", "--write-path-receipt", "./a.json"],
+    ] {
+        let out = dive(&dir, &[&args[..], extra].concat())?;
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+    }
+    assert_eq!(std::fs::read_to_string(dir.join("Path.tla"))?, MODULE);
+    for option in ["--write-path-receipt", "--verify-path-receipt"] {
+        let out = dive(
+            &dir,
+            &[&args[..], &["a.json", option, "proof.json"]].concat(),
+        )?;
+        let report = row(&out, 0)?;
+        assert_eq!(report["trace_validated"], true);
+        if option == "--verify-path-receipt" {
+            assert_eq!(report["receipt_rechecked"], true);
+        }
+    }
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}

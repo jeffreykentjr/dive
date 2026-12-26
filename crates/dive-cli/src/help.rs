@@ -53,6 +53,7 @@ Finite strategies:\n\
     --write-predicate FILE | --verify-predicate FILE\n\
     --recheck MODULE CFG         check another revision with symbolic (repeatable)\n\
     --refine-domains             learn set members for the symbolic layout\n\
+    --example-trace FILE         save a validated symbolic-path example or counterexample\n\
     --trace FILE                 write a validated counterexample\n\
     --max-orbits N               limit occupancy representations\n\
     --workers N                  1..8 workers for symbolic, compiled and auto (default 1)\n\

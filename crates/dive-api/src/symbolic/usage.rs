@@ -90,6 +90,8 @@ pub struct Flags {
     pub verify_predicate: bool,
     /// Whether `--trace` was given.
     pub trace: bool,
+    /// Whether `--example-trace` was given.
+    pub example_trace: bool,
     /// `--solver`.
     pub solver: bool,
 }
@@ -113,6 +115,7 @@ impl From<&CheckRequest> for Flags {
             write_predicate: request.write_predicate.is_some(),
             verify_predicate: request.verify_predicate.is_some(),
             trace: request.trace.is_some(),
+            example_trace: request.example_trace.is_some(),
             ..Self::default()
         };
         match &request.strategy {
@@ -226,6 +229,14 @@ pub fn usage(flags: &Flags) -> Result<(), UsageError> {
         .is_some_and(|workers| !(1..=8).contains(&workers))
     {
         return refuse("--workers expects an integer from 1 to 8");
+    }
+    if flags.example_trace {
+        if strategy != StrategyKind::SymbolicPath {
+            return refuse("--example-trace requires --strategy symbolic-path");
+        }
+        if flags.trace {
+            return refuse("--example-trace cannot be combined with --trace");
+        }
     }
     if flags.property_proof.is_some() && strategy != StrategyKind::Symbolic {
         return refuse("--property-proof cannot be combined with another strategy");
