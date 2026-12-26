@@ -432,7 +432,8 @@ Bad == \A m \in msgs : m.voters = {}
     for (prop, expected) in [("Safe", Status::Success), ("Bad", Status::Violation)] {
         let cfg = format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {prop}\nCHECK_DEADLOCK FALSE\n");
         let folder = Folder::new("sent-record", module, &cfg)?;
-        folder.agrees_with_core(3)?;
+        // The two transitions reach a terminal state at depth three.
+        folder.agrees_with_core(2)?;
         let mut request = CheckRequest::new(
             folder.file("Model.tla"),
             folder.file("Model.cfg"),
