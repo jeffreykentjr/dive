@@ -278,6 +278,71 @@ class Runner(unittest.TestCase):
             self.assertIn("mismatch", r.stderr)
 
 
+class ScaleRecord(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = temp.name
+        self.out = os.path.join(self.root, "record.json")
+        self.script = os.path.join(RECORDS, "y2record.py")
+        self.rows = {r["id"]: r for r in y2lib.load_manifest()["rows"]}
+        self.host = {"cpu": "A", "machine": "x86_64", "kernel": "test", "cpus": [0, 1, 2, 3]}
+
+    def shard(self, rid, info=None, sample=None, empty=False):
+        folder = tempfile.mkdtemp(dir=self.root)
+        data = {"engine": "rust", "source": "0" * 40, "dirty": False, "tier": "short", "only": rid,
+                "threads": [1], "host": self.host, "timeout_factor": 1.0, "sha256": {"dive": "1" * 64},
+                "started": "2026-12-09T00:00:00Z",
+                "manifest_sha256": hashlib.sha256(read(y2lib.MANIFEST, "rb")).hexdigest()}
+        data.update(info or {})
+        with open(os.path.join(folder, "hostinfo.json"), "w") as f:
+            json.dump(data, f)
+        row = {"id": rid, "engine": "rust", "threads": 1, "status": "ok", "exit": 0, "wall_s": 1.0,
+               "peak_rss_kib": 1000, "observed": self.rows[rid]["expect"]}
+        with open(os.path.join(folder, "runs.jsonl"), "w") as f:
+            if not empty:
+                f.write(json.dumps({**row, **(sample or {})}) + "\n")
+        return folder
+
+    def build(self, *dirs):
+        return run(self.script, "--out", self.out, *dirs, campaign_name="0.3")
+
+    def test_split_record_retains_commands_and_requires_consistent_provenance(self):
+        first = self.shard("tcommit-3")
+        second = self.shard("kvs-small", {"threads": [4]}, {"threads": 4})
+        result = self.build(first, second)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        commands = json.loads(read(self.out))["command"].splitlines()
+        self.assertEqual(json.loads(read(self.out))["measured_host"], self.host)
+        self.assertIn("--only tcommit-3 --threads 1", commands[0])
+        self.assertIn("--only kvs-small --threads 4", commands[1])
+        for override, msg in [({"host": dict(self.host, cpu="B")}, "host"),
+                              ({"sha256": {"dive": "2" * 64}}, "binary"), ({"timeout_factor": 2}, "timeout_factor")]:
+            with self.subTest(change=override):
+                result = self.build(first, self.shard("kvs-small", override))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(msg, result.stderr)
+
+    def test_incomplete_and_inconsistent_samples_cannot_pass(self):
+        for options, status in [({"empty": True}, "incomplete"), ({"sample": {"status": "skipped"}}, "incomplete"),
+                                ({"sample": {"observed": {"depth": 99}}}, "count-mismatch"),
+                                ({"sample": {"exit": 1}}, "failed")]:
+            with self.subTest(options=options):
+                result = self.build(self.shard("tcommit-3", **options))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                report = json.loads(read(self.out))
+                self.assertFalse(report["summary"]["all_ok"])
+                self.assertEqual(report["rows"][0]["status"], status)
+
+    def test_runner_preserves_existing_run_directory(self):
+        folder = self.shard("tcommit-3")
+        before = {name: read(os.path.join(folder, name)) for name in os.listdir(folder)}
+        result = run(os.path.join(REL, "node", "y2run.py"), "--out", folder, "--only", "tcommit-3")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("earlier run", result.stderr)
+        self.assertEqual(before, {name: read(os.path.join(folder, name)) for name in os.listdir(folder)})
+
+
 class Gains(unittest.TestCase):
     def test_stage_timings_do_not_become_process_wall_times(self):
         manifest = y2lib.load_manifest()
@@ -305,6 +370,7 @@ class Gains(unittest.TestCase):
 
         self.assertEqual(ratio(python), "3.0x")
         for other in (None, dict(python, host={"cpu": "different"}), dict(python, rows=[one]),
+                      dict(python, measured_host={"cpu": "other"}),
                       dict(python, rows=[dict(four, observed={"verdict": "success"})]),
                       dict(python, rows=[dict(four, workload="a different query")]),
                       dict(python, rows=[dict(four, wall_s=0)])):

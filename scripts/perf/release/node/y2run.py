@@ -205,6 +205,8 @@ def main():
     p.add_argument("--manifest", default=y2lib.MANIFEST)
     args = p.parse_args()
     args.out = os.path.abspath(args.out)
+    if any(os.path.exists(os.path.join(args.out, name)) for name in ("runs.jsonl", "hostinfo.json", "DONE")):
+        sys.exit("output directory contains an earlier run; select a fresh directory")
     manifest = y2lib.load_manifest(args.manifest)
     dive = os.path.abspath(args.dive)
     cache = os.environ.get("DIVE_CACHE_DIR", os.path.expanduser("~/.cache/dive"))
@@ -235,17 +237,18 @@ def main():
     dirty = bool(subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=REPO,
                                 capture_output=True, text=True).stdout.strip())
     files = {"dive": dive}
-    if any(row["id"] == "mongoraft-induction" for row in rows):
-        files["named_induction"] = base["named_induction"]
+    for helper in ("exporter", "ewd998_ring", "named_induction"):
+        if any("{" + helper + "}" in (row["command"] or []) for row in rows):
+            files[helper] = base[helper]
     info = {"engine": ENGINE, "source": head, "dirty": dirty, "manifest_sha256": sha256(args.manifest),
             "tier": args.tier, "only": args.only, "threads": threads, "host": host,
             "timeout_factor": float(os.environ.get("Y2_TIMEOUT_FACTOR", "1")),
             "sha256": {k: sha256(v) for k, v in files.items() if os.path.exists(v)},
             "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-    with open(os.path.join(args.out, "hostinfo.json"), "w") as f:
+    with open(os.path.join(args.out, "hostinfo.json"), "x") as f:
         json.dump(info, f, indent=1)
     bad = 0
-    with open(os.path.join(args.out, "runs.jsonl"), "a") as log:
+    with open(os.path.join(args.out, "runs.jsonl"), "x") as log:
         for row in rows:
             # A row with no command is skipped once.
             row_threads = threads if row["command"] else threads[:1]

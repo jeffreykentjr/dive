@@ -224,6 +224,12 @@ Python-engine record instead of the manifest's baseline. `node/y2run.py` documen
 environment. `y2record.py` writes the record even when a run failed, and exits 1
 unless every run is ok or skipped.
 
+Give each invocation a fresh output directory. To combine selections, pass
+all their directories to `y2record.py`. They must agree on the source,
+manifest, host configuration, checker binary, shared helper binaries and
+timeout factor. The record keeps all the commands. A requested result
+missing from the logs is marked `incomplete` and makes the builder exit 1.
+
 `records/gains.py` renders the ledger tables of
 `docs/developer/release-0.3-gains.md` from records: `replay` for the dive-bdd
 against CUDD replay record, `y2` for the ladder. It prints to stdout; `--write
