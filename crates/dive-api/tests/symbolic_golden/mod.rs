@@ -103,6 +103,34 @@ pub fn paths_match_tlc(corpus: &str, names: &[&str]) -> Checked {
     Ok(())
 }
 
+/// An exact evaluation error carries Core's class and physical status.
+/// A successor or action failure also carries a replayed word.
+#[track_caller]
+pub fn evaluation(status: Status, row: &Row, exit: u64, trace: bool) {
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(
+        row.get("verdict").and_then(Json::as_str),
+        Some("evaluation-error"),
+        "{row:?}"
+    );
+    assert_eq!(number(row, "tlc_exit_status"), Some(exit), "{row:?}");
+    assert!(
+        row.get("error_class").and_then(Json::as_str).is_some(),
+        "{row:?}"
+    );
+    if trace {
+        assert_eq!(
+            row.get("trace_validated"),
+            Some(&Json::Bool(true)),
+            "{row:?}"
+        );
+        assert!(row.get("trace").is_some() || row.get("trace_file").is_some());
+    } else {
+        assert_eq!(number(row, "depth"), Some(1));
+        assert!(row.get("trace").is_none() && row.get("trace_file").is_none());
+    }
+}
+
 /// Neither strategy reports success where TLC stops with an error.
 pub fn errors_are_refused(corpus: &str, names: &[&str]) -> Checked {
     for name in names {

@@ -968,6 +968,13 @@ path = "conformance/corpus/symbolic-smt"
 license = "MIT"
 layout = "examples-manifest"
 
+# Reached evaluation errors and a skipped guard in finite searches.
+[[corpus]]
+id = "symbolic-reached-errors"
+path = "conformance/corpus/symbolic-reached-errors"
+license = "MIT"
+layout = "examples-manifest"
+
 # A record chosen as one value, stored in a function of records.
 [[corpus]]
 id = "symbolic-record-store"

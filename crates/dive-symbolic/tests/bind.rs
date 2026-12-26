@@ -360,7 +360,7 @@ fn order_model(step: usize) -> Outcome<SymbolicInput> {
 
 fn reason(result: Result<dive_symbolic::model::Bound, Error>) -> Outcome<String> {
     match result {
-        Err(Error::Refusal(reason)) => Ok(reason),
+        Err(Error::Refusal(reason) | Error::FalseAssumption { reason, .. }) => Ok(reason),
         Err(other) => Err(format!("expected a refusal, got {other:?}")),
         Ok(_) => Err("expected a refusal, the model bound".to_owned()),
     }
