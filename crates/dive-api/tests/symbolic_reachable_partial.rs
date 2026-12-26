@@ -477,6 +477,60 @@ fn incompatible_scalars_fail_only_when_compared() -> Checked {
     Ok(())
 }
 
+/// The unused fourth code is impossible in every legal state. Only the
+/// active alternative can make equality or membership fail.
+#[test]
+fn an_inactive_spare_is_not_a_scalar_alternative() -> Checked {
+    for maximum in [2, 4] {
+        for (name, predicate, expected) in [
+            (
+                "boolean",
+                r"IF x=0 THEN TRUE ELSE x # TRUE",
+                Status::Violation,
+            ),
+            (
+                "empty",
+                r"x=0 \/ x \notin {v \in BOOLEAN : FALSE}",
+                Status::Success,
+            ),
+            (
+                "selected",
+                r#"x=0 \/ (IF x=1 THEN "bad" ELSE "ok") # TRUE"#,
+                Status::Violation,
+            ),
+            (
+                "false",
+                r"x=0 \/ x \in {v \in BOOLEAN : FALSE}",
+                Status::Violation,
+            ),
+        ] {
+            let module = modulus(TOGGLE)
+                .replace("0..3", &format!("0..{maximum}"))
+                .replace("6 % (2 - x) # 5", predicate);
+            let folder = Folder::new(
+                &format!("spare-{maximum}-{name}"),
+                &module,
+                &format!("{CFG}INVARIANT Safe\n"),
+            )?;
+            for strategy in [
+                Strategy::Symbolic,
+                Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+            ] {
+                let (status, row) = folder.exact(strategy)?;
+                assert_eq!(status, expected, "{name}: {row:?}");
+                if name == "false" {
+                    assert_eq!(text(&row, "verdict"), "invariant-violation");
+                    folder.replay()?;
+                } else if expected == Status::Violation {
+                    crate::symbolic_golden::evaluation(status, &row, 76, true);
+                    folder.replay()?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn an_action_constraint_error_includes_the_emitted_state() -> Checked {
     for (name, next) in [("loop", "x' = x"), ("advance", "x' = 1")] {

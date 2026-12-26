@@ -238,6 +238,17 @@ pub fn key(cx: &mut Cx<'_>, value: &Value) -> Result<Key, Error> {
     }
 }
 
+/// A binder's domain can include a spare layout code that its own
+/// evaluation context rules out. Only legal states can reach the operand.
+fn live_spare(cx: &mut Cx<'_>, when: &Bdd) -> Result<bool, Error> {
+    let legal = crate::branches::legal_codes(cx)?;
+    let mut reached = cx.manager.and(when, &legal)?;
+    if let Some(context) = cx.context.clone() {
+        reached = cx.manager.and(&reached, &context)?;
+    }
+    Ok(!cx.manager.is_false(&reached))
+}
+
 /// The live alternatives of a state-dependent scalar index: every key whose
 /// condition is not false, in key order, or `None` when `value` is a set or
 /// one alternative under every state (the ground case [`key`] reads). A
@@ -276,15 +287,7 @@ pub fn live_alternatives(
     let mut out = Vec::with_capacity(live.len());
     for (key, when) in live {
         if key.is_padding() {
-            // As for a partial operator, only the evaluation context can
-            // reach the code: a binder's domain may hold a spare code that
-            // the binding's own condition rules out.
-            let legal = crate::branches::legal_codes(cx)?;
-            let mut reached = cx.manager.and(&when, &legal)?;
-            if let Some(context) = cx.context.clone() {
-                reached = cx.manager.and(&reached, &context)?;
-            }
-            require(cx.manager.is_false(&reached), spare)?;
+            require(!live_spare(cx, &when)?, spare)?;
             continue;
         }
         out.push((key, when));
@@ -392,8 +395,8 @@ enum Kind {
 }
 
 /// One operand of a source comparison. Only homogeneous primitive
-/// alternatives qualify. Compound values, model values and spare layout
-/// codes keep their original refusal.
+/// alternatives qualify. Compound values, model values and live spare
+/// codes keep their original refusal. An all-padding atom has no kind.
 fn scalar_operand(
     cx: &mut Cx<'_>,
     operand: &Value,
@@ -406,8 +409,9 @@ fn scalar_operand(
         _ => return Ok(None),
     };
     let mut kind = None;
-    for key in keys.keys() {
+    for (key, when) in keys.iter() {
         let next = match key {
+            Key::Padding(_) if !live_spare(cx, when)? => continue,
             Key::Str(_) => Kind::Str,
             Key::Bool(_) => Kind::Bool,
             Key::Int(_) | Key::BigInt(_) => Kind::Int,
@@ -417,7 +421,11 @@ fn scalar_operand(
             return Ok(None);
         }
     }
-    kind.map(|k| cx.manager.any(keys.values()).map(|live| (k, live)))
+    let active = keys
+        .iter()
+        .filter(|(key, _)| !key.is_padding())
+        .map(|(_, when)| when);
+    kind.map(|k| cx.manager.any(active).map(|live| (k, live)))
         .transpose()
 }
 
