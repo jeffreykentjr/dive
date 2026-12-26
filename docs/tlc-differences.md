@@ -1692,7 +1692,9 @@ when one is empty. For example, `<<>> \o "a"` is `"a"`. The other operand
 must still be a sequence. These cases do not require individual characters.
 Core with `--compat=tlc` reports TLC's errors. The symbolic strategies can
 report a confirmed failure on a successor, but still refuse an initial
-failure when Core cannot verify its error class.
+failure when Core cannot verify its error class. In the default profile
+a state-dependent expression such as `(IF x=0 THEN "" ELSE "é") \o <<x>>`
+can also give a symbolic refusal where Core reaches an error at `x=1`.
 
 Canonical enumeration can also reduce generated counts. `NxInLazyCup`
 (`r' \in [a : {1}] \cup [a : {1, 2}]`) generates 10 states in TLC and 7 in

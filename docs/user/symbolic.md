@@ -182,7 +182,9 @@ on another domain compared with a tuple is refused as `mixed-type equality`.
 In the default profile, `Append("", v)` is `<<v>>`, `DOMAIN ""` is empty,
 and `<<>> \in STRING` is TRUE. In `s \o t` an empty tuple or string can
 leave the other sequence unchanged, as in `<<>> \o "a" = "a"`. Reading
-individual characters is outside this rule. See
+individual characters is outside this rule. A state-dependent string
+that may be nonempty together with a nonempty tuple can still trigger a
+symbolic refusal, even if Core reports a concatenation error. See
 [TLC differences](../tlc-differences.md) for the compatibility profile.
 `Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o` and
 `SelectSeq` with a defined test operator, and `SequencesExt`'s `IsPrefix`,
