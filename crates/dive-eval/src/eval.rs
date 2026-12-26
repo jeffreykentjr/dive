@@ -2959,6 +2959,11 @@ impl Core {
                         .map(|i| Ev::V(t[i - 1].clone())));
                 }
                 if fv.is_record_literal() {
+                    // D-070 in both Core profiles. An untyped model value
+                    // cannot name a field. Skip this update, including its RHS.
+                    if matches!(arg, Value::Model(m) if m.mv_type().is_none()) {
+                        return Ok(None);
+                    }
                     if !matches!(arg, Value::Str(_)) {
                         return Err(EvalError::general(format!(
                             "Attempted to access record by a non-string argument: {}",
