@@ -170,6 +170,13 @@ by name.
 Intervals whose ends depend on the state, such as `0..n`, may appear in
 invariants, Init and actions.
 
+A model value such as `A_1` has type `A`. It can be compared with `A_2` or
+an untyped model value such as `none`. Comparing it with `B_1`, a string
+or an integer is refused by name. Membership of a typed model value in a
+literal set such as `{A_1, A_2}` works. A constructed set can hide the kind
+of its members, for example when a Cartesian product is empty. Such a test
+can be refused even when the answer is false.
+
 Supported state values are integers, strings, model values, records and
 tuples over them, subsets and functions with a fixed finite domain. A record
 can also hold functions and sets, as in `[slots : [0..3 -> V], readers :

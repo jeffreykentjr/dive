@@ -692,6 +692,7 @@ Inv == CONDITION
 ";
     for (condition, expected) in [
         (r"x # U /\ x \in P", Status::Success),
+        (r"x \notin {} /\ x \in (P \cup {U})", Status::Success),
         ("x = A", Status::Violation),
         ("x # B", Status::Unsupported),
         (r"x \notin {1}", Status::Unsupported),

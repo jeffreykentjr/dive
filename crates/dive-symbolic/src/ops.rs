@@ -400,11 +400,10 @@ pub(crate) fn typed_model(key: &Key) -> bool {
 
 /// Empty products have lost their component kinds. Even an empty product
 /// can reject an ill-typed candidate. A constructed set can hide one of
-/// these in a branch or an operand, so require a known comparison domain.
+/// these in a branch or an operand. Literal sets and intervals, even
+/// empty ones, can be checked directly over the keys they enumerate.
 fn membership_kinds(keys: &OrderedMap<Key, Bdd>, set: &Members) -> Result<(), Error> {
-    if (set.items.is_empty() || set.enumeration != Enumeration::Reducible)
-        && keys.keys().any(typed_model)
-    {
+    if set.enumeration != Enumeration::Reducible && keys.keys().any(typed_model) {
         return Err(Error::refusal(
             "typed model membership without a known element type",
         ));

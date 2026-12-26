@@ -61,9 +61,6 @@ pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Erro
                         let member = cx.nested(|cx| literal(cx, member))?;
                         out.insert(Key::Str(name.clone()), member);
                     }
-                    if out.keys().any(super::typed_model) {
-                        super::comparable([out.keys()])?;
-                    }
                     Ok(Function(out).into())
                 }
                 (Some((tag, J::Array(pairs))), None) if tag == "fcn" => {

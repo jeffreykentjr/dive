@@ -2345,6 +2345,12 @@ pub fn builtin(
             }
             let enumeration = if cx.model.reading_init || cx.model.enumerating {
                 set_enumeration(cx, op, left, right)?
+            } else if left.enumeration == Enumeration::Reducible
+                && right.enumeration == Enumeration::Reducible
+            {
+                // Both operands expose all member kinds in their keys.
+                // A typed model value can be checked against the result.
+                Enumeration::Reducible
             } else {
                 Enumeration::Unproved
             };
