@@ -204,6 +204,11 @@ pub fn value_layout(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Error> {
             ))
         }
         Value::Function(function) => {
+            if cx.dialect.structural_sequences()
+                && let Some(tuple) = crate::eval::records::function_tuple(cx, function)?
+            {
+                return value_layout(cx, &tuple.into());
+            }
             let mut codomain: Option<Value> = None;
             for member in function.0.values() {
                 let bound = value_layout(cx, member)?;
