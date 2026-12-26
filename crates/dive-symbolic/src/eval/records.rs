@@ -161,7 +161,7 @@ pub fn record_set(
     combinations(cx, &names, &values)
 }
 
-/// Expand a record alphabet only when a subset needs one key per record.
+/// Expand a record alphabet when an operation needs one key per record.
 /// A variable holding one record keeps the fieldwise layout, including
 /// large powersets that cannot be enumerated as individual records.
 pub(crate) fn record_choices(cx: &mut Cx<'_>, space: &Value) -> Result<Option<Value>, Error> {

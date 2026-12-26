@@ -166,7 +166,10 @@ Supported state values are integers, strings, model values, records and
 tuples over them, subsets and functions with a fixed finite domain. A record
 can also hold functions and sets, as in `[slots : [0..3 -> V], readers :
 [0..3 -> SUBSET R]]`; it is the function on its field names, so it equals
-`[f \in {"readers", "slots"} |-> ...]` with the same values. A message set can hold records such as
+`[f \in {"readers", "slots"} |-> ...]` with the same values. A set filter such as
+`{m \in [src : V, voters : SUBSET V] : votes \subseteq m.voters}` retains
+the messages containing all votes observed so far. Quantifiers can range
+over the same record set. A message set can hold records such as
 `[src |-> v, votes |-> q]` when `q` comes from a finite family of constant
 sets. For example, `msgs \subseteq [src : Voters, votes : SUBSET Voters]`
 allows any subset of voters. Each powerset field may have at most 4,096
