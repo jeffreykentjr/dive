@@ -368,6 +368,11 @@ Always == []Inv
     let result: Value = serde_json::from_slice(&out.stdout)?;
     assert_eq!(result["result"], "invalid");
     assert!(result.get("evaluations").is_none());
+    Ok(())
+}
+
+#[test]
+fn validate_trace_rejects_invalid_evaluation_options() {
     for args in [
         &["--eval"][..],
         &["--eval", "--sample"],
@@ -375,9 +380,14 @@ Always == []Inv
         &["--eval", "Inv", "--repair"],
         &["--eval", "Inv", "--eval", "Inv"],
     ] {
-        assert_eq!(run(claim, args).status.code(), Some(2), "{args:?}");
+        assert_eq!(
+            dive(&[&["validate-trace", "unused.tla"][..], args].concat())
+                .status
+                .code(),
+            Some(2),
+            "{args:?}"
+        );
     }
-    Ok(())
 }
 
 #[test]
