@@ -138,6 +138,44 @@ pub fn as_sequence(cx: &mut Cx<'_>, value: &Value) -> Result<Option<Rc<Sequence>
     }
 }
 
+/// A function whose domain varies with the state can be represented
+/// as a sequence exactly when position i+1 always implies position i.
+/// The length is i where i holds but i+1 does not. Position 0 stands
+/// for the start of the sequence and is always present.
+pub(super) fn from_positions(
+    cx: &mut Cx<'_>,
+    values: &OrderedMap<Key, Value>,
+    conditional: &OrderedMap<Key, Bdd>,
+) -> Result<Value, Error> {
+    let mut len = OrderedMap::new();
+    let mut slots = Vec::with_capacity(values.len());
+    let truth = cx.manager.constant(true);
+    let mut previous = &truth;
+    for index in 1..=values.len() {
+        let key = length_key(index)?;
+        let Some(slot) = values.get(&key) else {
+            return Err(Error::refusal("symbolic function domain"));
+        };
+        let present = conditional.get(&key).unwrap_or(&truth);
+        let missing = cx.manager.not(previous)?;
+        let gap = cx.manager.and(present, &missing)?;
+        require(cx.manager.is_false(&gap), "symbolic function domain")?;
+        let absent = cx.manager.not(present)?;
+        let last = cx.manager.and(previous, &absent)?;
+        if !cx.manager.is_false(&last) {
+            len.insert(length_key(index - 1)?, last);
+        }
+        slots.push(Value::Atom(scalar(cx, slot)?));
+        previous = present;
+    }
+    len.insert(length_key(values.len())?, previous.clone());
+    Ok(Sequence {
+        len: Atom(len),
+        slots,
+    }
+    .into())
+}
+
 /// `DOMAIN sequence`: the indices `1..n` of the longest length `n`, each
 /// under the condition that the length is at least the index.
 ///

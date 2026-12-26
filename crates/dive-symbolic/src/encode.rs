@@ -104,20 +104,30 @@ fn visit(
             let split = record::split(cx, fields, value, path, guard)?;
             let value = split.as_ref().unwrap_or(value);
             let Value::Function(values) = value else {
-                if guard.is_some()
-                    && let Value::Atom(choices) = value
-                    && !choices.0.is_empty()
-                    && choices.0.keys().all(|key| matches!(key, Key::Tuple(_)))
-                {
+                let tuple = match value {
+                    Value::Sequence(_) => true,
+                    Value::Atom(choices) => {
+                        !choices.0.is_empty()
+                            && choices.0.keys().all(|key| matches!(key, Key::Tuple(_)))
+                    }
+                    _ => false,
+                };
+                if guard.is_some() && tuple {
                     crate::path::InferredPathDialect::tuple_assignment(cx, path);
                 }
                 return Err(Error::refusal("function domain mismatch"));
             };
-            require(
-                fields.0.len() == values.0.len()
-                    && fields.0.keys().all(|key| values.0.contains_key(key)),
-                "function domain mismatch",
-            )?;
+            if fields.0.len() != values.0.len()
+                || !fields.0.keys().all(|key| values.0.contains_key(key))
+            {
+                if guard.is_some()
+                    && crate::eval::records::indices(fields.0.keys()).is_some()
+                    && crate::eval::records::indices(values.0.keys()).is_some()
+                {
+                    crate::path::InferredPathDialect::tuple_assignment(cx, path);
+                }
+                return Err(Error::refusal("function domain mismatch"));
+            }
             for (key, field) in fields.0.iter() {
                 let Some(item) = values.0.get(key) else {
                     return Err(Error::refusal("function domain mismatch"));
