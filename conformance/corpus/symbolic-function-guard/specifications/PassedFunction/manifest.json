@@ -1,0 +1,47 @@
+{
+  "sources": [],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/PassedFunction/PassedFunction.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/PassedFunction/Named.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        },
+        {
+          "path": "specifications/PassedFunction/Inline.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        },
+        {
+          "path": "specifications/PassedFunction/State.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        },
+        {
+          "path": "specifications/PassedFunction/Mixed.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        },
+        {
+          "path": "specifications/PassedFunction/Bad.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        }
+      ]
+    }
+  ]
+}

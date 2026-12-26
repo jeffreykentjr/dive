@@ -666,6 +666,24 @@ fn profile_options(profile: Profile) -> (dive_config::Options, dive_model::BindO
     }
 }
 
+/// Binding can compute an entire function without reading a state variable
+/// passed through an operator argument. Keep its indices and values intact
+/// and let the action walk know when a lookup returns a single value.
+fn mark_precomputed_functions(m: &dive_model::Model, resolved: &mut Ir) {
+    for id in (0..m.ir.defs().len()).filter_map(|i| u32::try_from(i).ok().map(DefId)) {
+        let def = m.ir.def(id);
+        if def.level == dive_ir::Level::State
+            && matches!(m.ir.expr(def.body), dive_ir::Expr::FcnCons { .. })
+            && def.params.is_empty()
+            && !m.evaluator.is_value_override(id)
+            && m.evaluator.redirected(id) == id
+            && matches!(m.evaluator.precomputed(id), Some(dive_value::Value::Fcn(_)))
+        {
+            resolved.mark_precomputed_function(id);
+        }
+    }
+}
+
 /// The specification the engines read: `ir` with its plain renamings
 /// resolved, and each role with its instances of plain variables and
 /// constants written out. `overrides` are the definitions the engines read
@@ -717,9 +735,39 @@ fn exported(
             .iter()
             .filter_map(|&decl| operator_constant(m, decl))
             .collect();
-    let resolved = replaced
+    // TLC's lookup gives a replacement's definition itself, so an action
+    // walks its body (#2271).
+    let walkable = |id: DefId| {
+        let def = replaced.def(id);
+        def.params.is_empty()
+            && def.std.is_none()
+            && !def.recursive
+            && def.scope == dive_ir::DefScope::TopLevel
+            && def.level == dive_ir::Level::Constant
+    };
+    let constants: Vec<(ConstId, DefId)> =
+        m.ir.consts()
+            .iter()
+            .filter_map(|&decl| {
+                let declared = m.ir.decl(decl);
+                let id = declared.constant?;
+                let ConstBinding::Def(target) = m.evaluator.constant_binding(id)? else {
+                    return None;
+                };
+                let target = m.evaluator.redirected(target);
+                (declared.arity == 0 && walkable(target)).then_some((id, target))
+            })
+            .collect();
+    let definitions: Vec<DefId> = others
+        .iter()
+        .map(|&(from, _)| from)
+        .filter(|&from| walkable(from))
+        .collect();
+    let mut resolved = replaced
+        .with_walked_replacements(&constants, &definitions)
         .with_constant_operators(&operators)
         .with_renamings_resolved();
+    mark_precomputed_functions(m, &mut resolved);
     let mut roots: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();
     roots.extend(m.next.iter().map(|p| p.expr));
     roots.extend(m.invariants.iter().map(|x| x.pred.expr));

@@ -192,13 +192,17 @@ generated states, depth three and success exit 0:
 dive check conformance/corpus/graph-empty-product/specifications/LazyEmptyProduct/LazyEmptyProduct.tla --library-path crates/dive-eval/tests/fixtures/community-modules --compat=tlc --workers 1 --seed 0 --fp 0 --output json
 ```
 
-Empty enumeration does not turn the original Product into an ordinary empty-set
-receiver. For example, TLC still rejects `0 \in ((1..0) \X (0..0))` as non-tuple
-membership. dive preserves that receiver through records, tuples, function values,
-EXCEPT, `Append` and `:>` values. Non-tuple membership retains the demanded
-evaluation error, including after graph conversion. It exits 75; dive does not verify that the error has TLC's error class. Nested product comparisons, general set elements,
-function keys, state handoff and other unproved operator consumers retain explicit
-refusals. This checked receiver control errors in both profiles:
+In TLC, `0 \in ((1..0) \X (0..0))` raises an error even though the product
+is empty. With `--compat=tlc`, Core preserves this check through records,
+tuples, functions, `EXCEPT`, `Append` and `:>`, including after graph
+conversion. It exits 75 without verifying TLC's error class.
+`--strategy symbolic-path --compat=tlc` reports `unsupported` when this test
+reaches a non-tuple such as an integer after `EXCEPT` or `:>`. By default,
+the test returns `FALSE` because the product is empty
+([D-062](../tlc-differences.md#d-062-values-tla-leaves-unspecified)).
+Nested product comparisons, general set elements, function keys, state
+handoff and other unproved uses retain explicit refusals. This example
+raises the error in TLC mode.
 
 ```sh
 dive check conformance/corpus/product-receivers/specifications/BaseValidIntervals/BaseValidIntervals.tla --library-path crates/dive-eval/tests/fixtures/community-modules --compat=tlc --workers 1 --seed 0 --fp 0 --output json
