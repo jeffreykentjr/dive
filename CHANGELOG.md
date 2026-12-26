@@ -5,7 +5,7 @@ are in git history.
 
 ## Unreleased
 
-- Bounded path comparisons recognize the registered results for projected empty products in AppendMember and ReceiverAfterProjection.
+- Bounded path comparisons recognize the registered results for projected empty products in AppendMember, BaseValidIntervals and ReceiverAfterProjection.
 
 - The conformance harness recognizes the two registered [D-062](docs/divergences.md#registry) literal membership results from bounded symbolic paths.
 

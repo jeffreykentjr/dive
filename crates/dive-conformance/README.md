@@ -734,7 +734,7 @@ divergence only for the registered evaluation error and a successful
 path without a count, violated property or trace. Whole searches still
 have to match the registered pair of generated counts.
 
-For the projected empty products in `AppendMember` and
+For the projected empty products in `AppendMember`, `BaseValidIntervals` and
 `ReceiverAfterProjection`, the default bounded path can also succeed
 where TLC stops on the initial state with `TLC_FINGERPRINT_EXCEPTION`.
 The adapter requires the registered exit pair 75 and 0, the initial

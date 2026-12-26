@@ -494,6 +494,7 @@ fn projected_path(
         && matches!(
             model,
             "specifications/AppendMember/AppendMember.cfg"
+                | "specifications/BaseValidIntervals/BaseValidIntervals.cfg"
                 | "specifications/ReceiverAfterProjection/ReceiverAfterProjection.cfg"
         )
         && golden.verdict == Verdict::EvaluationError
@@ -1109,6 +1110,7 @@ mod tests {
         };
         for (corpus, name) in [
             ("product-receivers", "AppendMember"),
+            ("product-receivers", "BaseValidIntervals"),
             ("set-conversion-demand", "ReceiverAfterProjection"),
         ] {
             let path = format!("specifications/{name}/{name}.cfg");
