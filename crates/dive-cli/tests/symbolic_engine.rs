@@ -295,7 +295,13 @@ fn d030_order_is_expected_divergence() -> Checked {
     assert_eq!(symbolic_trace["ending"], symbolic["ending"]);
     assert_eq!(
         symbolic_trace["states"],
-        json!([{"values": {"x": "a"}}, {"values": {"x": "c"}}])
+        json!([
+            {"values": {"x": "a"}},
+            {"values": {"x": "c"}, "action": {
+                "name": "Next",
+                "location": "<Next line 6, col 12 to line 6, col 30 of module Order>"
+            }}
+        ])
     );
 
     for (name, trace, claim) in [
