@@ -241,16 +241,9 @@ fn set_to_seq(cx: &mut Cx<'_>, set: &Value) -> Result<Value, Error> {
     Ok(Atom(out).into())
 }
 
-/// `Len`, `Head`, `Tail`, `Append`, `\o` and `SubSeq` on evaluated
-/// operands, a function on `1..n` read as its tuples
-/// ([`records::tuple_of`](super::records::tuple_of)).
-///
-/// # Errors
-///
-/// A refusal of an operand of the wrong kind, of `Head` or `Tail` of a live
-/// empty sequence, of `SubSeq` outside a live sequence, and of more than
-/// [`SEQUENCE_LIMIT`] alternatives; a stop.
-pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<Value, Error> {
+/// Turn positional functions into tuples and appended messages into
+/// their record keys before choosing a sequence representation.
+fn sequence_args(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Vec<Value>, Error> {
     // A function on `1..n` is the tuple of its values.
     let mut read = Vec::with_capacity(args.len());
     for (index, arg) in args.iter().enumerate() {
@@ -261,6 +254,20 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
             value
         });
     }
+    Ok(read)
+}
+
+/// `Len`, `Head`, `Tail`, `Append`, `\o` and `SubSeq` on evaluated
+/// operands, a function on `1..n` read as its tuples
+/// ([`records::tuple_of`](super::records::tuple_of)).
+///
+/// # Errors
+///
+/// A refusal of an operand of the wrong kind, of `Head` or `Tail` of a live
+/// empty sequence, of `SubSeq` outside a live sequence, and of more than
+/// [`SEQUENCE_LIMIT`] alternatives; a stop.
+pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<Value, Error> {
+    let read = sequence_args(cx, op, args)?;
     let args = read.as_slice();
     if args.iter().any(|arg| matches!(arg, Value::Sequence(_))) {
         return on_positions(cx, op, name, args);
