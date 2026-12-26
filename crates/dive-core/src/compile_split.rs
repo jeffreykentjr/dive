@@ -98,7 +98,7 @@ impl Compiler<'_> {
                 || self.code.source_map.is_some()
                 // A compiled split constant depends on the actual value.
                 // Never share that body or reuse a previous flat-slot body.
-                || role.slots.iter().any(|(_, v)| self.split_constant(v).is_some())
+                || role.slots.iter().any(|(_, v)| matches!(v, dive_value::Value::Set(s) if s.exceeds_startup_enumeration(self.h.ctx)))
             {
                 actions.push(self.action(role, false)?);
                 continue;

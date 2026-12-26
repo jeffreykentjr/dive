@@ -290,7 +290,10 @@ fn action_roles(
 ) -> Result<Vec<Role>, String> {
     actions
         .iter()
-        .map(|a| role(model, a.label().to_owned(), a.expr(), &a.scope()))
+        .map(|a| {
+            let (expr, scope) = a.compilation_predicate();
+            role(model, a.label().to_owned(), expr, &scope)
+        })
         .collect()
 }
 

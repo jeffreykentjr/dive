@@ -2922,6 +2922,11 @@ impl Compiler<'_> {
                 *binding = Sb::SplitConstant(d);
                 continue;
             }
+            if split && matches!(v, Value::Set(s) if s.exceeds_startup_enumeration(self.h.ctx)) {
+                return Err(Error::unsupported(
+                    "a large deferred split argument without a pure constant binding (core)",
+                ));
+            }
             let flat = self.alloc();
             let h = self.convert(v)?;
             if let Some(s) = self.envs[env].slots.get_mut(slot.index()) {
