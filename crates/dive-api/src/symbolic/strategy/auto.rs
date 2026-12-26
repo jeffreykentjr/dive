@@ -63,6 +63,7 @@ pub(in crate::symbolic) fn run(
 fn fallback(error: &Error) -> Option<String> {
     match error {
         Error::Refusal(reason)
+        | Error::FreePrime(reason)
         | Error::ReachedPartial { reason, .. }
         | Error::FalseAssumption { reason, .. }
         | Error::NeedsValuePermutation(reason)
