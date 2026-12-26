@@ -194,7 +194,9 @@ vary in length with the state when each entry is a scalar. The checker
 evaluates `e` under the condition that position `i` exists. A changing
 integer domain can also have gaps. For example,
 `[k \in DOMAIN f \ {id} |-> f[k]]` removes key `id` without renumbering
-the remaining entries. If the domain is `{1, 3}`, the function has no
+the remaining entries. You can repeat the operation in one step, even
+when the counter selecting a key sometimes names an absent entry.
+If the domain is `{1, 3}`, the function has no
 value at 2 and cannot be used as a sequence. The expression `ToSet(s) == {s[i] : i \in DOMAIN s}` is
 read; `DOMAIN` of a value that is not a function is refused by name. A binder
 such as `{s[i] : i \in DOMAIN s}` reads its body only for the members its
