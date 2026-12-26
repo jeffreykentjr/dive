@@ -76,7 +76,7 @@ impl SpecModel {
                             .union(Effects::LIVE_TLCGET)
                             .union(Effects::TEMPORAL),
                     )
-                    || ev.impure_on_trace(def.body))
+                    || ev.impure_on_trace(id))
             {
                 return Err(format!(
                     "trace expression `{name}` must be a pure constant or state expression"

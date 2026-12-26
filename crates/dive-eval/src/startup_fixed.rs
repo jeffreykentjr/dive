@@ -213,14 +213,16 @@ impl Evaluator {
     /// from which to recover these values.
     ///
     /// ```
-    /// # fn example(ev: &dive_eval::Evaluator, e: dive_ir::ExprId) {
-    /// let needs_host = ev.impure_on_trace(e);
+    /// # fn example(ev: &dive_eval::Evaluator, id: dive_ir::DefId) {
+    /// let needs_host = ev.impure_on_trace(id);
     /// # let _ = needs_host;
     /// # }
     /// ```
     #[must_use]
-    pub fn impure_on_trace(&self, expr: ExprId) -> bool {
-        self.startup_walk(expr, Ctx::Unknown, true)
+    pub fn impure_on_trace(&self, id: DefId) -> bool {
+        self.ir().defs().get(id.index()).is_none_or(|def| {
+            !def.params.is_empty() || self.startup_walk(def.body, Ctx::Def(id), true)
+        })
     }
 
     #[allow(
@@ -287,10 +289,10 @@ impl Evaluator {
                 }
                 // A zero-arity `LET` body runs in the frame around it, which
                 // the walk does not track.
-                let owner = if matches!(def.scope, DefScope::LetValue { .. }) {
-                    Ctx::Unknown
-                } else {
-                    Ctx::Def(d)
+                let owner = match def.scope {
+                    DefScope::LetValue { parent, .. } if trace => Ctx::Def(parent),
+                    DefScope::LetValue { .. } => Ctx::Unknown,
+                    _ => Ctx::Def(d),
                 };
                 work.push((def.body, owner));
             }
@@ -375,6 +377,20 @@ impl Evaluator {
                         return true;
                     };
                     work.extend(values.iter().map(|&v| (v, Ctx::Unknown)));
+                    continue;
+                }
+                // A named trace expression starts in its own frame, so
+                // follow an exact LET slot to its thunk and check the RHS.
+                Expr::Local(r)
+                    if trace
+                        && r.up == 0
+                        && let Ctx::Def(d) = owner
+                        && let Some(SlotKind::LetValue(id)) =
+                            ir.def(d).frame.get(r.slot.index()).map(|s| &s.kind) =>
+                {
+                    if reach(*id, false, &mut work) {
+                        return true;
+                    }
                     continue;
                 }
                 Expr::Local(_) => return true,

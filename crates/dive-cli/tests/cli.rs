@@ -288,11 +288,12 @@ Inv == n < 2
 Shift == 0
 Read == n
 Plus == n + Shift
-Pair == <<Read, Inv, k>>
+Pair == LET Check == \A i \in 0..Read : i <= Read IN <<Read, Inv, k, Check>>
 Apply(x) == x
 Loud == PrintT(n)
 Silent == TRUE
 Indirect == Silent /\ Inv
+ViaLet == LET L == Indirect IN L
 Where == TLCGet("level") + n
 Broken == 1 \div (2 - n)
 Always == []Inv
@@ -334,16 +335,16 @@ Always == []Inv
     assert_eq!(
         result["evaluations"],
         json!([
-            {"Pair":{"seq":[4,true,4]},"Read":4,"Shift":4},
-            {"Pair":{"seq":[5,true,4]},"Read":5,"Shift":4},
-            {"Pair":{"seq":[6,false,4]},"Read":6,"Shift":4}
+            {"Pair":{"seq":[4,true,4,true]},"Read":4,"Shift":4},
+            {"Pair":{"seq":[5,true,4,true]},"Read":5,"Shift":4},
+            {"Pair":{"seq":[6,false,4,true]},"Read":6,"Shift":4}
         ])
     );
     let out = run(claim, &["--eval", "Read", "--output", "human"]);
     assert!(out.status.success(), "{out:?}");
     assert!(String::from_utf8(out.stdout)?.contains("State 3\n  Read = 6"));
     for name in [
-        "Missing", "Apply", "Next", "Always", "Loud", "Indirect", "Where", "Broken",
+        "Missing", "Apply", "Next", "Always", "Loud", "Indirect", "ViaLet", "Where", "Broken",
     ] {
         let out = run(claim, &["--eval", "Inv", "--eval", name]);
         assert_eq!(out.status.code(), Some(3), "{name}: {out:?}");
