@@ -292,6 +292,8 @@ struct ThunkOrigin {
 enum Sb {
     Unset,
     Flat(u32),
+    /// A large named constant supplied as an evaluated split argument.
+    SplitConstant(DefId),
     Arg {
         expr: ExprId,
         env: usize,
@@ -1281,6 +1283,29 @@ impl Compiler<'_> {
         let s = self.next_slot;
         self.next_slot += 1;
         s
+    }
+
+    /// The definition the configuration's `<-` puts where `e` names a
+    /// constant or an operator without arguments. TLC's lookup gives that
+    /// definition itself, not its start-up value, so an action walks its
+    /// body and counts each disjunct (#2271).
+    pub(super) fn replacement(&self, e: ExprId) -> Option<DefId> {
+        let to = match self.ir.node(e).expr {
+            Expr::Const(c) => match self.h.constants.get(c.index())?.as_ref()? {
+                ConstBinding::Def(d) => self.redirect(*d),
+                ConstBinding::Value(_) => return None,
+            },
+            Expr::Def(d) => Some(self.redirect(d)).filter(|&to| to != d)?,
+            _ => return None,
+        };
+        let def = self.ir.def(to);
+        (!self.h.overrides.contains(&to)
+            && def.std.is_none()
+            && !def.recursive
+            && def.params.is_empty()
+            && def.scope == DefScope::TopLevel
+            && !matches!(self.ir.node(def.body).expr, Expr::RecFcn { .. }))
+        .then_some(to)
     }
 
     fn redirect(&self, d: DefId) -> DefId {
@@ -2878,15 +2903,53 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    fn role_env(&mut self, r: &Role) -> Result<(usize, Vec<(u32, Handle)>), Error> {
+    /// Only split action parameters can use definition bodies in place
+    /// of evaluated slots. Other bindings always get flat presets.
+    fn bind_role_slots(
+        &mut self,
+        env: usize,
+        slots: &[(Slot, Value)],
+        split: bool,
+        preset: &mut Vec<(u32, Handle)>,
+    ) -> Result<(), Error> {
+        let def = self.envs[env].def;
+        for (slot, v) in slots {
+            if split
+                && slot.index() < self.ir.def(def).params.len()
+                && let Some(d) = self.split_constant(v)
+                && let Some(binding) = self.envs[env].slots.get_mut(slot.index())
+            {
+                *binding = Sb::SplitConstant(d);
+                continue;
+            }
+            if split && matches!(v, Value::Set(s) if s.exceeds_startup_enumeration(self.h.ctx)) {
+                return Err(Error::unsupported(
+                    "a large deferred split argument without a pure constant binding (core)",
+                ));
+            }
+            let flat = self.alloc();
+            let h = self.convert(v)?;
+            if let Some(s) = self.envs[env].slots.get_mut(slot.index()) {
+                *s = Sb::Flat(flat);
+            }
+            preset.push((flat, h));
+        }
+        Ok(())
+    }
+
+    fn role_env(&mut self, r: &Role, split: bool) -> Result<(usize, Vec<(u32, Handle)>), Error> {
         self.next_slot = 0;
         self.new_frame();
-        self.role_env_after(r)
+        self.role_env_after(r, split)
     }
 
     /// [`Self::role_env`] for a role compiled into the same frame as the
     /// previous one: its slots follow the previous role's.
-    fn role_env_after(&mut self, r: &Role) -> Result<(usize, Vec<(u32, Handle)>), Error> {
+    fn role_env_after(
+        &mut self,
+        r: &Role,
+        split: bool,
+    ) -> Result<(usize, Vec<(u32, Handle)>), Error> {
         self.reset_stack.clear();
         self.def_cache.clear();
         self.at_stack.clear();
@@ -2906,14 +2969,7 @@ impl Compiler<'_> {
             .chain(std::iter::once((r.def, &r.slots)))
         {
             let env = self.new_env(def, parent);
-            for (slot, v) in slots {
-                let flat = self.alloc();
-                let h = self.convert(v)?;
-                if let Some(s) = self.envs[env].slots.get_mut(slot.index()) {
-                    *s = Sb::Flat(flat);
-                }
-                preset.push((flat, h));
-            }
+            self.bind_role_slots(env, slots, split, &mut preset)?;
             frames.push((env, def));
             parent = Some(env);
         }
@@ -2963,14 +3019,7 @@ impl Compiler<'_> {
                         ));
                     }
                     let senv = self.new_env(*def, None);
-                    for (slot, v) in slots {
-                        let flat = self.alloc();
-                        let h = self.convert(v)?;
-                        if let Some(s) = self.envs[senv].slots.get_mut(slot.index()) {
-                            *s = Sb::Flat(flat);
-                        }
-                        preset.push((flat, h));
-                    }
+                    self.bind_role_slots(senv, slots, false, &mut preset)?;
                     self.bind_role_lets(senv, *def);
                     SubstEntry {
                         id: self.subst_id(),
@@ -2992,7 +3041,7 @@ impl Compiler<'_> {
 
     fn action(&mut self, r: &Role, init: bool) -> Result<Action, Error> {
         self.init_mode = init;
-        let (env, preset) = self.role_env(r)?;
+        let (env, preset) = self.role_env(r, !init)?;
         let g = self.g(r.expr, env)?;
         Ok(Action {
             name: r.name.clone(),
@@ -3016,9 +3065,9 @@ impl Compiler<'_> {
         let mut presets = Vec::new();
         for (i, r) in roles.iter().enumerate() {
             let (env, preset) = if i == 0 {
-                self.role_env(r)?
+                self.role_env(r, false)?
             } else {
-                self.role_env_after(r)?
+                self.role_env_after(r, false)?
             };
             presets.extend(preset);
             let g = self.g(r.expr, env)?;
@@ -3036,7 +3085,7 @@ impl Compiler<'_> {
 
     fn check(&mut self, r: &Role) -> Result<Check, Error> {
         self.init_mode = false;
-        let (env, preset) = self.role_env(r)?;
+        let (env, preset) = self.role_env(r, false)?;
         if let Some(bound) = &mut self.bound_preset {
             bound.extend(preset);
         } else if !preset.is_empty() {
@@ -3196,7 +3245,7 @@ impl Compiler<'_> {
             return Ok(check);
         }
         self.init_mode = false;
-        let (env, preset) = self.role_env(r)?;
+        let (env, preset) = self.role_env(r, false)?;
         if let Some(bound) = &mut self.bound_preset {
             bound.extend(preset);
         } else if !preset.is_empty() {
@@ -3287,7 +3336,7 @@ impl Compiler<'_> {
     /// `VIEW`: one value-valued conjunct, the whole expression.
     fn view(&mut self, r: &Role) -> Result<Check, Error> {
         self.init_mode = false;
-        let (env, preset) = self.role_env(r)?;
+        let (env, preset) = self.role_env(r, false)?;
         if !preset.is_empty() {
             return Err(Error::unsupported("a VIEW with bound parameters (core)"));
         }
@@ -3313,6 +3362,11 @@ impl Compiler<'_> {
         env: usize,
         out: &mut Vec<(ExprId, usize)>,
     ) -> Result<(), Error> {
+        if let Some(d) = self.replacement(e) {
+            let body = self.ir.def(d).body;
+            let inner = self.new_env(d, None);
+            return self.expand(inner, |c| c.conjuncts(body, inner, out));
+        }
         match &self.ir.node(e).expr {
             Expr::Junction {
                 kind: JunctionKind::And,
@@ -3968,6 +4022,8 @@ impl Compiler<'_> {
             .unwrap_or(Sb::Unset);
         match sb {
             Sb::Flat(f) => self.push(Node::Slot(f)),
+            // The argument was a constant before the role's substitutions.
+            Sb::SplitConstant(d) => self.outside(0, |c| c.def_use(d, fe, Mode::Plain)),
             Sb::Arg {
                 expr,
                 env: aenv,
@@ -5983,6 +6039,11 @@ impl Compiler<'_> {
         // Each generator expression is evaluated by its own TLC call
         // (`Compiler::effect_thunk_use`).
         self.leaf += 1;
+        if let Some(d) = self.replacement(e) {
+            let body = self.ir.def(d).body;
+            let inner = self.new_env(d, None);
+            return self.g(body, inner);
+        }
         let expr = &self.ir.node(e).expr;
         match expr {
             Expr::Cdot(a, b) => {

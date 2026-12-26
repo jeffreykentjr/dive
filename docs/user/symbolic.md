@@ -416,6 +416,22 @@ model reaches, restarting with more bits when a new member appears. The final
 pass must cover every reachable state before it reports success. The row adds
 `refinement_rounds` and `learned_members`.
 
+## Choose the predicates
+
+`--init NAME` and `--next NAME` check other predicates than the configuration
+names, without editing it:
+
+```sh
+dive check Counter.tla --strategy symbolic-path --path-bound 1 --init IndInv --next Next
+```
+
+Each one replaces the configuration's `INIT` or `NEXT`, and the check answers as
+it would for a configuration that names them. A `SPECIFICATION` is replaced as a
+whole, fairness included, so it takes both options; where it assumes fairness
+and there is a `PROPERTY`, the check is `unsupported`. `dive check` without a
+strategy takes them too, and `dive validate-trace` needs the same ones to replay
+a trace of such a check.
+
 ## Prove safety by induction
 
 ```sh
@@ -682,6 +698,11 @@ Z3-compatible binary named by `--solver`.
 dive check Spec.tla --strategy smt --path-bound 10
 dive check Spec.tla --strategy smt --prove-inductive --solver /usr/bin/z3
 ```
+
+An action can pass a local `LET` operator or a `LAMBDA` to another operator.
+The passed operator keeps access to the variables where it was defined, even
+if another operator forwards it. For example, in
+`Step(k) == Apply(LAMBDA v : v + k, x)`, the lambda reads `k` from `Step`.
 
 With `--path-bound N`, every behavior of at most `N` steps is checked against
 the invariants, and for deadlock when the configuration asks. The verdict is

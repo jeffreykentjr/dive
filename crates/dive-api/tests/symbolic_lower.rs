@@ -176,6 +176,34 @@ Inv == x < 3
 }
 
 #[test]
+fn forwarded_operators_capture_their_definition_and_take_the_callers_arguments() {
+    let source = r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Run(Op(_), v) == Op(v + 1)
+Forward(F(_), w) == Run(F, w)
+Step(k) == LET Move(y) == x' = y + k
+               Value(y) == y + k
+           IN \/ Forward(Move, x)
+              \/ Forward(LAMBDA y : x' = y + k, x)
+              \/ x' = Forward(Value, x)
+              \/ x' = Forward(LAMBDA y : y + k, x)
+Next == Step(2) \/ x' = (x + 1) + 2
+Inv == x >= 0
+====
+";
+    let system = lower(source, CFG).unwrap_or_else(|detail| panic!("{detail}"));
+    let branches = &system.actions[0].branches;
+    assert_eq!(branches.len(), 5);
+    // The inline control and all four calls must produce the same interned
+    // expression. The offset, caller's parameter and state are distinct.
+    for branch in &branches[..4] {
+        assert_eq!(branch.updates, branches[4].updates);
+    }
+}
+
+#[test]
 fn the_tlc_profile_is_refused() {
     let analysis = dive_api::dive_sema::analyze_source(
         "Lowered.tla",
