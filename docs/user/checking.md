@@ -221,6 +221,8 @@ to something else. `--engine core` and `DIVE_ENGINE=core` are accepted, and
 any other engine name is a usage error (exit 2). The JSON report adds
 `"engine": "core"` and a `core` object with strategy metrics. A check that ends
 before any search, for example at a false `ASSUME`, names no engine.
+If an `ASSUME` is false or fails during evaluation, the report still includes
+earlier warnings such as a constant invariant that evaluates to `TRUE`.
 
 - **Safety.** Invariants, constraints, `ACTION_CONSTRAINT`, deadlock, and the
   safety parts of a `PROPERTY`: `[]P`, its initial predicates and its actions
