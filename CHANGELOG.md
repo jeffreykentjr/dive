@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic invariants can prove finiteness and counts of zero or one for local products with literal factors and finite function spaces.
+
 - Symbolic checks can use a local literal with mixed elements for an exact membership match or a provably empty Cartesian product in a default invariant.
 
 - Symbolic checks can prove `TRUE \in {1, TRUE}` and similar direct tuple memberships by default while still checking every element for errors.

@@ -184,6 +184,13 @@ product. For example, with an integer variable `x`, `LET s == {x, TRUE} IN x \in
 holds, and `{} \X s` is empty. Every factor must still be a defined set.
 Counting `s \X {0}` can require comparing the elements of `s` and may be refused.
 
+For a local product built from such literals, you can also check
+`IsFiniteSet(p)` without knowing the exact size of each factor.
+For example, `LET s == {x, TRUE} p == [s -> {x}] \X {x} IN Cardinality(p) = 1`
+holds because there is exactly one function from any set to a singleton.
+The set of functions on an empty domain also has one member.
+A nonempty domain has no function to an empty range.
+
 A model value such as `A_1` has type `A`. It can be compared with `A_2` or
 an untyped model value such as `none`. Comparing it with `B_1`, a string
 or an integer is refused by name. Membership of a typed model value in a

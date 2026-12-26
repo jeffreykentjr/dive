@@ -259,3 +259,86 @@ Inv == LET s == {{x,TRUE}} IN {predicate}
     }
     Ok(())
 }
+
+#[test]
+fn product_finiteness_can_be_known_without_a_literal_size() -> Checked {
+    use dive_api::symbolic::{Json, PathReceipt, Status, Strategy};
+    for name in [
+        "FiniteRawAxisHistory",
+        "FiniteFunctionDomainHistory",
+        "EmptyFunctionRangeHistory",
+        "SingletonFunctionDomainHistory",
+    ] {
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::symbolic_path(vec![4], None, PathReceipt::default()),
+            Strategy::compiled(1),
+        ] {
+            let (status, row) =
+                symbolic_golden::check("product-operations", name, strategy.clone(), false)?;
+            assert_eq!(status, Status::Success, "{name}: {row:?}");
+            if matches!(strategy, Strategy::Symbolic) {
+                for field in ["generated", "distinct", "depth"] {
+                    assert_eq!(
+                        row.get(field),
+                        Some(&Json::Int(3.into())),
+                        "{name} {field}: {row:?}"
+                    );
+                }
+            }
+            let (status, row) = symbolic_golden::check("product-operations", name, strategy, true)?;
+            assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn only_a_proved_product_size_can_decide_a_count() -> Checked {
+    use dive_api::symbolic::{Json, Status};
+    for (name, factor, test, expected) in [
+        ("empty", "[s -> {}]", "Cardinality(p)=0", Status::Success),
+        (
+            "one",
+            "[s -> {x}]",
+            "x=0 \\/ Cardinality(p)<=0",
+            Status::Violation,
+        ),
+        ("both", "[s -> s]", "IsFiniteSet(p)", Status::Success),
+        ("raw", "s", "Cardinality(p)=2", Status::Unsupported),
+        (
+            "mixed",
+            "[{x} -> s]",
+            "Cardinality(p)=2",
+            Status::Unsupported,
+        ),
+        ("invalid", "[s -> x]", "IsFiniteSet(p)", Status::Unsupported),
+        (
+            "partial",
+            r"[s -> {1 \div (1-x)}]",
+            "IsFiniteSet(p)",
+            Status::Unsupported,
+        ),
+    ] {
+        let (_, status, row) = symbolic_golden::inline(
+            &format!("product-literal-{name}"),
+            &format!(
+                r"---- MODULE Model ----
+EXTENDS Integers, FiniteSets
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+Next == x' = 1 - x
+Inv == LET s == {{x,TRUE}} p == {factor} \X {{x}} IN {test}
+====
+"
+            ),
+            "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\n",
+        )?;
+        assert_eq!(status, expected, "{name}: {row:?}");
+        if expected == Status::Violation {
+            assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        }
+    }
+    Ok(())
+}
