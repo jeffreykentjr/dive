@@ -670,14 +670,11 @@ fn profile_options(profile: Profile) -> (dive_config::Options, dive_model::BindO
 fn mark_precomputed_functions(m: &dive_model::Model, resolved: &mut Ir) {
     for id in (0..m.ir.defs().len()).filter_map(|i| u32::try_from(i).ok().map(DefId)) {
         let def = m.ir.def(id);
-        // Even a constant record may remain lazy when building one
-        // of its functions encountered an undefined entry.
-        let stored = match m.ir.expr(def.body) {
-            dive_ir::Expr::FcnCons { .. } => def.level == dive_ir::Level::State,
-            dive_ir::Expr::Record(_) => true,
-            _ => false,
-        };
-        if stored
+        if def.level == dive_ir::Level::State
+            && matches!(
+                m.ir.expr(def.body),
+                dive_ir::Expr::FcnCons { .. } | dive_ir::Expr::Record(_)
+            )
             && def.params.is_empty()
             && !m.evaluator.is_value_override(id)
             && m.evaluator.redirected(id) == id

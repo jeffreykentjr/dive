@@ -295,6 +295,12 @@ fn a_function_in_a_record_keeps_the_bindings_that_constructed_it() -> Checked {
     for (definitions, guard, generated) in [
         (state, "Pick.a[x]", 4_u64),
         (fixed, "Pick.a[x]", 3),
+        (fixed, "LET y == Pick IN y.a[x]", 3),
+        (
+            r"Pick == [k \in P |-> IF k=0 THEN TRUE \/ TRUE ELSE 1 \div 0=1]",
+            "Pick[0]",
+            5,
+        ),
         (
             r"Pick == [a |-> [k \in P |-> TRUE \/ 1 \div 0=1]]",
             "Pick.a[0]",

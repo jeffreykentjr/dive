@@ -32,6 +32,18 @@ pub(super) fn walk(
     }
 }
 
+/// A constant definition can remain lazy if an entry of its function
+/// is undefined. Probe the whole value with ordinary short-circuiting.
+/// On a partial read, undo the probe and walk only the requested entry.
+fn computed_value(cx: &mut Cx<'_>, call: &Call<'_>, body: ExprId) -> Result<bool, Error> {
+    let saved = std::mem::replace(&mut cx.action_formula, false);
+    let result = super::within(cx, call, |cx| {
+        eval::comprehension::read_or_defer(cx, body, &Env::default(), call.assigned)
+    });
+    cx.action_formula = saved;
+    Ok(result?.is_some())
+}
+
 /// Follow field selectors and lazy bindings to the scope that constructed
 /// the function. Each lazy binding captures an earlier environment. Its
 /// index expression still belongs to the caller.
@@ -79,9 +91,13 @@ fn function_target(
         }
         let precomputed = replacement.is_none()
             && (ir.is_precomputed_function(def)
-                || (path.is_empty()
-                    && definition.level == Level::Constant
-                    && !names_state(ir, def)));
+                || (definition.level == Level::Constant
+                    && !names_state(ir, def)
+                    && matches!(
+                        ir.expr(definition.body),
+                        Expr::Record(_) | Expr::FcnCons { .. }
+                    )
+                    && computed_value(cx, call, definition.body)?));
         expr = definition.body;
         env = Env::default();
         precomputed
