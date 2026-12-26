@@ -181,15 +181,21 @@ pub(super) fn search_bound(
         }
         return Ok((row, Status::Success));
     };
-    let trace = trace.to_json();
+    let mut trace = trace.to_json();
     let raw = pyjson::dumps(&trace)?;
     if raw.len() > WITNESS_BYTES {
         return Err(Error::Stopped(StopReason::Budget(
             WITNESS_TOO_LARGE.to_owned(),
         )));
     }
-    if validate::validate_trace(revision, &trace, Replay::of(request.profile())).is_err() {
+    if validate::generated(revision, &mut trace, Replay::of(request.profile())).is_err() {
         return Err(Error::Bug(UNVALIDATED.to_owned()));
+    }
+    let raw = pyjson::dumps(&trace)?;
+    if raw.len() > WITNESS_BYTES {
+        return Err(Error::Stopped(StopReason::Budget(
+            WITNESS_TOO_LARGE.to_owned(),
+        )));
     }
     match &request.trace {
         Some(path) => {

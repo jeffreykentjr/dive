@@ -129,12 +129,12 @@ fn validated(
         Ending::Deadlock => unproved(row),
         _ => competing,
     };
-    let trace = finding.trace.to_json();
-    let checked = || match (&request.mode, &finding.trace.ending) {
+    let mut trace = finding.trace.to_json();
+    let mut checked = || match (&request.mode, &finding.trace.ending) {
         (Mode::PropertyProof { property }, Ending::Invariant { .. }) => {
-            validate::validate_property_trace(revision, &trace, replay, property)
+            validate::validate_property_trace(revision, &mut trace, replay, property)
         }
-        _ => validate::validate_trace(revision, &trace, replay),
+        _ => validate::generated(revision, &mut trace, replay),
     };
     if undecided {
         // Core only decides which failure comes first: hold this one in case

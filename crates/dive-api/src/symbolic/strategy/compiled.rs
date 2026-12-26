@@ -256,19 +256,17 @@ pub(super) fn search_bound(
             ) = (invariant, deadlock)
             {
                 let trace = compiled_witness(cx, program, depth, property)?;
-                let replayed = validate::validate_trace(
-                    revision,
-                    &trace.to_json(),
-                    Replay::of(request.profile()),
-                )
-                .is_ok();
+                let mut document = trace.to_json();
+                let replayed =
+                    validate::generated(revision, &mut document, Replay::of(request.profile()))
+                        .is_ok();
                 let row = finding(
                     trace.ending.verdict(),
                     &trace.ending.to_json(),
                     trace.states.len(),
                     replayed,
                 )?;
-                (row, trace.to_json(), "compiled")
+                (row, document, "compiled")
             } else {
                 let depths = [
                     (
