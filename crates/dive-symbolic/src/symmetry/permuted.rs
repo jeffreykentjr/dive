@@ -178,6 +178,9 @@ pub fn bind(manager: &mut Manager, request: &Request<'_>, limits: &Limits) -> Re
             "value-permutation symmetry without a configured symmetry".to_owned(),
         ));
     };
+    // This entry point also accepts a request directly. The labeled
+    // bind below clears symmetry before checking the document.
+    request.input.require_unconstrained_actions()?;
     let group = group::finite_group(declaration)?;
     let mappings: Vec<(Vec<usize>, OrderedMap<String, String>)> = group
         .permutations

@@ -793,3 +793,25 @@ fn value_permutation_refuses_an_escape_a_session_would_defer() -> Outcome<()> {
     assert_eq!(reason, "scalar assignment outside finite layout");
     Ok(())
 }
+
+#[test]
+fn direct_permuted_binding_rejects_action_constraints() -> Outcome<()> {
+    let limits = Limits::default();
+    let mut manager = Manager::new(&limits).map_err(text)?;
+    let mut doc = packet(INIT, "Senders", &["TypeInvariant"], Some(both()))?;
+    doc.action_constraints.push(body(&doc.ir, "Empty")?);
+    let request = Request {
+        input: &doc,
+        type_invariant: Some("TypeInvariant"),
+        order_by_path: false,
+        single_partition: false,
+        learned: None,
+        direct_induction: false,
+        defer_escapes: false,
+    };
+    let standard = refusal(bind::step(&mut manager, &request, &limits))?;
+    let direct = refusal(permuted::bind(&mut manager, &request, &limits))?;
+    assert!(standard.contains("ACTION_CONSTRAINT"));
+    assert_eq!(direct, standard);
+    Ok(())
+}
