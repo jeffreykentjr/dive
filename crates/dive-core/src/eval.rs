@@ -4759,17 +4759,26 @@ impl Machine {
             "Attempted to check if the value is an element of STRING.",
         ))
     }
+
     fn concat(&mut self, left: Handle, right: Handle) -> Result<Handle, Error> {
-        if (left.as_str_id().is_some() || right.as_str_id().is_some())
-            && !self.heap.store().semantics().tlc_comparisons
-        {
-            for (value, identity) in [(left, right), (right, left)] {
-                if self.empty_sequence(identity)
-                    && (value.as_str_id().is_some()
-                        || self.heap.kind(value) == Some(Kind::IntFcn)
-                            && self.heap.view(value).lo == 1)
-                {
-                    return Ok(value);
+        for (string, other) in [(left, right), (right, left)] {
+            if string.as_str_id().is_none() {
+                continue;
+            }
+            if other.as_str_id().is_some() {
+                if self.empty_sequence(other) {
+                    return Ok(string);
+                }
+            } else if !self.heap.store().semantics().tlc_comparisons
+                && self.heap.kind(other) == Some(Kind::IntFcn)
+                && self.heap.view(other).lo == 1
+            {
+                // Keep the string spelling if both operands are empty.
+                if self.empty_sequence(other) {
+                    return Ok(string);
+                }
+                if self.empty_sequence(string) {
+                    return Ok(other);
                 }
             }
         }

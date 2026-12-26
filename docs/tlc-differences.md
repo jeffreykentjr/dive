@@ -1686,6 +1686,14 @@ other values, where TLC gives the text of the string. `--compat=tlc` keeps
 TLC's text. Likewise `IsFiniteSet("")` is `TRUE`, as for `<<>>`, where TLC
 reports an error.
 
+The same rule gives `Append("", 1) = <<1>>`, `DOMAIN "" = {}` and
+`<<>> \in STRING`. Concatenating a tuple and a string in either order works
+when one is empty. For example, `<<>> \o "a"` is `"a"`. The other operand
+must still be a sequence. These cases do not require individual characters.
+Core with `--compat=tlc` reports TLC's errors. The symbolic strategies can
+report a confirmed failure on a successor, but still refuse an initial
+failure when Core cannot verify its error class.
+
 Canonical enumeration can also reduce generated counts. `NxInLazyCup`
 (`r' \in [a : {1}] \cup [a : {1, 2}]`) generates 10 states in TLC and 7 in
 dive; both find the same 3 distinct states at depth 2. This is separate from

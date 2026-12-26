@@ -186,8 +186,8 @@ fn the_empty_string_and_empty_tuple_denote_one_sequence() -> Checked {
         r#"DOMAIN "" = {}"#,
         r#"<<>> \o "a" = "a""#,
         r#""é" \o <<>> = "é""#,
-        r#" <<1>> \o "" = <<1>>"#,
-        r#" "" \o <<1>> = <<1>>"#,
+        r#"<<1>> \o "" = <<1>>"#,
+        r#""" \o <<1>> = <<1>>"#,
         r"<<>> \in STRING",
         r"~(<<>> \notin STRING)",
         r#"Append(IF x=0 THEN "" ELSE <<>>,x) = <<x>>"#,
@@ -243,6 +243,27 @@ fn empty_sequence_counterexamples_replay_in_the_selected_profile() -> Checked {
             );
             let (status, row) = symbolic_profile(&dir.0, strategy, true)?;
             crate::symbolic_golden::evaluation(status, &row, 76, true);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn empty_concatenation_still_requires_a_sequence() -> Checked {
+    let dir = folder("empty-concat")?;
+    let valid = r#"(IF x=0 THEN "a" ELSE "é") \o "" = (IF x=0 THEN "a" ELSE "é")"#;
+    for compat in [false, true] {
+        empty_sequence(&dir.0, valid)?;
+        assert_eq!(core_profile(&dir.0, compat)?["verdict"], "success");
+        for strategy in searches() {
+            let (status, row) = symbolic_profile(&dir.0, strategy, compat)?;
+            assert_eq!(status, Status::Success, "{row:?}");
+        }
+        empty_sequence(&dir.0, r"<<>> \o 1 = 1")?;
+        assert_eq!(core_profile(&dir.0, compat)?["tlc"]["exit_status"], 75);
+        for strategy in searches() {
+            let (status, row) = symbolic_profile(&dir.0, strategy, compat)?;
+            assert_eq!(status, Status::Unsupported, "{row:?}");
         }
     }
     Ok(())

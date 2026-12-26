@@ -1725,8 +1725,13 @@ is `unsupported: undecided-unspecified-dependence`.
   `ToString` and `ToJson` read both as the empty sequence, at any depth:
   `ToString("")` is `"<<>>"` and `ToJson("")` is `"[]"`, where TLC gives
   `"\"\""` twice. `IsFiniteSet("")` is TRUE, as for `<<>>`, where TLC reports
-  an error. `Print`, `PrintT`, traces and files written keep the value as
-  written.
+  an error. `Append("", v)` gives `<<v>>`, `DOMAIN ""` gives `{}` and
+  `<<>> \in STRING` is TRUE. In a concatenation of a string and a tuple,
+  an empty operand leaves the other unchanged. Where TLC reports an error,
+  verdict, exit status, counts, depth and any trace follow the resulting
+  model. The checker still needs a sequence on each side. This does not
+  introduce character values. `Print`, `PrintT`, traces and files
+  written keep the value as written.
 - *Functions over an open domain.* `=` refuses when an operand is a set of
   functions over an unbuilt domain such as `{TRUE, 1}`, and `\in` refuses
   for a function over that domain in such a set: the trace validator cannot

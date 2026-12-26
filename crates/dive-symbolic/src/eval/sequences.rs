@@ -193,6 +193,8 @@ fn concat(cx: &mut Cx<'_>, left: &Value, right: &Value, name: &str) -> Result<Va
                 continue;
             }
             let key = match (a, b) {
+                (Key::Str(x), Key::Str(_)) if x.is_empty() => b.clone(),
+                (Key::Str(_), Key::Str(y)) if y.is_empty() => a.clone(),
                 (Key::Tuple(x), Key::Tuple(y)) => Key::Tuple(x.iter().chain(y).cloned().collect()),
                 (Key::Tuple(items), Key::Str(text)) | (Key::Str(text), Key::Tuple(items))
                     if items.is_empty() || text.is_empty() =>
