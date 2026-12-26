@@ -385,7 +385,7 @@ impl Evaluator {
         self.admit_split(split)?;
         let env = scope.env.clone();
         let mut x = Expander {
-            core: &self.core,
+            evaluator: self,
             split,
             out: Vec::new(),
             stack: Vec::new(),
@@ -2501,7 +2501,7 @@ impl From<EvalError> for Split1 {
 }
 
 struct Expander<'a> {
-    core: &'a Arc<Core>,
+    evaluator: &'a Evaluator,
     split: &'a Split,
     out: Vec<Action>,
     /// The definitions inlined around the current node, with their
@@ -2511,12 +2511,40 @@ struct Expander<'a> {
     remaining: usize,
 }
 
+/// The call is the last disjunct and the only one that can split
+/// further. Leaving a call unsplit in branching recursion could expand
+/// every path of an exponentially large tree up to the depth bound.
+fn linear_tail(ev: &Evaluator, body: &ActionTree, expr: ExprId, def: DefId) -> bool {
+    // Do not let the split depth decide how often an effectful call
+    // runs. A local operator can also capture a lazy argument.
+    let op = ev.ir().def(def);
+    if op.scope != DefScope::TopLevel
+        || op.params.is_empty()
+        || op.params.iter().any(|param| param.arity != 0)
+        || op
+            .effects
+            .intersects(dive_ir::Effects::IMPURE | dive_ir::Effects::OPEN)
+        || ev.impure_redirect()
+    {
+        return false;
+    }
+    let ActionTree::Disj { children, .. } = body else {
+        return false;
+    };
+    let Some((last, prefix)) = children.split_last() else {
+        return false;
+    };
+    !prefix.is_empty()
+        && prefix.iter().all(|a| matches!(a, ActionTree::Leaf { .. }))
+        && matches!(last, ActionTree::Inline { expr: tail, def: target, .. } if *tail == expr && *target == def)
+}
+
 impl Expander<'_> {
     fn startup_name(&self, set: &dive_value::Set) -> Option<&str> {
-        self.core
-            .startup
+        let core = &self.evaluator.core;
+        core.startup
             .iter()
-            .zip(self.core.ir.defs())
+            .zip(core.ir.defs())
             .find_map(|(cell, def)| {
                 (!def.name.is_empty() && matches!(cell.get(), Some(Value::Set(s)) if s.ptr_eq(set)))
                     .then_some(def.name.as_str())
@@ -2527,8 +2555,9 @@ impl Expander<'_> {
     /// Pick the first name for the same set in IR order. An anonymous
     /// filter still has a source location.
     fn label_value(&self, value: &Value) -> String {
+        let core = &self.evaluator.core;
         if let Value::Set(set) = value
-            && set.exceeds_startup_enumeration(self.core.ctx)
+            && set.exceeds_startup_enumeration(core.ctx)
         {
             if let Some(name) = self.startup_name(set) {
                 return name.to_owned();
@@ -2536,12 +2565,12 @@ impl Expander<'_> {
             if let Some(provider) = set.as_deferred() {
                 let any: &dyn std::any::Any = provider.as_ref();
                 if let Some(filter) = any.downcast_ref::<crate::lazy::Filter>() {
-                    return format!("set at {}", self.core.loc(filter.node));
+                    return format!("set at {}", core.loc(filter.node));
                 }
             }
             return "deferred set".into();
         }
-        dive_value::print::to_tlc_string_lenient(value, self.core.ctx)
+        dive_value::print::to_tlc_string_lenient(value, core.ctx)
     }
 
     fn push(
@@ -2565,16 +2594,17 @@ impl Expander<'_> {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
+        let core = &self.evaluator.core;
         let values: Vec<String> = params.iter().map(|(_, v)| self.label_value(v)).collect();
         let id = self.first_id + self.out.len();
         self.out.push(Action {
-            owner: self.core.ir.clone(),
-            names: self.core.names.clone(),
-            context: Arc::downgrade(self.core),
+            owner: core.ir.clone(),
+            names: core.names.clone(),
+            context: Arc::downgrade(core),
             expr,
             env: env.clone(),
             name,
-            label: label(&self.core.ir, name, &values, expr),
+            label: label(&core.ir, name, &values, expr),
             params,
             lazy_call: None,
             id,
@@ -2583,7 +2613,7 @@ impl Expander<'_> {
     }
 
     fn expand(&mut self, t: &ActionTree, env: &Env) -> std::result::Result<(), Split1> {
-        let core = self.core;
+        let core = &self.evaluator.core;
         let st = St {
             s0: StateRef::Empty,
             s1: StateRef::Empty,
@@ -2706,24 +2736,29 @@ impl Expander<'_> {
         constant_args: bool,
         env: &Env,
     ) -> std::result::Result<(), Split1> {
-        let core = self.core;
+        let core = &self.evaluator.core;
         let name = ActionName::Def(def);
         if !constant_args {
             return self.push(expr, env, name);
-        }
-        // An operator that reaches itself through a disjunct or `\E` splits
-        // without end; TLC overflows its stack there. Chains of distinct
-        // definitions are not limited.
-        if self.stack.iter().filter(|(outer, _)| *outer == def).count() >= MAX_SELF_INLINES {
-            return Err(Split1::Fatal(EvalError::resource_limit(
-                "next-state action expansion limit",
-            )));
         }
         let Some(body) = self.split.defs.get(&def) else {
             return Err(Split1::Fatal(EvalError::bug(
                 "inlined definition without a tree",
             )));
         };
+        // At the inlining limit, leave the final call of a linear
+        // disjunction as one action in its caller's scope. The search
+        // can find a violation in the earlier actions. It still has to
+        // check the entire remaining relation before it can succeed.
+        // Other cycles, especially branching ones, remain bounded here.
+        if self.stack.iter().filter(|(outer, _)| *outer == def).count() >= MAX_SELF_INLINES {
+            if linear_tail(self.evaluator, body, expr, def) {
+                return self.push(expr, env, name);
+            }
+            return Err(Split1::Fatal(EvalError::resource_limit(
+                "next-state action expansion limit",
+            )));
+        }
         let args: Vec<Arg> = match &core.ir.node(expr).expr {
             Expr::Apply { args, .. } => args.to_vec(),
             _ => Vec::new(),

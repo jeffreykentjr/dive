@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check` can report a violation in the first successors of a recursive action such as `Step(n) == x' = n \/ Step(n + 1)`. It refused the model before checking any successor.
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.
 - Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.
 - `--init NAME` and `--next NAME` check other initial and next-state predicates than the configuration names, for `dive check` and the symbolic strategies, and `dive validate-trace` replays with them. Both together replace a `SPECIFICATION`, except one with fairness under a `PROPERTY`, which is refused.

@@ -504,7 +504,7 @@ impl Core {
         DEPTH.with(|d| {
             let n = d.get();
             if n >= self.opts.max_depth {
-                return Err(EvalError::resource_limit(format!(
+                return Err(EvalError::depth_limit(format!(
                     "evaluation nested more than {} levels deep (recursion at {})",
                     self.opts.max_depth,
                     self.loc(what)

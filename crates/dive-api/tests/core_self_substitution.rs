@@ -4,7 +4,8 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use dive_api::{CheckRequest, check_file};
+use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
+use dive_api::{CheckRequest, ExitConvention, check_file};
 
 #[test]
 fn a_self_referential_substitution_is_a_recursive_operator() {
@@ -41,11 +42,194 @@ fn a_self_referential_substitution_is_a_recursive_operator() {
     std::fs::remove_dir_all(dir).expect("remove temporary inputs");
 }
 
+/// The third generated successor violates Inv. The remaining recursive
+/// disjunct never terminates and need not be evaluated to witness it.
+#[test]
+fn a_violation_precedes_the_recursive_tail() -> Result<(), Box<dyn std::error::Error>> {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/substitution-recursion/specifications")
+        .join("FirstUnsafeSuccessor/FirstUnsafeSuccessor.tla");
+    for compat_tlc in [false, true] {
+        let result = check_file(&CheckRequest {
+            file: file.clone(),
+            config: Some(file.with_extension("cfg")),
+            compat_tlc,
+            workers: Some(1),
+            ..CheckRequest::default()
+        })?;
+        let report = result.to_json();
+        assert_eq!(report["verdict"], "invariant-violation", "{report}");
+        assert_eq!(report["property"], "Inv");
+        assert_eq!(result.exit_code_for(ExitConvention::Tlc), 12);
+        assert_eq!(report["statistics"]["generated"], 4);
+        assert_eq!(report["statistics"]["distinct"], 4);
+        assert_eq!(report["statistics"]["depth"], 2);
+    }
+    Ok(())
+}
+
+/// The second argument is demanded only at the failing successor. Replaying
+/// the relation must not stack every caller above that argument's thunks.
+#[test]
+fn a_late_recursive_argument_still_replays() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("dive-late-argument-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let file = dir.join("Late.tla");
+    let config = file.with_extension("cfg");
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT Op <- B\n";
+    std::fs::write(&config, cfg)?;
+    for (limit, initial, argument, read, stride) in [
+        (215, "0", "m+1", "m", 1),
+        (255, "0", "m+1", "m", 1),
+        (215, "0", "Inc(m)", "m", 1),
+        (215, "0", "Bump(m)", "m", 2),
+        (215, "0", "LET a == m+1 IN a", "m", 1),
+        (215, "1-1", "Bump(m)", "m", 2),
+        (215, "[a |-> 0]", "RecordInc(m)", "m.a", 1),
+        (215, "<<0>>", "TupleInc(m)", "m[1]", 1),
+        (215, r"[i \in 0..1 |-> 0]", "FunctionInc(m)", "m[0]", 1),
+    ] {
+        let source = format!(
+            r"---- MODULE Late ----
+EXTENDS Naturals
+VARIABLE x
+Op(n, m) == x' = 1
+Inc(t) == t+1
+Bump(t) == Inc(Inc(t))
+RecordInc(t) == [a |-> t.a+1]
+TupleInc(t) == <<t[1]+1>>
+FunctionInc(t) == [i \in 0..1 |-> t[i]+1]
+B(n, m) == x' = (IF n = {limit} THEN {read} ELSE n) \/ Op(n+1, {argument})
+Init == x = 0
+Next == Op(0, {initial})
+Inv == x < {limit}
+====
+"
+        );
+        std::fs::write(&file, &source)?;
+        for compat_tlc in [false, true] {
+            let result = check_file(&CheckRequest {
+                file: file.clone(),
+                config: Some(config.clone()),
+                compat_tlc,
+                workers: Some(1),
+                ..CheckRequest::default()
+            })?;
+            let report = result.to_json();
+            assert_eq!(result.exit_code_for(ExitConvention::Tlc), 12, "{report}");
+            assert_eq!(report["property"], "Inv");
+            assert_eq!(report["statistics"]["generated"], limit + 2);
+            assert_eq!(report["statistics"]["distinct"], limit + 1);
+            assert_eq!(report["statistics"]["depth"], 2);
+            assert_eq!(
+                report["counterexample"]["trace"]["states"][1]["values"]["x"],
+                limit * stride
+            );
+            let trace = TraceDoc::from_json(&report["counterexample"]["trace"])?;
+            let model = SpecModel::from_source(
+                "Late.tla",
+                &source,
+                cfg,
+                &TraceOptions {
+                    compat_tlc,
+                    ..TraceOptions::default()
+                },
+            )?;
+            assert_eq!(model.validate(&trace).validation, Validation::Valid);
+        }
+    }
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+/// Unused cells stay lazy in ordinary replay. A partial function cannot
+/// rescue a depth failure, and an effect on either branch bars splitting.
+#[test]
+fn delayed_arguments_respect_partial_and_effectful_cells() -> Result<(), Box<dyn std::error::Error>>
+{
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT Op <- B\n";
+    for (limit, body, effect) in [
+        (2, r"IF i=0 THEN t[i]+1 ELSE 1 \div 0", false),
+        (215, r"IF i=0 THEN t[i]+1 ELSE 1 \div 0", false),
+        (
+            215,
+            r#"IF i=0 THEN t[i]+1 ELSE IF PrintT("dead") THEN 1 ELSE 2"#,
+            true,
+        ),
+        (
+            215,
+            r#"IF i=0 THEN IF PrintT("live") THEN t[i]+1 ELSE 2 ELSE 1"#,
+            true,
+        ),
+    ] {
+        let source = format!(
+            r"---- MODULE Probe ----
+EXTENDS Naturals{}
+VARIABLE x
+Op(n,m) == x'=1
+Inc(t) == [i \in 0..1 |-> {body}]
+B(n,m) == x'=(IF n={limit} THEN m[0] ELSE n) \/ Op(n+1,Inc(m))
+Init == x=0
+Next == Op(0,[i \in 0..1 |-> 1])
+Inv == x < {limit}
+====
+",
+            if effect { ", TLC" } else { "" }
+        );
+        let word = TraceDoc::from_json(&serde_json::json!({
+            "format":"dive-trace", "length":2, "variables":["x"], "version":1,
+            "ending":{"kind":"invariant","name":"Inv"},
+            "states":[{"action":null,"values":{"x":0}},
+                      {"action":{"name":"B","location":"<B>"},"values":{"x":limit+1}}]
+        }))?;
+        for compat_tlc in [false, true] {
+            let model = SpecModel::from_source(
+                "Probe.tla",
+                &source,
+                cfg,
+                &TraceOptions {
+                    compat_tlc,
+                    ..TraceOptions::default()
+                },
+            );
+            if effect {
+                let error = model.err().ok_or("effectful split should refuse")?;
+                assert!(
+                    error
+                        .to_string()
+                        .contains("next-state action expansion limit"),
+                    "{error}"
+                );
+                continue;
+            }
+            let validation = model?.validate(&word).validation;
+            if limit == 2 {
+                assert_eq!(validation, Validation::Valid);
+            } else {
+                assert!(
+                    matches!(validation, Validation::Unsupported(ref reason)
+                    if reason.contains("evaluation nested more than")),
+                    "{validation:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Self-references that reach action splitting and `UNCHANGED`, on which
 /// TLC overflows its stack: each is a named refusal, not an abort.
 #[test]
 fn an_unbounded_self_reference_in_an_action_is_refused() {
     let cases = [
+        (
+            "RECURSIVE A(_)\nA(n) == x' = n \\/ A(n + 1)\nNext == A(1)",
+            "",
+        ),
+        (
+            "RECURSIVE A(_)\nA(n) == x' = n \\/ A(n) \\/ A(n + 1)\nNext == A(1)",
+            "",
+        ),
         ("RECURSIVE Step\nStep == x' = 1 \\/ Step\nNext == Step", ""),
         (
             "Op == FALSE\nB == x' = 1 - x \\/ Op\nNext == B",

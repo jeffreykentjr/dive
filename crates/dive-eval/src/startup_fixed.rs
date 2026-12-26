@@ -20,6 +20,27 @@ use dive_value::Value;
 use crate::env::{Env, Sv};
 use crate::{ConstBinding, Evaluator, Scope};
 
+impl crate::core::Core {
+    /// Whether some configured redirect evaluates a body whose IR effects
+    /// are impure. The IR's flags propagate through syntactic references
+    /// only, so a node that reaches such a redirect can look pure.
+    pub(crate) fn impure_redirect(&self) -> bool {
+        let impure = |t: DefId| {
+            self.ir
+                .defs()
+                .get(self.redirect(t).index())
+                .is_none_or(|d| {
+                    d.effects.intersects(Effects::IMPURE) || d.std.is_some_and(StdOp::impure)
+                })
+        };
+        self.redirects.iter().any(|(&s, &t)| s != t && impure(t))
+            || self.consts.iter().flatten().any(|b| match b {
+                ConstBinding::Def(t) => impure(*t),
+                ConstBinding::Value(_) => false,
+            })
+    }
+}
+
 impl Evaluator {
     /// Whether start-up fixed the value of `def` for the whole run: it was
     /// precomputed to an eager value, or the configuration assigns it a
@@ -93,22 +114,8 @@ impl Evaluator {
         }
     }
 
-    /// Whether some configured redirect evaluates a body whose IR effects
-    /// are impure. The IR's flags propagate through syntactic references
-    /// only, so a node that reaches such a redirect can look pure.
     pub(crate) fn impure_redirect(&self) -> bool {
-        let ir = self.ir();
-        let core = &self.core;
-        let impure = |t: DefId| {
-            ir.defs().get(core.redirect(t).index()).is_none_or(|d| {
-                d.effects.intersects(Effects::IMPURE) || d.std.is_some_and(StdOp::impure)
-            })
-        };
-        core.redirects.iter().any(|(&s, &t)| s != t && impure(t))
-            || core.consts.iter().flatten().any(|b| match b {
-                ConstBinding::Def(t) => impure(*t),
-                ConstBinding::Value(_) => false,
-            })
+        self.core.impure_redirect()
     }
 
     /// Project known plain scalar assignments through INSTANCE and operator
@@ -483,7 +490,7 @@ fn opref_impure(
 /// components of a lazy set (`SUBSET S`, `[S -> T]`, `S \X T`, records,
 /// `Seq(S)`), or in function keys and values. The walk reads stored
 /// structure only and never invokes a deferred provider.
-fn no_deferred_set(value: &Value) -> bool {
+pub(crate) fn no_deferred_set(value: &Value) -> bool {
     let mut work = vec![value.clone()];
     while let Some(value) = work.pop() {
         match value {
