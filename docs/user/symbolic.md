@@ -179,6 +179,13 @@ inside a set, or as a function argument, is refused by name. A
 sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
 v]` or a member of `[1..n -> S]`, with `[i \in 1..0 |-> v] = <<>>`; a function
 on another domain compared with a tuple is refused as `mixed-type equality`.
+
+The `SequencesExt` operators `SelectInSeq(s, P)` and `SelectLastInSeq(s, P)`
+return the first and last positions where `P` holds. Positions start at 1.
+Both return 0 when no element matches. Each search stops on its first
+match in the chosen direction, so a later predicate call need not be
+defined. The predicate may depend on state or capture a local value.
+
 `Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o` and
 `SelectSeq` with a defined test operator, and `SequencesExt`'s `IsPrefix`,
 work on sequences the layout bounds, also when the sequence depends on the state; a test that reads the

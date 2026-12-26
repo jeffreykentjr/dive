@@ -327,6 +327,51 @@ fn core_reads_is_prefix_as_its_definition() -> Checked {
     Ok(())
 }
 
+/// The first and last matching positions can depend on the current
+/// state. A skipped comparison can fail if the search direction changes.
+#[test]
+fn sequence_search_keeps_the_predicate_frame_and_order() -> Checked {
+    let body = r"VARIABLE x
+TypeInvariant == x \in 0..2
+Init == x=0
+Next == x < 2 /\ x'=x+1
+Hit(i) == i=x
+Find(s, P(_)) == SelectLastInSeq(s, P)
+Partial(i) == 1 \div i > 0
+Good == /\ Find(<<0,1,2,1>>, Hit) = (IF x=1 THEN 4 ELSE x+1)
+        /\ SelectInSeq(<<0,1,2,1>>, Hit) = x+1
+        /\ Find(<<>>, Partial)=0
+        /\ Find(<<0,1>>, Partial)=2
+        /\ SelectInSeq(<<1,0>>, Partial)=1
+        /\ Find(<<x,0,x>>, LAMBDA j: j=x) = 3
+        /\ SelectInSeq(<<1,2>>, LAMBDA j: j>2) = 0
+Bad == Find(<<0,1,2,1>>, Hit) = x+1
+Live == Find(<<1,0>>, Partial)=1
+";
+    for profile in [false, true] {
+        let src = module(body, false);
+        agrees("search", &src, profile, "Bad", 1, "Good", 2)?;
+        let folder = Folder::new("search-live", &src, "Live", profile)?;
+        let (status, row) = folder.path(2)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(text(&row, "reason"), "division by zero", "{row:?}");
+        let folder = Folder::new("search-counts", &src, "TypeInvariant Good", profile)?;
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let mut request =
+                CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+            request.compat_tlc = profile;
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+            assert_eq!(outcome, Outcome::Done(Status::Success), "{rows:?}");
+            let row = rows.pop().ok_or("no row")?;
+            for key in ["generated", "distinct", "depth"] {
+                assert_eq!(row.get(key), Some(&Json::from(3_u64)), "{row:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn prefix_guards_and_invariants_agree_with_core() -> Checked {
     for &compat_tlc in &[false, true] {
