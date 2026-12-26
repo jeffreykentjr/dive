@@ -74,6 +74,8 @@ Finite strategies:
 --write-path-receipt FILE | --verify-path-receipt FILE
 --strategy smt               check bounded paths or induction with an SMT solver
 --path-bound N               smt bound in Next steps (or --prove-inductive)
+--transition-filter REGEX    bounded smt branches matching step->index
+--invariant-filter REGEX     bounded smt checks matching step->stateINDEX
 --solver PATH                Z3-compatible solver for smt (default: sail on PATH)
 --init NAME --next NAME      initial and next-state predicates, in place of the
 configuration's (both, to replace a SPECIFICATION)

@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Bounded SMT searches accept `--transition-filter` and `--invariant-filter`. The result records which branches and invariant checks the search omitted.
+
 - Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
 
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.

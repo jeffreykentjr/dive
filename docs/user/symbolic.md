@@ -718,6 +718,42 @@ the invariants, and for deadlock when the configuration asks. The verdict is
 `bounded-safe`, `invariant-violation` or `deadlock`. A counterexample is
 reported only after the independent trace validator has replayed it.
 
+To look for a particular counterexample, select branches and checks by
+step. This example keeps every initial branch, takes branch zero in the
+first step and branch one in the second, and checks only the first
+invariant at depth two.
+
+```sh
+dive check Spec.tla --strategy smt --path-bound 2 \
+  --transition-filter '0->.*|1->0|2->1' --invariant-filter '2->state0'
+```
+
+Each expression uses `regex-lite` syntax and must match the entire label.
+Omit a filter or supply an empty expression to select everything.
+
+- `--transition-filter` matches `step->index`. Step zero selects from
+  `Init`. Steps one through the bound select from `Next`. Indices start
+  at zero in the lowered relation, counting branches across actions
+  before expanding choices. The numbering can differ from Apalache's.
+  Selecting no initial branch is a refusal. Excluding every next branch
+  ends the search at the preceding depth. Deadlock checks still consider
+  every outgoing branch, including its possible evaluation errors.
+- `--invariant-filter` matches `step->stateINDEX`. Step zero checks initial
+  states. At step `s`, the selected prefixes have taken `s` transitions.
+  `INDEX` starts at zero in the reported `invariant_names` list.
+
+A row with `filtered: true` repeats the supplied expressions. The encoded
+query reports `initial_branches`, `next_branches` and `last_selected_step`.
+`skipped_transitions` counts omitted step and branch pairs, including
+initial branches. `skipped_invariants` counts omitted depth and invariant
+pairs. These counts cover the constructed query up to the point where
+selection ends. They count choices of questions, independently of how
+many states are reachable. A filtered `bounded-safe` answer covers only
+the selected checks on the selected prefixes. It carries
+`model_proved: false` even if all questions were skipped. If replay finds
+an earlier invariant failure, the answer is `inconclusive` and no trace
+is written. Filters require a bounded SMT search.
+
 With `--prove-inductive`, dive checks that the initial states satisfy the
 configured invariants and that no step leaves them. Each variable needs a type
 conjunct in an invariant, `x \in S` or `x \subseteq S`, which gives the states
