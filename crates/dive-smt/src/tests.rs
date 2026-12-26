@@ -256,7 +256,7 @@ fn nested_values_that_do_not_compare_are_asked_as_faults() {
         ("a".to_owned(), first),
         ("b".to_owned(), second),
     ]));
-    let product = terms.intern(Term::Map {
+    let product = terms.intern(Term::Product {
         binds: vec![(BindId(0), none), (BindId(1), unbuilt)],
         body: record,
     });
@@ -273,7 +273,7 @@ fn nested_values_that_do_not_compare_are_asked_as_faults() {
     // record first and cannot say.
     let item = terms.intern(Term::Bound(BindId(2)));
     let field = terms.intern(Term::Record(vec![("a".to_owned(), item)]));
-    let record_set = terms.intern(Term::Map {
+    let record_set = terms.intern(Term::Product {
         binds: vec![(BindId(2), set_x)],
         body: field,
     });

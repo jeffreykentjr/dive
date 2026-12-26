@@ -136,6 +136,11 @@ application without evaluating its arguments. Passing that substitute to a
 native higher-order operator reports an unsupported feature.
 [WiredTiger graph and test generation](../developer/large-models.md#generate-executable-tests-from-the-wiredtiger-storage-model).
 
+A module-scoped entry such as `CONSTANT Op = [M] 22` can also reach a
+copy of `Op` in `N(p) == INSTANCE M`. Core can check a model that leaves
+this parameterized copy unused. If a check calls the copy directly and
+the entry cannot bind its parameters, Core reports `unsupported`.
+
 ## Search for a fair counterexample from a cold start
 
 `--lncheck cold-fair`, `--cold-roots` and `--cold-init-emissions` are
@@ -222,7 +227,11 @@ before any search, for example at a false `ASSUME`, names no engine.
   has the details and limits.
 - **Results.** Verdicts, TLC's distinct and generated counts and depth,
   counterexample traces in the `dive-trace` format, and TLC's evaluation-error
-  endings where dive can reproduce them.
+  endings where dive can reproduce them. If the configuration replaces a
+  guard with a definition, each true alternative can generate a state while
+  variables remain unassigned. An indexed replacement such as `g[1]` tests
+  one value in `Init`. In `Next`, both true arms of the function body can
+  generate the same successor.
 - **Printing.** `Print`, `PrintT` and `ToString` print what TLC prints, in
   TLC's order. Ordinary in-memory safety checking with `Print` or `PrintT`
   can use several workers. If a worker reaches a print, the coordinator

@@ -50,8 +50,7 @@ pub(super) fn exists(
     })
 }
 
-/// A state-level `\A` or `\E` in an action (a constant-level one keeps
-/// its refusal). While a variable is
+/// A constant-level or state-level `\A` or `\E` in an action. While a variable is
 /// unassigned, TLC's `getNextStates` walks it: `\E` as one arm per element,
 /// as it walks `\/`, and `\A` as the conjunction of its bodies, so a
 /// disjunction in a body is split there as anywhere else. Once every

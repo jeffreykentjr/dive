@@ -138,6 +138,10 @@ pub struct Ir {
     /// The root definitions [`Ir::split_std_uses`] has set apart.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) split_std: Vec<DefId>,
+    /// The references [`Ir::with_walked_replacements`] marked, with the
+    /// definition each stands for.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) walked: std::collections::BTreeMap<ExprId, DefId>,
 }
 
 /// An expression node with its annotations.
@@ -1090,6 +1094,78 @@ impl Ir {
                 if *callee == OpRef::Const(c) {
                     *callee = OpRef::Def(to);
                 }
+            }
+        }
+        analysis::compute_effects(&mut out);
+        analysis::compute_hashes(&mut out);
+        out
+    }
+
+    /// A copy of this IR that marks the references an action may walk in
+    /// place of testing, because the configuration put a disjunctive
+    /// definition there: TLC's lookup gives that definition itself, not its
+    /// value. A constant of `constants` stands for its definition, and each
+    /// of `definitions` for itself. [`Ir::walked`] reads the marks; the
+    /// expressions are unchanged.
+    #[must_use]
+    pub fn with_walked_replacements(
+        &self,
+        constants: &[(ConstId, DefId)],
+        definitions: &[DefId],
+    ) -> Self {
+        let mut out = self.clone();
+        for (i, node) in self.exprs.iter().enumerate() {
+            let to = match &node.expr {
+                Expr::Const(c) => constants.iter().find(|(from, _)| from == c).map(|x| x.1),
+                Expr::Def(d) => definitions.contains(d).then_some(*d),
+                _ => None,
+            };
+            if let Some(to) = to
+                && self.disjunctive(self.def(to).body, 0)
+            {
+                out.walked.insert(ExprId::from_index(i), to);
+            }
+        }
+        out
+    }
+
+    /// The definition an action walks at `e`, if the configuration put one
+    /// there ([`Ir::with_walked_replacements`]).
+    #[must_use]
+    pub fn walked(&self, e: ExprId) -> Option<DefId> {
+        self.walked.get(&e).copied()
+    }
+
+    /// Whether `e` holds a disjunction where an action walking it would take
+    /// each disjunct.
+    fn disjunctive(&self, e: ExprId, depth: u32) -> bool {
+        let next = |e| depth < 64 && self.disjunctive(e, depth + 1);
+        match &self.node(e).expr {
+            Expr::Junction {
+                kind: JunctionKind::Or,
+                ..
+            } => true,
+            Expr::Junction { items, .. } => items.iter().any(|&i| next(i)),
+            Expr::Label { body, .. } | Expr::Selected(body) | Expr::Let { body, .. } => next(*body),
+            Expr::If { then, other, .. } => next(*then) || next(*other),
+            Expr::Case { arms, other } => {
+                arms.iter().any(|a| next(a.value)) || other.is_some_and(next)
+            }
+            _ => false,
+        }
+    }
+
+    /// A copy in which each use of a constant `c` without parameters reads
+    /// the definition `to` the configuration replaces it with (`c <- to`),
+    /// so that a consumer evaluates what is written rather than a value.
+    #[must_use]
+    pub fn with_constant_definitions(&self, replacements: &[(ConstId, DefId)]) -> Self {
+        let mut out = self.clone();
+        for node in &mut out.exprs {
+            if let Expr::Const(c) = node.expr
+                && let Some(&(_, to)) = replacements.iter().find(|(from, _)| *from == c)
+            {
+                node.expr = Expr::Def(to);
             }
         }
         analysis::compute_effects(&mut out);

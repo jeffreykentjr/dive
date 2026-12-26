@@ -1283,6 +1283,29 @@ impl Compiler<'_> {
         s
     }
 
+    /// The definition the configuration's `<-` puts where `e` names a
+    /// constant or an operator without arguments. TLC's lookup gives that
+    /// definition itself, not its start-up value, so an action walks its
+    /// body and counts each disjunct (#2271).
+    pub(super) fn replacement(&self, e: ExprId) -> Option<DefId> {
+        let to = match self.ir.node(e).expr {
+            Expr::Const(c) => match self.h.constants.get(c.index())?.as_ref()? {
+                ConstBinding::Def(d) => self.redirect(*d),
+                ConstBinding::Value(_) => return None,
+            },
+            Expr::Def(d) => Some(self.redirect(d)).filter(|&to| to != d)?,
+            _ => return None,
+        };
+        let def = self.ir.def(to);
+        (!self.h.overrides.contains(&to)
+            && def.std.is_none()
+            && !def.recursive
+            && def.params.is_empty()
+            && def.scope == DefScope::TopLevel
+            && !matches!(self.ir.node(def.body).expr, Expr::RecFcn { .. }))
+        .then_some(to)
+    }
+
     fn redirect(&self, d: DefId) -> DefId {
         let mut d = d;
         for _ in 0..64 {
@@ -1319,7 +1342,11 @@ impl Compiler<'_> {
         };
         // TLC's startup value of a constant definition may be lazy (a
         // filter or function over `Nat`, a recursive function): the core
-        // then compiles the definition's body, which has the same value.
+        // then compiles the definition's body, which has the same value. So
+        // does it for one too large to enumerate here.
+        if !self.h.overrides.contains(&d) && crate::convert::exceeds_enumeration(&v, self.h.ctx) {
+            return Ok(None);
+        }
         let h = match self.convert(&v) {
             Ok(h) => h,
             Err(e)
@@ -3309,6 +3336,11 @@ impl Compiler<'_> {
         env: usize,
         out: &mut Vec<(ExprId, usize)>,
     ) -> Result<(), Error> {
+        if let Some(d) = self.replacement(e) {
+            let body = self.ir.def(d).body;
+            let inner = self.new_env(d, None);
+            return self.expand(inner, |c| c.conjuncts(body, inner, out));
+        }
         match &self.ir.node(e).expr {
             Expr::Junction {
                 kind: JunctionKind::And,
@@ -5979,6 +6011,11 @@ impl Compiler<'_> {
         // Each generator expression is evaluated by its own TLC call
         // (`Compiler::effect_thunk_use`).
         self.leaf += 1;
+        if let Some(d) = self.replacement(e) {
+            let body = self.ir.def(d).body;
+            let inner = self.new_env(d, None);
+            return self.g(body, inner);
+        }
         let expr = &self.ir.node(e).expr;
         match expr {
             Expr::Cdot(a, b) => {
