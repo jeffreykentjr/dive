@@ -18,6 +18,7 @@ use std::sync::Arc;
 use dive_ir::{Bound, BuiltinOp, DefScope, Expr, ExprId, Ir, JunctionKind, QuantKind, Slot};
 use num_bigint::BigInt;
 
+use super::branches::Assigned;
 use super::search::State;
 use super::value::{self, MAX_RECORDS, WValue};
 use crate::bdd::Bdd;
@@ -30,6 +31,30 @@ pub type Choices = OrderedMap<WValue, Bdd>;
 
 /// The bound variables of an evaluation, by slot.
 pub type Env = BTreeMap<Slot, WValue>;
+
+/// Only the current action branch can supply a primed variable. A binder
+/// changes local variables without changing which assignments it can read.
+#[derive(Clone, Copy)]
+pub(super) struct Scope<'a> {
+    locals: &'a Env,
+    assigned: Option<&'a Assigned>,
+}
+
+impl<'a> Scope<'a> {
+    fn state(locals: &'a Env) -> Self {
+        Self {
+            locals,
+            assigned: None,
+        }
+    }
+
+    pub(super) fn action(locals: &'a Env, assigned: &'a Assigned) -> Self {
+        Self {
+            locals,
+            assigned: Some(assigned),
+        }
+    }
+}
 
 /// The node of `expr`, after checking that a definition it uses is a plain
 /// top-level one.
@@ -189,6 +214,14 @@ pub fn bindings_for(
     bounds: &[Bound],
     env: &Env,
 ) -> Result<Vec<(Bdd, Env)>, Error> {
+    read_bindings(model, bounds, Scope::state(env))
+}
+
+pub(super) fn read_bindings(
+    model: &mut State,
+    bounds: &[Bound],
+    env: Scope<'_>,
+) -> Result<Vec<(Bdd, Env)>, Error> {
     let [bound] = bounds else {
         return Err(Error::refusal("expected a single existential domain"));
     };
@@ -203,7 +236,7 @@ pub fn bindings_for(
         .domain
         .ok_or_else(|| Error::refusal("quantifier without a domain"))?;
     let mut allowed: BTreeMap<WValue, Bdd> = BTreeMap::new();
-    let choices = total_value(model, domain, env)?;
+    let choices = read_total(model, domain, env)?;
     for (set, guard) in choices.iter() {
         let members = set
             .members()
@@ -219,7 +252,7 @@ pub fn bindings_for(
     Ok(allowed
         .into_iter()
         .map(|(member, guard)| {
-            let mut scope = env.clone();
+            let mut scope = env.locals.clone();
             scope.insert(slot, member);
             (guard, scope)
         })
@@ -232,7 +265,15 @@ pub fn bindings_for(
 ///
 /// The refusal `expected ground value`, or [`value()`]'s.
 pub fn ground(model: &mut State, expr: ExprId, env: &Env) -> Result<WValue, Error> {
-    let values = value(model, expr, env)?;
+    read_ground(model, expr, Scope::state(env))
+}
+
+pub(super) fn read_ground(
+    model: &mut State,
+    expr: ExprId,
+    env: Scope<'_>,
+) -> Result<WValue, Error> {
+    let values = read_value(model, expr, env)?;
     match values.get_index(0) {
         Some((only, guard)) if values.len() == 1 && model.manager.is_true(guard) => {
             Ok(only.clone())
@@ -247,11 +288,19 @@ pub fn ground(model: &mut State, expr: ExprId, env: &Env) -> Result<WValue, Erro
 ///
 /// The refusals of `finite_values.py`'s `value`, a stop, or a nesting
 /// refusal.
+pub fn value(model: &mut State, expr: ExprId, env: &Env) -> Result<Rc<Choices>, Error> {
+    read_value(model, expr, Scope::state(env))
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one function, tag for tag with finite_values.py's value"
 )]
-pub fn value(model: &mut State, expr: ExprId, env: &Env) -> Result<Rc<Choices>, Error> {
+pub(super) fn read_value(
+    model: &mut State,
+    expr: ExprId,
+    env: Scope<'_>,
+) -> Result<Rc<Choices>, Error> {
     let ir = Arc::clone(&model.ir);
     nested(model, |model| {
         Ok(match node(&ir, expr)? {
@@ -260,10 +309,29 @@ pub fn value(model: &mut State, expr: ExprId, env: &Env) -> Result<Rc<Choices>, 
             Expr::Local(local) => {
                 require(local.up == 0, "captured local")?;
                 let bound = env
+                    .locals
                     .get(&local.slot)
                     .cloned()
                     .ok_or_else(|| Error::refusal("unbound local"))?;
                 single(model, bound)
+            }
+            Expr::Var { var, primed: true } => {
+                let index = var.index();
+                let assigned = env
+                    .assigned
+                    .ok_or_else(|| Error::refusal("expected an unprimed variable"))?;
+                match assigned.get(&index) {
+                    Some(Some(choices)) => Rc::clone(choices),
+                    Some(None) => model.values.get(&index).cloned().ok_or_else(|| {
+                        Error::Bug("an unchanged variable without a layout value".to_owned())
+                    })?,
+                    None => {
+                        let name = model.names.get(index).cloned().unwrap_or_default();
+                        return Err(Error::refusal(format!(
+                            "primed read before assignment: {name}"
+                        )));
+                    }
+                }
             }
             Expr::Var { .. } => {
                 let index = variable(&ir, expr)?;
@@ -280,7 +348,7 @@ pub fn value(model: &mut State, expr: ExprId, env: &Env) -> Result<Rc<Choices>, 
                     .cloned()
                     .ok_or_else(|| Error::refusal("nonconstant layout expression"))?
             }
-            Expr::Def(def) => value(model, ir.def(*def).body, env)?,
+            Expr::Def(def) => read_value(model, ir.def(*def).body, env)?,
             Expr::SetEnum(items) => {
                 let operands = operands(model, items, env)?;
                 let mut kinds = value::Comparison::default();
@@ -344,7 +412,7 @@ pub fn value(model: &mut State, expr: ExprId, env: &Env) -> Result<Rc<Choices>, 
                 })?)
             }
             Expr::RecordSelect { record, field } => {
-                let operand = value(model, *record, env)?;
+                let operand = read_value(model, *record, env)?;
                 Rc::new(combine(model, &[operand], |values| {
                     let [record] = values else {
                         return Err(Error::Bug("a selection of one record".to_owned()));
@@ -366,15 +434,15 @@ pub fn value(model: &mut State, expr: ExprId, env: &Env) -> Result<Rc<Choices>, 
                 )?;
                 let mut fields = Vec::with_capacity(updates.len());
                 for update in updates {
-                    fields.push(ground(model, update.path[0], env)?);
+                    fields.push(read_ground(model, update.path[0], env)?);
                 }
                 let mut distinct = fields.clone();
                 distinct.sort();
                 distinct.dedup();
                 require(distinct.len() == fields.len(), "overlapping EXCEPT paths")?;
-                let mut operands = vec![value(model, *base, env)?];
+                let mut operands = vec![read_value(model, *base, env)?];
                 for update in updates {
-                    operands.push(value(model, update.value, env)?);
+                    operands.push(read_value(model, update.value, env)?);
                 }
                 Rc::new(combine(model, &operands, |values| {
                     let Some((record, replaced)) = values.split_first() else {
@@ -388,11 +456,11 @@ pub fn value(model: &mut State, expr: ExprId, env: &Env) -> Result<Rc<Choices>, 
                 let mut result = Choices::new();
                 let mut covered = model.manager.constant(false);
                 for arm in arms {
-                    let guard = predicate_in(model, arm.guard, env)?;
+                    let guard = read_predicate(model, arm.guard, env)?;
                     let overlap = model.manager.and(&guard, &covered)?;
                     require(model.manager.is_false(&overlap), "overlapping CASE guards")?;
                     covered = model.manager.or(&covered, &guard)?;
-                    let choices = value(model, arm.value, env)?;
+                    let choices = read_value(model, arm.value, env)?;
                     for (item, active) in choices.iter() {
                         let here = model.manager.and(&guard, active)?;
                         let merged = match result.get(item) {
@@ -418,8 +486,15 @@ pub fn value(model: &mut State, expr: ExprId, env: &Env) -> Result<Rc<Choices>, 
 }
 
 /// The values of `exprs`, in order.
-fn operands(model: &mut State, exprs: &[ExprId], env: &Env) -> Result<Vec<Rc<Choices>>, Error> {
-    exprs.iter().map(|&expr| value(model, expr, env)).collect()
+fn operands(
+    model: &mut State,
+    exprs: &[ExprId],
+    env: Scope<'_>,
+) -> Result<Vec<Rc<Choices>>, Error> {
+    exprs
+        .iter()
+        .map(|&expr| read_value(model, expr, env))
+        .collect()
 }
 
 /// The record set with these field domains.
@@ -520,7 +595,15 @@ pub fn equal_values(model: &mut State, left: &Choices, right: &Choices) -> Resul
 /// The refusal `partial finite value in predicate or quantifier domain`,
 /// or [`value()`]'s.
 pub fn total_value(model: &mut State, expr: ExprId, env: &Env) -> Result<Rc<Choices>, Error> {
-    let choices = value(model, expr, env)?;
+    read_total(model, expr, Scope::state(env))
+}
+
+pub(super) fn read_total(
+    model: &mut State,
+    expr: ExprId,
+    env: Scope<'_>,
+) -> Result<Rc<Choices>, Error> {
+    let choices = read_value(model, expr, env)?;
     let defined = model.manager.any(choices.values())?;
     let undefined = model.manager.not(&defined)?;
     let partial = model.manager.and(&model.valid, &undefined)?;
@@ -547,25 +630,33 @@ pub fn predicate(model: &mut State, expr: ExprId) -> Result<Bdd, Error> {
 ///
 /// As [`predicate`].
 pub fn predicate_in(model: &mut State, expr: ExprId, env: &Env) -> Result<Bdd, Error> {
+    read_predicate(model, expr, Scope::state(env))
+}
+
+pub(super) fn read_predicate(
+    model: &mut State,
+    expr: ExprId,
+    env: Scope<'_>,
+) -> Result<Bdd, Error> {
     let ir = Arc::clone(&model.ir);
     nested(model, |model| match node(&ir, expr)? {
         Expr::Bool(value) => Ok(model.manager.constant(*value)),
-        Expr::Def(def) => predicate_in(model, ir.def(*def).body, env),
+        Expr::Def(def) => read_predicate(model, ir.def(*def).body, env),
         Expr::Not(inner) => {
-            let inner = predicate_in(model, *inner, env)?;
+            let inner = read_predicate(model, *inner, env)?;
             model.manager.not(&inner)
         }
         Expr::Implies(left, right) => {
-            let left = predicate_in(model, *left, env)?;
+            let left = read_predicate(model, *left, env)?;
             let not_left = model.manager.not(&left)?;
-            let right = predicate_in(model, *right, env)?;
+            let right = read_predicate(model, *right, env)?;
             model.manager.or(&not_left, &right)
         }
         Expr::Junction { kind, items, .. } => {
             let and = *kind == JunctionKind::And;
             let mut result = model.manager.constant(and);
             for &item in items {
-                let term = predicate_in(model, item, env)?;
+                let term = read_predicate(model, item, env)?;
                 result = if and {
                     model.manager.and(&result, &term)?
                 } else {
@@ -580,8 +671,15 @@ pub fn predicate_in(model: &mut State, expr: ExprId, env: &Env) -> Result<Bdd, E
                 "unsupported predicate quantifier",
             )?;
             let mut result = model.manager.constant(false);
-            for (guard, scope) in bindings_for(model, bounds, env)? {
-                let holds = predicate_in(model, *body, &scope)?;
+            for (guard, scope) in read_bindings(model, bounds, env)? {
+                let holds = read_predicate(
+                    model,
+                    *body,
+                    Scope {
+                        locals: &scope,
+                        ..env
+                    },
+                )?;
                 let here = model.manager.and(&guard, &holds)?;
                 result = model.manager.or(&result, &here)?;
             }
@@ -601,12 +699,12 @@ fn builtin(
     ir: &Ir,
     op: BuiltinOp,
     args: &[ExprId],
-    env: &Env,
+    env: Scope<'_>,
 ) -> Result<Bdd, Error> {
     let (lhs, rhs) = two(args)?;
-    let left = total_value(model, lhs, env)?;
+    let left = read_total(model, lhs, env)?;
     if matches!(op, BuiltinOp::Eq | BuiltinOp::Neq) {
-        let right = total_value(model, rhs, env)?;
+        let right = read_total(model, rhs, env)?;
         let mut kinds = value::Comparison::default();
         kinds.admit(left.keys())?;
         kinds.admit(right.keys())?;
@@ -623,7 +721,7 @@ fn builtin(
         // Avoid enumerating the product of several variable-valued members.
         let mut rights = Vec::with_capacity(items.len());
         for &item in items {
-            rights.push(total_value(model, item, env)?);
+            rights.push(read_total(model, item, env)?);
         }
         let mut kinds = value::Comparison::default();
         kinds.admit(left.keys())?;
@@ -645,7 +743,7 @@ fn builtin(
         matches!(op, BuiltinOp::In | BuiltinOp::NotIn | BuiltinOp::Subseteq),
         &format!("unrecognized predicate {op:?}"),
     )?;
-    let right = total_value(model, rhs, env)?;
+    let right = read_total(model, rhs, env)?;
     require(
         right.keys().all(|set| set.members().is_some()),
         "membership or subset with a non-set",
