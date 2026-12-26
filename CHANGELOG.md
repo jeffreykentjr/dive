@@ -5,16 +5,34 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic search accepts a Boolean field of a literal record as an action guard, such as `[a |-> TRUE, b |-> 2].a`.
+
+- `--run-dir DIR` writes each counterexample of a symbolic strategy as a TLA+ module, TLC `-tool` output, ITF and the trace `dive validate-trace` reads.
+- The symbolic strategies read a guard that applies a function defined at the top level, such as `CanServe[e, c]`, and count a lookup in a function computed at start-up as one test.
+- Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.
+- Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
+
+- Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.
+- Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.
+- `--init NAME` and `--next NAME` check other initial and next-state predicates than the configuration names, for `dive check` and the symbolic strategies, and `dive validate-trace` replays with them. Both together replace a `SPECIFICATION`, except one with fairness under a `PROPERTY`, which is refused.
+- `--strategy symbolic-path --compat=tlc` refuses a non-tuple membership test on an empty Cartesian product read through `EXCEPT` or `:>`. It could report success where TLC stops with an error.
+- `dive check` leaves a tuple or a function on an integer interval unchanged when `EXCEPT` uses an untyped model value as the key. It could report an evaluation error.
+- `--strategy smt` now checks actions that pass local `LET` operators or `LAMBDA` expressions through other operators.
+- `dive check` keeps a large named, inline, or configured filter lazy when passed to a split action such as `Step(Big)`. Its action label can show the name or source location of the set without listing its elements.
+- Symbolic checks can finish recursive predicates whose base case uses short-circuit disjunction, conjunction or implication.
+- Symbolic search accepts local Boolean action guards and counts the branches of a `LET` or an operator argument where it is used.
+
 - A module-scoped entry that also reaches an unused parameterized `INSTANCE` copy no longer refuses the model.
 - `--strategy smt` checks the kind of a value tested for membership in a record set or Cartesian product even when the set is empty. It could report success where TLC reports an evaluation error.
 - A module-scoped value on a definition is kept when a substitution such as `K <- Op` also targets it.
 - `dive check` no longer runs out of memory on a very large constant set that an action names and never enumerates, such as `f \in {g \in [1..9 -> 1..9] : TRUE}`. Building a constant tuple or record containing the filter also leaves it lazy. Some other uses of such a set still run out of memory.
 - The symbolic strategies evaluate `UNION`, and tuple patterns such as `\E <<a, b>> \in S` in quantifiers, maps, filters, functions and `CHOOSE`. `--strategy symbolic-path` and `compiled` refused them.
-- A module-scoped cfg entry reaches a definition through nested `INSTANCE`s, and `H <- [M] Nat` names the standard set beside a cfg value for `Nat`, as in TLC. `K <- Any` is refused by name where the specification or cfg also defines or values `Any`.
+- A module-scoped cfg entry reaches a definition through nested `INSTANCE`s, and `H <- [M] Nat` names the standard set beside a cfg value for `Nat`, as in TLC. `K <- Any` can name a user definition when the built-in operator is absent. A collision with the built-in `Any` is refused by name.
 - When module-scoped cfg entries sit on both an `INSTANCE` copy of an operator and its original, the copy takes the nearer one, as TLC does; `dive check` could use the original's substitution instead.
 - With `H <- Len` beside `Len <- [Sequences] E`, `H` is the built-in `Len`, as in TLC; `dive check` gave it `E`.
 - The symbolic strategies apply a cfg substitution for a standard operator, such as `Len <- M1`, where `WITH` names that operator.
 - The symbolic strategies read a configured value for `Nat` or `Int`, as in `Nat = {0, 1, 2}`. They refused it as `IR standard operator NaturalsNat`.
+- `--strategy symbolic --const-init NAME` checks every value the operator `NAME` allows for the constants the configuration leaves unassigned. It names the values for the shortest trace found and leaves `shortest` false if a member has a liveness violation or could not finish.
 - `dive check` counts one successor for a constant definition used as an action through `LET`, such as `LET m == G IN m` with `G == TRUE \/ TRUE`, as TLC does. It generated one for each disjunct.
 - A `--property-proof` of a violated invariant reports the failure `dive check` reports: another invariant, a deadlock or an evaluation error that comes first, with its trace and exit code. It reported the proved invariant. If a time or memory budget stops the search for the first failure, it reports the validated violation it found, with `core_search_stopped`.
 - A global cfg entry on a standard operator also reaches it where it is passed as an operator or named in `WITH`, when another `INSTANCE` copy of the operator is in use.

@@ -17,6 +17,7 @@ use dive_ir::{ExprId, Field};
 use crate::bdd::Bdd;
 use crate::error::{Error, require, require_index_permutation};
 use crate::eval;
+use crate::input::Profile;
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::ordered::OrderedMap;
@@ -41,7 +42,12 @@ pub fn record(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let (names, mut values) = fields_of(cx, fields, env, assigned)?;
+    // Building a record evaluates every field as a value. Even when
+    // a field guards an action, its disjunctions short-circuit.
+    let action = std::mem::take(&mut cx.action_formula);
+    let evaluated = fields_of(cx, fields, env, assigned);
+    cx.action_formula = action;
+    let (names, mut values) = evaluated?;
     let compound = |value: &Value| matches!(value, Value::Members(_) | Value::Function(_));
     if !values.iter().any(compound) {
         // Python's `boolean_atom`: a Boolean field of a scalar record is
@@ -270,7 +276,59 @@ pub fn cartesian(
     } else {
         Enumeration::Unproved
     };
-    Ok(Members::new(items, enumeration).into())
+    let mut result = Members::new(items, enumeration);
+    if cx.model.doc.profile == Profile::Tlc {
+        result.tuple_required = Some(cx.manager.constant(true));
+    }
+    Ok(result.into())
+}
+
+/// Where a selected set still requires a tuple for membership. A product
+/// and an ordinary set can have identical members, including none.
+pub(crate) fn selected_product(
+    cx: &mut Cx<'_>,
+    cond: &Bdd,
+    a: &Members,
+    b: &Members,
+) -> Result<Option<Bdd>, Error> {
+    if a.tuple_required.is_none() && b.tuple_required.is_none() {
+        return Ok(None);
+    }
+    let absent = cx.manager.constant(false);
+    let left = a.tuple_required.as_ref().unwrap_or(&absent);
+    let right = b.tuple_required.as_ref().unwrap_or(&absent);
+    let product = cx.manager.ite(cond, left, right)?;
+    Ok((!cx.manager.is_false(&product)).then_some(product))
+}
+
+/// TLC checks the candidate before looking at any member of a Cartesian
+/// product. An untyped model value simply lies outside the product.
+pub(crate) fn check_product_member(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    space: &Value,
+) -> Result<(), Error> {
+    const NON_TUPLE: &str = "Cartesian product membership of a non-tuple";
+    let Value::Members(set) = space else {
+        return Ok(());
+    };
+    let Some(product) = &set.tuple_required else {
+        return Ok(());
+    };
+    match value {
+        Value::Atom(atom) => {
+            for (key, when) in atom.0.iter() {
+                if !matches!(key, Key::Tuple(_) | Key::Model(_) | Key::Padding(_)) {
+                    let bad = cx.manager.and(product, when)?;
+                    ops::partial(cx, &bad, NON_TUPLE)?;
+                }
+            }
+        }
+        Value::Sequence(_) => {}
+        Value::Function(f) if indices(f.0.keys()).is_some() => {}
+        _ => ops::partial(cx, product, NON_TUPLE)?,
+    }
+    Ok(())
 }
 
 /// `t[i]` or `r["f"]` on a scalar (`FcnApply`): the `i`th component of each

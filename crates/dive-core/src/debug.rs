@@ -327,7 +327,7 @@ pub(crate) fn reachable(plan: &crate::plan::Plan) -> Vec<Instruction> {
                             generators.extend([*first, *then]);
                         }
                         Node::InLazy { elem, set, .. } => values.extend([*elem, *set]),
-                        Node::Beta { chain, fc, arg } => values.extend([*chain, *fc, *arg]),
+                        Node::Beta { chain, fc, arg, .. } => values.extend([*chain, *fc, *arg]),
                         Node::DomCheck { domain, body, .. } => values.extend([*domain, *body]),
                     }
                 }
