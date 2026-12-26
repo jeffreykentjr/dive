@@ -278,6 +278,9 @@ struct Inner {
     /// Static-analysis binders are not runtime values. Keep this typed so an
     /// unrelated refusal with the same text can never authorize lazy retry.
     analysis_only: bool,
+    /// Only the evaluation stack guard sets this. As its error unwinds,
+    /// retain which lazy arguments actually demanded the stack.
+    depth_path: Option<Vec<(dive_ir::DefId, ExprId)>>,
     interruption: Option<crate::host::Interrupted>,
     /// Original typed cause of a built-in Java-override wrapper. Rendered
     /// message text, including apparent tool frames, grants no provenance.
@@ -303,6 +306,7 @@ impl EvalError {
             eval_exception,
             exception_kind: None,
             analysis_only: false,
+            depth_path: None,
             interruption: None,
             override_cause: None,
             value_method: None,
@@ -466,6 +470,23 @@ impl EvalError {
             message.into(),
             false,
         )
+    }
+
+    pub(crate) fn depth_limit(message: String) -> Self {
+        let mut error = Self::resource_limit(message);
+        error.0.depth_path = Some(Vec::new());
+        error
+    }
+
+    pub(crate) fn forcing(mut self, caller: dive_ir::DefId, arg: ExprId) -> Self {
+        if let Some(path) = &mut self.0.depth_path {
+            path.push((caller, arg));
+        }
+        self
+    }
+
+    pub(crate) fn depth_path(&self) -> Option<&[(dive_ir::DefId, ExprId)]> {
+        self.0.depth_path.as_deref()
     }
 
     /// An internal error (a bug in dive), with enough context to reproduce it.
@@ -786,6 +807,20 @@ pub type Result<T, E = EvalError> = std::result::Result<T, E>;
 mod interruption_transport {
     use super::*;
     use crate::Interrupted;
+
+    #[test]
+    fn only_the_depth_guard_can_request_a_lazy_argument_retry() {
+        let d = dive_ir::DefId(1);
+        let expr = ExprId(2);
+        let depth = EvalError::depth_limit("evaluation nested too deeply".into());
+        let other = EvalError::resource_limit(depth.message());
+        let stop = EvalError::interrupted(Interrupted::new(9));
+        assert_eq!(depth.forcing(d, expr).depth_path(), Some(&[(d, expr)][..]));
+        assert_eq!(other.forcing(d, expr).depth_path(), None);
+        let stopped = stop.forcing(d, expr);
+        assert_eq!(stopped.depth_path(), None);
+        assert_eq!(stopped.interruption(), Some(Interrupted::new(9)));
+    }
 
     #[test]
     fn generic_exception_provenance_requires_typed_transport_not_message_resemblance() {

@@ -490,7 +490,7 @@ fn opref_impure(
 /// components of a lazy set (`SUBSET S`, `[S -> T]`, `S \X T`, records,
 /// `Seq(S)`), or in function keys and values. The walk reads stored
 /// structure only and never invokes a deferred provider.
-fn no_deferred_set(value: &Value) -> bool {
+pub(crate) fn no_deferred_set(value: &Value) -> bool {
     let mut work = vec![value.clone()];
     while let Some(value) = work.pop() {
         match value {

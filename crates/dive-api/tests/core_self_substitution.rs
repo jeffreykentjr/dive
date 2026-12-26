@@ -141,15 +141,21 @@ fn a_late_recursive_argument_still_replays() -> Result<(), Box<dyn std::error::E
     let config = file.with_extension("cfg");
     let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT Op <- B\n";
     std::fs::write(&config, cfg)?;
-    for (limit, initial, argument, stride) in [
-        (215, "0", "m+1", 1),
-        (255, "0", "m+1", 1),
-        (399, "0", "m+1", 1),
-        (399, "1-1", "Bump(m)", 2),
-        (215, "0", "Inc(m)", 1),
-        (215, "0", "Bump(m)", 2),
-        (215, "0", "LET a == m+1 IN a", 1),
-        (215, "1-1", "Bump(m)", 2),
+    for (limit, initial, argument, read, stride) in [
+        (215, "0", "m+1", "m", 1),
+        (255, "0", "m+1", "m", 1),
+        (215, "0", "Inc(m)", "m", 1),
+        (215, "0", "Bump(m)", "m", 2),
+        (215, "0", "LET a == m+1 IN a", "m", 1),
+        (215, "1-1", "Bump(m)", "m", 2),
+        (215, "[a |-> 0]", "RecordInc(m)", "m.a", 1),
+        (215, "<<0>>", "TupleInc(m)", "m[1]", 1),
+        (215, r"[i \in 0..1 |-> 0]", "FunctionInc(m)", "m[0]", 1),
+        (399, "0", "m+1", "m", 1),
+        (399, "1-1", "Bump(m)", "m", 2),
+        (399, "[a |-> 0]", "RecordInc(m)", "m.a", 1),
+        (399, "<<0>>", "TupleInc(m)", "m[1]", 1),
+        (399, r"[i \in 0..1 |-> 0]", "FunctionInc(m)", "m[0]", 1),
     ] {
         let source = format!(
             r"---- MODULE Late ----
@@ -158,7 +164,10 @@ VARIABLE x
 Op(n, m) == x' = 1
 Inc(t) == t+1
 Bump(t) == Inc(Inc(t))
-B(n, m) == x' = (IF n = {limit} THEN m ELSE n) \/ Op(n+1, {argument})
+RecordInc(t) == [a |-> t.a+1]
+TupleInc(t) == <<t[1]+1>>
+FunctionInc(t) == [i \in 0..1 |-> t[i]+1]
+B(n, m) == x' = (IF n = {limit} THEN {read} ELSE n) \/ Op(n+1, {argument})
 Init == x = 0
 Next == Op(0, {initial})
 Inv == x < {limit}
@@ -198,6 +207,81 @@ Inv == x < {limit}
         }
     }
     std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+/// Unused cells stay lazy in ordinary replay. A partial function cannot
+/// rescue a depth failure, and an effect on either branch bars splitting.
+#[test]
+fn delayed_arguments_respect_partial_and_effectful_cells() -> Result<(), Box<dyn std::error::Error>>
+{
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT Op <- B\n";
+    for (limit, body, effect) in [
+        (2, r"IF i=0 THEN t[i]+1 ELSE 1 \div 0", false),
+        (215, r"IF i=0 THEN t[i]+1 ELSE 1 \div 0", false),
+        (
+            215,
+            r#"IF i=0 THEN t[i]+1 ELSE IF PrintT("dead") THEN 1 ELSE 2"#,
+            true,
+        ),
+        (
+            215,
+            r#"IF i=0 THEN IF PrintT("live") THEN t[i]+1 ELSE 2 ELSE 1"#,
+            true,
+        ),
+    ] {
+        let source = format!(
+            r"---- MODULE Probe ----
+EXTENDS Naturals{}
+VARIABLE x
+Op(n,m) == x'=1
+Inc(t) == [i \in 0..1 |-> {body}]
+B(n,m) == x'=(IF n={limit} THEN m[0] ELSE n) \/ Op(n+1,Inc(m))
+Init == x=0
+Next == Op(0,[i \in 0..1 |-> 1])
+Inv == x < {limit}
+====
+",
+            if effect { ", TLC" } else { "" }
+        );
+        let word = TraceDoc::from_json(&serde_json::json!({
+            "format":"dive-trace", "length":2, "variables":["x"], "version":1,
+            "ending":{"kind":"invariant","name":"Inv"},
+            "states":[{"action":null,"values":{"x":0}},
+                      {"action":{"name":"B","location":"<B>"},"values":{"x":limit+1}}]
+        }))?;
+        for compat_tlc in [false, true] {
+            let model = SpecModel::from_source(
+                "Probe.tla",
+                &source,
+                cfg,
+                &TraceOptions {
+                    compat_tlc,
+                    ..TraceOptions::default()
+                },
+            );
+            if effect {
+                let error = model.err().ok_or("effectful split should refuse")?;
+                assert!(
+                    error
+                        .to_string()
+                        .contains("next-state action expansion limit"),
+                    "{error}"
+                );
+                continue;
+            }
+            let validation = model?.validate(&word).validation;
+            if limit == 2 {
+                assert_eq!(validation, Validation::Valid);
+            } else {
+                assert!(
+                    matches!(validation, Validation::Unsupported(ref reason)
+                    if reason.contains("evaluation nested more than")),
+                    "{validation:?}"
+                );
+            }
+        }
+    }
     Ok(())
 }
 
@@ -411,4 +495,66 @@ fn self_use_inside_a_nested_definition_is_seen() {
         let report = checked("nested", &spec(value), "INIT Init\nNEXT N\n");
         assert!(report.starts_with("\"unsupported\""), "{value}: {report}");
     }
+}
+
+/// The binder may enter a recursive action with a concrete parameter.
+/// Its terminal arm assigns x' before the invariant or deadlock check.
+#[test]
+fn split_tail_calls_generate_and_replay_their_successors() -> Result<(), Box<dyn std::error::Error>>
+{
+    use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
+    use dive_api::{ExitConvention, check_file_core_opts};
+
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/symbolic-recursion/specifications/Countdown");
+    let dir = std::env::temp_dir().join(format!("dive-tail-action-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let file = dir.join("Countdown.tla");
+    let cfg = file.with_extension("cfg");
+    let source = std::fs::read_to_string(root.join("Countdown.tla"))?;
+    let config = std::fs::read_to_string(root.join("Deadlock.cfg"))?;
+    for (next, bound, verdict, code, generated) in [
+        ("Step(2)", 2, "deadlock", 11, 3),
+        (r"Step(2) \/ Step(0)", 2, "deadlock", 11, 5),
+        ("Step(3)", 1, "invariant-violation", 12, 3),
+    ] {
+        std::fs::write(
+            &file,
+            source
+                .replace("Step(2)", next)
+                .replace("0..2", &format!("0..{bound}")),
+        )?;
+        std::fs::write(&cfg, &config)?;
+        for compat_tlc in [false, true] {
+            let req = CheckRequest {
+                file: file.clone(),
+                config: Some(cfg.clone()),
+                compat_tlc,
+                workers: Some(1),
+                seed: Some(0),
+                fp: Some(0),
+                ..CheckRequest::default()
+            };
+            let report = check_file_core_opts(&req, "")?;
+            let doc = report.to_json();
+            assert_eq!(report.verdict(), verdict, "{doc}");
+            assert_eq!(report.exit_code_for(ExitConvention::Tlc), code);
+            assert_eq!(doc["statistics"]["generated"], generated);
+            assert_eq!(doc["statistics"]["distinct"], 3);
+            assert_eq!(doc["statistics"]["depth"], 3);
+            let spec = SpecModel::load(
+                &file,
+                &cfg,
+                &TraceOptions {
+                    compat_tlc,
+                    run: Some((0, 0)),
+                    ..TraceOptions::default()
+                },
+            )?;
+            let word = TraceDoc::from_json(&doc["counterexample"]["trace"])?;
+            assert_eq!(spec.validate(&word).validation, Validation::Valid);
+        }
+    }
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
 }
