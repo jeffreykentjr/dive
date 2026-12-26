@@ -3,6 +3,7 @@
 //! member set that depends on the state is refused by name.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dive_api::symbolic::{
     self, CheckRequest, Json, Outcome, PathReceipt, Replay, Revision, Row, Status, Strategy,
@@ -14,11 +15,19 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> std::io::Result<Self> {
-        let path =
-            std::env::temp_dir().join(format!("dive-sets-of-sets-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path)?;
-        Ok(Self(path))
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "dive-sets-of-sets-{name}-{}-{id}",
+                std::process::id()
+            ));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        }
     }
 
     fn file(&self, name: &str) -> PathBuf {
@@ -181,6 +190,22 @@ Listed == {1, 2, n + 10} \notin Offers /\ {1} \notin Offers /\ Items \notin Offe
 ";
 
 const MAPPED_CFG: &str = "CONSTANT Items <- ItemsVal\nINIT Init\nNEXT Next\n";
+
+/// Two checks can use the same model and worker count concurrently.
+#[test]
+fn two_copies_of_a_model_keep_distinct_inputs() -> Checked {
+    let first = Folder::new("SetKeyMembers")?;
+    std::fs::write(first.file("Model.cfg"), "INVARIANT Safe")?;
+    let second = Folder::new("SetKeyMembers")?;
+    assert_ne!(first.0, second.0);
+    std::fs::write(second.file("Model.cfg"), "INVARIANT Low")?;
+    drop(second);
+    assert_eq!(
+        std::fs::read_to_string(first.file("Model.cfg"))?,
+        "INVARIANT Safe"
+    );
+    Ok(())
+}
 
 #[test]
 fn sets_of_sets_agree_with_core() -> Checked {
