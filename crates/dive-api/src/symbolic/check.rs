@@ -32,7 +32,7 @@ fn version(row: &mut Row, result_format: &str) {
     }
 }
 
-fn describe(row: &mut Row, request: &CheckRequest, started: Instant) {
+fn describe(row: &mut Row, request: &CheckRequest, seconds: f64) {
     if row.get("format").is_some() {
         return;
     }
@@ -50,7 +50,7 @@ fn describe(row: &mut Row, request: &CheckRequest, started: Instant) {
         use strategy::symbolic::python_path;
         row.insert("module", python_path(&revision.module))
             .insert("config", python_path(&revision.config))
-            .seconds(started.elapsed().as_secs_f64());
+            .seconds(seconds);
     }
 }
 
@@ -107,7 +107,7 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
     let outer = rows;
     let rows = &mut |row: &Row| {
         let mut row = row.clone();
-        describe(&mut row, request, started);
+        describe(&mut row, request, started.elapsed().as_secs_f64());
         row.insert("profile", profile);
         hide_view_obligation(&mut row);
         if !not_applied.is_empty() {
@@ -370,5 +370,40 @@ fn bounded_nesting(value: &Value, remaining: usize) -> bool {
             remaining > 0 && items.values().all(|v| bounded_nesting(v, remaining - 1))
         }
         _ => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CheckRequest, Error, Row, Strategy, describe};
+    use crate::symbolic::PathReceipt;
+
+    #[test]
+    fn query_versions_and_source_fields_are_stable() -> Result<(), Error> {
+        for (strategy, result) in [
+            (
+                Strategy::symbolic_path(vec![1], None, PathReceipt::default()),
+                "dive-symbolic-path-report-v1",
+            ),
+            (Strategy::smt(Some(1), None), "dive-smt-report-v1"),
+        ] {
+            let request = CheckRequest::new("M.tla".into(), "M.cfg".into(), strategy);
+            let mut row = Row::new();
+            row.insert("verdict", "bounded-safe");
+            describe(&mut row, &request, 0.125);
+            assert_eq!(
+                row.dumps()?,
+                format!(
+                    r#"{{"verdict": "bounded-safe", "format": "{result}", "module": "M.tla", "config": "M.cfg", "seconds": 0.125}}"#
+                )
+            );
+            let mut refusal = Row::terminal(&Error::refusal("no layout"));
+            describe(&mut refusal, &request, 0.125);
+            assert_eq!(
+                refusal.dumps()?,
+                r#"{"verdict": "unsupported", "reason": "no layout", "format": "dive-symbolic-terminal-report-v1", "module": "M.tla", "config": "M.cfg", "seconds": 0.125}"#
+            );
+        }
+        Ok(())
     }
 }

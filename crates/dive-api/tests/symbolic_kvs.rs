@@ -421,8 +421,13 @@ fn set_domain_refinement_refuses_before_exporting() -> Checked {
             "learned_members",
             "initial_hint_members",
             "seconds",
+            "format",
             "profile"
         ]
+    );
+    assert_eq!(
+        field(row, "format")?,
+        &Json::from("dive-symbolic-terminal-report-v1")
     );
     assert_eq!(
         field(row, "reason")?,
