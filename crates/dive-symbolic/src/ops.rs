@@ -208,6 +208,11 @@ pub fn set_key(cx: &mut Cx<'_>, set: &Members) -> Result<Key, Error> {
 ///
 /// The refusals of [`set_key`].
 pub fn element(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error> {
+    if let Value::Function(record) = &value
+        && let Some(member) = records::message(cx, record)?
+    {
+        return Ok(member);
+    }
     let Value::Members(set) = &value else {
         return Ok(value);
     };
@@ -737,9 +742,15 @@ fn record_function(cx: &Cx<'_>, fields: &[(String, Key)]) -> Value {
     let truth = cx.manager.constant(true);
     let mut function = OrderedMap::new();
     for (name, key) in fields {
-        let mut value = Atom::default();
-        value.0.insert(key.clone(), truth.clone());
-        function.insert(Key::Str(name.clone()), Value::from(value));
+        let value = match key {
+            Key::Subset(members) => Members::new(
+                members.iter().map(|member| (member.clone(), truth.clone())),
+                Enumeration::Unique,
+            )
+            .into(),
+            _ => Atom::from_iter([(key.clone(), truth.clone())]).into(),
+        };
+        function.insert(Key::Str(name.clone()), value);
     }
     Value::from(Function(function))
 }
