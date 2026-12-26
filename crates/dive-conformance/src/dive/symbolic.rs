@@ -1124,7 +1124,7 @@ mod tests {
             let mut adapter = path_adapter();
             let mut diffs = diff_results(&golden, &good, context);
             adapter.mask(&good, &mut diffs);
-            assert!(!diffs.is_empty());
+            assert_ne!(diffs, []);
             assert!(
                 adapter.excuse(&path, &golden, &good, &diffs).is_some(),
                 "{diffs:?}"
