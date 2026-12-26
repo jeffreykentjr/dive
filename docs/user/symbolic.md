@@ -387,6 +387,12 @@ reports it. When the model is refused for another reason while it is read,
 and an initial state already meets a partial operator's failure, the
 refusal names the operator, which is what `dive check` reports.
 
+An action constraint is read only on a step that `Next` emits, after the
+successor passes the state constraints and the step passes every earlier
+action constraint. A division by zero on a step skipped here does not
+stop the search. TLC still checks the successor's invariants even when
+a constraint excludes it.
+
 The other exact routes check the states they reason about: a recheck its
 reused layers too, `--prove-inductive` its candidate, named induction its
 candidate's states and every legal state for the invariants, and

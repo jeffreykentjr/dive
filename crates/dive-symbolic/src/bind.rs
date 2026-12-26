@@ -280,7 +280,8 @@ fn formulas(
             let effect = partition::effect(&change);
             step_box::read(cx, properties, env, assigned, &guard, &effect, &mut broken)?;
         }
-        let (guard, rejected) = permitted(cx, &doc.action_constraints, env, assigned, guard)?;
+        let (guard, rejected) =
+            permitted(cx, &doc.action_constraints, env, assigned, &change, guard)?;
         if rejected != cx.manager.constant(false) {
             excluded.push((rejected, change.clone()));
         }
@@ -309,23 +310,40 @@ fn permitted(
     constraints: &[ExprId],
     env: &Env,
     assigned: &Assigned,
+    change: &Bits,
     guard: Bdd,
 ) -> Result<(Bdd, Bdd), Error> {
     if constraints.is_empty() {
-        let none = cx.manager.constant(false);
-        return Ok((guard, none));
+        return Ok((guard, cx.manager.constant(false)));
     }
-    let mut terms = Vec::with_capacity(constraints.len());
+    // TLC tests the state constraint on the successor first. Keep a
+    // state it excludes on the ordinary path: its invariants still need
+    // checking, but its action constraints cannot fail.
+    let eligible = if cx.manager.is_true(&cx.model.constraint) {
+        guard.clone()
+    } else {
+        let inside = cx
+            .manager
+            .compose(&cx.model.constraint, &partition::effect(change))?;
+        cx.manager.and(&guard, &inside)?
+    };
+    let mut remaining = eligible.clone();
     for &constraint in constraints {
-        let value = eval::eval(cx, constraint, env, assigned)?;
-        terms.push(dialect::boolean(cx, &value)?);
+        if cx.manager.is_false(&remaining) {
+            break;
+        }
+        // Record a partial operator only on steps that reach this
+        // constraint, including every preceding constraint's test.
+        let holds = ops::narrowed(cx, &remaining, |cx| {
+            let value = eval::eval(cx, constraint, env, assigned)?;
+            dialect::boolean(cx, &value)
+        })?;
+        remaining = cx.manager.and(&remaining, &holds)?;
     }
-    let holds = cx.manager.conjunction(&terms)?;
-    let fails = cx.manager.not(&holds)?;
-    Ok((
-        cx.manager.and(&guard, &holds)?,
-        cx.manager.and(&guard, &fails)?,
-    ))
+    let fails = cx.manager.not(&remaining)?;
+    let rejected = cx.manager.and(&eligible, &fails)?;
+    let kept = cx.manager.not(&rejected)?;
+    Ok((cx.manager.and(&guard, &kept)?, rejected))
 }
 
 /// Binds `request` with `dialect`: the pipeline of `SourceModel.__init__`.

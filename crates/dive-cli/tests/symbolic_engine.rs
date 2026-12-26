@@ -59,6 +59,80 @@ fn dive(folder: &Path, args: &[&str]) -> std::io::Result<(i32, String, String)> 
     ))
 }
 
+/// The CLI reports a constant FALSE action constraint through the same
+/// startup diagnostic as Core. An excluded successor can still violate
+/// TypeOK, but a constraint TLC never reads cannot raise an error.
+#[test]
+fn symbolic_action_constraints_are_read_on_eligible_steps() -> Checked {
+    const CASES: &str = "symbolic-action-partials/specifications/ActionRead";
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
+    let model = root.join("corpus").join(CASES);
+    for name in [
+        "Disabled",
+        "Later",
+        "State",
+        "Outside",
+        "SkippedOutside",
+        "Constant",
+    ] {
+        let path = root.join(format!(
+            "golden/tlc-2026.10.06.014338/{CASES}/{name}.cfg.json"
+        ));
+        let golden: Value = serde_json::from_slice(&std::fs::read(path)?)?;
+        let expected = &golden["result"];
+        let config = format!("{name}.cfg");
+        for compat in [false, true] {
+            let mut args = vec![
+                "ActionRead.tla",
+                "--config",
+                &config,
+                "--strategy",
+                "symbolic",
+                "--type-invariant",
+                "TypeOK",
+                "--output",
+                "json",
+                "--exit-codes",
+                "tlc",
+            ];
+            if compat {
+                args.push("--compat=tlc");
+            }
+            let (code, stdout, stderr) = dive(&model, &args)?;
+            assert_eq!(expected["exit_code"], code, "{name}: {stdout} {stderr}");
+            let row: Value = serde_json::from_str(&stdout)?;
+            match expected["verdict"].as_str() {
+                Some("success") => {
+                    assert_eq!(row["verdict"], "success", "{row}");
+                    for (field, count) in [
+                        ("generated", "states_generated"),
+                        ("distinct", "distinct_states"),
+                        ("depth", "depth"),
+                    ] {
+                        assert_eq!(row[field], expected["counts"][count], "{name}: {row}");
+                    }
+                }
+                Some("safety-violation") => {
+                    assert_eq!(row["verdict"], "invariant-violation", "{row}");
+                    assert_eq!(row["ending"]["name"], expected["violated_property"]);
+                    assert_eq!(row["depth"], expected["trace"]["length"]);
+                    assert_eq!(row["trace_validated"], true);
+                }
+                Some("config-error") => {
+                    assert_eq!(row["verdict"], "model-error", "{row}");
+                    assert_eq!(row["tlc"]["code"], expected["verdict_code"]);
+                    assert_eq!(
+                        row["message"],
+                        "The action constraint of Never is equal to FALSE"
+                    );
+                }
+                other => return Err(format!("{name}: unexpected TLC answer {other:?}").into()),
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The report without what differs between two runs of one check: the
 /// seed Core draws, and its timings and memory samples.
 fn without_seed(text: &str) -> String {
