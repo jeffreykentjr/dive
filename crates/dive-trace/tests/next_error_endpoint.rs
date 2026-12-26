@@ -41,6 +41,13 @@ impl Input {
         )
     }
     fn request(&self, options: Options) -> Result<TraceDoc, Box<dyn std::error::Error>> {
+        self.request_at(options, &[0])
+    }
+    fn request_at(
+        &self,
+        options: Options,
+        prefix: &[i64],
+    ) -> Result<TraceDoc, Box<dyn std::error::Error>> {
         let model = dive_model::bind(
             self.ir.clone(),
             &self.config,
@@ -49,7 +56,7 @@ impl Input {
                 ..BindOptions::tlc()
             },
         )?;
-        let state = Arc::from([Some(Value::Int(0))]);
+        let state = Arc::from([Some(Value::Int(*prefix.last().ok_or("source")?))]);
         let error = model
             .evaluator
             .successors(&model.actions, &state, &mut |_| {
@@ -60,10 +67,12 @@ impl Input {
         let endpoint =
             NextStateEndpoint::from_error(&model.ir, &error.error).ok_or("original source")?;
         Ok(
-            TraceDoc::behavior(vec![json!({"x":0})])?.with_ending(Ending::NextStateError {
-                ec: error.error.ec().name().into(),
-                endpoint,
-            }),
+            TraceDoc::behavior(prefix.iter().map(|x| json!({"x":x})).collect())?.with_ending(
+                Ending::NextStateError {
+                    ec: error.error.ec().name().into(),
+                    endpoint,
+                },
+            ),
         )
     }
 }
@@ -730,6 +739,38 @@ Safe == x<2";
             unknown.try_read(&doc)?.0.validation,
             Validation::Unsupported(_)
         ));
+    }
+    Ok(())
+}
+
+#[test]
+fn an_earlier_deadlock_outside_the_word_precedes_the_terminal_error() -> TestResult {
+    let body = r"Init == x=0
+Next == \/ x=0 /\ x' \in {1,2}
+        \/ x=2 /\ (x'=2 \/ x'=CHOOSE n \in 0..1 : n=2)
+Safe == x<3";
+    let input = Input::new(body, "INVARIANT Safe")?;
+    let mut deadlock = Input::new(body, "INVARIANT Safe")?;
+    deadlock.config =
+        dive_config::parse("INIT Init\nNEXT Next\nINVARIANT Safe\nCHECK_DEADLOCK TRUE")
+            .into_config()
+            .ok_or("config")?;
+    for options in [Options::dive(), Options::tlc()] {
+        // The word itself omits x=1. Independent admission must expand
+        // it before x=2, including before the duplicate terminal x'=2.
+        let mut wire = input.request_at(options, &[0, 2])?.to_json();
+        wire["ending"]["endpoint"]["stage"] = json!("next-ordered-terminal");
+        wire["ending"]["endpoint"]["reported"] = json!(1000);
+        wire["ending"]["endpoint"]["deciding"] = json!(2103);
+        let doc = TraceDoc::from_json(&wire)?;
+        assert_eq!(
+            input.session(options).try_read(&doc)?.0.validation,
+            Validation::Valid
+        );
+        assert_ne!(
+            deadlock.session(options).try_read(&doc)?.0.validation,
+            Validation::Valid
+        );
     }
     Ok(())
 }
