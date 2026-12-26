@@ -389,7 +389,7 @@ mod tests {
         use dive_symbolic::Json;
         let zero = Duration::ZERO;
         let tick = Duration::from_secs(30);
-        assert!(!super::due(tick - Duration::from_millis(1), zero));
+        assert!(!super::due(Duration::from_millis(29_999), zero));
         assert!(super::due(tick, zero));
         assert!(!super::due(tick, tick));
         assert!(super::due(tick * 2, tick));
