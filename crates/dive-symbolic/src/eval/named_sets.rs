@@ -141,7 +141,7 @@ pub fn record_membership<'a>(
                         }
                         inside = cx.manager.or(&inside, &holds)?;
                     }
-                    Key::Model(name) if name.as_bytes().get(1) != Some(&b'_') => {}
+                    Key::Model(name) if ops::model_type(name).is_none() => {}
                     _ => ops::partial(cx, guard, NOT_A_RECORD)?,
                 }
             }

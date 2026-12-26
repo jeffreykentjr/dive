@@ -380,9 +380,18 @@ enum Step {
     Position(usize, usize),
 }
 
+/// TLC gives a name such as A_1 the type A, using UTF-16 units.
+/// Names ending at the underscore remain untyped.
+pub(crate) fn model_type(name: &str) -> Option<u16> {
+    let mut units = name.encode_utf16();
+    let first = units.next()?;
+    (units.next() == Some(u16::from(b'_')) && units.next().is_some()).then_some(first)
+}
+
 /// The typed kinds of a key.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
+    Model(u16),
     Str,
     Int,
     Bool,
@@ -432,7 +441,11 @@ impl Comparison {
 
     fn visit(&mut self, key: &Key, path: &mut Vec<Step>) -> Result<(), Error> {
         let kind = match key {
-            Key::Model(_) | Key::Padding(_) => return Ok(()),
+            Key::Model(name) => match model_type(name) {
+                Some(kind) => Kind::Model(kind),
+                None => return Ok(()),
+            },
+            Key::Padding(_) => return Ok(()),
             Key::Str(_) => Kind::Str,
             Key::Int(_) | Key::BigInt(_) => Kind::Int,
             Key::Bool(_) => Kind::Bool,
@@ -448,6 +461,9 @@ impl Comparison {
             self.nested.insert(path.clone(), kind);
             kind
         };
+        if matches!(seen, Kind::Model(_)) || matches!(kind, Kind::Model(_)) {
+            require(seen == kind, "typed model value compared outside its type")?;
+        }
         require(seen == kind, "incomparable finite values")?;
         match key {
             Key::Record(fields) => {

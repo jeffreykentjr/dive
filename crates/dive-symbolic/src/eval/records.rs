@@ -313,7 +313,9 @@ pub(crate) fn check_product_member(
     match value {
         Value::Atom(atom) => {
             for (key, when) in atom.0.iter() {
-                if !matches!(key, Key::Tuple(_) | Key::Model(_) | Key::Padding(_)) {
+                if !matches!(key, Key::Tuple(_) | Key::Padding(_))
+                    && !matches!(key, Key::Model(name) if ops::model_type(name).is_none())
+                {
                     let bad = cx.manager.and(product, when)?;
                     ops::partial(cx, &bad, NON_TUPLE)?;
                 }

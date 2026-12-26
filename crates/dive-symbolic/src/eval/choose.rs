@@ -211,6 +211,12 @@ pub fn choose(
             Ok(())
         },
     )?;
+    if candidates
+        .iter()
+        .any(|(k, _)| matches!(k, Key::Model(name) if ops::model_type(name).is_some()))
+    {
+        ops::comparable([candidates.iter().map(|(k, _)| k)])?;
+    }
     let mut met = Met::default();
     candidates.sort_by(|(left, _), (right, _)| compare(left, right, &mut met));
     require(!met.kinds, KINDS)?;

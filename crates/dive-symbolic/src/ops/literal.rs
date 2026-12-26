@@ -15,7 +15,7 @@ use crate::value::{Enumeration, Function, Members, Value};
 /// # Errors
 ///
 /// A refusal of a value outside Booleans, integers in the profile's
-/// range, strings, untyped model values, finite sets of those, and
+/// range, strings, model values, finite sets of those, and
 /// functions from those to such values (written `{"fcn": ...}`, or
 /// `{"record": ...}` on strings), and tuples of scalars (`{"seq": ...}`).
 pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Error> {
@@ -33,11 +33,6 @@ pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Erro
             let mut entries = fields.iter();
             match (entries.next(), entries.next()) {
                 (Some((tag, J::String(name))), None) if tag == "model" => {
-                    // TLC types a model value by its second character:
-                    // `a_1` is of type `a`.
-                    let mut units = name.encode_utf16().skip(1);
-                    let typed = units.next() == Some(u16::from(b'_')) && units.next().is_some();
-                    require(!typed, "typed model values")?;
                     atom(cx, &Key::Model(name.clone()))
                 }
                 (Some((tag, J::Array(members))), None) if tag == "set" => {
@@ -46,6 +41,12 @@ pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Erro
                     for member in members {
                         let member = cx.nested(|cx| literal(cx, member))?;
                         items.insert(key(cx, &member)?, truth.clone());
+                    }
+                    if items
+                        .keys()
+                        .any(|k| matches!(k,Key::Model(name) if super::model_type(name).is_some()))
+                    {
+                        super::comparable([items.keys()])?;
                     }
                     Ok(Members {
                         items,

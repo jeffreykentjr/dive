@@ -1280,23 +1280,23 @@ fn consecutive<'a>(keys: impl Iterator<Item = &'a Key>) -> bool {
 
 /// A model value with no type, which is unequal to every other value.
 fn untyped_model(key: &Key) -> bool {
-    matches!(key, Key::Model(name) if name.chars().nth(1) != Some('_'))
+    matches!(key, Key::Model(name) if ops::model_type(name).is_none())
 }
 
 /// Whether two unequal scalars are different values; `None` for a pair that
 /// holds a compound value.
 fn scalars_differ(left: &Key, right: &Key) -> Option<bool> {
     // A typed model value, `a_x`, compares only within its type.
-    let typed = |name: &str| name.chars().nth(1) == Some('_');
     let compound = |key: &Key| matches!(key, Key::Tuple(_) | Key::Record(_) | Key::Subset(_));
     Some(match (left, right) {
         (Key::Str(_), Key::Str(_))
         | (Key::Int(_) | Key::BigInt(_), Key::Int(_) | Key::BigInt(_))
         | (Key::Bool(_), Key::Bool(_)) => left != right,
         (Key::Model(a), Key::Model(b)) => {
-            a != b && (!typed(a) || !typed(b) || a.chars().next() == b.chars().next())
+            let (left, right) = (ops::model_type(a), ops::model_type(b));
+            a != b && (left.is_none() || right.is_none() || left == right)
         }
-        (Key::Model(name), _) | (_, Key::Model(name)) => !typed(name),
+        (Key::Model(name), _) | (_, Key::Model(name)) => ops::model_type(name).is_none(),
         _ if compound(left) || compound(right) => return None,
         _ => false,
     })
