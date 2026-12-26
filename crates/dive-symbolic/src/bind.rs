@@ -340,15 +340,27 @@ pub fn source_model(
     plan: &Plan,
     limits: &Limits,
 ) -> Result<Bound, Error> {
+    let model = build_model(manager, request, &*dialect, plan, limits)?;
+    Ok(Bound { model, dialect })
+}
+
+/// Borrow the dialect so a caller can inspect its progress after a refusal.
+pub(crate) fn build_model(
+    manager: &mut Manager,
+    request: &Request<'_>,
+    dialect: &dyn Dialect,
+    plan: &Plan,
+    limits: &Limits,
+) -> Result<Model, Error> {
     let doc = request.input;
     require(
         doc.format == InputFormat::Safety,
         "incompatible bound IR exporter",
     )?;
     let mut model = Model::new(doc.clone(), manager);
-    let mut cx = Cx::new(&doc.ir, manager, &mut model, &*dialect, limits);
+    let mut cx = Cx::new(&doc.ir, manager, &mut model, dialect, limits);
     construct(&mut cx, request, *plan)?;
-    Ok(Bound { model, dialect })
+    Ok(model)
 }
 
 /// Binds `request` as a source model, and again under value-permutation
