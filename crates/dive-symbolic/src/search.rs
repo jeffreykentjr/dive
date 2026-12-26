@@ -367,11 +367,11 @@ impl Progress {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    pub(crate) fn path_layer(&self, depth: u32, nodes: usize) {
+    pub(crate) fn path_layer(&self, depth: u32, manager: &Manager) {
         if self.0.requested.swap(false, Ordering::Relaxed) || depth == 0 {
             let mut row = Row::new();
             row.insert("path_depth", u64::from(depth))
-                .insert("nodes", nodes);
+                .insert("nodes", manager.stats().nodes);
             *self.slot() = Some(row.to_json());
         }
     }

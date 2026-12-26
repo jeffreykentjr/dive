@@ -103,6 +103,17 @@ pub struct Query<'a> {
 }
 
 impl Query<'_> {
+    /// The requested depths and the last layer needed for the induction step too.
+    fn layer_bounds(&self) -> Result<(Vec<u32>, u32), Error> {
+        let bounds = self.sorted_bounds();
+        let last = bounds
+            .last()
+            .copied()
+            .ok_or_else(|| Error::refusal(NO_BOUNDS))?
+            .max(self.k_induction.unwrap_or(0));
+        Ok((bounds, last))
+    }
+
     /// The bounds in increasing order, each once: `sorted(set(bounds))`.
     #[must_use]
     pub fn sorted_bounds(&self) -> Vec<u32> {
@@ -848,12 +859,7 @@ fn layers(
     clock: &mut dyn FnMut() -> f64,
 ) -> Result<(Row, Option<Trace>, Vec<f64>), TrialError> {
     let initial = cx.model.initial.clone();
-    let bounds = query.sorted_bounds();
-    let last = bounds
-        .last()
-        .copied()
-        .ok_or_else(|| Error::refusal(NO_BOUNDS))?
-        .max(query.k_induction.unwrap_or(0));
+    let (bounds, last) = query.layer_bounds()?;
     let mut layers = vec![initial];
     let mut completed: Vec<Json> = Vec::new();
     let mut timings = Vec::new();
@@ -898,7 +904,7 @@ fn layers(
         let constraint = cx.model.constraint.clone();
         let admitted = cx.manager.and(&layer, &constraint)?;
         if let Some(progress) = &cx.limits.search_progress {
-            progress.path_layer(depth, cx.manager.stats().nodes);
+            progress.path_layer(depth, cx.manager);
         }
         cx.model.check_action_partials(cx.manager, &admitted)?;
         if let Some(deadlocked) = &deadlocked {
