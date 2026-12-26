@@ -427,6 +427,11 @@ Weights == [m \in Messages |-> Cardinality(m.voters)]
 IndexOK == Weights[Send] = Cardinality(votes)
 IndexBad == Weights[Send] = 0
 Outside == Weights[[voters |-> votes \cup {3}, src |-> 1]] = 1
+Updated == [Weights EXCEPT ![Send] = @ + 1]
+UpdateOK == /\ Updated[Send] = Cardinality(votes) + 1
+            /\ [Weights EXCEPT ![[src |-> 3, voters |-> votes]] = 1 \div 0] = Weights
+UpdateBad == Updated[[voters |-> {}, src |-> 2]] = 1
+UpdateFault == [Weights EXCEPT ![Send] = 1 \div 0] = Weights
 ====
 ";
 
@@ -443,6 +448,13 @@ fn functions_read_the_key_for_the_current_set_of_votes() -> Checked {
     let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK Outside\nCHECK_DEADLOCK FALSE\n";
     Folder::new("bad-index", SENT_MESSAGES, cfg)?
         .refuses_on_path("index outside finite function domain")
+}
+
+#[test]
+fn a_message_update_changes_only_its_key_and_reads_only_a_present_value() -> Checked {
+    message_checks("sent-update", "UpdateOK", "UpdateBad")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK UpdateFault\nCHECK_DEADLOCK FALSE\n";
+    Folder::new("bad-update", SENT_MESSAGES, cfg)?.refuses_on_path("division by zero")
 }
 
 fn message_checks(name: &str, safe: &str, bad: &str) -> Checked {

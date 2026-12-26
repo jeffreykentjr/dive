@@ -1516,7 +1516,14 @@ pub fn except(
     for update in updates {
         let mut steps = Vec::with_capacity(update.path.len());
         for &step in &update.path {
-            let index = eval::eval(cx, step, env, assigned)?;
+            let mut index = eval::eval(cx, step, env, assigned)?;
+            // Record literals with set fields must address the same
+            // member as a read through the corresponding message key.
+            if let Value::Function(fields) = &index
+                && let Some(record) = super::records::record_element(cx, fields)?
+            {
+                index = record;
+            }
             if matches!(&index, Value::Atom(atom) if atom.0.is_empty()) {
                 // A partial read such as CHOOSE can produce no value in any
                 // state. Record that the update cannot be evaluated wherever
