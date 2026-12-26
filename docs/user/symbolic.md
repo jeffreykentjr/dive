@@ -371,8 +371,11 @@ symbolic search does the same: it refuses with the operator's reason, such
 as `CHOOSE with no element satisfying its predicate`, only when a reached
 state meets the operator's failing states, and otherwise reports Core's
 counts. A successor that a `CONSTRAINT` excludes counts as reached here:
-`dive check` reads its invariants without expanding it. A choice of the one
-lit flag, which fails only where no flag is lit, is answered when no execution turns every flag off. When a layer has a
+`dive check` reads its invariants without expanding it. This includes an integer used as a Boolean
+operand in an `IF` arm. For example, when `x = 2` is excluded by a state
+constraint, an assignment can use `IF x # 2 THEN y ELSE y /\ ready`
+without evaluating the invalid conjunction on the excluded row.
+A choice of the one lit flag, which fails only where no flag is lit, is answered when no execution turns every flag off. When a layer has a
 deadlock and a successor of the layer reaches a failing invariant, `dive
 check` reports whichever its search meets first, so the search refuses. The
 refusal says only that a reached state hits the operator; `dive check`

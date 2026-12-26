@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic searches can skip an invalid Boolean operand in an `IF` arm of an assignment when a state constraint excludes every row that would evaluate it.
 - `--strategy compiled` checks partial operators such as `CHOOSE` when it reaches a state that evaluates them. An undefined expression in an unreachable state no longer prevents the search.
 - `--strategy compiled` accepts more than 512 action witnesses when they repeat at most 512 distinct guarded updates. Each enabled witness counts toward `generated`.
 - A module-scoped entry that also reaches an unused parameterized `INSTANCE` copy no longer refuses the model.
