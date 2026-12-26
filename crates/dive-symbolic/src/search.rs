@@ -411,6 +411,22 @@ fn walk(
     result
 }
 
+/// At depth one an initial property comes after invariants, before deadlock.
+fn layer_violation(
+    cx: &mut Cx<'_>,
+    depth: usize,
+    frontier: &Bdd,
+) -> Result<Option<(Ending, Bdd)>, Error> {
+    let violated = first_violation(cx, frontier)?;
+    if depth == 1
+        && !matches!(violated, Some((Ending::Invariant { .. }, _)))
+        && let Some(found) = broken_initially(cx, frontier)?
+    {
+        return Ok(Some(found));
+    }
+    Ok(violated)
+}
+
 fn walk_layers(
     cx: &mut Cx<'_>,
     forward: &mut schedule::Forward,
@@ -430,14 +446,7 @@ fn walk_layers(
         if let Some(retained) = &mut layers {
             retained.push(frontier.clone());
         }
-        let mut violated = first_violation(cx, &frontier)?;
-        if depth == 1
-            && !matches!(violated, Some((Ending::Invariant { .. }, _)))
-            && let Some(found) = broken_initially(cx, &frontier)?
-        {
-            violated = Some(found);
-        }
-        if let Some((ending, bad)) = violated {
+        if let Some((ending, bad)) = layer_violation(cx, depth, &frontier)? {
             let target = cx.manager.and(&frontier, &bad)?;
             return Ok(Walk::Violation {
                 layers,
