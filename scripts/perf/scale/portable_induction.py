@@ -122,6 +122,13 @@ class Panel:
                          "--strategy", "finite-induction", "--time-limit", f"{self.args.seconds}s",
                          option, artifact], signed, expected)[0]
 
+    def rejected(self, config, artifact):
+        """An inconclusive proof exits 3. Require the failed obligation as well."""
+        row = self.dive(config, "--verify-predicate", artifact, expected=3)
+        if row.get("proof") != "inconclusive" or not row.get("failed_obligation"):
+            raise ValueError(("expected a failed certificate obligation", row))
+        return row
+
     def sail(self, config, session, signed=True, expected=0):
         cfg = self.root / (config + ".cfg")
         return self.run([self.args.sail, "runtime", "symbolic-check", "--dive", self.args.dive, "--session", session,
@@ -195,7 +202,7 @@ class Panel:
         assert narrowed["reused_obligations"] == 0 and narrowed["transition_obligations"] < actions
         restricted_session = self.root / "restricted"
         self.sail("restricted", restricted_session)
-        before_expansion = self.dive("base", "--verify-predicate", restricted_session / CERTIFICATE, expected=2)
+        before_expansion = self.rejected("base", restricted_session / CERTIFICATE)
         assert "action closure" in before_expansion["failed_obligation"]
         expanded = self.sail("base", restricted_session)[0]
         assert expanded["reused_obligations"] == 0 and expanded["transition_obligations"] == actions
@@ -213,7 +220,7 @@ class Panel:
             "expansion_cold_core": self.core("base"), "import_edit": import_changed, "import_edit_cold_core": import_core,
             "undo": restored, "undo_cold_core": self.core("base"),
         }
-        controls = {"wrong_carrier": self.dive("wrong_carrier", "--verify-predicate", artifact, expected=2)}
+        controls = {"wrong_carrier": self.rejected("wrong_carrier", artifact)}
         for name in ("clause", "missing_action", "seal"):
             mutated = deepcopy(original)
             if name == "clause":
@@ -224,8 +231,8 @@ class Panel:
                 mutated["seal"] = "0" * 64
             path = self.root / (name + ".json")
             path.write_text(json.dumps(mutated, separators=(",", ":")))
-            expected = 0 if name == "seal" else 2
-            controls[name] = self.dive("base", "--verify-predicate", path, expected=expected)
+            controls[name] = (self.dive("base", "--verify-predicate", path) if name == "seal"
+                              else self.rejected("base", path))
         assert "Init inclusion" in controls["clause"]["failed_obligation"]
         assert "action inventory" in controls["missing_action"]["failed_obligation"]
         assert controls["seal"]["reused_obligations"] == 0
