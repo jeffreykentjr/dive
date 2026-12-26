@@ -51,7 +51,7 @@ fn check(request: &CheckRequest) -> Result<(Status, Row), Error> {
         Ok(proof) => {
             row.insert("verdict", "inductive-safety")
                 .insert("result", "proved")
-                .insert("model_proved", true)
+                .insert("property_proved", true)
                 .insert("proof", proof.certificate.to_json());
             Status::Success
         }
@@ -59,7 +59,7 @@ fn check(request: &CheckRequest) -> Result<(Status, Row), Error> {
             explain(&mut row, revision, request.profile(), question, failure)?;
             row.insert("verdict", "induction-inconclusive")
                 .insert("result", "inconclusive")
-                .insert("model_proved", false);
+                .insert("property_proved", false);
             Status::Unsupported
         }
     };
@@ -142,4 +142,90 @@ fn explain(
                 .ok_or_else(|| Error::Bug("missing induction states".to_owned()))?,
         );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Claim, SpecModel, TraceDoc, TraceOptions, induction};
+    use serde_json::json;
+
+    #[test]
+    fn an_unreachable_state_can_disprove_induction_but_a_forged_step_cannot()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let module = r"---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Layout == x \in 0..3
+Init == x=0
+Stay == UNCHANGED x
+Move == x=1 /\ x'=2
+Next == Stay \/ Move
+Candidate == x<2
+Safe == x<3
+====
+";
+        let spec = SpecModel::from_source(
+            "M.tla",
+            module,
+            "INIT Init\nNEXT Next\nINVARIANT Layout Safe\n",
+            &TraceOptions::default(),
+        )?;
+        let model = spec.model();
+        let doc = TraceDoc::from_json(&json!({
+            "format":"dive-trace","version":1,"variables":["x"],
+            "states":[{"values":{"x":1}},{"values":{"x":2}},{"values":{"x":0}}],
+            "ending":{"kind":"behavior"}
+        }))?;
+        let states = dive_trace::Trace::decode(model, &doc)
+            .map_err(|e| e.detail)?
+            .states;
+        let replay = |word: &[dive_trace::State], claim: Claim<'_>| {
+            induction::validate(model, word, "Layout", "Candidate", "Safe", claim)
+        };
+        let step = Claim::Step {
+            action: "Move",
+            ordinal: 1,
+            safety: false,
+        };
+        replay(&states[..2], step)?;
+        assert!(
+            replay(
+                &states[..2],
+                Claim::Step {
+                    action: "Stay",
+                    ordinal: 0,
+                    safety: false
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            replay(
+                &states[..2],
+                Claim::Step {
+                    action: "Move",
+                    ordinal: 0,
+                    safety: false
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            replay(
+                &states[..2],
+                Claim::Step {
+                    action: "Move",
+                    ordinal: 1,
+                    safety: true
+                }
+            )
+            .is_err()
+        );
+        assert!(replay(&states[..1], step).is_err());
+        assert!(replay(&[states[2].clone(), states[1].clone()], step).is_err());
+        assert!(replay(&[states[0].clone(), states[0].clone()], step).is_err());
+        assert!(replay(&states[..1], Claim::Implication).is_err());
+        assert!(replay(&states[1..2], Claim::Initial("Candidate")).is_err());
+        Ok(())
+    }
 }

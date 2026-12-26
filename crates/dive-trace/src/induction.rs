@@ -124,7 +124,7 @@ pub fn validate(
     require(
         states
             .iter()
-            .all(|state| state.len() == model.ir.vars().len()),
+            .all(|state| state.len() == model.ir.vars().len() && state.iter().all(Option::is_some)),
         "incomplete induction state",
     )?;
     let source = St::state(first.clone());
