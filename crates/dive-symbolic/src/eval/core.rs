@@ -2330,7 +2330,8 @@ pub fn builtin(
 
 /// Combine two sets pointwise, preserving their enumeration where needed.
 fn set_operation(cx: &mut Cx<'_>, op: BuiltinOp, a: Value, b: Value) -> Result<Value, Error> {
-    let (Value::Members(left), Value::Members(right)) = (set_operand(cx, a)?, set_operand(cx, b)?)
+    let (Value::Members(left), Value::Members(right)) =
+        (subset_operand(cx, &a)?, subset_operand(cx, &b)?)
     else {
         return Err(Error::refusal("set operation kind"));
     };

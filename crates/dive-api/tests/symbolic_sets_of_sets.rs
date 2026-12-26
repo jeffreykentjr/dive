@@ -508,3 +508,34 @@ fn a_missing_set_cannot_alias_a_family_member() -> Checked {
     }
     Ok(())
 }
+
+#[test]
+fn powersets_combine_with_finite_families() -> Checked {
+    let folder = Folder::new("powerset-operation")?;
+    for (cond, generated) in [
+        (r"Cardinality((SUBSET x) \ {{}}) = 1", 6),
+        (r"Cardinality((SUBSET x) \cup {{1}}) = 2", 6),
+        (r"Cardinality({{1},{2}} \cap (SUBSET x)) = 1", 6),
+        (r"Cardinality(T \ (SUBSET x)) = 3", 5),
+    ] {
+        family_counts(&folder, &FAMILY.replace("COND", cond), generated, 4, 1)?;
+    }
+    let module = FAMILY.replace("COND", "TRUE").replace(
+        "====",
+        r"Bad == {1} \notin ((SUBSET x) \ {{}})
+====",
+    );
+    for strategy in [
+        Strategy::Symbolic,
+        Strategy::compiled(1),
+        Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+    ] {
+        let (status, row) =
+            folder.check_strategy(&module, &format!("{FAMILY_CFG}INVARIANT Bad\n"), strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(ending(&row), "Bad");
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        folder.replay()?;
+    }
+    Ok(())
+}
