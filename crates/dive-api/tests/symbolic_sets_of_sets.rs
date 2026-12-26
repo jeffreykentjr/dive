@@ -543,5 +543,8 @@ fn an_inferred_temporary_keeps_its_initial_value_distinct_from_the_empty_set() -
     let live = TEMPORARY.replace("pc = 1 /\\ temp[1] # {}", "pc # 2 /\\ temp[1] # {}");
     let (status, row) = folder.check_strategy(&live, cfg, Strategy::Symbolic)?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
+    let (status, row) = folder.check(&live, cfg, 2)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "binder over a non-atomic set");
     Ok(())
 }
