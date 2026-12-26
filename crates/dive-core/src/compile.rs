@@ -1904,6 +1904,81 @@ impl Compiler<'_> {
         }
     }
 
+    /// Resolve a fixed path to a lazy set, as in `f \in Pair[1].domain`.
+    /// Only skip scalar constants alongside it: constructing another
+    /// component could raise an error or have an effect. A function body
+    /// can supply the set only for an in-domain argument and when the
+    /// resulting set reads no bound slot.
+    fn projected_lazy_set(&self, mut set: P) -> Option<P> {
+        let node = |p: P| self.code.nodes.get(p as usize);
+        let constant = |p| match node(p)? {
+            Node::Const(value) => Some(*value),
+            _ => None,
+        };
+        let scalar = |p| constant(p).is_some_and(|value| !value.is_compound());
+        let mut path = Vec::new();
+        loop {
+            let (receiver, key) = match node(set)? {
+                Node::Select(receiver, key) => (*receiver, *key),
+                Node::Apply(receiver, arg) => (*receiver, constant(*arg)?),
+                Node::Beta { chain, arg, .. } => (*chain, constant(*arg)?),
+                _ => break,
+            };
+            path.push(key);
+            set = receiver;
+        }
+        if path.is_empty() {
+            return None;
+        }
+        while let Some(key) = path.pop() {
+            while let Node::Lazy { slot, body } = node(set)? {
+                if !self.def_slots.contains(slot) {
+                    return None;
+                }
+                set = *body;
+            }
+            set = match node(set)? {
+                Node::Tuple(items) => {
+                    let index = usize::try_from(key.as_int()?).ok()?.checked_sub(1)?;
+                    if items
+                        .iter()
+                        .enumerate()
+                        .any(|(i, &p)| i != index && !scalar(p))
+                    {
+                        return None;
+                    }
+                    *items.get(index)?
+                }
+                Node::Record(fields) => {
+                    if fields.iter().any(|&(field, p)| field != key && !scalar(p)) {
+                        return None;
+                    }
+                    fields.iter().find(|(field, _)| *field == key)?.1
+                }
+                Node::FcnCons { binds, body } => {
+                    let [bind] = &binds[..] else { return None };
+                    let domain = constant(bind.domain)?;
+                    if bind.tuple || bind.slots.len() != 1 || !domain.is_compound() {
+                        return None;
+                    }
+                    let range = self.m.heap.view(domain);
+                    let index = key.as_int()?;
+                    if range.kind != Kind::Interval
+                        || index < range.lo
+                        || index > range.data.first()?.as_int()?
+                    {
+                        return None;
+                    }
+                    *body
+                }
+                _ => return None,
+            };
+        }
+        let info = self.info.get(set as usize)?;
+        // A call can hide an effect inside a recursive operator.
+        (info.free.is_empty() && !info.effect && !info.calls && self.lazy_set(set)).then_some(set)
+    }
+
     /// Whether `[S -> T]` with the range `p` is decided by structural
     /// membership: `T` is a filter of a constant set TLC keeps lazy (such as
     /// `{n \in Nat : P}`) or another such set of functions over a constant
@@ -6108,6 +6183,7 @@ impl Compiler<'_> {
             }
             B::In | B::NotIn => {
                 let (x, set) = (a(0)?, a(1)?);
+                let set = self.projected_lazy_set(set).unwrap_or(set);
                 if self.lazy_set(set) {
                     return self.push(Node::InLazy {
                         elem: x,

@@ -40,8 +40,13 @@ shows how to distinguish a large type from a large set of reachable states.
 
 A filtered set can also stay lazy at start-up inside a constant tuple or
 record. For example, with `Big == {f \in [1..9 -> 1..9] : TRUE}`, building
-`<<Big, 1>>` or `[a |-> Big]` leaves the filter unevaluated. Accessing the
-set through a field or tuple index can still exhaust memory.
+`<<Big, 1>>` or `[a |-> Big]` leaves the filter unevaluated. Core can also
+test membership through a fixed path such as `f \in Pair[1].a` when
+`Pair == <<[a |-> Big], 1>>`. Other components must be scalar constants.
+For a function over an integer interval, the index must be a constant in
+the interval and the chosen set must be independent of the bound variable.
+Core skips this shortcut for filters that call a recursive operator.
+Uses that still build the complete set can exhaust memory.
 
 When an action chooses messages from a queue, Core can enumerate only those
 addressed to the receiver. For example, this guard permits two choices if a
