@@ -14,12 +14,12 @@ use dive_symbolic::limits::{Limits, on_engine_stack};
 use dive_symbolic::report::Ending;
 use dive_symbolic::system::System;
 use dive_symbolic::witness::Trace;
-use dive_symbolic::{Error, InputFormat, Json, Row, Status, pyjson};
+use dive_symbolic::{Error, Json, Row, Status, pyjson};
 
 use self::solver::{RESOURCE_LIMIT, Solver};
 use super::super::budget;
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
-use super::super::{ExportError, as_written, export_file, files, validate};
+use super::super::{ExportError, files, smt_input, validate};
 
 const INCONCLUSIVE: &str = "inconclusive";
 
@@ -49,14 +49,9 @@ fn check(
         .revisions
         .first()
         .ok_or_else(|| Error::Bug("a check without a revision".to_owned()))?;
-    let input = export_file(
-        &revision.module,
-        &revision.config,
-        InputFormat::Safety,
-        request.profile(),
-    )
-    .and_then(|mut input| as_written(&mut input, &revision.config).map(|()| input))
-    .map_err(|error: ExportError| Error::refusal(format!("Dive frontend: {}", error.message())))?;
+    let input = smt_input(revision, request.profile()).map_err(|error: ExportError| {
+        Error::refusal(format!("Dive frontend: {}", error.message()))
+    })?;
     let system = dive_symbolic::lower::lower(&input)
         .map_err(|unsupported| Error::refusal(format!("smt: {}", unsupported.detail)))?;
     let check = Check {
@@ -285,9 +280,8 @@ mod tests {
 )]
 mod as_written_tests {
     use dive_smt::Question;
-    use dive_symbolic::InputFormat;
 
-    use super::super::super::{Profile, as_written, export_file};
+    use super::super::super::{Profile, Revision, smt_input};
 
     /// Whether the questions for a model include a fault. `definitions` are
     /// added to a module with one variable and `lines` to its configuration.
@@ -305,9 +299,8 @@ mod as_written_tests {
             ),
         )?;
         std::fs::write(&config, format!("INIT Init\nNEXT Next\n{lines}\n"))?;
-        let mut input = export_file(&module, &config, InputFormat::Safety, Profile::Default)
+        let input = smt_input(&Revision::new(&module, &config), Profile::Default)
             .unwrap_or_else(|error| panic!("{}", error.message()));
-        as_written(&mut input, &config).unwrap_or_else(|error| panic!("{}", error.message()));
         std::fs::remove_dir_all(folder)?;
         let system = dive_symbolic::lower::lower(&input)
             .unwrap_or_else(|unsupported| panic!("{}", unsupported.detail));
@@ -316,6 +309,50 @@ mod as_written_tests {
             .checks
             .iter()
             .any(|check| check.question == Question::Fault))
+    }
+
+    #[test]
+    fn smt_restores_constant_faults_on_the_selected_revision() -> std::io::Result<()> {
+        let folder = std::env::temp_dir().join(format!("dive-smt-roles-{}", std::process::id()));
+        let modules = folder.join("modules");
+        std::fs::create_dir_all(&modules)?;
+        std::fs::write(
+            modules.join("Values.tla"),
+            "---- MODULE Values ----\nStartValue == 7\n====\n",
+        )?;
+        let module = folder.join("Case.tla");
+        let config = folder.join("Case.cfg");
+        std::fs::write(
+            &module,
+            r#"---- MODULE Case ----
+EXTENDS Values
+VARIABLE x
+Start == x = StartValue
+Step == x' = x
+Inv == <<"a">> \in {<<{}>>, <<"a">>}
+====
+"#,
+        )?;
+        std::fs::write(&config, "INVARIANT Inv\nCHECK_DEADLOCK TRUE\n")?;
+        let mut revision = Revision::new(module, config);
+        revision.predicates.init = Some("Start".to_owned());
+        revision.predicates.next = Some("Step".to_owned());
+        revision.no_deadlock = true;
+        revision.module_paths.push(modules);
+        let input = smt_input(&revision, Profile::Default)
+            .unwrap_or_else(|error| panic!("{}", error.message()));
+        std::fs::remove_dir_all(folder)?;
+        assert!(!input.check_deadlock);
+        let system = dive_symbolic::lower::lower(&input)
+            .unwrap_or_else(|unsupported| panic!("{}", unsupported.detail));
+        let obligations = dive_smt::bounded(&system, 1).unwrap_or_else(|error| panic!("{error}"));
+        assert!(
+            obligations
+                .checks
+                .iter()
+                .any(|q| q.question == Question::Fault)
+        );
+        Ok(())
     }
 
     #[test]

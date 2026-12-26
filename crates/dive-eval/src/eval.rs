@@ -3016,6 +3016,13 @@ impl Core {
             Ev::F(lf) => self.select_lazy(lf, arg),
             Ev::V(Value::Fcn(fv)) => {
                 if let Some(t) = fv.as_tuple() {
+                    // A trace may update a tuple at an untyped model
+                    // value. No position has that key (D-070).
+                    if self.opts.comparisons == Comparisons::Tla
+                        && matches!(arg, Value::Model(m) if m.mv_type().is_none())
+                    {
+                        return Ok(None);
+                    }
                     let Value::Int(i) = arg else {
                         return Err(EvalError::general(if fv.is_tuple_literal() {
                             format!(
