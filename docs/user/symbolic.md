@@ -218,7 +218,10 @@ The `TLC` operators `:>` and `@@` support integer keys that change
 between states. In `f @@ (i :> v)`, `f` keeps its result at `i` if the key
 already exists. In `(i :> v) @@ f`, the result at `i` is always `v`.
 You can test `DOMAIN` and read results even when some integer keys are
-absent. For a stored log, an update such as
+absent. Equality checks both the keys and their results. To require
+a natural number at every present index, use
+`f \in [DOMAIN f -> Nat]`. To require specific keys as well, write
+a domain such as `f \in [{0,2} -> Nat]`. For a stored log, an update such as
 `f' = f @@ ((Len(f)+1) :> v)` keeps the positions contiguous.
 For a top-level variable with an inferred layout, the checker can also
 store a map with gaps. Starting with `f = <<>>`, for example, a step
