@@ -501,7 +501,14 @@ Wide == Cardinality({[voters |-> votes]})=1
         ("Wide", "set field exceeds 4096 alternatives"),
         ("Fault", "division by zero"),
     ] {
-        let (status, row) = guarded(prop)?.path(2)?;
+        let folder = guarded(prop)?;
+        let mut request = CheckRequest::new(
+            folder.file("Model.tla"),
+            folder.path_cfg(),
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        );
+        request.type_invariant = Some("TypeOK".to_owned());
+        let (status, row) = folder.run(request)?;
         assert_eq!(status, Status::Unsupported, "{row:?}");
         assert_eq!(text(&row, "reason"), reason, "{row:?}");
     }
