@@ -32,6 +32,17 @@ struct Env {
     slots: BTreeMap<u32, Binding>,
 }
 
+impl Env {
+    /// A module body has no caller bindings.
+    fn root(def: DefId) -> Rc<Self> {
+        Rc::new(Env {
+            def,
+            parent: None,
+            slots: BTreeMap::new(),
+        })
+    }
+}
+
 #[derive(Clone)]
 enum Binding {
     Term(TermId),
@@ -64,6 +75,7 @@ struct Lower<'a> {
     substituted: BTreeMap<TermId, TermId>,
     binds: u32,
     depth: u32,
+    replacements: BTreeSet<DefId>,
     mode: Mode,
     /// Reading under a prime (`e'`).
     primed: bool,
@@ -219,6 +231,16 @@ impl Lower<'_> {
                     }
                     ("seq", J::Array(a)) => {
                         Datum::Tuple(a.iter().map(Self::datum).collect::<R<_>>()?)
+                    }
+                    ("fcn", J::Array(entries)) if o.len() == 1 => {
+                        let mut pairs = Vec::with_capacity(entries.len());
+                        for entry in entries {
+                            let Some([key, value]) = entry.as_array().map(Vec::as_slice) else {
+                                return Err("configured function entry".into());
+                            };
+                            pairs.push((Self::datum(key)?, Self::datum(value)?));
+                        }
+                        Datum::function(pairs).ok_or("conflicting configured function entries")?
                     }
                     ("record", J::Object(f)) => Datum::record(
                         f.iter()
@@ -1184,6 +1206,32 @@ impl Lower<'_> {
         Ok(out)
     }
 
+    /// Configuration targets have no formal parameters. A replacement
+    /// can still refer to itself through a constant in a branch that
+    /// evaluation of its startup value never needed.
+    fn replacement(
+        &mut self,
+        def: DefId,
+        body: ExprId,
+        key: Option<(u32, TermId)>,
+        path: Path,
+    ) -> R<Vec<Path>> {
+        let target = self.input.ir.def(def);
+        if !target.params.is_empty() || !matches!(target.scope, DefScope::TopLevel) {
+            return Err("configured guard with parameters or local bindings".into());
+        }
+        if !self.replacements.insert(def) {
+            return Err("recursive configured guard".into());
+        }
+        let mut frame = Env::root(def);
+        if let Some((slot, key)) = key {
+            frame = Self::bind_slot(&frame, slot, key);
+        }
+        let result = self.act(body, &frame, path);
+        self.replacements.remove(&def);
+        result
+    }
+
     /// Action position: every disjunction and existential splits, as TLC does.
     #[allow(clippy::too_many_lines, reason = "one arm per IR form")]
     fn act(&mut self, id: ExprId, env: &Rc<Env>, path: Path) -> R<Vec<Path>> {
@@ -1193,6 +1241,30 @@ impl Lower<'_> {
         // as a predicate: a disjunction or `\E` no longer splits the step.
         if path.assigned.len() == ir.vars().len() {
             return self.guard(id, env, path);
+        }
+        // A configured name supplies its definition to the action walk.
+        // Reading the precomputed value instead would lose witnesses.
+        if let Some(def) = ir.walked(id) {
+            return self.replacement(def, ir.def(def).body, None, path);
+        }
+        // Init reads a function entry as a value. Next walks the selected
+        // entry with its key bound, even for a constant replacement.
+        if self.mode == Mode::Next
+            && let Expr::FcnApply { fcn, .. } = ir.expr(id)
+            && let Some(def) = ir.walked(*fcn)
+            && let Expr::FcnCons { bounds, body } = ir.expr(ir.def(def).body)
+        {
+            let [(slot, _)] = Self::single(bounds)?[..] else {
+                return Err("function of several arguments".into());
+            };
+            // Keep the lookup's domain and argument faults, and use the
+            // same key after substitution of earlier assignments.
+            let mut path = path;
+            let application = self.on_path(id, env, &mut path)?;
+            let Some(Term::Apply(_, key)) = self.terms.get(application) else {
+                return Err("indexed action guard".into());
+            };
+            return self.replacement(def, *body, Some((slot, *key)), path);
         }
         match ir.expr(id) {
             Expr::Junction {
@@ -1492,11 +1564,7 @@ fn build(input: &SymbolicInput) -> R<System> {
             .position(|d| d.body == e)
             .and_then(|i| u32::try_from(i).ok())
             .map_or(DefId(0), DefId);
-        Rc::new(Env {
-            def,
-            parent: None,
-            slots: BTreeMap::new(),
-        })
+        Env::root(def)
     };
     let mut l = Lower {
         input,
@@ -1505,6 +1573,7 @@ fn build(input: &SymbolicInput) -> R<System> {
         substituted: BTreeMap::new(),
         binds: 0,
         depth: 0,
+        replacements: BTreeSet::new(),
         mode: Mode::State,
         primed: false,
         old_values: Vec::new(),
@@ -1552,4 +1621,22 @@ fn build(input: &SymbolicInput) -> R<System> {
         check_deadlock: input.check_deadlock,
         symmetry: input.symmetry.clone(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Lower;
+    use serde_json::json;
+
+    #[test]
+    fn malformed_or_conflicting_configured_entries_are_refused() {
+        for entries in [
+            json!([true]),
+            json!([[0]]),
+            json!([[0, true, false]]),
+            json!([[0, true], [0, false]]),
+        ] {
+            assert!(Lower::datum(&json!({"fcn": entries})).is_err(), "{entries}");
+        }
+    }
 }
