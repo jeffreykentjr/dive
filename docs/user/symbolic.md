@@ -151,6 +151,9 @@ or a predicate file. `--strategy compiled` infers the layout the same way, also
 not under `SYMMETRY`, so an inferred layout wider than 32 bits is refused. The
 occupancy strategy does not infer one. A symbolic path also checks again over
 an inferred layout when a state leaves the chosen one.
+If `Init` has no solution, a complete assignment that a later test rules
+out can still supply the layout. The search admits no initial states.
+If `Init` offers no complete assignment, give a finite type invariant.
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
