@@ -225,16 +225,24 @@ fn a_named_proof_does_not_survive_the_faulty_action_edit() -> Checked {
         report["reason"],
         "certificate belongs to a different source or configuration"
     );
-    for check in [&cached, &fresh] {
-        let row = symbolic::source_obligations(check);
-        let report: Value = serde_json::from_str(&row.dumps()?)?;
-        assert_eq!(report["result"], "inconclusive", "{report}");
-        assert!(
-            report["reason"]
-                .as_str()
-                .is_some_and(|s| s.contains("preservation clause")),
-            "{report}"
-        );
+    // Destination safety is checked before candidate preservation.
+    // The weaker TypeOK goal isolates the latter obligation.
+    for (target, failure) in [
+        ("Consistent", "undischarged Next destination safety"),
+        ("TypeOK", "undischarged Next preservation clause 1"),
+    ] {
+        for mut check in [cached.clone(), fresh.clone()] {
+            check.property = Some(target.into());
+            let row = symbolic::source_obligations(&check);
+            let report: Value = serde_json::from_str(&row.dumps()?)?;
+            assert_eq!(report["result"], "inconclusive", "{report}");
+            assert!(
+                report["reason"]
+                    .as_str()
+                    .is_some_and(|s| s.starts_with(failure)),
+                "{report}"
+            );
+        }
     }
     std::fs::write(&module, original)?;
     let (status, restored) = symbolic::named_induction(&proof);
