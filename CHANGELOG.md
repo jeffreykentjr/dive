@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- A named invariant error can now be independently validated when the state contains a small explicit set of integers. The existing limits on nesting and total nodes still apply.
 - Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
 
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.
