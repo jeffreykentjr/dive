@@ -357,7 +357,7 @@ fn split_actions_keep_distinct_lazy_arguments() -> Result<(), Box<dyn std::error
 #[test]
 #[allow(clippy::expect_used, reason = "fixed split action fixture")]
 fn only_pure_single_leaf_calls_can_replace_split_bindings() {
-    let source = r"---- MODULE Bindings ----
+    let source = r#"---- MODULE Bindings ----
 EXTENDS Naturals, TLC
 VARIABLE x
 CONSTANT K
@@ -374,7 +374,9 @@ Capture(m) == Branch({n \in Nat : n = m})
 Captured == Capture(0)
 ViaConst == Branch({n \in Nat : n = K})
 ViaDef == Branch({n \in Nat : n = Alias})
-====";
+Read(key) == Print(key, 1)
+ViaStd == Branch({n \in Nat : n = TLCGet("config")})
+===="#;
     let analysis =
         dive_sema::analyze_source("Bindings.tla", source, &dive_sema::Options::default());
     assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
@@ -387,9 +389,15 @@ ViaDef == Branch({n \in Nat : n = Alias})
         ("Captured", "Pure", 2, false),
         ("ViaConst", "Effect", 2, false),
         ("ViaDef", "Effect", 2, false),
+        ("ViaStd", "Pure", 2, false),
     ] {
+        let extra = if next == "ViaStd" {
+            "CONSTANT TLCGet <- Read\n"
+        } else {
+            ""
+        };
         let cfg = dive_config::parse(&format!(
-            "INIT Init\nNEXT {next}\nCONSTANT K <- {target}\nCONSTANT Alias <- {target}\n"
+            "INIT Init\nNEXT {next}\nCONSTANT K <- {target}\nCONSTANT Alias <- {target}\n{extra}"
         ))
         .into_config()
         .expect("config");

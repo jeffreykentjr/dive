@@ -189,6 +189,19 @@ impl Evaluator {
         {
             return None;
         }
+        // A particular use of a standard definition may be pure even
+        // though the definition itself already has its replacement's
+        // effect flags. Check the actual redirects in the source scope.
+        let scope = Scope {
+            env: filter.env.clone(),
+            owner: self.core.ir.clone(),
+            names: self.core.names.clone(),
+            context: Arc::downgrade(&self.core),
+            wrapper: None,
+        };
+        if self.impure_after_startup_in(filter.node, &scope) {
+            return None;
+        }
         let def = self.core.ir.def(frame.def);
         let node = self.core.ir.node(filter.node);
         let blocked = Effects::IMPURE
