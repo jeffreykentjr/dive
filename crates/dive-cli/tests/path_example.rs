@@ -324,3 +324,44 @@ fn simulation_preserves_deadlock_and_never_creates_a_receipt() -> Checked {
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
+
+#[test]
+fn simulation_honors_constraints_and_keeps_trace_for_violations() -> Checked {
+    let dir = std::env::temp_dir().join(format!("dive-sample-constraint-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("Path.tla"), MODULE)?;
+    let cfg = dir.join("Path.cfg");
+    let plain = "INIT Init\nNEXT Next\nINVARIANT TypeOK\n";
+    std::fs::write(&cfg, format!("{plain}ACTION_CONSTRAINT Exclude\n"))?;
+    let mut args = WALK.to_vec();
+    args.extend(["--seed=-17", "--trace", "bad.json"]);
+    let report = row(&dive(&dir, &args)?, 0)?;
+    assert_eq!(report["path_depth"], 1);
+    assert_eq!(report["example_trace"]["states"][1]["values"]["x"], 1);
+    assert!(!dir.join("bad.json").exists());
+    std::fs::write(&cfg, format!("{plain}CONSTRAINT Empty\n"))?;
+    let refused = row(&dive(&dir, &args)?, 3)?;
+    assert_eq!(refused["seed"], -17);
+    assert_eq!(refused["verdict"], "unsupported");
+    assert!(!dir.join("bad.json").exists());
+    std::fs::write(&cfg, format!("{plain}INVARIANT Bad\n"))?;
+    let bad = row(&dive(&dir, &args)?, 12)?;
+    assert_eq!(bad["trace_file"], "bad.json");
+    let mut forged: Value = serde_json::from_slice(&std::fs::read(dir.join("bad.json"))?)?;
+    forged["states"][1]["values"]["x"] = Value::from(3);
+    std::fs::write(dir.join("forged.json"), serde_json::to_vec(&forged)?)?;
+    let out = dive(
+        &dir,
+        &[
+            "validate-trace",
+            "Path.tla",
+            "--trace",
+            "forged.json",
+            "--output",
+            "json",
+        ],
+    )?;
+    assert!(!out.status.success(), "{out:?}");
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}

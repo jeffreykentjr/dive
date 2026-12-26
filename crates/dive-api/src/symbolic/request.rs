@@ -366,6 +366,13 @@ pub struct CheckRequest {
 impl CheckRequest {
     /// Sample a symbolic path. With no seed, draw one now so the request
     /// itself can be replayed. Returns the chosen seed.
+    ///
+    /// ```no_run
+    /// # fn choose(request: &mut dive_api::symbolic::CheckRequest) {
+    /// let seed = request.simulate_path(Some(-1));
+    /// assert_eq!(request.simulation_seed, Some(seed));
+    /// # }
+    /// ```
     pub fn simulate_path(&mut self, seed: Option<i64>) -> i64 {
         let seed = seed.unwrap_or_else(dive_stdlib::random::fresh_seed);
         self.simulation_seed = Some(seed);
