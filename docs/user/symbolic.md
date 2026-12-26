@@ -427,6 +427,40 @@ and there is a `PROPERTY`, the check is `unsupported`. `dive check` without a
 strategy takes them too, and `dive validate-trace` needs the same ones to replay
 a trace of such a check.
 
+## Test a single action
+
+Run `dive test FILE.tla BEFORE ACTION ASSERTION` to check one step.
+Each name refers to a zero-argument definition in the module. The command
+infers a finite layout from `BEFORE`, tries `ACTION` from every prepared
+state and checks `ASSERTION` on every successor, including a step that
+leaves all variables unchanged. It never requires the assertion in the
+starting state or a second step from a successor.
+
+```sh
+dive test docs/user/examples/Counter.tla Init Next StrictBound --output json
+```
+
+This test passes because `Next` takes the counter from 0 to 1. The full
+invariant check in [the trace guide](traces.md) still reaches 4 and fails.
+Use `--config FILE.cfg` for constant assignments and replacements. The
+command uses no configuration file by default. In particular, a file
+containing `INIT`, `NEXT` or `INVARIANT` is rejected. `--compat=tlc`
+selects the TLC profile.
+
+A passing test exits 0. A prepared state with no enabled step yields
+`deadlock` (11). A false assertion yields `assertion-violation` (12).
+An empty preparation or an unsupported symbolic operation yields
+`unsupported` (3). A successful test makes no claim about later steps.
+
+Use `--trace FILE.json` to save a counterexample to a new file.
+A deadlock is independently validated at the prepared state. For a false
+assertion, dive validates the two-state behavior and independently evaluates
+the assertion in its last state. The trace records a behavior because the
+assertion may already be false or undefined in the first state. To replay
+the step, use `dive validate-trace` with the same `INIT` and `NEXT`
+definitions and constant bindings. If the assertion is defined in both
+states, `--eval ASSERTION` also shows its values.
+
 ## Prove safety by induction
 
 ```sh

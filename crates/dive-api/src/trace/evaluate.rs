@@ -29,6 +29,16 @@ impl SpecModel {
         doc: &TraceDoc,
         names: &[&str],
     ) -> Result<(Report, Vec<Value>), ValidationRunError> {
+        self.evaluate_from(doc, names, 0)
+    }
+
+    /// A postcondition may be undefined before the tested step.
+    pub(crate) fn evaluate_from(
+        &self,
+        doc: &TraceDoc,
+        names: &[&str],
+        start: usize,
+    ) -> Result<(Report, Vec<Value>), ValidationRunError> {
         let (mut report, trace) = self.try_read(doc)?;
         if !report.validation.is_valid() {
             return Ok((report, Vec::new()));
@@ -38,7 +48,7 @@ impl SpecModel {
                 .as_ref()
                 .filter(|t| t.states.len() == report.length)
                 .ok_or("expression evaluation needs all recorded states")?;
-            self.evaluate_states(trace, names)
+            self.evaluate_states(trace, names, start)
         })
         .map_err(|error| ValidationRunError::ThreadFailure(error.to_string()))?;
         match rows {
@@ -50,7 +60,12 @@ impl SpecModel {
         }
     }
 
-    fn evaluate_states(&self, trace: &Trace, names: &[&str]) -> Result<Vec<Value>, String> {
+    fn evaluate_states(
+        &self,
+        trace: &Trace,
+        names: &[&str],
+        start: usize,
+    ) -> Result<Vec<Value>, String> {
         let model = self.model();
         let ev = &model.evaluator;
         let mut requested = Vec::new();
@@ -85,7 +100,7 @@ impl SpecModel {
             requested.push((name, id, assigned));
         }
         let mut rows = Vec::with_capacity(trace.states.len());
-        for (index, values) in trace.states.iter().enumerate() {
+        for (index, values) in trace.states.iter().enumerate().skip(start) {
             if values.iter().any(Option::is_none) {
                 return Err(format!(
                     "trace expression evaluation needs a complete state {}",

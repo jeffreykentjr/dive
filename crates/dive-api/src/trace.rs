@@ -261,7 +261,7 @@ impl SpecModel {
         )
     }
 
-    fn bind(
+    pub(crate) fn bind(
         file: &str,
         analysis: &dive_sema::Analysis,
         cfg: dive_config::ConfigParse,

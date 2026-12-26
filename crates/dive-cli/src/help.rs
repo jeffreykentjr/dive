@@ -24,6 +24,9 @@ worker proves no model. Give it the same build, FILE.tla, configuration,\n\
         "dfid" => {
             "USAGE: dive dfid FILE.tla --max-level N [--config FILE.cfg]\n                      [--seed N] [--java-time MS] [--worker-seeds S,...]\n                      [--compat=tlc] [--output human|json]\n                      [--time-limit DURATION|none] [--max-memory BYTES|auto|none]\n\nRun supported bounded iterative deepening; incomplete exploration gives no proof.\n"
         }
+        "test" => {
+            "USAGE: dive test FILE.tla BEFORE ACTION ASSERTION [--config FILE.cfg] [--trace TRACE.json] [--compat=tlc] [--output human|json]\n\nTake one ACTION from each state allowed by BEFORE. Check ASSERTION only on successors.\nThe optional configuration supplies constants and replacements only. A failure writes its independently validated trace to a new file with --trace.\n"
+        }
         "validate-trace" => {
             "USAGE: dive validate-trace FILE.tla [--trace TRACE.json] [--inputs RUN.json]\n                                [--config FILE.cfg] [--claim ENDING] [--eval NAME]... [--sample | --repair (experimental)]\n                                [--compat=tlc] [--symmetry-liveness unreduced|refuse|tlc]\n                                [--seed N] [--fp N] [--java-time MS] [-deadlock]\n                                [--output human|json] [--library-path DIR]... [--module-path DIR]...\n\nIndependently validate a counterexample against its specification.\n--eval NAME evaluates a pure constant or state definition at each validated state. Repeat for more definitions. Unavailable with --sample or --repair.\n--repair (experimental) searches for short replacement paths for a named periodic word and requires --output json.\n"
         }
