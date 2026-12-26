@@ -397,6 +397,12 @@ the row; `dive validate-trace` reads it.
 
 ### Partial operators in reached states
 
+In a Boolean expression such as `i=0 \/ log[i]`, the right operand
+needs a Boolean result only in states where `i` differs from zero.
+This also applies to conjunction and implication. The checker can
+prove from the layout that no state needs that operand. A disjunction
+of actions still counts the transitions of each enabled arm.
+
 A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a
 `CHOOSE` with no witness or `%` by zero, stops `dive check` only in a state
 it reaches. The

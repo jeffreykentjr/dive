@@ -184,6 +184,65 @@ fn check_induction_partial(name: &str, reason: &str, module: &str) -> Checked {
 }
 
 #[test]
+fn an_unused_boolean_operand_on_spare_codes_does_not_drop_action_witnesses() -> Checked {
+    let folder = Folder::new("spare-operand")?;
+    let module = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES x,i
+TypeInvariant == x \in 0..2 /\ i \in 0..2
+Init == x=0 /\ i=0
+Next == i<2 /\ (TRUE \/ TRUE) /\ i'=i+1 /\ x'=x
+Safe == x \in 0..2 \/ 2
+Implies == x \notin 0..2 => 2
+And == ~(x \notin 0..2 /\ 2)
+Bad == i<2
+Live == i<2 \/ x=1 \/ 2
+====
+";
+    std::fs::write(folder.file("Model.tla"), module)?;
+    for (inv, expected) in [
+        ("Safe Implies And", Status::Success),
+        ("Safe Implies And Bad", Status::Violation),
+        ("Live", Status::Unsupported),
+    ] {
+        let cfg =
+            format!("INIT Init\nNEXT Next\nINVARIANT TypeInvariant {inv}\nCHECK_DEADLOCK FALSE\n");
+        std::fs::write(folder.file("Model.cfg"), cfg)?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ] {
+            let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+            let mut request =
+                CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+            request.proof_key = symbolic::ProofKey::None;
+            let (status, row) = folder.run(request)?;
+            assert_eq!(status, expected, "{inv} {row:?}");
+            if status == Status::Unsupported {
+                assert_eq!(text(&row, "reason"), "expected a Boolean expression");
+            } else if status == Status::Violation {
+                let (key, at) = if bounded {
+                    ("path_depth", 2_u64)
+                } else {
+                    ("depth", 3_u64)
+                };
+                assert_eq!(row.get(key), Some(&Json::from(at)));
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                folder.replay()?;
+            } else if bounded {
+                assert_eq!(text(&row, "verdict"), "bounded-safe");
+            } else {
+                for (key, count) in [("generated", 5_u64), ("distinct", 3), ("depth", 3)] {
+                    assert_eq!(row.get(key), Some(&Json::from(count)), "{row:?}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_layout_grown_from_init_values_answers_the_bound() -> Checked {
     let folder = Folder::new("values")?;
     // Core reaches x = 3 after three steps with N = 5.
