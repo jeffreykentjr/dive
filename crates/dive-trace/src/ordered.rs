@@ -508,7 +508,7 @@ impl Driver<'_> {
                     })
             {
                 return Ok(Some(Event::Refused(
-                    "ordered prefix requires bounded complete scalar states, or for an invariant bounded tuple, record or scalar-domain function fields, before key demand".into(),
+                    "ordered prefix requires bounded complete scalar states, or for an invariant bounded tuple, record, integer-set or scalar-domain function fields, before key demand".into(),
                 )));
             }
         }
@@ -698,7 +698,7 @@ impl Driver<'_> {
         } else {
             concrete
         };
-        // All values were independently shown scalar or bounded materialized tuples.
+        // All values are scalars or bounded, materialized fields.
         // The ordinary value helper therefore has no lazy or unbounded traversal.
         let index = if let Some(config) = self
             .host
@@ -886,8 +886,10 @@ fn scalar_tuple(value: &Value, depth: usize, work: &mut usize) -> bool {
 /// a tuple, record or function whose domain is scalars of one kind and whose
 /// values are again such fields, nested at most eight deep. Every value counts
 /// against the state's 64 nodes, and so does each domain element of a function
-/// that is neither a tuple nor a record. Sets, big integers and mixed-kind
-/// domains stay outside this proof.
+/// that is neither a tuple nor a record. For explicit integer sets we charge
+/// every stored member, including duplicates. Checking the storage first
+/// never enumerates a provider or forces a nested set. Equality and the key
+/// operation on these integers are total in both profiles.
 fn closed_value(value: &Value, depth: usize, work: &mut usize) -> bool {
     *work += 1;
     if depth > 8 || *work > 64 {
@@ -895,6 +897,11 @@ fn closed_value(value: &Value, depth: usize, work: &mut usize) -> bool {
     }
     match value {
         Value::Bool(_) | Value::Int(_) | Value::Str(_) | Value::Model(_) => true,
+        Value::Set(set) => set.stored_elements().is_some_and(|members| {
+            members.iter().all(|member| {
+                matches!(member, Value::Int(_)) && closed_value(member, depth + 1, work)
+            })
+        }),
         Value::Fcn(function) => {
             if let Some(values) = function.as_tuple() {
                 values
@@ -964,13 +971,31 @@ mod history_controls {
         for value in [&function, &sequence, &nested, &record] {
             assert!(closed(value), "{value:?}");
         }
-        // A set, a tuple-valued domain and a field past 64 nodes stay refused.
-        let set = Value::set(vec![Value::Int(0)], ctx)?;
+        // A nested set, a tuple-valued domain and a field past 64 nodes stay refused.
+        let set = Value::set(vec![Value::set(vec![Value::Int(0)], ctx)?], ctx)?;
         let tupled = Value::fcn(vec![(sequence.clone(), Value::Int(0))], ctx)?;
         let wide = Value::tuple((0..64).map(Value::Int).collect());
         for value in [&set, &tupled, &wide] {
             assert!(!closed(value), "{value:?}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn only_bounded_explicit_integer_sets_enter_an_invariant_key()
+    -> Result<(), dive_value::ValueError> {
+        use dive_value::Int;
+        let ctx = Ctx::dive();
+        let raw = Value::set_raw(vec![Value::Int(1), Value::Int(0), Value::Int(1)], ctx);
+        assert!(closed(&raw));
+        assert!(raw.as_set().is_some_and(|set| !set.has_cached_elements()));
+        assert!(closed(&Value::set((0..63).map(Value::Int).collect(), ctx)?));
+        assert!(!closed(&Value::set_raw(vec![Value::Int(0); 64], ctx)));
+        assert!(!closed(&Value::set_raw(
+            vec![Value::Int(0), Value::Bool(false)],
+            ctx
+        )));
+        assert!(!closed(&Value::interval(Int::Small(0), Int::Small(1), ctx)));
         Ok(())
     }
 
