@@ -1446,7 +1446,90 @@ impl Core {
         }
         let mut callee = self.callee_env(caller, st, d, parent, args)?;
         let _g = self.enter(e)?;
-        self.eval(&mut callee, st, self.ir.def(d).body)
+        let def = self.ir.def(d);
+        if st.control == control::CLEAR
+            && matches!((&st.s0, &st.s1), (StateRef::Vals(_), StateRef::Vals(_)))
+            && matches!(
+                self.ir.expr(def.body),
+                Expr::Junction {
+                    kind: JunctionKind::Or,
+                    ..
+                }
+            )
+            && let Some(result) = self.tail_disjunction(&mut callee, st, d)
+        {
+            return result;
+        }
+        self.eval(&mut callee, st, def.body)
+    }
+
+    /// Test a pure action on an explicit step. A disjunction ending in
+    /// a direct self call can keep checking its prefix in the next frame
+    /// without retaining the caller on the Rust stack. Arguments stay
+    /// lazy, and the limit still bounds a step with no finite witness.
+    fn tail_disjunction(
+        self: &Arc<Self>,
+        callee: &mut Env,
+        st: &St,
+        d: dive_ir::DefId,
+    ) -> Option<Result<Ev>> {
+        let def = self.ir.def(d);
+        if def.scope != DefScope::TopLevel
+            || def.params.is_empty()
+            || def.params.iter().any(|param| param.arity != 0)
+            || def.effects.intersects(Effects::IMPURE | Effects::OPEN)
+            || callee.dynamic.subst.is_some()
+        {
+            return None;
+        }
+        let mut tail = def.body;
+        // The final call may sit inside another disjunction on the right.
+        let mut prefix = Vec::new();
+        while let Expr::Junction {
+            kind: JunctionKind::Or,
+            items,
+            bulleted,
+        } = self.ir.expr(tail)
+        {
+            let (&last, terms) = items.split_last()?;
+            let binary = (!bulleted && items.len() == 2).then_some(tail);
+            prefix.extend(terms.iter().map(|&term| (term, binary)));
+            tail = last;
+        }
+        let Expr::Apply {
+            callee: OpRef::Def(target),
+            args,
+        } = self.ir.expr(tail)
+        else {
+            return None;
+        };
+        if self.redirect(*target) != d || prefix.is_empty() || self.impure_redirect() {
+            return None;
+        }
+        Some((|| {
+            let mut open = crate::eq3::Open::default();
+            for _ in 0..self.opts.max_depth {
+                for &(term, binary) in &prefix {
+                    let holds = self.kleene_bool(callee, st, term, &mut open, |c, v| {
+                        match binary {
+                            Some(node) => EvalError::general(format!(
+                                "Attempted to evaluate an expression of form P \\/ Q when P was\n{v}.\n{}",
+                                c.loc(node)
+                            )),
+                            None => EvalError::general(format!(
+                                "A non-boolean expression ({v}) was used as a formula in a disjunction.\n{}",
+                                c.loc(term)
+                            )),
+                        }
+                    })?;
+                    if holds == Some(true) {
+                        return Ok(Ev::V(Value::Bool(true)));
+                    }
+                }
+                *callee = self.callee_env(callee, st, d, None, args)?;
+            }
+            Err(EvalError::resource_limit("next-state action evaluation limit").at(tail))
+        })())
     }
 
     /// The environment a call of `d` evaluates its body in: a new frame with
