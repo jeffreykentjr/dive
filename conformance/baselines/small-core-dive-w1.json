@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_run_id": "20261217T151410701-dive-small",
+  "source_run_id": "20261226T051700307-dive-small",
   "implementation": "dive",
   "profile": "dive",
   "engine": "core",
@@ -22,7 +22,9 @@
     "comparison-receiver-primary:specifications/NextLiteral/NextLiteral.cfg": {"outcome":"expected-divergence","runs":[{"workers":1,"verdict":"evaluation-error","verdict_code":2103,"error_class":"TLC_NESTED_EXPRESSION","exit_code":75,"distinct_states":1,"states_generated":1,"depth":1}]},
     "comparison-receiver-primary:specifications/RecordLiteral/RecordLiteral.cfg": {"outcome":"expected-divergence","runs":[{"workers":1,"verdict":"evaluation-error","verdict_code":2103,"error_class":"TLC_NESTED_EXPRESSION","exit_code":75,"distinct_states":1,"states_generated":1,"depth":1}]},
     "comparison-receiver-primary:specifications/SubsequentInvariant/SubsequentInvariant.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"evaluation-error","verdict_code":2111,"error_class":"TLC_INVARIANT_EVALUATION_FAILED","exit_code":76,"distinct_states":2,"states_generated":2,"depth":2}]},
+    "compound-domain-emptiness:specifications/EmptyProductBeforeNonSet/EmptyProductBeforeNonSet.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"safety-violation","verdict_code":2107,"error_class":"TLC_INVARIANT_VIOLATED_INITIAL","exit_code":12,"violated_property":"Bad"}]},
     "compound-domain-emptiness:specifications/EmptyProductSkipsMixedInit/EmptyProductSkipsMixedInit.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"safety-violation","verdict_code":2107,"error_class":"TLC_INVARIANT_VIOLATED_INITIAL","exit_code":12,"violated_property":"Bad"}]},
+    "compound-domain-emptiness:specifications/EmptyRecordBeforeNonSet/EmptyRecordBeforeNonSet.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"safety-violation","verdict_code":2107,"error_class":"TLC_INVARIANT_VIOLATED_INITIAL","exit_code":12,"violated_property":"Bad"}]},
     "compound-domain-emptiness:specifications/EmptyRecordSkipsMixedInit/EmptyRecordSkipsMixedInit.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"safety-violation","verdict_code":2107,"error_class":"TLC_INVARIANT_VIOLATED_INITIAL","exit_code":12,"violated_property":"Bad"}]},
     "compound-domain-streaming:specifications/WideFunctionSetInit/WideFunctionSetInit.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"safety-violation","verdict_code":2107,"error_class":"TLC_INVARIANT_VIOLATED_INITIAL","exit_code":12,"violated_property":"Bad"}]},
     "compound-domain-streaming:specifications/WideProductInit/WideProductInit.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"safety-violation","verdict_code":2107,"error_class":"TLC_INVARIANT_VIOLATED_INITIAL","exit_code":12,"violated_property":"Bad"}]},
