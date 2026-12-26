@@ -91,6 +91,9 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
     let fallback = Fallback::default();
     let mut request = request.clone();
     request.budget.fallback = Arc::clone(&fallback);
+    if matches!(request.strategy, Strategy::SymbolicPath { .. }) {
+        request.budget.path_progress = Some(dive_symbolic::path::Progress::default());
+    }
     let result = budget::supervise(&request, rows, dispatch).map(|finished| match finished {
         Finished::Ordinary(outcome) => outcome,
         Finished::Compiled(completion) => completion.deliver(rows),
@@ -99,7 +102,17 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
         if let Some(status) = report_held(&fallback, &error, rows) {
             return Outcome::Done(status);
         }
-        rows(&Row::terminal(&error));
+        let mut row = Row::terminal(&error);
+        if matches!(error.status(), Status::Stopped | Status::Unsupported)
+            && let Some(progress) = &request.budget.path_progress
+        {
+            let completed = progress.completed();
+            if !completed.is_empty() {
+                row.insert("completed_bounds", Json::Array(completed))
+                    .insert("model_proved", false);
+            }
+        }
+        rows(&row);
         Outcome::Done(error.status())
     }))
 }

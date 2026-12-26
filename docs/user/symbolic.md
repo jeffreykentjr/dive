@@ -658,6 +658,13 @@ excludes every initial state there is no behavior: after their invariants are
 checked, the row is `success` with `distinct: 0`, as TLC reports, and no
 induction step is run.
 
+If a timeout, interruption or refusal ends the check after it has
+answered a bound, the terminal row keeps those answers in
+`completed_bounds`. For example, a bad operation at step four can leave
+completed answers for steps one and two. Retrying a larger layout
+discards the previous attempt's answers. A partial run never proves
+the model or issues a path receipt for the unfinished query.
+
 When the path checker infers a layout, it starts with the values `Init`
 assigns and grows the layout, one trial at a time, by the values a reachable
 step leaves it for. A variable or function cell that holds

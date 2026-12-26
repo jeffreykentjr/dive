@@ -380,6 +380,94 @@ Admitted == x # 3
     }
 
     #[test]
+    fn a_canceled_check_keeps_an_exact_prefix_and_a_new_check_clears_it() {
+        use super::{Manager, Query, engine};
+        use dive_symbolic::{Error, Limits};
+        use std::sync::Arc;
+
+        let folder = Folder::new("cancel-bounds");
+        folder.write(SOURCE, CFG);
+        let request = CheckRequest::new(
+            folder.file("PathControls.tla"),
+            folder.file("PathControls.cfg"),
+            Strategy::symbolic_path(vec![1, 2, 5], None, PathReceipt::default()),
+        );
+        let input = super::export(&request, &request.revisions[0]).expect("input");
+        let progress = engine::Progress::default();
+        let watcher = progress.clone();
+        let limits = Limits::default()
+            .with_path_progress(progress.clone())
+            .with_cancel(Arc::new(move || watcher.completed().len() == 2));
+        let mut manager = Manager::new(&limits).expect("manager");
+        let query = Query {
+            type_invariant: Some("TypeOK"),
+            bounds: &[1, 2, 5],
+            k_induction: None,
+        };
+        let result = engine::check(&mut manager, &input, &query, &limits, &mut || 0.0);
+        assert!(matches!(result, Err(Error::Stopped(_))));
+        assert_eq!(
+            progress
+                .completed()
+                .iter()
+                .map(|b| int(b.get("path_bound")))
+                .collect::<Vec<_>>(),
+            [1, 2]
+        );
+        let next = Limits::default().with_path_progress(progress.clone());
+        let mut fresh = Manager::new(&next).expect("new manager");
+        let query = Query {
+            type_invariant: Some("UnknownName"),
+            ..query
+        };
+        assert!(engine::check(&mut fresh, &input, &query, &next, &mut || 0.0).is_err());
+        assert_eq!(progress.completed(), Vec::<Json>::new());
+    }
+
+    #[test]
+    fn a_refusal_keeps_only_finished_bounds_of_the_final_layout() {
+        let folder = Folder::new("partial-bounds");
+        let source = r"---- MODULE PathControls ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == x' = (x + 1) % 8
+TypeOK == x \in 0..7
+Safe == IF x=4 THEN 1 % (x - x) = 0 ELSE TRUE
+====
+";
+        for cfg in [CFG.to_owned(), CFG.replace("TypeOK ", "")] {
+            folder.write(source, &cfg);
+            let request = CheckRequest::new(
+                folder.file("PathControls.tla"),
+                folder.file("PathControls.cfg"),
+                Strategy::symbolic_path(vec![4, 2, 6, 1, 2], None, PathReceipt::default()),
+            );
+            let mut rows = Vec::new();
+            let outcome = check(&request, &mut |row| rows.push(row.clone())).expect("valid check");
+            assert!(
+                matches!(outcome, Outcome::Done(Status::Unsupported)),
+                "{rows:?}"
+            );
+            let [row] = rows.as_slice() else {
+                panic!("expected one row: {rows:?}")
+            };
+            assert!(text(row, "reason").contains("modulus"), "{row:?}");
+            let Some(Json::Array(bounds)) = row.get("completed_bounds") else {
+                panic!("no progress: {row:?}")
+            };
+            let depths: Vec<_> = bounds.iter().map(|b| int(b.get("path_bound"))).collect();
+            assert_eq!(depths, [1, 2], "{row:?}");
+            assert!(bounds.iter().all(|b| int(b.get("admitted_states")) == 1));
+            assert_eq!(row.get("model_proved"), Some(&Json::Bool(false)));
+        }
+        folder.write(&source.replace("x=4", "x=0"), CFG);
+        let (status, row) = folder.query(vec![0, 1], None);
+        assert_eq!(status, Status::Unsupported);
+        assert!(row.get("completed_bounds").is_none(), "{row:?}");
+    }
+
+    #[test]
     fn bounds_receipts_and_refusals_follow_bounded_path() {
         let folder = Folder::new("controls");
         folder.write(SOURCE, CFG);
