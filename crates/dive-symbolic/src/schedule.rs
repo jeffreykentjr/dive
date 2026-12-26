@@ -3,7 +3,7 @@
 
 use dive_bdd::{BddError, BddManager, ImageAction};
 
-use crate::bdd::Bdd;
+use crate::bdd::{Bdd, Manager};
 use crate::error::{Error, StopReason};
 use crate::model::{Cx, Parts};
 use crate::search;
@@ -30,10 +30,7 @@ impl Forward {
         if self.actions.is_none() {
             let raw = expansion(cx)?
                 .into_iter()
-                .map(|(guard, parts)| ImageAction {
-                    guard,
-                    parts: parts.to_vec(),
-                })
+                .map(native_action)
                 .collect::<Vec<_>>();
             self.actions = if cx.model.single_partition {
                 Some(raw)
@@ -69,12 +66,91 @@ fn expansion(cx: &mut Cx<'_>) -> Result<Vec<(Bdd, Parts)>, Error> {
     Ok(actions)
 }
 
+/// A small set of actions is cheaper to expand directly. The first
+/// multi-part panel row that benefited had 112 actions.
+const GROUP_AT: usize = 64;
+
+/// Group the relations only for an exact-depth path image. The raw
+/// actions still define witnesses, including stuttering and revisits.
+pub(crate) fn path_image(cx: &mut Cx<'_>, sources: &Bdd) -> Result<Bdd, Error> {
+    let actions = expansion(cx)?;
+    if actions.len() >= GROUP_AT && actions.iter().any(|(_, parts)| parts.len() > 1) {
+        match grouped_image(cx.manager, sources, &actions) {
+            Err(Error::Stopped(StopReason::NodeBudget { .. })) => cx.manager.collect_garbage(),
+            result => return result,
+        }
+    }
+    raw_image(cx, sources, actions)
+}
+
+fn grouped_image(
+    manager: &mut Manager,
+    sources: &Bdd,
+    actions: &[(Bdd, Parts)],
+) -> Result<Bdd, Error> {
+    let raw = actions
+        .iter()
+        .cloned()
+        .map(native_action)
+        .collect::<Vec<_>>();
+    let clustered = manager.native_mut().cluster(&raw, CLUSTER_NODES)?;
+    drop(raw);
+    let grouped = group(manager, &clustered, CLUSTER_NODES)?;
+    drop(clustered);
+    manager.image(sources, &grouped, 1)
+}
+
+/// Once a guard is part of a single relation, conjoining the source,
+/// quantifying and renaming all distribute over union. Combine only
+/// identical projections, splitting the group at the cluster limit.
+fn group(
+    manager: &mut Manager,
+    actions: &[ImageAction<Bdd>],
+    limit: usize,
+) -> Result<Vec<ImageAction<Bdd>>, Error> {
+    let mut last = std::collections::BTreeMap::new();
+    let mut output = Vec::new();
+    for action in actions {
+        manager.check()?;
+        if let [part] = action.parts.as_slice()
+            && manager.is_true(&action.guard)
+            && manager.dag_size(&part.relation)? <= limit
+        {
+            let key = (&part.quantify, &part.rename);
+            if let Some(&index) = last.get(&key) {
+                let prior: &mut ImageAction<Bdd> = &mut output[index];
+                let relation = &mut prior.parts[0].relation;
+                let joined = manager.or(relation, &part.relation)?;
+                if manager.dag_size(&joined)? <= limit {
+                    *relation = joined;
+                    continue;
+                }
+            }
+            last.insert(key, output.len());
+        }
+        output.push(action.clone());
+    }
+    Ok(output)
+}
+
+fn native_action((guard, parts): (Bdd, Parts)) -> ImageAction<Bdd> {
+    ImageAction {
+        guard,
+        parts: parts.to_vec(),
+    }
+}
+
 /// The raw union of every action's image, in action order.
 /// # Errors
 /// A stop, or the error of building the actions' partitions.
 pub fn forward(cx: &mut Cx<'_>, sources: &Bdd) -> Result<Bdd, Error> {
+    let actions = expansion(cx)?;
+    raw_image(cx, sources, actions)
+}
+
+fn raw_image(cx: &mut Cx<'_>, sources: &Bdd, actions: Vec<(Bdd, Parts)>) -> Result<Bdd, Error> {
     let mut successors = cx.manager.constant(false);
-    for (guard, parts) in expansion(cx)? {
+    for (guard, parts) in actions {
         let emitted = search::image(cx, sources, &guard, &parts)?;
         successors = cx.manager.or(&successors, &emitted)?;
     }
@@ -284,6 +360,55 @@ Next == \/ \E i \in 1..4 : x < 2 /\ x' = 1
             assert_eq!(counts.distinct, 2_u8.into());
             assert_eq!(counts.generated, 8_u8.into());
             assert_eq!(crate::search::actions(&mut cx)?.len(), 6);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_fully_guarded_matching_projections_share_a_path_image() -> Checked<()> {
+        use crate::bdd::Bit;
+        use dive_bdd::{ImageAction, ImagePart};
+        let mut manager = Manager::with_bits(["x", "y"], &Limits::default())?;
+        let yes = manager.constant(true);
+        let (x, y) = (Bit(0), Bit(1));
+        let first = manager.current(x)?;
+        let second = manager.current(y)?;
+        let xn = manager.next(x)?;
+        let yn = manager.next(y)?;
+        let off = manager.not(&first)?;
+        let from_first = manager.and(&off, &xn)?;
+        let clear = manager.not(&xn)?;
+        let from_second = manager.and(&second, &clear)?;
+        let part = |bit: Bit, relation| ImagePart {
+            relation,
+            quantify: vec![bit.current()],
+            rename: vec![(bit.next(), bit.current())],
+        };
+        let x1 = part(x, from_first);
+        let x2 = part(x, from_second);
+        let y1 = part(y, yn);
+        let action = |guard, parts| ImageAction { guard, parts };
+        let actions = [
+            action(yes.clone(), vec![x1.clone()]),
+            action(yes.clone(), vec![y1.clone()]),
+            action(second.clone(), vec![x1.clone()]),
+            action(yes.clone(), vec![x1, y1]),
+            action(yes.clone(), vec![]),
+            action(yes, vec![x2]),
+        ];
+        let grouped = super::group(&mut manager, &actions, 8)?;
+        assert_eq!(grouped.len(), 5);
+        assert_eq!(super::group(&mut manager, &actions, 3)?.len(), 6);
+        for mask in 0..16 {
+            let mut sources = manager.constant(false);
+            for i in 0..4 {
+                if (mask >> i) & 1 == 1 {
+                    let point = manager.encoding(&[first.clone(), second.clone()], i)?;
+                    sources = manager.or(&sources, &point)?;
+                }
+            }
+            let expected = manager.image(&sources, &actions, 1)?;
+            assert_eq!(manager.image(&sources, &grouped, 1)?, expected);
         }
         Ok(())
     }
