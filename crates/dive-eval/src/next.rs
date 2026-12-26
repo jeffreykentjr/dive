@@ -1685,7 +1685,15 @@ impl Gen<'_, '_, '_> {
         if depth >= 64 {
             return Ok(None);
         }
-        if depth > 0 && matches!(set.kind(), SetKind::Raw | SetKind::Enum | SetKind::Interval) {
+        if depth > 0 && set.kind() == SetKind::Interval {
+            // A size overflow must reach the ordinary enumeration path.
+            return Ok(set
+                .size(self.core.ctx)
+                .ok()
+                .and_then(|n| i32::try_from(n).ok())
+                .map(|n| n == 0));
+        }
+        if depth > 0 && matches!(set.kind(), SetKind::Raw | SetKind::Enum) {
             return Ok(Some(dive_value::tlc::is_empty(value, self.core.ctx)?));
         }
         match self.core.ir.expr(rhs) {

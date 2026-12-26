@@ -512,8 +512,8 @@ exit 5 and no verdict.
 
 ### Sets, functions and CHOOSE
 
-- When choosing an initial value from a product or a set of records, Core
-  evaluates the component expressions first. It checks for empty sets in
+- When choosing an initial value directly from a product or record set,
+  Core evaluates the component expressions first. It checks for empty sets in
   source order. For example, neither `{} \X 7` nor `[a : {}, b : 7]`
   contributes an initial value. Putting `7` first raises an enumeration
   error. An expression such as `1 \div 0` still fails even in a later field.
