@@ -271,7 +271,10 @@ refused as `division by zero`, where `dive check` stops with TLC's error.
 decided for integer values without enumerating `Nat` or `Int`, and so are
 nested function sets such as `[S -> [T -> Nat]]` and filters such as
 `{n \in Nat : n > 0}`, whose predicate is read only for the values in its
-source set. A second
+source set. The symbolic strategies can compare two function sets with
+`=` or `#` when their domains and ranges are finite member sets that
+are always nonempty. They compare the domains and ranges directly,
+without listing the functions. A second
 `x' = e` on a branch, or `UNCHANGED` of a variable already assigned, tests
 the value assigned, as TLC reads it (`--property-proof` still refuses this for
 a projected integer counter). A primed

@@ -297,6 +297,54 @@ fn a_constant_substituted_by_a_closed_expression_is_read_as_it() -> Checked {
     Ok(())
 }
 
+/// The root's finite set and the instance's unbounded set are both
+/// read, even when the function set equality follows a state predicate.
+#[test]
+fn function_sets_use_the_configured_range_alongside_instance_membership() -> Checked {
+    let folder = Folder::new("range")?;
+    let cfg = "CONSTANT Nat = {0, 1}\nINIT Init\nNEXT Next\nINVARIANT TypeOK Safe\n";
+    let module = |comparison: &str| {
+        format!(
+            r"---- MODULE Wrap ----
+EXTENDS Naturals
+I == INSTANCE Naturals
+VARIABLE x
+TypeOK == x \in 0..2
+Init == x = 0
+Next == x' = (x + 1) % 3
+Safe == (x \in I!Nat) /\ ({comparison})
+====
+"
+        )
+    };
+    for comparison in [
+        "[{1} -> Nat] = [{1} -> {0, 1}]",
+        "[{1} -> Nat] # [{2} -> Nat]",
+    ] {
+        let (status, row) = folder.check(&module(comparison), cfg)?;
+        assert_eq!(status, Status::Success, "{comparison}: {row:?}");
+    }
+    for (comparison, at) in [
+        ("[{1} -> Nat] = [{1} -> {0}]", 0),
+        ("[{1} -> Nat] = [{1} -> {0, 1, x}]", 2),
+        ("[{1} -> Nat] # [{x} -> Nat]", 1),
+    ] {
+        let (status, row) = folder.check(&module(comparison), cfg)?;
+        assert_eq!(status, Status::Violation, "{comparison}: {row:?}");
+        assert_eq!(depth(&row), Some(at), "{comparison}: {row:?}");
+        folder.replay()?;
+    }
+    for comparison in ["[{} -> Nat] = [{} -> {0}]", "[{1} -> {}] = [{2} -> {}]"] {
+        let (status, row) = folder.check(&module(comparison), cfg)?;
+        assert_eq!(status, Status::Unsupported, "{comparison}: {row:?}");
+        assert!(
+            text(&row, "reason").contains("nonempty domains and ranges"),
+            "{row:?}"
+        );
+    }
+    Ok(())
+}
+
 /// A configuration that gives `Nat` or `Int` a value replaces the set, so
 /// membership is in that set, directly and through an instance substitution.
 /// TLC reports `Safe` violated for `Nat = {0, 1}` (x = 0, 1, 2).

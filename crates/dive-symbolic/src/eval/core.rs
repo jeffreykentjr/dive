@@ -2229,6 +2229,31 @@ fn subset_by_member(
     Ok(Value::Bool(inside))
 }
 
+/// Nonempty domains and ranges can both be recovered from a function
+/// set. Every member has the given domain, and each range element occurs
+/// in a constant function. Neither inference is valid in general for an
+/// empty operand, so require nonemptiness in every valuation.
+fn equal_values(cx: &mut Cx<'_>, a: &Value, b: &Value) -> Result<Bdd, Error> {
+    let (Value::FunctionSpace(left), Value::FunctionSpace(right)) = (a, b) else {
+        return dialect::same(cx, a, b);
+    };
+    for set in [&left.domain, &left.codomain, &right.domain, &right.codomain] {
+        let Value::Members(members) = set else {
+            return Err(Error::refusal(
+                "function set equality needs explicit member sets",
+            ));
+        };
+        let present = cx.manager.any(members.items.values())?;
+        require(
+            cx.manager.is_true(&present),
+            "function set equality needs nonempty domains and ranges",
+        )?;
+    }
+    let domains = dialect::same(cx, &left.domain, &right.domain)?;
+    let ranges = dialect::same(cx, &left.codomain, &right.codomain)?;
+    cx.manager.and(&domains, &ranges)
+}
+
 /// `BOOLEAN`, `=`, `/=`, `\in`, `\notin`, `\subseteq`, `\cup`, `\cap`, `\`,
 /// `SUBSET` and `DOMAIN` (`Builtin`). The first operand is evaluated before the
 /// arity of the operator is checked, the second after. Membership in `Nat`
@@ -2293,7 +2318,7 @@ pub fn builtin(
     let b = eval::eval(cx, second, env, assigned)?;
     match op {
         BuiltinOp::Eq | BuiltinOp::Neq => {
-            let equal = dialect::same(cx, &a, &b)?;
+            let equal = equal_values(cx, &a, &b)?;
             if op == BuiltinOp::Eq {
                 Ok(Value::Bool(equal))
             } else {
