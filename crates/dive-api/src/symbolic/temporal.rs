@@ -58,24 +58,50 @@ fn conditions(list: &[(Vec<formula::Node>, usize)]) -> Result<Vec<out::Cond>, Ex
     list.iter().map(condition).collect()
 }
 
+/// Initial, invariant and step conjuncts of a refinement claim are
+/// checked by the safety search, including steps a constraint excludes.
+/// Check every remaining conjunct under its configured property name.
+fn claims<'a>(
+    model: &'a dive_model::Model,
+    original: &dive_model::Model,
+) -> Result<Vec<(&'a String, &'a dive_model::Pred)>, ExportError> {
+    let names = model.implied_temporal_action_names();
+    if original.implied_inits.is_empty() {
+        return Ok(model
+            .property_claims()
+            .iter()
+            .filter(|p| names.contains(&p.name))
+            .map(|p| (&p.name, &p.pred))
+            .collect());
+    }
+    if names != original.implied_temporal_action_names()
+        || names.len() != model.implied_temporals.len()
+        || model
+            .implied_temporals
+            .iter()
+            .any(|p| super::reaches_substitution(&model.ir, p.pred.expr))
+    {
+        return Err(unsupported("unsupported temporal refinement substitution"));
+    }
+    Ok(names
+        .iter()
+        .zip(model.implied_temporals.iter().map(|p| &p.pred))
+        .collect())
+}
+
 /// The plans of the configured temporal properties, bound over `ir`.
 pub(super) fn plan(
     ir: &Arc<Ir>,
     cfg: &dive_config::ModelConfig,
     binding: &dive_model::BindOptions,
+    original: &dive_model::Model,
 ) -> Result<Vec<out::Property>, ExportError> {
     let m = dive_model::bind_reachable(ir.clone(), cfg, binding)
         .map_err(|e| rejected(format!("{e:?}")))?;
     let limits = formula::Limits::default();
     let mut found = Vec::new();
-    // A claim that is only invariants and action properties is checked by
-    // the search itself.
-    let temporal = m.implied_temporal_action_names();
-    for property in m.property_claims() {
-        if !temporal.contains(&property.name) {
-            continue;
-        }
-        let plan = dive_liveness::plan::lower_violation(&m, &property.pred, limits)
+    for (name, pred) in claims(&m, original)? {
+        let plan = dive_liveness::plan::lower_violation(&m, pred, limits)
             .map_err(|e| unsupported(e.to_string()))?;
         let split =
             formula::split(&plan.formula, limits).map_err(|e| unsupported(e.to_string()))?;
@@ -136,7 +162,7 @@ pub(super) fn plan(
             .map(|(p, q)| Ok((condition(p)?, condition(q)?)))
             .collect::<Result<_, ExportError>>()?;
         found.push(out::Property {
-            name: property.name.clone(),
+            name: name.clone(),
             atoms,
             components,
             pairs,

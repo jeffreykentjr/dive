@@ -166,3 +166,59 @@ fn an_atom_undefined_in_a_reached_state_is_refused() {
         "{row:?}"
     );
 }
+
+/// Both the safety prefix and each temporal conjunct are obligations.
+#[test]
+fn a_refinement_claim_checks_its_initial_predicate_steps_and_temporal_conjuncts() {
+    let directory =
+        std::env::temp_dir().join(format!("dive-fair-refinement-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let request = CheckRequest::new(
+        directory.join("Mixed.tla"),
+        directory.join("Mixed.cfg"),
+        Strategy::Symbolic,
+    );
+    std::fs::write(
+        directory.join("Mixed.cfg"),
+        "SPECIFICATION Spec\nPROPERTY Claim\n",
+    )
+    .unwrap();
+    for (first, step, last, verdict) in [
+        (0, "Step", 1, "success"),
+        (1, "Step", 1, "property-violation"),
+        (0, "UNCHANGED x", 1, "action-property-violation"),
+        (0, "Step", 2, "liveness-violation"),
+    ] {
+        let body = format!(
+            r"---- MODULE Mixed ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Step == x' = 1 - x
+Spec == Init /\ [][Step]_x /\ WF_x(Step)
+Claim == (x = {first}) /\ [][{step}]_x /\ (\A i \in 0..{last} : <> (x = i))
+====
+"
+        );
+        std::fs::write(directory.join("Mixed.tla"), body).unwrap();
+        let mut rows = Vec::new();
+        let result = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+        let row = rows.pop().unwrap();
+        assert_eq!(
+            row.get("verdict").and_then(Json::as_str),
+            Some(verdict),
+            "{row:?}"
+        );
+        if verdict == "success" {
+            assert!(matches!(result, Outcome::Done(Status::Success)));
+            assert_eq!(
+                row.get("temporal_properties"),
+                Some(&Json::Array(vec![Json::from("Claim")]))
+            );
+        } else {
+            assert!(matches!(result, Outcome::Done(Status::Violation)));
+            assert_eq!(row.get("trace_validated"), Some(&Json::from(true)));
+        }
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}

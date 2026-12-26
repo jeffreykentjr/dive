@@ -780,12 +780,22 @@ fn exported(
         .unwrap_or_default();
     // The engines find the next-state relation inside the `SPECIFICATION`
     // too, so its body is written out with the roles.
-    let bodies: Vec<DefId> = cfg
+    let mut bodies: Vec<DefId> = cfg
         .specification
         .as_ref()
         .and_then(|name| resolved.root_def(&name.text))
         .into_iter()
         .collect();
+    // A refinement claim can contribute both a safety prefix and a
+    // temporal conjunct. Rebinding its body for the temporal planner
+    // must see the same substitutions as its initial and step predicates.
+    if !m.implied_inits.is_empty() && !m.implied_temporals.is_empty() {
+        bodies.extend(
+            cfg.properties
+                .iter()
+                .filter_map(|n| resolved.root_def(&n.text)),
+        );
+    }
     match resolved.with_instances_specialized(&roots, &bodies, &fixed) {
         Ok((specialized, written)) => Exported {
             ir: Arc::new(specialized),
@@ -864,9 +874,8 @@ fn bind(
             m.output
         )));
     }
-    // TLC's liveness under a `VIEW` is not the engine's, and temporal
-    // properties beside a property's initial predicate are not checked yet.
-    let temporal = applies.temporal && cfg.view.is_none() && m.implied_inits.is_empty();
+    // TLC's liveness under a `VIEW` is not the engine's.
+    let temporal = applies.temporal && cfg.view.is_none();
     safety_only(ir, &m, orbits, applies.action_properties, temporal)?;
     if m.init.is_empty() {
         return Err(unsupported("no initial predicate"));
@@ -919,7 +928,7 @@ fn bind(
     let temporal = if m.implied_temporals.is_empty() {
         Vec::new()
     } else {
-        temporal::plan(&exported.ir, &cfg, &binding)?
+        temporal::plan(&exported.ir, &cfg, &binding, &m)?
     };
     Ok(SymbolicInput {
         temporal,
