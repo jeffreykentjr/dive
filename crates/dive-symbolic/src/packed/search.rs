@@ -41,6 +41,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
+use super::checked::{self, CheckedProgram, Failure};
+use super::lower::WeightedProgram;
 use super::program::Program;
 use super::rank::{self, RANK_MISSING};
 use crate::error::{Error, LayoutExit, StopReason};
@@ -319,12 +321,26 @@ enum Halt {
     Error(Error),
 }
 
+/// Extra data of a lowered program, empty for a flat search.
+#[derive(Clone, Copy, Default)]
+struct RowChecks<'a> {
+    /// Source layer, or zero for the initial emissions. Every worker
+    /// gets the same depth even when it takes only part of a layer.
+    depth: u64,
+    weights: &'a [u64],
+    invariant: &'a [Failure],
+    action: &'a [Failure],
+}
+
 /// One part of a layer: the worker's `Search`.
 struct Wave<'a> {
     program: &'a Program,
+    checks: RowChecks<'a>,
     seen: &'a Seen,
     next: Vec<u64>,
-    generated: u64,
+    // At most 2^63 rows, each enabling at most u64::MAX witnesses.
+    // Narrow only when reporting counts, after errors and findings.
+    generated: u128,
     invariant: Option<Failed>,
     deadlock: bool,
     rank_error: bool,
@@ -333,9 +349,10 @@ struct Wave<'a> {
 }
 
 impl<'a> Wave<'a> {
-    fn new(program: &'a Program, seen: &'a Seen, next: Vec<u64>) -> Self {
+    fn new(program: &'a Program, checks: RowChecks<'a>, seen: &'a Seen, next: Vec<u64>) -> Self {
         Self {
             program,
+            checks,
             seen,
             next,
             generated: 0,
@@ -346,8 +363,11 @@ impl<'a> Wave<'a> {
         }
     }
 
-    fn emit(&mut self, row: u64) -> Result<(), Error> {
-        self.generated += 1;
+    fn emit(&mut self, row: u64, weight: u64) -> Result<(), Error> {
+        // Invariants and constraints run on a generated row even when
+        // it is subsequently excluded by the constraint.
+        checked::check(self.checks.invariant, row, self.checks.depth + 1)?;
+        self.generated += u128::from(weight);
         if !self.program.admits(row) {
             // As TLC: the invariants are checked, and nothing else is done.
             let failure = self.program.failed_property(row);
@@ -372,18 +392,23 @@ impl<'a> Wave<'a> {
     }
 
     fn expand(&mut self, row: u64) -> Result<(), Error> {
+        checked::check(self.checks.action, row, self.checks.depth)?;
         if self.program.leaves(row) {
             self.left = true;
             return Ok(());
         }
         let before = self.generated;
-        let mut failure = Ok(());
-        self.program.successors(row, |next| {
-            if failure.is_ok() {
-                failure = self.emit(next);
+        let weights = self
+            .checks
+            .weights
+            .iter()
+            .copied()
+            .chain(std::iter::repeat(1));
+        for (action, weight) in self.program.actions.iter().zip(weights) {
+            if let Some(next) = action.successor(row, self.program.word) {
+                self.emit(next, weight)?;
             }
-        });
-        failure?;
+        }
         self.deadlock |= self.program.check_deadlock && self.generated == before;
         Ok(())
     }
@@ -448,6 +473,7 @@ fn halted(halts: impl IntoIterator<Item = Halt>) -> Error {
 /// threads; the number of threads used and the combined wave.
 fn parallel<'a>(
     program: &'a Program,
+    checks: RowChecks<'a>,
     seen: &'a Seen,
     current: &[u64],
     spare: Vec<u64>,
@@ -465,7 +491,7 @@ fn parallel<'a>(
         let mut spawned = Ok(());
         for chunk in chunks {
             let worker = thread::Builder::new().spawn_scoped(scope, move || {
-                let mut wave = Wave::new(program, seen, Vec::new());
+                let mut wave = Wave::new(program, checks, seen, Vec::new());
                 wave.expand_all(chunk, limits, stop).map(|()| wave)
             });
             if let Ok(handle) = worker {
@@ -476,7 +502,7 @@ fn parallel<'a>(
                 break;
             }
         }
-        let mut combined = Wave::new(program, seen, spare);
+        let mut combined = Wave::new(program, checks, seen, spare);
         let mut halts = Vec::new();
         if spawned.is_ok()
             && let Err(halt) = combined.expand_all(first, limits, stop)
@@ -573,13 +599,58 @@ pub fn search_within(
     rows: u64,
     limits: &Limits,
 ) -> Result<Outcome, Error> {
+    search_inner(program, RowChecks::default(), workers, rows, limits)
+}
+
+impl WeightedProgram {
+    /// [`search_within`] with every enabled action counted at its full
+    /// multiplicity, including successors excluded by state constraints.
+    ///
+    /// # Errors
+    ///
+    /// As [`search`]. A successful search whose generated count would
+    /// exceed 64 bits stops instead.
+    pub fn search_within(&self, workers: u8, rows: u64, limits: &Limits) -> Result<Outcome, Error> {
+        let checks = RowChecks {
+            weights: &self.weights,
+            ..RowChecks::default()
+        };
+        search_inner(&self.program, checks, workers, rows, limits)
+    }
+}
+
+impl CheckedProgram {
+    /// Searches with exact action multiplicities and checks partial
+    /// operators on generated or expanded rows as appropriate.
+    ///
+    /// # Errors
+    /// As [`WeightedProgram::search_within`], also refusing a reached
+    /// partial operator with its evaluation error.
+    pub fn search_within(&self, workers: u8, rows: u64, limits: &Limits) -> Result<Outcome, Error> {
+        let checks = RowChecks {
+            depth: 0,
+            weights: &self.weighted.weights,
+            invariant: &self.checks.invariant,
+            action: &self.checks.action,
+        };
+        search_inner(&self.weighted.program, checks, workers, rows, limits)
+    }
+}
+
+fn search_inner(
+    program: &Program,
+    checks: RowChecks<'_>,
+    workers: u8,
+    rows: u64,
+    limits: &Limits,
+) -> Result<Outcome, Error> {
     let workers = usize::from(workers.clamp(1, MAX_WORKERS));
     let seen = Seen::new(program, rows)?;
     limits.check()?;
 
-    let mut wave = Wave::new(program, &seen, Vec::new());
+    let mut wave = Wave::new(program, checks, &seen, Vec::new());
     for &row in &program.initials {
-        wave.emit(row)?;
+        wave.emit(row, 1)?;
     }
     if wave.rank_error {
         return Err(rank_missing());
@@ -591,7 +662,7 @@ pub fn search_within(
         });
     }
     let mut current = wave.next;
-    let mut generated = program.initial_generated;
+    let mut generated = u128::from(program.initial_generated);
     let mut distinct = count(current.len());
     let mut spare = Vec::new();
     let mut depth = 0_u64;
@@ -599,12 +670,13 @@ pub fn search_within(
     let stop = AtomicBool::new(false);
     while !current.is_empty() {
         depth += 1;
+        let checks = RowChecks { depth, ..checks };
         wave = if current.len() > PARALLEL_ROWS && workers > 1 {
-            let (width, wave) = parallel(program, &seen, &current, spare, workers, limits)?;
+            let (width, wave) = parallel(program, checks, &seen, &current, spare, workers, limits)?;
             used = used.max(width);
             wave
         } else {
-            let mut wave = Wave::new(program, &seen, spare);
+            let mut wave = Wave::new(program, checks, &seen, spare);
             wave.expand_all(&current, limits, &stop)
                 .map_err(|halt| halted([halt]))?;
             wave
@@ -633,7 +705,11 @@ pub fn search_within(
         current = wave.next;
     }
     Ok(Outcome::Success(Counts {
-        generated,
+        generated: u64::try_from(generated).map_err(|_| {
+            Error::Stopped(StopReason::Budget(
+                "compiled generated count exceeds 64 bits".to_owned(),
+            ))
+        })?,
         distinct,
         // TLC reports depth 1 when the constraints exclude every initial state.
         depth: depth.max(u64::from(!program.initials.is_empty())),

@@ -219,8 +219,15 @@ Next == \/ /\ x = 1 /\ f' = [f EXCEPT ![Pick] = 1] /\ UNCHANGED x
 ";
     Folder::new("except-index-unreachable", module, CFG)?.agrees_with_core(5)?;
     let reached = module.replace("Init == x = 0", "Init == x = 1");
-    Folder::new("except-index-reached", &reached, CFG)?
-        .refuses("CHOOSE with no element satisfying its predicate", false)
+    let folder = Folder::new("except-index-reached", &reached, CFG)?;
+    for (status, row) in [folder.whole(false)?, folder.path(3)?] {
+        crate::symbolic_golden::evaluation(status, &row, 75, true);
+        assert_eq!(
+            text(&row, "reason"),
+            "CHOOSE with no element satisfying its predicate"
+        );
+    }
+    Ok(())
 }
 
 /// The shape of `APCat`, over strings, each choice under the `IF` arm that gives it

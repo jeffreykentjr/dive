@@ -70,3 +70,65 @@ fn a_violation_outside_the_constraint_has_the_counterexample_length() -> Checked
     }
     Ok(())
 }
+
+/// An empty axis contributes no witness to Init, but SUBSET of its empty
+/// product contributes exactly the empty set. In each case the remaining
+/// initial state violates its invariant.
+#[test]
+fn empty_literal_axes_preserve_the_initial_word() -> Checked {
+    use crate::symbolic_golden::{check, golden, paths};
+    for (corpus, name, invariant) in [
+        (
+            "compound-domain-emptiness",
+            "EmptyProductSkipsMixedInit",
+            "Bad",
+        ),
+        (
+            "compound-domain-emptiness",
+            "EmptyRecordSkipsMixedInit",
+            "Bad",
+        ),
+        ("empty-subset-base-primary", "EmptyBase", "Inv"),
+    ] {
+        let expected = golden(corpus, name)?;
+        assert_eq!(expected["verdict"], "safety-violation");
+        assert_eq!(expected["exit_code"], 12);
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1), paths()] {
+            let (status, row) = check(corpus, name, strategy, false)?;
+            assert_eq!(status, Status::Violation, "{name}: {row:?}");
+            assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+            let trace = row.get("trace").ok_or("missing initial word")?;
+            assert_eq!(
+                trace
+                    .get("ending")
+                    .and_then(|e| e.get("name"))
+                    .and_then(Json::as_str),
+                Some(invariant),
+            );
+            let Some(Json::Array(word)) = trace.get("states") else {
+                return Err("missing initial state".into());
+            };
+            assert_eq!(word.len(), 1);
+        }
+        let (status, _) = check(corpus, name, Strategy::Symbolic, true)?;
+        assert_eq!(status, Status::Unsupported, "{name}");
+    }
+    Ok(())
+}
+
+#[test]
+fn an_empty_axis_does_not_hide_a_failing_member() -> Checked {
+    let (_, status, row) = crate::symbolic_golden::inline(
+        "bad-empty-axis",
+        r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE x
+Init == (x \in ({} \X {1, TRUE, 1 \div 0})) \/ x = 0
+Next == UNCHANGED x
+Inv == x = 0
+====",
+        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+    )?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    Ok(())
+}

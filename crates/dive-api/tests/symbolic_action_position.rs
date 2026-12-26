@@ -171,6 +171,19 @@ fn an_overlap_after_every_assignment_is_refused() -> Checked {
     Ok(())
 }
 
+fn division_error(status: Status, row: &Row) -> Checked {
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(field(row, "verdict")?, &Json::from("evaluation-error"));
+    assert_eq!(
+        field(row, "error_class")?,
+        &Json::from("TLC_MODULE_DIVISION_BY_ZERO")
+    );
+    assert_eq!(field(row, "tlc_exit_status")?, &Json::from(255_u64));
+    assert_eq!(field(row, "depth")?, &Json::from(1_u64));
+    assert_eq!(field(row, "trace_validated")?, &Json::from(true));
+    Ok(())
+}
+
 /// A LET value used as an action keeps both witnesses wherever the arms overlap.
 #[test]
 fn a_let_named_disjunction_counts_each_arm() -> Checked {
@@ -202,7 +215,7 @@ fn a_comparison_reads_the_boolean_value_of_each_operand() -> Checked {
         agrees(&dir.0, &next)?;
         write(&dir.0, &next.replace("ok == TRUE", "ok == FALSE"))?;
         let (status, row) = symbolic(&dir.0)?;
-        assert_eq!(status, Status::Unsupported, "{test}: {row:?}");
+        division_error(status, &row)?;
         assert_eq!(field(&row, "reason")?, &Json::from("division by zero"));
     }
     Ok(())

@@ -126,6 +126,11 @@ state and every successor fits the layout. A bound never silently drops a
 state: a reached step that leaves it is checked over a layout inferred from
 Init, described below, or refused by name.
 
+A bound such as `f \in [{} -> {0}]` admits only the empty function. The
+empty tuple and the empty record both represent it. The checker also
+verifies assignments to this field when it occupies no state bits. A
+different domain can give the refusal `function domain mismatch`.
+
 `--strategy symbolic` also accepts an action that leaves the layout only
 from states the search never reaches, as CoffeeCan's
 `[can EXCEPT !.black = @ + 1, !.white = @ - 2]` does from `black = 5,
@@ -159,6 +164,12 @@ or a predicate file. `--strategy compiled` infers the layout the same way, also
 not under `SYMMETRY`, so an inferred layout wider than 32 bits is refused. The
 occupancy strategy does not infer one. A symbolic path also checks again over
 an inferred layout when a state leaves the chosen one.
+
+The default profile recognizes an empty Cartesian product or record
+set in `Init` when its factors are set literals and one is empty.
+For example, `x \in ({1, TRUE} \X {})` assigns no values to `x`, while
+`SUBSET ({1, TRUE} \X {})` contains the empty set. Every member expression
+must still evaluate.
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
@@ -276,8 +287,8 @@ members (4096 subsets), or of anything but a finite set of scalars, is
 refused by name.
 `\div` floors as `dive check` does, for a divisor of either sign; under
 `DIVE_COMPAT=tlc`, a module that extends `Naturals` but not `Integers`
-divides as TLC's `Naturals` module does. A divisor that can be zero is
-refused as `division by zero`, where `dive check` stops with TLC's error.
+divides as TLC's `Naturals` module does. A zero divisor is checked only when
+[the operation is reached](#partial-operators-in-reached-states).
 `x \in Nat`, `x \in Int`, `f \in [S -> Nat]` and `f \in [S -> Int]` are
 decided for integer values without enumerating `Nat` or `Int`, and so are
 nested function sets such as `[S -> [T -> Nat]]` and filters such as
@@ -320,10 +331,10 @@ function at start-up. Otherwise the checker follows the enabled paths
 through the function body with the indices bound.
 A function may be applied to an index that depends on the state, such as
 `load[boat]` or `who_is_on_bank[bank_of_boat]`. An index value outside the
-function's domain is a partial operator: it is refused with `index outside
+function's domain is a partial operator. It stops the check with `index outside
 finite function domain` only where TLC would apply the function there, so
 `IF x < 2 THEN f[x] = 0 ELSE TRUE` over `f \in [0..1 -> 0..1]` is read.
-If a `CHOOSE` used as an `EXCEPT` index has no witness, the check refuses
+If a `CHOOSE` used as an `EXCEPT` index has no witness, the check stops
 when it reaches a state that evaluates the update there. An update that is
 never evaluated in such a state can still be checked.
 An operator may be passed to an operator parameter, as in `Twice(P(_), v) ==
@@ -382,31 +393,36 @@ the row; `dive validate-trace` reads it.
 
 ### Partial operators in reached states
 
-A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a
-`CHOOSE` with no witness or `%` by zero, stops `dive check` only in a state
-it reaches. The
-symbolic search does the same: it refuses with the operator's reason, such
-as `CHOOSE with no element satisfying its predicate`, only when a reached
-state meets the operator's failing states, and otherwise reports Core's
-counts. A successor that a `CONSTRAINT` excludes counts as reached here:
-`dive check` reads its invariants without expanding it. A choice of the one
-lit flag, which fails only where no flag is lit, is answered when no execution turns every flag off. When a layer has a
-deadlock and a successor of the layer reaches a failing invariant, `dive
-check` reports whichever its search meets first, so the search refuses. The
-refusal says only that a reached state hits the operator; `dive check`
-reports the evaluation error, and `auto` hands such a model to Core, which
-reports it. When the model is refused for another reason while it is read,
-and an initial state already meets a partial operator's failure, the
-refusal names the operator, which is what `dive check` reports.
+Symbolic and bounded path searches record the states where a partial
+operator would fail, such as a `CHOOSE` with no witness or `%` by zero.
+The search checks these failures only where an execution reaches the
+operator. It still reads the invariants of a successor excluded by a
+`CONSTRAINT`. An unreachable failure leaves the answer unchanged.
+
+For a single pure search, Core checks the original model up to the
+failing layer and its outgoing steps. A confirmed failure gives
+`evaluation-error` with `error_class`, `tlc_code` and `tlc_exit_status`.
+A failure in an initial invariant can have no trace. Every reported trace
+is independently replayed, including a successor rejected by a failing
+`ACTION_CONSTRAINT`. If Core finds another outcome first, the error class
+is unconfirmed or replay fails, the check keeps the operator's named
+refusal. `auto` hands such a model to Core.
+
+When a search infers its finite layout from `Init`, it can confirm a
+reached error on that layout too. For example, an out-of-bounds sequence
+read on a successor can report exit 76 even without a `TypeInvariant`.
 
 The other exact routes check the states they reason about: a recheck its
 reused layers too, `--prove-inductive` its candidate, named induction its
 candidate's states and every legal state for the invariants, and
-`--property-proof` its closure. `--strategy compiled` keeps no diagrams of
-the reached states, so it refuses such a model with `compiled search with a
-partial operator that can fail:` and the operator's reason, and `auto` takes
-the diagram search instead. Symmetry and replay fixtures refuse it the same
-way.
+`--property-proof` its closure. `--strategy compiled` checks invariant and
+constraint errors on every generated row, even a row a constraint excludes.
+It checks action errors only on rows it expands. An error on these rows
+undergoes the same layer check and replay. Compiled checks stage a trace
+file until the supervisor accepts the result. An unconfirmed error retains
+the operator's named refusal. Symmetry and replay fixtures still refuse a possible
+failure anywhere in the layout. `auto` uses the diagram search when these
+checks are needed.
 
 ### Records and sets as whole values
 
@@ -619,6 +635,16 @@ deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
 is generated and has its invariants checked, and is neither counted as distinct
 nor expanded. No compiler or toolchain is used.
 
+Without symmetry, a layout can use zero state bits. For example,
+a variable bounded by `x \subseteq {}` can only be the empty set.
+The compiled search still checks every assignment, counts repeated
+witnesses and checks the initial state for violations and deadlock.
+
+A packed program holds up to 512 guarded updates. When more than 512 action
+witnesses expand to the same 512 or fewer guard and update pairs, the search
+checks each pair once per state and counts every enabled witness. The
+100,000-witness expansion limit still applies.
+
 The row adds `state_bits`, `membership_bits` and `workers_requested`. Its
 `compile_seconds` field is zero. A
 counterexample is rebuilt by the compiled search when one invariant fails
@@ -721,16 +747,14 @@ the invariants and, when deadlock is checked, are not deadlocked. When both
 the base and the step hold, the verdict is `inductive-safety` with
 `model_proved: true`; otherwise `induction-inconclusive`.
 
-A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a
-`CHOOSE` with no witness or `%` by zero, refuses the path query only where a
-state it checks meets the operator's failing states: a state of an exact
-layer, the last one included, or of the induction chain, which starts from
-every legal state that satisfies the invariants, as the
-[search](#partial-operators-in-reached-states) does.
+A partial operator in an exact path layer, including the final layer,
+receives the same [error check as a search](#partial-operators-in-reached-states).
+An induction chain can start at any legal state satisfying the invariants,
+so a failure there does not establish a reachable error.
 When this happens only during induction over an automatically selected
 layout such as `TypeOK`, the checker retries all the invariants over a
-layout inferred from `Init`. A failure on a reached layer still gives its
-named refusal, as does an induction failure with `--type-invariant` or a
+layout inferred from `Init`. An induction failure keeps its named
+refusal with `--type-invariant` or a
 configured `TypeInvariant`.
 
 `--write-path-receipt FILE` records the query and its answer.
@@ -880,7 +904,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 
 | Field | Meaning |
 | --- | --- |
-| `verdict` | `success`, `invariant-violation`, `deadlock`, `assumption-failure`, `unsupported`, `error`, `stopped`; path rows also `bounded-safe`, `executions-too-short`, `inductive-safety`, `induction-inconclusive` |
+| `verdict` | `success`, `invariant-violation`, `deadlock`, `assumption-failure`, `evaluation-error`, `unsupported`, `error`, `stopped`; path rows also `bounded-safe`, `executions-too-short`, `inductive-safety`, `induction-inconclusive` |
 | `proof` | `inductive-safety` or `inconclusive` on induction, predicate and property-proof rows |
 | `failed_obligation` | The obligation an inconclusive proof could not discharge |
 | `implied_invariants`, `unchecked_invariants` | On property-proof rows, the other configured invariants the proved set implies, and each it does not with its `reason` |
@@ -899,6 +923,20 @@ module and configuration paths where defined by the strategy. A refusal, error o
 configured constants, established without enumerating the reachable states.
 See [how symbolic results differ from TLC](../tlc-differences.md#d-049-inductive-safety-proofs).
 
+### Assumptions
+
+In a model with a behavior, `symbolic`, `symbolic-path` and `compiled`
+can confirm a failed `ASSUME` using Core before reporting a refusal. They
+check the assumptions of the current revision in order. The first failure
+ends that revision with `assumption-failure` and no state trace.
+The `error_class` is `TLC_ASSUMPTION_FALSE` for a false premise or
+`TLC_ASSUMPTION_EVALUATION_ERROR` if evaluation failed. A refused
+operation, resource limit or model with side effects retains the refusal.
+A false premise must be false in both evaluators. For example, a set with
+mixed element types may fail a comparison in TLC, so a symbolic refusal
+there is kept. Base-prefixed numerals such as `\h1F` can also prevent
+confirmation of an evaluation error.
+
 ### Models without a behavior
 
 A configuration that names no `INIT`, `NEXT`, `SPECIFICATION`, invariant or
@@ -912,7 +950,7 @@ The strategies exit with Core's code for the same outcome, under the same
 `--exit-codes native|tlc` convention (default `tlc`); see
 [exit codes](reports-and-errors.md#exit-codes). A validated invariant
 violation exits 12 (10 with `--exit-codes native`) and a deadlock 11. A failed
-assumption of a model without a behavior exits 10 (12 native). A path check
+assumption exits 10 (12 native). A path check
 that ends `bounded-safe` or `executions-too-short` exits 0: the latter means
 every execution ends before the bound, so every state was checked. A refusal
 or an inconclusive proof, `induction-inconclusive` among them, exits 3, an
