@@ -409,6 +409,12 @@ is independently replayed, including a successor rejected by a failing
 is unconfirmed or replay fails, the check keeps the operator's named
 refusal. `auto` hands such a model to Core.
 
+An earlier successful step in the same disjunction can precede a failure.
+For example, at `x = 3`, `x' = 0 \/ x' = CHOOSE v \in 1..3 : v > x`
+emits a successor and then fails to find a witness. The validator can
+[reconstruct the earlier checks](traces.md#error-endpoints) and confirm
+the error even with a configured invariant.
+
 When a search infers its finite layout from `Init`, it can confirm a
 reached error on that layout too. For example, an out-of-bounds sequence
 read on a successor can report exit 76 even without a `TypeInvariant`.
@@ -1038,14 +1044,11 @@ feature:
   `{1, "a"}` or `{<<1>>, <<"a">>}`, a choice that orders strings, model values
   or record field names under `DIVE_COMPAT=tlc`, where TLC's order is its
   intern order, and one
-  that can find no witness in a state where `dive check` would evaluate it
-  and stop with an error, checked against the states it reaches (see
-  [reached states](#partial-operators-in-reached-states)). The conjuncts to the left of an assignment
-  `x' = e`, the enclosing `IF` and `CASE` arms and `\E` bindings count;
-  a sibling disjunct does not. A `LET` value is read where the `LET`
-  stands, so only the conditions before the `LET` count for it, not those
-  around the places it is used. Otherwise the choice is the least member, in
-  `dive check`'s value order, that satisfies `P`;
+  that fails to find a witness where the error cannot be confirmed (see
+  [reached states](#partial-operators-in-reached-states)). A guard on a
+  sibling disjunct does not guard the choice. A partial `LET` value is
+  checked where it is used. Otherwise the choice is the least member in
+  `dive check`'s value order that satisfies `P`;
 - a configuration the selected strategy does not admit, such as constraints
   for `compiled` or symmetry for `symbolic-path`;
 - an `INSTANCE` substitution the strategies cannot write out. Each instance

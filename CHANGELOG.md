@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Trace replay can confirm an ordered Next error after an earlier successor in the same action, including a symbolic `CHOOSE` with no witness.
 - Symbolic, compiled and bounded path checks report confirmed action assertion failures with exit 14 and an independently validated trace.
 
 - Symbolic `--recheck` reports confirmed evaluation errors for the edited model and preserves the first counterexample file.

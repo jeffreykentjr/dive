@@ -400,9 +400,23 @@ and nested, effectful or non-TLA composition. Pure bounded composition in
 Next-error and partial-Next replay also admit direct diagnostics in a closed
 first-order action. For example, `Print(1 \div 0, TRUE)` fails while evaluating
 its argument. The validator can confirm the division error and its source.
-An actual output event refuses by name. A call through a user definition,
+For an ordered assertion failure with code 2132, the validator can also
+evaluate `Print` and `PrintT` silently after startup under
+[D-066](../tlc-differences.md#d-066-symbolic-checks-print-nothing).
+Other output events refuse by name. A call through a user definition,
 configured operator or instance in the diagnostic action keeps the existing
 preflight refusal.
+
+When a disjunct emits a successor before another disjunct fails, the checker
+may need to know whether that successor is new to decide which invariants
+to check. For a pure ordered Next error, the validator can reconstruct this
+history from one initial state. It checks earlier successors, including
+those outside the trace, and confirms the error at the claimed source during
+both ordinary and diagnostic evaluation. This replay admits up to 64 state
+keys and 256 emissions with bounded scalar, tuple, record or function fields.
+Without a run fingerprint setting it requires the same admission decisions
+for every supported fingerprint polynomial. A collision, an unknown setting
+or a history beyond these bounds leaves the earlier refusal in place.
 
 ### Partial candidates
 
