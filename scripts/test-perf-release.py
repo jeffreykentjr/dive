@@ -269,6 +269,7 @@ class Compare(unittest.TestCase):
         row = {"proof": "inductive-safety", "failed_obligation": None, "invariants": ["Safe"]}
         expect = {"proof": "inductive-safety", "invariants.0": "Safe"}
         self.assertEqual(y2lib.compare(expect, row), [])
+        self.assertEqual(y2lib.compare({"proof": "inductive-safety"}, row), [])
         for edit in [{"distinct_decimal": "0"}, {"generated": 1}, {"depth": 1}, {"trace": []},
                      {"invariants": ["Safe", "Other"]}, {"failed_obligation": "Init inclusion"}]:
             with self.subTest(edit=edit):

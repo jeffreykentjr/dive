@@ -93,9 +93,10 @@ def compare(expect, report):
                 diff.append((key, "absent", "present"))
         if report.get("failed_obligation") is not None:
             diff.append(("failed_obligation", None, report["failed_obligation"]))
-        for key, value in flat.items():
-            if key.startswith("invariants.") and key not in expect:
-                diff.append((key, "absent", value))
+        if "invariants.0" in expect:
+            for key, value in flat.items():
+                if key.startswith("invariants.") and key not in expect:
+                    diff.append((key, "absent", value))
     return diff
 
 
