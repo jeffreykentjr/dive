@@ -305,7 +305,8 @@ fn a_reached_read_outside_the_domain_is_an_error() -> Checked {
         crate::symbolic_golden::evaluation(status, &row, 76, true);
         assert_eq!(text(&row, "reason"), OUTSIDE, "{read}");
         let (status, row) = folder.exact(&module, GUARDED_CFG, Strategy::compiled(1))?;
-        assert_eq!(status, Status::Unsupported, "{read}: {row:?}");
+        crate::symbolic_golden::evaluation(status, &row, 76, true);
+        assert_eq!(text(&row, "witness_strategy"), "core");
         assert_eq!(
             text(&row, "reason"),
             format!("compiled search with a partial operator that can fail: {OUTSIDE}"),

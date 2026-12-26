@@ -757,12 +757,39 @@ Zero == x = 0
     fn cancellation_after_staging_preserves_the_trace_destination() -> Checked {
         let model = Model::new("receipts-staged-stop", "Receipts", RECEIPTS)?;
         model.configure(&format!("{RECEIPTS_BASE}NEXT DeadEnd\n"))?;
+        check_staged_cancellation(&model)
+    }
+
+    #[test]
+    fn cancellation_after_confirming_a_partial_preserves_the_trace_destination() -> Checked {
+        let model = Model::new(
+            "error-staged-stop",
+            "Late",
+            r"---- MODULE Late ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x=0
+Next == x'=1-x
+Safe == 1 \div (1-x) = 1
+====
+",
+        )?;
+        model.configure("INIT Init\nNEXT Next\nINVARIANT TypeInvariant Safe\n")?;
+        let (status, row) = model.check(1)?;
+        assert_eq!(status, Status::Violation);
+        assert_eq!(row["verdict"], "evaluation-error");
+        assert_eq!(row["tlc_exit_status"], 76);
+        check_staged_cancellation(&model)
+    }
+
+    fn check_staged_cancellation(model: &Model) -> Checked {
         let mut inline = None;
         let outcome = check(&model.request(1), &mut |row| {
             inline = row.get("trace").cloned();
         })?;
         assert_eq!(outcome, Outcome::Done(Status::Violation));
-        let raw = pyjson::dumps(&inline.ok_or("the deadlock has no inline word")?)? + "\n";
+        let raw = pyjson::dumps(&inline.ok_or("the failure has no inline word")?)? + "\n";
 
         for (name, previous) in [
             ("absent.json", None),

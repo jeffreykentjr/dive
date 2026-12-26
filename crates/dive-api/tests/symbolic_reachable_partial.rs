@@ -11,10 +11,8 @@
 //! proof's closure.
 //! A failure TLC never reaches does not refuse the model. A single search
 //! or path check can report the error after exact confirmation on Core.
-//! The compiled search keeps no diagrams of
-//! the reached states, so it refuses a model with a recorded partial
-//! operator and `auto` takes the diagram search. The Python engine
-//! (`scripts/symbolic/engine.py`) reads them the same way.
+//! The compiled search checks each generated row and each expansion.
+//! Automatic selection keeps the diagram search for these models.
 
 use std::path::PathBuf;
 
@@ -649,12 +647,50 @@ fn the_compiled_search_checks_partial_operators_on_reached_rows() -> Checked {
     ] {
         let folder = Folder::new(name, &module, &cfg)?;
         let (status, row) = folder.exact(Strategy::compiled(1))?;
-        assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+        if name == "compiled-reached" {
+            crate::symbolic_golden::evaluation(status, &row, 76, true);
+            folder.replay()?;
+        } else {
+            assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+        }
         assert_eq!(
             text(&row, "reason"),
             format!("compiled search with a partial operator that can fail: {reason}"),
             "{name}"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn compiled_faults_keep_their_layer_and_endpoint() -> Checked {
+    for (name, guard, rule, exit, trace) in [
+        ("first", r"1 \div x > 0", "", 75, false),
+        ("admitted", r"1 \div (2-x) >= 0", "", 76, true),
+        (
+            "excluded",
+            r"1 \div (2-x) >= 0",
+            "CONSTRAINT Small",
+            255,
+            true,
+        ),
+    ] {
+        let module = modulus(CLIMB).replace("6 % (2 - x) # 5", guard);
+        let folder = Folder::new(
+            &format!("compiled-fault-{name}"),
+            &module,
+            &format!("{CFG}INVARIANT Safe\n{rule}\n"),
+        )?;
+        for workers in [1, 4] {
+            let (status, row) = folder.exact(Strategy::compiled(workers))?;
+            crate::symbolic_golden::evaluation(status, &row, exit, trace);
+            if trace {
+                assert_eq!(text(&row, "witness_strategy"), "core");
+                folder.replay()?;
+            } else {
+                assert!(!folder.file("word.json").exists());
+            }
+        }
     }
     Ok(())
 }
