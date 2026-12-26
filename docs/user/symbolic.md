@@ -170,6 +170,14 @@ by name.
 Intervals whose ends depend on the state, such as `0..n`, may appear in
 invariants, Init and actions.
 
+By default, membership in a direct set literal can be proved by an exact
+match for every possible value of the candidate. For example,
+`TRUE \in {1, TRUE}` holds without deciding whether `1 = TRUE`.
+The same rule covers tuples of integers, strings and Booleans. Every
+element must still be defined. Without a matching element, a comparison
+across kinds may be undecided. The nominal TLC profile can refuse these
+literals ([D-062](../tlc-differences.md#d-062-values-tla-leaves-unspecified)).
+
 A model value such as `A_1` has type `A`. It can be compared with `A_2` or
 an untyped model value such as `none`. Comparing it with `B_1`, a string
 or an integer is refused by name. Membership of a typed model value in a

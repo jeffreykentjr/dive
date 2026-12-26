@@ -1077,6 +1077,46 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
     }
 }
 
+/// Does the literal contain the value itself on every assignment? No
+/// decision about equality across kinds is needed in that case. A miss
+/// proves nothing: distinguishing the other alternatives may be undefined.
+pub(crate) fn literal_covers(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    members: &Members,
+) -> Result<bool, Error> {
+    fn primitive(key: &Key) -> bool {
+        matches!(key, Key::Bool(_) | Key::Int(_) | Key::Str(_))
+    }
+    fn simple(key: &Key) -> bool {
+        primitive(key) || matches!(key, Key::Tuple(fields) if fields.iter().all(primitive))
+    }
+    if !members.items.keys().all(simple) {
+        return Ok(false);
+    }
+    let value = match value {
+        Value::Bool(function) => boolean_atom(cx, function)?,
+        other => structural::whole(cx, other)?,
+    };
+    let Value::Atom(atom) = value else {
+        return Ok(false);
+    };
+    let mut covered = cx.manager.constant(false);
+    for (key, when) in atom.0.iter() {
+        if cx.manager.is_false(when) {
+            continue;
+        }
+        let Some(present) = members.items.get(key) else {
+            return Ok(false);
+        };
+        if cx.manager.and(when, present)? != *when {
+            return Ok(false);
+        }
+        covered = cx.manager.or(&covered, when)?;
+    }
+    Ok(cx.manager.is_true(&covered))
+}
+
 /// `IF cond THEN .. ELSE ..` on two maps of conditions, a missing key being
 /// false: the keys of `then` first, then the new ones of `other`.
 fn choose(

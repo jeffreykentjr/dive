@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic checks can prove `TRUE \in {1, TRUE}` and similar direct tuple memberships by default while still checking every element for errors.
 - A direct membership test can match a typed model value in a set literal before a later element of another type. The symbolic strategies still check every element for evaluation errors.
 - The symbolic strategies can compare typed model values such as `A_1` and `A_2`. A comparison across types is refused by name.
 - Symbolic, path and compiled checks can report a confirmed evaluation error when counting two incomparable literal elements in an invariant.

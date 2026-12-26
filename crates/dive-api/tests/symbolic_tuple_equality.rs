@@ -120,3 +120,74 @@ Inv == {guard} \/ Cardinality({{<<x, TRUE>>, <<1, 3>>}}) = 2
     }
     Ok(())
 }
+
+/// D-062. In either order, the element itself belongs to the literal.
+/// A TLC run can fail on the comparison preceding the matching element.
+#[test]
+fn literal_membership_by_reflexivity_in_the_default_profile() -> Checked {
+    use dive_api::symbolic::{PathReceipt, Status, Strategy};
+    for name in [
+        "RawScalarEarlyHit",
+        "RawScalarPrefixError",
+        "RawTupleEarlyHit",
+        "RawTuplePrefixError",
+    ] {
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+            Strategy::compiled(1),
+        ] {
+            for compat_tlc in [false, true] {
+                let (status, row) = symbolic_golden::check(
+                    "literal-set-history-primary",
+                    name,
+                    strategy.clone(),
+                    compat_tlc,
+                )?;
+                let expected = if compat_tlc {
+                    Status::Unsupported
+                } else {
+                    Status::Success
+                };
+                assert_eq!(status, expected, "{name}: {row:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn literal_membership_needs_a_witness_and_defined_elements() -> Checked {
+    use dive_api::symbolic::Status;
+    for (name, predicate, expected) in [
+        ("covered", r"x \in {1, TRUE, 0}", Status::Success),
+        ("missing", r"x \in {1, TRUE}", Status::Unsupported),
+        ("negation", r"x \notin {0, FALSE, 1}", Status::Violation),
+        (
+            "partial",
+            r"TRUE \in {TRUE, 1, 1 \div (1-x)}",
+            Status::Violation,
+        ),
+    ] {
+        let (_, status, row) = symbolic_golden::inline(
+            &format!("literal-{name}"),
+            &format!(
+                r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+Next == x' = 1 - x
+Inv == {predicate}
+====
+"
+            ),
+            "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\n",
+        )?;
+        assert_eq!(status, expected, "{name}: {row:?}");
+        if name == "partial" {
+            symbolic_golden::evaluation(status, &row, 76, true);
+        }
+    }
+    Ok(())
+}

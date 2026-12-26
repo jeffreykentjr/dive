@@ -1198,6 +1198,37 @@ pub(super) fn literal_items(
     Ok(out)
 }
 
+/// A direct literal may contain the value itself even when comparison
+/// between two different elements is undecided (D-062).
+fn literal_membership(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Option<Bdd>, Error> {
+    if let Some(result) = typed_literal(cx, value, set, env, assigned)? {
+        return Ok(Some(result));
+    }
+    let Expr::SetEnum(items) = &eval::node(cx.ir, set)?.expr else {
+        return Ok(None);
+    };
+    if cx.model.doc.profile != Profile::Default || items.len() < 2 {
+        return Ok(None);
+    }
+    let items = cx.nested(|cx| literal_items(cx, items, env, assigned))?;
+    let members = Members::new(items, Enumeration::Reducible);
+    if let Err(error) = ops::comparable_elements(&[&members.items]) {
+        if ops::literal_covers(cx, value, &members)? {
+            return Ok(Some(cx.manager.constant(true)));
+        }
+        return Err(error);
+    }
+    let space = members.into();
+    let result = ops::contains(cx, value, &space);
+    ops::source_comparison(cx, result, value, &space, true).map(Some)
+}
+
 /// `@` inside an `EXCEPT` update (`ExceptAt`): the `@` of the frame that
 /// binds one, this one inside an update or, for a `LET` operator or
 /// `LAMBDA` written inside one, the frame of that update. A frame entered
@@ -2366,7 +2397,7 @@ pub fn builtin(
         let inside = if pointwise_set(cx, second, Some(env))? {
             Some(pointwise_membership(cx, &a, second, env, assigned)?)
         } else {
-            typed_literal(cx, &a, second, env, assigned)?
+            literal_membership(cx, &a, second, env, assigned)?
         };
         if let Some(inside) = inside {
             return Ok(Value::Bool(if op == BuiltinOp::NotIn {

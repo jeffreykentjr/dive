@@ -38,7 +38,7 @@ fn run(module: PathBuf, config: PathBuf, strategy: Strategy, compat_tlc: bool) -
     Ok((status, rows.pop().ok_or("no row")?))
 }
 
-fn check(corpus: &str, name: &str, strategy: Strategy, compat_tlc: bool) -> Run {
+pub(crate) fn check(corpus: &str, name: &str, strategy: Strategy, compat_tlc: bool) -> Run {
     let folder = repository().join(format!("conformance/corpus/{corpus}/specifications/{name}"));
     let module = folder.join(format!("{name}.tla"));
     let config = folder.join(format!("{name}.cfg"));
