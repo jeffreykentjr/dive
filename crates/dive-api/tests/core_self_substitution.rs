@@ -82,6 +82,8 @@ fn recursive_assignments_keep_each_leaf_and_their_order() -> Result<(), Box<dyn 
     for (body, limit, generated) in [
         (r"x' = n \/ x' = n \/ Op(n + 1)", 5, 12),
         (r"x' = n \/ Op(n + 1)", 257, 259),
+        (r"x' = n \/ Op(n + 1)", 398, 400),
+        (r"x' = n \/ Op(n + 1)", 399, 401),
     ] {
         let source = format!(
             r"---- MODULE Linear ----
