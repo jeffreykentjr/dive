@@ -9,8 +9,8 @@
 //! the reached layers of a search or a path, a recheck's reused layers, a
 //! k-induction frontier, a direct induction's candidate or a property
 //! proof's closure.
-//! A failure TLC never reaches does not refuse the model. A single search
-//! or path check can report the error after exact confirmation on Core.
+//! A failure TLC never reaches does not refuse the model. Each exact search
+//! or path check can report the error after confirmation on Core.
 //! The compiled search checks each generated row and each expansion.
 //! Automatic selection keeps the diagram search for these models.
 
@@ -759,11 +759,11 @@ fn a_property_proof_refuses_a_closure_that_meets_a_partial_operator() -> Checked
     Ok(())
 }
 
-/// A recheck whose edit makes the failing state reachable refuses, though
-/// the recorded partial operator and the encoding are the previous
-/// revision's and its layers are reused.
+/// The edit reuses layers but newly reaches a partial operator. Core
+/// confirms the modulus error. A CHOOSE without a verified failure still
+/// has its original named refusal.
 #[test]
-fn a_recheck_that_reaches_a_partial_operator_refuses() -> Checked {
+fn a_recheck_confirms_only_the_edited_models_reached_failure() -> Checked {
     let safe = format!("{CFG}INVARIANT Safe\n");
     for (name, (before, after), cfg, reason) in [
         (
@@ -788,14 +788,10 @@ fn a_recheck_that_reaches_a_partial_operator_refuses() -> Checked {
             second.file("Model.tla"),
             second.file("Model.cfg"),
         ));
+        request.trace = Some(second.file("word.json"));
         let mut rows = Vec::new();
         let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
-        assert_eq!(
-            outcome,
-            Outcome::Done(Status::Unsupported),
-            "{name}: {rows:?}"
-        );
-        let [answered, refused] = rows.as_slice() else {
+        let [answered, result] = rows.as_slice() else {
             return Err(format!("{name}: {rows:?}").into());
         };
         assert_eq!(text(answered, "verdict"), "success", "{answered:?}");
@@ -803,8 +799,63 @@ fn a_recheck_that_reaches_a_partial_operator_refuses() -> Checked {
             let expected = number(&core, key)?;
             assert_eq!(answered.get(key), Some(&expected), "{name} {key}: {core}");
         }
-        assert_eq!(text(refused, "verdict"), "unsupported", "{refused:?}");
-        assert_eq!(text(refused, "reason"), reason, "{name}: {refused:?}");
+        assert_eq!(text(result, "reason"), reason, "{name}: {result:?}");
+        if reason == MODULUS {
+            assert_eq!(outcome, Outcome::Done(Status::Violation), "{rows:?}");
+            crate::symbolic_golden::evaluation(Status::Violation, result, 76, true);
+            assert_eq!(
+                text(result, "error_class"),
+                "TLC_INVARIANT_EVALUATION_FAILED"
+            );
+            assert_eq!(result.get("depth"), Some(&Json::from(3_u64)));
+            second.replay()?;
+        } else {
+            assert_eq!(outcome, Outcome::Done(Status::Unsupported), "{rows:?}");
+            assert_eq!(text(result, "verdict"), "unsupported", "{result:?}");
+            assert!(!second.file("word.json").exists());
+        }
+    }
+    Ok(())
+}
+
+/// A later evaluation error keeps its own validated word in the row.
+/// The trace file must still validate under the first revision.
+#[test]
+fn a_recheck_preserves_an_earlier_counterexample_file() -> Checked {
+    let first = Folder::new(
+        "first-finding",
+        &modulus(CLIMB),
+        &format!("{CFG}INVARIANT Small\n"),
+    )?;
+    let second = Folder::new(
+        "second-error",
+        &modulus(CLIMB),
+        &format!("{CFG}INVARIANT Safe\n"),
+    )?;
+    let edited = Revision::new(second.file("Model.tla"), second.file("Model.cfg"));
+    for compat in [false, true] {
+        let mut request = first.request(Strategy::Symbolic, Mode::Search);
+        request.compat_tlc = compat;
+        request.revisions.push(edited.clone());
+        request.trace = Some(first.file("word.json"));
+        let mut rows = Vec::new();
+        let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+        assert_eq!(outcome, Outcome::Done(Status::Violation), "{rows:?}");
+        let [earlier, later] = rows.as_slice() else {
+            return Err(format!("{rows:?}").into());
+        };
+        assert_eq!(text(earlier, "verdict"), "invariant-violation");
+        assert!(earlier.get("trace_file").is_some());
+        let profile = if compat { Replay::Tlc } else { Replay::Default };
+        let saved = json(&serde_json::from_str(&std::fs::read_to_string(
+            first.file("word.json"),
+        )?)?);
+        symbolic::validate_trace(&request.revisions[0], &saved, profile)?;
+        crate::symbolic_golden::evaluation(Status::Violation, later, 76, true);
+        assert!(later.get("trace_file").is_none());
+        let word = later.get("trace").ok_or("missing error trace")?;
+        symbolic::validate_trace(&edited, word, profile)?;
+        assert!(symbolic::validate_trace(&edited, &saved, profile).is_err());
     }
     Ok(())
 }

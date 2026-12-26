@@ -395,7 +395,7 @@ The search checks these failures only where an execution reaches the
 operator. It still reads the invariants of a successor excluded by a
 `CONSTRAINT`. An unreachable failure leaves the answer unchanged.
 
-For a single pure search, Core checks the original model up to the
+For a pure search, Core checks the original model up to the
 failing layer and its outgoing steps. A confirmed failure gives
 `evaluation-error` with `error_class`, `tlc_code` and `tlc_exit_status`.
 A failure in an initial invariant can have no trace. Every reported trace
@@ -539,8 +539,11 @@ constraint, symmetry and actions unchanged, the new invariants are checked on
 the reachable set already computed and the row says `reused: true`. When only
 actions change, unaffected breadth-first layers are reused and
 `reused_layer_images` counts them; shortest counterexamples are preserved.
-Any other change starts a fresh search. A refusal, error or stop ends the
-session.
+Any other change starts a fresh search. If an edit reaches a partial
+operator, Core checks the failing layer against the edited files. A
+confirmed error ends the session. The first counterexample keeps the
+`--trace` file and later validated traces appear in their own rows.
+A refusal or stop also ends the session.
 
 With `Empty.cfg` adding `INVARIANT Empty` to `Receipts.cfg`, the second row
 above reports `reused: true` and a two-state counterexample to `Empty`.

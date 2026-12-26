@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic `--recheck` reports confirmed evaluation errors for the edited model and preserves the first counterexample file.
 - Core and the symbolic strategies treat `""` and `<<>>` as the same empty sequence in `Append`, `DOMAIN`, concatenation and direct `STRING` membership.
 - The symbolic strategies read a guard that applies a function defined at the top level, such as `CanServe[e, c]`, and count a lookup in a function computed at start-up as one test.
 - Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.
