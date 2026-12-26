@@ -643,8 +643,10 @@ Missing == P[0]=10
     assert_eq!(text(&row, "verdict"), "bounded-safe");
     agrees_on_violation(&folder, module, &cfg("Bad"), 2)?;
     let (status, row) = folder.check(module, &cfg("Missing"), 2)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
+    crate::symbolic_golden::evaluation(status, &row, 76, true);
     assert_eq!(text(&row, "reason"), "index outside finite function domain");
+    assert_eq!(row.get("depth"), Some(&Json::from(2_u64)));
+    folder.replay()?;
     Ok(())
 }
 
@@ -716,8 +718,10 @@ Inv == TEST
         .replace("UPDATE", "f @@ ((2*i) :> 42)")
         .replace("TEST", r"i=0 \/ f[i-1]=42");
     let (status, row) = folder.check(&missing, cfg, 2)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
+    crate::symbolic_golden::evaluation(status, &row, 76, true);
     assert_eq!(text(&row, "reason"), "index outside finite function domain");
+    assert_eq!(row.get("depth"), Some(&Json::from(3_u64)));
+    folder.replay()?;
     Ok(())
 }
 

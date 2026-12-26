@@ -173,7 +173,7 @@ Flag == TRUE \in DOMAIN [i \in IF x=0 THEN {TRUE} ELSE BOOLEAN |-> 1]
     for (invariant, expected) in [
         ("Safe", Status::Success),
         ("Bad", Status::Violation),
-        ("Live", Status::Unsupported),
+        ("Live", Status::Violation),
         ("Hole", Status::Violation),
         ("Flag", Status::Unsupported),
     ] {
@@ -196,7 +196,11 @@ Flag == TRUE \in DOMAIN [i \in IF x=0 THEN {TRUE} ELSE BOOLEAN |-> 1]
                 assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
                 assert_eq!(field(&row, "depth")?, &Json::from(1_u64));
             }
-            "Live" => assert_eq!(field(&row, "reason")?, &Json::from("division by zero")),
+            "Live" => {
+                crate::symbolic_golden::evaluation(status, &row, 76, true);
+                assert_eq!(field(&row, "reason")?, &Json::from("division by zero"));
+                assert_eq!(field(&row, "depth")?, &Json::from(2_u64));
+            }
             _ => assert_eq!(
                 field(&row, "reason")?,
                 &Json::from("symbolic function domain")
