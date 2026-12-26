@@ -167,7 +167,8 @@ fn obligations(request: &ObligationRequest, row: &mut Row) -> Result<Row, Error>
         absolute(&request.revision.config),
     ];
     let hash = |path: &Path| read(path).map(|bytes| formats::digest(&bytes));
-    let before = [hash(&files[0])?, hash(&files[1])?];
+    let config = || configuration(&request.revision).map(|bytes| formats::digest(&bytes));
+    let before = [hash(&files[0])?, config()?];
     row.insert("module_sha256", before[0].as_str())
         .insert("config_sha256", before[1].as_str());
     if let Some(cache) = &request.obligation_cache {
@@ -183,7 +184,7 @@ fn obligations(request: &ObligationRequest, row: &mut Row) -> Result<Row, Error>
     run.request.revision.config.clone_from(&files[1]);
     run.rebind = true;
     let (status, proof) = named_induction(&run);
-    if [hash(&files[0])?, hash(&files[1])?] != before {
+    if [hash(&files[0])?, config()?] != before {
         return Err(Error::refusal(CHANGED_FILES));
     }
     if matches!(status, Status::Success) {
@@ -213,9 +214,8 @@ fn prove(run: &NamedInduction) -> Result<Row, Error> {
     };
     let watch = budget::limits(&request.budget)?;
     let module = &request.revision.module;
-    let config = &request.revision.config;
     let input = export(&request.revision, request.profile)?;
-    let config_sha256 = formats::digest(&read(config)?);
+    let config_sha256 = formats::digest(&configuration(&request.revision)?);
     let input_sha256 = named::input_sha256(&input)?;
     let old = match &run.verify {
         Some(path) => Some(certificate(path, &input_sha256, &config_sha256)?),
@@ -263,7 +263,7 @@ fn prove(run: &NamedInduction) -> Result<Row, Error> {
             .and_then(|again| named::input_sha256(&again))
             .is_ok_and(|again| again == input_sha256);
         require(
-            same && formats::digest(&read(config)?) == config_sha256,
+            same && formats::digest(&configuration(&request.revision)?) == config_sha256,
             CHANGED_DURING,
         )?;
     }
@@ -292,6 +292,17 @@ fn prove(run: &NamedInduction) -> Result<Row, Error> {
     }
     row.insert("reuse", proof.cache.reuse.to_json());
     Ok(row)
+}
+
+/// The configuration of `revision` as it is bound, which is what its digest
+/// covers.
+fn configuration(revision: &Revision) -> Result<Vec<u8>, Error> {
+    if revision.predicates.is_empty() {
+        return read(&revision.config);
+    }
+    revision
+        .config_bytes()
+        .map_err(|error| Error::refusal(os_error(&error, &revision.config)))
 }
 
 fn require(condition: bool, reason: &str) -> Result<(), Error> {

@@ -55,6 +55,15 @@ use super::{Flags, budget, constants, files, strategy, usage};
 pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outcome, UsageError> {
     request.validate()?;
     files::separate_paths(request)?;
+    // Predicates that cannot stand in for the configured ones are a usage
+    // error. A file that cannot be read is the strategy's to report.
+    for revision in &request.revisions {
+        if let Err(error) = revision.config_bytes()
+            && error.kind() == std::io::ErrorKind::InvalidInput
+        {
+            return Err(UsageError::new(error.to_string()));
+        }
+    }
     // Every row names the profile, as Core's report does in
     // `options.profile`.
     let profile = request.profile().as_str();
@@ -70,6 +79,15 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
         }
         outer(&row);
     };
+    if let Some(reason) = request
+        .revisions
+        .iter()
+        .find_map(|revision| super::dropped_fairness(revision, request.profile()))
+    {
+        let error = Error::refusal(reason);
+        rows(&Row::terminal(&error));
+        return Ok(Outcome::Done(error.status()));
+    }
     let fallback = Fallback::default();
     let mut request = request.clone();
     request.budget.fallback = Arc::clone(&fallback);
