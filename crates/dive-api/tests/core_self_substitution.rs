@@ -78,13 +78,15 @@ fn a_late_recursive_argument_still_replays() -> Result<(), Box<dyn std::error::E
     let config = file.with_extension("cfg");
     let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT Op <- B\n";
     std::fs::write(&config, cfg)?;
-    for (limit, initial, argument, stride) in [
-        (215, "0", "m+1", 1),
-        (255, "0", "m+1", 1),
-        (215, "0", "Inc(m)", 1),
-        (215, "0", "Bump(m)", 2),
-        (215, "0", "LET a == m+1 IN a", 1),
-        (215, "1-1", "Bump(m)", 2),
+    for (limit, initial, argument, read, stride) in [
+        (215, "0", "m+1", "m", 1),
+        (255, "0", "m+1", "m", 1),
+        (215, "0", "Inc(m)", "m", 1),
+        (215, "0", "Bump(m)", "m", 2),
+        (215, "0", "LET a == m+1 IN a", "m", 1),
+        (215, "1-1", "Bump(m)", "m", 2),
+        (215, "[a |-> 0]", "RecordInc(m)", "m.a", 1),
+        (215, "<<0>>", "TupleInc(m)", "m[1]", 1),
     ] {
         let source = format!(
             r"---- MODULE Late ----
@@ -93,7 +95,9 @@ VARIABLE x
 Op(n, m) == x' = 1
 Inc(t) == t+1
 Bump(t) == Inc(Inc(t))
-B(n, m) == x' = (IF n = {limit} THEN m ELSE n) \/ Op(n+1, {argument})
+RecordInc(t) == [a |-> t.a+1]
+TupleInc(t) == <<t[1]+1>>
+B(n, m) == x' = (IF n = {limit} THEN {read} ELSE n) \/ Op(n+1, {argument})
 Init == x = 0
 Next == Op(0, {initial})
 Inv == x < {limit}

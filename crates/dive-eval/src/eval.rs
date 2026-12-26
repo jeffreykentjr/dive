@@ -999,7 +999,9 @@ impl Core {
                 if let Some(v) = t.cached(st, domain) {
                     return Ok(v);
                 }
-                let v = self.eval(&mut t.env.clone(), st, t.expr)?;
+                let v = self
+                    .eval(&mut t.env.clone(), st, t.expr)
+                    .map_err(|error| error.forcing(t.env.frame.def, t.expr))?;
                 t.store(st, &v, domain);
                 Ok(v)
             }
@@ -1497,8 +1499,7 @@ impl Core {
 
     /// Test a pure action on an explicit step. A disjunction ending in
     /// a direct self call can keep checking its prefix in the next frame
-    /// without retaining the caller on the Rust stack. Only closed scalar
-    /// arguments can be settled early. A step with no finite witness
+    /// without retaining the caller on the Rust stack. A step with no finite witness
     /// remains bounded by the normal depth limit.
     fn tail_disjunction(
         self: &Arc<Self>,
@@ -1539,79 +1540,125 @@ impl Core {
         if self.redirect(*target) != d || prefix.is_empty() || self.impure_redirect() {
             return None;
         }
-        // A delayed argument may require all earlier frames at once.
-        // Prove the first call's arguments closed without assuming its
-        // caller has bound any formal parameters to values.
-        for slot in 0..args.len() {
-            if let Some(Sv::Thunk(t)) = callee.frame.slots.get(slot)
-                && self.state_free_root(t.env.frame.def, Some(t.expr), false, None)
-            {
-                self.settle_scalar_argument(callee, slot);
-            }
-        }
-        // In subsequent frames this proof assumes value parameters,
-        // checked before each use below.
-        let closed: Vec<_> = args
-            .iter()
-            .enumerate()
-            .filter_map(|(slot, arg)| {
-                let Arg::Expr {
-                    expr,
-                    pass: Pass::Lazy,
-                } = arg
-                else {
-                    return None;
-                };
-                self.state_free_root(d, Some(*expr), true, None)
-                    .then_some(slot)
-            })
-            .collect();
+        let initial = callee.clone();
         Some((|| {
             let mut open = crate::eq3::Open::default();
-            for _ in 0..self.opts.max_depth {
+            for depth in 0..self.opts.max_depth {
                 for &(term, binary) in &prefix {
-                    let holds = self.kleene_bool(callee, st, term, &mut open, |c, v| {
-                        match binary {
-                            Some(node) => EvalError::general(format!(
-                                "Attempted to evaluate an expression of form P \\/ Q when P was\n{v}.\n{}",
-                                c.loc(node)
-                            )),
-                            None => EvalError::general(format!(
-                                "A non-boolean expression ({v}) was used as a formula in a disjunction.\n{}",
-                                c.loc(term)
-                            )),
+                    let message = |c: &Self, v| match binary {
+                        Some(node) => EvalError::general(format!(
+                            "Attempted to evaluate an expression of form P \\/ Q when P was\n{v}.\n{}",
+                            c.loc(node)
+                        )),
+                        None => EvalError::general(format!(
+                            "A non-boolean expression ({v}) was used as a formula in a disjunction.\n{}",
+                            c.loc(term)
+                        )),
+                    };
+                    let mut holds = self.kleene_bool(callee, st, term, &mut open, message);
+                    // The same term may read several different late arguments.
+                    for _ in 0..args.len() {
+                        let Err(error) = &holds else { break };
+                        if depth == 0 || error.depth_path().is_none() {
+                            break;
                         }
-                    })?;
-                    if holds == Some(true) {
+                        self.resolve_delayed_demand(&initial, callee, st, args, error)?;
+                        holds = self.kleene_bool(callee, st, term, &mut open, message);
+                    }
+                    if holds? == Some(true) {
                         return Ok(Ev::V(Value::Bool(true)));
                     }
                 }
-                let mut next = self.callee_env(callee, st, d, None, args)?;
-                if (0..args.len()).all(|i| matches!(callee.frame.slots.get(i), Some(Sv::Val(_)))) {
-                    for &slot in &closed {
-                        self.settle_scalar_argument(&mut next, slot);
-                    }
-                }
-                *callee = next;
+                *callee = self.callee_env(callee, st, d, None, args)?;
             }
             Err(EvalError::resource_limit("next-state action evaluation limit").at(tail))
         })())
     }
 
-    /// Keep an already proved state-independent scalar as a value. An
-    /// expression that fails stays lazy because it may never be demanded.
-    fn settle_scalar_argument(self: &Arc<Self>, env: &mut Env, slot: usize) {
-        if let Some(Sv::Thunk(t)) = env.frame.slots.get(slot)
-            && let Ok(Ev::V(
-                value @ (Value::Int(_)
-                | Value::BigInt(_)
-                | Value::Bool(_)
-                | Value::Str(_)
-                | Value::Model(_)),
-            )) = self.eval(&mut t.env.clone(), &St::empty(), t.expr)
-        {
-            env.bind(slot, Sv::Val(value));
+    /// The first read of a late argument can demand hundreds of earlier
+    /// frames. Only after a depth failure, evaluate the demanded arguments
+    /// from oldest to newest in their original environments. This fills
+    /// their ordinary per-step thunk caches without evaluating unused slots.
+    fn resolve_delayed_demand(
+        self: &Arc<Self>,
+        initial: &Env,
+        callee: &Env,
+        st: &St,
+        args: &[Arg],
+        error: &EvalError,
+    ) -> Result<()> {
+        let d = initial.frame.def;
+        // The original arguments must be closed on their own. The tail
+        // expressions may also use those parameters, inductively.
+        for (i, arg) in args.iter().enumerate() {
+            let closed = match initial.frame.slots.get(i) {
+                Some(Sv::Val(v)) => crate::startup_fixed::no_deferred_set(v),
+                Some(Sv::Thunk(t)) => {
+                    self.state_free_root(t.env.frame.def, Some(t.expr), false, None)
+                }
+                _ => false,
+            };
+            if !closed
+                || !matches!(arg, Arg::Expr { expr, .. } if self.state_free_root(d, Some(*expr), true, None))
+            {
+                return Err(error.clone());
+            }
         }
+        let mut stack = Self::delayed_arguments(callee, args, error);
+        if stack.is_empty() {
+            return Err(error.clone());
+        }
+        // An older demand can itself exceed the depth guard. Bound total
+        // retries, including non-linear dependencies.
+        for _ in 0..self.opts.max_depth.saturating_mul(2) {
+            let Some(t) = stack.last() else { return Ok(()) };
+            match self.force(&mut t.env.clone(), &Sv::Thunk(t.clone()), st, t.expr) {
+                Ok(Ev::V(v)) if crate::startup_fixed::no_deferred_set(&v) => {
+                    stack.pop();
+                }
+                Err(e) if e.depth_path().is_some() => {
+                    let older = Self::delayed_arguments(&t.env, args, &e);
+                    if older.is_empty() {
+                        break;
+                    }
+                    stack.extend(older);
+                }
+                Err(e)
+                    if e.interruption().is_some()
+                        || e.class() == crate::ErrorClass::ResourceLimit =>
+                {
+                    return Err(e);
+                }
+                _ => break,
+            }
+        }
+        Err(error.clone())
+    }
+
+    /// Follow only actual reads of this self-call's arguments. Ignore
+    /// intervening LETs or calls to helpers, which have their own thunks.
+    fn delayed_arguments(mut frame: &Env, args: &[Arg], error: &EvalError) -> Vec<Arc<Thunk>> {
+        let mut chain = Vec::new();
+        for &(d, expr) in error.depth_path().unwrap_or_default().iter().rev() {
+            if d != frame.frame.def {
+                continue;
+            }
+            let Some(slot) = args
+                .iter()
+                .position(|a| matches!(a, Arg::Expr { expr: id, .. } if *id == expr))
+            else {
+                continue;
+            };
+            let Some(Sv::Thunk(t)) = frame.frame.slots.get(slot) else {
+                break;
+            };
+            if t.env.frame.def != d || t.expr != expr {
+                break;
+            }
+            chain.push(t.clone());
+            frame = &t.env;
+        }
+        chain
     }
 
     /// The environment a call of `d` evaluates its body in: a new frame with
