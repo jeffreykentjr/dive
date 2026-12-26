@@ -244,7 +244,9 @@ pub struct Budget {
     /// limit where that is lower; `Some(u64::MAX)` is no budget
     /// (`--max-memory none`).
     pub max_memory: Option<u64>,
-    /// Set to stop the check; it then ends as [`Status::Stopped`].
+    /// Set to stop the check with [`Status::Stopped`]. The supervisor
+    /// gives the worker up to 50 ms to exit after signaling the stop.
+    /// A blocked worker can outlive the call. No further rows are delivered.
     pub cancel: Option<Arc<AtomicBool>>,
     /// Threads an image may use; zero lets the engine choose.
     pub image_threads: usize,

@@ -373,8 +373,9 @@ Next == x' = x
             dive_model::BindOptions::tlc(),
         ] {
             let flag = Arc::new(AtomicBool::new(true));
+            let stopped = bind_reachable(ir.clone(), &cfg, &options, Some(&flag));
             assert!(
-                matches!(bind_reachable(ir.clone(),&cfg,&options,Some(&flag)), Err(ExportError::Limit{message}) if message=="binding interrupted")
+                matches!(stopped, Err(ExportError::Limit { message }) if message == "binding interrupted")
             );
             flag.store(false, Ordering::Relaxed);
             let bound = bind_reachable(ir.clone(), &cfg, &options, Some(&flag))?;
