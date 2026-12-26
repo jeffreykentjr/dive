@@ -791,10 +791,10 @@ fn found(
     Ok((row, trace, timings))
 }
 
-/// The `success` row of a model with no behavior, when a `CONSTRAINT` excludes
-/// every initial state of `layers`. The caller has checked the invariants and
-/// partial operators of those states, so TLC succeeds with no distinct state
-/// and no bound or induction is left to ask.
+/// The `success` row of a model with no behavior, either because there are no
+/// initial states or because the constraint excludes them all. The caller checked
+/// their invariants and partial operators. No bound or induction is left
+/// to ask.
 fn no_behavior(cx: &mut Cx<'_>, layers: &[Bdd], completed: &[Json]) -> Result<Option<Row>, Error> {
     let initial = layers
         .first()
@@ -808,7 +808,7 @@ fn no_behavior(cx: &mut Cx<'_>, layers: &[Bdd], completed: &[Json]) -> Result<Op
     row.insert("verdict", "success")
         .insert("distinct", 0_u64)
         .insert("generated", Count(cx.model.initial_generated.clone()))
-        .insert("depth", 1_u64)
+        .insert("depth", u64::from(!cx.manager.is_false(initial)))
         .insert("completed_bounds", Json::Array(completed.to_vec()))
         .insert("model_proved", true);
     Ok(Some(row))

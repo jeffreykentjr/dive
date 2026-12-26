@@ -104,6 +104,7 @@ mod exit;
 mod family;
 mod files;
 pub mod finite;
+mod fold;
 mod keyfile;
 mod obligations;
 mod request;
@@ -301,7 +302,7 @@ fn internal(message: impl Into<String>) -> ExportError {
 /// Whether evaluating `root` in `ir` can reach an instance substitution or
 /// a substituted declaration: through its subexpressions, the definitions
 /// it uses and their bodies.
-fn reaches_substitution(ir: &Ir, root: ExprId) -> bool {
+fn reaches_substitution(m: &dive_model::Model, ir: &Ir, root: ExprId) -> bool {
     use dive_ir::{Expr, OpRef};
     let mut seen = vec![false; ir.defs().len()];
     let mut exprs = vec![root];
@@ -328,9 +329,12 @@ fn reaches_substitution(ir: &Ir, root: ExprId) -> bool {
                 && !*hit
             {
                 *hit = true;
-                // The TLA+ body of a Java override is never evaluated.
-                if ir.def(d).std.is_none() {
-                    exprs.push(ir.def(d).body);
+                // As in specialization, neither a Java override nor a
+                // configured value evaluates the original definition.
+                let def = ir.def(d);
+                if def.std.is_none() && !(def.params.is_empty() && m.evaluator.is_value_override(d))
+                {
+                    exprs.push(def.body);
                 }
             }
         }
@@ -403,7 +407,7 @@ fn role(
     let expr = exported.written.get(&p.expr).copied().unwrap_or(p.expr);
     // A role found under an instance keeps its substitutions in its scope.
     // They cannot change its value once nothing it evaluates reads one.
-    if !def.params.is_empty() || reaches_substitution(&exported.ir, expr) {
+    if !def.params.is_empty() || reaches_substitution(m, &exported.ir, expr) {
         if let Some(why) = &exported.unspecialized
             && def.params.is_empty()
         {
@@ -889,7 +893,7 @@ fn bind(
         m.next.as_ref().ok_or_else(|| rejected("missing NEXT"))?,
     )?;
     let invariants = named(&m, &exported, &m.invariants)?;
-    let (read, invariants) = view_obligation(ir.clone(), invariants, viewed)?;
+    let (read, invariants) = view_obligation(&m, ir.clone(), invariants, viewed)?;
     let assumptions = m
         .assumptions
         .iter()
@@ -975,7 +979,7 @@ fn as_written(input: &mut SymbolicInput, text: &str) -> Result<(), ExportError> 
     Ok(())
 }
 
-/// Replaces each constant the configuration substitutes (`C <- D`) by `D`.
+/// Restore the body of each substitution unless its computed value is safe.
 fn constant_definitions(
     input: &mut SymbolicInput,
     cfg: &dive_config::ModelConfig,
@@ -1001,6 +1005,12 @@ fn constant_definitions(
             }
             let definition = input.ir.root_def(&target.text);
             match definition {
+                // With just this binding there can be no redirect or value
+                // override on D or any of the operators it calls.
+                Some(to)
+                    if module.is_none()
+                        && cfg.constants.len() == 1
+                        && fold::use_value(&input.ir, to) => {}
                 Some(to) if module.is_none() => replacements.push((id, to)),
                 _ => {
                     return Err(unsupported(format!(

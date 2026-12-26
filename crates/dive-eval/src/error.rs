@@ -284,6 +284,9 @@ struct Inner {
     override_cause: Option<(dive_ir::StdOp, Ec)>,
     value_method: Option<ValueMethodFailure>,
     receiver: Option<dive_value::ReceiverFailure>,
+    /// Typed, as `analysis_only`: only this refusal may ask for a selected
+    /// field without the functions stored beside it.
+    stored_function: bool,
 }
 
 const ANALYSIS_ONLY: &str = "analysis-only binder has no runtime value";
@@ -307,6 +310,7 @@ impl EvalError {
             override_cause: None,
             value_method: None,
             receiver: None,
+            stored_function: false,
         }))
     }
 
@@ -428,6 +432,21 @@ impl EvalError {
         let mut error = Self::unsupported(ANALYSIS_ONLY);
         error.0.analysis_only = true;
         error
+    }
+
+    /// The refusal of a function stored inside another value that cannot be
+    /// computed there, where TLC would leave it uncomputed.
+    pub(crate) fn stored_function(cause: &str) -> Self {
+        let mut error = Self::unsupported(format!(
+            "a lazily evaluated function (TLC's FcnLambdaValue) stored inside another value, which TLC would not compute here (computing it fails: {cause})"
+        ));
+        error.0.stored_function = true;
+        error
+    }
+
+    /// Whether this is the [`Self::stored_function`] refusal.
+    pub(crate) fn is_stored_function(&self) -> bool {
+        self.0.stored_function
     }
 
     /// Whether this is the [`Self::analysis_only`] refusal: the evaluated

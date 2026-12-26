@@ -6,9 +6,29 @@ are in git history.
 ## Unreleased
 
 - `dive check` and `dive validate-trace` decide `WF`, `SF` and `ENABLED <<A>>_v` correctly in an instantiated module when `INSTANCE` renames a variable of `v`, as in `INSTANCE Abs WITH v <- x`. In the default profile, `dive check` could report success for a violated property or a violation for a property that holds, and `dive validate-trace` could accept a wrong counterexample.
+- Symbolic, compiled and symbolic-path searches report zero states and depth zero when `Init` has no solutions.
+- Symbolic, compiled and symbolic-path searches report zero states and depth zero when `Init` has no solutions, also with `--refine-domains`.
+
+- The symbolic strategies can compare function sets with nonempty finite domains and ranges, including a range such as `Nat` given a finite value by the configuration.
+
+- `dive check` reports warning 2279 for `SYMMETRY` with liveness and explains why the check uses the full state space.
+- `dive check` keeps warnings about constant invariants when an `ASSUME` is false or fails during evaluation.
+- A symbolic search checks the configured values of `VIEW` components. It could report division by zero in a definition that the configuration had replaced.
+- `dive check` keeps a large named filter lazy when passed to a split action such as `Step(Big)`. Its action label can show the name of the set without listing its elements.
+- The symbolic strategies use values assigned to definitions from an `INSTANCE` even when their original bodies read substituted variables.
+
+- The symbolic strategies check calls such as `I!F(x)` on named instances of modules that declare no constants or variables.
+
+- `--strategy smt` accepts a single `C <- D` binding for closed powers, concatenated tuples and recursive integer calculations with integer comparisons.
+- `--strategy compiled` accepts more than 512 action witnesses when they repeat at most 512 distinct guarded updates. Each enabled witness counts toward `generated`.
+- Symbolic and compiled searches follow the enabled branches of an inline function applied in a `Next` guard, including a function selected from a record.
+- A counterexample replays when a guard selects one function of a record and computing another fails. TLC leaves the other function uncomputed.
+
 - Symbolic and compiled searches test a Boolean guard once after the last assignment in `Next`. They could refuse a disjunction when both arms held.
 
 - A Boolean operator argument or `LET` value in a symbolic action can short-circuit before a recursive call, even during binding.
+- Symbolic and compiled searches follow a recursive implication in `Init` only while its premise holds.
+- A symbolic counterexample replays when `Init` assigns a variable in the conclusion of an implication. `--strategy auto` could stop with an internal error on such a violation.
 
 - Symbolic and compiled searches count each true alternative of a constant disjunction or bounded existential in `Init` until the last variable is assigned. They test an indexed replacement such as `K[1]` once in `Init`.
 - The symbolic strategies count witnesses of a replaced existential or indexed guard in `Next` and detect a division by zero in a later witness.
@@ -24,6 +44,8 @@ are in git history.
 - `--init NAME` and `--next NAME` check other initial and next-state predicates than the configuration names, for `dive check` and the symbolic strategies, and `dive validate-trace` replays with them. Both together replace a `SPECIFICATION`, except one with fairness under a `PROPERTY`, which is refused.
 - `--strategy symbolic-path --compat=tlc` refuses a non-tuple membership test on an empty Cartesian product read through `EXCEPT` or `:>`. It could report success where TLC stops with an error.
 - `dive check` leaves a tuple or a function on an integer interval unchanged when `EXCEPT` uses an untyped model value as the key. It could report an evaluation error.
+- With a larger memory budget, `--strategy symbolic` can keep more search layers and avoid repeating the search to reconstruct a late counterexample.
+- `dive validate-trace` accepts Core counterexamples where an `EXCEPT` update uses an untyped model value as a record key. It also accepts a tuple key whose length differs from every field name in the default profile.
 - `--strategy smt` now checks actions that pass local `LET` operators or `LAMBDA` expressions through other operators.
 - `dive check` keeps a large named, inline, or configured filter lazy when passed to a split action such as `Step(Big)`. Its action label can show the name or source location of the set without listing its elements.
 - Symbolic checks can finish recursive predicates whose base case uses short-circuit disjunction, conjunction or implication.

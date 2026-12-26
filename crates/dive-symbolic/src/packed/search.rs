@@ -41,6 +41,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
+use super::lower::WeightedProgram;
 use super::program::Program;
 use super::rank::{self, RANK_MISSING};
 use crate::error::{Error, LayoutExit, StopReason};
@@ -322,9 +323,12 @@ enum Halt {
 /// One part of a layer: the worker's `Search`.
 struct Wave<'a> {
     program: &'a Program,
+    weights: &'a [u64],
     seen: &'a Seen,
     next: Vec<u64>,
-    generated: u64,
+    // At most 2^63 rows, each enabling at most u64::MAX witnesses.
+    // Narrow only when reporting counts, after errors and findings.
+    generated: u128,
     invariant: Option<Failed>,
     deadlock: bool,
     rank_error: bool,
@@ -333,9 +337,10 @@ struct Wave<'a> {
 }
 
 impl<'a> Wave<'a> {
-    fn new(program: &'a Program, seen: &'a Seen, next: Vec<u64>) -> Self {
+    fn new(program: &'a Program, weights: &'a [u64], seen: &'a Seen, next: Vec<u64>) -> Self {
         Self {
             program,
+            weights,
             seen,
             next,
             generated: 0,
@@ -346,8 +351,8 @@ impl<'a> Wave<'a> {
         }
     }
 
-    fn emit(&mut self, row: u64) -> Result<(), Error> {
-        self.generated += 1;
+    fn emit(&mut self, row: u64, weight: u64) -> Result<(), Error> {
+        self.generated += u128::from(weight);
         if !self.program.admits(row) {
             // As TLC: the invariants are checked, and nothing else is done.
             let failure = self.program.failed_property(row);
@@ -377,13 +382,12 @@ impl<'a> Wave<'a> {
             return Ok(());
         }
         let before = self.generated;
-        let mut failure = Ok(());
-        self.program.successors(row, |next| {
-            if failure.is_ok() {
-                failure = self.emit(next);
+        let weights = self.weights.iter().copied().chain(std::iter::repeat(1));
+        for (action, weight) in self.program.actions.iter().zip(weights) {
+            if let Some(next) = action.successor(row, self.program.word) {
+                self.emit(next, weight)?;
             }
-        });
-        failure?;
+        }
         self.deadlock |= self.program.check_deadlock && self.generated == before;
         Ok(())
     }
@@ -448,6 +452,7 @@ fn halted(halts: impl IntoIterator<Item = Halt>) -> Error {
 /// threads; the number of threads used and the combined wave.
 fn parallel<'a>(
     program: &'a Program,
+    weights: &'a [u64],
     seen: &'a Seen,
     current: &[u64],
     spare: Vec<u64>,
@@ -465,7 +470,7 @@ fn parallel<'a>(
         let mut spawned = Ok(());
         for chunk in chunks {
             let worker = thread::Builder::new().spawn_scoped(scope, move || {
-                let mut wave = Wave::new(program, seen, Vec::new());
+                let mut wave = Wave::new(program, weights, seen, Vec::new());
                 wave.expand_all(chunk, limits, stop).map(|()| wave)
             });
             if let Ok(handle) = worker {
@@ -476,7 +481,7 @@ fn parallel<'a>(
                 break;
             }
         }
-        let mut combined = Wave::new(program, seen, spare);
+        let mut combined = Wave::new(program, weights, seen, spare);
         let mut halts = Vec::new();
         if spawned.is_ok()
             && let Err(halt) = combined.expand_all(first, limits, stop)
@@ -573,13 +578,36 @@ pub fn search_within(
     rows: u64,
     limits: &Limits,
 ) -> Result<Outcome, Error> {
+    search_inner(program, &[], workers, rows, limits)
+}
+
+impl WeightedProgram {
+    /// [`search_within`] with every enabled action counted at its full
+    /// multiplicity, including successors excluded by state constraints.
+    ///
+    /// # Errors
+    ///
+    /// As [`search`]. A successful search whose generated count would
+    /// exceed 64 bits stops instead.
+    pub fn search_within(&self, workers: u8, rows: u64, limits: &Limits) -> Result<Outcome, Error> {
+        search_inner(&self.program, &self.weights, workers, rows, limits)
+    }
+}
+
+fn search_inner(
+    program: &Program,
+    weights: &[u64],
+    workers: u8,
+    rows: u64,
+    limits: &Limits,
+) -> Result<Outcome, Error> {
     let workers = usize::from(workers.clamp(1, MAX_WORKERS));
     let seen = Seen::new(program, rows)?;
     limits.check()?;
 
-    let mut wave = Wave::new(program, &seen, Vec::new());
+    let mut wave = Wave::new(program, weights, &seen, Vec::new());
     for &row in &program.initials {
-        wave.emit(row)?;
+        wave.emit(row, 1)?;
     }
     if wave.rank_error {
         return Err(rank_missing());
@@ -591,7 +619,7 @@ pub fn search_within(
         });
     }
     let mut current = wave.next;
-    let mut generated = program.initial_generated;
+    let mut generated = u128::from(program.initial_generated);
     let mut distinct = count(current.len());
     let mut spare = Vec::new();
     let mut depth = 0_u64;
@@ -600,11 +628,12 @@ pub fn search_within(
     while !current.is_empty() {
         depth += 1;
         wave = if current.len() > PARALLEL_ROWS && workers > 1 {
-            let (width, wave) = parallel(program, &seen, &current, spare, workers, limits)?;
+            let (width, wave) =
+                parallel(program, weights, &seen, &current, spare, workers, limits)?;
             used = used.max(width);
             wave
         } else {
-            let mut wave = Wave::new(program, &seen, spare);
+            let mut wave = Wave::new(program, weights, &seen, spare);
             wave.expand_all(&current, limits, &stop)
                 .map_err(|halt| halted([halt]))?;
             wave
@@ -633,7 +662,11 @@ pub fn search_within(
         current = wave.next;
     }
     Ok(Outcome::Success(Counts {
-        generated,
+        generated: u64::try_from(generated).map_err(|_| {
+            Error::Stopped(StopReason::Budget(
+                "compiled generated count exceeds 64 bits".to_owned(),
+            ))
+        })?,
         distinct,
         // TLC reports depth 1 when the constraints exclude every initial state.
         depth: depth.max(u64::from(!program.initials.is_empty())),

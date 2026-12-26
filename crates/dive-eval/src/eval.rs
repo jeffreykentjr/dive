@@ -405,10 +405,9 @@ impl Core {
                 }
                 match self.materialize(&f) {
                     Ok(v) => Ok(v),
-                    Err(e) if e.is_eval() => Err(EvalError::unsupported(format!(
-                        "a lazily evaluated function (TLC's FcnLambdaValue) stored inside another value, which TLC would not compute here (computing it fails: {})",
-                        e.message().lines().next().unwrap_or("")
-                    ))),
+                    Err(e) if e.is_eval() => Err(EvalError::stored_function(
+                        e.message().lines().next().unwrap_or(""),
+                    )),
                     Err(e) => Err(e),
                 }
             }
@@ -771,7 +770,16 @@ impl Core {
             }
             Expr::RecordSelect { record, .. } => {
                 // OPCODE_rs
-                let r = self.eval(env, st, *record)?;
+                let r = match self.eval(env, st, *record) {
+                    Err(error)
+                        if error.is_stored_function()
+                            && !ir.node(e).effects.intersects(Effects::IMPURE)
+                            && !self.impure_redirect() =>
+                    {
+                        return self.select_uncomputed(env, st, e, &[]);
+                    }
+                    r => r?,
+                };
                 let name = self.field_atoms(e)?[0].clone();
                 self.select_field(r, &name, e, st.control)
             }
@@ -2958,7 +2966,26 @@ impl Core {
                         .filter(|&i| i >= 1 && i <= t.len())
                         .map(|i| Ev::V(t[i - 1].clone())));
                 }
+                // TLA+ strings are tuples of characters (D-068). A tuple
+                // of a different length from every field name cannot
+                // select a field. This also applies to a function with
+                // an explicit string domain, before TLC's checked lookup.
+                if self.opts.comparisons == Comparisons::Tla
+                    && let Value::Fcn(key) = arg
+                    && let Some(tuple) = key.as_tuple()
+                    && let Some(fields) = fv.as_record()
+                    && fields
+                        .iter()
+                        .all(|(name, _)| name.as_str().chars().count() != tuple.len())
+                {
+                    return Ok(None);
+                }
                 if fv.is_record_literal() {
+                    // D-070 in both Core profiles. An untyped model value
+                    // cannot name a field. Skip this update, including its RHS.
+                    if matches!(arg, Value::Model(m) if m.mv_type().is_none()) {
+                        return Ok(None);
+                    }
                     if !matches!(arg, Value::Str(_)) {
                         return Err(EvalError::general(format!(
                             "Attempted to access record by a non-string argument: {}",
@@ -3017,6 +3044,87 @@ impl Core {
             v = self.take_except_ev(v, &r.path[r.idx..], r.value.clone())?;
         }
         Ok(Some(v))
+    }
+
+    /// The fields `path` (innermost last) of `e`, without computing the
+    /// functions its record constructors store. TLC keeps a function there as
+    /// a `FcnLambdaValue`: building the record evaluates every field in order
+    /// but no function body, and the selected function is applied lazily.
+    /// Used once building the whole record as a value was refused, which
+    /// happens only where TLC keeps functions lazy, under an application.
+    fn select_uncomputed(
+        self: &Arc<Self>,
+        env: &Env,
+        st: &St,
+        e: ExprId,
+        path: &[dive_value::Atom],
+    ) -> Result<Ev> {
+        let _g = self.enter(e)?;
+        if let Some((name, rest)) = path.split_last() {
+            match self.ir.expr(e) {
+                Expr::Record(fields) => {
+                    let names = self.field_atoms(e)?;
+                    if names.contains(name) {
+                        let mut selected = None;
+                        for (field, atom) in fields.iter().zip(names.iter()) {
+                            if atom == name {
+                                selected =
+                                    Some(self.select_uncomputed(env, st, field.value, rest)?);
+                            } else {
+                                self.construct_uncomputed(env, st, field.value)?;
+                            }
+                        }
+                        return selected.ok_or_else(|| EvalError::bug("a record lost its field"));
+                    }
+                }
+                Expr::Label { body, .. } | Expr::Selected(body) => {
+                    return self.select_uncomputed(env, st, *body, path);
+                }
+                Expr::Let { defs, body } => {
+                    let inner = self.bind_let_uncached(env, defs);
+                    return self.select_uncomputed(&inner, st, *body, path);
+                }
+                Expr::Local(local) => {
+                    if let Sv::Thunk(t) = self.slot(env, *local)? {
+                        return self.select_uncomputed(&t.env, st, t.expr, path);
+                    }
+                }
+                Expr::Def(d) => {
+                    if let Some((inner, body)) = self.def_follow(env, *d) {
+                        return self.select_uncomputed(&inner, st, body, path);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Expr::RecordSelect { record, .. } = self.ir.expr(e) {
+            let mut path = path.to_vec();
+            path.push(self.field_atoms(e)?[0].clone());
+            return self.select_uncomputed(env, st, *record, &path);
+        }
+        let mut value = self.eval(&mut env.clone(), st, e)?;
+        for name in path.iter().rev() {
+            value = self.select_field(value, name, e, st.control)?;
+        }
+        Ok(value)
+    }
+
+    /// Evaluates a component no one selected, as its constructor does: for
+    /// its errors, leaving a function uncomputed.
+    fn construct_uncomputed(self: &Arc<Self>, env: &Env, st: &St, e: ExprId) -> Result<()> {
+        let _g = self.enter(e)?;
+        match self.ir.expr(e) {
+            Expr::Record(fields) => fields
+                .iter()
+                .try_for_each(|field| self.construct_uncomputed(env, st, field.value)),
+            Expr::Tuple(items) => items
+                .iter()
+                .try_for_each(|&item| self.construct_uncomputed(env, st, item)),
+            _ => match self.eval(&mut env.clone(), st, e)? {
+                Ev::F(_) => Ok(()),
+                value @ Ev::V(_) => self.embed_component(value).map(drop),
+            },
+        }
     }
 
     fn select_field(

@@ -10,8 +10,10 @@ use crate::search;
 
 /// The limit used by the recorded replay comparison (ADR 0167).
 const CLUSTER_NODES: usize = 10_000;
-/// The most nodes held by the manager before a one-shot search drops its history.
+/// The default threshold for dropping history in a one-shot search.
 const HISTORY_NODES: usize = 1 << 20;
+/// Bound retention even on machines with a very large automatic allowance.
+const MAX_HISTORY_NODES: usize = 1 << 23;
 
 /// The native expansion actions for one bound model and check.
 #[derive(Default)]
@@ -76,11 +78,14 @@ pub(crate) fn history_budget(cx: &Cx<'_>) -> Option<usize> {
     if !cx.adaptive_layers {
         return None;
     }
-    let cap = cx
-        .limits
-        .node_budget
-        .map_or(HISTORY_NODES, |nodes| HISTORY_NODES.min((nodes / 2).max(1)));
-    Some(cap)
+    // Count all nodes held by the manager, including pending garbage.
+    // Preserve the half-budget cutoff for small checks. With room to
+    // spare, use up to 1/32 of the node budget before discarding layers
+    // and paying for another search if a later violation needs them.
+    Some(cx.limits.node_budget.map_or(HISTORY_NODES, |nodes| {
+        let threshold = (nodes / 32).clamp(HISTORY_NODES, MAX_HISTORY_NODES);
+        threshold.min((nodes / 2).max(1))
+    }))
 }
 
 #[cfg(test)]
@@ -225,9 +230,8 @@ Next == \E i \in 0..4 :
         Ok(())
     }
 
-    /// A one-shot check drops layers past 2^20 nodes, or past half of a
-    /// smaller node budget, and never below one node; a retained revision
-    /// keeps every layer.
+    /// The cutoff grows with a large budget, is bounded at both ends,
+    /// and does not apply to retained revisions.
     #[test]
     fn history_budget_follows_the_node_budget() -> Checked<()> {
         let input = input()?;
@@ -263,6 +267,12 @@ Next == \E i \in 0..4 :
         assert_eq!(budget_of(Some(1_001), true), Some(500));
         assert_eq!(budget_of(Some(1), true), Some(1));
         assert_eq!(budget_of(Some((2 << 20) + 6), true), Some(1 << 20));
+        assert_eq!(budget_of(Some((32 << 20) + 31), true), Some(1 << 20));
+        assert_eq!(budget_of(Some((32 << 20) + 32), true), Some((1 << 20) + 1));
+        assert_eq!(budget_of(Some(178_956_970), true), Some(5_592_405));
+        assert_eq!(budget_of(Some(256 << 20), true), Some(1 << 23));
+        assert_eq!(budget_of(Some(usize::MAX), true), Some(1 << 23));
+        assert_eq!(budget_of(Some(usize::MAX), false), None);
         assert_eq!(budget_of(Some(1_000), false), None);
         assert_eq!(budget_of(None, false), None);
         Ok(())

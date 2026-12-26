@@ -170,10 +170,39 @@ fn check_configured(name: &str, body: &str, entries: &str, mode: Mode) -> (Statu
     (status, row.clone())
 }
 
-/// `N = 0` has no initial state, which the symbolic engine refuses.
-const ONE_REFUSED: &str = "ConstInit == N \\in 0..1
+/// `N = 0` has no initial state. Pinned TLC, with `N` a variable, generates
+/// two states and finds one.
+const ONE_EMPTY: &str = "ConstInit == N \\in 0..1
 Init == x \\in 1..N
 Next == UNCHANGED x
+TypeOK == x \\in 0..1";
+
+#[test]
+fn a_member_without_initial_states_adds_nothing_to_the_family() {
+    let body = format!("{ONE_EMPTY}\nInv == TRUE");
+    let (status, row) = check_source("Empty", &body, Mode::Search);
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(number(&row, "distinct"), 1);
+    assert_eq!(number(&row, "generated"), 2);
+    assert_eq!(number(&row, "depth"), 1);
+    assert_eq!(number(&row, "instances"), 2);
+
+    let body = format!("{ONE_EMPTY}\nInv == x # 1");
+    let (status, row) = check_source("EmptyAndViolated", &body, Mode::Search);
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(number(&row, "depth"), 1);
+    assert_eq!(row.get("shortest"), Some(&Json::from(true)));
+    assert_eq!(
+        row.get("constants").and_then(|c| c.get("N")),
+        Some(&Json::from(1_u64))
+    );
+}
+
+/// `N = 0` takes an unbounded `CHOOSE`, which no strategy evaluates. TLC
+/// stops there with an evaluation error.
+const ONE_REFUSED: &str = "ConstInit == N \\in 0..1
+Init == x = 1
+Next == x' = IF N = 0 THEN (CHOOSE v : v \\notin 0..1) ELSE x
 TypeOK == x \\in 0..1";
 
 #[test]
@@ -182,6 +211,7 @@ fn a_refused_member_keeps_the_family_from_succeeding() {
     let (status, row) = check_source("Refused", &body, Mode::Search);
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(row.get("verdict"), Some(&Json::from("unsupported")));
+    assert_eq!(row.get("reason"), Some(&Json::from("unbounded CHOOSE")));
     assert_eq!(
         row.get("constants").and_then(|c| c.get("N")),
         Some(&Json::from(0_u64))

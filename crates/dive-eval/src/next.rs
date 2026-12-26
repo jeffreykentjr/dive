@@ -2204,7 +2204,7 @@ impl Core {
 
     /// A zero-arity definition TLC's lookup finds as an `OpDefNode`: its body
     /// in a fresh frame (`None` when the lookup gives a value instead).
-    fn def_follow(&self, env: &Env, d: DefId) -> Option<(Env, ExprId)> {
+    pub(crate) fn def_follow(&self, env: &Env, d: DefId) -> Option<(Env, ExprId)> {
         let r = self.redirect(d);
         // A start-up value is what the lookup gives (`def_target`).
         if r == d && self.startup[d.index()].get().is_some() {

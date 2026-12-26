@@ -339,6 +339,102 @@ fn receipts_counts_match_test_compiled_at_one_and_eight_workers() -> Outcome<()>
     Ok(())
 }
 
+/// Multiply every run of identical witnesses in a fixture.
+fn repeated(id: &str, factor: u64) -> Outcome<lower::WeightedProgram> {
+    let limits = Limits::default();
+    let mut manager = Manager::new(&limits).map_err(text)?;
+    let mut bound = bind(&mut manager, &fixture_model(id)?)??;
+    for (_, count) in bound.model.effects.iter_mut() {
+        *count *= factor;
+    }
+    assert!(lower_bound(&mut manager, &mut bound).is_err());
+    let ir = Arc::clone(&bound.model.doc.ir);
+    let mut cx = Cx::new(
+        &ir,
+        &mut manager,
+        &mut bound.model,
+        &*bound.dialect,
+        &limits,
+    );
+    lower::lower_weighted(&mut cx).map_err(text)
+}
+
+#[test]
+fn weighted_waves_count_witnesses_across_threads_and_honor_stops() -> Outcome<()> {
+    let program = repeated("receipts-15", 513)?;
+    let limits = Limits::default();
+    let canceled = Limits::default().with_cancel(Arc::new(|| true));
+    for workers in [1, 4] {
+        let counts = program
+            .search_within(workers, u64::MAX, &limits)
+            .map_err(text)?;
+        assert_eq!(
+            counts,
+            Found::Success(Counts {
+                generated: 1 + 524_288 * 513,
+                initial_generated: 1,
+                distinct: 32_768,
+                depth: 16,
+                workers_used: u64::from(workers)
+            })
+        );
+        assert_eq!(
+            program.search_within(workers, u64::MAX, &canceled),
+            Err(Error::Stopped(dive_symbolic::StopReason::Canceled))
+        );
+    }
+    // A possible number of rows, but artificially high per-action weights.
+    let huge = repeated("receipts", u64::MAX / 8)?;
+    let overflow = huge
+        .search_within(1, u64::MAX, &limits)
+        .err()
+        .ok_or("wrapped")?;
+    assert_eq!(overflow.status(), Status::Stopped);
+    assert_eq!(
+        overflow.to_string(),
+        "compiled generated count exceeds 64 bits"
+    );
+    Ok(())
+}
+
+#[test]
+fn weights_preserve_initial_and_competing_findings_and_the_first_path() -> Outcome<()> {
+    let limits = Limits::default();
+    for id in [
+        "wide-never",
+        "wide-two",
+        "wide-mixed",
+        "receipts-deadend",
+        "wide-nextbad",
+    ] {
+        let original = fixture_program(&fixture_model(id)?)?;
+        let weighted = repeated(id, 513)?;
+        let finding = weighted.search_within(1, u64::MAX, &limits).map_err(text)?;
+        assert_eq!(
+            finding,
+            search(&original, 1, &limits).map_err(text)?,
+            "{id}"
+        );
+        if let Found::Finding {
+            invariant:
+                Some(Violation {
+                    depth,
+                    failed: Failed::One(index),
+                }),
+            ..
+        } = finding
+        {
+            let depth = usize::try_from(depth).map_err(|e| e.to_string())?;
+            assert_eq!(
+                witness(weighted.replay_program(), depth, index, &limits).map_err(text)?,
+                witness(&original, depth, index, &limits).map_err(text)?,
+                "{id}"
+            );
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn threaded_layers_give_the_serial_counts_and_the_same_witness() -> Outcome<()> {
     for (id, partial) in [

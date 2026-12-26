@@ -218,3 +218,85 @@ fn init_assigns_through_a_lambda_passed_to_an_operator() -> TestResult {
     }
     Ok(())
 }
+
+/// TLC walks the conclusion of an implication in Init where its premise
+/// holds, so an equality there assigns. Each case names the initial states
+/// pinned TLC generates for x in 0..2 (and y in 0..2 where declared).
+#[test]
+fn init_assigns_through_an_implication() -> TestResult {
+    for tlc in [false, true] {
+        for (init, states) in [
+            ("TRUE => x = 0 /\\ y = 0", &[(0, 0)][..]),
+            ("(TRUE => x = 1) /\\ y = x", &[(1, 1)]),
+            ("(FALSE => x = 2) /\\ x = 0 /\\ y = 1", &[(0, 1)]),
+            (
+                "x \\in 0..1 /\\ (x = 0 => y = 1) /\\ (x = 1 => y = 0)",
+                &[(0, 1), (1, 0)],
+            ),
+            ("(TRUE => (x = 0 \\/ x = 1)) /\\ y = 2", &[(0, 2), (1, 2)]),
+            (
+                "(TRUE => \\E i \\in 1..2 : x = i) /\\ y = 0",
+                &[(1, 0), (2, 0)],
+            ),
+            (
+                "(TRUE => (TRUE => x \\in {0, 2})) /\\ y = 0",
+                &[(0, 0), (2, 0)],
+            ),
+            ("(LET p == x = 1 IN p) /\\ y = 0", &[(1, 0)]),
+        ] {
+            let model = session(
+                &format!("Init == {init}\nNext == UNCHANGED <<x, y>>\nBad == x # x"),
+                "x, y",
+                "INVARIANT Bad",
+                tlc,
+            )?;
+            // Every other assignment is a corrupted first state.
+            for x in 0..3 {
+                for y in 0..3 {
+                    let doc = behavior(json!({"x": x, "y": y}))?
+                        .with_ending(Ending::Invariant("Bad".into()));
+                    let validation = model.try_read(&doc)?.0.validation;
+                    if states.contains(&(x, y)) {
+                        assert_eq!(validation, Validation::Valid, "{init}/{x},{y}/{tlc}");
+                    } else {
+                        assert!(
+                            matches!(validation, Validation::Invalid(ref failure)
+                                if failure.check == Check::Init),
+                            "{init}/{x},{y}/{tlc}: {validation:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// TLC stops on each of these before it has an initial state, so no word of
+/// the model validates.
+#[test]
+fn an_implication_without_an_assignment_proves_no_initial_state() -> TestResult {
+    for tlc in [false, true] {
+        for init in [
+            "x = 1 => x = 0",
+            "TRUE => x = 1 \\div 0",
+            "TRUE => x < 1",
+            "1 => x = 0",
+        ] {
+            let model = session(
+                &format!("Init == {init}\nNext == UNCHANGED x"),
+                "x",
+                "",
+                tlc,
+            )?;
+            for x in [0, 1] {
+                let validation = model.try_read(&behavior(json!({"x": x}))?)?.0.validation;
+                assert!(
+                    matches!(validation, Validation::Unsupported(_)),
+                    "{init}/{x}/{tlc}: {validation:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

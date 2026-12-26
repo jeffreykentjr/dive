@@ -83,7 +83,7 @@ Outside == x \notin Colors
     compare(bounded, explicit(module, config))
     for cfg, reason in [
         (base + "ACTION_CONSTRAINT NeverBlue\n", "ACTION_CONSTRAINT outside an exhaustive symbolic"),
-        (base + "VIEW NeverBlue\n", "safety invariants and deadlock"),
+        (base + "VIEW NeverBlue\n", "a VIEW that can fail, outside an exhaustive search"),
         (base + "PROPERTY NeverBlue\n", "safety invariants and deadlock"),
     ]:
         edited.write_text(cfg)
@@ -141,46 +141,49 @@ Next == ACTION
     guard = r"(TRUE \/ TRUE)"
     state_guard = r"(x = A \/ x \in Colors)"
     some = r"(\E i \in Colors : i \in Colors)"
-    for action, count, supported in [
-        (rf"{keep} \/ {keep}", 3, True),
-        (rf"{state_guard} /\ {keep}", 3, True),
-        (rf"UNCHANGED x /\ ({state_guard} /\ UNCHANGED got)", 3, True),
-        (rf"({state_guard} /\ {keep}) \/ {keep}", 4, True),
-        (rf"{keep} /\ {state_guard}", 2, False),
-        (rf"StateGuard /\ {keep}", 3, True),
-        (rf"({state_guard} = TRUE) /\ {keep}", 2, True),
-        (rf"\E i \in Colors : {keep}", 3, True),
-        (rf"{keep} /\ ((TRUE \/ TRUE) = TRUE)", 2, True),
-        (rf"{guard} /\ {keep}", 3, True),
-        (rf"{some} /\ {keep}", 3, False),
-        (rf"{keep} /\ {guard}", 2, False),
-        (rf"{keep} /\ {some}", 2, False),
-        (rf"G /\ {keep}", 2, True),
-        (rf"([i \in Colors |-> {guard}])[A] /\ {keep}", 3, False),
-        (rf"Identity({guard}) /\ {keep}", 3, False),
-        (rf"Twice((x=x \/ x=x)) /\ {keep}", 5, False),
-        (rf"(IF x=x THEN {guard} ELSE FALSE) /\ {keep}", 3, True),
-        (rf"(x=x => {guard}) /\ {keep}", 3, False),
-        (rf"(\A i \in Colors : {guard}) /\ {keep}", 5, False),
-        (rf"UNCHANGED x /\ {guard} /\ UNCHANGED got", 3, True),
-        (rf"UNCHANGED x /\ UNCHANGED got /\ {guard}", 2, False),
+    for action, count in [
+        (rf"{keep} \/ {keep}", 3),
+        (rf"{state_guard} /\ {keep}", 3),
+        (rf"UNCHANGED x /\ ({state_guard} /\ UNCHANGED got)", 3),
+        (rf"({state_guard} /\ {keep}) \/ {keep}", 4),
+        (rf"{keep} /\ {state_guard}", 2),
+        (rf"StateGuard /\ {keep}", 3),
+        (rf"({state_guard} = TRUE) /\ {keep}", 2),
+        (rf"\E i \in Colors : {keep}", 3),
+        (rf"{keep} /\ ((TRUE \/ TRUE) = TRUE)", 2),
+        (rf"{guard} /\ {keep}", 3),
+        (rf"{some} /\ {keep}", 3),
+        (rf"{keep} /\ {guard}", 2),
+        (rf"{keep} /\ {some}", 2),
+        (rf"G /\ {keep}", 2),
+        (rf"([i \in Colors |-> {guard}])[A] /\ {keep}", 3),
+        (rf"Identity({guard}) /\ {keep}", 3),
+        (rf"Twice((x=x \/ x=x)) /\ {keep}", 5),
+        (rf"(IF x=x THEN {guard} ELSE FALSE) /\ {keep}", 3),
+        (rf"(x=x => {guard}) /\ {keep}", 3),
+        (rf"(\A i \in Colors : {guard}) /\ {keep}", 5),
+        (rf"UNCHANGED x /\ {guard} /\ UNCHANGED got", 3),
+        (rf"UNCHANGED x /\ UNCHANGED got /\ {guard}", 2),
     ]:
         module.write_text(source.replace("ACTION", action))
         ordinary = explicit(module, config)
         assert ordinary["statistics"]["generated"] == count, (action, ordinary)
-        (symbolic,) = run(module, config, code=0 if supported else 2)
-        if supported:
-            compare(symbolic, ordinary)
-        else:
-            assert symbolic["verdict"] == "unsupported" and "action guard" in symbolic["reason"]
+        (symbolic,) = run(module, config)
+        compare(symbolic, ordinary)
+    # A guard that applies its function outside the domain is still refused.
+    # Pinned TLC stops with an evaluation error (exit 75).
+    module.write_text(source.replace("ACTION", rf"([i \in {{A}} |-> {guard}])[B] /\ {keep}"))
+    (refused,) = run(module, config, code=2)
+    assert refused["verdict"] == "unsupported"
+    assert refused["reason"] == "function applied outside its domain"
 
-
-    # TLC counts one successor after forcing p, even though both actual arms
-    # hold. Core's count for this lazy formal is tracked separately (#1166).
+    # D-047: TLC counts one successor after forcing p. The canonical walk
+    # counts both arms that hold, in Core and in the symbolic search.
     module.write_text(source.replace("ACTION", rf"Forced({state_guard})"))
     for flags in ([], ["--refine-domains"]):
-        (refusal,) = run(module, config, *flags, code=2)
-        assert "unsupported action guard: Local" in refusal["reason"]
+        (forced,) = run(module, config, *flags)
+        compare(forced, explicit(module, config))
+        assert (forced["distinct"], forced["generated"], forced["depth"]) == (1, 3, 1)
 
     double = module.with_name("Repeated.tla")
     double.write_text(source.replace("MODULE Paint", "MODULE Repeated")
@@ -371,6 +374,16 @@ NoOne == [key |-> "a", n |-> 1] \notin net
     assert bad["ending"]["name"] == "NoOne" and bad["trace_validated"]
 
 
+def check_escape(row, other):
+    """A first step out of the declared types is a violation, as in TLC."""
+    assert row["verdict"] == other["verdict"] == "invariant-violation"
+    assert row["ending"] == {"kind": "invariant", "name": "TypeInvariant"}
+    assert other["property"] == "TypeInvariant"
+    assert row["depth"] == len(row["trace"]["states"]) == other["statistics"]["depth"] == 2
+    assert row["trace_validated"] and not row["reused"]
+    assert "generated" not in row and "distinct" not in row
+
+
 def check_refined_domains(folder, run, explicit, compare):
     module = folder / "Mail.tla"
     config = folder / "Mail.cfg"
@@ -426,14 +439,14 @@ Escapes == /\ mail' = {Message(300)} /\ UNCHANGED step
     compare(disjoint, explicit(shifted, config))
     assert disjoint["initial_hint_members"] == 0 and disjoint["learned_members"] == 3
     edited.write_text(common + "NEXT Escapes\n")
-    _, refused = run(module, config, *flags, "--recheck", module, edited, code=2)
-    assert refused["verdict"] == "unsupported" and "outside finite layout" in refused["reason"]
+    _, escaped = run(module, config, *flags, "--recheck", module, edited, code=1)
+    check_escape(escaped, explicit(module, edited))
     config.write_text(common + "NEXT Next\nINVARIANT Safe\n")
     (bad,) = run(module, config, *flags, code=1)
     assert bad["ending"]["name"] == "Safe" and bad["depth"] == 3 and bad["trace_validated"]
     config.write_text(common + "NEXT Escapes\n")
-    (outside,) = run(module, config, *flags, code=2)
-    assert outside["verdict"] == "unsupported" and "outside finite layout" in outside["reason"]
+    (outside,) = run(module, config, *flags, code=1)
+    check_escape(outside, explicit(module, config))
     (incompatible,) = run(module, config, *flags, "--prove-inductive", code=2)
     assert incompatible["verdict"] == "unsupported"
 
@@ -507,9 +520,12 @@ Escape == /\ mail' = mail \cup {399} /\ UNCHANGED x
         else:
             assert row["verdict"] == "success" and row["reused"]
 
-    _, escaped = run(module, base, "--refine-domains", "--recheck", module, cfg("escape", step="Escape"),
-                     "--recheck", module, base, code=2)
-    assert escaped["verdict"] == "unsupported" and "outside finite layout" in escaped["reason"]
+    escape = cfg("escape", step="Escape")
+    _, escaped, fresh = run(module, base, "--refine-domains", "--recheck", module, escape,
+                            "--recheck", module, base, code=1)
+    check_escape(escaped, explicit(module, escape))
+    compare(fresh, explicit(module, base))
+    assert not fresh["reused"] and fresh["initial_hint_members"] == 0
     expanded = folder / "Expanded.tla"
     expanded.write_text(module.read_text().replace("MODULE Revisions", "MODULE Expanded").replace("0..299", "0..300"))
     _, row = run(module, base, "--refine-domains", "--recheck", expanded, base)
@@ -696,8 +712,15 @@ Next == ACTION
     module.write_text(template.replace("ACTION", "UNCHANGED got"))
     holds, = run(module, config, "--prove-inductive")
     assert holds["proof"] == "inductive-safety" and "distinct" not in holds
-    search, = run(module, config, code=2)
+    # The search stores the reached members, so the declared width is no limit.
+    search, = run(module, config)
+    assert (search["distinct"], search["generated"], search["depth"]) == (1, 2, 1)
+    module.write_text(template.replace("ACTION", r"\E i \in 1..Last : got' = got \cup {i}"))
+    grows = folder / "WideGrows.cfg"
+    grows.write_text(config.read_text().replace(" Empty", ""))
+    search, = run(module, grows, code=2)
     assert "exceeds 512 state bits" in search["reason"]
+    module.write_text(template.replace("ACTION", "UNCHANGED got"))
     candidate = folder / "wide-predicate.json"
     candidate.write_text(json.dumps({"format": "finite-state-predicate-v1", "root": 1, "nodes": []}))
     verify, = run(module, config, "--verify-predicate", candidate, code=2)
@@ -812,8 +835,11 @@ def check_whole_values(folder, run, explicit, compare):
         assert explicit(module, cfg)["verdict"] == "evaluation-error"
         rejected, = run(module, cfg, code=2)
         assert rejected["verdict"] == "unsupported"
-    for props in [dict(init=r"TypeInvariant \/ TypeInvariant"),
-                  dict(step=r"(x = 0 => (x = 0 \/ x = 0)) /\ " + frame)]:
-        source(**props)
-        rejected, = run(module, cfg, code=2)
-        assert rejected["verdict"] == "unsupported"
+    # TLC generates every initial state once for each alternative that holds.
+    source(init=r"TypeInvariant \/ TypeInvariant")
+    repeated, = run(module, cfg)
+    compare(repeated, explicit(module, cfg))
+    assert (repeated["distinct"], repeated["generated"], repeated["depth"]) == (4, 12, 1)
+    source(step=r"(x = 0 => (x = 0 \/ x = 0)) /\ " + frame)
+    rejected, = run(module, cfg, code=2)
+    assert rejected["verdict"] == "unsupported"

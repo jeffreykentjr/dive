@@ -365,3 +365,46 @@ fn real_startup_output_occurs_once_and_role_errors_still_win_before_resolution()
         dive_model::bind(ir, &bad, &dive_model::BindOptions::dive()).expect_err("real role error");
     assert_eq!(failure.output.iter().filter(|message|matches!(message,dive_model::Message::Print(text) if text.contains("one-startup"))).count(),1);
 }
+
+#[test]
+fn only_a_temporal_check_with_declared_symmetry_warns_about_reduction() {
+    let golden: Value = serde_json::from_slice(&std::fs::read(root().join(
+        "conformance/golden/tlc-2026.10.06.014338/probes/specifications/P4SymLive/P4SymLive.cfg.json"
+    )).expect("P4SymLive golden")).expect("TLC report");
+    let expected = &golden["result"]["warning_codes"];
+    assert_eq!(expected, &json!([2279]));
+    let dir = std::env::temp_dir().join(format!("dive-symmetry-warning-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary directory");
+    let cfg = dir.join("P4SymLive.cfg");
+    let source = std::fs::read_to_string(p4().with_extension("cfg")).expect("configuration");
+    for tlc in [false, true] {
+        for omit in [None, Some("SYMMETRY Sym"), Some("PROPERTY EventuallyB")] {
+            let config = omit.map_or_else(|| source.clone(), |line| source.replace(line, ""));
+            std::fs::write(&cfg, config).expect("write configuration");
+            let mut req = request(p4(), None, tlc, 1);
+            req.config = Some(cfg.clone());
+            let report = dive_api::check_file(&req).expect("check");
+            let json = report.to_json();
+            assert_eq!(json["verdict"], "success", "{json}");
+            let warnings = json["warnings"].as_array().expect("warnings");
+            let codes: Vec<_> = warnings
+                .iter()
+                .map(|w| &w["code"])
+                .filter(|&code| *code == 2279)
+                .collect();
+            let text = report.render_human();
+            let count = text
+                .matches("Warning: Declaring symmetry during liveness checking")
+                .count();
+            assert_eq!(count, usize::from(omit.is_none()), "{text}");
+            if omit.is_none() {
+                assert_eq!(json!(codes), *expected);
+                assert!(text.contains("full state space"));
+                assert_eq!(tuple(&json), (2, 3, 2));
+            } else {
+                assert!(codes.is_empty(), "{json}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).expect("remove fixture");
+}
