@@ -110,10 +110,6 @@ fn exact_ordered_source_cause_reported_and_deciding_context_are_required() -> Te
         assert!(
             matches!(wrong_site.try_read(&doc)?.0.validation,Validation::Invalid(ref failure) if failure.detail.contains("different evaluation site"))
         );
-        let (newness, _) = input(&format!("{BODY}\nInv == x>=0"), "INVARIANT Inv", options)?;
-        assert!(
-            matches!(newness.try_read(&doc)?.0.validation,Validation::Unsupported(ref feature) if feature.contains("newness"))
-        );
         let (excluded, excluded_model) = input(
             &format!("{BODY}\nInside == x=0\nAC == 1 \\div (x-x)=0\nInv == x>=0"),
             "CONSTRAINT Inside\nACTION_CONSTRAINT AC\nINVARIANT Inv",
@@ -172,6 +168,29 @@ fn exact_ordered_source_cause_reported_and_deciding_context_are_required() -> Te
     }
     Ok(())
 }
+
+#[test]
+fn an_earlier_candidate_only_allows_a_proved_next_error() -> TestResult {
+    for options in [Options::dive(), Options::tlc()] {
+        let (_, model) = input(BODY, "", options)?;
+        let doc = request(&model)?;
+        let (proved, _) = input(&format!("{BODY}\nInv == x>=0"), "INVARIANT Inv", options)?;
+        assert_eq!(proved.try_read(&doc)?.0.validation, Validation::Valid);
+
+        // Replaying the first emission is insufficient when a startup
+        // assumption is present or the first state breaks the invariant.
+        for suffix in ["Inv == x>=0\nASSUME 1=1", "Inv == x=0"] {
+            let (blocked, _) = input(&format!("{BODY}\n{suffix}"), "INVARIANT Inv", options)?;
+            let outcome = blocked.try_read(&doc)?.0.validation;
+            assert!(
+                matches!(&outcome, Validation::Unsupported(feature) if feature.contains("newness")),
+                "{suffix}: {outcome:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// An error class other than the word's own, for a forged claim.
 fn other_ec(wire: &serde_json::Value) -> &'static str {
     if wire["ending"]["ec"] == "GENERAL" {
