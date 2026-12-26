@@ -191,3 +191,71 @@ Inv == {predicate}
     }
     Ok(())
 }
+
+#[test]
+fn empty_products_do_not_force_comparison_in_a_local_literal() -> Checked {
+    use dive_api::symbolic::{PathReceipt, Status, Strategy};
+    const PROJECTIONS: &str = "set-conversion-demand";
+    for (corpus, name) in [
+        (PROJECTIONS, "NestedIntervalProjection"),
+        (PROJECTIONS, "NormalizedProjectionSkipRaw"),
+        (PROJECTIONS, "ReversedRawProjection"),
+        // D-062. TLC tries to compare an integer with a tuple even
+        // though the product has no members.
+        (PROJECTIONS, "ReceiverAfterProjection"),
+        ("reference-finiteness-demand", "RawAxesStayRaw"),
+    ] {
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::symbolic_path(vec![4], None, PathReceipt::default()),
+            Strategy::compiled(1),
+        ] {
+            let (status, row) = symbolic_golden::check(corpus, name, strategy.clone(), false)?;
+            assert_eq!(status, Status::Success, "{name}: {row:?}");
+            let (status, row) = symbolic_golden::check(corpus, name, strategy, true)?;
+            assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_local_literal_still_needs_a_witness_and_defined_factors() -> Checked {
+    use dive_api::symbolic::Status;
+    for (name, predicate, expected) in [
+        ("nonempty", r"Cardinality(s \X {0})=2", Status::Unsupported),
+        ("uncovered", r"2 \in s", Status::Unsupported),
+        ("mutant", r"x=0 \/ x \notin s", Status::Violation),
+        (
+            "strict",
+            r"Cardinality(s \X {1 \div (1-x)} \X {})=0",
+            Status::Violation,
+        ),
+        (
+            "skipped",
+            r"x=1 \/ Cardinality(s \X {1 \div (1-x)} \X {})=0",
+            Status::Success,
+        ),
+    ] {
+        let (_, status, row) = symbolic_golden::inline(
+            &format!("local-{name}"),
+            &format!(
+                r"---- MODULE Model ----
+EXTENDS Integers, FiniteSets
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+Next == x' = 1 - x
+Inv == LET s == {{x,TRUE}} IN {predicate}
+====
+"
+            ),
+            "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\n",
+        )?;
+        assert_eq!(status, expected, "{name}: {row:?}");
+        if name == "strict" {
+            symbolic_golden::evaluation(status, &row, 76, true);
+        }
+    }
+    Ok(())
+}

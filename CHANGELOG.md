@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic checks can use a local literal with mixed elements for an exact membership match or a provably empty Cartesian product in a default invariant.
+
 - Symbolic checks can prove `TRUE \in {1, TRUE}` and similar direct tuple memberships by default while still checking every element for errors.
 - A direct membership test can match a typed model value in a set literal before a later element of another type. The symbolic strategies still check every element for evaluation errors.
 - The symbolic strategies can compare typed model values such as `A_1` and `A_2`. A comparison across types is refused by name.

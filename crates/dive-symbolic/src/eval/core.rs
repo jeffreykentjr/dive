@@ -1237,6 +1237,7 @@ pub(super) fn local_literal(
         && let Some(frame) = env.frame(local.up)
         && !frame.locals.contains_key(&local.slot)
         && let Some(binding) = frame.lazy(local.slot)
+        && matches!(eval::node(cx.ir, binding.body)?.expr, Expr::SetEnum(_))
     {
         read_stale(cx, frame.is_stale(local.slot))?;
         return simple_literal(cx, binding.body, &binding.env, assigned);
