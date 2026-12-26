@@ -368,7 +368,9 @@ unassigned. For example, if `x` is the only variable, `(TRUE \/ TRUE) /\ x = 0`
 generates the initial state twice. Moving the disjunction after `x = 0`
 generates it once. This also applies when a configuration replacement
 supplies the disjunction. An indexed replacement such as `K[0]` tests a
-single function value in `Init`.
+single function value in `Init`. An implication contributes one witness
+without reading its conclusion when its premise is false. When its premise
+holds, the conclusion can bind a variable or generate several witnesses.
 
 A failing invariant or a deadlock gives a shortest counterexample, validated
 by replay, with `verdict: "invariant-violation"` or `"deadlock"`, the `depth`
