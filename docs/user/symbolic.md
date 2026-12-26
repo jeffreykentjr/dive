@@ -121,7 +121,10 @@ otherwise `TypeInvariant`, otherwise the first configured invariant that bounds
 every variable finitely, such as `TypeOK`. The checker verifies that every initial
 state and every successor fits the layout. A bound never silently drops a
 state: a reached step that leaves it is checked over a layout inferred from
-Init, described below, or refused by name.
+Init, described below, or refused by name. A bounded path check also tries
+this inference when the configured layout cannot bind every variable.
+The check still tests that invariant. An unconfigured name passed to
+`--type-invariant` is refused.
 
 `--strategy symbolic` also accepts an action that leaves the layout only
 from states the search never reaches, as CoffeeCan's

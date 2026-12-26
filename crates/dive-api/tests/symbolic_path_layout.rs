@@ -515,3 +515,39 @@ fn a_function_of_a_symbolic_sequence_agrees_with_core() -> Checked {
     assert!(model.contains("Cost[r.q] < 4"));
     agrees_on_violation(&folder, &model, cfg, 5)
 }
+
+#[test]
+fn a_configured_layout_can_omit_a_process_variable() -> Checked {
+    let folder = Folder::new("partial-declaration")?;
+    let module = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES x, pc
+Init == x=0 /\ pc=0
+Next == x'=1-x /\ pc'=2
+TypeInvariant == x \in 0..1
+Safe == pc # 1
+====";
+    let config = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Safe\n";
+    let (status, row) = folder.check(module, config, 3)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "layout"), "inferred");
+    for change in [
+        module.replace("pc # 1", "pc # 2"),
+        module.replace("0..1", "0..0"),
+    ] {
+        let (status, row) = folder.check(&change, config, 3)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("path_depth"), Some(&Json::from(1_u64)));
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    }
+    let mut missing = CheckRequest::new(
+        folder.file("Model.tla"),
+        folder.file("Model.cfg"),
+        Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+    );
+    missing.type_invariant = Some("Typo".to_owned());
+    let (status, row) = folder.run(missing)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert!(text(&row, "reason").contains("Typo"), "{row:?}");
+    Ok(())
+}

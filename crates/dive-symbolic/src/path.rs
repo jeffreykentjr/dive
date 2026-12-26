@@ -955,7 +955,27 @@ pub fn check(
     if let Some(type_invariant) = query.type_invariant {
         let started = clock();
         let dialect = Box::new(PathDialect);
-        let mut bound = bind_path(manager, input, Some(type_invariant), dialect, limits)?;
+        let mut bound = match bind_path(manager, input, Some(type_invariant), dialect, limits) {
+            Ok(bound) => bound,
+            // The configured predicate can omit a variable, for example
+            // the control location of a process. It remains an invariant
+            // over the inferred layout. A missing requested name is an
+            // input error and must not turn into an inferred query.
+            Err(refusal)
+                if refusal.is_unsupported()
+                    && input
+                        .invariants
+                        .iter()
+                        .any(|inv| inv.name == type_invariant) =>
+            {
+                fresh(manager, &mut 1, limits)?;
+                return match inferred(manager, input, query, limits, clock) {
+                    Err(error) if error.is_unsupported() => Err(refusal),
+                    done => done.map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned())),
+                };
+            }
+            Err(error) => return Err(error),
+        };
         match answer(manager, &mut bound, query, limits, clock, started) {
             // A reached step leaves the named layout, which may break the
             // invariant that declares it: the inferred layout decides (#2024).
