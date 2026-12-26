@@ -24,6 +24,8 @@
 
 use std::any::Any;
 use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use num_bigint::BigInt;
@@ -170,6 +172,9 @@ impl Dialect for PathDialect {
 pub struct InferredPathDialect {
     /// The layout of this trial; `None` reads it from `Init`.
     inferred: Option<Types>,
+    /// Functions that a step assigns a tuple. Shared across bind attempts
+    /// so only the variable that failed changes representation on retry.
+    sequences: Rc<RefCell<BTreeSet<String>>>,
     /// The alternatives enabled assignments leave the layout for.
     escapes: RefCell<infer::Escapes>,
     /// The encoded states, once an escape needs them.
@@ -182,6 +187,17 @@ impl InferredPathDialect {
         Self {
             inferred,
             ..Self::default()
+        }
+    }
+
+    /// A top-level function failed to hold a tuple assignment. Only
+    /// inference from Init can try another representation of the source.
+    pub(crate) fn tuple_assignment(cx: &Cx<'_>, path: &Path) {
+        if let [Key::Model(name)] = path.as_slice()
+            && let Some(dialect) = cx.dialect.as_any().downcast_ref::<Self>()
+            && dialect.inferred.is_none()
+        {
+            dialect.sequences.borrow_mut().insert(name.clone());
         }
     }
 
@@ -222,7 +238,10 @@ impl Dialect for InferredPathDialect {
         // the layout is read from the values `Init` assigns.
         let init = cx.model.doc.init;
         match layout::infer_types(cx, init) {
-            Err(Error::Refusal(_)) => infer::initial_layout(cx).map(Some),
+            Err(Error::Refusal(_)) => {
+                let sequences = self.sequences.borrow().clone();
+                infer::initial_layout_with_sequences(cx, &sequences).map(Some)
+            }
             read => read.map(Some),
         }
     }
@@ -1103,7 +1122,27 @@ pub(crate) fn bind_path(
         table_order: Some(TableOrder::Inner),
         state_bit_limit: SEARCH_BIT_LIMIT,
     };
-    bind::source_model(manager, &request, dialect, &plan, limits)
+    // Try the fixed function layout first. A sequence introduces
+    // variable lengths, which would make some fixed-size maps partial.
+    let mut dialect = dialect;
+    loop {
+        let sequences = dialect
+            .as_any()
+            .downcast_ref::<InferredPathDialect>()
+            .map(|trial| Rc::clone(&trial.sequences));
+        let before = sequences.as_ref().map_or(0, |seen| seen.borrow().len());
+        let result = bind::source_model(manager, &request, dialect, &plan, limits);
+        let Some(sequences) = sequences else {
+            return result;
+        };
+        if !matches!(result, Err(Error::Refusal(_))) || sequences.borrow().len() == before {
+            return result;
+        }
+        dialect = Box::new(InferredPathDialect {
+            sequences,
+            ..InferredPathDialect::default()
+        });
+    }
 }
 
 /// The layers and induction step of `query` on a bound relation.

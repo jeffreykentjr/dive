@@ -104,6 +104,13 @@ fn visit(
             let split = record::split(cx, fields, value, path, guard)?;
             let value = split.as_ref().unwrap_or(value);
             let Value::Function(values) = value else {
+                if guard.is_some()
+                    && let Value::Atom(choices) = value
+                    && !choices.0.is_empty()
+                    && choices.0.keys().all(|key| matches!(key, Key::Tuple(_)))
+                {
+                    crate::path::InferredPathDialect::tuple_assignment(cx, path);
+                }
                 return Err(Error::refusal("function domain mismatch"));
             };
             require(
