@@ -321,7 +321,7 @@ Shown == <<x + 1, [tag |-> D]>>
         )
         .unwrap();
         for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
-            let request = CheckRequest::new(&module, &config, strategy);
+            let request = CheckRequest::new(module.clone(), config.clone(), strategy);
             let mut rows = Vec::new();
             let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
             assert_eq!(outcome, Outcome::Done(expected), "{binding}: {rows:?}");
