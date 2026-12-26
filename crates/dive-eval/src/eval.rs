@@ -1526,10 +1526,52 @@ impl Core {
                         return Ok(Ev::V(Value::Bool(true)));
                     }
                 }
-                *callee = self.callee_env(callee, st, d, None, args)?;
+                let mut next = self.callee_env(callee, st, d, None, args)?;
+                for (slot, argument) in args.iter().enumerate() {
+                    if let Arg::Expr {
+                        expr,
+                        pass: Pass::Lazy,
+                    } = argument
+                        && let Some(value) = self.settled_offset(callee, *expr)
+                    {
+                        next.bind(slot, Sv::Val(value));
+                    }
+                }
+                *callee = next;
             }
             Err(EvalError::resource_limit("next-state action evaluation limit").at(tail))
         })())
+    }
+
+    /// A tail parameter such as `m + 1` may first be read hundreds of
+    /// calls later. Carry its value once both operands are known integers.
+    /// A failed computation (including checked overflow) stays lazy, so a
+    /// branch that never demands the argument still avoids the error.
+    fn settled_offset(&self, env: &Env, expr: ExprId) -> Option<Value> {
+        use dive_ir::StdOp;
+
+        let Expr::Apply { callee, args } = self.ir.expr(expr) else {
+            return None;
+        };
+        let op = match callee {
+            OpRef::Std(op) => *op,
+            OpRef::Def(d) => self.ir.def(self.redirect(*d)).std?,
+            _ => return None,
+        };
+        if self.std_redirects.contains_key(&op) {
+            return None;
+        }
+        let [Arg::Expr { expr: left, .. }, Arg::Expr { expr: right, .. }] = args.as_ref() else {
+            return None;
+        };
+        let a = self.settled(env, *left)?.as_int()?;
+        let b = self.settled(env, *right)?.as_int()?;
+        let value = match op {
+            StdOp::NaturalsPlus | StdOp::IntegersPlus => a.add(&b, self.ctx.int_mode),
+            StdOp::NaturalsMinus | StdOp::IntegersMinus => a.sub(&b, self.ctx.int_mode),
+            _ => return None,
+        };
+        value.ok().map(Value::from)
     }
 
     /// The environment a call of `d` evaluates its body in: a new frame with

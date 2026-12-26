@@ -141,7 +141,7 @@ fn a_late_recursive_argument_still_replays() -> Result<(), Box<dyn std::error::E
     let config = file.with_extension("cfg");
     let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT Op <- B\n";
     std::fs::write(&config, cfg)?;
-    for limit in [215, 255] {
+    for limit in [215, 255, 399] {
         let source = format!(
             r"---- MODULE Late ----
 EXTENDS Naturals
