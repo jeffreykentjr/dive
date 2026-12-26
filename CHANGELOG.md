@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- A symbolic or compiled search can read a variable ranging over a finite family of sets and assign a set computed from the current state.
+
 - `dive check` keeps a large named filter lazy when passed to a split action such as `Step(Big)`. Its action label can show the name of the set without listing its elements.
 - Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.
 - `--init NAME` and `--next NAME` check other initial and next-state predicates than the configuration names, for `dive check` and the symbolic strategies, and `dive validate-trace` replays with them. Both together replace a `SPECIFICATION`, except one with fairness under a `PROPERTY`, which is refused.

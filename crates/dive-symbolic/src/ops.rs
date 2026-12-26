@@ -64,6 +64,38 @@ pub fn atom(cx: &mut Cx<'_>, key: &Key) -> Result<Value, Error> {
     Ok(Atom::from_iter([(key.clone(), truth)]).into())
 }
 
+/// A scalar chosen from a finite family of sets, read as a set. Its
+/// alternatives are disjoint, so a member is present on the union of
+/// the choices containing it. Keep the key representation for uses such
+/// as function indexing and building a set of sets.
+pub(crate) fn set_operand(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error> {
+    let Value::Atom(atom) = &value else {
+        return Ok(value);
+    };
+    if !atom.0.keys().any(|key| matches!(key, Key::Subset(_)))
+        || !atom
+            .0
+            .keys()
+            .all(|key| matches!(key, Key::Subset(_) | Key::Padding(_)))
+    {
+        return Ok(value);
+    }
+    let mut members: OrderedMap<Key, Bdd> = OrderedMap::new();
+    for (key, taken) in atom.0.iter() {
+        let Key::Subset(elements) = key else {
+            continue;
+        };
+        for element in elements {
+            let present = match members.get(element) {
+                Some(before) => cx.manager.or(before, taken)?,
+                None => taken.clone(),
+            };
+            members.insert(element.clone(), present);
+        }
+    }
+    Ok(Members::new(members, Enumeration::Unique).into())
+}
+
 /// Refuses `reason` for a partial operator whose bad alternative holds
 /// under `guard`, when TLC can reach it: where `guard` meets the
 /// evaluation context ([`Cx::context`]). Outside the context TLC never
@@ -568,7 +600,7 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
     // Boolean expressions and Boolean-valued function cells have different
     // representations. Preserve the full alternatives when comparing them.
     let (left, right) = match (left, right) {
-        (Value::Bool(_), Value::Atom(_)) => (right, left),
+        (Value::Bool(_), Value::Atom(_)) | (Value::Atom(_), Value::Members(_)) => (right, left),
         _ => (left, right),
     };
     let bridged;
@@ -582,6 +614,10 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
                     .all(|key| matches!(key, Key::Bool(_) | Key::Padding(_))) =>
         {
             bridged = boolean_atom(cx, function)?;
+            &bridged
+        }
+        (Value::Members(_), Value::Atom(_)) => {
+            bridged = set_operand(cx, right.clone())?;
             &bridged
         }
         _ => right,
@@ -948,6 +984,18 @@ pub fn select(cx: &mut Cx<'_>, cond: &Bdd, then: &Value, other: &Value) -> Resul
         let lifted = boolean_atom(cx, function)?;
         return select(cx, cond, &lifted, other);
     }
+    let projected;
+    let (then, other) = match (then, other) {
+        (Value::Atom(_), Value::Members(_)) => {
+            projected = set_operand(cx, then.clone())?;
+            (&projected, other)
+        }
+        (Value::Members(_), Value::Atom(_)) => {
+            projected = set_operand(cx, other.clone())?;
+            (then, &projected)
+        }
+        _ => (then, other),
+    };
     require(then.same_kind(other), "mixed-type IF")?;
     match (then, other) {
         (Value::Atom(a), Value::Atom(b)) => Ok(Atom(choose(cx, cond, &a.0, &b.0)?).into()),

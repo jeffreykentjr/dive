@@ -3,7 +3,7 @@
 use crate::bdd::{Bdd, Bit};
 use crate::branches::legal_codes;
 use crate::dialect;
-use crate::error::Error;
+use crate::error::{Error, require};
 use crate::model::{Bits, Cx, Path};
 use crate::ops;
 use crate::ordered::OrderedMap;
@@ -32,7 +32,7 @@ pub(super) fn scalar_field(
             &scalar
         }
         Value::Members(_) if alphabet.iter().any(|key| matches!(key, Key::Subset(_))) => {
-            scalar = ops::element(cx, value.clone())?;
+            scalar = set_alternatives(cx, value, &alphabet, guard)?;
             &scalar
         }
         other => other,
@@ -43,6 +43,39 @@ pub(super) fn scalar_field(
     let covered = cx.manager.any(atom.0.values())?;
     require_total(cx, &covered, path, guard)?;
     write_scalar(cx, atom, path, guard, out)
+}
+
+/// Encode a set in a scalar field whose alternatives are whole sets.
+/// A state-dependent set has one possible code per matching alternative.
+/// Never let an unmatched set alias the first code.
+fn set_alternatives(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    alphabet: &[Key],
+    guard: Option<&Bdd>,
+) -> Result<Value, Error> {
+    if let Value::Members(set) = value
+        && set
+            .items
+            .values()
+            .all(|when| cx.manager.is_false(when) || cx.manager.is_true(when))
+    {
+        return ops::element(cx, value.clone());
+    }
+    let mut alternatives = Atom::default();
+    for key in alphabet {
+        if matches!(key, Key::Subset(_)) {
+            let set = ops::atom(cx, key)?;
+            let equal = dialect::same(cx, value, &set)?;
+            alternatives.0.insert(key.clone(), equal);
+        }
+    }
+    let covered = cx.manager.any(alternatives.0.values())?;
+    require(
+        total(cx, &covered, guard)?,
+        "scalar assignment outside finite layout",
+    )?;
+    Ok(alternatives.into())
 }
 
 /// The bits of `atom` in the scalar field at `path`, once it is known total.
@@ -97,15 +130,26 @@ pub(super) fn require_total(
     path: &Path,
     guard: Option<&Bdd>,
 ) -> Result<(), Error> {
-    if cx.manager.is_true(covered) {
+    if total(cx, covered, guard)? {
         return Ok(());
+    }
+    Err(Error::Bug(format!(
+        "a guarded value with no alternative for {path:?}"
+    )))
+}
+
+/// Whether each legal source satisfying the guard has an alternative
+/// wherever the assignment is defined.
+fn total(cx: &mut Cx<'_>, covered: &Bdd, guard: Option<&Bdd>) -> Result<bool, Error> {
+    if cx.manager.is_true(covered) {
+        return Ok(true);
     }
     let mut gap = cx.manager.not(covered)?;
     if let Some(guard) = guard {
         gap = cx.manager.and(&gap, guard)?;
     }
     if cx.manager.is_false(&gap) {
-        return Ok(());
+        return Ok(true);
     }
     let legal = legal_codes(cx)?;
     gap = cx.manager.and(&gap, &legal)?;
@@ -114,12 +158,7 @@ pub(super) fn require_total(
         let defined = cx.manager.not(bad)?;
         gap = cx.manager.and(&gap, &defined)?;
     }
-    if cx.manager.is_false(&gap) {
-        return Ok(());
-    }
-    Err(Error::Bug(format!(
-        "a guarded value with no alternative for {path:?}"
-    )))
+    Ok(cx.manager.is_false(&gap))
 }
 
 /// The membership bit of the set field at `path`.

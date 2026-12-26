@@ -322,7 +322,10 @@ A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.
 A bound element `r` of such a set is a set (`i \in r`, `r \subseteq S`,
 `r \cup T`, `Cardinality(r)`), and `{m, n} \in Edges` tests a set against the
-family. A member set whose members depend on the state is refused with
+family. A state variable declared with `x \in Edges` can be read the
+same way. An assignment such as `x' = y \cup {i}` must give a member
+of the declared family wherever it is enabled. Constructing a new family
+with a state-dependent member, such as `{{x}}`, is refused with
 `set-valued element with state-dependent members`.
 
 `INIT` and `NEXT`, or a `SPECIFICATION` of the form `Init /\ [][Next]_vars`

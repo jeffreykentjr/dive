@@ -560,10 +560,11 @@ pub fn member_domain(
     assigned: &Assigned,
 ) -> Result<Value, Error> {
     let dialect = cx.dialect;
-    match dialect.member_domain(cx, expr, env, assigned)? {
-        Some(domain) => Ok(domain),
-        None => eval::eval(cx, expr, env, assigned),
-    }
+    let value = match dialect.member_domain(cx, expr, env, assigned)? {
+        Some(domain) => domain,
+        None => eval::eval(cx, expr, env, assigned)?,
+    };
+    ops::set_operand(cx, value)
 }
 
 /// `self.initial_choices(domain)`.
