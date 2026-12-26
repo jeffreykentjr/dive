@@ -1009,8 +1009,10 @@ mod history_controls {
 
     #[test]
     fn every_polynomial_must_agree_on_admission() -> Result<(), EvalError> {
-        let mut history = History::default();
-        history.next = true;
+        let mut history = History {
+            next: true,
+            ..History::default()
+        };
         let key = |n, fingerprints| Key {
             values: vec![Value::Int(n)],
             fingerprints,
