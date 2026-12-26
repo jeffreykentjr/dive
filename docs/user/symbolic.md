@@ -664,8 +664,9 @@ dive validate-trace Counter.tla --trace path.json
 
 The checker follows one execution to the last nonempty layer, so it can
 save a shorter path if no execution reaches the bound. If a check finds a
-violation, the file contains that counterexample. Each saved trace passes
-independent validation. If no initial state is admitted and there is no
+violation, the file contains that counterexample. The row gives the path in
+`example_trace_file` for an ordinary execution or `trace_file` for a
+counterexample. Each saved trace passes independent validation. If no initial state is admitted and there is no
 violation, the row reports `example_available: false` and writes no trace.
 Use a separate file for a path receipt. The example does not change the
 receipt or the verdict. Choose either `--example-trace` or `--trace`.

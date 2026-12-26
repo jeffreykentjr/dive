@@ -86,6 +86,13 @@ fn the_longest_admitted_example_replays() -> Checked {
             continue;
         }
         assert_eq!(report["trace_validated"], true, "{report}");
+        let key = if code == 0 {
+            "example_trace_file"
+        } else {
+            "trace_file"
+        };
+        assert_eq!(report[key], "path.json");
+        assert_eq!(report.get("trace_file").is_some(), code != 0);
         let saved: Value = serde_json::from_slice(&std::fs::read(&trace)?)?;
         let states = saved["states"].as_array().ok_or("states")?;
         assert_eq!(states.len(), values.len());
@@ -135,6 +142,7 @@ fn a_path_example_is_separate_from_inputs_and_evidence() -> Checked {
         &["Path.tla"][..],
         &["Path.cfg"],
         &["a.json", "--trace", "t.json"],
+        &["a.json", "--example-trace", "b.json"],
         &["a.json", "--write-path-receipt", "./a.json"],
     ] {
         let out = dive(&dir, &[&args[..], extra].concat())?;

@@ -152,7 +152,14 @@ fn solve(
                 let mut raw = pyjson::dumps(&trace)?;
                 raw.push('\n');
                 outputs.push(stage(path, raw.as_bytes())?);
-                row.validated(Some(&python_path(path)), trace);
+                if answer.trace.is_some() {
+                    row.validated(Some(&python_path(path)), trace);
+                } else {
+                    // Only counterexamples use trace_file. An ordinary
+                    // behavior must never enter a violation export.
+                    row.insert("trace_validated", true)
+                        .insert("example_trace_file", python_path(path));
+                }
             }
             None => {
                 row.validated(None, trace);

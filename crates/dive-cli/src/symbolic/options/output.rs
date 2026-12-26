@@ -16,7 +16,13 @@ impl Family for Output {
     fn take(&mut self, argument: &mut Argument<'_, '_>, flags: &mut Flags) -> Result<bool, String> {
         match argument.key {
             "--example-trace" => {
-                self.example = Some(PathBuf::from(argument.value()?));
+                if self
+                    .example
+                    .replace(PathBuf::from(argument.value()?))
+                    .is_some()
+                {
+                    return Err("--example-trace given twice".to_owned());
+                }
                 flags.example_trace = true;
             }
             "--trace" => {
