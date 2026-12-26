@@ -1,0 +1,86 @@
+//! Invariant checks that need no edge comparison (#2073).
+
+use super::symbolic_golden::{Checked, check, evaluation, golden, inline, number, paths};
+use dive_api::symbolic::{Json, Status, Strategy};
+
+#[test]
+fn empty_graph_and_trivial_paths_match_tlc() -> Checked {
+    for (corpus, cases) in [
+        (
+            "graph-demand",
+            &[
+                "AbsentDemand",
+                "EmptyDemand",
+                "EmptyViolation",
+                "SelfDemand",
+                "SelfViolation",
+                "UndirectedSelf",
+            ][..],
+        ),
+        (
+            "graph-empty-product",
+            &[
+                "LazyEmptyProduct",
+                "LazyEmptyProductViolation",
+                "LazyNestedEmptyProduct",
+                "LazyReverseEmptyProduct",
+            ],
+        ),
+    ] {
+        for name in cases {
+            let expected = golden(corpus, name)?;
+            let violation = expected["verdict"] == "safety-violation";
+            if !violation {
+                assert_eq!(expected["verdict"], "success");
+            }
+            for strategy in [Strategy::Symbolic, Strategy::compiled(1), paths()] {
+                let (status, row) = check(corpus, name, strategy, false)?;
+                if violation {
+                    assert_eq!(status, Status::Violation, "{name}: {row:?}");
+                    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                } else {
+                    assert_eq!(status, Status::Success, "{name}: {row:?}");
+                }
+                if let Some(depth) = number(&row, "path_depth") {
+                    if violation {
+                        assert_eq!(depth, 2);
+                    }
+                } else {
+                    for (ours, theirs) in [
+                        ("generated", "states_generated"),
+                        ("distinct", "distinct_states"),
+                        ("depth", "depth"),
+                    ] {
+                        assert_eq!(
+                            number(&row, ours),
+                            expected["counts"][theirs].as_u64(),
+                            "{name}: {row:?}"
+                        );
+                    }
+                }
+            }
+            let (status, _) = check(corpus, name, Strategy::Symbolic, true)?;
+            assert_eq!(status, Status::Unsupported, "{name}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn later_edge_error_is_still_reached() -> Checked {
+    let (_, status, row) = inline(
+        "graph-late-edge",
+        r"---- MODULE Model ----
+EXTENDS Naturals
+G == INSTANCE Graphs
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+Next == x' = 1 - x
+Inv == G!IsStronglyConnected([node |-> {}, edge |-> {} \X {x, TRUE, 1 \div (1-x)}])
+====",
+        "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\n",
+    )?;
+    evaluation(status, &row, 76, true);
+    Ok(())
+}

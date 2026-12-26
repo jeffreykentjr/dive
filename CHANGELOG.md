@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic, path and compiled checks can decide connectivity from an empty or singleton node set, while still checking the graph’s edge expressions.
 - Symbolic, path and compiled checks can decide `ENABLED <<B>>_h` in an invariant when `B` leaves `h'` free. The TLC profile can replay and report TLC's error instead.
 - Symbolic and compiled searches can report a confirmed error reached on an inferred layout, including an out-of-bounds function or sequence read.
 - Compiled search reports a confirmed evaluation error with its TLC exit status. A canceled check leaves the trace destination untouched.

@@ -49,7 +49,7 @@ pub(super) fn std_op(
     let Expr::SetEnum(items) = &eval::node(cx.ir, nodes).ok()?.expr else {
         return None;
     };
-    if items.len() > usize::from(pair.is_some()) {
+    if !matches!((items.as_slice(), pair), ([], _) | ([_], Some(_))) {
         return None;
     }
     Some(cx.nested(|cx| {
@@ -70,7 +70,7 @@ pub(super) fn std_op(
         if cx.manager.is_false(&source) {
             return Ok(Value::Bool(source));
         }
-        let destination = ops::contains(cx, &b, &domain)?;
+        let destination = ops::narrowed(cx, &source, |cx| ops::contains(cx, &b, &domain))?;
         Ok(Value::Bool(cx.manager.and(&source, &destination)?))
     }))
 }

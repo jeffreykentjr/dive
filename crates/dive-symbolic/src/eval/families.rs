@@ -10,6 +10,7 @@
 //! | [`control`] | `Case`, `Label` |
 //! | [`enabled`] | `ENABLED` |
 //! | [`folds`] | folds over sets, functions, sequences and bags |
+//! | [`graphs`] | connectivity determined by the node set |
 //! | [`instances`] | `Subst`, `SubstRef`, `Selected` (`INSTANCE`) |
 //! | [`recursion`] | `RecFcn` |
 //! | [`sets`] | `UNION`, `IsFiniteSet` |

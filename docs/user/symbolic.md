@@ -392,6 +392,15 @@ When a search infers its finite layout from `Init`, it can confirm a
 reached error on that layout too. For example, an out-of-bounds sequence
 read on a successor can report exit 76 even without a `TypeInvariant`.
 
+For an invariant over a graph written as `[node |-> {x}, edge |-> edges]`,
+the default profile can check `AreConnectedIn(a, b, graph)` from the
+endpoints alone. Both must belong to the singleton node set. With no
+nodes, no endpoints are connected and `IsStronglyConnected` holds.
+The edge set may be a literal or an empty product of literals. Its
+elements and product factors must still evaluate successfully. These
+checks also support undirected `AreConnectedIn`. Larger graphs and the
+TLC profile can still return `unsupported`.
+
 In an invariant, `ENABLED <<B>>_h` can hold even if `B` leaves `h'`
 unassigned. The default profile lets that step change `h`, regardless of
 the finite layout. This works for a variable or a tuple of variables.

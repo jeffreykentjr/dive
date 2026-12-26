@@ -83,6 +83,8 @@ mod symbolic_fragment;
 mod symbolic_front_end;
 #[path = "../symbolic_golden/mod.rs"]
 mod symbolic_golden;
+#[path = "../symbolic_graphs.rs"]
+mod symbolic_graphs;
 #[path = "../symbolic_guarded_assignment.rs"]
 mod symbolic_guarded_assignment;
 #[path = "../symbolic_implies_equiv.rs"]
