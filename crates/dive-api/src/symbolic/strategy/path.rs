@@ -109,27 +109,7 @@ fn solve(
         }
         None => None,
     };
-    let mut manager = Manager::new(watch.limits())?;
-    let started = Instant::now();
-    let answer = if let Some(seed) = request.simulation_seed {
-        engine::simulate(
-            &mut manager,
-            input,
-            query,
-            watch.limits(),
-            &mut || started.elapsed().as_secs_f64(),
-            seed,
-        )?
-    } else {
-        engine::check_with_example(
-            &mut manager,
-            input,
-            query,
-            watch.limits(),
-            &mut || started.elapsed().as_secs_f64(),
-            request.example_trace.is_some(),
-        )?
-    };
+    let answer = explore(request, input, query, watch)?;
     let mut row = answer.result.clone();
     if let Some(expect) = &expect {
         if answer.trace.is_some() || !engine::same_receipt(expect, &binding, &answer.result) {
@@ -775,5 +755,34 @@ Partial == 1 \div x = 1
         let outcome = check(&request, &mut |row| printed.push(row.clone()));
         assert_eq!(outcome, Ok(Outcome::Done(Status::Stopped)));
         assert_eq!(reason(&printed[0]), "time limit");
+    }
+}
+
+fn explore(
+    request: &CheckRequest,
+    input: &SymbolicInput,
+    query: &Query<'_>,
+    watch: &Watch,
+) -> Result<engine::Answer, Error> {
+    let mut manager = Manager::new(watch.limits())?;
+    let started = Instant::now();
+    if let Some(seed) = request.simulation_seed {
+        engine::simulate(
+            &mut manager,
+            input,
+            query,
+            watch.limits(),
+            &mut || started.elapsed().as_secs_f64(),
+            seed,
+        )
+    } else {
+        engine::check_with_example(
+            &mut manager,
+            input,
+            query,
+            watch.limits(),
+            &mut || started.elapsed().as_secs_f64(),
+            request.example_trace.is_some(),
+        )
     }
 }
