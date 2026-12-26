@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- When you request several workers, `--strategy symbolic` reports `"workers_used": 1` on whole-value searches and proofs. `--strategy auto` reports the same when it chooses symbolic or occupancy.
 - Symbolic checks can finish recursive predicates whose base case uses short-circuit disjunction, conjunction or implication.
 - Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.
 - `--init NAME` and `--next NAME` check other initial and next-state predicates than the configuration names, for `dive check` and the symbolic strategies, and `dive validate-trace` replays with them. Both together replace a `SPECIFICATION`, except one with fairness under a `PROPERTY`, which is refused.

@@ -253,6 +253,10 @@ fn a_written_predicate_of_the_reached_states_verifies() -> Checked {
     let (status, row) = Folder::run(&verifying)?;
     assert_eq!(status, Status::Success, "{row:?}");
     assert_eq!(text(&row, "proof"), "inductive-safety", "{row:?}");
+    verifying.budget.image_threads = 4;
+    let (status, row) = Folder::run(&verifying)?;
+    assert_eq!(row.get("workers_used"), Some(&Json::from(1_u64)));
+    assert_eq!(status, Status::Success, "{row:?}");
     Ok(())
 }
 
@@ -275,6 +279,10 @@ fn routes_that_read_effects_as_exact_keep_the_refusal() -> Checked {
     let (status, row) = Folder::run(&proof)?;
     assert_eq!(status, Status::Success, "{row:?}");
     assert_eq!(text(&row, "layout"), "inferred", "{row:?}");
+    proof.budget.image_threads = 4;
+    let (status, row) = Folder::run(&proof)?;
+    assert_eq!(row.get("workers_used"), Some(&Json::from(1_u64)));
+    assert_eq!(status, Status::Success, "{row:?}");
     Ok(())
 }
 
@@ -315,6 +323,54 @@ fn a_record_layout_keeps_the_whole_values_route() -> Checked {
     let folder = Folder::new("record", RECORD, &format!("{CFG}INVARIANT TypeOK\n"))?;
     let row = folder.agrees()?;
     assert_eq!(text(&row, "encoding"), "whole-values", "{row:?}");
+    Ok(())
+}
+
+#[test]
+fn serial_routes_report_one_worker_when_more_are_requested() -> Checked {
+    let cfg = format!("{CFG}INVARIANT TypeOK\n");
+    let records = Folder::new("serial", RECORD, &cfg)?;
+    let bits = Folder::new("adaptive", UNREACHED, &format!("{cfg}INVARIANT Safe\n"))?;
+    for width in [1, 4] {
+        let expected = (width > 1).then(|| Json::from(1_u64));
+        let mut request = records.request(Strategy::Symbolic);
+        request.budget.image_threads = width;
+        let (status, row) = Folder::run(&request)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(text(&row, "encoding"), "whole-values");
+        assert_eq!(row.get("workers_used"), expected.as_ref());
+
+        let mut request = bits.request(Strategy::Symbolic);
+        request.budget.image_threads = width;
+        let (status, row) = Folder::run(&request)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert!(row.get("workers_used").is_none(), "{row:?}");
+        request.mode = Mode::ProveInductive;
+        let (status, row) = Folder::run(&request)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(row.get("workers_used"), expected.as_ref());
+    }
+    let mutant = RECORD.replace("====", "Safe == r.s # \"b\"\n====");
+    let violation = Folder::new("serial-failure", &mutant, &format!("{cfg}INVARIANT Safe\n"))?;
+    let mut request = violation.request(Strategy::Symbolic);
+    request.budget.image_threads = 4;
+    let (status, row) = Folder::run(&request)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(text(&row, "encoding"), "whole-values");
+    assert_eq!(row.get("workers_used"), Some(&Json::from(1_u64)));
+    violation.replay()
+}
+
+#[test]
+fn automatic_symbolic_search_is_serial() -> Checked {
+    let source = UNREACHED.replace("x # 2", "x < 2");
+    let folder = Folder::new("serial-auto", &source, &format!("{CFG}INVARIANT TypeOK\n"))?;
+    let mut request = folder.request(Strategy::auto(4));
+    request.trace = None;
+    let (status, row) = Folder::run(&request)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "strategy"), "symbolic");
+    assert_eq!(row.get("workers_used"), Some(&Json::from(1_u64)));
     Ok(())
 }
 
