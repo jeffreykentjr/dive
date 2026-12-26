@@ -2,7 +2,7 @@
 
 use crate::error::{Error, require};
 use crate::eval::{self};
-use dive_ir::{BuiltinOp, Expr, ExprId, JunctionKind, Level, OpRef, QuantKind, StdOp};
+use dive_ir::{BuiltinOp, Expr, ExprId, JunctionKind, Level, OpRef, QuantKind};
 
 /// The builtins a guard may apply: `=`, `/=`, `\in`, `\notin` and
 /// `\subseteq`.
@@ -161,17 +161,7 @@ pub(super) fn plain_guard(ir: &dive_ir::Ir, expr: ExprId) -> Result<bool, Error>
         Expr::Apply {
             callee: OpRef::Std(op),
             ..
-        } => matches!(
-            op,
-            StdOp::NaturalsLeq
-                | StdOp::NaturalsGeq
-                | StdOp::NaturalsLt
-                | StdOp::NaturalsGt
-                | StdOp::IntegersLeq
-                | StdOp::IntegersGeq
-                | StdOp::IntegersLt
-                | StdOp::IntegersGt
-        ),
+        } => eval::numeric::comparison(*op),
         Expr::Junction {
             kind: JunctionKind::And,
             items,

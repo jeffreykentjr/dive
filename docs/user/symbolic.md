@@ -324,8 +324,9 @@ operator. Each application calls the definition passed. A `LET` operator or
 variables, `LET` values and `@`, as they stand there, wherever it is
 applied. Under `--compat=tlc`, a closure that reads `@` from another
 update is refused as `@ in a LET operator or LAMBDA applied under another
-EXCEPT update`. A built-in or standard operator passed as an argument is refused
-as `operator argument`.
+EXCEPT update`. The integer comparisons `<`, `>`, `<=` and `>=` can also be
+passed as arguments, for example in `Ordered(<, Keys)`. Other standard or built-in
+operators passed to user definitions are refused as `operator argument`.
 
 A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.

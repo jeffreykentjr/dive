@@ -336,6 +336,9 @@ pub fn apply(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
+    if let Some(comparison) = env.comparison(op) {
+        return super::numeric::apply_std(cx, comparison, args, env, assigned);
+    }
     let (bound, through) = callee(cx, op, env)?;
     // A configured value replaces the definition, also where it is applied
     // by name: the root module's `Nat` beside an `INSTANCE` copy of it.
@@ -557,17 +560,16 @@ fn call_frame(
                             None => frame.bind_lazy(Slot(slot), Lazy::new(*expr, env.clone())),
                         }
                     }
-                    // A user definition, a `LAMBDA` or a parameter passed on is
-                    // bound with the frame it encloses; any other operator argument
-                    // is refused.
-                    Arg::Op {
-                        op: op @ (OpRef::Def(_) | OpRef::Param(_)),
-                        ..
-                    } => {
-                        let (bound, _) = callee(cx, op, env)?;
-                        operators.insert(Slot(slot), bound);
+                    Arg::Op { op, .. } => {
+                        if let Some(comparison) = env.comparison(op) {
+                            frame.bind_comparison(Slot(slot), comparison);
+                        } else if matches!(op, OpRef::Def(_) | OpRef::Param(_)) {
+                            let (bound, _) = callee(cx, op, env)?;
+                            operators.insert(Slot(slot), bound);
+                        } else {
+                            return Err(Error::refusal("operator argument"));
+                        }
                     }
-                    Arg::Op { .. } => return Err(Error::refusal("operator argument")),
                 }
             }
             Ok(())

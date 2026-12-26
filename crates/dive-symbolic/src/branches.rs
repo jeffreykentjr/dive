@@ -192,10 +192,9 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         // `ENABLED` and the action operators are other nodes, taken below.
         // The evaluator refuses an operator it does not implement by name,
         // a value that is not Boolean, and a next-state value not assigned.
-        Expr::Apply {
-            callee: OpRef::Std(_),
-            ..
-        } => {
+        Expr::Apply { callee, .. }
+            if matches!(callee, OpRef::Std(_)) || call.env.comparison(callee).is_some() =>
+        {
             return yield_guard(cx, call, emit);
         }
         // TLC evaluates a constant-level module definition without
