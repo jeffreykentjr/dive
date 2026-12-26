@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check` and `dive validate-trace` decide `WF`, `SF` and `ENABLED <<A>>_v` correctly in an instantiated module when `INSTANCE` renames a variable of `v`, as in `INSTANCE Abs WITH v <- x`. In the default profile, `dive check` could report success for a violated property or a violation for a property that holds, and `dive validate-trace` could accept a wrong counterexample.
 - Symbolic and compiled searches test a Boolean guard once after the last assignment in `Next`. They could refuse a disjunction when both arms held.
 
 - A Boolean operator argument or `LET` value in a symbolic action can short-circuit before a recursive call, even during binding.

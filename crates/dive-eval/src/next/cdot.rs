@@ -494,6 +494,14 @@ impl Enab {
             if !s1.is_empty() {
                 return core.unproved_composition();
             }
+            // The composed successor assigns every root variable, so nothing is
+            // free. A subscript in an INSTANCE may still look for its own name.
+            let complete = Enab {
+                core: core.clone(),
+                s0: self.s0.clone(),
+                fairness: self.fairness,
+                outer: None,
+            };
             for intermediate in core.bounded_cdot_intermediates(env, &self.s0, a, b)? {
                 for successor in core.bounded_cdot_tail(env, intermediate, b)? {
                     core.loop_work()?;
@@ -504,7 +512,7 @@ impl Enab {
                         };
                         named = named.with(&core.ir.decl(*declaration).name, value.clone());
                     }
-                    if let Some(successor) = self.cont(acts, named)? {
+                    if let Some(successor) = complete.cont(acts, named)? {
                         return Ok(Some(successor));
                     }
                 }
@@ -526,6 +534,7 @@ impl Enab {
                 core: core.clone(),
                 s0: StateRef::Vals(t),
                 fairness: self.fairness,
+                outer: self.outer.clone(),
             };
             if let Some(s2) = en.enabled(b, acts, env, s1.clone())? {
                 return Ok(Some(s2));

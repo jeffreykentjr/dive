@@ -615,3 +615,66 @@ fn pinned_hidden_lazy_cache_queries_preserve_default_primary_outcomes() {
         }
     }
 }
+
+/// `ENABLED <<v' = 0>>_v` through `v <- x` asks whether `v` is nonzero. An
+/// argument or a `LET` value bound outside the `ENABLED` applies the
+/// substitution to its own primed variables only (TLC stops on the other
+/// name), so the free-variable rule must not answer TRUE there (#2504).
+#[test]
+fn renamed_subscripts_are_free_only_when_their_own_name_is_unassigned() {
+    let text = r"---- MODULE Renamed ----
+EXTENDS Naturals
+VARIABLE x
+---- MODULE Abs ----
+VARIABLE v
+Set == v' = 0
+Direct == ENABLED <<Set>>_v
+Tuple == ENABLED <<Set>>_<<v>>
+Free == ENABLED <<v = v>>_v
+FreeArgument(k) == ENABLED <<k = k>>_v
+Can(A) == ENABLED <<A>>_v
+Action == Can(Set)
+Subscript == LET t == v IN ENABLED <<Set>>_t
+Inner == LET A == Set IN ENABLED <<A>>_v
+====
+A == INSTANCE Abs WITH v <- x
+Direct == A!Direct
+Tuple == A!Tuple
+Free == A!Free
+FreeArgument == A!FreeArgument(1)
+Within == ENABLED (A!Direct /\ x' = 0)
+Action == A!Action
+Subscript == A!Subscript
+Inner == A!Inner
+NestedAction == ENABLED (A!Action /\ x' = 0)
+NestedSubscript == ENABLED (A!Subscript /\ x' = 0)
+NestedInner == ENABLED (A!Inner /\ x' = 0)
+====
+";
+    let analysis = dive_sema::analyze_source("Renamed.tla", text, &dive_sema::Options::default());
+    assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
+    let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+    let ev = Evaluator::new(Model::new(ir), Options::dive()).expect("evaluator");
+    let at = |name: &str, x: i64| {
+        let def = ev.ir().root_def(name).expect(name);
+        ev.eval_def(def, &St::state(Arc::from([Some(x.into())])))
+    };
+    for x in [0, 1] {
+        for name in ["Direct", "Tuple", "Within"] {
+            assert_eq!(at(name, x).expect(name), Value::Bool(x != 0), "{name} {x}");
+        }
+        for name in ["Free", "FreeArgument"] {
+            assert_eq!(at(name, x).expect(name), Value::TRUE, "{name} {x}");
+        }
+    }
+    for name in [
+        "Action",
+        "Subscript",
+        "Inner",
+        "NestedAction",
+        "NestedSubscript",
+        "NestedInner",
+    ] {
+        assert_ne!(at(name, 0).ok(), Some(Value::TRUE), "{name}");
+    }
+}

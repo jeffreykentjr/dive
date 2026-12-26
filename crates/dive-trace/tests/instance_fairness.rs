@@ -134,3 +134,160 @@ fn word_states(model: &dive_model::Model, values: &[(bool, bool)]) -> Vec<dive_t
         })
         .collect()
 }
+
+/// Fairness of `v' = 0` or `v' = 1` written in modules whose
+/// variables an `INSTANCE` renames, beside the same condition in the root.
+const RENAMED: &str = r"---- MODULE Renamed ----
+EXTENDS Naturals
+VARIABLES x, y
+---- MODULE Abs ----
+VARIABLES v, w
+vs == <<v>>
+Id(z) == z
+Set(e) == v' = e
+Weak(e) == WF_v(Set(e))
+Strong(e) == SF_v(Set(e))
+WeakTuple(e) == WF_<<v>>(Set(e))
+WeakDefined(e) == WF_vs(Set(e))
+WeakApplied(e) == WF_(Id(v))(Set(e))
+WeakLet(e) == LET t == v IN WF_t(Set(e))
+StrongLet(e) == LET A == Set(e) IN SF_v(A)
+====
+---- MODULE Mid ----
+VARIABLES p, q
+B == INSTANCE Abs WITH v <- p, w <- q
+Weak(e) == B!Weak(e)
+WeakHere(e) == WF_p(B!Set(e))
+====
+A == INSTANCE Abs WITH v <- x, w <- y
+Twice == INSTANCE Abs WITH v <- x, w <- x
+Param(k) == INSTANCE Abs WITH v <- x, w <- k
+Nested == INSTANCE Mid WITH p <- x, q <- y
+Init == x \in 0..1 /\ y = 0
+Next == x' \in {x, 1 - x} /\ y' = y
+Spec == Init /\ [][Next]_<<x, y>>
+Zero == WF_x(x' = 0)
+One == WF_x(x' = 1)
+RenamedZero == A!Weak(0)
+RenamedOne == A!Weak(1)
+====
+";
+
+fn renamed(property: &str, options: &BindOptions) -> dive_model::Model {
+    renamed_source(RENAMED, property, options)
+}
+
+fn renamed_source(source: &str, property: &str, options: &BindOptions) -> dive_model::Model {
+    let analysis = dive_sema::analyze_source("Renamed.tla", source, &dive_sema::Options::default());
+    assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
+    let config = dive_config::parse(&format!(
+        "SPECIFICATION Spec\nCHECK_DEADLOCK FALSE\nPROPERTY {property}\n"
+    ))
+    .into_config()
+    .expect("config");
+    let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+    dive_model::bind(ir, &config, options).expect("model")
+}
+
+fn renamed_lasso(property: &str, xs: &[i64]) -> Trace {
+    Trace {
+        labels: vec![None; xs.len()],
+        length: Some(xs.len()),
+        states: xs
+            .iter()
+            .map(|&x| Arc::from([Some(x.into()), Some(0.into())]))
+            .collect(),
+        ending: Ending::Lasso { back_to: 0 },
+        properties: vec![property.into()],
+        concrete_closure: false,
+        shift: None,
+        trace_number: None,
+        view_closure: false,
+        simulation: false,
+        witnesses: Vec::new(),
+        draws: Vec::new(),
+    }
+}
+
+/// A true lasso is accepted, and a lasso of a behavior the renamed fairness
+/// allows is rejected, whether it is claimed directly or made by changing a
+/// state of a true one (#2504).
+#[test]
+fn renamed_instance_fairness_accepts_true_lassos_and_rejects_corrupted_ones() {
+    for options in [BindOptions::tlc(), BindOptions::dive()] {
+        for (property, violated, others) in [
+            ("RenamedZero", vec![1], [vec![0], vec![0, 1], vec![1, 0]]),
+            ("RenamedOne", vec![0], [vec![1], vec![0, 1], vec![1, 0]]),
+        ] {
+            let model = renamed(property, &options);
+            let truth = renamed_lasso(property, &violated);
+            assert_eq!(
+                dive_trace::validate(&model, &truth).validation,
+                Validation::Valid,
+                "{property}"
+            );
+            for xs in others {
+                let result = dive_trace::validate(&model, &renamed_lasso(property, &xs));
+                assert!(
+                    matches!(&result.validation, Validation::Invalid(f) if f.check == Check::Temporal),
+                    "{property} {xs:?}: {result:?}"
+                );
+            }
+            let mut corrupted = truth.to_doc(&model).expect("document");
+            corrupted.states[0]["x"] = json!(1 - violated[0]);
+            let result = dive_trace::validate_doc(&model, &corrupted, &[]).0;
+            assert!(
+                matches!(&result.validation, Validation::Invalid(f) if f.check == Check::Temporal),
+                "{property}: {result:?}"
+            );
+        }
+    }
+}
+
+/// Every way of writing the condition through an instance has the truth of
+/// the condition written in the root.
+#[test]
+fn renamed_instance_fairness_has_the_truth_of_the_direct_condition() {
+    let forms = [
+        "A!Weak",
+        "A!Strong",
+        "A!WeakTuple",
+        "A!WeakDefined",
+        "A!WeakApplied",
+        "A!WeakLet",
+        "A!StrongLet",
+        "Twice!Weak",
+        "Param(2)!Weak",
+        "Nested!Weak",
+        "Nested!WeakHere",
+    ];
+    for (profile, options) in [("tlc", BindOptions::tlc()), ("dive", BindOptions::dive())] {
+        for target in [0, 1] {
+            for form in forms {
+                let source = RENAMED.replace(
+                    "RenamedOne == A!Weak(1)",
+                    &format!("RenamedOne == {form}({target})"),
+                );
+                let model = renamed_source(&source, "RenamedOne", &options);
+                for xs in [vec![0], vec![1], vec![0, 1], vec![1, 0], vec![0, 0, 1]] {
+                    let holds = xs != [1 - target];
+                    let direct = if target == 0 { "Zero" } else { "One" };
+                    for name in ["RenamedOne", direct] {
+                        let def = model.ir.root_def(name).expect(name);
+                        let predicate = Pred::new(
+                            model.ir.def(def).body,
+                            model.evaluator.scope(def).expect("scope"),
+                        );
+                        let states = renamed_lasso(name, &xs).states;
+                        assert_eq!(
+                            dive_trace::temporal::evaluate_lasso(&model, &predicate, &states, 0)
+                                .map(|truth| truth[0]),
+                            Ok(holds),
+                            "{profile} {form}({target}) as {name} on {xs:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
