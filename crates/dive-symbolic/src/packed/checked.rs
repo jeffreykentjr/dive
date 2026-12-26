@@ -1,0 +1,110 @@
+//! Packed checks for operators defined only on part of the layout.
+//!
+//! Each predicate describes source rows on which evaluation fails. State
+//! predicates apply even on rows a state constraint excludes. An action
+//! predicate only applies when expanding a row.
+
+use super::lower::{self, WeightedProgram};
+use super::program::{Dag, Edge, Program};
+use super::{search, witness};
+use crate::bdd::Bit;
+use crate::error::Error;
+use crate::limits::Limits;
+use crate::model::Cx;
+
+#[derive(Debug)]
+pub(super) struct Failure {
+    pub(super) reason: String,
+    pub(super) dag: Dag,
+    pub(super) root: Edge,
+}
+
+pub(super) fn check(failures: &[Failure], row: u64) -> Result<(), Error> {
+    for failure in failures {
+        if failure.dag.holds(failure.root, row) {
+            return Err(Error::refusal(format!(
+                "compiled search with a partial operator that can fail: {}",
+                failure.reason
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Checks {
+    pub(super) invariant: Vec<Failure>,
+    pub(super) action: Vec<Failure>,
+}
+
+/// A packed program that checks partial operators as it searches. The
+/// underlying program stays private so a search cannot omit the checks.
+#[derive(Debug)]
+pub struct CheckedProgram {
+    pub(super) weighted: WeightedProgram,
+    pub(super) checks: Checks,
+}
+
+impl From<Program> for CheckedProgram {
+    fn from(program: Program) -> Self {
+        Self {
+            weighted: program.into(),
+            checks: Checks::default(),
+        }
+    }
+}
+
+impl CheckedProgram {
+    /// Lowers a bound model with the multiplicities of [`lower::lower_weighted`]
+    /// and the predicates for partial operators.
+    ///
+    /// # Errors
+    /// The same layout and size limits as [`lower::lower_weighted`].
+    /// The decision node limit includes the extra predicates.
+    ///
+    /// ```
+    /// # use dive_symbolic::{Error, model::Cx, packed::checked::CheckedProgram};
+    /// # fn run(cx: &mut Cx<'_>) -> Result<(), Error> {
+    /// let program = CheckedProgram::lower(cx)?;
+    /// let result = program.search_within(1, 100_000, cx.limits)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn lower(cx: &mut Cx<'_>) -> Result<Self, Error> {
+        let mut checks = Checks::default();
+        let weighted = lower::lower_program(cx, true, Some(&mut checks))?;
+        Ok(Self { weighted, checks })
+    }
+
+    /// The state bits from least to most significant packed position.
+    #[must_use]
+    pub fn bits(&self) -> &[Bit] {
+        &self.weighted.program.bits
+    }
+
+    /// The dense membership capacity in bits, or zero for a sparse search.
+    #[must_use]
+    pub fn membership_bits(&self) -> u64 {
+        self.weighted.program.membership_bits
+    }
+
+    /// The space reserved for the dense membership table in bytes.
+    #[must_use]
+    pub fn bitset_bytes(&self) -> u64 {
+        search::bitset_bytes(&self.weighted.program)
+    }
+
+    /// Reconstructs a finding of [`Self::search_within`]. The search
+    /// already checked the rows through the reported layer.
+    ///
+    /// # Errors
+    /// As [`witness::witness`].
+    pub fn witness(
+        &self,
+        depth: usize,
+        property: usize,
+        limits: &Limits,
+    ) -> Result<Vec<u64>, Error> {
+        witness::witness(&self.weighted.program, depth, property, limits)
+    }
+}

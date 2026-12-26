@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use dive_bdd::{BddNode, Var};
 
+use super::checked::{Checks, Failure};
 use super::program::{Action, Dag, Edge, Node, Program, Property};
 use super::rank;
 use crate::allocate::{Plan, TableOrder};
@@ -175,6 +176,25 @@ impl Lowering {
         let mut dag = Dag::default();
         let holds = self.edge(manager, f, &mut OrderedMap::new(), &mut dag)?;
         Ok((dag, holds))
+    }
+
+    fn failures(
+        &mut self,
+        manager: &mut Manager,
+        recorded: &OrderedMap<String, Bdd>,
+    ) -> Result<Vec<Failure>, Error> {
+        let mut failures = Vec::new();
+        for (reason, bad) in recorded.iter() {
+            if !manager.is_false(bad) {
+                let (dag, root) = self.predicate(manager, bad)?;
+                failures.push(Failure {
+                    reason: reason.clone(),
+                    dag,
+                    root,
+                });
+            }
+        }
+        Ok(failures)
     }
 
     /// The checked invariants that some row can violate.
@@ -350,7 +370,7 @@ impl WeightedProgram {
 ///
 /// As [`lower`], applying the action and node limits to the emitted program.
 pub fn lower_weighted(cx: &mut Cx<'_>) -> Result<WeightedProgram, Error> {
-    lower_program(cx, true)
+    lower_program(cx, true, None)
 }
 
 /// The packed program of the bound model (`Rust(model).emit(..)`).
@@ -366,14 +386,20 @@ pub fn lower_weighted(cx: &mut Cx<'_>) -> Result<WeightedProgram, Error> {
 /// compiled ranks` and `exact dense orbit membership exceeds 8 GiB`. Or a
 /// stop.
 pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
-    Ok(lower_program(cx, false)?.program)
+    Ok(lower_program(cx, false, None)?.program)
 }
 
-fn lower_program(cx: &mut Cx<'_>, weighted: bool) -> Result<WeightedProgram, Error> {
-    // A recorded partial operator is checked on the diagrams of the reached
-    // states, which a compiled search does not keep.
-    cx.model
-        .require_no_partials(cx.manager, "compiled search")?;
+pub(super) fn lower_program(
+    cx: &mut Cx<'_>,
+    weighted: bool,
+    checks: Option<&mut Checks>,
+) -> Result<WeightedProgram, Error> {
+    // Flat programs do not carry fault guards. Checking one representative
+    // of an orbit would need a proof that every failure respects symmetry.
+    if checks.is_none() || cx.model.symmetry {
+        cx.model
+            .require_no_partials(cx.manager, "compiled search")?;
+    }
     let model = &*cx.model;
     let manager = &mut *cx.manager;
 
@@ -422,6 +448,10 @@ fn lower_program(cx: &mut Cx<'_>, weighted: bool) -> Result<WeightedProgram, Err
     initials.sort_unstable();
     let (actions, weights) = lowering.actions(manager, &model.effects, weighted)?;
     let properties = lowering.properties(manager, &model.properties)?;
+    if let Some(checks) = checks {
+        checks.invariant = lowering.failures(manager, &model.invariant_partials)?;
+        checks.action = lowering.failures(manager, &model.action_partials)?;
+    }
     let constraint = if manager.is_true(&model.constraint) {
         None
     } else {

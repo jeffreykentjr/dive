@@ -41,6 +41,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
+use super::checked::{self, CheckedProgram, Failure};
 use super::lower::WeightedProgram;
 use super::program::Program;
 use super::rank::{self, RANK_MISSING};
@@ -320,10 +321,18 @@ enum Halt {
     Error(Error),
 }
 
+/// Extra data of a lowered program, empty for a flat search.
+#[derive(Clone, Copy, Default)]
+struct RowChecks<'a> {
+    weights: &'a [u64],
+    invariant: &'a [Failure],
+    action: &'a [Failure],
+}
+
 /// One part of a layer: the worker's `Search`.
 struct Wave<'a> {
     program: &'a Program,
-    weights: &'a [u64],
+    checks: RowChecks<'a>,
     seen: &'a Seen,
     next: Vec<u64>,
     // At most 2^63 rows, each enabling at most u64::MAX witnesses.
@@ -337,10 +346,10 @@ struct Wave<'a> {
 }
 
 impl<'a> Wave<'a> {
-    fn new(program: &'a Program, weights: &'a [u64], seen: &'a Seen, next: Vec<u64>) -> Self {
+    fn new(program: &'a Program, checks: RowChecks<'a>, seen: &'a Seen, next: Vec<u64>) -> Self {
         Self {
             program,
-            weights,
+            checks,
             seen,
             next,
             generated: 0,
@@ -352,6 +361,9 @@ impl<'a> Wave<'a> {
     }
 
     fn emit(&mut self, row: u64, weight: u64) -> Result<(), Error> {
+        // Invariants and constraints run on a generated row even when
+        // it is subsequently excluded by the constraint.
+        checked::check(self.checks.invariant, row)?;
         self.generated += u128::from(weight);
         if !self.program.admits(row) {
             // As TLC: the invariants are checked, and nothing else is done.
@@ -377,12 +389,18 @@ impl<'a> Wave<'a> {
     }
 
     fn expand(&mut self, row: u64) -> Result<(), Error> {
+        checked::check(self.checks.action, row)?;
         if self.program.leaves(row) {
             self.left = true;
             return Ok(());
         }
         let before = self.generated;
-        let weights = self.weights.iter().copied().chain(std::iter::repeat(1));
+        let weights = self
+            .checks
+            .weights
+            .iter()
+            .copied()
+            .chain(std::iter::repeat(1));
         for (action, weight) in self.program.actions.iter().zip(weights) {
             if let Some(next) = action.successor(row, self.program.word) {
                 self.emit(next, weight)?;
@@ -452,7 +470,7 @@ fn halted(halts: impl IntoIterator<Item = Halt>) -> Error {
 /// threads; the number of threads used and the combined wave.
 fn parallel<'a>(
     program: &'a Program,
-    weights: &'a [u64],
+    checks: RowChecks<'a>,
     seen: &'a Seen,
     current: &[u64],
     spare: Vec<u64>,
@@ -470,7 +488,7 @@ fn parallel<'a>(
         let mut spawned = Ok(());
         for chunk in chunks {
             let worker = thread::Builder::new().spawn_scoped(scope, move || {
-                let mut wave = Wave::new(program, weights, seen, Vec::new());
+                let mut wave = Wave::new(program, checks, seen, Vec::new());
                 wave.expand_all(chunk, limits, stop).map(|()| wave)
             });
             if let Ok(handle) = worker {
@@ -481,7 +499,7 @@ fn parallel<'a>(
                 break;
             }
         }
-        let mut combined = Wave::new(program, weights, seen, spare);
+        let mut combined = Wave::new(program, checks, seen, spare);
         let mut halts = Vec::new();
         if spawned.is_ok()
             && let Err(halt) = combined.expand_all(first, limits, stop)
@@ -578,7 +596,7 @@ pub fn search_within(
     rows: u64,
     limits: &Limits,
 ) -> Result<Outcome, Error> {
-    search_inner(program, &[], workers, rows, limits)
+    search_inner(program, RowChecks::default(), workers, rows, limits)
 }
 
 impl WeightedProgram {
@@ -590,13 +608,34 @@ impl WeightedProgram {
     /// As [`search`]. A successful search whose generated count would
     /// exceed 64 bits stops instead.
     pub fn search_within(&self, workers: u8, rows: u64, limits: &Limits) -> Result<Outcome, Error> {
-        search_inner(&self.program, &self.weights, workers, rows, limits)
+        let checks = RowChecks {
+            weights: &self.weights,
+            ..RowChecks::default()
+        };
+        search_inner(&self.program, checks, workers, rows, limits)
+    }
+}
+
+impl CheckedProgram {
+    /// Searches with exact action multiplicities and checks partial
+    /// operators on generated or expanded rows as appropriate.
+    ///
+    /// # Errors
+    /// As [`WeightedProgram::search_within`], also refusing a reached
+    /// partial operator with its evaluation error.
+    pub fn search_within(&self, workers: u8, rows: u64, limits: &Limits) -> Result<Outcome, Error> {
+        let checks = RowChecks {
+            weights: &self.weighted.weights,
+            invariant: &self.checks.invariant,
+            action: &self.checks.action,
+        };
+        search_inner(&self.weighted.program, checks, workers, rows, limits)
     }
 }
 
 fn search_inner(
     program: &Program,
-    weights: &[u64],
+    checks: RowChecks<'_>,
     workers: u8,
     rows: u64,
     limits: &Limits,
@@ -605,7 +644,7 @@ fn search_inner(
     let seen = Seen::new(program, rows)?;
     limits.check()?;
 
-    let mut wave = Wave::new(program, weights, &seen, Vec::new());
+    let mut wave = Wave::new(program, checks, &seen, Vec::new());
     for &row in &program.initials {
         wave.emit(row, 1)?;
     }
@@ -628,12 +667,11 @@ fn search_inner(
     while !current.is_empty() {
         depth += 1;
         wave = if current.len() > PARALLEL_ROWS && workers > 1 {
-            let (width, wave) =
-                parallel(program, weights, &seen, &current, spare, workers, limits)?;
+            let (width, wave) = parallel(program, checks, &seen, &current, spare, workers, limits)?;
             used = used.max(width);
             wave
         } else {
-            let mut wave = Wave::new(program, weights, &seen, spare);
+            let mut wave = Wave::new(program, checks, &seen, spare);
             wave.expand_all(&current, limits, &stop)
                 .map_err(|halt| halted([halt]))?;
             wave

@@ -506,10 +506,10 @@ fn a_deadlock_before_a_failing_invariant_agrees_with_core() -> Checked {
     folder.replay()
 }
 
-/// The compiled search keeps no diagrams of the reached states to check a
-/// recorded partial operator against, so it refuses one by name.
+/// Generated rows are checked for invariant failures even when they
+/// cannot be expanded. Action failures only apply to admitted rows.
 #[test]
-fn the_compiled_search_refuses_a_recorded_partial_operator() -> Checked {
+fn the_compiled_search_checks_partial_operators_on_reached_rows() -> Checked {
     for (name, module, cfg) in [
         ("compiled-smokers", smokers(""), CFG.to_owned()),
         (
@@ -517,17 +517,70 @@ fn the_compiled_search_refuses_a_recorded_partial_operator() -> Checked {
             modulus(TOGGLE),
             format!("{CFG}INVARIANT Safe\n"),
         ),
+        (
+            "compiled-excluded",
+            smokers(CLEAR),
+            format!("{CFG}CONSTRAINT OneOn\n"),
+        ),
+    ] {
+        let folder = Folder::new(name, &module, &cfg)?;
+        let core = folder.core()?;
+        assert_eq!(core["verdict"], "success", "{core}");
+        for workers in [1, 4] {
+            let (status, row) = folder.exact(Strategy::compiled(workers))?;
+            assert_eq!(status, Status::Success, "{name}: {row:?}");
+            for key in ["distinct", "generated", "depth"] {
+                assert_eq!(row.get(key), Some(&number(&core, key)?), "{key}: {core}");
+            }
+        }
+    }
+    for (name, module, cfg, reason) in [
+        ("compiled-clear", smokers(CLEAR), CFG.to_owned(), NO_WITNESS),
+        (
+            "compiled-primed",
+            PRIMED.to_owned(),
+            CFG.to_owned(),
+            NO_WITNESS,
+        ),
+        (
+            "compiled-reached",
+            modulus(CLIMB),
+            format!("{CFG}INVARIANT Safe\n"),
+            MODULUS,
+        ),
+        (
+            "compiled-rejected",
+            modulus(CLIMB),
+            format!("{CFG}INVARIANT Safe\nCONSTRAINT Small\n"),
+            MODULUS,
+        ),
     ] {
         let folder = Folder::new(name, &module, &cfg)?;
         let (status, row) = folder.exact(Strategy::compiled(1))?;
         assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
-        assert!(
-            text(&row, "reason")
-                .starts_with("compiled search with a partial operator that can fail: "),
-            "{name}: {row:?}"
+        assert_eq!(
+            text(&row, "reason"),
+            format!("compiled search with a partial operator that can fail: {reason}"),
+            "{name}"
         );
     }
     Ok(())
+}
+
+#[test]
+fn the_compiled_search_replays_a_violation_beside_an_unreached_fault() -> Checked {
+    let folder = Folder::new(
+        "compiled-not-three",
+        &smokers(""),
+        &format!("{CFG}INVARIANT NotThree\n"),
+    )?;
+    let core = folder.core()?;
+    let (status, row) = folder.exact(Strategy::compiled(1))?;
+    assert_eq!(core["verdict"], "invariant-violation", "{core}");
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(row.get("depth"), Some(&number(&core, "depth")?), "{core}");
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    folder.replay()
 }
 
 /// A direct induction checks every state of its candidate, the
