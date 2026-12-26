@@ -48,6 +48,7 @@ use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
 use crate::eval::comprehension::{Checkpoint, read_or_defer};
+use crate::eval::families::sets::{align_sets, set_operand, subset_operand};
 use crate::eval::named_sets;
 use crate::input::Profile;
 use crate::model::{
@@ -1749,6 +1750,7 @@ pub fn if_then_else(
     let then = ops::narrowed(cx, &condition, |cx| eval::eval(cx, then, env, assigned))?;
     let otherwise = cx.manager.not(&condition)?;
     let other = ops::narrowed(cx, &otherwise, |cx| eval::eval(cx, other, env, assigned))?;
+    let (then, other) = align_sets(cx, then, other)?;
     ops::select(cx, &condition, &then, &other)
 }
 
@@ -2300,7 +2302,7 @@ pub fn builtin(
     };
     let a = read(cx, first)?;
     if op == BuiltinOp::PowerSet {
-        return Ok(Value::powerset(a));
+        return Ok(Value::powerset(set_operand(cx, a)?));
     }
     if op == BuiltinOp::Domain && rest.is_empty() {
         return super::domain::domain(cx, &a);
@@ -2325,11 +2327,13 @@ pub fn builtin(
         }));
     }
     if op == BuiltinOp::Subseteq && by_member(cx, second, Some(env))? {
+        let a = subset_operand(cx, &a)?;
         return subset_by_member(cx, &a, second, env, assigned);
     }
     let b = read(cx, second)?;
     match op {
         BuiltinOp::Eq | BuiltinOp::Neq => {
+            let (a, b) = align_sets(cx, a, b)?;
             let equal = dialect::same(cx, &a, &b)?;
             if op == BuiltinOp::Eq {
                 Ok(Value::Bool(equal))
@@ -2338,6 +2342,12 @@ pub fn builtin(
             }
         }
         BuiltinOp::In | BuiltinOp::NotIn => {
+            let b = set_operand(cx, b)?;
+            let a = if matches!(b, Value::PowerSet(_)) {
+                set_operand(cx, a)?
+            } else {
+                a
+            };
             let inside = ops::contains(cx, &a, &b)?;
             if op == BuiltinOp::In {
                 Ok(Value::Bool(inside))
@@ -2345,34 +2355,42 @@ pub fn builtin(
                 Ok(Value::Bool(cx.manager.not(&inside)?))
             }
         }
-        BuiltinOp::Subseteq => Ok(Value::Bool(ops::subset(cx, &a, &b)?)),
-        BuiltinOp::Cup | BuiltinOp::Cap | BuiltinOp::SetMinus => {
-            let (Value::Members(left), Value::Members(right)) = (&a, &b) else {
-                return Err(Error::refusal("set operation kind"));
-            };
-            ops::comparable([left.items.keys(), right.items.keys()])?;
-            let absent = cx.manager.constant(false);
-            let mut items = OrderedMap::new();
-            for key in ops::merged_keys(&left.items, &right.items) {
-                let u = left.items.get(key).unwrap_or(&absent);
-                let v = right.items.get(key).unwrap_or(&absent);
-                let when = match op {
-                    BuiltinOp::Cup => cx.manager.or(u, v)?,
-                    BuiltinOp::Cap => cx.manager.and(u, v)?,
-                    _ => {
-                        let outside = cx.manager.not(v)?;
-                        cx.manager.and(u, &outside)?
-                    }
-                };
-                items.insert(key.clone(), when);
-            }
-            let enumeration = if cx.model.reading_init || cx.model.enumerating {
-                set_enumeration(cx, op, left, right)?
-            } else {
-                Enumeration::Unproved
-            };
-            Ok(Members::new(items, enumeration).into())
+        BuiltinOp::Subseteq => {
+            let a = subset_operand(cx, &a)?;
+            let b = subset_operand(cx, &b)?;
+            Ok(Value::Bool(ops::subset(cx, &a, &b)?))
         }
+        BuiltinOp::Cup | BuiltinOp::Cap | BuiltinOp::SetMinus => set_operation(cx, op, a, b),
         _ => Err(Error::refusal(format!("IR builtin {}", builtin_name(op)))),
     }
+}
+
+/// Combine two sets pointwise, preserving their enumeration where needed.
+fn set_operation(cx: &mut Cx<'_>, op: BuiltinOp, a: Value, b: Value) -> Result<Value, Error> {
+    let (Value::Members(left), Value::Members(right)) = (set_operand(cx, a)?, set_operand(cx, b)?)
+    else {
+        return Err(Error::refusal("set operation kind"));
+    };
+    ops::comparable([left.items.keys(), right.items.keys()])?;
+    let absent = cx.manager.constant(false);
+    let mut items = OrderedMap::new();
+    for key in ops::merged_keys(&left.items, &right.items) {
+        let u = left.items.get(key).unwrap_or(&absent);
+        let v = right.items.get(key).unwrap_or(&absent);
+        let when = match op {
+            BuiltinOp::Cup => cx.manager.or(u, v)?,
+            BuiltinOp::Cap => cx.manager.and(u, v)?,
+            _ => {
+                let outside = cx.manager.not(v)?;
+                cx.manager.and(u, &outside)?
+            }
+        };
+        items.insert(key.clone(), when);
+    }
+    let enumeration = if cx.model.reading_init || cx.model.enumerating {
+        set_enumeration(cx, op, &left, &right)?
+    } else {
+        Enumeration::Unproved
+    };
+    Ok(Members::new(items, enumeration).into())
 }

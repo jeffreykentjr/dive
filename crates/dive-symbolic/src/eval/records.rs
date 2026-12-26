@@ -21,7 +21,7 @@ use crate::input::Profile;
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::ordered::OrderedMap;
-use crate::pyrepr::Key;
+use crate::pyrepr::{self, Key};
 use crate::value::{Atom, Enumeration, Function, FunctionSpace, Members, RecordSpace, Value};
 
 /// The most alternatives a record or record set may have.
@@ -80,6 +80,97 @@ pub fn record(
     Ok(Atom(items).into())
 }
 
+/// One key per distinct set value. Each branch fixes both presence
+/// and absence, so a proper subset never names the same choice. Splitting
+/// only the alternatives that can hold also handles correlated fields.
+fn set_field(cx: &mut Cx<'_>, set: &Members) -> Result<Value, Error> {
+    let live = set.items.iter().filter_map(|(key, when)| {
+        if cx.manager.is_false(when) {
+            None
+        } else {
+            Some(key.clone())
+        }
+    });
+    let keys = pyrepr::sorted(live)?;
+    ops::comparable([keys.iter()])?;
+    let mut choices = vec![(Vec::new(), cx.manager.constant(true))];
+    for key in keys {
+        let present = set
+            .items
+            .get(&key)
+            .ok_or_else(|| Error::Bug("missing set field member".to_owned()))?;
+        if cx.manager.is_true(present) {
+            for (elements, _) in &mut choices {
+                elements.push(key.clone());
+            }
+            continue;
+        }
+        let absent = cx.manager.not(present)?;
+        let mut next = Vec::new();
+        for (mut elements, when) in choices {
+            let excluded = cx.manager.and(&when, &absent)?;
+            let included = cx.manager.and(&when, present)?;
+            if !cx.manager.is_false(&excluded) {
+                next.push((elements.clone(), excluded));
+            }
+            if !cx.manager.is_false(&included) {
+                elements.push(key.clone());
+                next.push((elements, included));
+            }
+            require(
+                next.len() <= 1 << ops::SUBSET_ALPHABET,
+                "set field exceeds 4096 alternatives",
+            )?;
+        }
+        choices = next;
+    }
+    Ok(Atom::from_iter(
+        choices
+            .into_iter()
+            .map(|(members, when)| (Key::Subset(members), when)),
+    )
+    .into())
+}
+
+/// A record containing a set, read as a single member of a
+/// family of messages. Keep each field's condition on the record so a
+/// choice of sender cannot change which set that sender contributed.
+pub(crate) fn record_element(cx: &mut Cx<'_>, function: &Function) -> Result<Option<Value>, Error> {
+    if cx.model.doc.symmetry.is_some()
+        || !function.0.values().any(|v| matches!(v, Value::Members(_)))
+    {
+        return Ok(None);
+    }
+    let mut fields = Vec::with_capacity(function.0.len());
+    for (key, value) in function.0.iter() {
+        let Key::Str(name) = key else {
+            return Ok(None);
+        };
+        let item = match value {
+            Value::Members(set) => set_field(cx, set)?,
+            Value::Bool(flag) => ops::boolean_atom(cx, flag)?,
+            Value::Atom(_) => value.clone(),
+            _ => return Ok(None),
+        };
+        let Value::Atom(atom) = item else {
+            return Ok(None);
+        };
+        fields.push((name.clone(), atom));
+    }
+    fields.sort_by(|a, b| a.0.cmp(&b.0));
+    let factors: Vec<_> = fields.iter().map(|(_, item)| &item.0).collect();
+    let items = product(cx, &factors, RECORD_SIZE, |keys| {
+        Key::Record(
+            fields
+                .iter()
+                .map(|(name, _)| name.clone())
+                .zip(keys)
+                .collect(),
+        )
+    })?;
+    Ok(Some(Atom(items).into()))
+}
+
 /// `[f : S, ...]` (`RecordSet`): a set with one candidate per combination of
 /// the fields' candidates. Its enumeration is unique when no field set's
 /// enumeration is unproved.
@@ -116,8 +207,41 @@ pub fn record_set(
         let fields = names.into_iter().map(Key::Str).zip(values).collect();
         return Ok(Value::RecordSpace(std::rc::Rc::new(RecordSpace(fields))));
     }
+    combinations(cx, &names, &values)
+}
+
+/// Expand a record alphabet only when a subset needs one key per record.
+/// A variable holding one record keeps the fieldwise layout, including
+/// large powersets that cannot be enumerated as individual records.
+pub(crate) fn record_choices(cx: &mut Cx<'_>, space: &Value) -> Result<Option<Value>, Error> {
+    let Value::RecordSpace(record) = space else {
+        return Ok(None);
+    };
+    if !record
+        .0
+        .iter()
+        .all(|(_, value)| matches!(value, Value::Members(_) | Value::PowerSet(_)))
+    {
+        return Ok(None);
+    }
+    let mut names = Vec::with_capacity(record.0.len());
+    let mut values = Vec::with_capacity(record.0.len());
+    for (name, field) in &record.0 {
+        let Key::Str(name) = name else {
+            return Ok(None);
+        };
+        names.push(name.clone());
+        values.push(match field {
+            Value::PowerSet(power) => ops::subset_choices(cx, &power.domain)?,
+            other => other.clone(),
+        });
+    }
+    combinations(cx, &names, &values).map(Some)
+}
+
+fn combinations(cx: &mut Cx<'_>, names: &[String], values: &[Value]) -> Result<Value, Error> {
     let mut sets = Vec::with_capacity(values.len());
-    for value in &values {
+    for value in values {
         match value {
             Value::Members(set) => sets.push(&**set),
             _ => return Err(not_scalar()),
@@ -189,6 +313,17 @@ pub fn record_select(
     Ok(Atom(result).into())
 }
 
+/// Use the same message keys in a tuple or an append as in a set.
+/// Other functions keep their representation for the positional checks.
+pub(super) fn message_item(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error> {
+    if let Value::Function(fields) = &value
+        && let Some(record) = record_element(cx, fields)?
+    {
+        return Ok(record);
+    }
+    Ok(value)
+}
+
 /// `<<e, ...>>` (`Tuple`): a scalar with one alternative per combination
 /// of the components' alternatives. A Boolean component is a
 /// Boolean-valued scalar, as in a set.
@@ -210,7 +345,8 @@ pub fn tuple(
     )?;
     let mut values = Vec::with_capacity(items.len());
     for &item in items {
-        let mut value = eval::eval(cx, item, env, assigned)?;
+        let value = eval::eval(cx, item, env, assigned)?;
+        let mut value = message_item(cx, value)?;
         if let Value::Bool(function) = &value {
             value = ops::boolean_atom(cx, function)?;
         }

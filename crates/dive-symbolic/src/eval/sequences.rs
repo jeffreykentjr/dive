@@ -337,6 +337,22 @@ fn set_to_seq(cx: &mut Cx<'_>, set: &Value) -> Result<Value, Error> {
     Ok(Atom(out).into())
 }
 
+/// Turn positional functions into tuples and appended messages into
+/// their record keys before choosing a sequence representation.
+fn sequence_args(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Vec<Value>, Error> {
+    // A function on `1..n` is the tuple of its values.
+    let mut read = Vec::with_capacity(args.len());
+    for (index, arg) in args.iter().enumerate() {
+        let value = super::records::tuple_of(cx, arg.clone())?;
+        read.push(if op == StdOp::SequencesAppend && index == 1 {
+            super::records::message_item(cx, value)?
+        } else {
+            value
+        });
+    }
+    Ok(read)
+}
+
 /// `Len`, `Head`, `Tail`, `Append`, `\o` and `SubSeq` on evaluated
 /// operands, a function on `1..n` read as its tuples
 /// ([`records::tuple_of`](super::records::tuple_of)).
@@ -347,11 +363,7 @@ fn set_to_seq(cx: &mut Cx<'_>, set: &Value) -> Result<Value, Error> {
 /// empty sequence, of `SubSeq` outside a live sequence, and of more than
 /// [`SEQUENCE_LIMIT`] alternatives; a stop.
 pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<Value, Error> {
-    // A function on `1..n` is the tuple of its values.
-    let mut read = Vec::with_capacity(args.len());
-    for arg in args {
-        read.push(super::records::tuple_of(cx, arg.clone())?);
-    }
+    let read = sequence_args(cx, op, args)?;
     let args = read.as_slice();
     if args.iter().any(|arg| matches!(arg, Value::Sequence(_))) {
         return on_positions(cx, op, name, args);

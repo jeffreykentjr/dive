@@ -356,6 +356,16 @@ Equal == [a |-> 1 = 1] = [a |-> TRUE]",
 }
 
 #[test]
+fn a_set_of_records_retains_a_set_field_as_one_key() -> Outcome<()> {
+    with_defs("SetOf == {[a |-> {1}]}", |cx| {
+        let key = record(&[("a", Key::Subset(vec![int(1)]))]);
+        let expected = Members::new(ground(cx, &[key]), Enumeration::Reducible);
+        assert_eq!(value(cx, "SetOf").map_err(text)?, Value::from(expected));
+        Ok(())
+    })
+}
+
+#[test]
 fn every_refusal_carries_the_python_text() -> Outcome<()> {
     let defs = r#"
 Selected == {1}.a
@@ -368,7 +378,7 @@ Spaces == [a : 1]
 SpaceAndScalar == [a : [{1} -> {1}], b : 1]
 SpaceAndValue == [a |-> {1}, b |-> [{1} -> {1}]]
 Mixed == [a |-> {1}] = [a |-> 1]
-SetOf == {[a |-> {1}]}
+SetOfFunction == {[a |-> [i \in {1} |-> 0]]}
 Indexed == [p \in {1} |-> 0][[a |-> {1}]]
 Scalars == [a |-> {1}] \in [a : {1}]
 "#;
@@ -393,7 +403,7 @@ Scalars == [a |-> {1}] \in [a : {1}]
             // A record of a set is never compared with, merged into or
             // looked up among scalar records.
             ("Mixed", "mixed-type equality"),
-            ("SetOf", "set of nonscalars"),
+            ("SetOfFunction", "set of nonscalars"),
             ("Indexed", "expected a ground model value"),
             ("Scalars", "mixed-type equality"),
         ],

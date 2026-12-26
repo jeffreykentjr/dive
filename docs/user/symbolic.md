@@ -174,9 +174,14 @@ Supported state values are integers, strings, model values, records and
 tuples over them, subsets and functions with a fixed finite domain. A record
 can also hold functions and sets, as in `[slots : [0..3 -> V], readers :
 [0..3 -> SUBSET R]]`; it is the function on its field names, so it equals
-`[f \in {"readers", "slots"} |-> ...]` with the same values. Such a record
-inside a set, or as a function argument, is refused by name. A
-sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
+`[f \in {"readers", "slots"} |-> ...]` with the same values. A message set or a sequence can hold records such as
+`[src |-> v, votes |-> q]`. When votes change between steps, a sent
+message keeps the exact set at the time of sending. For example,
+`msgs \subseteq [src : Voters, votes : SUBSET Voters]` allows any subset
+of voters. Each set field can have up to 4,096 choices and the full set
+can have up to 16,384 candidate records. A function field inside a
+message or a record with set fields used as a function argument
+can still give a named refusal. A sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
 v]` or a member of `[1..n -> S]`, with `[i \in 1..0 |-> v] = <<>>`; a function
 on another domain compared with a tuple is refused as `mixed-type equality`.
 In the default profile, `Append("", v)` is `<<v>>`, `DOMAIN ""` is empty,
@@ -242,8 +247,7 @@ unequal whatever they hold, and in the default profile `"" = <<>>` is TRUE. A re
 Boolean, such as `[smoking |-> r \in dealer]`. A record can also hold
 functions and sets, as in `[slots : [0..3 -> V], readers : [0..3 ->
 SUBSET R]]`; it is the function on its field names, so it equals
-`[f \in {"readers", "slots"} |-> ...]` with the same values. Such a record
-inside a set, or as a function argument, is refused by name. `r["name"]` reads a
+`[f \in {"readers", "slots"} |-> ...]` with the same values. `r["name"]` reads a
 record's field. Init may choose from
 finite sets, from sets of functions, and from sets of records whose fields are
 sets of functions, such as `c \in [alive : {TRUE}, req : [P -> {FALSE}]]`: every
@@ -347,7 +351,10 @@ A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.
 A bound element `r` of such a set is a set (`i \in r`, `r \subseteq S`,
 `r \cup T`, `Cardinality(r)`), and `{m, n} \in Edges` tests a set against the
-family. A member set whose members depend on the state is refused with
+family. A state variable declared with `x \in Edges` can be read the
+same way. An assignment such as `x' = y \cup {i}` must give a member
+of the declared family wherever it is enabled. Constructing a new family
+with a state-dependent member, such as `{{x}}`, is refused with
 `set-valued element with state-dependent members`.
 
 `INIT` and `NEXT`, or a `SPECIFICATION` of the form `Init /\ [][Next]_vars`

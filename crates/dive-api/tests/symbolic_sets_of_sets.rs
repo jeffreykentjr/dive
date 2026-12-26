@@ -33,14 +33,24 @@ impl Folder {
         cfg: &str,
         bound: u32,
     ) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        self.check_strategy(
+            module,
+            cfg,
+            Strategy::symbolic_path(vec![bound], None, PathReceipt::default()),
+        )
+    }
+
+    fn check_strategy(
+        &self,
+        module: &str,
+        cfg: &str,
+        strategy: Strategy,
+    ) -> Result<(Status, Row), Box<dyn std::error::Error>> {
         std::fs::write(self.file("Model.tla"), module)?;
         std::fs::write(self.file("Model.cfg"), cfg)?;
         let _ = std::fs::remove_file(self.file("word.json"));
-        let mut request = CheckRequest::new(
-            self.file("Model.tla"),
-            self.file("Model.cfg"),
-            Strategy::symbolic_path(vec![bound], None, PathReceipt::default()),
-        );
+        let mut request =
+            CheckRequest::new(self.file("Model.tla"), self.file("Model.cfg"), strategy);
         request.trace = Some(self.file("word.json"));
         let mut rows = Vec::new();
         let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
@@ -360,5 +370,141 @@ Next == \E <<v>> \in {0, 1} : x' = [a |-> v]
         text(&row, "reason"),
         "tuple binder arity differs from domain element"
     );
+    Ok(())
+}
+
+const FAMILY_CFG: &str = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nCHECK_DEADLOCK FALSE\n";
+const FAMILY: &str = r"---- MODULE Model ----
+EXTENDS Integers, FiniteSets
+VARIABLE x
+T == {{},{1},{2},{1,2}}
+Init == x \in T
+TypeInvariant == x \in T
+Next == (COND) /\ UNCHANGED x
+====";
+
+const COPY: &str = r"---- MODULE Model ----
+EXTENDS Integers, FiniteSets
+VARIABLES x,y
+T == {{},{1},{2},{1,2}}
+Init == x = {} /\ y = {}
+TypeInvariant == x \in T /\ y \subseteq {1,2}
+Next == x' = EXPR /\ y' \in T
+Bad == Cardinality(x) < 2
+====";
+
+/// The pinned one-worker TLC counts, including the initial choices.
+fn family_counts(
+    folder: &Folder,
+    module: &str,
+    generated: u64,
+    distinct: u64,
+    depth: u64,
+) -> Checked {
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let (status, row) = folder.check_strategy(module, FAMILY_CFG, strategy)?;
+        assert_eq!(status, Status::Success, "{module}\n{row:?}");
+        for (key, count) in [
+            ("generated", generated),
+            ("distinct", distinct),
+            ("depth", depth),
+        ] {
+            assert_eq!(row.get(key), Some(&Json::from(count)), "{module}\n{row:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_variable_from_a_finite_family_is_a_set() -> Checked {
+    let folder = Folder::new("family")?;
+    for (guard, generated) in [
+        ("x # {2,1}", 7),
+        (r"x \cup {1} # {1,2}", 6),
+        ("Cardinality(x) < 2", 7),
+        (r"x \in SUBSET {1,2}", 8),
+        (r"SUBSET x \subseteq T", 8),
+        (r"\E e \in x : e = 1", 6),
+        (r"x \subseteq {1,2}", 8),
+        (r"1 \in x", 6),
+        (r"2 \notin x", 6),
+        (r"x \cap {1,2} = x", 8),
+        (r"x \ {2} # {}", 6),
+    ] {
+        family_counts(&folder, &FAMILY.replace("COND", guard), generated, 4, 1)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_set_computed_from_the_state_can_be_a_family_member() -> Checked {
+    let folder = Folder::new("family-copy")?;
+    for (value, generated, distinct, depth) in [
+        ("y", 65, 16, 3),
+        (r"y \cup {1}", 37, 9, 3),
+        (r"x \ {1}", 17, 4, 2),
+        (r"x \cup y", 65, 16, 3),
+    ] {
+        family_counts(
+            &folder,
+            &COPY.replace("EXPR", value),
+            generated,
+            distinct,
+            depth,
+        )?;
+    }
+    for strategy in [
+        Strategy::Symbolic,
+        Strategy::compiled(1),
+        Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+    ] {
+        let (status, row) = folder.check_strategy(
+            &COPY.replace("EXPR", "y"),
+            &format!("{FAMILY_CFG}INVARIANT Bad\n"),
+            strategy,
+        )?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(
+            row.get("trace_validated"),
+            Some(&Json::Bool(true)),
+            "{row:?}"
+        );
+        assert_eq!(ending(&row), "Bad");
+        folder.replay()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_missing_set_cannot_alias_a_family_member() -> Checked {
+    let folder = Folder::new("family-outside")?;
+    let module = COPY
+        .replace("EXPR", "y")
+        .replace("x \\in T", "x \\in {{},{1},{2}}");
+    for (strategy, expected) in [
+        (Strategy::Symbolic, Status::Violation),
+        (Strategy::compiled(1), Status::Unsupported),
+        (
+            Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+            Status::Violation,
+        ),
+    ] {
+        let (status, row) = folder.check_strategy(&module, FAMILY_CFG, strategy)?;
+        assert_eq!(status, expected, "{row:?}");
+        if status == Status::Unsupported {
+            assert!(
+                text(&row, "reason").contains("outside finite layout"),
+                "{row:?}"
+            );
+        } else {
+            assert_eq!(ending(&row), "TypeInvariant");
+            assert_eq!(
+                row.get("trace_validated"),
+                Some(&Json::Bool(true)),
+                "{row:?}"
+            );
+            folder.replay()?;
+        }
+    }
     Ok(())
 }
