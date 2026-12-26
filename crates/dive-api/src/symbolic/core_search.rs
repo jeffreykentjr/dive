@@ -99,6 +99,7 @@ fn search_within(
     let request = CheckRequest {
         file: revision.module.clone(),
         config: Some(revision.config.clone()),
+        predicates: revision.predicates.clone(),
         library_paths: revision.library_paths.clone(),
         module_paths: revision.module_paths.clone(),
         no_deadlock: revision.no_deadlock,
