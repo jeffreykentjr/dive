@@ -253,8 +253,13 @@ fn set_to_seq(cx: &mut Cx<'_>, set: &Value) -> Result<Value, Error> {
 pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<Value, Error> {
     // A function on `1..n` is the tuple of its values.
     let mut read = Vec::with_capacity(args.len());
-    for arg in args {
-        read.push(super::records::tuple_of(cx, arg.clone())?);
+    for (index, arg) in args.iter().enumerate() {
+        let value = super::records::tuple_of(cx, arg.clone())?;
+        read.push(if op == StdOp::SequencesAppend && index == 1 {
+            super::records::message_item(cx, value)?
+        } else {
+            value
+        });
     }
     let args = read.as_slice();
     if args.iter().any(|arg| matches!(arg, Value::Sequence(_))) {
