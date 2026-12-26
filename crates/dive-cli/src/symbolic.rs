@@ -284,10 +284,16 @@ pub(super) fn run(
     // One table for every strategy: the exit code is Core's for the same
     // outcome (ADR 0173).
     let mut exit = symbolic::ExitStatus::default();
-    let checked = symbolic::check(&request, &mut |row| {
-        exit.observe(row);
-        print(out, row);
-    });
+    let checked = symbolic::check_with_progress(
+        &request,
+        &mut |row| {
+            exit.observe(row);
+            print(out, row);
+        },
+        &mut |line| {
+            let _ = writeln!(err, "{line}");
+        },
+    );
     match checked {
         Err(error) => super::simulation_usage_error(err, error.message()),
         Ok(Outcome::Done(status)) => {

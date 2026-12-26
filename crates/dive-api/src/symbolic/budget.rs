@@ -250,9 +250,10 @@ pub(super) fn default_memory() -> Option<u64> {
 pub(super) fn supervise<T: Send + 'static>(
     request: &CheckRequest,
     rows: &mut dyn FnMut(&Row),
+    report: Option<&mut dyn FnMut(&str)>,
     run: impl FnOnce(&CheckRequest, &mut dyn FnMut(&Row)) -> Result<T, Error> + Send + 'static,
 ) -> Result<T, Error> {
-    supervise_job(request.budget.clone(), rows, || {
+    supervise_job(request.budget.clone(), rows, report, || {
         let mut request = request.clone();
         Ok(move |budget, rows: &mut dyn FnMut(&Row)| {
             request.budget = budget;
@@ -266,6 +267,7 @@ pub(super) fn supervise<T: Send + 'static>(
 pub(super) fn supervise_job<T: Send + 'static, F>(
     mut budget: Budget,
     rows: &mut dyn FnMut(&Row),
+    mut report: Option<&mut dyn FnMut(&str)>,
     prepare: impl FnOnce() -> Result<F, Error>,
 ) -> Result<T, Error>
 where
@@ -290,6 +292,7 @@ where
     budget.cancel = Some(Arc::clone(&stop));
     let progress = budget.search_progress.clone();
     let mut sampled = started;
+    let mut reported = Duration::ZERO;
     let (sender, receiver) = mpsc::channel();
     std::thread::Builder::new()
         .name("dive-symbolic-check".to_owned())
@@ -316,6 +319,20 @@ where
             progress.request();
             sampled = Instant::now();
         }
+        if let Some(report) = report.as_mut() {
+            let elapsed = started.elapsed();
+            if due(elapsed, reported) {
+                reported = elapsed;
+                let layer = progress
+                    .as_ref()
+                    .and_then(dive_symbolic::search::Progress::latest);
+                report(&progress_line(
+                    elapsed,
+                    layer.as_ref(),
+                    dive_runtime::budget::resident_bytes(),
+                ));
+            }
+        }
         match message {
             Ok(Message::Row(row)) => rows(&row),
             Ok(Message::Done(result)) => return result,
@@ -325,6 +342,35 @@ where
             }
         }
     }
+}
+
+fn due(elapsed: Duration, reported: Duration) -> bool {
+    elapsed.saturating_sub(reported) >= Duration::from_secs(30)
+}
+
+fn progress_line(
+    elapsed: Duration,
+    sample: Option<&dive_symbolic::Json>,
+    resident: Option<u64>,
+) -> String {
+    use std::fmt::Write as _;
+    let mut line = format!("symbolic  {}s", elapsed.as_secs());
+    if let Some(sample) = sample {
+        for (key, label) in [
+            ("depth", "depth"),
+            ("path_depth", "path depth"),
+            ("admitted_states", "admitted states"),
+            ("nodes", "nodes"),
+        ] {
+            if let Some(number) = sample.get(key).and_then(dive_symbolic::Json::as_int) {
+                let _ = write!(line, "  {label} {number}");
+            }
+        }
+    }
+    if let Some(bytes) = resident {
+        let _ = write!(line, "  resident {bytes} bytes");
+    }
+    line
 }
 
 #[cfg(test)]
@@ -337,6 +383,35 @@ mod tests {
 
     use super::super::request::{Budget, CheckRequest, Outcome, Status, Strategy};
     use super::{limits, supervise};
+
+    #[test]
+    fn progress_uses_the_elapsed_interval_and_only_observed_metrics() {
+        use dive_symbolic::Json;
+        let zero = Duration::ZERO;
+        let tick = Duration::from_secs(30);
+        assert!(!super::due(tick - Duration::from_millis(1), zero));
+        assert!(super::due(tick, zero));
+        assert!(!super::due(tick, tick));
+        assert!(super::due(tick * 2, tick));
+        assert_eq!(super::progress_line(tick, None, None), "symbolic  30s");
+        let sample = Json::object([
+            ("depth", Json::from(5_usize)),
+            ("admitted_states", Json::from(13_usize)),
+            ("nodes", Json::from(24_usize)),
+        ]);
+        assert_eq!(
+            super::progress_line(tick, Some(&sample), Some(1024)),
+            "symbolic  30s  depth 5  admitted states 13  nodes 24  resident 1024 bytes"
+        );
+        let path = Json::object([
+            ("path_depth", Json::from(0_usize)),
+            ("nodes", Json::from(4_usize)),
+        ]);
+        assert_eq!(
+            super::progress_line(tick, Some(&path), None),
+            "symbolic  30s  path depth 0  nodes 4"
+        );
+    }
 
     fn stop(watch: &super::Watch) -> Option<String> {
         let error = watch.limits().check().err()?;
@@ -463,6 +538,7 @@ mod tests {
         let result = supervise(
             &request(budget),
             &mut |row| printed.extend(row.dumps()),
+            None,
             rows_then_wait,
         );
         assert_eq!(
@@ -483,6 +559,7 @@ mod tests {
                 printed.extend(row.dumps());
                 flag.store(true, Ordering::Relaxed);
             },
+            None,
             rows_then_wait,
         );
         assert_eq!(result, Err(Error::Stopped(StopReason::Canceled)));
@@ -495,7 +572,7 @@ mod tests {
             time_limit: Some(Duration::ZERO),
             ..Budget::default()
         };
-        let result = supervise(&request(budget), &mut |_| {}, never);
+        let result = supervise(&request(budget), &mut |_| {}, None, never);
         assert_eq!(
             result,
             Err(Error::Stopped(StopReason::Budget("time limit".to_owned())))
@@ -505,7 +582,7 @@ mod tests {
             time_limit: Some(Duration::ZERO),
             ..Budget::default()
         };
-        let result = supervise(&request(budget), &mut |_| {}, never);
+        let result = supervise(&request(budget), &mut |_| {}, None, never);
         assert_eq!(result, Err(Error::Stopped(StopReason::Canceled)));
     }
 
@@ -521,6 +598,7 @@ mod tests {
         let result = supervise(
             &request(budget),
             &mut |row| printed.extend(row.dumps()),
+            None,
             finished,
         );
         assert_eq!(result, Ok(Outcome::Done(Status::Success)));
@@ -542,7 +620,12 @@ mod tests {
         let mut checked = CheckRequest::new("M.tla".into(), "M.cfg".into(), strategy);
         checked.budget.max_memory = max_memory;
         let mut printed = Vec::new();
-        let _ = supervise(&checked, &mut |row| printed.extend(row.dumps()), memory);
+        let _ = supervise(
+            &checked,
+            &mut |row| printed.extend(row.dumps()),
+            None,
+            memory,
+        );
         printed
     }
 

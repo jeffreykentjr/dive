@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Long symbolic checks print progress to standard error every 30 seconds.
+
 - A stopped or refused symbolic search reports the last sampled depth, admitted states and decision nodes.
 
 - A stopped or refused symbolic path check keeps completed bounds from the current layout.

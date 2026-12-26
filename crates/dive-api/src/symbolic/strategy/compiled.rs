@@ -714,6 +714,7 @@ Mixed == \/ /\ \A id \in IDs : got[id] = {}
             let stopped = budget::supervise(
                 &request,
                 &mut |row| rows.push(row.clone()),
+                None,
                 move |job, _| {
                     let completion = super::run(job)?;
                     assert_eq!(completion.status, Status::Violation);

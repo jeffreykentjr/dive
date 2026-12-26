@@ -53,6 +53,38 @@ use super::{Flags, budget, constants, files, strategy, usage};
 /// accept together, or when a file it writes is another file it writes or
 /// one it reads. No row is delivered.
 pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outcome, UsageError> {
+    run_check(request, rows, None)
+}
+
+/// Runs [`check`] with a separate progress stream. On the caller's thread,
+/// `progress` receives one line without its newline every thirty seconds.
+/// The line can include the last sampled layer and resident memory. It
+/// never carries a verdict and is separate from the result rows.
+///
+/// ~~~
+/// use dive_api::symbolic::{self, CheckRequest, Strategy};
+/// let request = CheckRequest::new("Model.tla".into(), "Model.cfg".into(), Strategy::Symbolic);
+/// let outcome = symbolic::check_with_progress(&request, &mut |_| {}, &mut |line| {
+///     eprintln!("{line}");
+/// })?;
+/// # Ok::<(), symbolic::UsageError>(())
+/// ~~~
+///
+/// # Errors
+/// As [`check`].
+pub fn check_with_progress(
+    request: &CheckRequest,
+    rows: &mut dyn FnMut(&Row),
+    progress: &mut dyn FnMut(&str),
+) -> Result<Outcome, UsageError> {
+    run_check(request, rows, Some(progress))
+}
+
+fn run_check(
+    request: &CheckRequest,
+    rows: &mut dyn FnMut(&Row),
+    progress: Option<&mut dyn FnMut(&str)>,
+) -> Result<Outcome, UsageError> {
     request.validate()?;
     files::separate_paths(request)?;
     // Predicates that cannot stand in for the configured ones are a usage
@@ -93,6 +125,9 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
     request.budget.fallback = Arc::clone(&fallback);
     if matches!(request.strategy, Strategy::SymbolicPath { .. }) {
         request.budget.path_progress = Some(dive_symbolic::path::Progress::default());
+        if progress.is_some() {
+            request.budget.search_progress = Some(dive_symbolic::search::Progress::default());
+        }
     } else if request.strategy == Strategy::Symbolic
         && request.mode == Mode::Search
         && !request.refine_domains
@@ -100,10 +135,11 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
     {
         request.budget.search_progress = Some(dive_symbolic::search::Progress::default());
     }
-    let result = budget::supervise(&request, rows, dispatch).map(|finished| match finished {
-        Finished::Ordinary(outcome) => outcome,
-        Finished::Compiled(completion) => completion.deliver(rows),
-    });
+    let result =
+        budget::supervise(&request, rows, progress, dispatch).map(|finished| match finished {
+            Finished::Ordinary(outcome) => outcome,
+            Finished::Compiled(completion) => completion.deliver(rows),
+        });
     Ok(result.unwrap_or_else(|error| {
         if let Some(status) = report_held(&fallback, &error, rows) {
             return Outcome::Done(status);
@@ -119,6 +155,7 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
             }
         }
         if matches!(error.status(), Status::Stopped | Status::Unsupported)
+            && request.strategy == Strategy::Symbolic
             && let Some(progress) = &request.budget.search_progress
             && let Some(sample) = progress.latest()
         {
@@ -235,7 +272,7 @@ fn dispatch(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Finish
 /// ```
 #[must_use]
 pub fn check_input(input: &SymbolicInput, options: &CheckOptions) -> (Status, Row) {
-    budget::supervise_job(options.budget.clone(), &mut |_| {}, || {
+    budget::supervise_job(options.budget.clone(), &mut |_| {}, None, || {
         let input = on_engine_stack(|| {
             validate_input(input)?;
             Ok::<_, Error>(input.clone())

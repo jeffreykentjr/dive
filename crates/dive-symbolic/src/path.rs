@@ -897,6 +897,9 @@ fn layers(
         // anything it reports from the layer's steps.
         let constraint = cx.model.constraint.clone();
         let admitted = cx.manager.and(&layer, &constraint)?;
+        if let Some(progress) = &cx.limits.search_progress {
+            progress.path_layer(depth, cx.manager.stats().nodes);
+        }
         cx.model.check_action_partials(cx.manager, &admitted)?;
         if let Some(deadlocked) = &deadlocked {
             let bad = cx.manager.and(&layer, deadlocked)?;

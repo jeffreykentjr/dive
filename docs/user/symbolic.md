@@ -379,6 +379,13 @@ A stop can leave an earlier sample. Retrying a layout or starting another
 revision clears the sample. These numbers describe a partial search.
 They do not establish a result.
 
+During a long symbolic check the command prints elapsed time to standard
+error every 30 seconds. It includes resident memory in bytes where the
+system reports it. A bit-level forward search adds its latest sampled
+depth, admitted states and decision nodes. A bounded path search shows
+path depth and nodes. The progress lines leave standard output available
+for results.
+
 ### Partial operators in reached states
 
 A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a
