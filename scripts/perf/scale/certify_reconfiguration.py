@@ -16,6 +16,7 @@ from certify_twophase import measured, replay
 
 MODEL = "MongoLoglessDynamicRaft"
 PINS = {
+    "Randomization.tla": "69c8f4f4dbf1ec9725b71103cb3390832b7d57d7f41bfbbd5a761915fd4cac5e",
     MODEL + ".config.json": "71ffd5e063d553d2f9943e1541bbe7b596ffb93711c209d36a8eec238e435624",
     MODEL + ".tla": "d4a0a219c734ae3ae08173ae05d2123dea8367c068f4bc42d5f9311bd9ebaed6",
     MODEL + "_IndProofs.tla": "adc1d11f90074815cdec5504400476caf604c2380297c6f255ed1650f3dc63e5",
