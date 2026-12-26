@@ -92,6 +92,10 @@ pub struct Flags {
     pub trace: bool,
     /// Whether `--example-trace` was given.
     pub example_trace: bool,
+    /// Whether to sample one path (`--simulate`).
+    pub simulate: bool,
+    /// The requested simulation seed (`--seed`).
+    pub simulation_seed: Option<i64>,
     /// `--solver`.
     pub solver: bool,
 }
@@ -116,6 +120,8 @@ impl From<&CheckRequest> for Flags {
             verify_predicate: request.verify_predicate.is_some(),
             trace: request.trace.is_some(),
             example_trace: request.example_trace.is_some(),
+            simulate: request.simulation_seed.is_some(),
+            simulation_seed: request.simulation_seed,
             ..Self::default()
         };
         match &request.strategy {
@@ -229,6 +235,17 @@ pub fn usage(flags: &Flags) -> Result<(), UsageError> {
         .is_some_and(|workers| !(1..=8).contains(&workers))
     {
         return refuse("--workers expects an integer from 1 to 8");
+    }
+    if flags.simulation_seed.is_some() && !flags.simulate {
+        return refuse("--seed requires --simulate for a symbolic strategy");
+    }
+    if flags.simulate {
+        if strategy != StrategyKind::SymbolicPath || flags.path_bounds.len() != 1 {
+            return refuse("--simulate requires --strategy symbolic-path and one --path-bound");
+        }
+        if flags.k_induction.is_some() || flags.write_path_receipt || flags.verify_path_receipt {
+            return refuse("--simulate cannot be combined with induction or path receipts");
+        }
     }
     if flags.example_trace {
         if strategy != StrategyKind::SymbolicPath {

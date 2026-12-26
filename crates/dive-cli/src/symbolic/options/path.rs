@@ -25,6 +25,21 @@ impl Family for Path {
     fn take(&mut self, argument: &mut Argument<'_, '_>, flags: &mut Flags) -> Result<bool, String> {
         let key = argument.key;
         match key {
+            "--simulate" => {
+                if argument.inline.is_some() || flags.simulate {
+                    return Err("--simulate takes no value and can only be given once".to_owned());
+                }
+                flags.simulate = true;
+            }
+            "--seed" => {
+                if flags.simulation_seed.is_some() {
+                    return Err("--seed given twice".to_owned());
+                }
+                flags.simulation_seed = Some(
+                    dive_api::parse_seed(argument.value()?)
+                        .ok_or("--seed expects a signed 64-bit integer")?,
+                );
+            }
             "--path-bound" => flags
                 .path_bounds
                 .push(super::super::int(key, argument.value()?)?),
@@ -48,5 +63,9 @@ impl Family for Path {
         Ok(true)
     }
 
-    fn apply(self, _: &Flags, _: &mut CheckRequest) {}
+    fn apply(self, flags: &Flags, request: &mut CheckRequest) {
+        if flags.simulate {
+            request.simulate_path(flags.simulation_seed);
+        }
+    }
 }

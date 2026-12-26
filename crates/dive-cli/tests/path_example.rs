@@ -16,6 +16,10 @@ Next == x' = (x + 1) % 4
 Bad == x < 2
 Stop == x < 2 /\ x' = x + 1
 Stay == UNCHANGED x
+Draw == x' \in 0..1
+Start == x \in 0..1
+Unmoved == [][x' = x]_x
+Low == x = 0
 Empty == x > 0
 Exclude == x' # 2
 ====
@@ -178,6 +182,186 @@ fn a_path_example_is_separate_from_inputs_and_evidence() -> Checked {
             assert_eq!(report["receipt_rechecked"], true);
         }
     }
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+const WALK: &[&str] = &[
+    "check",
+    "Path.tla",
+    "--strategy",
+    "symbolic-path",
+    "--path-bound",
+    "6",
+    "--simulate",
+];
+
+#[test]
+fn simulation_samples_initial_and_successor_states_and_replays() -> Checked {
+    let dir = std::env::temp_dir().join(format!("dive-sample-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("Path.tla"), MODULE)?;
+    std::fs::write(
+        dir.join("Path.cfg"),
+        "INIT Start\nNEXT Draw\nINVARIANT TypeOK\n",
+    )?;
+    let mut starts = std::collections::BTreeSet::new();
+    let mut changes = false;
+    for seed in [None, Some("-1"), Some("0"), Some("1"), Some("2"), Some("3")] {
+        let mut args = WALK.to_vec();
+        if let Some(seed) = seed {
+            args.extend(["--seed", seed]);
+        }
+        let report = row(&dive(&dir, &args)?, 0)?;
+        let chosen = report["seed"].as_i64().ok_or("seed")?.to_string();
+        if let Some(text) = seed {
+            assert_eq!(chosen, text);
+        }
+        assert_eq!(report["verdict"], "simulated");
+        assert_eq!(report["path_depth"], 6);
+        assert_eq!(report["model_proved"], false);
+        assert!(report.get("completed_bounds").is_none());
+        assert_eq!(report["trace_validated"], true);
+        let word = &report["example_trace"];
+        let states = word["states"].as_array().ok_or("states")?;
+        assert_eq!(states.len(), 7);
+        starts.insert(states[0]["values"]["x"].as_i64().ok_or("x")?);
+        changes |= states.windows(2).any(|w| w[0]["values"] != w[1]["values"]);
+        let mut replay = WALK.to_vec();
+        replay.extend(["--seed", &chosen, "--example-trace", "walk.json"]);
+        let saved = row(&dive(&dir, &replay)?, 0)?;
+        assert_eq!(saved["example_trace_file"], "walk.json");
+        let sample: Value = serde_json::from_slice(&std::fs::read(dir.join("walk.json"))?)?;
+        assert_eq!(&sample, word);
+    }
+    assert_eq!(starts.into_iter().collect::<Vec<_>>(), [0, 1]);
+    assert!(changes);
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn simulation_checks_only_the_chosen_edge() -> Checked {
+    let dir = std::env::temp_dir().join(format!("dive-sample-edge-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("Path.tla"), MODULE)?;
+    let cfg = dir.join("Path.cfg");
+    let mut outcomes = std::collections::BTreeSet::new();
+    for seed in ["0", "1", "2", "3", "4", "5"] {
+        let args = [
+            "check",
+            "Path.tla",
+            "--strategy",
+            "symbolic-path",
+            "--simulate",
+            "--seed",
+            seed,
+            "--path-bound",
+            "1",
+        ];
+        let plain = "INIT Init\nNEXT Draw\nINVARIANT TypeOK\n";
+        std::fs::write(&cfg, plain)?;
+        let sample = row(&dive(&dir, &args)?, 0)?;
+        let value = sample["example_trace"]["states"][1]["values"]["x"]
+            .as_i64()
+            .ok_or("x")?;
+        outcomes.insert(value);
+        for (extra, code) in [("INVARIANT Low", 12), ("PROPERTY Unmoved", 13)] {
+            std::fs::write(&cfg, format!("{plain}{extra}\n"))?;
+            let report = row(&dive(&dir, &args)?, if value == 1 { code } else { 0 })?;
+            assert_eq!(report["trace_validated"], true);
+            assert_eq!(report["model_proved"], false);
+            assert_eq!(report["seed"], seed.parse::<i64>()?);
+            if value == 1 {
+                assert_eq!(report["trace"]["states"], sample["example_trace"]["states"]);
+                std::fs::write(dir.join("bad.json"), serde_json::to_vec(&report["trace"])?)?;
+                let valid = dive(
+                    &dir,
+                    &[
+                        "validate-trace",
+                        "Path.tla",
+                        "--trace",
+                        "bad.json",
+                        "--output",
+                        "json",
+                    ],
+                )?;
+                assert_eq!(row(&valid, 0)?["result"], "valid");
+            } else {
+                assert_eq!(report["example_trace"], sample["example_trace"]);
+            }
+        }
+    }
+    assert_eq!(outcomes.into_iter().collect::<Vec<_>>(), [0, 1]);
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn simulation_preserves_deadlock_and_never_creates_a_receipt() -> Checked {
+    let dir = std::env::temp_dir().join(format!("dive-sample-stop-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("Path.tla"), MODULE)?;
+    std::fs::write(
+        dir.join("Path.cfg"),
+        "INIT Init\nNEXT Stop\nINVARIANT TypeOK\n",
+    )?;
+    let report = row(&dive(&dir, WALK)?, 11)?;
+    assert_eq!(report["verdict"], "deadlock");
+    assert_eq!(report["path_depth"], 2);
+    assert_eq!(report["trace_validated"], true);
+    for extra in [
+        ["--k-induction", "2"],
+        ["--path-bound", "7"],
+        ["--write-path-receipt", "proof.json"],
+        ["--verify-path-receipt", "proof.json"],
+        ["--seed", "9223372036854775808"],
+    ] {
+        let out = dive(&dir, &[WALK, &extra].concat())?;
+        assert!(!out.status.success(), "{out:?}");
+    }
+    assert!(!dir.join("proof.json").exists());
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn simulation_honors_constraints_and_keeps_trace_for_violations() -> Checked {
+    let dir = std::env::temp_dir().join(format!("dive-sample-constraint-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("Path.tla"), MODULE)?;
+    let cfg = dir.join("Path.cfg");
+    let plain = "INIT Init\nNEXT Next\nINVARIANT TypeOK\n";
+    std::fs::write(&cfg, format!("{plain}ACTION_CONSTRAINT Exclude\n"))?;
+    let mut args = WALK.to_vec();
+    args.extend(["--seed=-17", "--trace", "bad.json"]);
+    let report = row(&dive(&dir, &args)?, 0)?;
+    assert_eq!(report["path_depth"], 1);
+    assert_eq!(report["example_trace"]["states"][1]["values"]["x"], 1);
+    assert!(!dir.join("bad.json").exists());
+    std::fs::write(&cfg, format!("{plain}CONSTRAINT Empty\n"))?;
+    let refused = row(&dive(&dir, &args)?, 3)?;
+    assert_eq!(refused["seed"], -17);
+    assert_eq!(refused["verdict"], "unsupported");
+    assert!(!dir.join("bad.json").exists());
+    std::fs::write(&cfg, format!("{plain}INVARIANT Bad\n"))?;
+    let bad = row(&dive(&dir, &args)?, 12)?;
+    assert_eq!(bad["trace_file"], "bad.json");
+    let mut forged: Value = serde_json::from_slice(&std::fs::read(dir.join("bad.json"))?)?;
+    forged["states"][1]["values"]["x"] = Value::from(3);
+    std::fs::write(dir.join("forged.json"), serde_json::to_vec(&forged)?)?;
+    let out = dive(
+        &dir,
+        &[
+            "validate-trace",
+            "Path.tla",
+            "--trace",
+            "forged.json",
+            "--output",
+            "json",
+        ],
+    )?;
+    assert!(!out.status.success(), "{out:?}");
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }

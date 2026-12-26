@@ -654,6 +654,26 @@ excludes every initial state there is no behavior: after their invariants are
 checked, the row is `success` with `distinct: 0`, as TLC reports, and no
 induction step is run.
 
+To sample one path, add `--simulate` to a single path bound.
+
+```sh
+dive check Counter.tla --strategy symbolic-path --path-bound 20 --simulate --seed 42
+```
+
+Omit `--seed` to draw one. Reuse the reported signed 64-bit `seed` with the
+same build, inputs and options to replay the path. The sampler picks one
+admitted initial state and one admitted successor at each step, including
+revisits. It randomly prefers one value for each bit and takes the other
+when the preferred choice has no solution. States can have unequal
+probabilities. A path can stop before the bound if no admitted step remains.
+
+A run without a violation reports `simulated` and includes its validated
+`example_trace` unless you save it with `--example-trace FILE`. A violation
+on the chosen path returns a validated counterexample. Both report
+`path_depth` and `model_proved: false`. Sampling proves no bound and cannot
+be combined with induction or path receipts. If no initial state is admitted
+the sampler refuses the request.
+
 To save an execution even when every checked state is safe, use
 `--example-trace FILE` with a path bound. For example,
 
