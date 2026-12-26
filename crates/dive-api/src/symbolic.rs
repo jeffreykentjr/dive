@@ -824,6 +824,29 @@ fn explicit_deadlock(cfg: &dive_config::ModelConfig, no_deadlock: bool) -> bool 
     !no_deadlock && cfg.check_deadlock.as_ref().is_some_and(|flag| flag.value)
 }
 
+/// The document and, only when it has assumptions, their source evaluator.
+/// On a refusal use exactly this binding, even if the source files change.
+struct BoundInput {
+    input: SymbolicInput,
+    assumptions: Option<Box<dive_model::Model>>,
+    effectful: bool,
+}
+
+/// Preserve the labels and declaration order of the bound assumptions.
+fn assumptions(ir: &Ir, model: &dive_model::Model) -> Vec<NamedExpr> {
+    model
+        .assumptions
+        .iter()
+        .map(|id| {
+            let def = ir.def(*id);
+            NamedExpr {
+                name: def.name.clone(),
+                expr: def.body,
+            }
+        })
+        .collect()
+}
+
 fn bind(
     ir: &Arc<Ir>,
     config: &str,
@@ -831,7 +854,7 @@ fn bind(
     profile: Profile,
     applies: Applies,
     no_deadlock: bool,
-) -> Result<SymbolicInput, ExportError> {
+) -> Result<BoundInput, ExportError> {
     let orbits = format == InputFormat::OrbitProof;
     let (reading, mut binding) = profile_options(profile);
     binding.no_deadlock = no_deadlock;
@@ -889,17 +912,7 @@ fn bind(
     )?;
     let invariants = named(&m, &exported, &m.invariants)?;
     let (read, invariants) = view_obligation(ir.clone(), invariants, viewed)?;
-    let assumptions = m
-        .assumptions
-        .iter()
-        .map(|id| {
-            let def = ir.def(*id);
-            NamedExpr {
-                name: def.name.clone(),
-                expr: def.body,
-            }
-        })
-        .collect();
+    let assumptions = assumptions(&ir, &m);
     let constraints = predicates(&m, &exported, &m.constraints)?;
     let symmetry = symmetry.and_then(|p| p.reduction).map(|r| Symmetry {
         atoms: r
@@ -920,7 +933,7 @@ fn bind(
     } else {
         temporal::plan(&exported.ir, &cfg, &binding)?
     };
-    Ok(SymbolicInput {
+    let input = SymbolicInput {
         temporal,
         action_constraints,
         assumptions,
@@ -939,6 +952,13 @@ fn bind(
         init_properties: named(&m, &exported, &refined.inits)?,
         step_properties,
         symmetry,
+    };
+    let effectful = dive_runtime::admission::effectful(&m);
+    let assumptions = (!input.assumptions.is_empty()).then(|| Box::new(m));
+    Ok(BoundInput {
+        input,
+        assumptions,
+        effectful,
     })
 }
 
@@ -1196,6 +1216,7 @@ pub fn export(
 ) -> Result<SymbolicInput, ExportError> {
     let ir = lower(analysis)?;
     on_binding_stack(|| bind(&ir, config, format, profile, Applies::default(), false))
+        .map(|bound| bound.input)
 }
 
 /// Reads a module and a model configuration from disk and builds the
@@ -1238,7 +1259,7 @@ pub fn export_revision(
     format: InputFormat,
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
-    read_and_bind(revision, format, profile, Applies::default())
+    read_and_bind(revision, format, profile, Applies::default()).map(|bound| bound.input)
 }
 
 /// What the run that reads an export does with the parts of a configuration
@@ -1269,7 +1290,7 @@ pub(in crate::symbolic) fn read_and_bind(
     format: InputFormat,
     profile: Profile,
     applies: Applies,
-) -> Result<SymbolicInput, ExportError> {
+) -> Result<BoundInput, ExportError> {
     read_input(revision, format, profile, applies).map(|(input, _)| input)
 }
 
@@ -1280,7 +1301,7 @@ fn read_input(
     format: InputFormat,
     profile: Profile,
     applies: Applies,
-) -> Result<(SymbolicInput, String), ExportError> {
+) -> Result<(BoundInput, String), ExportError> {
     let (module, config) = (&revision.module, &revision.config);
     let analysis =
         dive_sema::analyze_file(module, &search_options(revision)).map_err(|e| io(module, &e))?;
@@ -1292,7 +1313,8 @@ fn read_input(
 }
 
 fn smt_input(revision: &Revision, profile: Profile) -> Result<SymbolicInput, ExportError> {
-    let (mut input, text) = read_input(revision, InputFormat::Safety, profile, Applies::default())?;
+    let (bound, text) = read_input(revision, InputFormat::Safety, profile, Applies::default())?;
+    let mut input = bound.input;
     as_written(&mut input, &text)?;
     Ok(input)
 }

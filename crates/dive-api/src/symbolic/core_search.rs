@@ -48,6 +48,8 @@ pub(super) struct Finding {
 pub(super) struct SearchLimits {
     /// Time remaining in the caller, when it has a deadline.
     pub(super) time: Option<Duration>,
+    /// Maximum discovery depth when confirming a particular layer.
+    pub(super) depth: Option<u64>,
     /// The caller's cooperative stop flag.
     pub(super) cancel: Option<Arc<AtomicBool>>,
     /// Test observer that can anchor a stop to the actual Core search.
@@ -109,6 +111,7 @@ fn search_within(
         fp: Some(0),
         workers: Some(1),
         cancel: limits.cancel,
+        max_depth: limits.depth,
         #[cfg(test)]
         debugger: limits.observer,
         time_limit: limits
@@ -129,6 +132,53 @@ fn search_within(
         status: report.exit_code_for(ExitConvention::Native),
         report: report.to_json_with_exit_convention(ExitConvention::Native),
     })
+}
+
+/// Check whether Core's first failure is an evaluation error at the layer
+/// that met the partial operator. A different failure or no trace leaves
+/// the refusal intact. Initial invariant errors have no trace in TLC.
+pub(super) fn reached_error(
+    revision: &Revision,
+    profile: Profile,
+    cancel: Option<Arc<AtomicBool>>,
+    layer: usize,
+) -> Result<Option<Value>, Error> {
+    // An action can already have emitted a successor before it fails.
+    // Limit the diagnostic to this layer and its emissions.
+    let terminal = u64::try_from(layer).unwrap_or(u64::MAX);
+    let checked = search_within(
+        revision,
+        profile,
+        CoreBudget::Core,
+        SearchLimits {
+            depth: Some(terminal.saturating_add(1)),
+            cancel,
+            ..SearchLimits::default()
+        },
+    )?;
+    let (verdict, trace) = counterexample(&checked.report);
+    if matches!(verdict, "stopped" | "resource-limit") {
+        return Err(Error::Stopped(StopReason::Budget(verdict.to_owned())));
+    }
+    if verdict != "evaluation-error" || checked.report["tlc"]["verified"] != true {
+        return Ok(None);
+    }
+    match trace {
+        Some(word) => {
+            // An action constraint is checked at the source layer, but
+            // its trace includes the emitted successor, even on a loop.
+            let emitted = word["ending"]["endpoint"]["site"] == "action-constraint";
+            if depth(word) != layer.checked_add(usize::from(emitted)) {
+                return Ok(None);
+            }
+            if validate::replay_value(revision, word, Replay::of(profile)).is_err() {
+                return Ok(None);
+            }
+        }
+        None if layer == 1 && checked.report["tlc"]["exit_status"] == 75 => {}
+        _ => return Ok(None),
+    }
+    Ok(Some(checked.report))
 }
 
 /// The verdict and trace Core reports.

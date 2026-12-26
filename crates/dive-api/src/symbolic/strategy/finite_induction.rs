@@ -532,6 +532,7 @@ impl<'a> Job<'a> {
             self.revision,
             core_search::SearchLimits {
                 time: self.control.remaining(),
+                depth: None,
                 cancel: Some(Arc::clone(&self.control.gate.reported)),
                 #[cfg(test)]
                 observer: self.control.gate.core_observer.clone(),

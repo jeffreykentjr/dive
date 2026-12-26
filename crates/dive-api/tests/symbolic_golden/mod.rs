@@ -103,6 +103,34 @@ pub fn paths_match_tlc(corpus: &str, names: &[&str]) -> Checked {
     Ok(())
 }
 
+/// An exact evaluation error carries Core's class and physical status.
+/// A successor or action failure also carries a replayed word.
+#[track_caller]
+pub fn evaluation(status: Status, row: &Row, exit: u64, trace: bool) {
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(
+        row.get("verdict").and_then(Json::as_str),
+        Some("evaluation-error"),
+        "{row:?}"
+    );
+    assert_eq!(number(row, "tlc_exit_status"), Some(exit), "{row:?}");
+    assert!(
+        row.get("error_class").and_then(Json::as_str).is_some(),
+        "{row:?}"
+    );
+    if trace {
+        assert_eq!(
+            row.get("trace_validated"),
+            Some(&Json::Bool(true)),
+            "{row:?}"
+        );
+        assert!(row.get("trace").is_some() || row.get("trace_file").is_some());
+    } else {
+        assert_eq!(number(row, "depth"), Some(1));
+        assert!(row.get("trace").is_none() && row.get("trace_file").is_none());
+    }
+}
+
 /// Neither strategy reports success where TLC stops with an error.
 pub fn errors_are_refused(corpus: &str, names: &[&str]) -> Checked {
     for name in names {
@@ -137,4 +165,40 @@ pub fn inline(
     let (status, row) = run(file, cfg, Strategy::Symbolic, false)?;
     std::fs::remove_dir_all(&folder)?;
     Ok((core, status, row))
+}
+
+/// An evaluation error with a word, including the layer and search counts
+/// of the pinned diagnostic.
+pub fn reached_error_matches_tlc(corpus: &str, name: &str) -> Checked {
+    let expected = golden(corpus, name)?;
+    assert_eq!(expected["verdict"], "evaluation-error", "{name}");
+    for compat_tlc in [false, true] {
+        for strategy in [Strategy::Symbolic, paths(), Strategy::compiled(1)] {
+            let (status, row) = check(corpus, name, strategy, compat_tlc)?;
+            evaluation(
+                status,
+                &row,
+                expected["exit_code"].as_u64().ok_or("exit")?,
+                true,
+            );
+            assert_eq!(
+                row.get("error_class").and_then(Json::as_str),
+                expected["error_class"].as_str(),
+                "{name}: {row:?}"
+            );
+            assert_eq!(number(&row, "tlc_code"), expected["verdict_code"].as_u64());
+            for (our, their) in [
+                ("generated", "states_generated"),
+                ("distinct", "distinct_states"),
+                ("depth", "depth"),
+            ] {
+                assert_eq!(
+                    number(&row, our),
+                    expected["counts"][their].as_u64(),
+                    "{name} {our}: {row:?}"
+                );
+            }
+        }
+    }
+    Ok(())
 }
