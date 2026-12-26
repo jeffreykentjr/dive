@@ -59,7 +59,7 @@ def main():
         for k in ("exit", "wall_s", "peak_rss_kib", "reason", "observed", "mismatches"):
             if k in r:
                 row[k] = r[k]
-        b = m.get("python_baseline")
+        b = y2lib.process_baseline(m)
         if b and r.get("wall_s") and r["status"] == "ok":
             row["python_baseline"] = {k: b[k] for k in ("wall_s", "host", "threads", "record", "path") if k in b}
         rows.append(row)
