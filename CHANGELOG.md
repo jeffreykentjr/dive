@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Inferred symbolic layouts can store a message record in a slot that starts with an integer such as `0`.
+
 - Symbolic search accepts a Boolean field of a literal record as an action guard, such as `[a |-> TRUE, b |-> 2].a`.
 
 - `--run-dir DIR` writes each counterexample of a symbolic strategy as a TLA+ module, TLC `-tool` output, ITF and the trace `dive validate-trace` reads.

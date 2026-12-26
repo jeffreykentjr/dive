@@ -128,6 +128,48 @@ fn the_compiled_search_infers_and_grows_the_layout() -> Checked {
     Ok(())
 }
 
+/// Each position starts at zero and later stores a message. The layout
+/// can store both, but a comparison still needs a defined answer.
+const INBOX: &str = r"VARIABLES head, step
+Init == step=0 /\ head=[r \in {1,2} |-> 0]
+Next == /\ step<2
+        /\ head'=[head EXCEPT ![step+1] = [v |-> step+1]]
+        /\ step'=step+1
+Safe == step \in 0..2
+Bad == step<2
+Inspect == \A i \in 1..step : head[i].v=i
+Compare == head[1]=0";
+
+#[test]
+fn a_message_can_replace_an_integer_in_inferred_storage() -> Checked {
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        for (name, expected) in [("Safe", Status::Success), ("Bad", Status::Violation)] {
+            let prop = format!("{name}\nCHECK_DEADLOCK FALSE");
+            let (status, row) = run("inbox", INBOX, &prop, |request| {
+                request.strategy = strategy.clone();
+            })?;
+            assert_eq!(status, expected, "{row:?}");
+            if status == Status::Violation {
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+            } else {
+                for key in ["generated", "distinct", "depth"] {
+                    assert_eq!(count(&row, key).as_deref(), Some("3"), "{row:?}");
+                }
+            }
+        }
+    }
+    let path = |request: &mut CheckRequest| {
+        request.strategy = Strategy::symbolic_path(vec![2], None, symbolic::PathReceipt::default());
+    };
+    let (status, row) = run("inbox-field", INBOX, "Inspect\nCHECK_DEADLOCK FALSE", path)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), Some("bounded-safe"));
+    let (status, row) = run("inbox-kind", INBOX, "Compare\nCHECK_DEADLOCK FALSE", path)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), Some("incomparable finite values"));
+    Ok(())
+}
+
 #[test]
 fn a_counter_is_bounded_by_the_path() -> Checked {
     for bound in [5, 10, 20] {
