@@ -305,7 +305,10 @@ count once if the operator returns before reading a variable.
 An action guard can apply a function defined at the top level, such as
 `CanServe[e, c]`. A lookup counts once if the checker computed the whole
 function at start-up. Otherwise the checker follows the enabled paths
-through the function body with the indices bound.
+through the function body with the indices bound. The checker also follows
+these paths for an inline function, including one selected from a record
+such as `([test |-> [i \in P |-> i = x \/ x = 0]].test)[x]`. Only the
+body for the selected index is used.
 A configuration entry such as `K <- G` gives the action guard `K` the body
 of `G`. While a successor variable remains unassigned, a guard such as
 `G == \E i \in 1..2 : TRUE` contributes two witnesses through `K`, even

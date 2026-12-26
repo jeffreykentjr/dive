@@ -12,9 +12,10 @@
 //! ([`Key::Str`] keys in name order), and a record set with a set of
 //! functions, sets or such records for a field is a [`RecordSpace`].
 
-use dive_ir::{ExprId, Field};
+use dive_ir::{Expr, ExprId, Field};
 
 use crate::bdd::Bdd;
+use crate::dialect;
 use crate::error::{Error, require, require_index_permutation};
 use crate::eval;
 use crate::model::{Assigned, Cx, Env};
@@ -433,6 +434,76 @@ fn not_scalar() -> Error {
     Error::refusal(NOT_SCALAR)
 }
 
+/// Validate a record before reading any of its fields.
+fn ordered_fields<'a>(cx: &Cx<'_>, fields: &'a [Field]) -> Result<Vec<&'a Field>, Error> {
+    require_index_permutation(
+        cx.model.doc.symmetry.is_none(),
+        "symmetry on record-valued finite domains",
+    )?;
+    // Python's `sorted` by name: stable, and `str` order is code point
+    // order, which is the byte order of UTF-8.
+    let mut sorted: Vec<&Field> = fields.iter().collect();
+    sorted.sort_by(|left, right| left.name.cmp(&right.name));
+    require(
+        sorted.windows(2).all(|pair| pair[0].name != pair[1].name),
+        "duplicate record field",
+    )?;
+    Ok(sorted)
+}
+
+/// Select an inline function without evaluating its body at every key.
+/// Constructing the surrounding records still evaluates their other fields.
+pub(crate) fn inline_function(
+    cx: &mut Cx<'_>,
+    mut expr: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Option<ExprId>, Error> {
+    let ir = cx.ir;
+    let mut path = Vec::new();
+    while let Expr::RecordSelect { record, field } = &eval::node(ir, expr)?.expr {
+        path.push(field);
+        expr = *record;
+    }
+    let mut others = Vec::new();
+    for name in path.into_iter().rev() {
+        let Expr::Record(fields) = &eval::node(ir, expr)?.expr else {
+            return Ok(None);
+        };
+        let mut selected = None;
+        for field in ordered_fields(cx, fields)? {
+            if &field.name == name {
+                selected = Some(field.value);
+            } else {
+                others.push(field.value);
+            }
+        }
+        expr = selected.ok_or_else(|| Error::refusal(format!("record lacks field {name}")))?;
+    }
+    if !matches!(eval::node(ir, expr)?.expr, Expr::FcnCons { .. }) {
+        return Ok(None);
+    }
+    for other in others {
+        if let Expr::FcnCons { bounds, .. } = &eval::node(ir, other)?.expr {
+            // An unselected function captures its domains here. Its body
+            // would only run on application, even if a domain is nonempty.
+            for bound in bounds {
+                let domain = bound
+                    .domain
+                    .ok_or_else(|| Error::refusal("unbounded binder"))?;
+                let value = dialect::member_domain(cx, domain, env, assigned)?;
+                require(
+                    matches!(value, Value::Members(_) | Value::PowerSet(_)),
+                    "binder over a non-atomic set",
+                )?;
+            }
+        } else {
+            eval::eval(cx, other, env, assigned)?;
+        }
+    }
+    Ok(Some(expr))
+}
+
 /// The field names in sorted order and their values, evaluated in that
 /// order with a structural sequence read as its whole value, after the
 /// checks Python makes before evaluating them.
@@ -442,18 +513,8 @@ fn fields_of(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<(Vec<String>, Vec<Value>), Error> {
-    require_index_permutation(
-        cx.model.doc.symmetry.is_none(),
-        "symmetry on record-valued finite domains",
-    )?;
-    // Python's `sorted` by name: stable, and `str` order is code point
-    // order, which is the byte order of UTF-8.
-    let mut sorted: Vec<&Field> = fields.iter().collect();
-    sorted.sort_by(|left, right| left.name.cmp(&right.name));
-    let names: Vec<String> = sorted.iter().map(|field| field.name.to_string()).collect();
-    // `names` is sorted, so a duplicate sits next to its twin.
-    let distinct = names.windows(2).all(|pair| pair[0] != pair[1]);
-    require(distinct, "duplicate record field")?;
+    let sorted = ordered_fields(cx, fields)?;
+    let names = sorted.iter().map(|field| field.name.to_string()).collect();
     let mut values = Vec::with_capacity(sorted.len());
     for field in sorted {
         // Python's `whole_sequence` per field, so the first field to refuse
