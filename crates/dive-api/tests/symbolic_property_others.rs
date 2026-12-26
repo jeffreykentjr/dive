@@ -66,8 +66,12 @@ fn proof(dir: &Path, property: &str) -> Result<(Status, Row), Box<dyn std::error
     request.mode = symbolic::Mode::PropertyProof {
         property: property.to_owned(),
     };
+    check(&request)
+}
+
+fn check(request: &CheckRequest) -> Result<(Status, Row), Box<dyn std::error::Error>> {
     let mut rows = Vec::new();
-    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    let outcome = symbolic::check(request, &mut |row| rows.push(row.clone()))?;
     let Outcome::Done(status) = outcome else {
         return Err(format!("no rows: {outcome:?}").into());
     };
@@ -272,15 +276,6 @@ fn the_first_failure_of_a_property_proof_keeps_asymmetric_states() -> Checked {
     assert_eq!(golden("Reduced")?["verdict"], "success");
     let dir = root.join("corpus").join(PAIR);
     let module = dir.join("Asymmetric.tla");
-    let check = |request: &CheckRequest| -> Result<_, Box<dyn std::error::Error>> {
-        let mut rows = Vec::new();
-        let Outcome::Done(status) = symbolic::check(request, &mut |row| rows.push(row.clone()))?
-        else {
-            return Err("no property proof outcome".into());
-        };
-        Ok((status, rows.pop().ok_or("no property proof row")?))
-    };
-
     for cfg in ["Reduced", "Unreduced"] {
         let config = dir.join(format!("{cfg}.cfg"));
         let mut request = CheckRequest::new(module.clone(), config.clone(), Strategy::Symbolic);
@@ -328,6 +323,44 @@ fn the_first_failure_of_a_property_proof_keeps_asymmetric_states() -> Checked {
             text(&row, "reason"),
             Some("CHOOSE over names in TLC's intern order")
         );
+    }
+    Ok(())
+}
+
+/// Naming the distinguished counter directly also lets the TLC profile
+/// check the violation. Depending on the name, the reduced TLC run can
+/// either find the violation or miss it.
+#[test]
+fn both_profiles_replay_the_counterexample_with_a_named_counter() -> Checked {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/symbolic-proof-symmetry/specifications/Asymmetric");
+    let source = std::fs::read_to_string(base.join("Asymmetric.tla"))?
+        .replace("MODULE Asymmetric", "MODULE M")
+        .replace("CONSTANT P", "CONSTANTS P, Focus")
+        .replace(r"(CHOOSE x \in P : TRUE)", "Focus");
+    let cfg = std::fs::read_to_string(base.join("Reduced.cfg"))?;
+    let dir = folder("named-counter")?;
+    for focus in ["p1", "p2"] {
+        write(&dir.0, &source, &format!("{cfg}CONSTANT Focus = {focus}\n"))?;
+        for compat_tlc in [false, true] {
+            let mut request =
+                CheckRequest::new(dir.0.join("M.tla"), dir.0.join("M.cfg"), Strategy::Symbolic);
+            request.compat_tlc = compat_tlc;
+            request.proof_key = ProofKey::None;
+            request.type_invariant = Some("TypeOK".into());
+            request.mode = symbolic::Mode::PropertyProof {
+                property: "IA".into(),
+            };
+            let (status, row) = check(&request)?;
+            assert_eq!(status, Status::Violation, "{focus}: {row:?}");
+            assert_eq!(names(&row, "not_applied"), ["SYMMETRY"]);
+            assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+            assert_eq!(row.get("depth"), Some(&Json::from(2_usize)));
+            assert_eq!(
+                row.get("ending").and_then(|e| e.get("name")),
+                Some(&Json::from("IA"))
+            );
+        }
     }
     Ok(())
 }
