@@ -422,7 +422,7 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
             let empty = (Key::Tuple(Vec::new()), cx.manager.constant(true));
             Ok(Members::new([empty], Enumeration::Unique).into())
         } else {
-            Ok(crate::value::Function(OrderedMap::new()).into())
+            Ok(crate::value::Function::default().into())
         };
     }
     let name = python_name(op);
