@@ -84,3 +84,27 @@ fn a_reached_assertion_reports_the_pinned_failure_and_replays() -> Checked {
     }
     Ok(())
 }
+
+#[test]
+fn silent_assertion_confirmation_does_not_admit_other_effects_or_errors() -> Checked {
+    for (name, guard) in [
+        ("print-register", r#"Assert(x=1,"bound") /\ TLCGet(1)=0"#),
+        ("print-division", r"1 \div x = 1"),
+    ] {
+        let module = format!(
+            r"---- MODULE Model ----
+EXTENDS Integers, TLC
+VARIABLE x
+TypeOK == x \in 0..1
+Init == x=0
+Next == PrintT(x) /\ {guard} /\ x'=1
+===="
+        );
+        let (_, status, row) =
+            symbolic_golden::inline(name, &module, "INIT Init\nNEXT Next\nINVARIANT TypeOK\n")?;
+        assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+        assert!(row.get("reason").and_then(Json::as_str).is_some());
+        assert!(row.get("trace").is_none());
+    }
+    Ok(())
+}
