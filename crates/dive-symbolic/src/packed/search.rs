@@ -43,6 +43,7 @@ use std::thread;
 
 use super::checked::{self, CheckedProgram, Failure};
 use super::lower::WeightedProgram;
+use super::mask;
 use super::program::Program;
 use super::rank::{self, RANK_MISSING};
 use crate::error::{Error, LayoutExit, StopReason};
@@ -325,6 +326,7 @@ enum Halt {
 #[derive(Clone, Copy, Default)]
 struct RowChecks<'a> {
     weights: &'a [u64],
+    steps: &'a [mask::Step<'a>],
     invariant: &'a [Failure],
     action: &'a [Failure],
 }
@@ -395,15 +397,23 @@ impl<'a> Wave<'a> {
             return Ok(());
         }
         let before = self.generated;
-        let weights = self
-            .checks
-            .weights
-            .iter()
-            .copied()
-            .chain(std::iter::repeat(1));
-        for (action, weight) in self.program.actions.iter().zip(weights) {
-            if let Some(next) = action.successor(row, self.program.word) {
-                self.emit(next, weight)?;
+        if self.checks.steps.is_empty() {
+            let weights = self
+                .checks
+                .weights
+                .iter()
+                .copied()
+                .chain(std::iter::repeat(1));
+            for (action, weight) in self.program.actions.iter().zip(weights) {
+                if let Some(next) = action.successor(row, self.program.word) {
+                    self.emit(next, weight)?;
+                }
+            }
+        } else {
+            for step in self.checks.steps {
+                if let Some(next) = step.successor(row, self.program.word) {
+                    self.emit(next, step.weight)?;
+                }
             }
         }
         self.deadlock |= self.program.check_deadlock && self.generated == before;
@@ -628,6 +638,7 @@ impl CheckedProgram {
             weights: &self.weighted.weights,
             invariant: &self.checks.invariant,
             action: &self.checks.action,
+            ..RowChecks::default()
         };
         search_inner(&self.weighted.program, checks, workers, rows, limits)
     }
@@ -644,6 +655,11 @@ fn search_inner(
     let seen = Seen::new(program, rows)?;
     limits.check()?;
 
+    let steps = mask::prepare(&program.actions, checks.weights);
+    let checks = RowChecks {
+        steps: &steps,
+        ..checks
+    };
     let mut wave = Wave::new(program, checks, &seen, Vec::new());
     for &row in &program.initials {
         wave.emit(row, 1)?;
