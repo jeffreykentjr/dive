@@ -492,3 +492,41 @@ fn colexicographic_weights_are_binomials() -> Outcome<()> {
     assert_eq!(rank::binomial(n, 6), Some(falling / 720));
     Ok(())
 }
+
+/// Numeric order of sorted rows is colexicographic order on their
+/// little-endian lanes, with the fixed fields breaking ties.
+#[test]
+fn every_small_sorted_row_has_its_exact_membership_index() -> Outcome<()> {
+    let model = fixture_model("receipts")?;
+    let mut manager = Manager::new(&Limits::default()).map_err(text)?;
+    let mut layout = program(&mut manager, &model)??;
+    layout.fixed = 1;
+    layout.lane = 2;
+    for n in 2..=6 {
+        layout.roles = n;
+        let end = 1_u64 << (1 + 2 * n);
+        let canonical = |row: u64| {
+            let mut lanes: Vec<u64> = (0..n).map(|i| (row >> (1 + i * 2)) & 3).collect();
+            lanes.sort_unstable();
+            let index = lanes.iter().rev().fold(0, |a, &lane| 4 * a + lane);
+            (2 * index + (row & 1), !lanes.contains(&2))
+        };
+        let valid: Vec<u64> = (0..end)
+            .filter(|&row| canonical(row) == (row, true))
+            .collect();
+        layout.ranks = None;
+        for row in 0..end {
+            let (key, _) = canonical(row);
+            assert_eq!(rank::identity(&layout, row), Some((key, key)));
+        }
+        layout.ranks = Some(rank::ranks(1, 2, n, &[0, 1], &[0, 1, 3]).map_err(text)?);
+        for row in 0..end {
+            let (key, _) = canonical(row);
+            let expected = valid.binary_search(&key).ok().map(|i| (key, i as u64));
+            assert_eq!(rank::identity(&layout, row), expected);
+        }
+    }
+    layout.roles = 7;
+    assert_eq!(rank::identity(&layout, 0), None);
+    Ok(())
+}
