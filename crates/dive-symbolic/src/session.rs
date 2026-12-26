@@ -323,7 +323,9 @@ impl Session {
     pub fn step(&mut self, input: &SymbolicInput, options: &Options) -> Result<Step, Error> {
         self.limits.check()?;
         if let Mode::PropertyProof { property } = &options.mode {
-            return property::session::step(self, input, options, property);
+            let mut step = property::session::step(self, input, options, property)?;
+            step.row.serial_workers(options.image_threads);
+            return Ok(step);
         }
         if options.refine_domains {
             return match refine::step(self, input, options) {
@@ -404,6 +406,14 @@ impl Session {
         learned: Option<&[Coord]>,
     ) -> Result<Step, Error> {
         self.unbound = false;
+        if options.mode != Mode::Search
+            || options.refine_domains
+            || options.write_predicate
+            || options.verify_predicate.is_some()
+            || learned.is_some()
+        {
+            input.require_unconstrained_actions()?;
+        }
         // Without a named layout, the bind reads it from TypeInvariant or
         // from the first configured invariant that declares one
         // (`layout::layout_types`).
@@ -564,6 +574,7 @@ impl Session {
             if let Some(name) = &self.layout_name {
                 row.insert("layout", format!("invariant:{name}"));
             }
+            row.serial_workers(options.image_threads);
             let flow = if failed.is_some() {
                 Flow::Stop(Status::Unsupported)
             } else {
@@ -579,10 +590,11 @@ impl Session {
 
         let (mut row, trace, predicate) = match &mut current {
             Current::Whole(model) => {
-                let (row, trace) = match cached {
+                let (mut row, trace) = match cached {
                     Some(row) => (row, None),
                     None => whole::step(model, options.retain)?,
                 };
+                row.serial_workers(options.image_threads);
                 let predicate = if options.write_predicate {
                     whole::save(model, proof_key)?
                 } else {

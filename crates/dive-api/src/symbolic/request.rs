@@ -356,6 +356,9 @@ pub struct CheckRequest {
     /// Where to write each counterexample's files (`--run-dir`): an absent or
     /// empty directory.
     pub run_dir: Option<PathBuf>,
+    /// Save a validated behavior or counterexample from a symbolic path
+    /// search (`--example-trace`). Mutually exclusive with `trace`.
+    pub example_trace: Option<PathBuf>,
     /// The resource budget.
     pub budget: Budget,
     /// The local proof key.
@@ -380,6 +383,7 @@ impl CheckRequest {
             verify_predicate: None,
             trace: None,
             run_dir: None,
+            example_trace: None,
             budget: Budget::default(),
             proof_key: ProofKey::default(),
             ablation: Ablation::default(),

@@ -198,7 +198,8 @@ pub struct Symmetry {
 pub struct SymbolicInput {
     /// The `ACTION_CONSTRAINT`s. A step one of them rejects is generated
     /// and its successor is checked, and the search does not go on from it.
-    /// Only the exhaustive search over a bit-level layout applies them.
+    /// The bit-level exhaustive and bounded searches apply them without
+    /// symmetry. Rechecks with them search afresh.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub action_constraints: Vec<ExprId>,
     /// The `ASSUME`s of the bound model, in declaration order.
@@ -244,6 +245,17 @@ pub struct SymbolicInput {
     /// The temporal properties, planned by the caller.
     #[serde(skip)]
     pub temporal: Vec<crate::temporal::Property>,
+}
+
+impl SymbolicInput {
+    /// A rejected step still generates a state whose invariants must be
+    /// checked. A route that only reads accepted actions cannot use it.
+    pub(crate) fn require_unconstrained_actions(&self) -> Result<(), crate::Error> {
+        crate::error::require(
+            self.action_constraints.is_empty(),
+            "ACTION_CONSTRAINT outside an exhaustive symbolic or symbolic-path search without symmetry",
+        )
+    }
 }
 
 /// The `serde` form of a shared [`Ir`]: object keys in sorted order, the

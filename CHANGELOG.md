@@ -6,6 +6,26 @@ are in git history.
 ## Unreleased
 
 - `dive check` and `dive validate-trace` decide `WF`, `SF` and `ENABLED <<A>>_v` correctly in an instantiated module when `INSTANCE` renames a variable of `v`, as in `INSTANCE Abs WITH v <- x`. In the default profile, `dive check` could report success for a violated property or a violation for a property that holds, and `dive validate-trace` could accept a wrong counterexample.
+- `dive check --strategy symbolic-path --example-trace FILE` saves a validated execution even when the bounded check succeeds.
+
+- `dive check` and `dive validate-trace` can follow a recursive action such as `Step(n) == x' = n \/ Step(n + 1)` beyond the old 256-call limit. Core counts repeated assignments in nested disjunctions.
+- `dive check` can report a violation in the first successors of a recursive action such as `Step(n) == x' = n \/ Step(n + 1)`. It refused the model before checking any successor.
+- Bounded symbolic paths can infer missing variable bounds when a configured `TypeInvariant` omits part of the state.
+
+- The symbolic strategies check `Graphs!IsStronglyConnected` on finite directed graphs, including an empty Cartesian product of edges.
+
+- A single `--strategy symbolic` safety check with `SYMMETRY` can search one state per class for four to six interchangeable indices with one or two bits each. Counterexamples retain the original labels.
+- Symbolic searches can infer a layout from a complete assignment even when a later test in `Init` rules out every initial state.
+- Bounded symbolic paths check incompatible Cartesian product components only where the selected profile needs their comparison.
+
+- Symbolic searches can test a function on `1..n` for membership in a finite set of tuples, including a Cartesian product.
+- Symbolic searches can take the union, intersection or difference of a finite powerset and another set of sets.
+
+- A symbolic or compiled search can read a variable ranging over a finite family of sets and assign a set computed from the current state.
+- `dive test FILE.tla BEFORE ACTION ASSERTION` checks a named action from every prepared state. It reports a deadlock or a false postcondition with a validated trace.
+
+- `dive validate-trace --eval NAME` shows the value of a named expression in each state after validation. Repeat `--eval` to inspect several definitions together.
+
 - Symbolic, compiled and symbolic-path searches report zero states and depth zero when `Init` has no solutions.
 - Symbolic, compiled and symbolic-path searches report zero states and depth zero when `Init` has no solutions, also with `--refine-domains`.
 
@@ -21,6 +41,7 @@ are in git history.
 
 - `--strategy smt` accepts a single `C <- D` binding for closed powers, concatenated tuples and recursive integer calculations with integer comparisons.
 - `--strategy compiled` accepts more than 512 action witnesses when they repeat at most 512 distinct guarded updates. Each enabled witness counts toward `generated`.
+- Symbolic searches accept a function in a named record as a guard in `Next`, including a record defined in a `LET`.
 - Symbolic and compiled searches follow the enabled branches of an inline function applied in a `Next` guard, including a function selected from a record.
 - A counterexample replays when a guard selects one function of a record and computing another fails. TLC leaves the other function uncomputed.
 
@@ -40,6 +61,8 @@ are in git history.
 - Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
 
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.
+- When you request several workers, `--strategy symbolic` reports `"workers_used": 1` on whole-value searches and proofs. `--strategy auto` reports the same when it chooses symbolic or occupancy.
+- The `dive-symbolic` Rust API checks a revision afresh when an action constraint is present or removed. It refuses unsupported proof and refinement requests that could miss an invariant violation on a rejected step.
 - Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.
 - `--init NAME` and `--next NAME` check other initial and next-state predicates than the configuration names, for `dive check` and the symbolic strategies, and `dive validate-trace` replays with them. Both together replace a `SPECIFICATION`, except one with fairness under a `PROPERTY`, which is refused.
 - `--strategy symbolic-path --compat=tlc` refuses a non-tuple membership test on an empty Cartesian product read through `EXCEPT` or `:>`. It could report success where TLC stops with an error.
@@ -47,11 +70,11 @@ are in git history.
 - With a larger memory budget, `--strategy symbolic` can keep more search layers and avoid repeating the search to reconstruct a late counterexample.
 - `dive validate-trace` accepts Core counterexamples where an `EXCEPT` update uses an untyped model value as a record key. It also accepts a tuple key whose length differs from every field name in the default profile.
 - `--strategy smt` now checks actions that pass local `LET` operators or `LAMBDA` expressions through other operators.
-- `dive check` keeps a large named, inline, or configured filter lazy when passed to a split action such as `Step(Big)`. Its action label can show the name or source location of the set without listing its elements.
 - Symbolic checks can finish recursive predicates whose base case uses short-circuit disjunction, conjunction or implication.
 - Symbolic search accepts local Boolean action guards and counts the branches of a `LET` or an operator argument where it is used.
 - Symbolic and compiled searches test a repeated assignment in `Init` even when the model stores a record.
 
+- `dive check` keeps a large named, inline, or configured filter lazy when passed to a split action such as `Step(Big)`. This includes a pure inline filter capturing only scalar parameters when the action has several branches. Each action label can show the name or source location of the set without listing its elements.
 - A module-scoped entry that also reaches an unused parameterized `INSTANCE` copy no longer refuses the model.
 - `--strategy smt` checks the kind of a value tested for membership in a record set or Cartesian product even when the set is empty. It could report success where TLC reports an evaluation error.
 - A module-scoped value on a definition is kept when a substitution such as `K <- Op` also targets it.

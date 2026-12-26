@@ -954,6 +954,7 @@ fn trial(
     dialect: Box<dyn Dialect>,
     limits: &Limits,
 ) -> Result<Bound, Error> {
+    input.require_unconstrained_actions()?;
     let selected: Vec<_> = input
         .invariants
         .iter()

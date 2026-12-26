@@ -44,6 +44,11 @@ pub(in crate::symbolic) fn run(
         Checked::Core(reason) => return Ok(Outcome::UseCore { reason }),
         Checked::Finite(strategy, row, status) => (strategy, row, status),
     };
+    // Only the compiled choice forwards the requested width to a
+    // finite search. Core supplies its own report on fallback.
+    if workers > 1 && matches!(strategy, "symbolic" | "occupancy") {
+        row.insert("workers_used", 1_u64);
+    }
     if status == Status::Success {
         row.insert("left_on_queue", 0_u64);
     }

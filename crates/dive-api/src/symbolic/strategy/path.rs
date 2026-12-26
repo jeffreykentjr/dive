@@ -111,9 +111,14 @@ fn solve(
     };
     let mut manager = Manager::new(watch.limits())?;
     let started = Instant::now();
-    let answer = engine::check(&mut manager, input, query, watch.limits(), &mut || {
-        started.elapsed().as_secs_f64()
-    })?;
+    let answer = engine::check_with_example(
+        &mut manager,
+        input,
+        query,
+        watch.limits(),
+        &mut || started.elapsed().as_secs_f64(),
+        request.example_trace.is_some(),
+    )?;
     let mut row = answer.result.clone();
     if let Some(expect) = &expect {
         if answer.trace.is_some() || !engine::same_receipt(expect, &binding, &answer.result) {
@@ -121,8 +126,18 @@ fn solve(
         }
         row.insert("receipt_rechecked", true);
     }
-    if let Some(trace) = &answer.trace {
-        let trace = validate::candidate(revision, trace.to_json());
+    let candidate = answer
+        .trace
+        .as_ref()
+        .map(dive_symbolic::witness::Trace::to_json)
+        .or_else(|| answer.example.clone());
+    if request.example_trace.is_some() {
+        row.insert("example_available", candidate.is_some());
+    }
+    // Stage every requested file before replacing any existing output.
+    let mut outputs = Vec::new();
+    if let Some(candidate) = candidate {
+        let trace = validate::candidate(revision, candidate);
         if let Err(report) =
             validate::validate_trace(revision, &trace, Replay::of(request.profile()))
         {
@@ -132,26 +147,38 @@ fn solve(
                 validate::tail(&report)
             )));
         }
-        match &request.trace {
+        match request.trace.as_ref().or(request.example_trace.as_ref()) {
             Some(path) => {
                 let mut raw = pyjson::dumps(&trace)?;
                 raw.push('\n');
-                files::write_atomic(path, raw.as_bytes())
-                    .map_err(|error| Error::refusal(error.to_string()))?;
-                row.validated(Some(&python_path(path)), trace);
+                outputs.push(stage(path, raw.as_bytes())?);
+                if answer.trace.is_some() {
+                    row.validated(Some(&python_path(path)), trace);
+                } else {
+                    // Only counterexamples use trace_file. An ordinary
+                    // behavior must never enter a violation export.
+                    row.insert("trace_validated", true)
+                        .insert("example_trace_file", python_path(path));
+                }
             }
             None => {
                 row.validated(None, trace);
             }
         }
-    } else if let Some(path) = &receipt.write {
+    }
+    if answer.trace.is_none()
+        && let Some(path) = &receipt.write
+    {
         let bytes = engine::receipt_bytes(&engine::receipt(&binding, &answer.result))?;
-        files::write_atomic(path, &bytes).map_err(|error| Error::refusal(error.to_string()))?;
+        outputs.push(stage(path, &bytes)?);
     }
     for (key, value) in answer.tail(&binding).iter() {
         row.insert(key, value.clone());
     }
     watch.limits().check()?;
+    for output in outputs {
+        output.commit().map_err(|e| Error::refusal(e.to_string()))?;
+    }
     // A step that does not close proves nothing, so the request for a proof
     // ends as every unproved one does (ADR 0173). `executions-too-short`
     // has checked every state there is, as in Core's bounded path.
@@ -164,6 +191,13 @@ fn solve(
         Status::Success
     };
     Ok((row, status))
+}
+
+fn stage(path: &Path, bytes: &[u8]) -> Result<files::StagedWrite, Error> {
+    if path.is_dir() {
+        return Err(Error::refusal(format!("{} is a directory", path.display())));
+    }
+    files::stage_write(path, bytes).map_err(|e| Error::refusal(e.to_string()))
 }
 
 /// `error`, or the stop of a deadline or interrupt that came first: Python's

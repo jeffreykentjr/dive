@@ -274,6 +274,124 @@ fn validate_trace_checks_a_trace_against_the_spec() {
 }
 
 #[test]
+fn validate_trace_evaluates_only_after_replay() -> Result<(), Box<dyn std::error::Error>> {
+    use serde_json::{Value, json};
+
+    let spec = temp_file(
+        "Inspect.tla",
+        r#"---- MODULE Inspect ----
+EXTENDS Naturals, TLC
+VARIABLES n, k
+Init == n = 0 /\ k = 4
+Next == n' = n + 1 /\ UNCHANGED k
+Inv == n < 2
+Shift == 0
+Read == n
+Plus == n + Shift
+Pair == LET Check == \A i \in 0..Read : i <= Read IN <<Read, Inv, k, Check>>
+Apply(x) == x
+Loud == PrintT(n)
+Silent == TRUE
+Indirect == Silent /\ Inv
+ViaLet == LET L == Indirect IN L
+Where == TLCGet("level") + n
+Broken == 1 \div (2 - n)
+Always == []Inv
+====
+"#,
+    );
+    std::fs::write(
+        spec.with_extension("cfg"),
+        "CONSTANT Shift = 4\nCONSTANT Read <- Plus\nCONSTANT Silent <- Loud\nINIT Init\nNEXT Next\nINVARIANT Inv\n",
+    )?;
+    let trace = temp_file(
+        "inspect.json",
+        r#"{"vars":["k","n"],"counterexample":{"state":[[1,{"k":4,"n":0}],[2,{"k":4,"n":1}],[3,{"k":4,"n":2}]],"action":[]}}"#,
+    );
+    let file = spec.to_string_lossy();
+    let word = trace.to_string_lossy();
+    let run = |claim: &str, extra: &[&str]| {
+        let mut args = vec![
+            "validate-trace",
+            &file,
+            "--trace",
+            &word,
+            "--claim",
+            claim,
+            "--output",
+            "json",
+        ];
+        args.extend_from_slice(extra);
+        dive(&args)
+    };
+    let claim = "invariant:Inv";
+    let out = run(
+        claim,
+        &["--eval", "Pair", "--eval", "Read", "--eval", "Shift"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let result: Value = serde_json::from_slice(&out.stdout)?;
+    assert_eq!(result["result"], "valid");
+    assert_eq!(
+        result["evaluations"],
+        json!([
+            {"Pair":{"seq":[4,true,4,true]},"Read":4,"Shift":4},
+            {"Pair":{"seq":[5,true,4,true]},"Read":5,"Shift":4},
+            {"Pair":{"seq":[6,false,4,true]},"Read":6,"Shift":4}
+        ])
+    );
+    let out = run(claim, &["--eval", "Read", "--output", "human"]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(String::from_utf8(out.stdout)?.contains("State 3\n  Read = 6"));
+    for name in [
+        "Missing", "Apply", "Next", "Always", "Loud", "Indirect", "ViaLet", "Where", "Broken",
+    ] {
+        let out = run(claim, &["--eval", "Inv", "--eval", name]);
+        assert_eq!(out.status.code(), Some(3), "{name}: {out:?}");
+        let result: Value = serde_json::from_slice(&out.stdout)?;
+        assert_eq!(result["result"], "unsupported");
+        assert!(result.get("evaluations").is_none());
+        assert!(
+            result["unsupported"]
+                .as_str()
+                .is_some_and(|s| s.contains(name))
+        );
+        if name == "Broken" {
+            assert!(
+                result["unsupported"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("state 3"))
+            );
+        }
+    }
+    let out = run("deadlock", &["--eval", "Missing"]);
+    assert_eq!(out.status.code(), Some(1));
+    let result: Value = serde_json::from_slice(&out.stdout)?;
+    assert_eq!(result["result"], "invalid");
+    assert!(result.get("evaluations").is_none());
+    Ok(())
+}
+
+#[test]
+fn validate_trace_rejects_invalid_evaluation_options() {
+    for args in [
+        &["--eval"][..],
+        &["--eval", "--sample"],
+        &["--eval", "Inv", "--sample"],
+        &["--eval", "Inv", "--repair"],
+        &["--eval", "Inv", "--eval", "Inv"],
+    ] {
+        assert_eq!(
+            dive(&[&["validate-trace", "unused.tla"][..], args].concat())
+                .status
+                .code(),
+            Some(2),
+            "{args:?}"
+        );
+    }
+}
+
+#[test]
 fn unknown_command_is_usage_error() {
     assert_eq!(dive(&["frobnicate"]).status.code(), Some(2));
 }

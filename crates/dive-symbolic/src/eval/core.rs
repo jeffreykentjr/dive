@@ -48,6 +48,7 @@ use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
 use crate::eval::comprehension::{Checkpoint, read_or_defer};
+use crate::eval::families::sets::{align_sets, set_operand, subset_operand};
 use crate::eval::named_sets;
 use crate::eval::queries::reads_successor;
 use crate::input::Profile;
@@ -205,7 +206,7 @@ pub fn stale(cx: &Cx<'_>, expr: ExprId, before: u64) -> bool {
 /// Inside `e'`, the refusal of a binding made outside it to a value of the
 /// current state; outside, a count of the read, so that a binding read from
 /// it is stale too.
-fn read_stale(cx: &mut Cx<'_>, stale: bool) -> Result<(), Error> {
+pub(super) fn read_stale(cx: &mut Cx<'_>, stale: bool) -> Result<(), Error> {
     if stale {
         require(!cx.model.priming, STALE_PRIME)?;
         cx.model.stale_reads = cx.model.stale_reads.wrapping_add(1);
@@ -1128,6 +1129,19 @@ pub fn set_enum(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
+    let set = literal_members(cx, items, env, assigned)?;
+    ops::comparable([set.items.keys()])?;
+    Ok(set.into())
+}
+
+/// Evaluate every expression of a literal before comparing its members.
+/// A graph product with an empty factor needs no such comparisons.
+pub(super) fn literal_members(
+    cx: &mut Cx<'_>,
+    items: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Members, Error> {
     let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
     for &item in items {
         let mut member = eval::eval(cx, item, env, assigned)?;
@@ -1146,8 +1160,7 @@ pub fn set_enum(
             out.insert(key.clone(), merged);
         }
     }
-    ops::comparable([out.keys()])?;
-    Ok(Members::new(out, Enumeration::Reducible).into())
+    Ok(Members::new(out, Enumeration::Reducible))
 }
 
 /// `@` inside an `EXCEPT` update (`ExceptAt`): the `@` of the frame that
@@ -1758,6 +1771,7 @@ pub fn if_then_else(
     let then = ops::narrowed(cx, &condition, |cx| eval::eval(cx, then, env, assigned))?;
     let otherwise = cx.manager.not(&condition)?;
     let other = ops::narrowed(cx, &otherwise, |cx| eval::eval(cx, other, env, assigned))?;
+    let (then, other) = align_sets(cx, then, other)?;
     ops::select(cx, &condition, &then, &other)
 }
 
@@ -2204,6 +2218,79 @@ fn pointwise_membership(
     }
 }
 
+/// A function on 1..n is a tuple when the candidates are tuples.
+/// In the TLC profile even an empty product may first compare a
+/// component against an earlier factor. Check those in order, or
+/// keep the ordinary refusal if the factors are no longer available.
+fn finite_membership(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    space: &Value,
+    expr: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    if let (Value::Function(_), Value::Members(set)) = (value, space)
+        && set
+            .items
+            .keys()
+            .all(|k| matches!(k, Key::Tuple(_) | Key::Padding(_)))
+    {
+        if set.tuple_required.is_some() && set.items.is_empty() {
+            if let Expr::Cartesian(factors) = &eval::node(cx.ir, expr)?.expr {
+                return product_membership(cx, value, expr, factors, env, assigned);
+            }
+        } else {
+            let tuple = super::records::tuple_of(cx, value.clone())?;
+            if let Value::Atom(atom) = &tuple
+                && let Expr::Cartesian(axes) = &eval::node(cx.ir, expr)?.expr
+                && let Err(Error::Refusal(reason)) =
+                    ops::comparable([atom.0.keys(), set.items.keys()])
+            {
+                if set.tuple_required.is_some() {
+                    return ordered_components(cx, &tuple, axes, env, assigned);
+                }
+                // In the default profile an empty product has no members,
+                // even if comparing a component would be unspecified.
+                let present = cx.manager.any(set.items.values())?;
+                ops::partial(cx, &present, &reason)?;
+                return Ok(cx.manager.constant(false));
+            }
+            return ops::contains(cx, &tuple, space);
+        }
+    }
+    ops::contains(cx, value, space)
+}
+
+/// TLC compares each component only after the earlier ones matched.
+/// The product itself has already been constructed, so even a skipped
+/// axis has incurred its construction checks.
+fn ordered_components(
+    cx: &mut Cx<'_>,
+    tuple: &Value,
+    operands: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    let factors = operands
+        .iter()
+        .map(|&axis| eval::eval(cx, axis, env, assigned))
+        .collect::<Result<Vec<_>, _>>()?;
+    super::sequences::membership(cx, tuple, Some(factors.len()), &mut |cx, index, item| {
+        let axis = factors
+            .get(index)
+            .ok_or_else(|| Error::Bug("a component past the product".to_owned()))?;
+        if let (Value::Atom(atom), Value::Members(set)) = (item, axis)
+            && let Err(Error::Refusal(reason)) = ops::comparable([atom.0.keys(), set.items.keys()])
+        {
+            let bad = cx.manager.constant(true);
+            ops::partial(cx, &bad, &reason)?;
+            return Ok(cx.manager.constant(false));
+        }
+        ops::contains(cx, item, axis)
+    })
+}
+
 /// Whether `value` is a tuple of one component from each of `factors`, the
 /// operands of the product `set`.
 fn product_membership(
@@ -2323,7 +2410,7 @@ pub fn builtin(
     };
     let a = read(cx, first)?;
     if op == BuiltinOp::PowerSet {
-        return Ok(Value::powerset(a));
+        return Ok(Value::powerset(set_operand(cx, a)?));
     }
     if op == BuiltinOp::Domain && rest.is_empty() {
         return super::domain::domain(cx, &a);
@@ -2348,11 +2435,13 @@ pub fn builtin(
         }));
     }
     if op == BuiltinOp::Subseteq && by_member(cx, second, Some(env))? {
+        let a = subset_operand(cx, &a)?;
         return subset_by_member(cx, &a, second, env, assigned);
     }
     let b = read(cx, second)?;
     match op {
         BuiltinOp::Eq | BuiltinOp::Neq => {
+            let (a, b) = align_sets(cx, a, b)?;
             let equal = equal_values(cx, &a, &b)?;
             if op == BuiltinOp::Eq {
                 Ok(Value::Bool(equal))
@@ -2361,41 +2450,56 @@ pub fn builtin(
             }
         }
         BuiltinOp::In | BuiltinOp::NotIn => {
-            let inside = ops::contains(cx, &a, &b)?;
+            let b = set_operand(cx, b)?;
+            let a = if matches!(b, Value::PowerSet(_)) {
+                set_operand(cx, a)?
+            } else {
+                a
+            };
+            let inside = finite_membership(cx, &a, &b, second, env, assigned)?;
             if op == BuiltinOp::In {
                 Ok(Value::Bool(inside))
             } else {
                 Ok(Value::Bool(cx.manager.not(&inside)?))
             }
         }
-        BuiltinOp::Subseteq => Ok(Value::Bool(ops::subset(cx, &a, &b)?)),
-        BuiltinOp::Cup | BuiltinOp::Cap | BuiltinOp::SetMinus => {
-            let (Value::Members(left), Value::Members(right)) = (&a, &b) else {
-                return Err(Error::refusal("set operation kind"));
-            };
-            ops::comparable([left.items.keys(), right.items.keys()])?;
-            let absent = cx.manager.constant(false);
-            let mut items = OrderedMap::new();
-            for key in ops::merged_keys(&left.items, &right.items) {
-                let u = left.items.get(key).unwrap_or(&absent);
-                let v = right.items.get(key).unwrap_or(&absent);
-                let when = match op {
-                    BuiltinOp::Cup => cx.manager.or(u, v)?,
-                    BuiltinOp::Cap => cx.manager.and(u, v)?,
-                    _ => {
-                        let outside = cx.manager.not(v)?;
-                        cx.manager.and(u, &outside)?
-                    }
-                };
-                items.insert(key.clone(), when);
-            }
-            let enumeration = if cx.model.reading_init || cx.model.enumerating {
-                set_enumeration(cx, op, left, right)?
-            } else {
-                Enumeration::Unproved
-            };
-            Ok(Members::new(items, enumeration).into())
+        BuiltinOp::Subseteq => {
+            let a = subset_operand(cx, &a)?;
+            let b = subset_operand(cx, &b)?;
+            Ok(Value::Bool(ops::subset(cx, &a, &b)?))
         }
+        BuiltinOp::Cup | BuiltinOp::Cap | BuiltinOp::SetMinus => set_operation(cx, op, &a, &b),
         _ => Err(Error::refusal(format!("IR builtin {}", builtin_name(op)))),
     }
+}
+
+/// Combine two sets pointwise, preserving their enumeration where needed.
+fn set_operation(cx: &mut Cx<'_>, op: BuiltinOp, a: &Value, b: &Value) -> Result<Value, Error> {
+    let (Value::Members(left), Value::Members(right)) =
+        (subset_operand(cx, a)?, subset_operand(cx, b)?)
+    else {
+        return Err(Error::refusal("set operation kind"));
+    };
+    ops::comparable([left.items.keys(), right.items.keys()])?;
+    let absent = cx.manager.constant(false);
+    let mut items = OrderedMap::new();
+    for key in ops::merged_keys(&left.items, &right.items) {
+        let u = left.items.get(key).unwrap_or(&absent);
+        let v = right.items.get(key).unwrap_or(&absent);
+        let when = match op {
+            BuiltinOp::Cup => cx.manager.or(u, v)?,
+            BuiltinOp::Cap => cx.manager.and(u, v)?,
+            _ => {
+                let outside = cx.manager.not(v)?;
+                cx.manager.and(u, &outside)?
+            }
+        };
+        items.insert(key.clone(), when);
+    }
+    let enumeration = if cx.model.reading_init || cx.model.enumerating {
+        set_enumeration(cx, op, &left, &right)?
+    } else {
+        Enumeration::Unproved
+    };
+    Ok(Members::new(items, enumeration).into())
 }

@@ -70,7 +70,8 @@ fn case(
         return Err(Error::refusal(NO_ARM));
     };
     for (here, value) in taken.into_iter().rev() {
-        result = ops::select(cx, &here, &value, &result)?;
+        let (value, earlier) = super::sets::align_sets(cx, value, result)?;
+        result = ops::select(cx, &here, &value, &earlier)?;
     }
     Ok(result)
 }

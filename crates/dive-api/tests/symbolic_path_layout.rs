@@ -515,3 +515,83 @@ fn a_function_of_a_symbolic_sequence_agrees_with_core() -> Checked {
     assert!(model.contains("Cost[r.q] < 4"));
     agrees_on_violation(&folder, &model, cfg, 5)
 }
+
+/// The disabled state provides an encoding when no state survives, but
+/// must never count as an initial witness or replace the surviving state.
+#[test]
+fn a_later_initial_test_can_rule_out_every_assigned_state() -> Checked {
+    let folder = Folder::new("empty-layout")?;
+    let source = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+Init == PRED
+Next == UNCHANGED x
+Bad == x # 1
+====";
+    let module = folder.file("Model.tla");
+    let config = folder.file("Model.cfg");
+    std::fs::write(&config, "INIT Init\nNEXT Next\nINVARIANT Bad\n")?;
+    for (init, expected) in [
+        (r"x=0 /\ x=1", Status::Success),
+        (r"(x=0 /\ x=1) \/ x=1", Status::Violation),
+    ] {
+        std::fs::write(&module, source.replace("PRED", init))?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ] {
+            let (status, row) =
+                folder.run(CheckRequest::new(module.clone(), config.clone(), strategy))?;
+            assert_eq!(status, expected, "{init}: {row:?}");
+            if status == Status::Success {
+                for key in ["generated", "distinct", "depth"] {
+                    assert_eq!(row.get(key), Some(&Json::from(0_u64)), "{init}: {row:?}");
+                }
+            } else {
+                assert_eq!(
+                    row.get("trace_validated"),
+                    Some(&Json::Bool(true)),
+                    "{row:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_configured_layout_can_omit_a_process_variable() -> Checked {
+    let folder = Folder::new("partial-declaration")?;
+    let module = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES x, pc
+Init == x=0 /\ pc=0
+Next == x'=1-x /\ pc'=2
+TypeInvariant == x \in 0..1
+Safe == pc # 1
+====";
+    let config = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Safe\n";
+    let (status, row) = folder.check(module, config, 3)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "layout"), "inferred");
+    for change in [
+        module.replace("pc # 1", "pc # 2"),
+        module.replace("0..1", "0..0"),
+    ] {
+        let (status, row) = folder.check(&change, config, 3)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("path_depth"), Some(&Json::from(1_u64)));
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    }
+    let mut missing = CheckRequest::new(
+        folder.file("Model.tla"),
+        folder.file("Model.cfg"),
+        Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+    );
+    missing.type_invariant = Some("Typo".to_owned());
+    let (status, row) = folder.run(missing)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert!(text(&row, "reason").contains("Typo"), "{row:?}");
+    Ok(())
+}

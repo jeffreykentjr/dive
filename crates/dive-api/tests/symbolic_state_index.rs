@@ -429,3 +429,38 @@ fn an_asymmetric_read_through_a_padded_model_value_index_is_refused() -> Checked
     }
     Ok(())
 }
+
+/// Four possible initial witnesses form one class. Each unmarked index
+/// enables two identical steps, and every class enables one stutter.
+const MARKS: &str = r"---- MODULE Model ----
+EXTENDS Naturals, TLC
+CONSTANT P
+VARIABLE f
+TypeInvariant == f \in [P -> 0..1]
+Init == \E p \in P : f = [i \in P |-> IF i = p THEN 1 ELSE 0]
+Mark == \E p \in P : f[p] = 0 /\ f' = [f EXCEPT ![p] = 1]
+Next == Mark \/ Mark \/ UNCHANGED f
+Spare == \E p \in P : f[p] = 0
+Sym == Permutations(P)
+====
+";
+
+#[test]
+fn index_classes_count_every_witness_and_check_excluded_successors() -> Checked {
+    let folder = Folder::new("index-classes")?;
+    let cfg = "CONSTANT P = {p1, p2, p3, p4}\nINIT Init\nNEXT Next\nSYMMETRY Sym\nINVARIANT TypeInvariant\n";
+    for (extra, classes) in [("", 4_u64), ("CONSTRAINT Spare\n", 3)] {
+        let (status, row) = folder.exact(MARKS, &format!("{cfg}{extra}"), Strategy::Symbolic)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(row.get("distinct"), Some(&Json::from(classes)));
+        assert_eq!(row.get("depth"), Some(&Json::from(classes)));
+        assert_eq!(row.get("generated"), Some(&Json::from(16 + classes)));
+    }
+    let mutant = format!("{cfg}CONSTRAINT Spare\nINVARIANT Spare\n");
+    let (status, row) = folder.exact(MARKS, &mutant, Strategy::Symbolic)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(ending(&row), "Spare");
+    assert_eq!(row.get("depth"), Some(&Json::from(4_u64)));
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    Ok(())
+}

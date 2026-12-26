@@ -65,30 +65,33 @@ pub struct Trace {
     pub ending: Ending,
 }
 
+fn document(variables: &[String], states: &[StateValues], ending: Json) -> Json {
+    let states = states
+        .iter()
+        .map(|values| Json::object([("values", Json::Object(values.clone()))]))
+        .collect();
+    Json::object([
+        ("format", Json::from(formats::TRACE)),
+        ("version", Json::from(u64::from(formats::TRACE_VERSION))),
+        (
+            "variables",
+            Json::Array(
+                variables
+                    .iter()
+                    .map(|name| Json::from(name.as_str()))
+                    .collect(),
+            ),
+        ),
+        ("states", Json::Array(states)),
+        ("ending", ending),
+    ])
+}
+
 impl Trace {
     /// The `dive-trace` document, with the Python engine's key order.
     #[must_use]
     pub fn to_json(&self) -> Json {
-        let states = self
-            .states
-            .iter()
-            .map(|values| Json::object([("values", Json::Object(values.clone()))]))
-            .collect();
-        let mut document = Json::object([
-            ("format", Json::from(formats::TRACE)),
-            ("version", Json::from(u64::from(formats::TRACE_VERSION))),
-            (
-                "variables",
-                Json::Array(
-                    self.variables
-                        .iter()
-                        .map(|name| Json::from(name.as_str()))
-                        .collect(),
-                ),
-            ),
-            ("states", Json::Array(states)),
-            ("ending", self.ending.to_json()),
-        ]);
+        let mut document = document(&self.variables, &self.states, self.ending.to_json());
         if let (
             Ending::Lasso { property, .. } | Ending::Stuttering { property },
             Json::Object(members),
@@ -303,6 +306,34 @@ pub fn witness(
     target: &Bdd,
     ending: &Ending,
 ) -> Result<Trace, Error> {
+    let states = backtrack(cx, layers, target, Some(ending))?;
+    Ok(Trace {
+        variables: cx.model.names.clone(),
+        states,
+        ending: ending.clone(),
+    })
+}
+
+/// One longest admitted behavior, using the exact-depth layers of this
+/// search. No example exists if even the first layer is inadmissible.
+pub(crate) fn example(cx: &mut Cx<'_>, layers: &[Bdd]) -> Result<Option<Json>, Error> {
+    for (index, layer) in layers.iter().enumerate().rev() {
+        let target = cx.manager.and(layer, &cx.model.constraint)?;
+        if !cx.manager.is_false(&target) {
+            let states = backtrack(cx, &layers[..=index], &target, None)?;
+            let ending = Json::object([("kind", Json::from("behavior"))]);
+            return Ok(Some(document(&cx.model.names, &states, ending)));
+        }
+    }
+    Ok(None)
+}
+
+fn backtrack(
+    cx: &mut Cx<'_>,
+    layers: &[Bdd],
+    target: &Bdd,
+    ending: Option<&Ending>,
+) -> Result<Vec<StateValues>, Error> {
     let bits: Vec<Bit> = cx.model.variables().collect();
     let actions = search::actions(cx)?;
     // Only the last step of a path can be one an `ACTION_CONSTRAINT` rejects.
@@ -310,7 +341,7 @@ pub fn witness(
     // The last step of an action-property counterexample is one that breaks
     // the property.
     let breaking = match ending {
-        Ending::Property { name } => Some(step_box::last_steps(cx, name)?),
+        Some(Ending::Property { name }) => Some(step_box::last_steps(cx, name)?),
         _ => None,
     };
     let mut target = target.clone();
@@ -327,7 +358,7 @@ pub fn witness(
         let literals: Vec<(Bit, bool)> = bits.iter().copied().zip(point).collect();
         let cube = cx.manager.cube(&literals)?;
         let admitted = cx.manager.and(previous, &cx.model.constraint)?;
-        let (first, last): (&[_], &[_]) = if depth + 1 != layers.len() {
+        let (first, last): (&[_], &[_]) = if ending.is_none() || depth + 1 != layers.len() {
             (&actions, &[])
         } else if let Some(breaking) = &breaking {
             (breaking, &[])
@@ -352,9 +383,5 @@ pub fn witness(
         require(!cx.manager.is_false(&target), MISSING_PREDECESSOR)?;
     }
     path.reverse();
-    Ok(Trace {
-        variables: cx.model.names.clone(),
-        states: path,
-        ending: ending.clone(),
-    })
+    Ok(path)
 }

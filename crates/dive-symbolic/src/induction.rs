@@ -30,6 +30,7 @@ pub const NEXT_CLOSURE: &str = "Next closure";
 /// assignment outside the finite layout, [`Error::Grow`] during
 /// refinement, or a stop.
 pub fn verify(cx: &mut Cx<'_>, states: &Bdd) -> Result<Option<String>, Error> {
+    cx.model.doc.require_unconstrained_actions()?;
     let outside = cx.manager.not(states)?;
     let initial = cx.model.initial.clone();
     let missed = cx.manager.and(&initial, &outside)?;

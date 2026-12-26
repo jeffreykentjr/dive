@@ -93,11 +93,17 @@ pub fn initial_layout(cx: &mut Cx<'_>) -> Result<Types, Error> {
     };
     let width = cx.model.names.len();
     let mut found = Types::new();
+    let mut disabled = None;
     let mut index = 0_usize;
     dialect::branches(cx, &call, &mut |cx, guard, values| {
         require(index < INIT_LIMIT, "Init exceeds 100000 expanded witnesses")?;
         index += 1;
         if cx.manager.is_false(&guard) {
+            // A later test may have ruled out an otherwise complete
+            // assignment. Retain one candidate for the empty case only.
+            if disabled.is_none() && values.len() == width && found.is_empty() {
+                disabled = Some(values.clone());
+            }
             return Ok(());
         }
         // Assigned keys are distinct state variables, so the key sets are
@@ -116,6 +122,15 @@ pub fn initial_layout(cx: &mut Cx<'_>) -> Result<Types, Error> {
         }
         Ok(())
     })?;
+    // The candidate supplies a finite encoding only. Binding still
+    // evaluates Init over that layout and admits no disabled state.
+    if found.is_empty()
+        && let Some(values) = disabled
+    {
+        for (var, value) in values.iter() {
+            found.insert(*var, value_layout(cx, value)?);
+        }
+    }
     require(
         found.len() == width,
         "no initial values for inferred layout",

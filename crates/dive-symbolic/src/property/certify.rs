@@ -57,6 +57,7 @@ pub struct Certified {
 /// layout` of [`search::first_violation`], a stop, or [`Error::Bug`] for a
 /// deadlock ending (a property proof never checks deadlock).
 pub fn certify(cx: &mut Cx<'_>, states: &Bdd, checked: &Checked) -> Result<Certified, Error> {
+    cx.model.doc.require_unconstrained_actions()?;
     let failed = |name: &str| Certified {
         failed: Some(name.to_owned()),
         actions: None,
