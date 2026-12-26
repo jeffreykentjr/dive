@@ -83,7 +83,7 @@ pub fn record(
 /// A record containing a ground set, read as a single member of a
 /// family of messages. Keep each field's condition on the record so a
 /// choice of sender cannot change which set that sender contributed.
-pub(crate) fn message(cx: &mut Cx<'_>, function: &Function) -> Result<Option<Value>, Error> {
+pub(crate) fn record_element(cx: &mut Cx<'_>, function: &Function) -> Result<Option<Value>, Error> {
     if cx.model.doc.symmetry.is_some()
         || !function.0.values().any(|v| matches!(v, Value::Members(_)))
     {
@@ -95,7 +95,10 @@ pub(crate) fn message(cx: &mut Cx<'_>, function: &Function) -> Result<Option<Val
             return Ok(None);
         };
         let item = match value {
-            Value::Members(_) => ops::element(cx, value.clone())?,
+            Value::Members(set) => {
+                let key = ops::set_key(cx, set)?;
+                Atom::from_iter([(key, cx.manager.constant(true))]).into()
+            }
             Value::Bool(flag) => ops::boolean_atom(cx, flag)?,
             Value::Atom(_) => value.clone(),
             _ => return Ok(None),

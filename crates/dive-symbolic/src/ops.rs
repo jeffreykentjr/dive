@@ -53,15 +53,21 @@ use crate::value::{Atom, Enumeration, Function, Members, Value};
 ///
 /// None; the hook's signature.
 pub fn atom(cx: &mut Cx<'_>, key: &Key) -> Result<Value, Error> {
+    Ok(key_value(cx, key))
+}
+
+/// Decode a key in a binder or a record field. A subset key denotes the
+/// set itself, so a record chosen from a set can compare with its literal.
+fn key_value(cx: &Cx<'_>, key: &Key) -> Value {
     let truth = cx.manager.constant(true);
-    if let Key::Subset(members) = key {
-        return Ok(Members::new(
+    match key {
+        Key::Subset(members) => Members::new(
             members.iter().map(|member| (member.clone(), truth.clone())),
             Enumeration::Unique,
         )
-        .into());
+        .into(),
+        _ => Atom::from_iter([(key.clone(), truth)]).into(),
     }
-    Ok(Atom::from_iter([(key.clone(), truth)]).into())
 }
 
 /// Refuses `reason` for a partial operator whose bad alternative holds
@@ -200,16 +206,15 @@ pub fn set_key(cx: &mut Cx<'_>, set: &Members) -> Result<Key, Error> {
     Ok(Key::Subset(pyrepr::sorted(live)?))
 }
 
-/// `value` as a scalar where a set may stand: a set whose members do not
-/// depend on the state becomes the scalar of its [`set_key`]; anything else
-/// is returned as it is.
+/// Represent a ground set or a record with ground set fields as one
+/// element of another set. Other values keep their representation.
 ///
 /// # Errors
 ///
-/// The refusals of [`set_key`].
+/// The refusals of [`set_key`] or a record with too many alternatives.
 pub fn element(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error> {
     if let Value::Function(record) = &value
-        && let Some(member) = records::message(cx, record)?
+        && let Some(member) = records::record_element(cx, record)?
     {
         return Ok(member);
     }
@@ -736,21 +741,11 @@ fn record_members(cx: &Cx<'_>, set: &Members) -> Option<Vec<(Value, Bdd)>> {
     (!records.is_empty()).then_some(records)
 }
 
-/// `[f |-> k, ...]` as the function on its field names, each value the
-/// scalar `k`.
+/// A record as the function on its field names.
 fn record_function(cx: &Cx<'_>, fields: &[(String, Key)]) -> Value {
-    let truth = cx.manager.constant(true);
     let mut function = OrderedMap::new();
     for (name, key) in fields {
-        let value = match key {
-            Key::Subset(members) => Members::new(
-                members.iter().map(|member| (member.clone(), truth.clone())),
-                Enumeration::Unique,
-            )
-            .into(),
-            _ => Atom::from_iter([(key.clone(), truth.clone())]).into(),
-        };
-        function.insert(Key::Str(name.clone()), value);
+        function.insert(Key::Str(name.clone()), key_value(cx, key));
     }
     Value::from(Function(function))
 }

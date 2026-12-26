@@ -166,9 +166,11 @@ Supported state values are integers, strings, model values, records and
 tuples over them, subsets and functions with a fixed finite domain. A record
 can also hold functions and sets, as in `[slots : [0..3 -> V], readers :
 [0..3 -> SUBSET R]]`; it is the function on its field names, so it equals
-`[f \in {"readers", "slots"} |-> ...]` with the same values. Such a record
-inside a set, or as a function argument, is refused by name. A
-sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
+`[f \in {"readers", "slots"} |-> ...]` with the same values. A message set can hold records such as
+`[src |-> v, votes |-> q]` when `q` comes from a finite family of constant
+sets. A set field whose membership depends on the state, a function field
+inside a message, or a record with set fields used as a function argument
+can still give a named refusal. A sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
 v]` or a member of `[1..n -> S]`, with `[i \in 1..0 |-> v] = <<>>`; a function
 on another domain compared with a tuple is refused as `mixed-type equality`.
 `Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o` and
@@ -225,8 +227,7 @@ unequal whatever they hold, and in the default profile `"" = <<>>` is TRUE. A re
 Boolean, such as `[smoking |-> r \in dealer]`. A record can also hold
 functions and sets, as in `[slots : [0..3 -> V], readers : [0..3 ->
 SUBSET R]]`; it is the function on its field names, so it equals
-`[f \in {"readers", "slots"} |-> ...]` with the same values. Such a record
-inside a set, or as a function argument, is refused by name. `r["name"]` reads a
+`[f \in {"readers", "slots"} |-> ...]` with the same values. `r["name"]` reads a
 record's field. Init may choose from
 finite sets, from sets of functions, and from sets of records whose fields are
 sets of functions, such as `c \in [alive : {TRUE}, req : [P -> {FALSE}]]`: every

@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic checks can send, collect and filter messages whose fields include a set chosen from a finite family of quorums.
 - A symbolic or compiled search can read a variable ranging over a finite family of sets and assign a set computed from the current state.
 
 - `dive check` keeps a large named filter lazy when passed to a split action such as `Step(Big)`. Its action label can show the name of the set without listing its elements.

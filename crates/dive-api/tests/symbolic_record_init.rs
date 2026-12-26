@@ -343,3 +343,53 @@ fn a_field_of_more_than_100000_functions_is_refused() -> Checked {
     Folder::new("wide-field", WIDE_FIELD, CFG)?
         .refuses_on_path("Init exceeds 100000 expanded witnesses")
 }
+
+/// A message carries a quorum as one set-valued field. A duplicate
+/// message changes no state but contributes a generated successor.
+#[test]
+fn quorum_records_keep_their_voters_when_sent_and_filtered() -> Checked {
+    let source = r"---- MODULE Model ----
+EXTENDS Naturals, FiniteSets
+VARIABLE msgs
+Voters == {1,2}
+Quorums == {{1},{2},{1,2}}
+Message(v,q) == [src |-> v, votes |-> q]
+Messages == SPACE
+Init == msgs = {}
+Next == /\ Cardinality(msgs)<2
+        /\ \E v \in Voters, q \in Quorums : v \in q /\ msgs' = msgs \cup {Message(v,q)}
+TypeOK == msgs \subseteq Messages
+Safe == \A m \in msgs : m.src \in m.votes
+Bad == Cardinality({m \in msgs: 1 \in m.votes})<=1
+====
+";
+    for space in [
+        "[src : Voters, votes : Quorums]",
+        r"{Message(v,q) : v \in Voters, q \in Quorums}",
+    ] {
+        let module = source.replace("SPACE", space);
+        for (prop, expected) in [("Safe", Status::Success), ("Bad", Status::Violation)] {
+            let cfg =
+                format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {prop}\nCHECK_DEADLOCK FALSE\n");
+            let folder = Folder::new("message-quorum", &module, &cfg)?;
+            let path = Strategy::symbolic_path(vec![3], None, PathReceipt::default());
+            for strategy in [Strategy::Symbolic, Strategy::compiled(1), path.clone()] {
+                let bounded = strategy == path;
+                let mut request =
+                    CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+                request.proof_key = ProofKey::None;
+                let (status, row) = folder.run(request)?;
+                assert_eq!(status, expected, "{module} {row:?}");
+                if status == Status::Violation {
+                    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                    folder.replay()?;
+                } else if !bounded {
+                    for (key, count) in [("generated", 21_u64), ("distinct", 11), ("depth", 3)] {
+                        assert_eq!(row.get(key), Some(&Json::from(count)), "{row:?}");
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
