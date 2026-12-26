@@ -98,9 +98,24 @@ fn expressions(
     Ok(())
 }
 
+// A configured definition redirect can also make the exported IR share a
+// body between two definitions. Plan direct temporal claims before that
+// rewrite, using the source evaluator that already knows the redirects.
+// Leave instance specialization on its established route.
+fn redirected(m: &dive_model::Model) -> bool {
+    (0..m.ir.defs().len())
+        .filter_map(|i| u32::try_from(i).ok().map(dive_ir::DefId))
+        .any(|id| m.evaluator.redirected(id) != id)
+        && !m
+            .temporals
+            .iter()
+            .chain(&m.implied_temporals)
+            .any(|p| super::reaches_substitution(&m.ir, p.pred.expr))
+}
+
 pub(super) fn mixed(m: &dive_model::Model, ir: &mut Ir) -> Result<Mixed, ExportError> {
     let mut mixed = Mixed::default();
-    if m.implied_inits.is_empty() || m.implied_temporals.is_empty() {
+    if m.implied_temporals.is_empty() || (m.implied_inits.is_empty() && !redirected(m)) {
         return Ok(mixed);
     }
     let names = m.implied_temporal_action_names();

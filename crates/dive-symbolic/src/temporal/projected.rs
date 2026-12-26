@@ -93,14 +93,28 @@ fn recognize(cx: &Cx<'_>, action: ExprId, sub: ExprId) -> Option<Update> {
     }
 }
 
+// A value override replaces the definition's body entirely. Check the
+// configured value here and let the ordinary evaluator read it below.
+fn literal(cx: &Cx<'_>, rhs: ExprId) -> bool {
+    if let Some(Expr::Def(id)) = cx.ir.nodes().get(rhs.index()).map(|node| &node.expr)
+        && let Some(value) = cx.model.overrides.get(id)
+    {
+        return matches!(
+            super::scalar(cx, value),
+            Some(Key::Int(_) | Key::BigInt(_) | Key::Bool(_) | Key::Str(_) | Key::Model(_))
+        );
+    }
+    matches!(
+        body(cx, rhs),
+        Some((_, Expr::Num(_) | Expr::Bool(_) | Expr::Str(_)))
+    )
+}
+
 /// The same state expression must be assigned and observed. In particular
 /// the source guard may mention variables that the action leaves free.
 fn scalar(cx: &Cx<'_>, guard: ExprId, lhs: ExprId, rhs: ExprId, sub: ExprId) -> Option<Update> {
     let (field, observed) = body(cx, sub)?;
-    if !matches!(
-        body(cx, rhs)?.1,
-        Expr::Num(_) | Expr::Bool(_) | Expr::Str(_)
-    ) {
+    if !literal(cx, rhs) {
         return None;
     }
     match (body(cx, lhs)?.1, observed) {

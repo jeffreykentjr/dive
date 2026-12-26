@@ -405,3 +405,69 @@ TypeInvariant == x \in 0..{width} /\ y \in 0..1
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn a_direct_temporal_claim_uses_the_configured_guard_target_and_action() {
+    let directory = std::env::temp_dir().join(format!("dive-fair-cfg-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let request = CheckRequest::new(
+        directory.join("Live.tla"),
+        directory.join("Live.cfg"),
+        Strategy::Symbolic,
+    );
+    std::fs::write(
+        directory.join("Live.tla"),
+        r"---- MODULE Live ----
+EXTENDS Naturals
+VARIABLES x,y
+vars == <<x,y>>
+Init == x = 0 /\ y = 1
+Step == UNCHANGED vars
+Spec == Init /\ [][Step]_vars
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Zero == 0
+One == 1
+Target == 0
+Gate == y = 1
+Shut == FALSE
+Mark == Gate /\ x' = Target
+Raise == Gate /\ x' = 1
+Claim == WF_x(Mark)
+Again == []<>(x = Target)
+====
+",
+    )
+    .unwrap();
+    for (property, config, fails) in [
+        ("Claim", "Target <- Zero", false),
+        ("Claim", "Target <- One", true),
+        ("Claim", "Target = 1", true),
+        ("Claim", "Mark <- Raise", true),
+        ("Claim", "Target <- One Gate <- Shut", false),
+        ("Claim", "Target <- One Gate = FALSE", false),
+        ("Again", "Target <- One", true),
+        ("Again", "Target <- Zero", false),
+    ] {
+        std::fs::write(
+            directory.join("Live.cfg"),
+            format!("SPECIFICATION Spec\nINVARIANT TypeInvariant\nPROPERTY {property}\nCONSTANT {config}\n"),
+        ).unwrap();
+        let mut rows = Vec::new();
+        symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+        let row = rows.pop().unwrap();
+        let verdict = if fails {
+            "liveness-violation"
+        } else {
+            "success"
+        };
+        assert_eq!(
+            row.get("verdict").and_then(Json::as_str),
+            Some(verdict),
+            "{property} {config} {row:?}"
+        );
+        if fails {
+            assert_eq!(row.get("trace_validated"), Some(&Json::from(true)));
+        }
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
