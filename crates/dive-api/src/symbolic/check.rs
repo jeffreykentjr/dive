@@ -71,6 +71,7 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
     let outer = rows;
     let rows = &mut |row: &Row| {
         let mut row = row.clone();
+        request.guidance.describe(&mut row);
         row.insert("profile", profile);
         hide_view_obligation(&mut row);
         if !not_applied.is_empty() {

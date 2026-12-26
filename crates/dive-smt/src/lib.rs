@@ -16,7 +16,7 @@ mod unroll;
 mod value;
 mod verdict;
 
-pub use unroll::{Obligations, bounded, induction};
+pub use unroll::{Obligations, bounded, bounded_filtered, induction};
 pub use verdict::{Answer, Check, Question, Verdict};
 
 #[cfg(test)]

@@ -47,6 +47,7 @@ dive-smt = { path = "crates/dive-smt", version = "=0.3.0" }
 
 # Third-party. Add here first, then reference with `workspace = true`.
 serde = { version = "1", features = ["derive"] }
+regex-lite = "0.1.9"
 serde_json = "1"
 rowan = "0.16"
 lz4_flex = { version = "0.14.2", default-features = false, features = ["safe-encode", "safe-decode", "checked-decode"] }
