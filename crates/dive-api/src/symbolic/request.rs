@@ -352,6 +352,9 @@ pub struct CheckRequest {
     /// Save a validated behavior or counterexample from a symbolic path
     /// search (`--example-trace`). Mutually exclusive with `trace`.
     pub example_trace: Option<PathBuf>,
+    /// Sample one symbolic path with this seed, validating the sampled word.
+    /// Requires exactly one bound and excludes induction and receipts.
+    pub simulation_seed: Option<i64>,
     /// The resource budget.
     pub budget: Budget,
     /// The local proof key.
@@ -361,6 +364,14 @@ pub struct CheckRequest {
 }
 
 impl CheckRequest {
+    /// Sample a symbolic path. With no seed, draw one now so the request
+    /// itself can be replayed. Returns the chosen seed.
+    pub fn simulate_path(&mut self, seed: Option<i64>) -> i64 {
+        let seed = seed.unwrap_or_else(dive_stdlib::random::fresh_seed);
+        self.simulation_seed = Some(seed);
+        seed
+    }
+
     /// A fresh exhaustive check of `module` under `config`.
     #[must_use]
     pub fn new(module: PathBuf, config: PathBuf, strategy: Strategy) -> Self {
@@ -375,6 +386,7 @@ impl CheckRequest {
             verify_predicate: None,
             trace: None,
             example_trace: None,
+            simulation_seed: None,
             budget: Budget::default(),
             proof_key: ProofKey::default(),
             ablation: Ablation::default(),

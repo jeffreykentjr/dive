@@ -111,14 +111,25 @@ fn solve(
     };
     let mut manager = Manager::new(watch.limits())?;
     let started = Instant::now();
-    let answer = engine::check_with_example(
-        &mut manager,
-        input,
-        query,
-        watch.limits(),
-        &mut || started.elapsed().as_secs_f64(),
-        request.example_trace.is_some(),
-    )?;
+    let answer = if let Some(seed) = request.simulation_seed {
+        engine::simulate(
+            &mut manager,
+            input,
+            query,
+            watch.limits(),
+            &mut || started.elapsed().as_secs_f64(),
+            seed,
+        )?
+    } else {
+        engine::check_with_example(
+            &mut manager,
+            input,
+            query,
+            watch.limits(),
+            &mut || started.elapsed().as_secs_f64(),
+            request.example_trace.is_some(),
+        )?
+    };
     let mut row = answer.result.clone();
     if let Some(expect) = &expect {
         if answer.trace.is_some() || !engine::same_receipt(expect, &binding, &answer.result) {
@@ -147,7 +158,12 @@ fn solve(
                 validate::tail(&report)
             )));
         }
-        match request.trace.as_ref().or(request.example_trace.as_ref()) {
+        let output = if answer.trace.is_some() {
+            request.trace.as_ref().or(request.example_trace.as_ref())
+        } else {
+            request.example_trace.as_ref()
+        };
+        match output {
             Some(path) => {
                 let mut raw = pyjson::dumps(&trace)?;
                 raw.push('\n');
@@ -160,6 +176,10 @@ fn solve(
                     row.insert("trace_validated", true)
                         .insert("example_trace_file", python_path(path));
                 }
+            }
+            None if answer.trace.is_none() => {
+                row.insert("example_trace", trace)
+                    .insert("trace_validated", true);
             }
             None => {
                 row.validated(None, trace);

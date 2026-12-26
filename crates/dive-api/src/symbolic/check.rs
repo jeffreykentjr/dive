@@ -72,6 +72,9 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
     let rows = &mut |row: &Row| {
         let mut row = row.clone();
         row.insert("profile", profile);
+        if let Some(seed) = request.simulation_seed {
+            row.insert("seed", seed).insert("model_proved", false);
+        }
         hide_view_obligation(&mut row);
         if !not_applied.is_empty() {
             let names = not_applied.iter().map(|name| Json::from(*name));
