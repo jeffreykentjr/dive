@@ -1203,6 +1203,26 @@ fn replace(
         scope.set_at(value, cx.model.updates, !cx.model.priming);
         return eval::eval(cx, update, &scope, assigned);
     };
+    if let Value::Sparse(map) = &value {
+        // An EXCEPT clause updates an existing result only. The guard
+        // also applies to a nested path and every use of @ in its body.
+        if key.as_integer().is_none() {
+            require(
+                cx.model.doc.profile == Profile::Default && untyped_model(key),
+                "EXCEPT index outside finite function domain",
+            )?;
+            return Ok(value);
+        }
+        let Some((present, member)) = map.0.get(key) else {
+            return Ok(value);
+        };
+        let replaced = ops::narrowed(cx, present, |cx| {
+            replace(cx, member.clone(), rest, update, env, assigned)
+        })?;
+        let mut copy = (**map).clone();
+        copy.0.insert(key.clone(), (present.clone(), replaced));
+        return Ok(Value::Sparse(std::rc::Rc::new(copy)));
+    }
     if let Value::Sequence(sequence) = &value {
         // A key that is no integer is refused, as `s[key]` is.
         if !matches!(key, Key::Int(_) | Key::BigInt(_)) {
