@@ -915,7 +915,9 @@ feature:
   `DIVE_COMPAT=tlc`, where `dive check` reports TLC's overflow.
   Operator substitutions (`Op <- Other`) and module-scoped bindings
   (`Op <- [M] Other`) are read as `dive check` reads them, including
-  `H <- B` beside `B <- [M] E`. A substitution whose target is otherwise
+  `H <- B` beside `B <- [M] E`. A value assigned to a definition from an
+  instance, such as `D = [M] 3`, replaces its body including its reads of
+  substituted variables. A substitution whose target is otherwise
   configured, such as by `B = [M] 7`, and operator constants with parameters
   (`Op(a) = v`) are refused;
 - any enumeration of `Int` or `Nat`;

@@ -157,6 +157,33 @@ fn unnamed_renaming_instances_check_their_roles() -> Checked {
 }
 
 #[test]
+fn a_configured_instance_value_hides_the_original_body() -> Checked {
+    let folder = Folder::new("assigned")?;
+    let module = r"---- MODULE Wrap ----
+EXTENDS Naturals
+VARIABLE x
+INSTANCE Leaf WITH v <- x
+TypeOK == x \in 0..6
+Init == x = 0
+Next == x' = (x + D) % 7
+Safe == x # 6
+====";
+    for (body, entry) in [("1", "D = 3"), ("v + 1", "D = [Leaf] 3")] {
+        std::fs::write(
+            folder.file("Leaf.tla"),
+            format!("---- MODULE Leaf ----\nEXTENDS Naturals\nVARIABLE v\nD == {body}\n====\n"),
+        )?;
+        let cfg = format!("CONSTANT {entry}\nINIT Init\nNEXT Next\nINVARIANT TypeOK Safe\n");
+        let (status, row) = folder.check(module, &cfg)?;
+        assert_eq!(status, Status::Violation, "{entry}: {row:?}");
+        assert_eq!(depth(&row), Some(2));
+        assert_eq!(ending(&row), "Safe");
+        folder.replay()?;
+    }
+    Ok(())
+}
+
+#[test]
 fn a_named_renaming_instance_is_read_through() -> Checked {
     let folder = Folder::new("named")?;
     let wrap = "---- MODULE Wrap ----\nEXTENDS Naturals\nCONSTANT N\nVARIABLE x\n\
