@@ -203,9 +203,15 @@ impl InferredPathDialect {
     pub(crate) fn tuple_assignment(cx: &Cx<'_>, path: &Path) {
         if let [Key::Model(name)] = path.as_slice()
             && let Some(dialect) = cx.dialect.as_any().downcast_ref::<Self>()
-            && dialect.inferred.is_none()
         {
-            dialect.sequences.borrow_mut().insert(name.clone());
+            if dialect.inferred.is_none() {
+                dialect.sequences.borrow_mut().insert(name.clone());
+            } else {
+                // An earlier trial can first expose this assignment by
+                // growing a different field. Preserve all the bounds it
+                // has learned while making this map's keys optional.
+                dialect.sparse.borrow_mut().insert(name.clone());
+            }
         }
     }
 
