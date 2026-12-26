@@ -999,7 +999,7 @@ fn trial(
         table_order: Some(TableOrder::Inner),
         state_bit_limit: bind::SEARCH_BIT_LIMIT,
     };
-    bind::build_model(manager, &request, dialect, &plan, limits)
+    bind::build_model(manager, &request, dialect, plan, limits)
 }
 
 /// Binds `input` for a proof of `property` with the layout operator
