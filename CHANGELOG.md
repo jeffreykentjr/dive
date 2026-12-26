@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic checks can read functions built with `:>` and `@@` when an integer key depends on the state, including a log that grows one entry at a time.
 - Symbolic checks support functions on `1..n` when `n` varies with the state, including maps that grow by one position per step.
 - Symbolic searches can infer a growing or shrinking sequence layout when a variable starts as a function on `1..n` and a step assigns a tuple.
 - Symbolic, compiled and bounded checks could report success after assigning a nonempty tuple, a nonempty record or a number to a function with an empty domain. They now check each such assignment.
