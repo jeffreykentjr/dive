@@ -315,6 +315,16 @@ fn a_record_layout_keeps_the_whole_values_route() -> Checked {
     let folder = Folder::new("record", RECORD, &format!("{CFG}INVARIANT TypeOK\n"))?;
     let row = folder.agrees()?;
     assert_eq!(text(&row, "encoding"), "whole-values", "{row:?}");
+    // The bind succeeds here too. A deferred escape selects the whole-values
+    // route explicitly, while the ablation keeps the successful bit layout.
+    let mut ordered = folder.request(Strategy::Symbolic);
+    ordered.ablation.order_by_path = true;
+    let (status, bits) = Folder::run(&ordered)?;
+    assert_eq!(status, Status::Success, "{bits:?}");
+    assert_ne!(text(&bits, "encoding"), "whole-values", "{bits:?}");
+    for key in ["distinct", "generated", "depth"] {
+        assert_eq!(bits.get(key), row.get(key), "{key}: {bits:?}");
+    }
     Ok(())
 }
 
@@ -327,8 +337,6 @@ fn options_the_whole_values_route_cannot_honor_keep_the_bind() -> Checked {
         RECORD,
         &format!("{CFG}INVARIANT TypeOK\n"),
     )?;
-    let mut ordered = folder.request(Strategy::Symbolic);
-    ordered.ablation.order_by_path = true;
     let mut single = folder.request(Strategy::Symbolic);
     single.ablation.single_partition = true;
     let mut refined = folder.request(Strategy::Symbolic);
@@ -336,13 +344,160 @@ fn options_the_whole_values_route_cannot_honor_keep_the_bind() -> Checked {
     let mut inductive = folder.request(Strategy::Symbolic);
     inductive.mode = Mode::ProveInductive;
     for (name, request) in [
-        ("order-by-path", ordered),
         ("single-partition", single),
         ("refine-domains", refined),
         ("prove-inductive", inductive),
     ] {
         let (_, row) = Folder::run(&request)?;
         assert_ne!(text(&row, "encoding"), "whole-values", "{name}: {row:?}");
+    }
+    Ok(())
+}
+
+/// A record layout no longer forces a refusal in the bit-level bind
+/// when an initial equality tests an existing assignment (#2046).
+#[test]
+fn record_init_filters_the_existing_assignment() -> Checked {
+    for initial in [
+        r"r = [a |-> 0] /\ r = [a |-> 0]",
+        r"r \in [a : 0..1] /\ r = [a |-> 0]",
+        r"TypeInvariant /\ r = [a |-> 0]",
+        r"(r = [a |-> 0] /\ r = [a |-> 1]) \/ r = [a |-> 0]",
+    ] {
+        let source = format!(
+            r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE r
+TypeInvariant == r \in [a : 0..1]
+Bad == r.a # 0
+Init == {initial}
+Next == UNCHANGED r
+===="
+        );
+        let folder = Folder::new(
+            "record-filter",
+            &source,
+            &format!("{CFG}INVARIANT TypeInvariant\n"),
+        )?;
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let (status, row) = folder.check(strategy)?;
+            assert_eq!(status, Status::Success, "{initial}: {row:?}");
+            for (key, expected) in [("generated", 2_u64), ("distinct", 1), ("depth", 1)] {
+                assert_eq!(
+                    row.get(key),
+                    Some(&Json::from(expected)),
+                    "{initial}: {row:?}"
+                );
+            }
+        }
+        let mutant = Folder::new(
+            "record-filter-mutant",
+            &source,
+            &format!("{CFG}INVARIANT TypeInvariant Bad\n"),
+        )?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![1], None, PathReceipt::default()),
+        ] {
+            let (status, row) = mutant.check(strategy)?;
+            assert_eq!(status, Status::Violation, "{initial}: {row:?}");
+            assert_eq!(
+                row.get("depth"),
+                Some(&Json::from(1_u64)),
+                "{initial}: {row:?}"
+            );
+            mutant.replay()?;
+        }
+    }
+    Ok(())
+}
+
+/// Pinned TLC counts for a complete record layout with a second Init test
+/// and predicates beyond the whole-values grammar (#2113).
+#[test]
+fn record_search_uses_a_complete_bit_layout_for_ordinary_predicates() -> Checked {
+    let layout = r"r \in [a:{0,1}] /\ x \in {0,1}";
+    let initial = r"TypeOK /\ r=[a |-> 0] /\ x=0";
+    let keep = "UNCHANGED <<r,x>>";
+    let bare = r"UNCHANGED x /\ UNCHANGED r";
+    let interval = r"r \in [a:0..1] /\ x \in 0..1";
+    let pattern = r"\E <<p,q>> \in {<<0,1>>} : x'=p /\ r'=[a |-> q]";
+    let universal = r"\A <<p,q>> \in {<<0,1>>} : x=p";
+    let condition = r"TypeOK /\ IF x=0 THEN r=[a |-> 0] ELSE FALSE";
+    let local = r"TypeOK /\ LET Check == x=0 IN Check";
+    let case = r"TypeOK /\ CASE x=0 -> TRUE [] OTHER -> FALSE";
+    let duplicate = r"TypeOK /\ (r=[a |-> 0] \/ r=[a |-> 0]) /\ x=0";
+    for (domain, init, next, invariant, counts) in [
+        (layout, initial, bare, "x=0", [2_u64, 1, 1]),
+        (interval, initial, keep, "x=0", [2, 1, 1]),
+        (layout, initial, pattern, "x=0", [3, 2, 2]),
+        (layout, initial, keep, universal, [2, 1, 1]),
+        (layout, condition, keep, "x=0", [2, 1, 1]),
+        (layout, r"TypeOK /\ OK(0)", keep, "x=0", [4, 2, 1]),
+        (layout, local, keep, "x=0", [4, 2, 1]),
+        (layout, case, keep, "x=0", [4, 2, 1]),
+        (layout, duplicate, keep, "x=0", [2, 1, 1]),
+    ] {
+        let source = format!(
+            r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES r,x
+TypeOK == {domain}
+OK(a) == x=a
+Init == {init}
+Next == {next}
+Inv == {invariant}
+===="
+        );
+        let folder = Folder::new(
+            "record-finite",
+            &source,
+            &format!("{CFG}INVARIANT TypeOK Inv\n"),
+        )?;
+        for compat_tlc in [false, true] {
+            let mut request = folder.request(Strategy::Symbolic);
+            request.compat_tlc = compat_tlc;
+            let (status, row) = Folder::run(&request)?;
+            assert_eq!(status, Status::Success, "{source}: {row:?}");
+            for (key, count) in ["generated", "distinct", "depth"].into_iter().zip(counts) {
+                assert_eq!(row.get(key), Some(&Json::from(count)), "{source}: {row:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn arithmetic_on_a_whole_record_reports_the_first_bad_state() -> Checked {
+    let source = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES r,x
+TypeOK == r \in [a:{0,1}] /\ x \in {0,1}
+Init == TypeOK /\ r=[a |-> 0] /\ x=0
+Next == r'=[a |-> 1-r.a] /\ UNCHANGED <<x>>
+Inv == r.a + x = 0
+====";
+    let folder = Folder::new(
+        "record-arithmetic",
+        source,
+        &format!("{CFG}INVARIANT TypeOK Inv\n"),
+    )?;
+    for compat_tlc in [false, true] {
+        let mut request = folder.request(Strategy::Symbolic);
+        request.compat_tlc = compat_tlc;
+        let (status, row) = Folder::run(&request)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("depth"), Some(&Json::from(2_u64)), "{row:?}");
+        assert_eq!(
+            row.get("ending")
+                .and_then(|end| end.get("name"))
+                .and_then(Json::as_str),
+            Some("Inv"),
+            "{row:?}"
+        );
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        folder.replay()?;
     }
     Ok(())
 }

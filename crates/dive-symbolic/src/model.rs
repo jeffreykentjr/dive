@@ -492,11 +492,12 @@ pub struct Model {
     /// ([`crate::ops::reached`]), refused or recorded: a `LET` value whose
     /// eager reading moves it is read where it is used instead.
     pub partials_met: u64,
-    /// Whether an invariant has a record layout, so that the whole-values
-    /// route can take the model. A second assignment in `Init` is then
-    /// refused here: that route is written for `Init == TypeOK /\ ...`, and
-    /// this refusal is what sends the model to it.
+    /// Whether a configured invariant supplies a record layout eligible
+    /// for whole-value search. The normal assignment rules still apply.
     pub record_layout: bool,
+    /// Whether an equality in Init tested a previously assigned variable.
+    /// Preserve the whole-values predicate format where that layout applies.
+    pub(crate) repeated_init: bool,
     /// One log per [`Lazy`] reading in progress, innermost last: the
     /// partial operator states recorded inside it, joined by reason, which a
     /// repeat of the reading replays.
@@ -577,6 +578,7 @@ impl Model {
             unviewed_partials: None,
             partials_met: 0,
             record_layout: false,
+            repeated_init: false,
             partial_logs: Vec::new(),
             initial: manager.constant(false),
             initial_generated: BigUint::default(),
