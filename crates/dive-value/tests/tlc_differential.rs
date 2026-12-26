@@ -7,6 +7,9 @@
 //! under `Ctx::tlc()`, with names interned in SANY's lexing order, and require the
 //! printed text, or the error message, to match TLC's byte for byte. No Java is
 //! needed.
+//!
+//! When refreshing these captures, omit only zero-byte TLC and SANY
+//! stderr files. Preserve any diagnostics for investigation.
 
 #![allow(
     clippy::panic,

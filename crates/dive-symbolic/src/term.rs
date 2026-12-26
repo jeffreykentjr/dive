@@ -194,6 +194,14 @@ pub enum Term {
         /// The member for one choice of them.
         body: TermId,
     },
+    /// A record set or Cartesian product. Enumeration is the same as for
+    /// a map, but membership checks the argument even for an empty product.
+    Product {
+        /// The component variables and their domains.
+        binds: Vec<(BindId, TermId)>,
+        /// The record or tuple of bound components.
+        body: TermId,
+    },
     /// A binary set operation.
     SetOp(SetOp, TermId, TermId),
     /// `UNION s`.

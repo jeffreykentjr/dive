@@ -60,6 +60,11 @@ property is refused when one of its predicates is undefined in a reached state,
 such as a sequence index out of range there, where TLC stops with an error, and
 when an action in it leaves a variable without a primed value.
 
+A recursive Boolean expression can stop at a short-circuiting operand.
+For example, `R(k) == k = 0 \/ R(k - 1)` ends at zero when read as an
+invariant. A disjunction used to generate successors still explores every
+alternative, even after one has succeeded.
+
 ## A first check
 
 Save this model, which delivers each receipt at most once:
@@ -243,9 +248,10 @@ such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions or as a value
 (without `OTHER`, a reached state with no true guard is refused), labels,
 `UNION`, tuple patterns such as `\E <<a, b>> \in S` in any binder,
 `RECURSIVE`
-operators, whose recursion must end in the states that reach it (`--strategy
-compiled` answers `unsupported` for a deadlock through a recursive action,
-which Core cannot replay), conjuncts that
+operators, whose recursion must end in the states that reach it (compiled
+deadlock replay through a recursive action requires Core to follow the
+action, as it can for a fixed integer countdown that reaches its assignment
+within 64 tests), conjuncts that
 apply a standard operator the checker reads, such as
 `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through indices and record
 fields with any number of clauses, also an index that depends on the state,
@@ -297,6 +303,12 @@ A `\A` or `\E` guard over a finite set, such as
 variable is still unassigned: `\E` gives one successor per element that
 holds, and `\A` reads each element's body in turn, so the generated counts
 match TLC's.
+A guard defined without parameters counts once when the checker has already
+computed its Boolean value at start-up. An unused `LET` definition that
+names a variable can prevent that evaluation. For example, a guard
+`G == LET d == x IN TRUE \/ TRUE` contributes two witnesses when an action
+still has a variable to assign. A guard that passes an operator can still
+count once if the operator returns before reading a variable.
 A function may be applied to an index that depends on the state, such as
 `load[boat]` or `who_is_on_bank[bank_of_boat]`. An index value outside the
 function's domain is a partial operator: it is refused with `index outside
@@ -407,6 +419,22 @@ For a set variable whose declared element type has more than 256 members,
 model reaches, restarting with more bits when a new member appears. The final
 pass must cover every reachable state before it reports success. The row adds
 `refinement_rounds` and `learned_members`.
+
+## Choose the predicates
+
+`--init NAME` and `--next NAME` check other predicates than the configuration
+names, without editing it:
+
+```sh
+dive check Counter.tla --strategy symbolic-path --path-bound 1 --init IndInv --next Next
+```
+
+Each one replaces the configuration's `INIT` or `NEXT`, and the check answers as
+it would for a configuration that names them. A `SPECIFICATION` is replaced as a
+whole, fairness included, so it takes both options; where it assumes fairness
+and there is a `PROPERTY`, the check is `unsupported`. `dive check` without a
+strategy takes them too, and `dive validate-trace` needs the same ones to replay
+a trace of such a check.
 
 ## Prove safety by induction
 
@@ -675,6 +703,11 @@ dive check Spec.tla --strategy smt --path-bound 10
 dive check Spec.tla --strategy smt --prove-inductive --solver /usr/bin/z3
 ```
 
+An action can pass a local `LET` operator or a `LAMBDA` to another operator.
+The passed operator keeps access to the variables where it was defined, even
+if another operator forwards it. For example, in
+`Step(k) == Apply(LAMBDA v : v + k, x)`, the lambda reads `k` from `Step`.
+
 With `--path-bound N`, every behavior of at most `N` steps is checked against
 the invariants, and for deadlock when the configuration asks. The verdict is
 `bounded-safe`, `invariant-violation` or `deadlock`. A counterexample is
@@ -693,7 +726,10 @@ The verdict is `inconclusive`, with a `reason` and exit status 3,
 when the solver answers `unknown` (each question has a fixed resource limit,
 reported as `resource_limit`), when a step from an arbitrary typed state breaks
 an invariant, or when some operator could be applied outside its domain or
-type or some values that do not compare could be compared. A counterexample
+type or some values that do not compare could be compared. For example,
+when `x` is an integer, `x \notin [a : {}]` tests a non-record for membership
+in a record set. The check is inconclusive even though the set is empty.
+A counterexample
 with an integer beyond 64 bits is also `inconclusive`. Constructs without an encoding are refused by name, among them recursive
 operators, folds, `ACTION_CONSTRAINT`, `CHOOSE` with more than one witness
 over non-integers, and `\o`, `SubSeq` and `SelectSeq`.

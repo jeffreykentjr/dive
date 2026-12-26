@@ -54,6 +54,8 @@ mod core_enabled_instance;
 mod core_enabled_step;
 #[path = "../core_engine.rs"]
 mod core_engine;
+#[path = "../core_except_model_key.rs"]
+mod core_except_model_key;
 #[path = "../core_forced_formal.rs"]
 mod core_forced_formal;
 #[path = "../core_framed_choices.rs"]
@@ -164,5 +166,11 @@ mod core_view_shift;
 mod core_wide_forall;
 #[path = "../let_constant_action.rs"]
 mod let_constant_action;
+#[path = "../replaced_guard.rs"]
+mod replaced_guard;
+#[path = "../scoped_value_target.rs"]
+mod scoped_value_target;
 #[path = "../standard_operator_copies.rs"]
 mod standard_operator_copies;
+#[path = "../startup_large_set.rs"]
+mod startup_large_set;
