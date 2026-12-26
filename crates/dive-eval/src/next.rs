@@ -1682,16 +1682,18 @@ impl Gen<'_, '_, '_> {
         if !self.init || !matches!(set.kind(), SetKind::Product | SetKind::RcdSet) {
             return Ok(false);
         }
-        let axes = set.components();
-        if axes.iter().all(|(_, v)| matches!(v, Value::Set(_))) {
+        let components = set.components();
+        if components.iter().all(|(_, v)| matches!(v, Value::Set(_))) {
             return Ok(false);
         }
         let mut ordered = Vec::new();
         match self.core.ir.expr(rhs) {
-            Expr::Cartesian(_) => ordered.extend(axes.iter().map(|(_, v)| v)),
+            Expr::Cartesian(_) => ordered.extend(components.iter().map(|(_, v)| v)),
             Expr::RecordSet(_) => {
                 for name in self.core.field_atoms(rhs)? {
-                    let Some((_, axis)) = axes.iter().find(|(key, _)| key.as_ref() == Some(name))
+                    let Some((_, axis)) = components
+                        .iter()
+                        .find(|(key, _)| key.as_ref() == Some(name))
                     else {
                         return Ok(false);
                     };

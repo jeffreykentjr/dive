@@ -436,7 +436,10 @@ fn core_empty_compound_initial_words_validate_or_refuse_mixed_compatibility() ->
                     assert!(report["counterexample"].is_null());
                     continue;
                 }
-                assert_eq!(report["verdict"], "invariant-violation");
+                assert_eq!(
+                    report["verdict"], "invariant-violation",
+                    "{name}/{compat_tlc}: {report}"
+                );
                 assert_eq!(report["property"], "Bad");
                 assert_eq!(report["statistics"]["distinct"], 1);
                 assert_eq!(report["statistics"]["generated"], 1);

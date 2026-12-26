@@ -1068,6 +1068,13 @@ impl Machine {
         }
     }
 
+    fn bound_value(&self, var: u16) -> Handle {
+        self.s1
+            .get(usize::from(var))
+            .copied()
+            .unwrap_or(Handle::EMPTY)
+    }
+
     fn empty_record_choice(&self, code: &Code, set: P, value: Handle) -> Result<bool, Error> {
         let Some(Node::RecSet(_, order)) = code.nodes.get(set as usize) else {
             return Ok(false);
@@ -1097,11 +1104,7 @@ impl Machine {
         acts: u32,
         sink: &mut dyn Sink,
     ) -> Result<(), Error> {
-        let cur = self
-            .s1
-            .get(usize::from(var))
-            .copied()
-            .unwrap_or(Handle::EMPTY);
+        let cur = self.bound_value(var);
         // A primed definition's site over a filter is streamed as its body
         // is, without building the set to cache it.
         let set = match code.nodes.get(set as usize) {
@@ -1302,11 +1305,7 @@ impl Machine {
         acts: u32,
         sink: &mut dyn Sink,
     ) -> Result<(), Error> {
-        let cur = self
-            .s1
-            .get(usize::from(var))
-            .copied()
-            .unwrap_or(Handle::EMPTY);
+        let cur = self.bound_value(var);
         let s = self.eval(code, set)?;
         if !cur.is_empty() {
             return if self.member(cur, s)? {
