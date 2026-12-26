@@ -77,9 +77,8 @@ fn nests_permuted(permuted: &HashSet<&str>, key: &Key) -> bool {
     }
 }
 
-/// An inferred powerset's domain is a list of bit positions, not a
-/// value evaluated by the specification. Its member kinds are checked
-/// at the operations that compare actual sets.
+/// An inferred powerset's domain lists all member bit positions. The
+/// member kinds are checked when an operation compares actual sets.
 fn member_keys(cx: &mut Cx<'_>, domain: &Value) -> Result<Vec<Key>, Error> {
     if cx.dialect.grown_layout()
         && let Value::Members(set) = domain
@@ -98,9 +97,9 @@ fn member_keys(cx: &mut Cx<'_>, domain: &Value) -> Result<Vec<Key>, Error> {
 /// The [`static_set`](crate::dialect::Dialect::static_set) hook's refusal,
 /// and a request for value permutation when the domain holds some of the
 /// permuted model values but not all, or holds one inside a key.
-fn indices(cx: &mut Cx<'_>, permuted: &HashSet<&str>, domain: &Value) -> Result<Vec<Key>, Error> {
+fn indices(cx: &mut Cx<'_>, permuted: &HashSet<&str>, bound: &Value) -> Result<Vec<Key>, Error> {
     let mut seen = HashSet::new();
-    let keys: Vec<Key> = match domain {
+    let keys: Vec<Key> = match bound {
         Value::FunctionSpace(space) => dialect::static_set(cx, &space.domain)?,
         Value::PowerSet(set) => member_keys(cx, &set.domain)?,
         _ => {

@@ -374,5 +374,17 @@ fn different_set_sizes_decide_an_offer_even_with_unrelated_elements() -> Checked
     }
     let valid = Folder::new("empty-offer", &source.replace("{{}}", "{}"), cfg)?;
     valid.agrees()?;
+    // A singleton containing the empty set cannot be compared with
+    // a singleton containing a string. Both have the same cardinality.
+    let singleton = source.replace(r#"{"a", "b"}"#, r#"{"a"}"#);
+    let invalid = Folder::new("invalid-offer", &singleton, cfg)?;
+    refused(
+        invalid.check(Strategy::symbolic_path(
+            vec![1],
+            None,
+            PathReceipt::default(),
+        ))?,
+        "incomparable finite values",
+    );
     Ok(())
 }

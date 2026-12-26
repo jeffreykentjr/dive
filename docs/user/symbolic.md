@@ -331,7 +331,10 @@ A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.
 A bound element `r` of such a set is a set (`i \in r`, `r \subseteq S`,
 `r \cup T`, `Cardinality(r)`), and `{m, n} \in Edges` tests a set against the
-family. A member set whose members depend on the state is refused with
+family. A variable may hold a set of strings in one state and a set of
+sets in another. When comparing it with a fixed set, different cardinalities
+establish inequality. Comparing a string with a set at equal cardinalities
+is refused as `incomparable finite values`. A member set whose members depend on the state is refused with
 `set-valued element with state-dependent members`.
 
 `INIT` and `NEXT`, or a `SPECIFICATION` of the form `Init /\ [][Next]_vars`
