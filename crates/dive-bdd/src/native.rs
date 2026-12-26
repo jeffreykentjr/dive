@@ -1019,6 +1019,9 @@ enum Task {
     ExistKeep(u32, u32),
     AndExists(u32, u32, u32),
     AndExistsBuild(u32, u32, u32),
+    /// A kept level whose high cofactor is already known. Only the low
+    /// result needs to come back on the value stack.
+    AndExistsHigh(u32, u32, u32, u32),
     AndExistsMid(u32, u32, u32),
     AndExistsOr(u32, u32, u32, u32),
     AndExistsDone(u32, u32, u32),
@@ -1166,15 +1169,23 @@ impl<H: Home> Run<H> {
         result
     }
 
+    /// One logical step for cancellation and the image scheduler. A
+    /// combined task still accounts for both of its steps.
+    #[inline]
+    fn tick(&mut self) -> Result<(), Abort> {
+        self.st.ticks = self.st.ticks.wrapping_add(1);
+        if self.st.ticks & u64::from(POLL_MASK) == 0
+            && let Some(cancel) = &self.st.cancel
+            && cancel()
+        {
+            return Err(Abort::Canceled);
+        }
+        Ok(())
+    }
+
     fn drain(&mut self) -> Result<u32, Abort> {
         while let Some(task) = self.st.tasks.pop() {
-            self.st.ticks = self.st.ticks.wrapping_add(1);
-            if self.st.ticks & u64::from(POLL_MASK) == 0
-                && let Some(cancel) = &self.st.cancel
-                && cancel()
-            {
-                return Err(Abort::Canceled);
-            }
+            self.tick()?;
             self.step(task)?;
         }
         let result = self.pop()?;
@@ -1220,6 +1231,7 @@ impl<H: Home> Run<H> {
             | Task::AndExistsKeep(..)
             | Task::AndExists(..)
             | Task::AndExistsBuild(..)
+            | Task::AndExistsHigh(..)
             | Task::AndExistsMid(..)
             | Task::AndExistsOr(..)
             | Task::AndExistsDone(..) => self.quantifier_step(task)?,
@@ -1300,19 +1312,25 @@ impl<H: Home> Run<H> {
                 self.st.values.push(result);
             }
             Task::AndExists(f, g, cube) => self.and_exists(f, g, cube)?,
-            Task::AndExistsBuild(f, g, cube) => {
+            Task::AndExistsBuild(f, g, cube) | Task::AndExistsHigh(f, g, cube, _) => {
+                let high = if let Task::AndExistsHigh(_, _, _, high) = task {
+                    self.tick()?;
+                    high
+                } else {
+                    self.pop()?
+                };
+                let low = self.pop()?;
                 let top = self.level(f).min(self.level(g));
-                let result = if self.st.relabel {
+                let var = if self.st.relabel {
                     let var = self.label(top);
-                    let high = self.pop()?;
-                    let low = self.pop()?;
                     if var >= self.level(low) || var >= self.level(high) {
                         return Err(Abort::Unordered);
                     }
-                    self.make(var, low, high)?
+                    var
                 } else {
-                    self.build(top)?
+                    top
                 };
+                let result = self.make(var, low, high)?;
                 self.remember(self.product_op(), f, g, cube, result);
                 self.st.values.push(result);
             }
@@ -1520,8 +1538,12 @@ impl<H: Home> Run<H> {
                 self.st.tasks.push(high);
             }
             (Err(low), Ok(high)) => {
-                self.st.tasks.push(build);
-                self.st.tasks.push(Task::Push(high));
+                if let Task::AndExistsBuild(f, g, cube) = build {
+                    self.st.tasks.push(Task::AndExistsHigh(f, g, cube, high));
+                } else {
+                    self.st.tasks.push(build);
+                    self.st.tasks.push(Task::Push(high));
+                }
                 self.st.tasks.push(low);
             }
             (Err(low), Err(high)) => {
@@ -3859,6 +3881,47 @@ mod tests {
                 "{threads} threads: {owners:?}"
             );
         }
+    }
+
+    #[test]
+    fn product_keeps_a_constant_high_branch_across_renaming() -> Result<(), BddError> {
+        let (x, u, v) = (Var::new(0), Var::new(1), Var::new(2));
+        for high in [false, true] {
+            let mut m = NativeManager::from_order(["x", "u", "v"], Config::default())?;
+            let (a, b, c) = (m.var(x)?, m.var(u)?, m.var(v)?);
+            let h = m.constant(high);
+            let f = m.ite(&a, &h, &b)?;
+            let g = m.ite(&a, &h, &c)?;
+            // At x = FALSE the low branch computes (∃ u : u /\ v) = v.
+            // At x = TRUE both operands are h. Swapping x and v makes
+            // a direct relabeling unordered and requires the retry.
+            assert_eq!(m.and_exists(&f, &g, &[u])?, g);
+            for target in [vec![(v, u)], vec![(x, v), (v, x)]] {
+                let expected = m.rename(&g, &target)?;
+                assert_eq!(m.and_exists_rename(&f, &g, &[u], &target)?, expected);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn product_polls_on_both_steps_of_a_known_high_build() -> Result<(), BddError> {
+        for poll in [6_u64, 7] {
+            let config = Config::default().with_cancel(Arc::new(|| true));
+            let mut m = NativeManager::from_order(["x", "u", "v"], config)?;
+            let u = Var::new(1);
+            let (a, b, c) = (m.var(Var::new(0))?, m.var(u)?, m.var(Var::new(2))?);
+            let not_a = m.not(&a)?;
+            let f = m.and(&not_a, &b)?;
+            let g = m.and(&not_a, &c)?;
+            m.var_set(&[u])?;
+            // Root, low product, its surviving product, existence, keep,
+            // then the root's high result and build.
+            on_engine!(&mut m.engine, e => e.run.st.ticks = u64::from(POLL_MASK) + 1 - poll);
+            assert_eq!(m.and_exists(&f, &g, &[u]), Err(BddError::Canceled));
+            assert_eq!(m.and_exists(&f, &g, &[u])?, g);
+        }
+        Ok(())
     }
 
     #[test]
