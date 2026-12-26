@@ -713,3 +713,65 @@ Inv == TEST
     assert_eq!(text(&row, "reason"), "index outside finite function domain");
     Ok(())
 }
+
+#[test]
+fn removing_a_log_entry_keeps_the_original_indices() -> Checked {
+    let folder = Folder::new("deleted-key")?;
+    let module = r"---- MODULE Model ----
+EXTENDS Integers, FiniteSets
+VARIABLE f
+Init == f = <<1,2>>
+Next == \E id \in DOMAIN f : f' = [k \in (DOMAIN f \ {id}) |-> RESULT]
+Safe == \A i \in DOMAIN f : f[i]=i
+Bad == DOMAIN f#{}
+Size == Cardinality(DOMAIN f)<=2
+====
+";
+    for (result, inv, expected) in [
+        ("f[k]", "Safe", Status::Success),
+        ("f[k]", "Bad", Status::Violation),
+        (r"1 \div (k-id)", "Size", Status::Success),
+    ] {
+        let input = module.replace("RESULT", result);
+        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT {inv}\nCHECK_DEADLOCK FALSE\n");
+        std::fs::write(folder.file("Model.tla"), &input)?;
+        std::fs::write(folder.file("Model.cfg"), &cfg)?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ] {
+            let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+            let mut request =
+                CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+            request.proof_key = symbolic::ProofKey::None;
+            let (status, row) = folder.run(request)?;
+            assert_eq!(status, expected, "{input} {row:?}");
+            if status == Status::Violation {
+                let (key, at) = if bounded {
+                    ("path_depth", 2_u64)
+                } else {
+                    ("depth", 3_u64)
+                };
+                assert_eq!(row.get(key), Some(&Json::from(at)));
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                folder.replay()?;
+            } else if bounded {
+                assert_eq!(text(&row, "verdict"), "bounded-safe");
+            } else {
+                for (key, count) in [("generated", 5_u64), ("distinct", 4), ("depth", 3)] {
+                    assert_eq!(row.get(key), Some(&Json::from(count)), "{row:?}");
+                }
+            }
+        }
+    }
+    let input = module.replace("RESULT", r"1 \div (k-k)");
+    let (status, row) = folder.check(
+        &input,
+        "INIT Init\nNEXT Next\nINVARIANT Size\nCHECK_DEADLOCK FALSE\n",
+        2,
+    )?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "division by zero");
+    Ok(())
+}
