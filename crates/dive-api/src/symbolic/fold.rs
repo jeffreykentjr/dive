@@ -131,3 +131,25 @@ impl Check<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_integer_result_does_not_exclude_a_comparison_fault() -> Result<(), String> {
+        let source = r#"---- MODULE Fold ----
+EXTENDS Integers
+D == IF {1,"a"} = {"a",1} THEN 2^3 ELSE 0
+RECURSIVE F(_)
+F(x) == IF x = 0 THEN (IF {1,"a"} = {"a",1} THEN 1 ELSE 0) ELSE F(x-1)
+E == F(2)
+===="#;
+        let analysis =
+            dive_sema::analyze_source("Fold.tla", source, &dive_sema::Options::default());
+        let ir = super::super::lower(&analysis).map_err(|e| e.message().to_owned())?;
+        for name in ["D", "E"] {
+            let def = ir.root_def(name).ok_or_else(|| name.to_owned())?;
+            assert!(!super::use_value(&ir, def), "{name}");
+        }
+        Ok(())
+    }
+}
