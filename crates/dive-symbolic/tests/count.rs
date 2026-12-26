@@ -873,3 +873,36 @@ proptest! {
         );
     }
 }
+
+#[test]
+fn fixed_sets_keep_asymmetric_guards_on_interleaved_lanes() -> Result<(), Error> {
+    let mut manager = Manager::new(&Limits::default())?;
+    let roles =
+        [[0, 9], [3, 12], [1, 8], [4, 11], [2, 7], [5, 10]].map(|[a, b]| vec![Bit(a), Bit(b)]);
+    let all = manager.constant(true);
+    let first = manager.current(Bit(0))?;
+    let second = manager.current(Bit(3))?;
+    let pair = manager.and(&first, &second)?;
+    let mut counts = |guards: &[&Bdd]| {
+        count::orbit_counts(
+            &mut manager,
+            &bits(13),
+            &roles,
+            guards,
+            &all,
+            true,
+            &big("17"),
+        )
+    };
+    // Two choices for the unpermuted bit and C(9,6) multisets of lane
+    // values. With k of the six flags set, k*(k-1) ordered pairs enable the guard.
+    // A single guard gives a non-integral average. Five copies sum to
+    // 2 * sum((k+1)*(7-k)*k*(k-1)/6, k=0..6) = 252 emissions.
+    assert!(
+        matches!(counts(&[&pair]), Err(Error::Bug(message)) if message == "incomplete symmetry orbit")
+    );
+    let result = counts(&[&pair; 5])?;
+    assert_eq!(result.distinct, big("168"));
+    assert_eq!(result.generated, big("269"));
+    Ok(())
+}
