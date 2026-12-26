@@ -1768,7 +1768,8 @@ pub fn if_then_else(
             && Some(*def) == env.unrolling
             && *reason == recursion_limit(cx, *def)
         {
-            ops::partial(cx, &cx.manager.constant(true), reason)?;
+            let reached = cx.manager.constant(true);
+            ops::partial(cx, &reached, reason)?;
             return Ok(Atom::default().into());
         }
         result
