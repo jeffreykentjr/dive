@@ -2347,6 +2347,7 @@ pub fn builtin(
                 set_enumeration(cx, op, left, right)?
             } else if left.enumeration == Enumeration::Reducible
                 && right.enumeration == Enumeration::Reducible
+                && items.keys().any(ops::typed_model)
             {
                 // Both operands expose all member kinds in their keys.
                 // A typed model value can be checked against the result.

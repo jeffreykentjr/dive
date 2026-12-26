@@ -719,7 +719,9 @@ Inv == CONDITION
                 } else if expected == Status::Unsupported {
                     assert_eq!(
                         row.get("reason").and_then(Json::as_str),
-                        Some(if condition.contains("{}") {
+                        Some(if profile && condition.contains(r"\X") {
+                            "Cartesian product membership of a non-tuple"
+                        } else if condition.contains("{}") {
                             "typed model membership without a known element type"
                         } else {
                             "typed model value compared outside its type"
