@@ -147,6 +147,29 @@ fn property_proofs_ignore_spare_codes_and_check_empty_sequences() -> Checked {
     Ok(())
 }
 
+#[test]
+fn a_property_proof_names_fields_that_still_exceed_inferred_bounds() -> Checked {
+    let body = "VARIABLE f\nInit == f = [i \\in {1, 2} |-> 0]\n\
+                Next == f' = [f EXCEPT ![1] = @ + 1]\n\
+                TypeOK == f \\in [{1, 2} -> Nat]\nSafe == f[2] = 0";
+    for named in [false, true] {
+        let (status, row) = run("escaping", body, "Safe", |request| {
+            request.type_invariant = named.then(|| "TypeOK".to_owned());
+            request.mode = symbolic::Mode::PropertyProof {
+                property: "Safe".to_owned(),
+            };
+        })?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(
+            text(&row, "reason"),
+            Some("cannot certify inferred finite layout: enabled assignment leaves bounds for f"),
+            "{row:?}"
+        );
+        assert!(row.get("proof").is_none(), "{row:?}");
+    }
+    Ok(())
+}
+
 /// The corpus `compiled-inferred-layout`: the verdicts and counts are its
 /// TLC goldens. Each layout grows past `Init`, so a search that ignored an
 /// assignment leaving the layout would report the violation as a success and

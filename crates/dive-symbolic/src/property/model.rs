@@ -108,6 +108,9 @@ pub struct Property {
     /// Whether the layout is inferred from `Init` (no layout named and no
     /// top-level `TypeInvariant`).
     infer_layout: bool,
+    /// From reading the declared bounds until completing any omitted
+    /// variables as projected counters. Later diagnostics take precedence.
+    reading_bounds: Cell<bool>,
     /// The previous trial's inferred layout.
     inferred: Option<Types>,
     /// Alternatives enabled assignments escape an inferred layout to, by
@@ -145,6 +148,7 @@ impl Property {
             counters: RefCell::new(Counters::default()),
             trace_points: RefCell::new(Vec::new()),
             infer_layout,
+            reading_bounds: Cell::new(false),
             inferred,
             escapes: RefCell::new(OrderedMap::new()),
             layout_domain: RefCell::new(None),
@@ -542,6 +546,7 @@ impl Dialect for Property {
             u32::try_from(index).map_err(|_| Error::Bug("a definition beyond 2^32".to_owned()))?,
         );
         let (body, _) = core::call(cx, def, &[], &Env::default(), &Assigned::new())?;
+        self.reading_bounds.set(true);
         Ok(Some(body))
     }
 
@@ -585,6 +590,7 @@ impl Dialect for Property {
     }
 
     fn complete_layout(&self, cx: &mut Cx<'_>, found: &mut Types) -> Result<bool, Error> {
+        self.reading_bounds.set(false);
         let mut counters = BTreeSet::new();
         for index in 0..cx.model.names.len() {
             let var = dive_ir::VarId(
@@ -949,7 +955,8 @@ pub fn bind(
     dialect: Box<dyn Dialect>,
     limits: &Limits,
 ) -> Result<Bound, Error> {
-    trial(manager, input, layout, property, dialect, limits)
+    let model = trial(manager, input, layout, property, &*dialect, limits)?;
+    Ok(Bound { model, dialect })
 }
 
 /// The bind of one trial.
@@ -958,9 +965,9 @@ fn trial(
     input: &SymbolicInput,
     layout: Option<&str>,
     property: &str,
-    dialect: Box<dyn Dialect>,
+    dialect: &dyn Dialect,
     limits: &Limits,
-) -> Result<Bound, Error> {
+) -> Result<crate::model::Model, Error> {
     let selected: Vec<_> = input
         .invariants
         .iter()
@@ -992,7 +999,7 @@ fn trial(
         table_order: Some(TableOrder::Inner),
         state_bit_limit: bind::SEARCH_BIT_LIMIT,
     };
-    bind::source_model(manager, &request, dialect, &plan, limits)
+    bind::build_model(manager, &request, dialect, plan, limits)
 }
 
 /// Binds `input` for a proof of `property` with the layout operator
@@ -1016,20 +1023,19 @@ pub fn bind_property(
     property: &str,
     limits: &Limits,
 ) -> Result<Bound, Error> {
-    trials(manager, input, layout, false, property, limits)
+    trials(manager, input, layout, None, property, limits)
 }
 
-/// [`bind_property`] over an inferred layout although the layout operator
-/// `layout` (none: `TypeInvariant`) is declared, after it gave `refusal`, as
-/// a type invariant over `Nat` does. The refusal stands when no such
-/// operator is declared or the inferred layout does not bind either.
-pub(crate) fn bind_inferred(
+/// Retry a refused declared layout with inference. If the bounds themselves
+/// failed (e.g. over `Nat`) and inferred layouts bind but never suffice,
+/// report which variables still escape. Keep more specific errors, including
+/// projected integer diagnostics after successfully reading the bounds.
+pub(crate) fn bind_with_fallback(
     manager: &mut Manager,
     input: &SymbolicInput,
     layout: Option<&str>,
     property: &str,
     limits: &Limits,
-    refusal: Error,
 ) -> Result<Bound, Error> {
     let name = layout.unwrap_or(DEFAULT_LAYOUT);
     let declared = input
@@ -1038,33 +1044,46 @@ pub(crate) fn bind_inferred(
         .iter()
         .any(|def| def.name == name && matches!(def.scope, DefScope::TopLevel));
     if !declared {
-        return Err(refusal);
+        return bind_property(manager, input, layout, property, limits);
     }
-    match trials(manager, input, None, true, property, limits) {
-        Err(error) if error.is_unsupported() => Err(refusal),
+    let dialect = Box::new(Property::new(input, layout, None));
+    let refusal = match trial(manager, input, layout, property, &*dialect, limits) {
+        Ok(model) => return Ok(Bound { model, dialect }),
+        Err(error) if error.is_unsupported() => error,
+        Err(error) => return Err(error),
+    };
+    let reading_bounds = dialect.reading_bounds.get();
+    drop(dialect);
+    match trials(manager, input, None, Some(&refusal), property, limits) {
+        Err(error) if error.is_unsupported() && !reading_bounds => Err(refusal),
         bound => bound,
     }
 }
 
-/// The trials of [`bind_property`]; `force` infers the layout even when one
-/// is declared.
+/// The trials of [`bind_property`]. After a declared layout refused, force
+/// inference. Keep the original diagnostic if a trial itself refuses.
 fn trials(
     manager: &mut Manager,
     input: &SymbolicInput,
     layout: Option<&str>,
-    force: bool,
+    declared_refusal: Option<&Error>,
     property: &str,
     limits: &Limits,
 ) -> Result<Bound, Error> {
+    let trial_error = |error: Error| match declared_refusal {
+        Some(original) if error.is_unsupported() => original.clone(),
+        _ => error,
+    };
     let mut inferred = None;
     let mut escaped = infer::Escapes::new();
     for _ in 0..infer::TRIALS {
-        let dialect = Box::new(if force {
+        let dialect = Box::new(if declared_refusal.is_some() {
             Property::over_inferred(input, inferred.take())
         } else {
             Property::new(input, layout, inferred.take())
         });
-        let mut bound = bind(manager, input, layout, property, dialect, limits)?;
+        let mut bound =
+            bind(manager, input, layout, property, dialect, limits).map_err(trial_error)?;
         escaped = Property::of(&bound)
             .ok_or_else(|| Error::Bug("a property bind without its dialect".to_owned()))?
             .escapes();
@@ -1074,7 +1093,7 @@ fn trials(
         let Bound { model, dialect } = &mut bound;
         let ir = std::sync::Arc::clone(&model.doc.ir);
         let mut cx = Cx::new(&ir, manager, model, &**dialect, limits);
-        inferred = Some(infer::grow_layout(&mut cx, &escaped)?);
+        inferred = Some(infer::grow_layout(&mut cx, &escaped).map_err(trial_error)?);
     }
     Err(infer::gave_up(&escaped))
 }

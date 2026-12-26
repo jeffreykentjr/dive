@@ -551,8 +551,9 @@ on, or finds a concrete counterexample. The row has format
 
 When a type invariant uses `Nat`, `Int` or `Seq(S)`, the proof can infer a
 finite layout from the initial values and updates. A sequence may start at
-`<<>>`. If the values keep growing beyond the inferred bounds, the proof
-refuses.
+`<<>>`. If assignments keep leaving the inferred bounds, the refusal names
+the variables that still need a wider layout. This can also happen on a
+finite model that needs more growth steps than the proof tries.
 
 A counterexample from a property proof is validated against the proved
 invariant alone. `dive validate-trace` on its `--trace` file with the full

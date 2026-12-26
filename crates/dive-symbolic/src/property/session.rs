@@ -295,12 +295,7 @@ pub fn step(
     };
     let unreadable = state.unreadable.take();
     let layout = options.type_invariant.as_deref();
-    let mut bound = match model::bind_property(manager, input, layout, property, limits) {
-        Err(refusal) if refusal.is_unsupported() => {
-            model::bind_inferred(manager, input, layout, property, limits, refusal)?
-        }
-        bound => bound?,
-    };
+    let mut bound = model::bind_with_fallback(manager, input, layout, property, limits)?;
     let dialect_state = Property::of(&bound)
         .ok_or_else(|| Error::Bug("a property proof without its dialect".to_owned()))?;
     let infer_layout = dialect_state.infer_layout();

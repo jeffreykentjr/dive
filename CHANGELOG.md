@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- When a property proof cannot read the declared bounds and its inferred bounds keep growing, the refusal names the variables that still exceed their bounds.
 - Property proofs check membership in `Nat` and `Int` even when the variable has a single possible value. They also accept the empty sequence as an initial value.
 - The symbolic strategies read a guard that applies a function defined at the top level, such as `CanServe[e, c]`, and count a lookup in a function computed at start-up as one test.
 - Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.
