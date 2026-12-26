@@ -861,6 +861,10 @@ ends that revision with `assumption-failure` and no state trace.
 The `error_class` is `TLC_ASSUMPTION_FALSE` for a false premise or
 `TLC_ASSUMPTION_EVALUATION_ERROR` if evaluation failed. A refused
 operation, resource limit or model with side effects retains the refusal.
+A false premise must be false in both evaluators. For example, a set with
+mixed element types may fail a comparison in TLC, so a symbolic refusal
+there is kept. Base-prefixed numerals such as `\h1F` can also prevent
+confirmation of an evaluation error.
 
 ### Models without a behavior
 
