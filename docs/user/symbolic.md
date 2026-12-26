@@ -261,6 +261,7 @@ sequence at such an index, and the usual Boolean, set and arithmetic
 operators, including unary minus, `\div` and `^`, where a negative exponent and
 `0^0` are partial. A Boolean field of a state variable, or of its
 function's value, such as `Dir.Pending`, can stand as a conjunct of an action.
+This includes a field whose initial values are limited to `{TRUE}` or `{FALSE}`.
 An `IF` may choose between a Boolean expression and a Boolean read from
 the state, such as `IF Dir.Dirty THEN [Dir EXCEPT !.Dirty = FALSE] ELSE Dir`;
 alternatives of different scalar kinds make a value of either kind, but
