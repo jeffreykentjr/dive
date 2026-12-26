@@ -421,7 +421,7 @@ Admitted == x # 3
             ..query
         };
         assert!(engine::check(&mut fresh, &input, &query, &next, &mut || 0.0).is_err());
-        assert!(progress.completed().is_empty());
+        assert_eq!(progress.completed(), Vec::<Json>::new());
     }
 
     #[test]

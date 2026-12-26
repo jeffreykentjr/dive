@@ -174,7 +174,7 @@ impl Limits {
     /// use dive_symbolic::{Limits, path::Progress};
     /// let progress = Progress::default();
     /// let limits = Limits::default().with_path_progress(progress.clone());
-    /// assert!(progress.completed().is_empty());
+    /// assert_eq!(progress.completed(), Vec::<dive_symbolic::Json>::new());
     /// ```
     #[must_use]
     pub fn with_path_progress(mut self, progress: crate::path::Progress) -> Self {
