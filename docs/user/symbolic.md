@@ -397,6 +397,13 @@ the row; `dive validate-trace` reads it.
 
 ### Partial operators in reached states
 
+An expression can yield a model value such as `Nil` or an integer such
+as `0` until a record is available. For example, if
+`r == IF x=0 THEN Nil ELSE [id |-> x]`, the checker can verify
+`x=0 \/ [r EXCEPT !.id = @ + 1].id = x+1`.
+An update attempted on the initial placeholder instead gives
+`EXCEPT through a nonfunction`.
+
 A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a
 `CHOOSE` with no witness or `%` by zero, stops `dive check` only in a state
 it reaches. The
