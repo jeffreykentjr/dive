@@ -334,7 +334,9 @@ family. A member set whose members depend on the state is refused with
 `INIT` and `NEXT`, or a `SPECIFICATION` of the form `Init /\ [][Next]_vars`
 covering every variable, are accepted. A `CONSTRAINT` limits which states are
 expanded; invariants are still checked on every emitted state, so an excluded
-state can end a counterexample. `SYMMETRY` over up to six model values is
+state can end a counterexample. The search can find tuple and record bounds
+under `SYMMETRY` in a configured invariant such as `TypeOK` even when
+`--type-invariant` is omitted. `SYMMETRY` over up to six model values is
 supported: the search runs on labeled states and the report counts symmetry
 classes. `Init`, the constraint, the invariants and the actions must be symmetric on
 every state whose fields hold real values; an asymmetric one is refused as

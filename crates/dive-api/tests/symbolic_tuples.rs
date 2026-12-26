@@ -166,6 +166,67 @@ fn tuples_under_symmetry_agree_with_core() -> Checked {
     Ok(())
 }
 
+/// With no explicit layout name the index-only bind must still request
+/// value permutations for a tuple or record operand in `TypeOK` (#2035).
+#[test]
+fn a_configured_symmetric_layout_is_found_by_its_bounds() -> Checked {
+    let dir = folder("symmetric-layout")?;
+    for (domain, initial, changed) in [
+        ("{<<>>, <<0>>}", "<<>>", "<<0>>"),
+        (
+            "[a: BOOLEAN, b: 0..2]",
+            "[a |-> TRUE, b |-> 0]",
+            "[a |-> FALSE, b |-> 2]",
+        ),
+    ] {
+        for (value, bad) in [(initial, false), (changed, false), (changed, true)] {
+            let module = format!(
+                r"---- MODULE Pairs ----
+EXTENDS Integers, TLC
+CONSTANT P
+VARIABLES x, y
+Perms == Permutations(P)
+TypeOK == x \in {domain} /\ y \in SUBSET P
+Init == x = {initial} /\ y = P
+Next == x' = {value} /\ y' = y
+Safe == x = {initial}
+===="
+            );
+            let config = format!(
+                "CONSTANT P = {{p1, p2, p3}}\nINIT Init\nNEXT Next\nINVARIANT TypeOK{}\nSYMMETRY Perms\nCHECK_DEADLOCK FALSE\n",
+                if bad { " Safe" } else { "" }
+            );
+            let file = dir.0.join("Pairs.tla");
+            let cfg = dir.0.join("Pairs.cfg");
+            std::fs::write(&file, module)?;
+            std::fs::write(&cfg, config)?;
+            let request = CheckRequest::new(file, cfg, Strategy::Symbolic);
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+            let row = rows.pop().ok_or("no row")?;
+            if bad {
+                assert!(
+                    matches!(outcome, Outcome::Done(Status::Violation)),
+                    "{row:?}"
+                );
+                assert_eq!(field(&row, "depth")?, &Json::from(2_u64));
+                assert_eq!(field(&row, "trace_validated")?, &Json::Bool(true));
+            } else {
+                assert!(matches!(outcome, Outcome::Done(Status::Success)), "{row:?}");
+                let states = if value == initial { 1_u64 } else { 2 };
+                for (key, expected) in [
+                    ("generated", states + 1),
+                    ("distinct", states),
+                    ("depth", states),
+                ] {
+                    assert_eq!(field(&row, key)?, &Json::from(expected), "{row:?}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// A tuple of a model value and a number, stepped by both. The model value
 /// takes three of its field's four codes, and the fourth must not decide
 /// whether the action is symmetric. The counts are the pinned TLC's, as in
