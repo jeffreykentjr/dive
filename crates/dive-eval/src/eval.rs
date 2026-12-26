@@ -1236,6 +1236,21 @@ impl Core {
         self.state_free_root(d, None, params, substs)
     }
 
+    /// A necessary condition for evaluating one node in the empty state.
+    /// Its locals, callees and children still need to be checked.
+    fn state_free_node(node: &dive_ir::Node) -> bool {
+        node.level == dive_ir::Level::Constant
+            && !node.effects.intersects(Effects::IMPURE)
+            && !matches!(
+                node.expr,
+                Expr::Var { .. }
+                    | Expr::SubstRef { .. }
+                    | Expr::ExceptAt
+                    | Expr::Unbound(_)
+                    | Expr::Unevaluable(_)
+            )
+    }
+
     /// An argument selected within a definition may introduce its own
     /// LET values. Only slots bound inside that expression are local to
     /// the argument. The definition-wide cache keeps its original guard.
@@ -1253,7 +1268,7 @@ impl Core {
         // Substitutions are dynamically scoped, so a callee's body inherits
         // its call's.
         let mut scopes: Vec<Vec<dive_ir::DeclId>> = vec![Vec::new()];
-        let mut todo = vec![(root.unwrap_or(self.ir.def(d).body), d, 0_usize)];
+        let mut todo = vec![(root.unwrap_or_else(|| self.ir.def(d).body), d, 0_usize)];
         let mut lets = std::collections::HashSet::new();
         let mut seen = std::collections::HashSet::new();
         let mut remaining = WORK;
@@ -1278,32 +1293,19 @@ impl Core {
                 }
                 continue;
             }
-            if node.level != dive_ir::Level::Constant
-                || node.effects.intersects(dive_ir::Effects::IMPURE)
-                || matches!(
-                    node.expr,
-                    Expr::Var { .. }
-                        | Expr::SubstRef { .. }
-                        | Expr::ExceptAt
-                        | Expr::Unbound(_)
-                        | Expr::Unevaluable(_)
-                )
-            {
+            if !Self::state_free_node(node) {
                 return false;
             }
-            // Constructor bindings are values from domains visited below in
-            // this same proof. They are not caller/formal thunks: retaining
-            // their frame identity prevents a callee's slot number from being
-            // mistaken for a binding in the calling definition. Outer slots,
-            // parameters and LET thunks remain unknown and disable the cache.
+            // Keep the frame identity. Two definitions can use the same
+            // slot number for completely different bindings.
             if root.is_some()
                 && let Expr::Let { defs, .. } = &node.expr
             {
+                let Some(left) = remaining.checked_sub(defs.len()) else {
+                    return false;
+                };
+                remaining = left;
                 for &id in defs {
-                    let Some(left) = remaining.checked_sub(1) else {
-                        return false;
-                    };
-                    remaining = left;
                     let binding = self.ir.def(id);
                     if let DefScope::LetValue { slot, .. } = binding.scope {
                         lets.insert((frame, slot));
@@ -1495,8 +1497,9 @@ impl Core {
 
     /// Test a pure action on an explicit step. A disjunction ending in
     /// a direct self call can keep checking its prefix in the next frame
-    /// without retaining the caller on the Rust stack. Arguments stay
-    /// lazy, and the limit still bounds a step with no finite witness.
+    /// without retaining the caller on the Rust stack. Only closed scalar
+    /// arguments can be settled early. A step with no finite witness
+    /// remains bounded by the normal depth limit.
     fn tail_disjunction(
         self: &Arc<Self>,
         callee: &mut Env,
@@ -1536,10 +1539,18 @@ impl Core {
         if self.redirect(*target) != d || prefix.is_empty() || self.impure_redirect() {
             return None;
         }
-        // The splitter evaluated these closed arguments in the empty
-        // state. Independently establish which can be bound to scalar
-        // values here. A delayed argument may otherwise require all the
-        // previous frames at once when first demanded.
+        // A delayed argument may require all earlier frames at once.
+        // Prove the first call's arguments closed without assuming its
+        // caller has bound any formal parameters to values.
+        for slot in 0..args.len() {
+            if let Some(Sv::Thunk(t)) = callee.frame.slots.get(slot)
+                && self.state_free_root(t.env.frame.def, Some(t.expr), false, None)
+            {
+                self.settle_scalar_argument(callee, slot);
+            }
+        }
+        // In subsequent frames this proof assumes value parameters,
+        // checked before each use below.
         let closed: Vec<_> = args
             .iter()
             .enumerate()
@@ -1552,7 +1563,7 @@ impl Core {
                     return None;
                 };
                 self.state_free_root(d, Some(*expr), true, None)
-                    .then_some((slot, *expr))
+                    .then_some(slot)
             })
             .collect();
         Some((|| {
@@ -1577,24 +1588,30 @@ impl Core {
                 }
                 let mut next = self.callee_env(callee, st, d, None, args)?;
                 if (0..args.len()).all(|i| matches!(callee.frame.slots.get(i), Some(Sv::Val(_)))) {
-                    for &(slot, expr) in &closed {
-                        // Errors stay lazy. A branch need never read the argument.
-                        if let Ok(Ev::V(
-                            value @ (Value::Int(_)
-                            | Value::BigInt(_)
-                            | Value::Bool(_)
-                            | Value::Str(_)
-                            | Value::Model(_)),
-                        )) = self.eval(&mut callee.clone(), &St::empty(), expr)
-                        {
-                            next.bind(slot, Sv::Val(value));
-                        }
+                    for &slot in &closed {
+                        self.settle_scalar_argument(&mut next, slot);
                     }
                 }
                 *callee = next;
             }
             Err(EvalError::resource_limit("next-state action evaluation limit").at(tail))
         })())
+    }
+
+    /// Keep an already proved state-independent scalar as a value. An
+    /// expression that fails stays lazy because it may never be demanded.
+    fn settle_scalar_argument(self: &Arc<Self>, env: &mut Env, slot: usize) {
+        if let Some(Sv::Thunk(t)) = env.frame.slots.get(slot)
+            && let Ok(Ev::V(
+                value @ (Value::Int(_)
+                | Value::BigInt(_)
+                | Value::Bool(_)
+                | Value::Str(_)
+                | Value::Model(_)),
+            )) = self.eval(&mut t.env.clone(), &St::empty(), t.expr)
+        {
+            env.bind(slot, Sv::Val(value));
+        }
     }
 
     /// The environment a call of `d` evaluates its body in: a new frame with

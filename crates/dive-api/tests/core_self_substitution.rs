@@ -78,12 +78,13 @@ fn a_late_recursive_argument_still_replays() -> Result<(), Box<dyn std::error::E
     let config = file.with_extension("cfg");
     let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT Op <- B\n";
     std::fs::write(&config, cfg)?;
-    for (limit, argument, stride) in [
-        (215, "m+1", 1),
-        (255, "m+1", 1),
-        (215, "Inc(m)", 1),
-        (215, "Bump(m)", 2),
-        (215, "LET a == m+1 IN a", 1),
+    for (limit, initial, argument, stride) in [
+        (215, "0", "m+1", 1),
+        (255, "0", "m+1", 1),
+        (215, "0", "Inc(m)", 1),
+        (215, "0", "Bump(m)", 2),
+        (215, "0", "LET a == m+1 IN a", 1),
+        (215, "1-1", "Bump(m)", 2),
     ] {
         let source = format!(
             r"---- MODULE Late ----
@@ -94,7 +95,7 @@ Inc(t) == t+1
 Bump(t) == Inc(Inc(t))
 B(n, m) == x' = (IF n = {limit} THEN m ELSE n) \/ Op(n+1, {argument})
 Init == x = 0
-Next == Op(0, 0)
+Next == Op(0, {initial})
 Inv == x < {limit}
 ====
 "
