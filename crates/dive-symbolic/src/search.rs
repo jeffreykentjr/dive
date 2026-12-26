@@ -26,6 +26,8 @@ use crate::schedule;
 use crate::step_box;
 use crate::witness::Trace;
 
+mod quotient;
+
 /// Which set a layer expanded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
@@ -277,7 +279,14 @@ pub fn layered(
     observe: &mut dyn FnMut(&Manager, &Expansion<'_>) -> Result<(), Error>,
 ) -> Result<Outcome, Error> {
     cx.model.complete = None;
-    match walk(cx, &mut schedule::Forward::default(), observe, None, None)? {
+    match walk(
+        cx,
+        &mut schedule::Forward::default(),
+        observe,
+        None,
+        None,
+        None,
+    )? {
         Walk::Violation {
             layers,
             target,
@@ -320,17 +329,25 @@ fn retained(layers: Option<Vec<Bdd>>) -> Result<Vec<Bdd>, Error> {
     layers.ok_or_else(|| Error::Bug("a retained search without its layers".to_owned()))
 }
 
+/// Maps a set of labeled states to class representatives. A reduced
+/// walk never retains its layers for reuse or witness reconstruction.
+type Reduce<'a> = dyn Fn(&mut Manager, Bdd) -> Result<Bdd, Error> + 'a;
+
 fn walk(
     cx: &mut Cx<'_>,
     forward: &mut schedule::Forward,
     observe: &mut dyn FnMut(&Manager, &Expansion<'_>) -> Result<(), Error>,
     history_budget: Option<usize>,
     stop_at: Option<usize>,
+    reduce: Option<&Reduce<'_>>,
 ) -> Result<Walk, Error> {
     let constraint = cx.model.constraint.clone();
     let mut reached = cx.model.initial.clone();
+    if let Some(reduce) = reduce {
+        reached = reduce(cx.manager, reached)?;
+    }
     let mut frontier = reached.clone();
-    let mut layers = Some(Vec::new());
+    let mut layers = reduce.is_none().then(Vec::new);
     let mut depth = 0;
     let mut admitted_depth = 1;
     while !cx.manager.is_false(&frontier) {
@@ -390,7 +407,10 @@ fn walk(
             });
         }
         let expanded = cx.manager.and(&frontier, &constraint)?;
-        let successors = forward.image(cx, &sources)?;
+        let mut successors = forward.image(cx, &sources)?;
+        if let Some(reduce) = reduce {
+            successors = reduce(cx.manager, successors)?;
+        }
         let unseen = cx.manager.not(&reached)?;
         frontier = cx.manager.and(&successors, &unseen)?;
         reached = cx.manager.or(&reached, &frontier)?;
@@ -569,7 +589,7 @@ pub fn success(
 ///
 /// A violation scan's error, a stop, or the witness reconstruction's error.
 pub fn step(cx: &mut Cx<'_>) -> Result<(Row, Option<Trace>), Error> {
-    step_observed(cx, &mut |_, _| Ok(()))
+    quotient::step(cx)
 }
 
 /// [`step`], with `observe` seeing each expansion as [`layered`] does.
@@ -590,7 +610,7 @@ pub fn step_observed(
     } else {
         None
     };
-    match walk(cx, &mut forward, observe, history_budget, None)? {
+    match walk(cx, &mut forward, observe, history_budget, None, None)? {
         Walk::Violation {
             layers,
             depth,
@@ -640,7 +660,7 @@ fn replay_layers(
     ending: &Ending,
 ) -> Result<Vec<Bdd>, Error> {
     cx.manager.collect_garbage();
-    match walk(cx, forward, &mut |_, _| Ok(()), None, Some(depth))? {
+    match walk(cx, forward, &mut |_, _| Ok(()), None, Some(depth), None)? {
         Walk::Violation {
             layers,
             depth: replayed,
@@ -732,7 +752,14 @@ mod tests {
             depth,
             target,
             ending,
-        } = walk(&mut cx, &mut forward, &mut |_, _| Ok(()), Some(0), None)?
+        } = walk(
+            &mut cx,
+            &mut forward,
+            &mut |_, _| Ok(()),
+            Some(0),
+            None,
+            None,
+        )?
         else {
             return Err("expected a finding after releasing the first layer".into());
         };
