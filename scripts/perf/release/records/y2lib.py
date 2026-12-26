@@ -19,6 +19,14 @@ def load_manifest(path=None):
         return json.load(f)
 
 
+def process_baseline(row):
+    """Only elapsed time for a whole process can stand beside the runner's wall time."""
+    timing = row.get("python_baseline")
+    if timing and timing["wall_key"] in ("wall_s", "wall_seconds"):
+        return timing
+    return None
+
+
 def _steps(path):
     for part in re.findall(r"\[[^\]]*\]|[^.\[\]]+", path):
         yield part

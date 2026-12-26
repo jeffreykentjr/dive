@@ -24,6 +24,7 @@ PERF = os.path.join(ROOT, "conformance", "reports", "perf")
 sys.path.insert(0, RECORDS)
 sys.path.insert(0, os.path.join(ROOT, "scripts", "symbolic"))
 import campaign  # noqa: E402
+import gains  # noqa: E402
 import y2lib  # noqa: E402
 from kvs_history import transaction_history_counts  # noqa: E402
 
@@ -278,6 +279,38 @@ class Runner(unittest.TestCase):
 
 
 class Gains(unittest.TestCase):
+    def test_stage_timings_do_not_become_process_wall_times(self):
+        manifest = y2lib.load_manifest()
+        rows = {r["id"]: r for r in manifest["rows"]}
+        for key in ("mongoraft-induction", "kvs-medium-k4"):
+            self.assertIsNone(y2lib.process_baseline(rows[key]))
+            rust = {"engine": "rust", "summary": {"counts_match": True},
+                    "rows": [{"id": key, "threads": 1, "status": "ok", "wall_s": 120.0}]}
+            line = gains.y2(rust, None, manifest, "directional")[-1]
+            self.assertIn(" |  | 120.00 s |  | 1 | ", line)
+            self.assertIn("No whole-process baseline", line)
+
+    def test_release_ratios_use_the_matching_run(self):
+        manifest = y2lib.load_manifest()
+        spec = next(r for r in manifest["rows"] if r["id"] == "kvs-large")
+        sample = {"id": spec["id"], "workload": spec["workload"], "observed": spec["expect"],
+                  "status": "ok", "threads": 4, "wall_s": 2.0}
+        rust = {"engine": "rust", "host": {"cpu": "same"}, "summary": {"counts_match": True}, "rows": [sample]}
+        one = dict(sample, threads=1, wall_s=40)
+        four = dict(sample, wall_s=6)
+        python = dict(rust, engine="python", rows=[one, four])
+
+        def ratio(record):
+            return gains.y2(rust, record, manifest, "release")[-1].split("|")[4].strip()
+
+        self.assertEqual(ratio(python), "3.0x")
+        for other in (None, dict(python, host={"cpu": "different"}), dict(python, rows=[one]),
+                      dict(python, rows=[dict(four, observed={"verdict": "success"})]),
+                      dict(python, rows=[dict(four, workload="a different query")]),
+                      dict(python, rows=[dict(four, wall_s=0)])):
+            with self.subTest(record=other):
+                self.assertEqual(ratio(other), "")
+
     def test_replay_table_matches_the_ledger(self):
         r = run(os.path.join(RECORDS, "gains.py"), "replay", os.path.join(PERF, "2026-12-08-symbolic-replay-race.json"))
         self.assertEqual(r.returncode, 0, r.stderr)

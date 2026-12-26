@@ -13,6 +13,9 @@ The table goes to stdout. With --write LEDGER it replaces the lines between
 instead, and stops if the markers are not there. The ledger changes only
 through a reviewed PR, so --write is for a branch, never for main directly.
 Rows whose counts did not match are never rendered: the command stops instead.
+For a release ratio, supply a Python record for the same host, thread
+count, workload and expected results. The manifest's historical wall times
+are for directional comparisons only. A stage timing never supplies a ratio.
 """
 import argparse
 import json
@@ -71,31 +74,53 @@ def replay(record, standing):
     return out
 
 
+def comparison(row, spec, rust, python, standing):
+    """Keep the Rust result visible even when the older measurement covers a different question."""
+    if python:
+        selected = next((r for r in python["rows"] if r["id"] == row["id"]
+                         and r["threads"] == row["threads"] and r["status"] == "ok"), None)
+        if not selected:
+            return None, "No Python result at this thread count"
+        if standing == "release":
+            if not rust.get("host") or rust["host"] != python.get("host"):
+                return None, "Host settings differ or are missing"
+            if any(run.get("workload") != spec["workload"]
+                   or y2lib.compare(spec["expect"], run.get("observed", {})) for run in (row, selected)):
+                return None, "Workload or expected results differ"
+        return selected, "Python record"
+    baseline = y2lib.process_baseline(spec)
+    if not baseline:
+        return None, "No whole-process baseline"
+    if standing == "release":
+        return None, "No paired Python record"
+    width = baseline["threads"]
+    unit = "thread" if width == 1 else "threads"
+    return baseline, f"{baseline['host']}, `{baseline['record']}` ({width} {unit})"
+
+
 def y2(rust, python, manifest, standing):
     for rec in filter(None, (rust, python)):
         if not rec["summary"]["counts_match"]:
             sys.exit(f"{rec['engine']} record has count mismatches; nothing is rendered")
     if rust["engine"] != "rust" or (python and python["engine"] != "python"):
         sys.exit("expected a rust record and, with --python, a python record")
-    py = {}
-    if python:
-        py = {r["id"]: r for r in python["rows"] if r["status"] == "ok" and r["threads"] == 1}
     out = ["| Workload | Python | Rust | Ratio | Threads | Python peak RSS, MiB | Rust peak RSS, MiB | Python figure | Standing |",
            "|---|---:|---:|---:|---:|---:|---:|---|---|"]
     order = {r["id"]: i for i, r in enumerate(manifest["rows"])}
-    names = {r["id"]: r["workload"] for r in manifest["rows"]}
+    specs = {r["id"]: r for r in manifest["rows"]}
     for row in sorted(rust["rows"], key=lambda r: (order.get(r["id"], 1e9), r["threads"])):
         if row["status"] != "ok":
             continue
-        if row["id"] in py:
-            before, rss, where = py[row["id"]]["wall_s"], py[row["id"]].get("peak_rss_kib"), "this campaign"
-        else:
-            b = next(r for r in manifest["rows"] if r["id"] == row["id"]).get("python_baseline")
-            if not b:
-                continue
-            before, rss, where = b["wall_s"], b.get("peak_rss_kib"), f"{b['host']}, `{b['record']}`"
-        out.append(f"| {names.get(row['id'], row['id'])} (`{row['id']}`) | {secs(before)} | {secs(row['wall_s'])} | "
-                   f"{ratio(before, row['wall_s'])} | {row['threads']} | {mib(rss)} | {mib(row.get('peak_rss_kib'))} | "
+        spec = specs[row["id"]]
+        baseline, where = comparison(row, spec, rust, python, standing)
+        prior = baseline.get("wall_s") if baseline else None
+        current = row.get("wall_s")
+        before = secs(prior) if prior is not None else ""
+        after = secs(current) if current is not None else ""
+        factor = ratio(prior, current) if prior and current else ""
+        rss = mib(baseline.get("peak_rss_kib")) if baseline else ""
+        out.append(f"| {spec['workload']} (`{row['id']}`) | {before} | {after} | "
+                   f"{factor} | {row['threads']} | {rss} | {mib(row.get('peak_rss_kib'))} | "
                    f"{where} | {standing} |")
     return out
 
