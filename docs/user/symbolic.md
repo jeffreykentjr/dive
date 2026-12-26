@@ -878,6 +878,12 @@ limit where that is lower. A check that runs out ends with
 `verdict: "stopped"` and exit 5, and carries no counts. `SIGINT`, `SIGTERM`
 and `SIGHUP` stop a check the same way, with reason `interrupted`.
 
+For a single safety check, `--strategy symbolic` keeps the search layers
+needed to reconstruct a counterexample while the decision diagrams fit a
+threshold within this budget. A larger memory allowance can keep more
+layers. If the check discards them and later finds a violation, it repeats
+the search up to that depth to rebuild the trace.
+
 ## Limits
 
 | Limit | Value |
