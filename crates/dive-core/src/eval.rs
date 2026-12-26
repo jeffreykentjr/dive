@@ -4360,7 +4360,20 @@ impl Machine {
         ))
     }
 
+    // The unique function with an empty domain has two representations
+    // (ADR 0172). No operation here needs to expose a character.
+    fn empty_sequence(&self, value: Handle) -> bool {
+        value
+            .as_str_id()
+            .and_then(|id| self.heap.store().strings().text(id))
+            .is_some_and(|text| text.is_empty())
+            || self.heap.kind(value) == Some(Kind::IntFcn) && self.heap.view(value).data.is_empty()
+    }
+
     fn domain(&mut self, f: Handle) -> Result<Handle, Error> {
+        if !self.heap.store().semantics().tlc_comparisons && self.empty_sequence(f) {
+            return Ok(self.heap.empty_set());
+        }
         if !f.is_compound() {
             return Err(eval_err("DOMAIN of a value that is not a function"));
         }
@@ -4726,6 +4739,45 @@ impl Machine {
         mk_int(i64::try_from(v.data.len()).unwrap_or(i64::MAX))
     }
 
+    fn string_member(&self, value: Handle) -> Result<Handle, Error> {
+        if value.as_str_id().is_some() {
+            return Ok(Handle::TRUE);
+        }
+        if value.as_model_id().is_some() {
+            return self.mv_member(value).map(Handle::bool);
+        }
+        if !self.heap.store().semantics().tlc_comparisons {
+            if self.empty_sequence(value) {
+                return Ok(Handle::TRUE);
+            }
+            return Err(Error::unsupported(
+                "STRING membership of a non-string value",
+            ));
+        }
+        Err(eval_exc(
+            2158,
+            "Attempted to check if the value is an element of STRING.",
+        ))
+    }
+    fn concat(&mut self, left: Handle, right: Handle) -> Result<Handle, Error> {
+        if (left.as_str_id().is_some() || right.as_str_id().is_some())
+            && !self.heap.store().semantics().tlc_comparisons
+        {
+            for (value, identity) in [(left, right), (right, left)] {
+                if self.empty_sequence(identity)
+                    && (value.as_str_id().is_some()
+                        || self.heap.kind(value) == Some(Kind::IntFcn)
+                            && self.heap.view(value).lo == 1)
+                {
+                    return Ok(value);
+                }
+            }
+        }
+        let mut vals = self.seq_vals(left)?;
+        vals.extend(self.seq_vals(right)?);
+        Ok(self.heap.tuple(&vals))
+    }
+
     fn std_arg(&mut self, code: &Code, f: StdFn, index: usize, x: P) -> Result<Handle, Error> {
         // Finiteness dispatch must inspect the original receiver before an
         // eager projection can erase its range methods or their demand.
@@ -4766,6 +4818,7 @@ impl Machine {
                 .ok_or_else(|| Error::internal("missing argument"))
         };
         match f {
+            StdFn::StringMember => self.string_member(arg(0)?),
             StdFn::Len => self.len(arg(0)?),
             StdFn::Head => {
                 let vals = self.seq_vals(arg(0)?)?;
@@ -4784,15 +4837,18 @@ impl Machine {
                 Ok(self.heap.tuple(&vals[1..]))
             }
             StdFn::Append => {
-                let mut vals = self.seq_vals(arg(0)?)?;
+                let s = arg(0)?;
+                if s.as_str_id().is_some()
+                    && !self.heap.store().semantics().tlc_comparisons
+                    && self.empty_sequence(s)
+                {
+                    return Ok(self.heap.tuple(&[arg(1)?]));
+                }
+                let mut vals = self.seq_vals(s)?;
                 vals.push(arg(1)?);
                 Ok(self.heap.tuple(&vals))
             }
-            StdFn::Concat => {
-                let mut vals = self.seq_vals(arg(0)?)?;
-                vals.extend(self.seq_vals(arg(1)?)?);
-                Ok(self.heap.tuple(&vals))
-            }
+            StdFn::Concat => self.concat(arg(0)?, arg(1)?),
             StdFn::SubSeq => {
                 let vals = self.seq_vals(arg(0)?)?;
                 let m = int_of(arg(1)?)?;

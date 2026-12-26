@@ -3463,6 +3463,11 @@ impl Core {
                 match self.eval(env, st, arg(0)?)? {
                     Ev::F(f) => self.lazy_domain(&f),
                     Ev::V(Value::Fcn(f)) => self.domain(&f)?,
+                    Ev::V(Value::Str(s))
+                        if self.opts.comparisons == Comparisons::Tla && s.as_str().is_empty() =>
+                    {
+                        Value::empty_set(self.ctx)
+                    }
                     Ev::V(other) => {
                         return Err(EvalError::general(format!(
                             "Attempted to apply the operator DOMAIN to a non-function\n({})\n{}",

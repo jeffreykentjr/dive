@@ -71,6 +71,8 @@ pub enum Quant {
 /// Standard-module operators the core implements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StdFn {
+    /// Direct membership in STRING.
+    StringMember,
     /// `Len(s)`
     Len,
     /// `Head(s)`

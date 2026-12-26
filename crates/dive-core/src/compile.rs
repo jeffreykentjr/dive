@@ -6076,6 +6076,20 @@ impl Compiler<'_> {
                     return self.p(item, env, mode);
                 }
             }
+            B::In | B::NotIn => {
+                if let [value, set] = args
+                    && matches!(self.ir.node(*set).expr, Expr::Builtin { op: B::String, .. })
+                {
+                    // A membership test needs no enumeration of STRING.
+                    let value = self.p(*value, env, mode)?;
+                    let test = self.push(Node::Std(StdFn::StringMember, vec![value].into()))?;
+                    return if op == B::NotIn {
+                        self.push(Node::Not(test))
+                    } else {
+                        Ok(test)
+                    };
+                }
+            }
             B::String => return Err(Error::unsupported("STRING (M0 core)")),
             B::Enabled => return self.enabled(args.first().copied(), None, env, mode),
             B::Cdot => {
