@@ -3,7 +3,7 @@
 use crate::bdd::{Bdd, Bit};
 use crate::branches::legal_codes;
 use crate::dialect;
-use crate::error::{Error, require};
+use crate::error::Error;
 use crate::model::{Bits, Cx, Path};
 use crate::ops;
 use crate::ordered::OrderedMap;
@@ -71,10 +71,21 @@ fn set_alternatives(
         }
     }
     let covered = cx.manager.any(alternatives.0.values())?;
-    require(
-        total(cx, &covered, guard)?,
-        "scalar assignment outside finite layout",
-    )?;
+    if !total(cx, &covered, guard)? {
+        // A legal source can leave the declared family. Give the ordinary
+        // escape handler the exact missing sets and where they occur, so
+        // an inferred layout can grow or expose a violated invariant.
+        let Value::Members(choices) = ops::subset_choices(cx, value)? else {
+            return Err(Error::Bug("a powerset without choices".to_owned()));
+        };
+        for key in choices.items.keys().filter(|k| !alphabet.contains(k)) {
+            let set = ops::atom(cx, key)?;
+            let equal = dialect::same(cx, value, &set)?;
+            if !cx.manager.is_false(&equal) {
+                alternatives.0.insert(key.clone(), equal);
+            }
+        }
+    }
     Ok(alternatives.into())
 }
 

@@ -20,7 +20,7 @@ pub(crate) mod enabled;
 mod folds;
 mod instances;
 mod recursion;
-mod sets;
+pub(crate) mod sets;
 mod tlc;
 
 use dive_ir::{Arg, BuiltinOp, Expr, ExprId, StdOp};

@@ -19,6 +19,7 @@
 //! value whose name is not a string and a set whose members are not a list
 //! are both an `unsupported configuration value`.
 
+pub(crate) use crate::eval::families::sets::{set_operand, subset_operand};
 mod integers;
 mod literal;
 mod powerset;
@@ -62,38 +63,6 @@ pub fn atom(cx: &mut Cx<'_>, key: &Key) -> Result<Value, Error> {
         .into());
     }
     Ok(Atom::from_iter([(key.clone(), truth)]).into())
-}
-
-/// A scalar chosen from a finite family of sets, read as a set. Its
-/// alternatives are disjoint, so a member is present on the union of
-/// the choices containing it. Keep the key representation for uses such
-/// as function indexing and building a set of sets.
-pub(crate) fn set_operand(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error> {
-    let Value::Atom(atom) = &value else {
-        return Ok(value);
-    };
-    if !atom.0.keys().any(|key| matches!(key, Key::Subset(_)))
-        || !atom
-            .0
-            .keys()
-            .all(|key| matches!(key, Key::Subset(_) | Key::Padding(_)))
-    {
-        return Ok(value);
-    }
-    let mut members: OrderedMap<Key, Bdd> = OrderedMap::new();
-    for (key, taken) in atom.0.iter() {
-        let Key::Subset(elements) = key else {
-            continue;
-        };
-        for element in elements {
-            let present = match members.get(element) {
-                Some(before) => cx.manager.or(before, taken)?,
-                None => taken.clone(),
-            };
-            members.insert(element.clone(), present);
-        }
-    }
-    Ok(Members::new(members, Enumeration::Unique).into())
 }
 
 /// Refuses `reason` for a partial operator whose bad alternative holds
@@ -802,7 +771,9 @@ fn over_records(
 ///
 /// A refusal unless both are sets with members of one kind.
 pub fn subset(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> {
-    let (Value::Members(a), Value::Members(b)) = (left, right) else {
+    let (Value::Members(a), Value::Members(b)) =
+        (subset_operand(cx, left)?, subset_operand(cx, right)?)
+    else {
         return Err(Error::refusal("subset of non-set"));
     };
     comparable([a.items.keys(), b.items.keys()])?;

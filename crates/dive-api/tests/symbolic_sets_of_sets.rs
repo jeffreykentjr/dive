@@ -422,6 +422,8 @@ fn a_variable_from_a_finite_family_is_a_set() -> Checked {
         ("x # {2,1}", 7),
         (r"x \cup {1} # {1,2}", 6),
         ("Cardinality(x) < 2", 7),
+        (r"x \in SUBSET {1,2}", 8),
+        (r"SUBSET x \subseteq T", 8),
         (r"\E e \in x : e = 1", 6),
         (r"x \subseteq {1,2}", 8),
         (r"1 \in x", 6),

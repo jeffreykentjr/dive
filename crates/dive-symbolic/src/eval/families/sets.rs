@@ -220,3 +220,44 @@ fn infinite(cx: &Cx<'_>, set: ExprId) -> Result<bool, Error> {
             }
         ))
 }
+
+/// A scalar chosen from a finite family of sets, read as a set. Its
+/// alternatives are disjoint, so a member is present on the union of
+/// the choices containing it. Keep the key representation for uses such
+/// as function indexing and building a set of sets.
+pub(crate) fn set_operand(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error> {
+    let Value::Atom(atom) = &value else {
+        return Ok(value);
+    };
+    if !atom.0.keys().any(|key| matches!(key, Key::Subset(_)))
+        || !atom
+            .0
+            .keys()
+            .all(|key| matches!(key, Key::Subset(_) | Key::Padding(_)))
+    {
+        return Ok(value);
+    }
+    let mut members: OrderedMap<Key, Bdd> = OrderedMap::new();
+    for (key, taken) in atom.0.iter() {
+        let Key::Subset(elements) = key else {
+            continue;
+        };
+        for element in elements {
+            let present = match members.get(element) {
+                Some(before) => cx.manager.or(before, taken)?,
+                None => taken.clone(),
+            };
+            members.insert(element.clone(), present);
+        }
+    }
+    Ok(Members::new(members, Enumeration::Unique).into())
+}
+
+/// A set read by a subset comparison. A powerset can be enumerated
+/// here under the same bound as a finite binder.
+pub(crate) fn subset_operand(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Error> {
+    match value {
+        Value::PowerSet(power) => ops::subset_choices(cx, &power.domain),
+        other => set_operand(cx, other.clone()),
+    }
+}

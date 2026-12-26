@@ -2262,17 +2262,8 @@ pub fn builtin(
         )));
     };
     let a = eval::eval(cx, first, env, assigned)?;
-    let sets = matches!(
-        op,
-        BuiltinOp::Cup | BuiltinOp::Cap | BuiltinOp::SetMinus | BuiltinOp::Subseteq
-    );
-    let a = if sets || op == BuiltinOp::PowerSet {
-        ops::set_operand(cx, a)?
-    } else {
-        a
-    };
     if op == BuiltinOp::PowerSet {
-        return Ok(Value::powerset(a));
+        return Ok(Value::powerset(ops::set_operand(cx, a)?));
     }
     if op == BuiltinOp::Domain && rest.is_empty() {
         return super::domain::domain(cx, &a);
@@ -2297,14 +2288,10 @@ pub fn builtin(
         }));
     }
     if op == BuiltinOp::Subseteq && by_member(cx, second, Some(env))? {
+        let a = ops::subset_operand(cx, &a)?;
         return subset_by_member(cx, &a, second, env, assigned);
     }
     let b = eval::eval(cx, second, env, assigned)?;
-    let b = if sets || matches!(op, BuiltinOp::In | BuiltinOp::NotIn) {
-        ops::set_operand(cx, b)?
-    } else {
-        b
-    };
     match op {
         BuiltinOp::Eq | BuiltinOp::Neq => {
             let equal = dialect::same(cx, &a, &b)?;
@@ -2315,6 +2302,7 @@ pub fn builtin(
             }
         }
         BuiltinOp::In | BuiltinOp::NotIn => {
+            let b = ops::set_operand(cx, b)?;
             let inside = ops::contains(cx, &a, &b)?;
             if op == BuiltinOp::In {
                 Ok(Value::Bool(inside))
@@ -2323,14 +2311,16 @@ pub fn builtin(
             }
         }
         BuiltinOp::Subseteq => Ok(Value::Bool(ops::subset(cx, &a, &b)?)),
-        BuiltinOp::Cup | BuiltinOp::Cap | BuiltinOp::SetMinus => set_operation(cx, op, &a, &b),
+        BuiltinOp::Cup | BuiltinOp::Cap | BuiltinOp::SetMinus => set_operation(cx, op, a, b),
         _ => Err(Error::refusal(format!("IR builtin {}", builtin_name(op)))),
     }
 }
 
 /// Combine two sets pointwise, preserving their enumeration where needed.
-fn set_operation(cx: &mut Cx<'_>, op: BuiltinOp, a: &Value, b: &Value) -> Result<Value, Error> {
-    let (Value::Members(left), Value::Members(right)) = (a, b) else {
+fn set_operation(cx: &mut Cx<'_>, op: BuiltinOp, a: Value, b: Value) -> Result<Value, Error> {
+    let (Value::Members(left), Value::Members(right)) =
+        (ops::set_operand(cx, a)?, ops::set_operand(cx, b)?)
+    else {
         return Err(Error::refusal("set operation kind"));
     };
     ops::comparable([left.items.keys(), right.items.keys()])?;
@@ -2350,7 +2340,7 @@ fn set_operation(cx: &mut Cx<'_>, op: BuiltinOp, a: &Value, b: &Value) -> Result
         items.insert(key.clone(), when);
     }
     let enumeration = if cx.model.reading_init || cx.model.enumerating {
-        set_enumeration(cx, op, left, right)?
+        set_enumeration(cx, op, &left, &right)?
     } else {
         Enumeration::Unproved
     };
