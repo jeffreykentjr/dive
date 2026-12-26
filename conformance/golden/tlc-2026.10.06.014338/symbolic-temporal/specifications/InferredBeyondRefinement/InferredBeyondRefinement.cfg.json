@@ -188,9 +188,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "Refinement whose fairness step leaves the layout (#2512)",
+    "reason": "Specs for fairness steps outside the layout changed the corpus digest (#2512)",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-26T22:23:59Z",
-    "elapsed_ms": 363
+    "generated_at": "2026-12-26T22:52:20Z",
+    "elapsed_ms": 412
   }
 }
