@@ -60,7 +60,16 @@ fn write(dir: &Path, init: &str, config: &str) -> std::io::Result<()> {
 }
 
 fn symbolic(dir: &Path, strategy: Strategy) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+    symbolic_profile(dir, strategy, false)
+}
+
+fn symbolic_profile(
+    dir: &Path,
+    strategy: Strategy,
+    compat_tlc: bool,
+) -> Result<(Status, Row), Box<dyn std::error::Error>> {
     let mut request = CheckRequest::new(dir.join("Queue.tla"), dir.join("Queue.cfg"), strategy);
+    request.compat_tlc = compat_tlc;
     request.proof_key = ProofKey::None;
     request.type_invariant = Some("TypeOK".to_owned());
     let mut rows = Vec::new();
@@ -73,7 +82,15 @@ fn symbolic(dir: &Path, strategy: Strategy) -> Result<(Status, Row), Box<dyn std
 
 /// Core's report on the same files, at one worker.
 fn core(dir: &Path) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    core_profile(dir, false)
+}
+
+fn core_profile(
+    dir: &Path,
+    compat_tlc: bool,
+) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
     let request = dive_api::CheckRequest {
+        compat_tlc,
         file: dir.join("Queue.tla"),
         config: Some(dir.join("Queue.cfg")),
         workers: Some(1),
@@ -132,6 +149,100 @@ fn sequence_violations_replay_at_cores_depth() -> Checked {
             assert_eq!(status, Status::Violation, "{init}: {row:?}");
             assert_eq!(field(&row, "trace_validated")?, &Json::from(true), "{init}");
             assert_eq!(field(&row, key)?, &Json::from(expected), "{init}: {key}");
+        }
+    }
+    Ok(())
+}
+
+fn empty_sequence(dir: &Path, invariant: &str) -> Checked {
+    let source = format!(
+        r"---- MODULE Queue ----
+EXTENDS Naturals, Sequences
+VARIABLE x
+TypeOK == x \in 0..1
+Init == x=0
+Next == x'=1
+Inv == {invariant}
+===="
+    );
+    std::fs::write(dir.join("Queue.tla"), source)?;
+    std::fs::write(dir.join("Queue.cfg"), format!("{CONFIG}INVARIANT Inv\n"))?;
+    Ok(())
+}
+
+fn searches() -> [Strategy; 3] {
+    [
+        Strategy::Symbolic,
+        Strategy::compiled(1),
+        Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+    ]
+}
+
+#[test]
+fn the_empty_string_and_empty_tuple_denote_one_sequence() -> Checked {
+    let dir = folder("empty-string")?;
+    for expr in [
+        r#"Append("",1) = <<1>>"#,
+        r#"DOMAIN "" = {}"#,
+        r#"<<>> \o "a" = "a""#,
+        r#""é" \o <<>> = "é""#,
+        r#" <<1>> \o "" = <<1>>"#,
+        r#" "" \o <<1>> = <<1>>"#,
+        r"<<>> \in STRING",
+        r"~(<<>> \notin STRING)",
+        r#"Append(IF x=0 THEN "" ELSE <<>>,x) = <<x>>"#,
+    ] {
+        empty_sequence(&dir.0, expr)?;
+        let report = core(&dir.0)?;
+        assert_eq!(report["verdict"], "success", "{expr}: {report}");
+        let tlc = core_profile(&dir.0, true)?;
+        assert_eq!(tlc["tlc"]["exit_status"], 75, "{expr}: {tlc}");
+        assert_eq!(tlc["tlc"]["verified"], false, "{expr}: {tlc}");
+        for strategy in searches() {
+            let (status, row) = symbolic(&dir.0, strategy.clone())?;
+            assert_eq!(status, Status::Success, "{expr}: {row:?}");
+            if !matches!(strategy, Strategy::SymbolicPath { .. }) {
+                for (key, n) in [("generated", 3_u64), ("distinct", 2), ("depth", 2)] {
+                    assert_eq!(field(&row, key)?, &Json::from(n), "{expr}: {row:?}");
+                }
+            }
+            // The initial error class is unverified. The symbolic strategies
+            // retain a refusal until the source replay proves the class.
+            let (status, row) = symbolic_profile(&dir.0, strategy, true)?;
+            assert_eq!(status, Status::Unsupported, "{expr}: {row:?}");
+            assert!(row.get("reason").is_some());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn empty_sequence_counterexamples_replay_in_the_selected_profile() -> Checked {
+    let dir = folder("empty-string-replay")?;
+    for expr in [
+        r#"Append("",x) = <<0>>"#,
+        r#"DOMAIN "" # {}"#,
+        r#"<<>> \o "a" = "b""#,
+        r"<<>> \notin STRING",
+    ] {
+        empty_sequence(&dir.0, &format!(r"x=0 \/ ({expr})"))?;
+        let report = core(&dir.0)?;
+        assert_eq!(report["verdict"], "invariant-violation", "{expr}: {report}");
+        assert_eq!(
+            core_profile(&dir.0, true)?["tlc"]["exit_status"],
+            76,
+            "{expr}"
+        );
+        for strategy in searches() {
+            let (status, row) = symbolic(&dir.0, strategy.clone())?;
+            assert_eq!(status, Status::Violation, "{expr}: {row:?}");
+            assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+            assert_eq!(
+                field(&row, "ending")?.get("name").and_then(Json::as_str),
+                Some("Inv")
+            );
+            let (status, row) = symbolic_profile(&dir.0, strategy, true)?;
+            crate::symbolic_golden::evaluation(status, &row, 76, true);
         }
     }
     Ok(())
