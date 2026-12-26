@@ -1,6 +1,11 @@
 //! The `TLC` module's operators (#1977).
 
+use std::path::Path;
+
 use crate::symbolic_golden;
+use dive_api::symbolic::{
+    self, CheckRequest, Json, Outcome, PathReceipt, Replay, Revision, Status, Strategy,
+};
 
 use symbolic_golden::Checked;
 
@@ -18,6 +23,64 @@ fn bounded_paths_match_tlc() -> Checked {
 }
 
 #[test]
-fn a_failing_assert_is_refused_where_tlc_stops() -> Checked {
-    symbolic_golden::errors_are_refused(CORPUS, &["TlcAssertFails"])
+fn a_reached_assertion_reports_the_pinned_failure_and_replays() -> Checked {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
+    let model = "symbolic-tlc-module/specifications/TlcAssertFails/TlcAssertFails";
+    let path = root.join("corpus").join(model);
+    let golden = root
+        .join("golden/tlc-2026.10.06.014338")
+        .join(model)
+        .with_extension("cfg.json");
+    let doc: serde_json::Value = serde_json::from_slice(&std::fs::read(golden)?)?;
+    let expected = &doc["result"];
+    assert_eq!(expected["exit_code"], 14);
+    let source = Revision::new(path.with_extension("tla"), path.with_extension("cfg"));
+    for strategy in [
+        Strategy::Symbolic,
+        Strategy::compiled(1),
+        Strategy::symbolic_path(vec![5], None, PathReceipt::default()),
+    ] {
+        for compat in [false, true] {
+            let mut request = CheckRequest::new(
+                source.module.clone(),
+                source.config.clone(),
+                strategy.clone(),
+            );
+            request.compat_tlc = compat;
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+            assert_eq!(outcome, Outcome::Done(Status::Violation), "{rows:?}");
+            let [row] = rows.as_slice() else {
+                return Err(format!("{rows:?}").into());
+            };
+            for key in ["verdict", "error_class"] {
+                assert_eq!(
+                    row.get(key).and_then(Json::as_str),
+                    expected[key].as_str(),
+                    "{row:?}"
+                );
+            }
+            for (actual, want) in [
+                ("tlc_code", &expected["verdict_code"]),
+                ("tlc_exit_status", &expected["exit_code"]),
+                ("generated", &expected["counts"]["states_generated"]),
+                ("distinct", &expected["counts"]["distinct_states"]),
+                ("depth", &expected["counts"]["depth"]),
+            ] {
+                assert_eq!(
+                    row.get(actual),
+                    Some(&Json::from(want.as_u64().ok_or("missing count")?)),
+                    "{row:?}"
+                );
+            }
+            assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+            let word = row.get("trace").ok_or("missing assertion word")?;
+            symbolic::validate_trace(
+                &source,
+                word,
+                if compat { Replay::Tlc } else { Replay::Default },
+            )?;
+        }
+    }
+    Ok(())
 }

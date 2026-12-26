@@ -2001,7 +2001,9 @@ Next == /\ x < 2
 ```
 
 The symbolic strategies work on sets of states and print nothing. The verdict
-and counts are TLC's. `dive check` prints as TLC does.
+and counts are TLC's. A symbolic search can report an action assertion
+and replay its counterexample silently. Ordinary Core still refuses a
+failing run when it cannot reproduce the order of printed lines.
 
 ---
 

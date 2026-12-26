@@ -206,15 +206,19 @@ Boolean or model value, where TLC stops with an error. `FoldSet`,
 `Quantify` are read, and so `SumSet` and `ProductSet`. A set or function is
 folded in ascending order; where its members are not integers, only `+`, `*`,
 `\cup` or `\cap` applied to the accumulator is folded, and another operator is
-refused by name. A partial operator (`Head` or `Tail`
-Boolean or model value, where TLC stops with an error. Membership in `Seq(S)` is decided element
-by element; any other use of `Seq(S)` is refused by name. A partial operator (`Head` or `Tail`
-Boolean or model value, where TLC stops with an error. From the `TLC`
-module, `:>`, `@@`, `Assert`, `Print` and `PrintT` are read; a `:>` key or an
-`@@` domain that depends on the state is refused by name, a reached state with a failing
-`Assert` refuses as a [partial operator](#partial-operators-in-reached-states)
-does, and nothing is printed
-([D-066](../tlc-differences.md#d-066-symbolic-checks-print-nothing)). A partial operator (`Head` or `Tail`
+refused by name. Membership in `Seq(S)` is decided element by element.
+Other uses of `Seq(S)` are refused by name.
+
+The symbolic strategies read `:>`, `@@`, `Assert`, `Print` and `PrintT`
+from the `TLC` module. A `:>` key or an `@@` domain that depends on the
+state is refused by name. `Print` and `PrintT` evaluate their arguments
+silently ([D-066](../tlc-differences.md#d-066-symbolic-checks-print-nothing)).
+When an action reaches a failing `Assert`, the checker can report
+`assertion-failure` with exit 14 and the validated trace. An assertion
+inside an invariant can instead give an invariant evaluation error.
+Unconfirmed failures keep their named refusal.
+
+A partial operator (`Head` or `Tail`
 of the empty sequence, `SubSeq` outside it, `%` by zero, a missing record
 field, a function applied outside its domain) is read where TLC reads it:
 under the conjuncts to its left, the enclosing `IF` condition, the premise
