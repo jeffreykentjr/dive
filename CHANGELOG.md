@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Use `--output human` with a named symbolic strategy to read the result and validated behavior in the terminal.
+
 - Symbolic traces identify matching actions and their bound arguments on concrete steps.
 
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.
