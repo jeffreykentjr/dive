@@ -216,6 +216,70 @@ fn product_path(file: &Path, compat_tlc: bool, expected: Status) -> Checked {
     Ok(())
 }
 
+#[test]
+fn integer_functions_project_sets_under_the_guard_of_each_key() -> Checked {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/product-receivers/specifications/FunctionMember/FunctionMember.tla");
+    product_path(&file, false, Status::Success)?;
+    product_path(&file, true, Status::Unsupported)?;
+
+    let dir = folder("integer-function")?;
+    let module = dir.0.join("Pairs.tla");
+    let cfg = module.with_extension("cfg");
+    std::fs::write(&cfg, format!("{CONFIG}INVARIANT Test\n"))?;
+    // Two and three values exercise a full encoding and one with a spare code.
+    for (last, test, exits) in [
+        (1, r"x=0 \/ x \notin [i \in {x} |-> p][x]", [0, 76]),
+        (2, r"x=0 \/ x \notin [i \in {x} |-> p][x]", [0, 76]),
+        (2, r"x=0 \/ x \notin [i \in 1..x |-> p][x]", [0, 76]),
+        (2, r"x=0 \/ x \in [i \in 1..x |-> {i}][x+1]", [76, 76]),
+        (
+            2,
+            r"x \in [i \in {x} |-> {IF i=x THEN i ELSE 1 \div (x-x)}][x]",
+            [0, 0],
+        ),
+        (
+            2,
+            r"x=0 \/ x \in [i \in {x} |-> {1 \div (i-x)}][x]",
+            [76, 76],
+        ),
+    ] {
+        std::fs::write(
+            &module,
+            format!(
+                r"---- MODULE Pairs ----
+EXTENDS Integers
+VARIABLE x
+TypeOK == x \in 0..{last}
+Init == x=0
+Next == x<{last} /\ x'=x+1
+Test == LET p == ((x..(x-1)) \X (x..x)) IN {test}
+====
+"
+            ),
+        )?;
+        for (compat, exit) in [false, true].into_iter().zip(exits) {
+            let path = Strategy::symbolic_path(vec![4], None, PathReceipt::default());
+            let mut request = CheckRequest::new(module.clone(), cfg.clone(), path);
+            request.type_invariant = Some("TypeOK".to_owned());
+            request.compat_tlc = compat;
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+            let (Outcome::Done(status), [row]) = (outcome, rows.as_slice()) else {
+                return Err(format!("{test}: {rows:?}").into());
+            };
+            if exit == 0 {
+                assert_eq!(status, Status::Success, "{test}: {row:?}");
+            } else {
+                crate::symbolic_golden::evaluation(status, row, exit, true);
+                assert_eq!(field(row, "depth")?, &Json::from(2_i64));
+                assert_eq!(field(row, "tlc_code")?, &Json::from(2111_i64));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The pinned TLC goldens have exit 75 on the first membership test.
 /// D-062 permits the empty-set answer only in the default profile.
 #[test]

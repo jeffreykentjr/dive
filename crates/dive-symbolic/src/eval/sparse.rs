@@ -53,7 +53,12 @@ pub(super) fn read(cx: &mut Cx<'_>, map: &SparseFunction, key: &Key) -> Result<V
         // An absent index still records a partial read. Match the
         // position kind on the other branches so a guarded selection
         // like x > 0 => x \in [i \in 1..x |-> {i}][x] can join them.
-        None if matches!(map.0.values().next(), Some((_, Value::Members(_)))) => {
+        None if !map.0.is_empty()
+            && map
+                .0
+                .values()
+                .all(|(_, item)| matches!(item, Value::Members(_))) =>
+        {
             (cx.manager.constant(true), Members::default().into())
         }
         None => (cx.manager.constant(true), Atom::default().into()),

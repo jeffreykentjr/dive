@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic checks can read sets from integer functions whose domain varies by state, including `[i \in {x} |-> {i}][x]`.
+
 - Core and the symbolic strategies treat `""` and `<<>>` as the same empty sequence in `Append`, `DOMAIN`, concatenation and direct `STRING` membership.
 - The symbolic strategies read a guard that applies a function defined at the top level, such as `CanServe[e, c]`, and count a lookup in a function computed at start-up as one test.
 - A symbolic update such as `[k \in DOMAIN f \ {id} |-> f[k]]` can remove an integer key and preserve the indices that remain.

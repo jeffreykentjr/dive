@@ -862,9 +862,12 @@ fn only_initial_intervals_of_positions_are_sequences() -> Outcome<()> {
                 );
             }
         }
-        let other = Members::new([(Key::Bool(true), bit)], Enumeration::Unproved);
-        cx.model.state.insert(VarId(0), other.into());
-        assert_eq!(refusal(value(cx, "Table"))?, "symbolic function domain");
+        // Without a layout excluding this code it cannot be discarded.
+        for key in [Key::Bool(true), Key::Padding(3)] {
+            let other = Members::new([(key, bit.clone())], Enumeration::Unproved);
+            cx.model.state.insert(VarId(0), other.into());
+            assert_eq!(refusal(value(cx, "Table"))?, "symbolic function domain");
+        }
         Ok(())
     })
 }
