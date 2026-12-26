@@ -7,6 +7,10 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use dive_value::Value;
+
+use crate::handle::Handle;
+
 use super::{
     Action, Compiler, DefId, Error, ExprId, FOLD_BUDGET, FOLD_FUEL, G, GNode, Node, Role, Sb, Slot,
 };
@@ -45,24 +49,49 @@ impl Compiler<'_> {
     }
 
     /// A large split parameter retains the binder's exact value for replay.
-    /// Compile its source in the original empty context for each leaf.
-    pub(super) fn split_binding(&mut self, value: &dive_value::Value) -> Option<Sb> {
+    /// Compile its source in the original scalar frame for each leaf.
+    pub(super) fn split_binding(
+        &mut self,
+        value: &Value,
+        preset: &mut Vec<(u32, Handle)>,
+    ) -> Result<Option<Sb>, Error> {
         if let Some(def) = self.split_constant(value) {
-            return Some(Sb::SplitConstant(def));
+            return Ok(Some(Sb::SplitConstant(def)));
         }
-        let (def, expr) = self.filter?(value)?;
-        let frame = self.ir.defs().get(def.index())?;
-        let node = self.ir.nodes().get(expr.index())?;
+        let Some((def, expr, args)) = self.filter.and_then(|origin| origin(value)) else {
+            return Ok(None);
+        };
+        let (Some(frame), Some(node)) = (
+            self.ir.defs().get(def.index()),
+            self.ir.nodes().get(expr.index()),
+        ) else {
+            return Ok(None);
+        };
         if frame.scope != dive_ir::DefScope::TopLevel
-            || !frame.params.is_empty()
+            || frame.params.len() != args.len()
+            || frame.params.iter().any(|param| param.arity != 0)
+            || args
+                .iter()
+                .any(|v| matches!(v, Value::Set(_) | Value::Fcn(_)))
             || !matches!(node.expr, dive_ir::Expr::SetFilter { .. })
             || node.level != dive_ir::Level::Constant
             || node.effects.intersects(dive_ir::Effects::IMPURE)
         {
-            return None;
+            return Ok(None);
         }
+        // One new environment per argument. A same-named parameter of
+        // the receiving action can never shadow its defining slot.
         let env = self.new_env(def, None);
-        Some(Sb::SplitFilter { expr, env })
+        for (i, arg) in args.iter().enumerate() {
+            let flat = self.alloc();
+            let h = self.convert(arg)?;
+            let Some(slot) = self.envs[env].slots.get_mut(i) else {
+                return Ok(None);
+            };
+            *slot = Sb::Flat(flat);
+            preset.push((flat, h));
+        }
+        Ok(Some(Sb::SplitFilter { expr, env }))
     }
 
     /// The binder passed the startup value itself to a split action.

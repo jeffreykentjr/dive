@@ -294,7 +294,7 @@ enum Sb {
     Flat(u32),
     /// A large named constant supplied as an evaluated split argument.
     SplitConstant(DefId),
-    /// A closed filter supplied as an evaluated split argument.
+    /// An evaluated split filter in its original scalar environment.
     SplitFilter {
         expr: ExprId,
         env: usize,
@@ -803,6 +803,31 @@ pub fn compile_with_split_filters(
     opts: Opts,
     origin: impl Fn(&Value) -> Option<(DefId, ExprId)>,
 ) -> Result<Plan, Error> {
+    compile_with_split_filter_parameters(h, store, opts, |v| {
+        origin(v).map(|(def, expr)| (def, expr, Vec::new()))
+    })
+}
+
+/// As [`compile_with_split_filters`], allowing the defining top-level
+/// frame's evaluated scalar parameters in declaration order. Supply the
+/// original expression and its complete parameters from the same binder.
+///
+/// ```
+/// # use dive_core::{compile::{Handoff, compile_with_split_filter_parameters}, Store, Opts};
+/// # fn run(h: &Handoff<'_>, store: std::sync::Arc<Store>, opts: Opts) {
+/// let result = compile_with_split_filter_parameters(h, store, opts, |_| None);
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// As [`compile_with_split_filters`], including an unsupported capture.
+pub fn compile_with_split_filter_parameters(
+    h: &Handoff<'_>,
+    store: Arc<Store>,
+    opts: Opts,
+    origin: impl Fn(&Value) -> Option<(DefId, ExprId, Vec<Value>)>,
+) -> Result<Plan, Error> {
     compile_inner(
         h,
         store,
@@ -815,7 +840,7 @@ pub fn compile_with_split_filters(
     .map(|(plan, _)| plan)
 }
 
-type FilterOrigin<'a> = dyn Fn(&Value) -> Option<(DefId, ExprId)> + 'a;
+type FilterOrigin<'a> = dyn Fn(&Value) -> Option<(DefId, ExprId, Vec<Value>)> + 'a;
 
 #[derive(Clone, Copy, Default)]
 struct CompileMode<'a> {
@@ -2980,7 +3005,7 @@ impl Compiler<'_> {
         for (slot, v) in slots {
             if split && matches!(v, Value::Set(s) if s.exceeds_startup_enumeration(self.h.ctx)) {
                 if slot.index() < self.ir.def(def).params.len()
-                    && let Some(source) = self.split_binding(v)
+                    && let Some(source) = self.split_binding(v, preset)?
                     && let Some(binding) = self.envs[env].slots.get_mut(slot.index())
                 {
                     *binding = source;
