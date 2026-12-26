@@ -353,6 +353,9 @@ pub struct CheckRequest {
     pub verify_predicate: Option<PathBuf>,
     /// Where to write the first counterexample (`--trace`).
     pub trace: Option<PathBuf>,
+    /// Where to write each counterexample's files (`--run-dir`): an absent or
+    /// empty directory.
+    pub run_dir: Option<PathBuf>,
     /// The resource budget.
     pub budget: Budget,
     /// The local proof key.
@@ -376,6 +379,7 @@ impl CheckRequest {
             write_predicate: None,
             verify_predicate: None,
             trace: None,
+            run_dir: None,
             budget: Budget::default(),
             proof_key: ProofKey::default(),
             ablation: Ablation::default(),

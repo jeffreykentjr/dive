@@ -483,6 +483,25 @@ This works with `--strategy symbolic` and `auto`, with a search or
 `--prove-inductive`. Bounds over `Nat` or `Int`, and values that a
 configuration file cannot spell (functions, sequences, records), are refused.
 
+## Counterexample files
+
+`--run-dir DIR` writes each validated counterexample into an absent or empty
+directory, under the names Apalache uses:
+
+| File | Contents |
+|---|---|
+| `violation.tla` | A module that extends the checked one and defines `State0` onwards |
+| `MCviolation.out` | TLC's `-tool` output |
+| `violation.itf.json` | ITF. Model values are strings |
+| `violation.json` | The trace `dive validate-trace --trace` reads |
+
+A second counterexample, as from `--recheck`, adds `violation2.*`; the names
+without a number hold the latest one. Give `--trace` and other outputs
+paths distinct from these files and the directory itself. With `--const-init`, only the
+reported member writes files. Use the assignment in the row's `constants`
+field when replaying its trace. The row lists what was written in
+`counterexample_files`. `--strategy auto` does not take `--run-dir`.
+
 ## Prove safety by induction
 
 ```sh
