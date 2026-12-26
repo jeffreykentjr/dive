@@ -298,9 +298,9 @@ A guard over the current state may combine tests, Boolean variables and reads
 through fields and indices such as `coordinator.request[i]` with `~`,
 `/\`, `=>`, `<=>` and bounded `\A`, also inside a disjunction of any number
 of arms. An arm may be an integer comparison (`<`, `=<`, `>`, `>=`) from
-`Naturals` or `Integers`, as in `\/ S \subseteq C \/ Cardinality(S) =< 2`;
-an implication
-whose conclusion is a disjunction or `\E` is refused by name.
+`Naturals` or `Integers`, as in `\/ S \subseteq C \/ Cardinality(S) =< 2`.
+In a guard `P => Q`, the checker follows each enabled path through `Q`
+where `P` holds and a successor variable remains unassigned.
 A `\A` or `\E` guard over a finite set, such as
 `\A q \in Proc \ {p} : beats(p, q)`, is walked as TLC walks it while a
 variable is still unassigned: `\E` gives one successor per element that
@@ -319,6 +319,12 @@ An action guard can apply a function defined at the top level, such as
 `CanServe[e, c]`. A lookup counts once if the checker computed the whole
 function at start-up. Otherwise the checker follows the enabled paths
 through the function body with the indices bound.
+A configuration entry such as `K <- G` gives the action guard `K` the body
+of `G`. While a successor variable remains unassigned, a guard such as
+`G == \E i \in 1..2 : TRUE` contributes two witnesses through `K`, even
+when a direct use of `G` reads a single Boolean. The same rule applies
+when `K[x]` applies a function supplied by the configuration.
+After all successor variables are assigned, the guard is one test.
 A function may be applied to an index that depends on the state, such as
 `load[boat]` or `who_is_on_bank[bank_of_boat]`. An index value outside the
 function's domain is a partial operator: it is refused with `index outside

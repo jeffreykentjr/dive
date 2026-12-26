@@ -125,6 +125,7 @@ pub(super) fn boolean_alternatives(
     for &item in &arms {
         let node = eval::node(cx.ir, item)?;
         let one_test = match &node.expr {
+            _ if can_count_arms && cx.ir.walks_replacement(item) => false,
             Expr::Const(_) | Expr::Bool(_) => true,
             _ => plain_guard(cx.ir, item)? || one_path(cx.ir, node, 0)?,
         };

@@ -157,3 +157,103 @@ fn initial_guard_checks_the_function_before_selecting_an_entry() {
         }
     }
 }
+
+#[test]
+fn replaced_choices_follow_the_pinned_tlc_witnesses() -> Result<(), Box<dyn std::error::Error>> {
+    for name in ["ReplacedExists", "ReplacedFunction"] {
+        check_choice(name, name)?;
+    }
+    for name in [
+        "Defined",
+        "Chain",
+        "Single",
+        "Wrapped",
+        "Last",
+        "Twice",
+        "Or",
+        "Implies",
+        "Lookup",
+        "LookupD",
+        "Both",
+        "LookupChain",
+        "LookupLast",
+        "Bad",
+        "Error",
+        "Skipped",
+        "ViaLocal",
+        "ViaCall",
+        "ViaPassed",
+        "ErrorPassed",
+    ] {
+        check_choice("ReplacementChoices", name)?;
+    }
+    Ok(())
+}
+
+fn check_choice(module: &str, name: &str) -> Result<(), Box<dyn std::error::Error>> {
+    use symbolic::{ExitStatus, Outcome, Status};
+
+    let golden = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/golden/tlc-2026.10.06.014338/replaced-guard/specifications")
+        .join(module)
+        .join(format!("{name}.cfg.json"));
+    let expected: serde_json::Value = serde_json::from_slice(&std::fs::read(golden)?)?;
+    let expected = &expected["result"];
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let compiled = !matches!(strategy, Strategy::Symbolic);
+        let spec = file(module);
+        let cfg = spec.with_file_name(format!("{name}.cfg"));
+        let request = symbolic::CheckRequest::new(spec, cfg, strategy);
+        let mut rows = Vec::new();
+        let mut exit = ExitStatus::default();
+        let outcome = symbolic::check(&request, &mut |row| {
+            exit.observe(row);
+            rows.push(row.clone());
+        })?;
+        let row = rows.pop().expect("a row");
+        let Outcome::Done(status) = outcome else {
+            panic!("{name}: {outcome:?} {row:?}");
+        };
+        if matches!(name, "Error" | "ErrorPassed") {
+            // A first witness would hide the zero divisor in the second.
+            assert_eq!(expected["exit_code"], 255);
+            assert_eq!(expected["error_class"], "TLC_MODULE_DIVISION_BY_ZERO");
+            assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+            let reason = if compiled {
+                "compiled search with a partial operator that can fail: division by zero"
+            } else {
+                "division by zero"
+            };
+            assert_eq!(row.get("reason"), Some(&Json::from(reason)));
+            continue;
+        }
+        assert_eq!(
+            Some(u64::from(exit.code(status, dive_api::ExitConvention::Tlc))),
+            expected["exit_code"].as_u64(),
+            "{name}: {row:?}"
+        );
+        if expected["verdict"] == "success" {
+            assert_eq!(status, Status::Success, "{name}: {row:?}");
+            for (field, key) in [
+                ("generated", "states_generated"),
+                ("distinct", "distinct_states"),
+                ("depth", "depth"),
+            ] {
+                let count = expected["counts"][key].as_u64().expect("a count");
+                assert_eq!(row.get(field), Some(&Json::from(count)), "{name}: {row:?}");
+            }
+        } else {
+            assert_eq!(expected["verdict"], "safety-violation");
+            assert_eq!(status, Status::Violation, "{name}: {row:?}");
+            assert_eq!(
+                row.get("ending")
+                    .and_then(|ending| ending.get("name"))
+                    .and_then(Json::as_str),
+                expected["violated_property"].as_str(),
+                "{name}: {row:?}"
+            );
+            assert_eq!(row.get("trace_validated"), Some(&Json::from(true)));
+        }
+    }
+    Ok(())
+}
