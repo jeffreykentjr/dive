@@ -141,6 +141,24 @@ fn a_path_example_is_separate_from_inputs_and_evidence() -> Checked {
         assert_eq!(out.status.code(), Some(2), "{out:?}");
     }
     assert_eq!(std::fs::read_to_string(dir.join("Path.tla"))?, MODULE);
+    for (example, receipt) in [
+        ("a.json", "absent/proof.json"),
+        ("a.json", "."),
+        ("absent/a.json", "proof.json"),
+    ] {
+        std::fs::write(dir.join("a.json"), "old trace")?;
+        std::fs::write(dir.join("proof.json"), "old proof")?;
+        let out = dive(
+            &dir,
+            &[&args[..], &[example, "--write-path-receipt", receipt]].concat(),
+        )?;
+        assert!(!out.status.success(), "{out:?}");
+        assert_eq!(std::fs::read_to_string(dir.join("a.json"))?, "old trace");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("proof.json"))?,
+            "old proof"
+        );
+    }
     for option in ["--write-path-receipt", "--verify-path-receipt"] {
         let out = dive(
             &dir,

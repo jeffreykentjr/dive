@@ -134,6 +134,8 @@ fn solve(
     if request.example_trace.is_some() {
         row.insert("example_available", candidate.is_some());
     }
+    // Stage every requested file before replacing any existing output.
+    let mut outputs = Vec::new();
     if let Some(candidate) = candidate {
         let trace = validate::candidate(revision, candidate);
         if let Err(report) =
@@ -149,8 +151,7 @@ fn solve(
             Some(path) => {
                 let mut raw = pyjson::dumps(&trace)?;
                 raw.push('\n');
-                files::write_atomic(path, raw.as_bytes())
-                    .map_err(|error| Error::refusal(error.to_string()))?;
+                outputs.push(stage(path, raw.as_bytes())?);
                 row.validated(Some(&python_path(path)), trace);
             }
             None => {
@@ -162,12 +163,15 @@ fn solve(
         && let Some(path) = &receipt.write
     {
         let bytes = engine::receipt_bytes(&engine::receipt(&binding, &answer.result))?;
-        files::write_atomic(path, &bytes).map_err(|error| Error::refusal(error.to_string()))?;
+        outputs.push(stage(path, &bytes)?);
     }
     for (key, value) in answer.tail(&binding).iter() {
         row.insert(key, value.clone());
     }
     watch.limits().check()?;
+    for output in outputs {
+        output.commit().map_err(|e| Error::refusal(e.to_string()))?;
+    }
     // A step that does not close proves nothing, so the request for a proof
     // ends as every unproved one does (ADR 0173). `executions-too-short`
     // has checked every state there is, as in Core's bounded path.
@@ -180,6 +184,13 @@ fn solve(
         Status::Success
     };
     Ok((row, status))
+}
+
+fn stage(path: &Path, bytes: &[u8]) -> Result<files::StagedWrite, Error> {
+    if path.is_dir() {
+        return Err(Error::refusal(format!("{} is a directory", path.display())));
+    }
+    files::stage_write(path, bytes).map_err(|e| Error::refusal(e.to_string()))
 }
 
 /// `error`, or the stop of a deadline or interrupt that came first: Python's
