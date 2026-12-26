@@ -127,9 +127,9 @@ fn a_violation_is_validated_and_written_to_the_trace_file() -> Checked {
     ));
 
     let inline = serde_json::from_str::<serde_json::Value>(&stable)?["trace"].clone();
-    let states = inline["states"].as_array().ok_or("expected trace states")?;
-    assert_eq!(states.len(), 3);
-    for state in &states[1..] {
+    let steps = inline["states"].as_array().ok_or("expected trace states")?;
+    assert_eq!(steps.len(), 3);
+    for state in &steps[1..] {
         let label = &state["action"];
         assert!(
             label["name"].as_str().is_some_and(|name| !name.is_empty()),
