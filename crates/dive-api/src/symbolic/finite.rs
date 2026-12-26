@@ -1239,3 +1239,52 @@ impl FiniteQuestion {
         })
     }
 }
+
+#[cfg(test)]
+mod limits {
+    use super::{
+        Arc, Candidate, Coverage, HashSet, MAX_GENERATED, MAX_STATES, StateVals, TlaValue, limit,
+    };
+
+    #[test]
+    fn generated_counts_include_the_last_allowed_emission() {
+        assert_eq!(MAX_GENERATED, 5_000_000);
+        let mut coverage = Coverage {
+            generated: MAX_GENERATED - 1,
+            ..Coverage::default()
+        };
+        assert_eq!(coverage.emit(), Ok(()));
+        assert_eq!(
+            coverage.emit(),
+            Err(limit("finite induction generated-state limit"))
+        );
+    }
+
+    #[test]
+    fn distinct_and_boundary_limits_apply_only_to_new_rows() {
+        assert_eq!(MAX_STATES, 100_000);
+        let row = |i: usize| -> StateVals { Arc::from([Some(TlaValue::int(i.into()))]) };
+        let mut candidate = Candidate {
+            rows: Vec::new(),
+            members: HashSet::new(),
+            fixed: false,
+            retained_boundary: Some(HashSet::new()),
+        };
+        for index in (0..MAX_STATES).chain([0]) {
+            assert_eq!(candidate.require_or_extend(row(index), "step"), Ok(()));
+            assert_eq!(
+                candidate.retain_boundary(row(index + MAX_STATES + 1)),
+                Ok(())
+            );
+        }
+        assert_eq!(candidate.rows.len(), MAX_STATES);
+        assert_eq!(
+            candidate.require_or_extend(row(MAX_STATES), "step"),
+            Err(limit("finite induction state limit"))
+        );
+        assert_eq!(
+            candidate.retain_boundary(row(2 * MAX_STATES + 1)),
+            Err(limit("finite induction boundary row limit"))
+        );
+    }
+}

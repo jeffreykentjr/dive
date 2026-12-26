@@ -693,3 +693,31 @@ fn refined_layer_edits_reuse_closures_and_layers() -> Outcome<()> {
     );
     Ok(())
 }
+
+#[test]
+fn refined_sets_cannot_learn_more_than_512_members() -> Outcome<()> {
+    let revision = Revision {
+        module: r"---- MODULE LargeSet ----
+EXTENDS Naturals
+VARIABLE mail
+TypeInvariant == mail \subseteq 1..513
+Init == mail = 1..513
+Next == UNCHANGED mail
+Small == TRUE
+====
+",
+        ..mail("Next", TYPE)
+    };
+    let doc = document(&revision)?;
+    let mut options = Options::default();
+    options.refine_domains = true;
+    let mut session = Session::new(Limits::default());
+    let Err(error) = session.step(&doc, &options) else {
+        return Err("expected a refinement refusal".to_owned());
+    };
+    assert_eq!(
+        error,
+        Error::refusal("refined set domains exceed 512 state bits")
+    );
+    Ok(())
+}

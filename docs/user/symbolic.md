@@ -980,12 +980,22 @@ and `SIGHUP` stop a check the same way, with reason `interrupted`.
 | --- | --- |
 | Search and predicate layouts | 512 state bits |
 | Direct induction (`--prove-inductive`) | 2,048 state bits |
+| Allocated layout | 16,384 fields |
+| Explicit expansion of `Next` | 100,000 action witnesses |
+| Explicit enumeration by a quantifier | 100,000 bindings |
+| Integer intervals enumerated as sets | 16,384 members |
+| Enumerated record or tuple domains | 16,384 alternatives |
+| Set-domain refinement | 512 learned members across all refined fields |
+| Inferred layout growth | 256 alternatives per field |
+| Inferred layout trials | 8 for property proofs, 256 for inferred search, and the longest path or induction bound plus 2 (minimum 8, maximum 256) for paths |
+| Finite induction API | 100,000 distinct candidate states, 100,000 distinct boundary states and 5,000,000 generated states including initial states |
 | Compiled layouts | 63 state bits |
 | Symmetry | Up to six model values per group |
 | Occupancy | 8 statuses, 8,192 processes, `--max-orbits` default 1,000,000 |
 | Portable predicate files | 100,000 nodes and 16 MiB |
 | `SUBSET` binders | 12 possible members |
-| Property proofs | 12 members per `SUBSET` choice, 16,384 tuples per expression, 65,536 functions per Init choice |
+| Property proofs | 12 members per `SUBSET` choice, 16,384 tuples per expression |
+| `Init` functions in property proofs | 65,536 functions per choice, up to 16 domain elements or 1,024 for a codomain of size 0 or 1 |
 | Initial states | 100,000 Init witnesses expanded explicitly |
 
 Time and memory depend on the size of intermediate decision diagrams, not on
