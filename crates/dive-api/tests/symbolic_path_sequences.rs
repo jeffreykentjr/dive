@@ -1,12 +1,9 @@
 //! Structural sequences on symbolic paths, against Core (#1705).
 //!
 //! Without a layout invariant, a path lays out a field of sequences as a
-//! length and one scalar per position. `Len`, `Head`, `Tail`, `Append`,
-//! `s[i]`, `=` and `IF` work on the positions. Every other operator turns
-//! the sequence back into its whole tuple alternatives first. Each test
-//! here takes one of those conversions, `\o`, `SubSeq`, `SelectSeq`, a set
-//! holding a sequence and a record holding one, and checks it in a model
-//! whose answer the conversion decides. A violating invariant gives Core's
+//! length and one scalar per position. Slicing and filtering preserve
+//! those positions. Concatenation, sets and records can still require
+//! whole tuple alternatives. A violating invariant gives Core's
 //! property at Core's depth with a word that replays independently, and a
 //! safe one is bounded-safe where Core succeeds.
 //!
@@ -254,4 +251,65 @@ Fine == r.n = 0 \/ Len(r.last) = r.n - 1
 ====
 "#;
     agrees("records", module, "Bad", 2, "Fine", 2)
+}
+
+#[test]
+fn slices_and_filters_keep_positions_past_the_tuple_limit() -> Checked {
+    // At length six the layout contains 6^6 tuples, but this path visits one.
+    let module = r"---- MODULE Model ----
+EXTENDS Naturals, Sequences, SequencesExt
+VARIABLE s
+Init == s = <<1>>
+Next == Len(s) < 6 /\ s' = Append(s, Len(s) + 1)
+Even(x) == x % 2 = 0
+Bad == SelectSeq(s, Even) # <<2,4,6>>
+Prefix == ~IsPrefix(<<1,2,3,4,5,6>>, s)
+Whole == s \o <<>> = s
+Fine == /\ SubSeq(s, Len(s), Len(s)) = <<Len(s)>>
+        /\ SubSeq(s, Len(s) + 1, 0) = <<>>
+        /\ Append(SubSeq(s, 3, 1), SubSeq(s, 1, 1)) = << <<1>> >>
+        /\ IsPrefix(SelectSeq(s, Even), <<2,4,6>>)
+====
+";
+    agrees("wide-filter", module, "Bad", 5, "Fine", 5)?;
+    agrees("wide-prefix", module, "Prefix", 5, "Fine", 5)?;
+    // A consumer that still expands tuples keeps its own size check.
+    let (status, row) = Folder::new("whole", module, "Whole")?.path(BOUND)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        text(&row, "reason"),
+        "sequence operator exceeds 16384 alternatives",
+        "{row:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn filtering_preserves_duplicates_and_reads_only_live_items() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLE s
+Init == s = <<>>
+Next == Len(s) < 4 /\ \E n \in 1..3 : s' = Append(s, n)
+Keep(n) == n # 1
+Broken(n) == (4 % (3 - n)) = 0
+Bad == SelectSeq(s, Keep) # <<2,3,2>>
+Fine == /\ (Len(s) = 0 => SelectSeq(s, Broken) = <<>>)
+        /\ (s = <<2,1,3,2>> => SelectSeq(s, Keep) = <<2,3,2>>)
+        /\ (Len(s) > 0 => SubSeq(s, 2, Len(s)) = Tail(s))
+Fault == Len(SelectSeq(s, Broken)) <= Len(s)
+Outside == SubSeq(s, 1, Len(s) + 1) = s
+====
+";
+    agrees("duplicates", module, "Bad", 3, "Fine", 4)?;
+    for (invariant, reason) in [
+        ("Fault", "modulus must be a positive integer"),
+        ("Outside", "SubSeq index outside the sequence"),
+    ] {
+        let folder = Folder::new("partial", module, invariant)?;
+        let (status, row) = folder.path(BOUND)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(text(&row, "reason"), reason, "{row:?}");
+    }
+    Ok(())
 }

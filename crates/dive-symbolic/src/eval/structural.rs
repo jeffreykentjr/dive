@@ -3,8 +3,8 @@
 //! A sequence field of an inferred layout holds a length and one scalar
 //! per position, so its value is a [`Sequence`]: the length, and the value
 //! at each position, which counts where the length reaches it. `Len`,
-//! `Head`, `Tail`, `Append`, `s[i]`, equality and `IF` work on the
-//! positions. A sequence of tuple alternatives (a literal, or what another
+//! `Head`, `Tail`, `Append`, `SubSeq`, `SelectSeq`, `s[i]`, equality and
+//! `IF` work on the positions. A sequence of tuple alternatives (a literal, or what another
 //! operator built) converts to positions exactly, because the alternatives
 //! of a scalar hold on disjoint states. The other operators convert a
 //! structural sequence back to its alternatives ([`to_atom`]), up to
@@ -34,7 +34,7 @@ use super::sequences::SEQUENCE_LIMIT;
 const SIZE: &str = "sequence operator exceeds 16384 alternatives";
 const ELEMENT: &str = "structural sequence element that is not a scalar";
 
-fn length_key(length: usize) -> Result<Key, Error> {
+pub(super) fn length_key(length: usize) -> Result<Key, Error> {
     i64::try_from(length)
         .map(Key::Int)
         .map_err(|_| Error::Bug("a sequence length beyond 2^63".to_owned()))
@@ -66,7 +66,7 @@ fn add(
 }
 
 /// The live, non-padding lengths of `sequence`.
-fn lengths(cx: &Cx<'_>, sequence: &Sequence) -> Result<Vec<(usize, Bdd)>, Error> {
+pub(super) fn lengths(cx: &Cx<'_>, sequence: &Sequence) -> Result<Vec<(usize, Bdd)>, Error> {
     let mut out = Vec::new();
     for (key, guard) in sequence.len.0.iter() {
         if key.is_padding() || cx.manager.is_false(guard) {
