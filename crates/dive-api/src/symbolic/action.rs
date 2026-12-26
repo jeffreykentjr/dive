@@ -58,15 +58,6 @@ pub fn test_action(
     let roles = format!("INIT {before}\nNEXT {action}\n");
     let test = format!("{roles}INVARIANT {assertion}\n{constants}");
     let input = export(&analysis, &test, InputFormat::Safety, profile)?;
-    let candidate = on_big_stack(|| path::test_action(&input, &dive_symbolic::Limits::default()))
-        .map_err(|e| unsupported(e.to_string()))?
-        .map_err(|e| symbolic_error(&e))?;
-    let Some(trace) = candidate else {
-        return Ok(None);
-    };
-    let json = pyjson::dumps(&trace.to_json()).map_err(|e| symbolic_error(&e))?;
-    let value = serde_json::from_str(&json).map_err(|e| internal(e.to_string()))?;
-    let doc = TraceDoc::from_json(&value).map_err(internal)?;
     // A postcondition can be false in the first state. Do not replay
     // it as a BFS invariant, which must hold before the reported failure.
     let replay = format!("{roles}{constants}");
@@ -81,6 +72,31 @@ pub fn test_action(
         &options,
     )
     .map_err(|e| unsupported(e.to_string()))?;
+    // This command never suppresses an effect just because the
+    // symbolic engine can compute the expression's Boolean result.
+    let ev = &model.model().evaluator;
+    for name in [before, action, assertion] {
+        let id = model
+            .model()
+            .ir
+            .root_def(name)
+            .ok_or_else(|| rejected(format!("unknown test definition {name}")))?;
+        let id = ev.redirected(id);
+        if !ev.is_value_override(id) && ev.impure_on_trace(id) {
+            return Err(unsupported(format!(
+                "single-action test needs a pure definition for {name}"
+            )));
+        }
+    }
+    let candidate = on_big_stack(|| path::test_action(&input, &dive_symbolic::Limits::default()))
+        .map_err(|e| unsupported(e.to_string()))?
+        .map_err(|e| symbolic_error(&e))?;
+    let Some(trace) = candidate else {
+        return Ok(None);
+    };
+    let json = pyjson::dumps(&trace.to_json()).map_err(|e| symbolic_error(&e))?;
+    let value = serde_json::from_str(&json).map_err(|e| internal(e.to_string()))?;
+    let doc = TraceDoc::from_json(&value).map_err(internal)?;
     confirm(&model, doc, assertion).map(Some)
 }
 

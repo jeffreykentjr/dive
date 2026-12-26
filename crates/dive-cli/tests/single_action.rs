@@ -146,6 +146,16 @@ FalseLet == LET V == x + 1 IN V < x
     assert_eq!(bad.status.code(), Some(12), "{bad:?}");
     let value: Value = serde_json::from_slice(&bad.stdout)?;
     assert_eq!(value["trace_validated"], true);
+    for name in ["All", "UsingLet"] {
+        let out = run(name, two)?;
+        assert!(out.status.success(), "{name}: {out:?}");
+    }
+    for name in ["FalseAll", "FalseLet"] {
+        let out = run(name, two)?;
+        assert_eq!(out.status.code(), Some(12), "{name}: {out:?}");
+        let row: Value = serde_json::from_slice(&out.stdout)?;
+        assert_eq!(row["trace_validated"], true);
+    }
     let good = run("Goal", two)?;
     assert!(good.status.success(), "{good:?}");
     let redirected = run("Goal", "CONSTANT N = 1\nCONSTANT Goal <- Above\n")?;
@@ -155,7 +165,7 @@ FalseLet == LET V == x + 1 IN V < x
             assertion,
             "CONSTANT N = 1\nCONSTANT Delegated <- PrintValue\n",
         )?;
-        assert!(!rejected.status.success(), "{assertion}: {rejected:?}");
+        assert_eq!(rejected.status.code(), Some(3), "{assertion}: {rejected:?}");
     }
     for (name, config) in [
         ("Goal", "CONSTANT N = 1\nINIT Start\n"),
