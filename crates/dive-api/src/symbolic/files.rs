@@ -575,6 +575,17 @@ pub(super) fn separate_paths(request: &CheckRequest) -> Result<(), UsageError> {
         .map(resolve)
         .collect::<io::Result<Vec<_>>>()
         .map_err(unresolved)?;
+    if let Some(dir) = &request.run_dir {
+        let dir = resolve(dir).map_err(unresolved)?;
+        if outputs
+            .iter()
+            .any(|path| super::run_dir::conflicts(&dir, path))
+        {
+            return Err(UsageError::new(
+                "--run-dir counterexamples and other outputs need separate paths",
+            ));
+        }
+    }
     let inputs = inputs
         .map(resolve)
         .collect::<io::Result<Vec<_>>>()

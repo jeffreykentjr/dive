@@ -45,13 +45,18 @@ Finite strategies:\n\
     --strategy smt               check bounded paths or induction with an SMT solver\n\
     --path-bound N               smt bound in Next steps (or --prove-inductive)\n\
     --solver PATH                Z3-compatible solver for smt (default: sail on PATH)\n\
+    --init NAME --next NAME      initial and next-state predicates, in place of the\n\
+    configuration's (both, to replace a SPECIFICATION)\n\
     --type-invariant NAME        select the finite layout invariant\n\
+    --const-init NAME            check every value NAME allows the unassigned constants\n\
     --property-proof NAME        prove a named invariant with symbolic\n\
     --prove-inductive            discharge induction obligations for the configured invariants\n\
     --write-predicate FILE | --verify-predicate FILE\n\
     --recheck MODULE CFG         check another revision with symbolic (repeatable)\n\
     --refine-domains             learn set members for the symbolic layout\n\
     --trace FILE                 write a validated counterexample\n\
+    --run-dir DIR                write each counterexample as violation.tla,\n\
+    MCviolation.out, violation.itf.json and violation.json (not with auto)\n\
     --max-orbits N               limit occupancy representations\n\
     --workers N                  1..8 workers for symbolic, compiled and auto (default 1)\n\
     --compat tlc|dive            profile, as for Core (finite-induction refuses tlc)\n\
@@ -64,6 +69,7 @@ Finite strategies:\n\
 Core options:\n\
     --strategy bounded-path --path-bound K  check paths through K explicit Next transitions\n\
     --config FILE.cfg       configuration (default FILE.cfg beside the source)\n\
+    --init NAME --next NAME predicates in place of the configuration's INIT and NEXT\n\
     --compat tlc|dive       TLC-compatible or default profile (or DIVE_COMPAT)\n\
     --workers N|auto        worker count; --sequential forces sequential search\n\
     --seed N --fp N         replay seed and fingerprint polynomial\n\

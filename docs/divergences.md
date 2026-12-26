@@ -14,7 +14,8 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 | Name (dive option) | TLC behavior (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
-| `EXCEPT` at a model value (D-070) | An untyped model value as key of a tuple, a record or a function on an interval `a..b` stops with an error | Symbolic checking leaves the value unchanged: the key is outside the domain | Symbolic checking reports `unsupported` under `--compat=tlc`, also for a function whose domain is consecutive integers written another way. Core errors on a tuple in both profiles and accepts the record in both | changing | default (ADR 0172) | `except-model-key`; `crates/dive-api/tests/symbolic_except_model_key.rs`; D-070 |
+| Initial function guard errors (D-074) | Diagnostic replay gives 2147 | Core reports 2103 with exit 75 and the original division error | The same under `--compat=tlc` | changing | default (standing owner ruling) | `indexed-init-guard` (`PartialInit/Before`, `PartialInit/Direct`, `PartialInit/Finite`, `PartialInit/EagerUnion`) |
+| `EXCEPT` at a model value (D-070) | An untyped model value as key of a tuple, a record or a function on an interval `a..b` stops with an error | Core and symbolic checking leave the value unchanged because the key is outside the domain | Symbolic checking reports `unsupported` under `--compat=tlc`, also for a function whose domain is consecutive integers written another way. Core errors on a tuple, accepts the record and can refuse a shifted interval | changing | default (ADR 0172) | `except-model-key`; `crates/dive-api/tests/core_except_model_key.rs`; `crates/dive-api/tests/symbolic_except_model_key.rs`; D-070 |
 | A constant both substituted and a target (D-071) | With `H <- B` and `B <- [M] E` on zero-arity `B`, precomputing `H` stores the body of `B` over the module-scoped entry, so `B` no longer means `E`; with a literal body it stops with an evaluation error | `H` has the body of `B` and `B` means `E`, as for operators with parameters | None; `--compat=tlc` does the same, a documented gap | permanent | default (standing correct-by-default ruling) | `substitution-precedence` `ChainedConstant/ChainedConstant.cfg`; D-071 |
 | Non-terminating self-referential substitution (D-069) | `Op <- B`, where `B` uses `Op` without ever stopping, overflows the Java stack (`This was a Java StackOverflowError`, exit 255, or 75 when an invariant, `Init`, a `CONSTRAINT` or `VIEW` reaches it) | Refuses at the recursion depth limit (`unsupported`, exit 3), as for a non-terminating `RECURSIVE` operator | `--compat=tlc` does the same; a documented gap | refusing | default (a resource limit) | `a_self_referential_substitution_is_a_recursive_operator` in `crates/dive-api/tests/core_self_substitution.rs`; D-069 |
 | `VIEW` in symbolic checks (D-067) | Identifies states by their `VIEW`, so it can report success while a skipped state violates an invariant | The symbolic strategies visit every state and name `VIEW` in the row's `not_applied`; a search does not report success where the view fails, and other strategies refuse a view that could fail | `--compat=tlc` refuses `VIEW` in the symbolic strategies | changing | default (owner may overrule) | `crates/dive-api/tests/symbolic_alias.rs` |
@@ -22,6 +23,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Symbolic checks print nothing (D-066) | `Print` and `PrintT` write a line at each evaluation | The symbolic strategies evaluate the message, give TLC's value and print nothing; `dive check` prints | None | permanent | default | `symbolic-tlc-module` `TlcOps/TlcOps.cfg` |
 | Violating successor of a wide next-state choice (D-065) | After an invariant fails on a successor of an initial state, TLC generates all of that state's successors again to print it; over `0..1000000000` it prints the initial state alone, which does not violate the invariant | Print both states | `--compat=tlc` does the same; a documented gap | changing | default (standing correct-by-default ruling) | `interval-streaming` `WideIntervalNext`; `a_wide_successor_violation_prints_both_states` in `crates/dive-api/tests/core_default.rs`; D-065 |
 | Apalache's `Gen` and `Guess` (D-064) | Evaluates the placeholder body in `Apalache.tla` (`Gen(n) == {}`, `Guess(S) == CHOOSE x \in S: TRUE`), so a spec that Apalache finds a violation in can report success | Refuses by name (`unsupported`, exit 3) when a checked definition reaches either; a cfg that replaces the name is honored | `--compat=tlc` evaluates the body, as TLC does | changing | default (owner may overrule, see open questions) | `apalache_placeholders_are_refused_by_default_and_kept_under_compat` in `crates/dive-api/tests/core_default.rs` |
+| `--init` and `--next` over a `SPECIFICATION` (D-073) | TLC has no such options; Apalache ignores both, silently, where the configuration has a `SPECIFICATION` | The command line wins: both replace the `SPECIFICATION`, one alone is a usage error; refused where fairness would be dropped from under a `PROPERTY` | Same | changing | default (owner may overrule) | `crates/dive-api/tests/symbolic_predicates.rs` |
 | Lexical binding of `@` in EXCEPT (D-063) | A local operator applied from another EXCEPT update reads the caller's `@` | The operator reads the `@` of its enclosing update | Core and trace replay use the update at the call site under `--compat=tlc`. Symbolic checking refuses that case by name. | changing | default | `except-lexical-at` `AtLet/AtLet.cfg`; `closure-at-other`; D-063 |
 | General class at an initial invariant error (D-061) | When an invariant fails to evaluate on an initial state inside a tuple, record or function value, TLC's diagnostic second pass raises `TLC_FINGERPRINT_EXCEPTION` (2147) and reports that class; which class TLC reports depends on the value object's source and on the receiver that raised the error | Core reports the error with its general class, `TLC_NESTED_EXPRESSION` (2103), with TLC's message, state (2102) and exit 75; the report keeps `tlc.verified` false, because 2103 is not TLC's class here | `--compat=tlc` reports the same class; a documented gap | changing | default on Core; scored only where `conformance/expected-divergences.toml` pins the exact class pair | `IeoTupleErr`, `IeoTupleErr3`, `IeoScalarApply` (`init-error-order`) |
 | ENABLED of a subscripted action that leaves a primed variable free (D-060) | `ENABLED <<A>>_v`, in `WF_v(A)`, `SF_v(A)` or a literal `ENABLED`, stops with an error when `A` does not give a primed value to a variable `v` reads | Decides it wherever `ENABLED` is evaluated when `v` is that variable or a tuple with it as a component, through definitions, operator arguments and `LET`; any other `v` that reads it is refused by name | `--compat=tlc` reports TLC's WF/SF error for a literal `ENABLED` in a safety check and refuses fairness by name | changing | default (standing correct-by-default ruling) | `enabled-free-primes` `FreePrimes/Weak.cfg`, `EnInv/*.cfg`, `EnPred/PD.cfg`; `crates/dive-api/tests/core_free_primes.rs`; D-060 |
@@ -39,7 +41,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Temporal formulas TLC refuses at start-up (D-048) | TLC stops before computing a state on a temporal-level `<=>` (2213) and on an action in a temporal formula outside `[]<>A` and `<>[]A` (2214), such as `<><<A>>_v` | Check the formula with its TLA+ meaning | `--compat=tlc` reports TLC's error, code and exit 255 | changing | default on Core | `temporal-startup-shapes` corpus; `crates/dive-api/tests/temporal_startup_shapes.rs` |
 | Finite predecessor function equation (D-046) | TLC reports an unbounded CHOOSE on the published LuPastry+ routing table | Construct the unique solution over the finite integer domain in predecessor order | The TLC comparison profile reports the named unbounded CHOOSE refusal | changing | default on Core | ADR 0165 and `crates/dive-api/tests/core_prefix_function.rs` |
 | Finite symbolic, compiled and occupancy safety (explicit or automatic opt-in, D-030) | Explicit state counts at termination | Core BFS | A completed symbolic search reports exact counts. Refutations report a validated witness at the shortest depth at which any violation exists; because a whole layer is checked before it is expanded, this can be another state, another invariant, or a deadlock instead of TLC's invariant, possibly at a smaller depth (`Order.tla`, #1501). Its depth can also be smaller because no deeper layer exists when it stops, while TLC and Core count the deepest level admitted before their stop (`DeepLast`, #1809). A refutation's `depth` is its counterexample's length, one more than TLC's depth when the violating state lies outside `CONSTRAINT`. Proofs are D-049. | changing evidence | opt-in | `scripts/symbolic/check_source.py` compares TLC goldens and concrete Core results; `d030_order_is_expected_divergence` in `crates/dive-cli/tests/symbolic_engine.rs` grades `Order.tla` (#1501) against the pinned TLC golden as an expected divergence and replays all three words; `crates/dive-api/tests/symbolic_violation_depth.rs` |
-| Forced Boolean formals (Core; D-047) | A formal already forced by an earlier conjunct is read as a cached Boolean in action position; otherwise its argument is expanded | Expand the argument in action position independent of demand order | Nominal compat keeps the same expansion and documents the count gap | changing | default on Core | Exact ForcedFormal count pair; UnforcedFormal agrees; unrelated observables remain required |
+| Forced Boolean formals (Core and symbolic search, D-047) | A formal already forced by an earlier conjunct is read as a cached Boolean in action position; otherwise its argument is expanded | Expand the argument in action position independent of demand order | Nominal compat keeps the same expansion and documents the count gap | changing | default on Core and symbolic search | Exact ForcedFormal count pair; UnforcedFormal agrees; unrelated observables remain required |
 | Boolean recursive predicates (Core; D-029) | Action generation expands duplicate witnesses and can demand an already-unnecessary alternative | Evaluate effect-safe Boolean predicates and count emitted successors | Nominal compat retains Boolean evaluation and documents count/short-circuit gaps | changing | default on Core | Exact ActionCount/VoteProof count pairs and pinned OrError result; unrelated observables remain required |
 | Canonical finite sets (default Core; D-028) | Set construction errors and membership can depend on prior normalization of the same TLC object | Canonical finite literal and mapped sets | Nominal compat keeps canonical producers and names unsupported comparison shapes | changing | default on Core | ADR 0153; `core_receiver_consumers` |
 | Deterministic parallel search (`--workers N`, default `auto`) | Multi-worker BFS is only approximately breadth-first: depth and counterexample length vary with worker count, so exactness needs `-workers 1` (`TLCTrace.java`; tlaplus#883) | Exact BFS results identical to TLC's single-worker run | Any worker count gives the same verdict, counts, depth and chosen shortest counterexample | preserving | **implemented** (`dive check --workers N`, WP-D3: ADR 0015's three-phase level engine; specs using `TLCSet`, live `TLCGet`, randomness, I/O or runtime name constructors under TLC order run in reported sequential mode (#122)) | ADR 0004; harness worker-invariance runs at 1, 3, 4, 8 workers and chaos; `crates/dive-check/tests/invariance.rs`; Examples `DieHard` (TLC depth 9 vs trace 7 at 4 workers); probes in `crates/dive-api/tests/fixtures/checker/tlc-probes/` |
@@ -1370,8 +1372,8 @@ When an operator's argument is a prime-free expression, TLC binds the formal
 to a lazy value. If an earlier conjunct has already evaluated the formal, a
 later use of it as an action conjunct reads the cached Boolean. Otherwise TLC
 expands the argument as an action, so a disjunction emits one successor per
-true disjunct. Which of the two happens depends on demand order. Core always
-expands the argument in action position, independent of what an earlier
+true disjunct. Which of the two happens depends on demand order.
+Core and symbolic search expand the argument in action position, independent of what an earlier
 conjunct evaluated (#1166). Reproducing TLC would mean tracking at run time
 whether each thunk was forced earlier in the same expansion, and keeping that
 consistent with Core's guard memoization; that is demand-order emulation, which
@@ -1380,10 +1382,11 @@ the standing direction rules out.
 Only the generated count changes. Verdict, distinct states, depth, queue,
 property, error class, exit and independent trace validation are unchanged:
 
-| Model | TLC generated | Core generated | Distinct | Depth |
+| Model | TLC generated | dive generated | Distinct | Depth |
 |---|---:|---:|---:|---:|
 | `forced-boolean-formal/specifications/ForcedFormal/ForcedFormal.cfg` | 2 | 3 | 1 | 1 |
 | `forced-boolean-formal/specifications/ForcedFormal/UnforcedFormal.cfg` | 3 | 3 | 1 | 1 |
+| `K4/action-guard-forced` (symbolic) | 2 | 3 | 1 | 1 |
 
 `UnforcedFormal` drops the forcing conjunct and agrees exactly. Both profiles
 behave the same; the `ForcedFormal` count pair is registered for the default
@@ -1586,8 +1589,9 @@ See
 ## D-070: EXCEPT at a model value
 
 An untyped model value is unequal to every other value (ADR 0172), so as the
-key of a tuple or a record it is outside the domain and `EXCEPT` leaves the
-value unchanged. The `except-model-key` corpus holds the TLC goldens,
+key of a tuple, a record or a function on an integer interval it is outside
+the domain. Core and symbolic checking leave the value unchanged in the
+default profile. The `except-model-key` corpus holds the TLC goldens,
 evaluation errors. See
 [the user explanation](tlc-differences.md#d-070-except-at-a-model-value).
 
@@ -2131,3 +2135,14 @@ settles by size or at an earlier position. Corpus: `symbolic-lowering`
 `ShortExists`; tests: `scripts/symbolic/lowering-differential.py` lists each
 such model. See
 [the user explanation](tlc-differences.md#d-072-smt-reports-no-verdict-where-an-evaluation-may-fail).
+
+## D-074 Initial function guard errors
+
+For `Before.cfg`, `Direct.cfg`, `Finite.cfg` and `EagerUnion.cfg` in
+`indexed-init-guard/specifications/PartialInit`, both profiles
+report division by zero during initial state generation. TLC's diagnostic
+pass reports `TLC_FINGERPRINT_EXCEPTION` (2147). Core reports
+`TLC_NESTED_EXPRESSION` (2103) and leaves `tlc.verified` false. The only
+registered difference is that class pair. The exit code is 75, with zero
+states generated and depth zero. See `conformance/expected-divergences.toml`
+and `crates/dive-api/tests/replaced_guard.rs`.

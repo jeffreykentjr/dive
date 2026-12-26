@@ -47,6 +47,10 @@
   "tlc": "timeout",
   "why": "TLC does not finish within 300 s; the counts are dive's own."
  },
+ "K4/action-guard-forced": {
+  "tlc": "success",
+  "why": "D-047: TLC reuses a forced Boolean. Expanding the argument in action position generates 3 states instead of 2."
+ },
  "R2a/counter-wide": {
   "tlc": "overflow",
   "why": "D-004: dive integers are exact; TLC overflows 32 bits."
