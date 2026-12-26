@@ -166,7 +166,7 @@ Supported state values are integers, strings, model values, records and
 tuples over them, subsets and functions with a fixed finite domain. A record
 can also hold functions and sets, as in `[slots : [0..3 -> V], readers :
 [0..3 -> SUBSET R]]`; it is the function on its field names, so it equals
-`[f \in {"readers", "slots"} |-> ...]` with the same values. A message set can hold records such as
+`[f \in {"readers", "slots"} |-> ...]` with the same values. A message set or a sequence can hold records such as
 `[src |-> v, votes |-> q]`. When votes change between steps, a sent
 message keeps the exact set at the time of sending. For example,
 `msgs \subseteq [src : Voters, votes : SUBSET Voters]` allows any subset
