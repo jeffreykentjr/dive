@@ -32,22 +32,32 @@ fn request(name: &str, strategy: Strategy, mode: Mode) -> CheckRequest {
 
 /// Observe the installed command's exit convention, including the
 /// distinction between an inconclusive proof and a real counterexample.
-fn run(check: &CheckRequest, expected: &Value) -> Result<Value, Box<dyn std::error::Error>> {
+fn revisions(
+    check: &CheckRequest,
+    expected: &Value,
+) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
     let mut rows = Vec::new();
     let Outcome::Done(status) = symbolic::check(check, &mut |row| rows.push(row.clone()))? else {
         return Err("no proof outcome".into());
     };
-    let [row] = rows.as_slice() else {
-        return Err("expected one proof row".into());
-    };
     let mut exit = ExitStatus::default();
-    exit.observe(row);
+    let mut reports = Vec::new();
+    for row in &rows {
+        exit.observe(row);
+        reports.push(serde_json::from_str(&row.dumps()?)?);
+    }
     assert_eq!(
         exit.code(status, ExitConvention::Tlc),
         u8::try_from(expected.as_u64().ok_or("exit code")?)?,
-        "{row:?}"
+        "{rows:?}"
     );
-    Ok(serde_json::from_str(&row.dumps()?)?)
+    Ok(reports)
+}
+
+fn run(check: &CheckRequest, expected: &Value) -> Result<Value, Box<dyn std::error::Error>> {
+    let rows = revisions(check, expected)?;
+    let [row] = rows.try_into().map_err(|_| "expected one proof row")?;
+    Ok(row)
 }
 
 fn compare(strategy: Strategy, mode: Mode) -> Checked {
@@ -87,6 +97,7 @@ fn compare(strategy: Strategy, mode: Mode) -> Checked {
     }
 
     // One resource manager can now abort after another has committed.
+    let incremental = strategy == Strategy::Symbolic;
     let mut edited = request(MUTANT, strategy, mode);
     edited.verify_predicate = Some(path);
     let rejected = run(&edited, &Value::from(3))?;
@@ -98,6 +109,20 @@ fn compare(strategy: Strategy, mode: Mode) -> Checked {
     assert_eq!(found["ending"]["name"], bad["violated_property"]);
     assert_eq!(found["depth"], bad["trace"]["length"]);
     assert_eq!(found["trace_validated"], true);
+    if incremental {
+        original.write_predicate = None;
+        original.revisions.extend(edited.revisions);
+        let rows = revisions(&original, &bad["exit_code"])?;
+        let [before, after] = rows.as_slice() else {
+            return Err(format!("expected both revisions: {rows:?}").into());
+        };
+        for key in ["verdict", "proof", "depth", "generated", "distinct"] {
+            assert_eq!(before[key], fresh[key], "first revision {key}");
+        }
+        for key in ["verdict", "depth", "ending", "trace_validated"] {
+            assert_eq!(after[key], found[key], "edited revision {key}: {after}");
+        }
+    }
     std::fs::remove_dir_all(directory)?;
     Ok(())
 }
