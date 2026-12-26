@@ -445,6 +445,44 @@ and there is a `PROPERTY`, the check is `unsupported`. `dive check` without a
 strategy takes them too, and `dive validate-trace` needs the same ones to replay
 a trace of such a check.
 
+## Leave constants open
+
+`--const-init NAME` checks every assignment that the operator `NAME` admits to
+the constants the configuration does not assign, as Apalache's `--cinit` does.
+
+```tla
+CONSTANTS N, Values
+ConstInit == /\ N \in 1..3
+             /\ Values \in SUBSET {"a", "b"}
+             /\ Values # {}
+```
+
+```sh
+dive check Ring.tla --config Ring.cfg --strategy symbolic --const-init ConstInit
+```
+
+`NAME` is a conjunction. Each open constant needs a conjunct `C = e`,
+`C \in S` or `C \subseteq S`, which may read constants bounded before it; the
+other conjuncts filter. An `ASSUME` filters too, and `excluded_by_assume`
+counts what it removed. An empty family is never a success.
+A family of more than 10,000 assignments, or a `\subseteq` bound over more than
+13 elements, is refused before any member is checked.
+
+Each member is checked on its own. If several members fail, the checker
+reports the shortest trace it found and the member's values in `constants`.
+For a liveness violation, `depth` measures the state graph and the trace
+can be shorter or longer. A liveness search can choose any violating fair
+cycle, so `shortest` is false if any member has a liveness violation or could
+not finish.
+
+A family succeeds only if every member does. On success, `distinct` and
+`generated` are sums over the members and `depth` is the largest.
+`instances` is the number of members.
+
+This works with `--strategy symbolic` and `auto`, with a search or
+`--prove-inductive`. Bounds over `Nat` or `Int`, and values that a
+configuration file cannot spell (functions, sequences, records), are refused.
+
 ## Prove safety by induction
 
 ```sh

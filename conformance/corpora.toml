@@ -878,6 +878,14 @@ path = "conformance/corpus/isfinite-nonset"
 license = "MIT"
 layout = "examples-manifest"
 
+# Constants left open (#1974): TLC on each family written with its constants
+# as variables.
+[[corpus]]
+id = "symbolic-const-init"
+path = "conformance/corpus/symbolic-const-init"
+license = "MIT"
+layout = "examples-manifest"
+
 # Configurations with ALIAS, which the symbolic strategies accept (#1984).
 [[corpus]]
 id = "symbolic-alias"
