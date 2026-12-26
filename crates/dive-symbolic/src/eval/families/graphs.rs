@@ -49,7 +49,7 @@ pub(super) fn std_op(
     let Expr::SetEnum(items) = &eval::node(cx.ir, nodes).ok()?.expr else {
         return None;
     };
-    if !matches!((items.as_slice(), pair), ([], _) | ([_], Some(_))) {
+    if !matches!((&items[..], pair), ([], _) | ([_], Some(_))) {
         return None;
     }
     Some(cx.nested(|cx| {
