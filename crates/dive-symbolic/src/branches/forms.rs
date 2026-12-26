@@ -145,9 +145,9 @@ fn application(
     Ok(true)
 }
 
-/// `A => B` with a `B` that may branch, while a variable is unassigned:
-/// TLC's `getNextStates` takes one step where `A` is false and walks `B`
-/// where it holds.
+/// An implication contributes the current witness where the premise is
+/// false. Where it holds, visit the conclusion in the original context.
+/// In Init even an equality in the conclusion may bind a variable.
 fn implication(
     cx: &mut Cx<'_>,
     call: &Call<'_>,
@@ -155,14 +155,14 @@ fn implication(
     conclusion: ExprId,
     emit: &mut EmitBranch<'_>,
 ) -> Result<bool, Error> {
-    if call.init
-        || call.assigned.len() >= cx.model.names.len()
-        || !matches!(
-            eval::node(cx.ir, call.expr)?.level,
-            Level::Constant | Level::State
-        )
-        || (!cx.ir.walks_replacement(conclusion)
-            && one_test(cx.ir, eval::node(cx.ir, conclusion)?)?)
+    if !call.init
+        && (call.assigned.len() >= cx.model.names.len()
+            || !matches!(
+                eval::node(cx.ir, call.expr)?.level,
+                Level::Constant | Level::State
+            )
+            || (!cx.ir.walks_replacement(conclusion)
+                && one_test(cx.ir, eval::node(cx.ir, conclusion)?)?))
     {
         return Ok(false);
     }
@@ -176,11 +176,13 @@ fn implication(
     let taken = Call {
         expr: conclusion,
         env: call.env,
-        init: false,
+        init: call.init,
         guard: cx.manager.and(&call.guard, &holds)?,
         assigned: call.assigned,
         action_conjunct: call.action_conjunct,
     };
-    cx.nested(|cx| dialect::branches(cx, &taken, emit))?;
+    if !cx.manager.is_false(&taken.guard) {
+        cx.nested(|cx| dialect::branches(cx, &taken, emit))?;
+    }
     Ok(true)
 }
