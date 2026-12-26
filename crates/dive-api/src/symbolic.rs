@@ -845,14 +845,7 @@ fn bind(
     check_config(&cfg, orbits, profile, applies)?;
     check_substitutions(&cfg, ir)?;
     let (m, viewed) = bind_viewing(ir, &cfg, &binding, applies.failing_views)?;
-    let symmetry = m
-        .prepare_symmetry(
-            &cfg,
-            dive_model::symmetry::Mode::Checked,
-            dive_model::symmetry::Limits::default(),
-        )
-        .map_err(|e| rejected(format!("{e:?}")))?;
-    let symmetry = match symmetry {
+    let symmetry = match checked_symmetry(&m, &cfg)? {
         Some(p) if disabled_symmetry_warning(&p).is_some() => None,
         Some(p) if !p.warnings.is_empty() => return Err(unsupported("symmetry startup warning")),
         other => other,
@@ -1069,23 +1062,37 @@ fn is_constant_invariant(message: &dive_model::Message) -> bool {
     )
 }
 
+fn checked_symmetry(
+    model: &dive_model::Model,
+    cfg: &dive_config::ModelConfig,
+) -> Result<Option<dive_model::symmetry::Prepared>, ExportError> {
+    model
+        .prepare_symmetry(
+            cfg,
+            dive_model::symmetry::Mode::Checked,
+            dive_model::symmetry::Limits::default(),
+        )
+        .map_err(|e| rejected(format!("{e:?}")))
+}
+
 /// A too-small declaration may disable reduction directly or, for a
 /// union of singleton sets, retain a group with no nonidentity maps.
 /// In either case every labeled state represents only itself.
 fn disabled_symmetry_warning(prepared: &dive_model::symmetry::Prepared) -> Option<&str> {
-    match &prepared.warnings[..] {
+    if prepared
+        .reduction
+        .as_ref()
+        .is_some_and(|r| !r.maps().is_empty())
+    {
+        return None;
+    }
+    match prepared.warnings.as_slice() {
         [
             dive_model::Message::Warning {
                 code: dive_model::Ec::TlcSymmetrySetTooSmall,
                 message,
             },
-        ] if prepared
-            .reduction
-            .as_ref()
-            .is_none_or(|r| r.maps().is_empty()) =>
-        {
-            Some(message)
-        }
+        ] => Some(message),
         _ => None,
     }
 }
@@ -1102,11 +1109,8 @@ fn startup_warnings(model: &dive_model::Model, cfg: &dive_config::ModelConfig) -
         .collect();
     // Match the search's checked mode. Binding failures are reported by
     // the search, and a disabled declaration follows invariant warnings.
-    if let Ok(Some(prepared)) = model.prepare_symmetry(
-        cfg,
-        dive_model::symmetry::Mode::Checked,
-        dive_model::symmetry::Limits::default(),
-    ) && let Some(warning) = disabled_symmetry_warning(&prepared)
+    if let Ok(Some(prepared)) = checked_symmetry(model, cfg)
+        && let Some(warning) = disabled_symmetry_warning(&prepared)
     {
         warnings.push(warning.to_owned());
     }
