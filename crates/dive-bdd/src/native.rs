@@ -3888,17 +3888,17 @@ mod tests {
         let (x, u, v) = (Var::new(0), Var::new(1), Var::new(2));
         for high in [false, true] {
             let mut m = NativeManager::from_order(["x", "u", "v"], Config::default())?;
-            let (a, b, c) = (m.var(x)?, m.var(u)?, m.var(v)?);
-            let h = m.constant(high);
-            let f = m.ite(&a, &h, &b)?;
-            let g = m.ite(&a, &h, &c)?;
+            let (selector, hidden, kept) = (m.var(x)?, m.var(u)?, m.var(v)?);
+            let terminal = m.constant(high);
+            let left = m.ite(&selector, &terminal, &hidden)?;
+            let right = m.ite(&selector, &terminal, &kept)?;
             // At x = FALSE the low branch computes (∃ u : u /\ v) = v.
-            // At x = TRUE both operands are h. Swapping x and v makes
+            // At x = TRUE both operands agree. Swapping x and v makes
             // a direct relabeling unordered and requires the retry.
-            assert_eq!(m.and_exists(&f, &g, &[u])?, g);
+            assert_eq!(m.and_exists(&left, &right, &[u])?, right);
             for target in [vec![(v, u)], vec![(x, v), (v, x)]] {
-                let expected = m.rename(&g, &target)?;
-                assert_eq!(m.and_exists_rename(&f, &g, &[u], &target)?, expected);
+                let expected = m.rename(&right, &target)?;
+                assert_eq!(m.and_exists_rename(&left, &right, &[u], &target)?, expected);
             }
         }
         Ok(())
@@ -3910,16 +3910,16 @@ mod tests {
             let config = Config::default().with_cancel(Arc::new(|| true));
             let mut m = NativeManager::from_order(["x", "u", "v"], config)?;
             let u = Var::new(1);
-            let (a, b, c) = (m.var(Var::new(0))?, m.var(u)?, m.var(Var::new(2))?);
-            let not_a = m.not(&a)?;
-            let f = m.and(&not_a, &b)?;
-            let g = m.and(&not_a, &c)?;
+            let (selector, hidden, kept) = (m.var(Var::new(0))?, m.var(u)?, m.var(Var::new(2))?);
+            let low = m.not(&selector)?;
+            let left = m.and(&low, &hidden)?;
+            let right = m.and(&low, &kept)?;
             m.var_set(&[u])?;
             // Root, low product, its surviving product, existence, keep,
             // then the root's high result and build.
             on_engine!(&mut m.engine, e => e.run.st.ticks = u64::from(POLL_MASK) + 1 - poll);
-            assert_eq!(m.and_exists(&f, &g, &[u]), Err(BddError::Canceled));
-            assert_eq!(m.and_exists(&f, &g, &[u])?, g);
+            assert_eq!(m.and_exists(&left, &right, &[u]), Err(BddError::Canceled));
+            assert_eq!(m.and_exists(&left, &right, &[u])?, right);
         }
         Ok(())
     }
