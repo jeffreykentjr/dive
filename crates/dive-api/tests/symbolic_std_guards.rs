@@ -348,7 +348,7 @@ fn guards_outside_the_fragment_refuse_by_name() -> Checked {
     Ok(())
 }
 
-/// The former unsupported guard in FIX1560p. The reset revisits the
+/// The former unsupported guard in `FIX1560p`. The reset revisits the
 /// empty sequence, and two appends give the longest shortest path.
 #[test]
 fn contains_reads_the_current_length_and_replays_a_missing_member() -> Checked {
