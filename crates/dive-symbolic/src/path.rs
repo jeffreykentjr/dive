@@ -814,6 +814,31 @@ fn no_behavior(cx: &mut Cx<'_>, layers: &[Bdd], completed: &[Json]) -> Result<Op
     Ok(Some(row))
 }
 
+/// Completed bounds of the current layout of one path check.
+/// Clones observe the same query. A retry discards the previous trial.
+/// The supervisor can read this after stopping a worker, even if the
+/// worker has not returned from a long operation yet.
+#[derive(Clone, Debug, Default)]
+pub struct Progress(Arc<std::sync::Mutex<Vec<Json>>>);
+
+impl Progress {
+    /// A snapshot in the same format as the row's `completed_bounds`.
+    #[must_use]
+    pub fn completed(&self) -> Vec<Json> {
+        self.bounds().clone()
+    }
+
+    fn bounds(&self) -> std::sync::MutexGuard<'_, Vec<Json>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(crate) fn clear(&self) {
+        self.bounds().clear();
+    }
+}
+
 /// The layers, the bounds they answer and the induction step:
 /// `bounded_path`'s `solve`. Returns the row, a counterexample candidate and the seconds of
 /// each completed depth.
@@ -890,7 +915,11 @@ fn layers(
             }
         }
         if bounds.binary_search(&depth).is_ok() {
-            completed.push(completed_bound(cx, &admitted, depth)?);
+            let bound = completed_bound(cx, &admitted, depth)?;
+            if let Some(progress) = &cx.limits.path_progress {
+                progress.bounds().push(bound.clone());
+            }
+            completed.push(bound);
         }
         timings.push(((clock() - started) * 1e9).round() / 1e9);
     }
@@ -951,6 +980,7 @@ pub fn check(
     limits: &Limits,
     clock: &mut dyn FnMut() -> f64,
 ) -> Result<Answer, Error> {
+    limits.discard_bounds();
     admit(input)?;
     if let Some(type_invariant) = query.type_invariant {
         let started = clock();
@@ -1012,6 +1042,7 @@ pub fn check(
 ///
 /// The new manager's refusal of `limits`.
 fn fresh(manager: &mut Manager, binds: &mut usize, limits: &Limits) -> Result<(), Error> {
+    limits.discard_bounds();
     if *binds > 0 {
         *manager = Manager::new(limits)?;
     }
@@ -1056,7 +1087,7 @@ fn inferred(
         });
         let mut bound = bind_path(manager, input, None, dialect, limits)?;
         match answer(manager, &mut bound, query, limits, clock, started) {
-            Err(TrialError::Other(Error::LeavesLayout(_))) => {}
+            Err(TrialError::Other(Error::LeavesLayout(_))) => limits.discard_bounds(),
             done => return done.map_err(Error::from),
         }
         escaped = bound

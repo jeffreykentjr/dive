@@ -128,6 +128,9 @@ pub(super) fn limits(budget: &Budget) -> Result<Watch, Error> {
     let timed_out = Arc::new(AtomicBool::new(false));
     let max_memory = bounded(budget.max_memory.or_else(default_memory));
     let mut limits = Limits::default();
+    if let Some(progress) = &budget.path_progress {
+        limits = limits.with_path_progress(progress.clone());
+    }
     if let Some(bytes) = max_memory {
         let share = bytes / 2;
         let nodes = usize::try_from(share / NODE_BYTES).unwrap_or(usize::MAX);
