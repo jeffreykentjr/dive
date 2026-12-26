@@ -2327,36 +2327,7 @@ pub fn builtin(
             let (Value::Members(left), Value::Members(right)) = (&a, &b) else {
                 return Err(Error::refusal("set operation kind"));
             };
-            typed_operands(op, left, right)?;
-            ops::comparable([left.items.keys(), right.items.keys()])?;
-            let absent = cx.manager.constant(false);
-            let mut items = OrderedMap::new();
-            for key in ops::merged_keys(&left.items, &right.items) {
-                let u = left.items.get(key).unwrap_or(&absent);
-                let v = right.items.get(key).unwrap_or(&absent);
-                let when = match op {
-                    BuiltinOp::Cup => cx.manager.or(u, v)?,
-                    BuiltinOp::Cap => cx.manager.and(u, v)?,
-                    _ => {
-                        let outside = cx.manager.not(v)?;
-                        cx.manager.and(u, &outside)?
-                    }
-                };
-                items.insert(key.clone(), when);
-            }
-            let enumeration = if cx.model.reading_init || cx.model.enumerating {
-                set_enumeration(cx, op, left, right)?
-            } else if left.enumeration == Enumeration::Reducible
-                && right.enumeration == Enumeration::Reducible
-                && items.keys().any(ops::typed_model)
-            {
-                // Both operands expose all member kinds in their keys.
-                // A typed model value can be checked against the result.
-                Enumeration::Reducible
-            } else {
-                Enumeration::Unproved
-            };
-            Ok(Members::new(items, enumeration).into())
+            combine_sets(cx, op, left, right)
         }
         _ => Err(Error::refusal(format!("IR builtin {}", builtin_name(op)))),
     }
@@ -2373,4 +2344,44 @@ fn typed_operands(op: BuiltinOp, left: &Members, right: &Members) -> Result<(), 
         }
     }
     Ok(())
+}
+
+/// Evaluate both operands before building their union, intersection or
+/// difference and certifying its enumeration.
+fn combine_sets(
+    cx: &mut Cx<'_>,
+    op: BuiltinOp,
+    left: &Members,
+    right: &Members,
+) -> Result<Value, Error> {
+    typed_operands(op, left, right)?;
+    ops::comparable([left.items.keys(), right.items.keys()])?;
+    let absent = cx.manager.constant(false);
+    let mut items = OrderedMap::new();
+    for key in ops::merged_keys(&left.items, &right.items) {
+        let u = left.items.get(key).unwrap_or(&absent);
+        let v = right.items.get(key).unwrap_or(&absent);
+        let when = match op {
+            BuiltinOp::Cup => cx.manager.or(u, v)?,
+            BuiltinOp::Cap => cx.manager.and(u, v)?,
+            _ => {
+                let outside = cx.manager.not(v)?;
+                cx.manager.and(u, &outside)?
+            }
+        };
+        items.insert(key.clone(), when);
+    }
+    let enumeration = if cx.model.reading_init || cx.model.enumerating {
+        set_enumeration(cx, op, left, right)?
+    } else if left.enumeration == Enumeration::Reducible
+        && right.enumeration == Enumeration::Reducible
+        && items.keys().any(ops::typed_model)
+    {
+        // Both operands expose all member kinds in their keys.
+        // A typed model value can be checked against the result.
+        Enumeration::Reducible
+    } else {
+        Enumeration::Unproved
+    };
+    Ok(Members::new(items, enumeration).into())
 }
