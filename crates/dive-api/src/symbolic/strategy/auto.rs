@@ -118,7 +118,12 @@ fn check(
             if let Some(program) = program {
                 // Auto's request validation keeps its witness in the report.
                 let (row, status, _) = super::compiled::search_bound(
-                    request, revision, workers, watch, &mut cx, &program,
+                    request,
+                    revision,
+                    workers,
+                    watch,
+                    &mut cx,
+                    &program.into(),
                 )?;
                 return Ok(Checked::Finite("compiled", row, status));
             }

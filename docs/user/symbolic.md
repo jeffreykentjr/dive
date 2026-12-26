@@ -547,6 +547,11 @@ deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
 is generated and has its invariants checked, and is neither counted as distinct
 nor expanded. No compiler or toolchain is used.
 
+A packed program holds up to 512 guarded updates. When more than 512 action
+witnesses expand to the same 512 or fewer guard and update pairs, the search
+checks each pair once per state and counts every enabled witness. The
+100,000-witness expansion limit still applies.
+
 The row adds `state_bits`, `membership_bits` and `workers_requested`. Its
 `compile_seconds` field is zero. A
 counterexample is rebuilt by the compiled search when one invariant fails
