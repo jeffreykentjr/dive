@@ -356,12 +356,9 @@ fn a_product_can_be_empty_only_on_the_reachable_path() -> Checked {
         file.with_extension("cfg"),
         "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\nCHECK_DEADLOCK FALSE\n",
     )?;
-    for (axes, fails_first) in [(r"BOOLEAN \X (1..x)", true), (r"(1..x) \X BOOLEAN", false)] {
-        for (next, reaches_bad) in [("UNCHANGED x", false), ("x' = 1", true)] {
-            std::fs::write(
-                &file,
-                format!(
-                    r"---- MODULE Order ----
+    let module = |next: &str, axes: &str| {
+        format!(
+            r"---- MODULE Order ----
 EXTENDS Integers
 VARIABLE x
 TypeInvariant == x \in 0..10
@@ -369,8 +366,11 @@ Init == x = 0
 Next == {next}
 Inv == [i \in 1..2 |-> x] \notin ({axes})
 ===="
-                ),
-            )?;
+        )
+    };
+    for (axes, fails_first) in [(r"BOOLEAN \X (1..x)", true), (r"(1..x) \X BOOLEAN", false)] {
+        for (next, reaches_bad) in [("UNCHANGED x", false), ("x' = 1", true)] {
+            std::fs::write(&file, module(next, axes))?;
             for compat in [false, true] {
                 let mut request = CheckRequest::new(
                     file.clone(),
@@ -393,9 +393,7 @@ Inv == [i \in 1..2 |-> x] \notin ({axes})
             }
         }
     }
-    let mutant = std::fs::read_to_string(&file)?
-        .replace(r"\notin", r"\in")
-        .replace("Next == x' = 1", "Next == UNCHANGED x");
+    let mutant = module("UNCHANGED x", r"(1..x) \X BOOLEAN").replace(r"\notin", r"\in");
     std::fs::write(&file, mutant)?;
     let request = CheckRequest::new(
         file.clone(),
