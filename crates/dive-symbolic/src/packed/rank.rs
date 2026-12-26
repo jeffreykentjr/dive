@@ -13,9 +13,6 @@
 use super::program::{INVALID, Program, Ranks};
 use crate::error::Error;
 
-/// Sorted lanes of at most this many symmetry lanes.
-const MAX_ROLES: usize = 6;
-
 /// The canonical row of `row`'s orbit and its index in the membership
 /// bitset, or none when a 64-bit program has no rank for one of its parts
 /// (the worker's `identity`).
@@ -45,12 +42,22 @@ const MAX_ROLES: usize = 6;
 /// ```
 #[must_use]
 pub fn identity(program: &Program, row: u64) -> Option<(u64, u64)> {
-    if program.roles < 2 {
-        return Some((row, row));
+    match program.roles {
+        0 | 1 => Some((row, row)),
+        2 => ordered::<2>(program, row),
+        3 => ordered::<3>(program, row),
+        4 => ordered::<4>(program, row),
+        5 => ordered::<5>(program, row),
+        6 => ordered::<6>(program, row),
+        _ => None,
     }
+}
+
+/// Specialize the sort and both bit shuffles to the number of lanes.
+/// In particular a pair only needs a single comparison.
+fn ordered<const N: usize>(program: &Program, row: u64) -> Option<(u64, u64)> {
     let lane_mask = low_mask(program.lane);
-    let mut lanes = [0_u64; MAX_ROLES];
-    let lanes = lanes.get_mut(..program.roles)?;
+    let mut lanes = [0_u64; N];
     for (index, lane) in lanes.iter_mut().enumerate() {
         *lane = row.checked_shr(lane_shift(program, index)?)? & lane_mask;
     }

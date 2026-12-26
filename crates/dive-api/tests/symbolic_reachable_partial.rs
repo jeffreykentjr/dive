@@ -506,10 +506,10 @@ fn a_deadlock_before_a_failing_invariant_agrees_with_core() -> Checked {
     folder.replay()
 }
 
-/// The compiled search keeps no diagrams of the reached states to check a
-/// recorded partial operator against, so it refuses one by name.
+/// Generated rows are checked for invariant failures even when they
+/// cannot be expanded. Action failures only apply to admitted rows.
 #[test]
-fn the_compiled_search_refuses_a_recorded_partial_operator() -> Checked {
+fn the_compiled_search_checks_partial_operators_on_reached_rows() -> Checked {
     for (name, module, cfg) in [
         ("compiled-smokers", smokers(""), CFG.to_owned()),
         (
@@ -517,17 +517,116 @@ fn the_compiled_search_refuses_a_recorded_partial_operator() -> Checked {
             modulus(TOGGLE),
             format!("{CFG}INVARIANT Safe\n"),
         ),
+        (
+            "compiled-excluded",
+            smokers(CLEAR),
+            format!("{CFG}CONSTRAINT OneOn\n"),
+        ),
+    ] {
+        let folder = Folder::new(name, &module, &cfg)?;
+        let core = folder.core()?;
+        assert_eq!(core["verdict"], "success", "{core}");
+        for workers in [1, 4] {
+            let (status, row) = folder.exact(Strategy::compiled(workers))?;
+            assert_eq!(status, Status::Success, "{name}: {row:?}");
+            for key in ["distinct", "generated", "depth"] {
+                assert_eq!(row.get(key), Some(&number(&core, key)?), "{key}: {core}");
+            }
+        }
+    }
+    for (name, module, cfg, reason) in [
+        ("compiled-clear", smokers(CLEAR), CFG.to_owned(), NO_WITNESS),
+        (
+            "compiled-primed",
+            PRIMED.to_owned(),
+            CFG.to_owned(),
+            NO_WITNESS,
+        ),
+        (
+            "compiled-reached",
+            modulus(CLIMB),
+            format!("{CFG}INVARIANT Safe\n"),
+            MODULUS,
+        ),
+        (
+            "compiled-rejected",
+            modulus(CLIMB),
+            format!("{CFG}INVARIANT Safe\nCONSTRAINT Small\n"),
+            MODULUS,
+        ),
     ] {
         let folder = Folder::new(name, &module, &cfg)?;
         let (status, row) = folder.exact(Strategy::compiled(1))?;
         assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
-        assert!(
-            text(&row, "reason")
-                .starts_with("compiled search with a partial operator that can fail: "),
-            "{name}: {row:?}"
+        assert_eq!(
+            text(&row, "reason"),
+            format!("compiled search with a partial operator that can fail: {reason}"),
+            "{name}"
         );
     }
     Ok(())
+}
+
+#[test]
+fn the_compiled_search_replays_a_violation_beside_an_unreached_fault() -> Checked {
+    let folder = Folder::new(
+        "compiled-not-three",
+        &smokers(""),
+        &format!("{CFG}INVARIANT NotThree\n"),
+    )?;
+    let core = folder.core()?;
+    let (status, row) = folder.exact(Strategy::compiled(1))?;
+    assert_eq!(core["verdict"], "invariant-violation", "{core}");
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(row.get("depth"), Some(&number(&core, "depth")?), "{core}");
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    folder.replay()
+}
+
+/// An excluded initial row still belongs to the layout, so inferring
+/// a smaller one cannot eliminate its ill-typed action operand (#2166).
+#[test]
+fn a_constraint_can_exclude_a_boolean_error_in_an_assignment() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES x, y, s
+TypeOK == x \in 0..2 /\ y \in 0..2 /\ s \in 0..1
+Keep == x # 2
+Init == x \in {0,2} /\ y = 0 /\ s = 0
+Next == /\ x' = IF x=0 THEN 1 ELSE 0
+        /\ s' = s /\ y' = IF x # 2 THEN (y + 1) % 3 ELSE y /\ s = 0
+Safe == y < 2
+====";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n";
+    let kept = format!("{cfg}CONSTRAINT Keep\n");
+    let folder = Folder::new("excluded-type-error", module, &kept)?;
+    let reached = Folder::new("reached-type-error", module, cfg)?;
+    let bad = Folder::new(
+        "excluded-error-mutant",
+        module,
+        &format!("{kept}INVARIANT Safe\n"),
+    )?;
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let (status, row) = folder.exact(strategy.clone())?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        for (key, count) in [("generated", 8_u64), ("distinct", 6), ("depth", 6)] {
+            assert_eq!(row.get(key), Some(&Json::from(count)), "{key}: {row:?}");
+        }
+        let (status, row) = reached.exact(strategy.clone())?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert!(
+            text(&row, "reason").ends_with("expected a Boolean expression"),
+            "{row:?}"
+        );
+        let (status, row) = bad.exact(strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("depth"), Some(&Json::from(3_u64)));
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        bad.replay()?;
+    }
+    folder.agrees_with_core(6)?;
+    reached.path_refuses(5, None, "expected a Boolean expression")?;
+    bad.agrees_with_core(4)
 }
 
 /// A direct induction checks every state of its candidate, the
@@ -957,4 +1056,39 @@ fn a_lazy_let_predicate_keeps_its_failure_in_a_property_proof() -> Checked {
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(text(&row, "reason"), NO_WITNESS, "{row:?}");
     Ok(())
+}
+
+/// The declared layout admits x = 2, but the toggle never reaches it.
+/// The ELSE arm reads an integer as a conjunct only when x = 2 (#2166).
+#[test]
+fn a_boolean_error_in_an_unreached_assignment_arm_does_not_stop_search() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES x, y, s
+TypeOK == x \in 0..2 /\ y \in 0..2 /\ s \in 0..1
+Init == x = 0 /\ y = 0 /\ s = 0
+Next == /\ x' = 1 - x
+        /\ s' = s /\ y' = IF x # 2 THEN (y + 1) % 3 ELSE y /\ s = 0
+Safe == y < 2
+====";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n";
+    let folder = Folder::new("unreached-if", module, cfg)?;
+    let (status, row) = folder.exact(Strategy::Symbolic)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    for (key, count) in [("generated", 7_u64), ("distinct", 6), ("depth", 6)] {
+        assert_eq!(row.get(key), Some(&Json::from(count)), "{key}: {row:?}");
+    }
+
+    let reached = Folder::new("reached-if", &module.replace("x # 2", "x # 1"), cfg)?;
+    let (status, row) = reached.exact(Strategy::Symbolic)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "expected a Boolean expression");
+    assert_eq!(reached.core()?["verdict"], "evaluation-error");
+
+    let bad = Folder::new("violated-if", module, &format!("{cfg}INVARIANT Safe\n"))?;
+    let (status, row) = bad.exact(Strategy::Symbolic)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(row.get("depth"), Some(&Json::from(3_u64)));
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    bad.replay()
 }

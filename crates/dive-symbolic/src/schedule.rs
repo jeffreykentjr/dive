@@ -5,7 +5,7 @@ use dive_bdd::{BddError, BddManager, ImageAction};
 
 use crate::bdd::Bdd;
 use crate::error::{Error, StopReason};
-use crate::model::Cx;
+use crate::model::{Cx, Parts};
 use crate::search;
 
 /// The limit used by the recorded replay comparison (ADR 0167).
@@ -30,7 +30,7 @@ impl Forward {
             return forward(cx, sources);
         }
         if self.actions.is_none() {
-            let raw = search::actions(cx)?
+            let raw = expansion(cx)?
                 .into_iter()
                 .map(|(guard, parts)| ImageAction {
                     guard,
@@ -60,12 +60,23 @@ impl Forward {
     }
 }
 
+/// Adjacent witnesses with the same guard and shared partitions give
+/// the very same image for every source set. Keep one copy for union
+/// only. In particular, counting still uses all the original witnesses.
+fn expansion(cx: &mut Cx<'_>) -> Result<Vec<(Bdd, Parts)>, Error> {
+    let mut actions = search::actions(cx)?;
+    if cx.model.effects.len() < actions.len() {
+        actions.dedup_by(|a, b| a.0 == b.0 && std::rc::Rc::ptr_eq(&a.1, &b.1));
+    }
+    Ok(actions)
+}
+
 /// The raw union of every action's image, in action order.
 /// # Errors
 /// A stop, or the error of building the actions' partitions.
 pub fn forward(cx: &mut Cx<'_>, sources: &Bdd) -> Result<Bdd, Error> {
     let mut successors = cx.manager.constant(false);
-    for (guard, parts) in search::actions(cx)? {
+    for (guard, parts) in expansion(cx)? {
         let emitted = search::image(cx, sources, &guard, &parts)?;
         successors = cx.manager.or(&successors, &emitted)?;
     }
@@ -95,7 +106,7 @@ mod tests {
 
     use num_bigint::BigUint;
 
-    use super::{Forward, history_budget};
+    use super::{Forward, expansion, forward, history_budget};
     use crate::Limits;
     use crate::bdd::Manager;
     use crate::bind;
@@ -119,9 +130,9 @@ Next == \E i \in 0..4 :
 ====
 ";
 
-    fn input() -> Checked<SymbolicInput> {
+    fn input(source: &str) -> Checked<SymbolicInput> {
         let analysis =
-            dive_sema::analyze_source("Scheduled.tla", SOURCE, &dive_sema::Options::default());
+            dive_sema::analyze_source("Scheduled.tla", source, &dive_sema::Options::default());
         let ir = Arc::new(dive_ir::lower(&analysis).map_err(|error| format!("{error:?}"))?);
         let body = |name: &str| {
             ir.root_def(name)
@@ -202,7 +213,7 @@ Next == \E i \in 0..4 :
     /// budget, or reports the node-budget stop.
     #[test]
     fn the_raw_retry_stays_within_the_node_budget() -> Checked<()> {
-        let input = input()?;
+        let input = input(SOURCE)?;
         let (expected, _, _) = closure(&input, None, 1)?;
         assert_eq!(expected, BigUint::from(512_u32));
         let mut retried = 0;
@@ -230,11 +241,63 @@ Next == \E i \in 0..4 :
         Ok(())
     }
 
+    /// The four copies of the first witness share an image. The fifth
+    /// has the same update but a different guard (needed at Init), and
+    /// the sixth has the same guard but a different update.
+    #[test]
+    fn images_share_repeated_witnesses_without_losing_multiplicity() -> Checked<()> {
+        let input = input(
+            r"---- MODULE Scheduled ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..2
+Init == x = 2
+Next == \/ \E i \in 1..4 : x < 2 /\ x' = 1
+        \/ x > 0 /\ x' = 1
+        \/ x < 2 /\ x' = 2
+====
+",
+        )?;
+        let limits = Limits::default();
+        for single_partition in [false, true] {
+            let mut manager = Manager::new(&limits)?;
+            let request = bind::Request {
+                input: &input,
+                type_invariant: Some("TypeInvariant"),
+                order_by_path: false,
+                single_partition,
+                learned: None,
+                direct_induction: false,
+                defer_escapes: false,
+            };
+            let mut bound = bind::step(&mut manager, &request, &limits)?;
+            let mut cx = Cx::new(
+                &input.ir,
+                &mut manager,
+                &mut bound.model,
+                &*bound.dialect,
+                &limits,
+            );
+            assert_eq!(expansion(&mut cx)?.len(), 3);
+            let mut scheduled = Forward::default();
+            let initial = cx.model.initial.clone();
+            let first = forward(&mut cx, &initial)?;
+            assert_eq!(scheduled.image(&mut cx, &initial)?, first);
+            let next = forward(&mut cx, &first)?;
+            assert_eq!(scheduled.image(&mut cx, &first)?, next);
+            let counts = count::counts(&mut cx, &next, false, &1_u8.into())?;
+            assert_eq!(counts.distinct, 2_u8.into());
+            assert_eq!(counts.generated, 8_u8.into());
+            assert_eq!(crate::search::actions(&mut cx)?.len(), 6);
+        }
+        Ok(())
+    }
+
     /// The cutoff grows with a large budget, is bounded at both ends,
     /// and does not apply to retained revisions.
     #[test]
     fn history_budget_follows_the_node_budget() -> Checked<()> {
-        let input = input()?;
+        let input = input(SOURCE)?;
         let unbounded = Limits::default();
         let mut manager = Manager::new(&unbounded)?;
         let request = bind::Request {

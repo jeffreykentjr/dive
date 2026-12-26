@@ -6,6 +6,17 @@ are in git history.
 ## Unreleased
 
 - `dive check` and `dive validate-trace` decide `WF`, `SF` and `ENABLED <<A>>_v` correctly in an instantiated module when `INSTANCE` renames a variable of `v`, as in `INSTANCE Abs WITH v <- x`. In the default profile, `dive check` could report success for a violated property or a violation for a property that holds, and `dive validate-trace` could accept a wrong counterexample.
+- Long symbolic checks print progress to standard error every 30 seconds.
+
+- A stopped or refused symbolic search reports the last sampled depth, admitted states and decision nodes.
+
+- A stopped or refused symbolic path check keeps completed bounds from the current layout.
+
+- Symbolic checks accept a Toolbox configuration that names a specification through a definition such as `ModelSpec == Spec`.
+- Use `--output human` with a named symbolic strategy to read the result and validated behavior in the terminal.
+
+- Symbolic traces identify matching actions and their bound arguments on concrete steps.
+
 - `dive check --strategy symbolic-path --example-trace FILE` saves a validated execution even when the bounded check succeeds.
 
 - `dive check` and `dive validate-trace` can follow a recursive action such as `Step(n) == x' = n \/ Step(n + 1)` beyond the old 256-call limit. Core counts repeated assignments in nested disjunctions.
@@ -40,6 +51,10 @@ are in git history.
 - The symbolic strategies check calls such as `I!F(x)` on named instances of modules that declare no constants or variables.
 
 - `--strategy smt` accepts a single `C <- D` binding for closed powers, concatenated tuples and recursive integer calculations with integer comparisons.
+- Symbolic searches can skip an invalid Boolean operand in an `IF` arm of an assignment when a state constraint excludes every row that would evaluate it.
+- `--strategy compiled` can check a model with an assignment outside the layout when no expanded state takes that step, even if the destination cannot fit an inferred layout.
+- `--strategy compiled` counts symmetry orbits when model values appear inside set keys and scalar fields.
+- `--strategy compiled` checks partial operators such as `CHOOSE` when it reaches a state that evaluates them. An undefined expression in an unreachable state no longer prevents the search.
 - `--strategy compiled` accepts more than 512 action witnesses when they repeat at most 512 distinct guarded updates. Each enabled witness counts toward `generated`.
 - Symbolic searches accept a function in a named record as a guard in `Next`, including a record defined in a `LET`.
 - Symbolic and compiled searches follow the enabled branches of an inline function applied in a `Next` guard, including a function selected from a record.
@@ -60,11 +75,13 @@ are in git history.
 - Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.
 - Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
 
+- `--strategy symbolic` recognizes tuple and record bounds in a configured invariant such as `TypeOK` under `SYMMETRY`, even without `--type-invariant`.
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.
 - When you request several workers, `--strategy symbolic` reports `"workers_used": 1` on whole-value searches and proofs. `--strategy auto` reports the same when it chooses symbolic or occupancy.
 - The `dive-symbolic` Rust API checks a revision afresh when an action constraint is present or removed. It refuses unsupported proof and refinement requests that could miss an invariant violation on a rejected step.
 - Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.
 - `--init NAME` and `--next NAME` check other initial and next-state predicates than the configuration names, for `dive check` and the symbolic strategies, and `dive validate-trace` replays with them. Both together replace a `SPECIFICATION`, except one with fairness under a `PROPERTY`, which is refused.
+- Symbolic search skips `ACTION_CONSTRAINT` checks on disabled steps and after an earlier constraint excludes the successor. It could refuse a model because of a division by zero that TLC never evaluated.
 - `--strategy symbolic-path --compat=tlc` refuses a non-tuple membership test on an empty Cartesian product read through `EXCEPT` or `:>`. It could report success where TLC stops with an error.
 - `dive check` leaves a tuple or a function on an integer interval unchanged when `EXCEPT` uses an untyped model value as the key. It could report an evaluation error.
 - With a larger memory budget, `--strategy symbolic` can keep more search layers and avoid repeating the search to reconstruct a late counterexample.
@@ -75,6 +92,7 @@ are in git history.
 - Symbolic and compiled searches test a repeated assignment in `Init` even when the model stores a record.
 
 - `dive check` keeps a large named, inline, or configured filter lazy when passed to a split action such as `Step(Big)`. This includes a pure inline filter capturing only scalar parameters when the action has several branches. Each action label can show the name or source location of the set without listing its elements.
+- Symbolic searches and bounded paths can now infer small layouts even when unreachable combinations of fields would generate too many values.
 - A module-scoped entry that also reaches an unused parameterized `INSTANCE` copy no longer refuses the model.
 - `--strategy smt` checks the kind of a value tested for membership in a record set or Cartesian product even when the set is empty. It could report success where TLC reports an evaluation error.
 - A module-scoped value on a definition is kept when a substitution such as `K <- Op` also targets it.
@@ -89,6 +107,7 @@ are in git history.
 - The symbolic strategies read a configured value for `Nat` or `Int`, as in `Nat = {0, 1, 2}`. They refused it as `IR standard operator NaturalsNat`.
 - `--strategy symbolic --const-init NAME` checks every value the operator `NAME` allows for the constants the configuration leaves unassigned. It names the values for the shortest trace found and leaves `shortest` false if a member has a liveness violation or could not finish.
 - `dive check` counts one successor for a constant definition used as an action through `LET`, such as `LET m == G IN m` with `G == TRUE \/ TRUE`, as TLC does. It generated one for each disjunct.
+- `--property-proof` keeps symmetry reduction off when checking for an earlier failure. A real violation could disappear in that search and leave the proof without a trace.
 - A `--property-proof` of a violated invariant reports the failure `dive check` reports: another invariant, a deadlock or an evaluation error that comes first, with its trace and exit code. It reported the proved invariant. If a time or memory budget stops the search for the first failure, it reports the validated violation it found, with `core_search_stopped`.
 - A global cfg entry on a standard operator also reaches it where it is passed as an operator or named in `WITH`, when another `INSTANCE` copy of the operator is in use.
 - A global cfg substitution for a Java-implemented operator, such as `Len <- M1`, no longer applies to another `INSTANCE` copy of it, such as `I!Len`, as in TLC.

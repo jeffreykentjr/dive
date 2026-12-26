@@ -4,7 +4,10 @@
 //! searched on a dense bitset. Ported from `scripts/symbolic/packed_codegen.py`
 //! and `packed_worker.rs.in`.
 
+pub mod checked;
 pub mod lower;
+mod mask;
+mod permutation;
 pub mod program;
 pub mod rank;
 pub mod search;

@@ -96,15 +96,24 @@ pub fn layout_types(cx: &mut Cx<'_>, name: Option<&str>) -> Result<Types, Error>
         .iter()
         .map(|invariant| (invariant.name.clone(), invariant.expr))
         .collect();
+    // A compound bound can request a second bind that permutes values.
+    // Remember that request while trying any later index-only layouts.
+    let mut retry = None;
     for (candidate, role) in candidates {
         match infer_types(cx, role) {
             Ok(types) => {
                 cx.model.layout_name = Some(candidate);
                 return Ok(types);
             }
+            Err(error @ Error::NeedsValuePermutation(_)) => {
+                retry.get_or_insert(error);
+            }
             Err(error) if error.is_unsupported() => {}
             Err(error) => return Err(error),
         }
+    }
+    if let Some(error) = retry {
+        return Err(error);
     }
     Err(Error::refusal(format!(
         "expected a configured finite layout invariant named {default}"

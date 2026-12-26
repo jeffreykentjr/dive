@@ -22,7 +22,8 @@ use dive_symbolic::{Error, Profile, StopReason};
 
 use super::request::{Replay, Revision};
 use super::validate;
-use crate::{BudgetSetting, CheckRequest, ExitConvention, Store, check_file};
+use crate::check::{FileMode, check_file_in};
+use crate::{BudgetSetting, CheckRequest, ExitConvention, Store};
 
 /// Core's report of one exact search, as `dive check --exit-codes native
 /// --output json` prints it, and the status it exits with.
@@ -78,6 +79,7 @@ pub(super) fn search(revision: &Revision, profile: Profile) -> Result<CoreReport
         revision,
         profile,
         CoreBudget::Lifted,
+        FileMode::Ordinary,
         SearchLimits::default(),
     )
 }
@@ -88,6 +90,7 @@ fn search_within(
     revision: &Revision,
     profile: Profile,
     budget: CoreBudget,
+    mode: FileMode,
     limits: SearchLimits,
 ) -> Result<CoreReport, Error> {
     fn core_limit<T>(budget: CoreBudget) -> BudgetSetting<T> {
@@ -117,7 +120,14 @@ fn search_within(
         max_memory: core_limit(budget),
         ..CheckRequest::default()
     };
-    let report = check_file(&request).map_err(|error| Error::refusal(error.to_string()))?;
+    let report = check_file_in(
+        &request,
+        None,
+        mode,
+        None,
+        dive_explore::storage::InitialStates::All,
+    )
+    .map_err(|error| Error::refusal(error.to_string()))?;
     if request
         .cancel
         .as_ref()
@@ -167,6 +177,7 @@ pub(super) fn core_witness(
         revision,
         profile,
         CoreBudget::Lifted,
+        FileMode::Ordinary,
         SearchLimits {
             cancel,
             ..SearchLimits::default()
@@ -224,6 +235,7 @@ pub(super) fn first_failure(
         revision,
         profile,
         CoreBudget::Lifted,
+        FileMode::PropertyProof,
         SearchLimits {
             cancel,
             ..SearchLimits::default()
@@ -269,7 +281,13 @@ pub(super) fn reachable_failure(
 ) -> Result<Finding, Error> {
     // Finite induction refuses the TLC profile, so its failure is always
     // searched and replayed in the default one.
-    let checked = search_within(revision, Profile::Default, CoreBudget::Core, limits);
+    let checked = search_within(
+        revision,
+        Profile::Default,
+        CoreBudget::Core,
+        FileMode::Ordinary,
+        limits,
+    );
     checkpoint()?;
     let checked = checked?;
     let (verdict, trace) = counterexample(&checked.report);

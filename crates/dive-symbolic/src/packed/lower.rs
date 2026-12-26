@@ -14,6 +14,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use dive_bdd::{BddNode, Var};
 
+use super::checked::{Checks, Failure};
+use super::permutation;
 use super::program::{Action, Dag, Edge, Node, Program, Property};
 use super::rank;
 use crate::allocate::{Plan, TableOrder};
@@ -25,6 +27,7 @@ use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::model::{Bound, Cx, Effect};
 use crate::ordered::OrderedMap;
+use crate::symmetry::permuted::{self, Permuted};
 
 /// The most state bits the bind allocates for a packed program.
 pub const STATE_BIT_LIMIT: u32 = 63;
@@ -70,6 +73,32 @@ pub fn bind(
     type_invariant: Option<&str>,
     limits: &Limits,
 ) -> Result<Bound, Error> {
+    bind_program(manager, input, type_invariant, limits, false)
+}
+
+/// Bind a packed search with the verified value-permutation fallback.
+/// An update leaving the layout records its sources for the search.
+/// The flat [`Program`] cannot carry these maps, so only a checked search
+/// can use this entry point.
+///
+/// # Errors
+/// As [`bind()`], including any refusal of the symmetry proof.
+pub fn bind_checked(
+    manager: &mut Manager,
+    input: &SymbolicInput,
+    type_invariant: Option<&str>,
+    limits: &Limits,
+) -> Result<Bound, Error> {
+    bind_program(manager, input, type_invariant, limits, true)
+}
+
+fn bind_program(
+    manager: &mut Manager,
+    input: &SymbolicInput,
+    type_invariant: Option<&str>,
+    limits: &Limits,
+    checked: bool,
+) -> Result<Bound, Error> {
     let request = Request {
         input,
         type_invariant,
@@ -77,14 +106,35 @@ pub fn bind(
         single_partition: false,
         learned: None,
         direct_induction: false,
-        defer_escapes: false,
+        defer_escapes: checked,
     };
-    bind::source_model(manager, &request, Box::new(Base), &plan(), limits)
+    match bind::source_model(manager, &request, Box::new(Base), &plan(), limits) {
+        Err(Error::NeedsValuePermutation(_)) if checked => {
+            permuted::bind_capped(manager, &request, limits, STATE_BIT_LIMIT)
+        }
+        result => result,
+    }
+}
+
+/// Could an action from a legal row leave this layout? The packed search
+/// checks the recorded sources on expansion. An inferred layout may also
+/// represent the destination and permit a counterexample.
+///
+/// # Errors
+/// A resource stop while checking the source predicate.
+pub fn may_leave(cx: &mut Cx<'_>) -> Result<bool, Error> {
+    if !cx.model.has_invalid(cx.manager) {
+        return Ok(false);
+    }
+    let sources = cx.model.invalid_union(cx.manager)?;
+    let legal = crate::branches::legal_codes(cx)?;
+    let possible = cx.manager.and(&sources, &legal)?;
+    Ok(!cx.manager.is_false(&possible))
 }
 
 /// The packed positions of a model and the running node count: the state
 /// of the Python generator's `Rust` object.
-struct Lowering {
+pub(super) struct Lowering {
     /// The packed position of each model bit, by bit.
     positions: Vec<Option<u32>>,
     /// The word size.
@@ -177,6 +227,54 @@ impl Lowering {
         Ok((dag, holds))
     }
 
+    fn checks(
+        &mut self,
+        manager: &mut Manager,
+        model: &crate::model::Model,
+        group: Option<&Permuted>,
+        checks: Option<&mut Checks>,
+    ) -> Result<(), Error> {
+        let Some(checks) = checks else {
+            return require(
+                group.is_none(),
+                "value permutations need a checked packed search",
+            );
+        };
+        if let Some(group) = group {
+            require(
+                model.roles.is_empty(),
+                "mixed packed symmetry representations",
+            )?;
+            require(
+                !group.permutations().is_empty(),
+                "unverified value permutations",
+            )?;
+            checks.permutations = permutation::compile(self, manager, group)?;
+        }
+        checks.invariant = self.failures(manager, &model.invariant_partials)?;
+        checks.action = self.failures(manager, &model.action_partials)?;
+        Ok(())
+    }
+
+    fn failures(
+        &mut self,
+        manager: &mut Manager,
+        recorded: &OrderedMap<String, Bdd>,
+    ) -> Result<Vec<Failure>, Error> {
+        let mut failures = Vec::new();
+        for (reason, bad) in recorded.iter() {
+            if !manager.is_false(bad) {
+                let (dag, root) = self.predicate(manager, bad)?;
+                failures.push(Failure {
+                    reason: reason.clone(),
+                    dag,
+                    root,
+                });
+            }
+        }
+        Ok(failures)
+    }
+
     /// The checked invariants that some row can violate.
     fn properties(
         &mut self,
@@ -231,7 +329,7 @@ impl Lowering {
 
     /// `Rust.action`: one guarded update. Adjacent destination bits that
     /// copy a contiguous source field move together.
-    fn action(
+    pub(super) fn action(
         &mut self,
         manager: &mut Manager,
         guard: &Bdd,
@@ -350,7 +448,7 @@ impl WeightedProgram {
 ///
 /// As [`lower`], applying the action and node limits to the emitted program.
 pub fn lower_weighted(cx: &mut Cx<'_>) -> Result<WeightedProgram, Error> {
-    lower_program(cx, true)
+    lower_program(cx, true, None)
 }
 
 /// The packed program of the bound model (`Rust(model).emit(..)`).
@@ -366,14 +464,20 @@ pub fn lower_weighted(cx: &mut Cx<'_>) -> Result<WeightedProgram, Error> {
 /// compiled ranks` and `exact dense orbit membership exceeds 8 GiB`. Or a
 /// stop.
 pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
-    Ok(lower_program(cx, false)?.program)
+    Ok(lower_program(cx, false, None)?.program)
 }
 
-fn lower_program(cx: &mut Cx<'_>, weighted: bool) -> Result<WeightedProgram, Error> {
-    // A recorded partial operator is checked on the diagrams of the reached
-    // states, which a compiled search does not keep.
-    cx.model
-        .require_no_partials(cx.manager, "compiled search")?;
+pub(super) fn lower_program(
+    cx: &mut Cx<'_>,
+    weighted: bool,
+    checks: Option<&mut Checks>,
+) -> Result<WeightedProgram, Error> {
+    // Flat programs do not carry fault guards. Checking one representative
+    // of an orbit would need a proof that every failure respects symmetry.
+    if checks.is_none() || cx.model.symmetry {
+        cx.model
+            .require_no_partials(cx.manager, "compiled search")?;
+    }
     let model = &*cx.model;
     let manager = &mut *cx.manager;
 
@@ -423,6 +527,12 @@ fn lower_program(cx: &mut Cx<'_>, weighted: bool) -> Result<WeightedProgram, Err
     initials.sort_unstable();
     let (actions, weights) = lowering.actions(manager, &model.effects, weighted)?;
     let properties = lowering.properties(manager, &model.properties)?;
+    lowering.checks(
+        manager,
+        model,
+        cx.dialect.as_any().downcast_ref::<Permuted>(),
+        checks,
+    )?;
     let constraint = if manager.is_true(&model.constraint) {
         None
     } else {

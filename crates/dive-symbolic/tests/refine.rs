@@ -170,6 +170,7 @@ Next == \/ /\ step < 2
         \/ /\ step = 2 /\ UNCHANGED <<mail, step>>
 Small == Cardinality(mail) <= 2
 Safe == Message(2) \notin mail
+Repeated == Next \/ Next \/ UNCHANGED <<mail, step>>
 NoZero == Message(0) \notin mail
 Escapes == /\ mail' = {Message(300)} /\ UNCHANGED step
 ====
@@ -252,6 +253,36 @@ fn a_pass_grows_the_domain_until_the_closure_holds() -> Outcome<()> {
             "initial_hint_members"
         ]
     );
+    Ok(())
+}
+
+/// The second increment violates Small. Its emissions nevertheless
+/// contribute to generated counts and must still satisfy Safe.
+#[test]
+fn repeated_emissions_are_checked_before_the_state_constraint() -> Outcome<()> {
+    for threads in [1, 4] {
+        let mut options = Options::default();
+        options.refine_domains = true;
+        options.image_threads = threads;
+        for (invariants, violated) in [(TYPE, false), (SAFE, true)] {
+            let doc = document(&mail("Repeated", invariants))?;
+            let result = Session::new(Limits::default())
+                .step(&doc, &options)
+                .map_err(text)?;
+            let row: Value = serde_json::from_str(&result.row.dumps().map_err(text)?)
+                .map_err(|error| error.to_string())?;
+            assert_eq!(result.finding.is_some(), violated);
+            if violated {
+                assert_eq!(row["ending"]["name"], "Safe");
+                assert_eq!(row["depth"], 3);
+            } else {
+                assert_eq!(
+                    fields(&row, &["verdict", "generated", "distinct", "depth"]),
+                    json!(["success", 7, 2, 2])
+                );
+            }
+        }
+    }
     Ok(())
 }
 

@@ -254,6 +254,10 @@ pub struct Budget {
     /// The validated finding to report if the budget stops the check while
     /// a search that could only replace it is still running.
     pub(super) fallback: Fallback,
+    /// Latest layer of the active revision's forward search.
+    pub(super) search_progress: Option<dive_symbolic::search::Progress>,
+    /// Shared only by the supervisor and its single path worker.
+    pub(super) path_progress: Option<dive_symbolic::path::Progress>,
 }
 
 /// Where a strategy holds a [`Held`] finding for the supervisor.

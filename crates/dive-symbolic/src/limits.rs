@@ -151,6 +151,8 @@ pub struct Limits {
     /// are built as the predicate. Both forms give the same states and
     /// counts; zero always takes the predicate, which A/B tests use.
     pub initial_predicate_above: usize,
+    pub(crate) search_progress: Option<crate::search::Progress>,
+    pub(crate) path_progress: Option<crate::path::Progress>,
 }
 
 impl Default for Limits {
@@ -161,11 +163,50 @@ impl Default for Limits {
             cancel: None,
             depth_limit: EVAL_DEPTH_LIMIT,
             initial_predicate_above: crate::encode::INIT_LIMIT,
+            search_progress: None,
+            path_progress: None,
         }
     }
 }
 
 impl Limits {
+    /// Share the completed bounds of one path query with its supervisor.
+    ///
+    /// ```
+    /// use dive_symbolic::{Limits, path::Progress};
+    /// let progress = Progress::default();
+    /// let limits = Limits::default().with_path_progress(progress.clone());
+    /// assert_eq!(progress.completed(), Vec::<dive_symbolic::Json>::new());
+    /// ```
+    #[must_use]
+    pub fn with_path_progress(mut self, progress: crate::path::Progress) -> Self {
+        self.path_progress = Some(progress);
+        self
+    }
+
+    /// Share sampled layers of an exhaustive bit-level search.
+    ///
+    /// ~~~
+    /// use dive_symbolic::{Limits, search::Progress};
+    /// let progress = Progress::default();
+    /// let limits = Limits::default().with_search_progress(progress.clone());
+    /// assert!(progress.latest().is_none());
+    /// ~~~
+    #[must_use]
+    pub fn with_search_progress(mut self, progress: crate::search::Progress) -> Self {
+        self.search_progress = Some(progress);
+        self
+    }
+
+    pub(crate) fn discard_bounds(&self) {
+        if let Some(progress) = &self.search_progress {
+            progress.clear();
+        }
+        if let Some(progress) = &self.path_progress {
+            progress.clear();
+        }
+    }
+
     /// Limit each manager to `nodes` decision nodes.
     #[must_use]
     pub fn with_node_budget(mut self, nodes: usize) -> Self {
@@ -249,6 +290,8 @@ impl fmt::Debug for Limits {
             .field("node_budget", &self.node_budget)
             .field("memory_estimate", &self.memory_estimate)
             .field("cancel", &self.cancel.is_some())
+            .field("search_progress", &self.search_progress.is_some())
+            .field("path_progress", &self.path_progress.is_some())
             .field("depth_limit", &self.depth_limit)
             .field("initial_predicate_above", &self.initial_predicate_above)
             .finish()

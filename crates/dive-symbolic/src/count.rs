@@ -140,27 +140,78 @@ pub fn orbit_counts(
     initial_generated: &BigUint,
 ) -> Result<Counts, Error> {
     let mut sums = Burnside::default();
+    let group_cycles = symmetry
+        && (3..=6).contains(&roles.len())
+        && roles.windows(2).all(|pair| pair[0].len() == pair[1].len());
     let mut permutation: Vec<usize> = (0..roles.len()).collect();
     loop {
         manager.check()?;
-        let mut fixed = manager.constant(true);
-        for (t, &u) in permutation.iter().enumerate() {
-            if t == u {
-                continue;
+        let copies = if group_cycles {
+            cycle_copies(&permutation)
+        } else {
+            1
+        };
+        if copies != 0 {
+            let mut fixed = manager.constant(true);
+            for (t, &u) in permutation.iter().enumerate() {
+                if t == u {
+                    continue;
+                }
+                for (&x, &y) in roles[t].iter().zip(&roles[u]) {
+                    let (x, y) = (manager.current(x)?, manager.current(y)?);
+                    let equal = manager.equiv(&x, &y)?;
+                    fixed = manager.and(&fixed, &equal)?;
+                }
             }
-            for (&x, &y) in roles[t].iter().zip(&roles[u]) {
-                let (x, y) = (manager.current(x)?, manager.current(y)?);
-                let equal = manager.equiv(&x, &y)?;
-                fixed = manager.and(&fixed, &equal)?;
+            let subset = manager.and(states, &fixed)?;
+            if copies == 1 {
+                sums.add(manager, bits, &subset, guards)?;
+            } else {
+                let mut one = Burnside::default();
+                one.add(manager, bits, &subset, guards)?;
+                sums.elements += copies;
+                sums.distinct += one.distinct * copies;
+                sums.generated += one.generated * copies;
             }
         }
-        let subset = manager.and(states, &fixed)?;
-        sums.add(manager, bits, &subset, guards)?;
         if !symmetry || !next_permutation(&mut permutation) {
             break;
         }
     }
     sums.finish(initial_generated)
+}
+
+/// For equal-width lanes a fixed state assigns the same bits to every
+/// member of each cycle. All cyclic orders on those very members give
+/// the same fixed set, even for asymmetric states or guards. Starting
+/// with the least member, count only the increasing order and give it
+/// the (length - 1)! possible arrangements of the other members.
+///
+/// The caller enumerates permutations of at most six indices.
+fn cycle_copies(permutation: &[usize]) -> usize {
+    let mut seen = [false; 6];
+    let mut copies = 1;
+    for first in 0..permutation.len() {
+        if seen[first] {
+            continue;
+        }
+        let mut current = first;
+        let mut others = 0;
+        loop {
+            seen[current] = true;
+            let next = permutation[current];
+            if next == first {
+                break;
+            }
+            if next < current {
+                return 0;
+            }
+            others += 1;
+            copies *= others;
+            current = next;
+        }
+    }
+    copies
 }
 
 /// Steps `items` to the next permutation in lexicographic order, the order
@@ -401,4 +452,43 @@ impl Identities {
 /// A stop, or [`Error::Bug`] for a handle of another manager.
 pub fn content_identity(cx: &mut Cx<'_>, root: &Bdd) -> Result<String, Error> {
     Identities::receipt().hex(cx.manager, root)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{cycle_copies, next_permutation};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn one_representative_per_fixed_set_with_exact_multiplicity() {
+        for (size, groups) in [(3, 5), (4, 15), (5, 52), (6, 203)] {
+            let mut permutation: Vec<usize> = (0..size).collect();
+            let mut all = BTreeMap::new();
+            let mut weighted = BTreeMap::new();
+            loop {
+                // Identify each fixed set independently by its truth table
+                // over all assignments to one binary lane per role.
+                let mut fixed = 0u64;
+                for row in 0..(1usize << size) {
+                    if permutation
+                        .iter()
+                        .enumerate()
+                        .all(|(i, &j)| (row >> i) & 1 == (row >> j) & 1)
+                    {
+                        fixed |= 1u64 << row;
+                    }
+                }
+                *all.entry(fixed).or_insert(0usize) += 1;
+                let copies = cycle_copies(&permutation);
+                if copies > 0 {
+                    assert!(weighted.insert(fixed, copies).is_none());
+                }
+                if !next_permutation(&mut permutation) {
+                    break;
+                }
+            }
+            assert_eq!(weighted.len(), groups);
+            assert_eq!(weighted, all);
+        }
+    }
 }

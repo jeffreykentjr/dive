@@ -107,6 +107,7 @@ mod family;
 mod files;
 pub mod finite;
 mod fold;
+mod human;
 mod keyfile;
 mod obligations;
 mod request;
@@ -117,8 +118,9 @@ mod temporal;
 mod usage;
 mod validate;
 
-pub use check::{check, check_input};
+pub use check::{check, check_input, check_with_progress};
 pub use exit::ExitStatus;
+pub use human::render_human;
 pub use obligations::source_obligations;
 #[doc(hidden)]
 pub use obligations::{NamedInduction, named_induction};

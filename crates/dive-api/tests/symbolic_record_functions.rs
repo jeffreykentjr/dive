@@ -346,7 +346,7 @@ TypeOK == /\ f \in {bound} /\ tick \in 0..2
             let path = Strategy::symbolic_path(vec![5], None, symbolic::PathReceipt::default());
             for strategy in [Strategy::Symbolic, Strategy::compiled(1), path.clone()] {
                 let bounded = strategy == path;
-                let (status, row) = symbolic(&dir.0, strategy.clone())?;
+                let (status, row) = symbolic(&dir.0, strategy)?;
                 if valid {
                     assert_eq!(status, Status::Success, "{module} {row:?}");
                     if !bounded {
@@ -361,10 +361,8 @@ TypeOK == /\ f \in {bound} /\ tick \in 0..2
                         "function domain mismatch"
                     } else if bounded {
                         "cannot certify inferred finite layout: enabled assignment leaves bounds for f"
-                    } else if strategy == Strategy::Symbolic {
-                        "reachable source emits an assignment outside finite layout"
                     } else {
-                        "function domain mismatch"
+                        "reachable source emits an assignment outside finite layout"
                     };
                     assert_eq!(
                         field(&row, "reason")?,
