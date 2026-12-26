@@ -24,7 +24,10 @@ pub(super) fn run(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Option<
     let started = Instant::now();
     let asked = matches!(
         request.strategy,
-        Strategy::Auto { .. } | Strategy::Symbolic | Strategy::SymbolicPath { .. }
+        Strategy::Auto { .. }
+            | Strategy::Compiled { .. }
+            | Strategy::Symbolic
+            | Strategy::SymbolicPath { .. }
     );
     let [revision] = request.revisions.as_slice() else {
         return None;
@@ -78,6 +81,13 @@ pub(super) fn run(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Option<
         }
         _ => return None,
     };
+    // Replaying an evaluated constant or assumption uses Core's seed and,
+    // when it read JavaTime, the recorded clock value.
+    for key in ["seed", "java_time"] {
+        if let Some(value) = document["options"][key].as_i64() {
+            row.insert(key, value);
+        }
+    }
     // What the assumptions printed.
     let output: Vec<Json> = document["output"]
         .as_array()
