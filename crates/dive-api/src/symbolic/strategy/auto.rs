@@ -136,8 +136,8 @@ fn symbolic_finding(
     trace: Option<Trace>,
 ) -> Result<Checked, Error> {
     let status = if let Some(trace) = trace {
-        let trace = validate::candidate(revision, trace.to_json());
-        if let Err(report) = validate::validate_trace(revision, &trace, replay) {
+        let mut trace = validate::candidate(revision, trace.to_json());
+        if let Err(report) = validate::generated(revision, &mut trace, replay) {
             return Err(Error::Bug(format!(
                 "{}{}",
                 validate::FAILED,

@@ -181,10 +181,12 @@ impl Check<'_> {
             variables,
             ending,
         };
-        let trace = validate::candidate(self.revision, trace.to_json());
-        if let Err(report) =
-            validate::validate_trace(self.revision, &trace, Replay::of(self.request.profile()))
-        {
+        let mut trace = validate::candidate(self.revision, trace.to_json());
+        if let Err(report) = validate::generated(
+            self.revision,
+            &mut trace,
+            Replay::of(self.request.profile()),
+        ) {
             return Err(Error::Bug(format!(
                 "{}{}",
                 validate::FAILED,

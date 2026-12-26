@@ -371,6 +371,20 @@ invariant, possibly at a smaller depth. See
 prefix counts. `--trace FILE` writes the validated trace to a file instead of
 the row; `dive validate-trace` reads it.
 
+A symbolic trace can name the action that takes one state to the next.
+Look at `action` on the destination state. For a step of `Move(2)`,
+`name` is `Move` and `location` gives the call with its arguments and
+source location, as in Core. For split actions with encodable bindings,
+the symbolic checker also lists them by name in `parameters`.
+
+The checker tests the split actions on each concrete pair of states and
+uses the first pure action it finds to be true. Several actions can
+describe the same step. The initial state has no incoming action. A step
+without an identifiable pure action can also lack a label, for example
+when a temporal trace stutters. Independent validation checks the behavior
+against the specification. The location and parameter display are
+informational.
+
 ### Partial operators in reached states
 
 A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a

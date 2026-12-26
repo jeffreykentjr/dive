@@ -255,8 +255,7 @@ fn validated(
     finding: &Finding,
 ) -> Result<(), Error> {
     let mut trace = validate::candidate(revision, finding.trace.to_json());
-    while let Err(report) =
-        validate::validate_trace(revision, &trace, Replay::of(request.profile()))
+    while let Err(report) = validate::generated(revision, &mut trace, Replay::of(request.profile()))
     {
         if !named(&mut trace, &report) {
             return Err(Error::Bug(format!(
