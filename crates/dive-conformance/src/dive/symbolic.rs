@@ -232,6 +232,12 @@ fn row_result(
         }
         "evaluation-error" => {
             result.verdict = Verdict::EvaluationError;
+            result.verdict_code = row["tlc_code"].as_i64().and_then(|v| i32::try_from(v).ok());
+            result.exit_status = row["tlc_exit_status"]
+                .as_i64()
+                .and_then(|v| i32::try_from(v).ok())
+                .and_then(crate::tlc::codes::exit_status_name)
+                .map(str::to_owned);
             result.error_class = row["error_class"].as_str().map(str::to_owned);
             result.trace = finite_trace(row);
             result.counts = Counts {

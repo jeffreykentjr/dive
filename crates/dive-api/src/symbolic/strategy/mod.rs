@@ -80,6 +80,11 @@ fn diagnosis(
     };
     if bound.effectful
         || bound.input.symmetry.is_some()
+        || bound
+            .input
+            .invariants
+            .iter()
+            .any(|inv| inv.name == super::VIEW_OBLIGATION)
         || request.revisions.len() != 1
         || request.mode != Mode::Search
         || request.verify_predicate.is_some()
@@ -103,6 +108,10 @@ fn diagnosis(
     row.insert("verdict", "evaluation-error")
         .insert("reason", reason.as_str())
         .insert("message", super::validate::from_value(&report["message"]))
+        .insert(
+            "tlc_code",
+            super::validate::from_value(&report["tlc"]["code"]),
+        )
         .insert(
             "tlc_exit_status",
             super::validate::from_value(&report["tlc"]["exit_status"]),

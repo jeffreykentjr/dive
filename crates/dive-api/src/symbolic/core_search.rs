@@ -160,11 +160,17 @@ pub(super) fn reached_error(
     if matches!(verdict, "stopped" | "resource-limit") {
         return Err(Error::Stopped(StopReason::Budget(verdict.to_owned())));
     }
-    if verdict != "evaluation-error" {
+    if verdict != "evaluation-error" || checked.report["tlc"]["verified"] != true {
         return Ok(None);
     }
     match trace {
-        Some(word) if depth(word) == Some(layer) => {
+        Some(word) => {
+            // An action constraint is checked at the source layer, but
+            // its trace includes the emitted successor, even on a loop.
+            let emitted = word["ending"]["endpoint"]["site"] == "action-constraint";
+            if depth(word) != layer.checked_add(usize::from(emitted)) {
+                return Ok(None);
+            }
             if validate::replay_value(revision, word, Replay::of(profile)).is_err() {
                 return Ok(None);
             }
