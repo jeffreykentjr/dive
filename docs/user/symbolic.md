@@ -193,6 +193,12 @@ must still be defined. A constructed set can hide the kind
 of its members, for example when a Cartesian product is empty. Such a test
 can be refused even when the answer is false.
 
+When a set is provably empty, the symbolic strategies can apply
+`SetToSeqs` to get `{<<>>}`, the set containing the one ordering
+of the empty set. `SetToBag` and `BagUnion` each give the empty function
+`<<>>`. These operations may be refused if the set can have a member.
+The expression producing the set must still be defined.
+
 Supported state values are integers, strings, model values, records and
 tuples over them, subsets and functions with a fixed finite domain. A record
 can also hold functions and sets, as in `[slots : [0..3 -> V], readers :

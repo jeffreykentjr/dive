@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic checks evaluate SetToSeqs, SetToBag and BagUnion on provably empty sets.
+
 - Symbolic checks can use a local literal with mixed elements for an exact membership match or a provably empty Cartesian product in a default invariant.
 
 - Symbolic checks can prove `TRUE \in {1, TRUE}` and similar direct tuple memberships by default while still checking every element for errors.

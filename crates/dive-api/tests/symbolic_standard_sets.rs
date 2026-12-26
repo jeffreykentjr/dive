@@ -9,6 +9,81 @@ use dive_smt::Question;
 use crate::symbolic_golden::{self, Checked};
 
 #[test]
+fn the_empty_set_has_one_ordering_and_gives_the_empty_bag() -> Checked {
+    use dive_api::symbolic::{PathReceipt, Strategy};
+    for name in ["EmptyProjectionOrderings", "OtherConvertedConsumers"] {
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::symbolic_path(vec![4], None, PathReceipt::default()),
+            Strategy::compiled(1),
+        ] {
+            for compat in [false, true] {
+                let (status, row) = symbolic_golden::check(
+                    "set-conversion-demand",
+                    name,
+                    strategy.clone(),
+                    compat,
+                )?;
+                let expected = if compat {
+                    Status::Unsupported
+                } else {
+                    Status::Success
+                };
+                assert_eq!(status, expected, "{name}: {row:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn empty_conversions_require_defined_operands_and_proved_emptiness() -> Checked {
+    use dive_api::symbolic::Json;
+    for (name, predicate, expected) in [
+        ("dynamic", "SetToSeqs(1..x) = {<<>>}", Status::Unsupported),
+        ("nonempty", "SetToBag({x}) = <<>>", Status::Unsupported),
+        (
+            "union",
+            r"x=0 \/ BagUnion({} \X {x}) # <<>>",
+            Status::Violation,
+        ),
+        (
+            "strict",
+            r"SetToSeqs({} \X {1 \div (1-x)}) = {<<>>}",
+            Status::Violation,
+        ),
+        (
+            "skipped",
+            r"x=1 \/ SetToBag({} \X {1 \div (1-x)}) = <<>>",
+            Status::Success,
+        ),
+    ] {
+        let (_, status, row) = symbolic_golden::inline(
+            &format!("empty-conversion-{name}"),
+            &format!(
+                r"---- MODULE Model ----
+EXTENDS Integers, FiniteSets, Sequences, SequencesExt, TLC, Bags
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+Next == x' = 1 - x
+Inv == {predicate}
+====
+"
+            ),
+            "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\n",
+        )?;
+        assert_eq!(status, expected, "{name}: {row:?}");
+        if name == "strict" {
+            symbolic_golden::evaluation(status, &row, 76, true);
+        } else if name == "union" {
+            assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_configured_standard_set_is_read() -> Checked {
     for (name, holds) in [
         ("ConfiguredNat", true),
