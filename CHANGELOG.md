@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic, path and compiled checks can report a confirmed evaluation error when counting two incomparable literal elements in an invariant.
 - Symbolic and compiled searches can report a confirmed error reached on an inferred layout, including an out-of-bounds function or sequence read.
 - Compiled search reports a confirmed evaluation error with its TLC exit status. A canceled check leaves the trace destination untouched.
 - Symbolic checks can use sets of pairs such as `{<<1, TRUE>>, <<2, 3>>}` when different first components decide inequality.

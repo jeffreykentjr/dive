@@ -170,9 +170,24 @@ pub fn inline(
 /// An evaluation error with a word, including the layer and search counts
 /// of the pinned diagnostic.
 pub fn reached_error_matches_tlc(corpus: &str, name: &str) -> Checked {
+    profile_error(corpus, name, &[false, true])
+}
+
+/// The pinned diagnostic under the default profile. The nominal TLC
+/// profile cannot confirm this error and keeps its named refusal.
+pub fn default_error_matches_tlc(corpus: &str, name: &str) -> Checked {
+    profile_error(corpus, name, &[false])?;
+    for strategy in [Strategy::Symbolic, paths(), Strategy::compiled(1)] {
+        let (status, row) = check(corpus, name, strategy, true)?;
+        assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+    }
+    Ok(())
+}
+
+fn profile_error(corpus: &str, name: &str, profiles: &[bool]) -> Checked {
     let expected = golden(corpus, name)?;
     assert_eq!(expected["verdict"], "evaluation-error", "{name}");
-    for compat_tlc in [false, true] {
+    for &compat_tlc in profiles {
         for strategy in [Strategy::Symbolic, paths(), Strategy::compiled(1)] {
             let (status, row) = check(corpus, name, strategy, compat_tlc)?;
             evaluation(

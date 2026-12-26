@@ -59,7 +59,8 @@ fn pair_comparisons_use_the_first_field_when_it_decides_inequality() -> Checked 
     ];
     symbolic_golden::search_matches_tlc(SETS, PAIRS)?;
     symbolic_golden::paths_match_tlc(SETS, PAIRS)?;
-    symbolic_golden::errors_are_refused(SETS, &["TupleLaterFieldError"])
+    symbolic_golden::default_error_matches_tlc(SETS, "TupleLaterFieldError")?;
+    symbolic_golden::default_error_matches_tlc(SETS, "LiteralNormalizationError")
 }
 
 #[test]
@@ -85,6 +86,37 @@ Inv == <<{first}, TRUE>> \notin {{<<1, 7>>, <<2, "s">>}}
             "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\n",
         )?;
         assert_eq!(status, expected, "{name}: {row:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn only_counting_an_overlapping_prefix_reaches_the_error() -> Checked {
+    for (name, guard, fails) in [
+        ("cardinality-overlap", "FALSE", true),
+        ("cardinality-skipped", "x=1", false),
+    ] {
+        let (core, status, row) = symbolic_golden::inline(
+            name,
+            &format!(
+                r"---- MODULE Model ----
+EXTENDS Naturals, FiniteSets
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+Next == x' = 1 - x
+Inv == {guard} \/ Cardinality({{<<x, TRUE>>, <<1, 3>>}}) = 2
+===="
+            ),
+            "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\n",
+        )?;
+        if fails {
+            assert_eq!(core["verdict"], "evaluation-error", "{core}");
+            symbolic_golden::evaluation(status, &row, 76, true);
+        } else {
+            assert_eq!(core["verdict"], "success", "{core}");
+            assert_eq!(status, dive_api::symbolic::Status::Success, "{row:?}");
+        }
     }
     Ok(())
 }

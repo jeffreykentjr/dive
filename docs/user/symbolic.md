@@ -390,6 +390,13 @@ compared. For example, `x = 0 \/ x \in {"s"}` can reach an error when
 an integer `x` changes from 0 to 1. An empty set has no elements to
 compare. A set containing several kinds of elements can still be refused.
 
+For an invariant that takes the cardinality of a set written with two terms,
+the default profile can confirm an error such as
+`Cardinality({TRUE, 1}) = 2`. This also works for pairs with integer
+first fields. In `Cardinality({<<x, TRUE>>, <<1, 3>>}) = 2`, only `x = 1`
+requires comparing the incompatible second fields. The TLC profile
+can still refuse these mixed sets.
+
 For a single pure search, Core checks the original model up to the
 failing layer and its outgoing steps. A confirmed failure gives
 `evaluation-error` with `error_class`, `tlc_code` and `tlc_exit_status`.
