@@ -45,6 +45,8 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod action;
+pub use action::test_action;
 mod admission;
 pub(in crate::symbolic) use admission::VIEW_OBLIGATION;
 use admission::check_features;

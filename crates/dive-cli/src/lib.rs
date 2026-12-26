@@ -6,6 +6,7 @@
 //! return named refusals.
 #![forbid(unsafe_code)]
 
+mod action;
 mod bounded;
 mod debug;
 mod explain;
@@ -28,6 +29,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("parse", "Parse a specification or configuration"),
     ("analyze", "Resolve modules and analyze a specification"),
     ("translate", "Translate PlusCal into TLA+"),
+    ("test", "Check an assertion after one action"),
     ("validate-trace", "Validate a counterexample independently"),
     ("explain", "Explain an error code"),
     (
@@ -102,7 +104,7 @@ fn usage() -> String {
                [--checkpoint FILE --checkpoint-after-levels N | --recover FILE]
                [--checkpoint-counters tlc|retain]
                [--distributed-worker IP:port]... [--worker-key FILE] [--worker-timeout-ms N] [--distributed-retries N]
-               [--core-sample N] [--library-path DIR]... [--module-path DIR]...\n               experimental: [--independent-frontier] [--seen-disk-entries N] [--partitioned-fingerprints]\n               [--seen-directory DIR] [--seen-key-bytes N] [--seen-probe-steps N] [--seen-summary-pairs N]\n               [--lncheck cold-fair|periodic-all] [--cold-roots N] [--cold-init-emissions N] [--periodic-min-states N]\n    dive worker <FILE.tla> --seed N --fp N --worker-key FILE [--listen IP:port] [--worker-timeout-ms N] [--worker-max-units N]\n                [--config FILE.cfg] [--compat=tlc] [--store fp|exact] [--output human|json]\n    dive simulate <FILE.tla> --traces N [--generate] [--exit-codes native|tlc] [--depth N] [--seed N] [--aril N] [--stats none|basic] [--time-limit DURATION|none] [--max-memory BYTES|auto|none] [--compat=tlc] [--output human|json]\n    dive dfid <FILE.tla> --max-level N [--compat=tlc] [--seed N] [--worker-seeds S,...] [--time-limit DURATION|none] [--max-memory BYTES|auto|none] [--output human|json]\n    dive validate-trace <FILE.tla> [--trace TRACE.json] [--inputs RUN.json] [--config FILE.cfg] [--claim ENDING] [--eval NAME]... [--sample | --repair (experimental)]\n               [--compat=tlc] [--symmetry-liveness unreduced|refuse|tlc] [--seed N] [--fp N] [-deadlock] [--output human|json] [--library-path DIR]... [--module-path DIR]...\n\n    Eligible ordinary temporal checks use deterministic completed-level checks in the dive
+               [--core-sample N] [--library-path DIR]... [--module-path DIR]...\n               experimental: [--independent-frontier] [--seen-disk-entries N] [--partitioned-fingerprints]\n               [--seen-directory DIR] [--seen-key-bytes N] [--seen-probe-steps N] [--seen-summary-pairs N]\n               [--lncheck cold-fair|periodic-all] [--cold-roots N] [--cold-init-emissions N] [--periodic-min-states N]\n    dive worker <FILE.tla> --seed N --fp N --worker-key FILE [--listen IP:port] [--worker-timeout-ms N] [--worker-max-units N]\n                [--config FILE.cfg] [--compat=tlc] [--store fp|exact] [--output human|json]\n    dive simulate <FILE.tla> --traces N [--generate] [--exit-codes native|tlc] [--depth N] [--seed N] [--aril N] [--stats none|basic] [--time-limit DURATION|none] [--max-memory BYTES|auto|none] [--compat=tlc] [--output human|json]\n    dive dfid <FILE.tla> --max-level N [--compat=tlc] [--seed N] [--worker-seeds S,...] [--time-limit DURATION|none] [--max-memory BYTES|auto|none] [--output human|json]\n    dive test FILE.tla BEFORE ACTION ASSERTION [--config FILE.cfg] [--trace TRACE.json] [--compat=tlc] [--output human|json]\n    dive validate-trace <FILE.tla> [--trace TRACE.json] [--inputs RUN.json] [--config FILE.cfg] [--claim ENDING] [--eval NAME]... [--sample | --repair (experimental)]\n               [--compat=tlc] [--symmetry-liveness unreduced|refuse|tlc] [--seed N] [--fp N] [-deadlock] [--output human|json] [--library-path DIR]... [--module-path DIR]...\n\n    Eligible ordinary temporal checks use deterministic completed-level checks in the dive
     profile and final checking in the TLC profile.
     dive check uses TLC process statuses by default, independently of semantic profile.\n    --exit-codes native retains: 0 no error, 1 rejected input, 10 property violated, 11 deadlock,\n    12 assumption, 13 evaluation error. Both conventions keep 2 usage, 3 unsupported/resource\n    limit, 4 internal error and 5 stopped by a run budget (no verdict).\n    --time-limit defaults to none in both profiles, as in TLC; --max-memory defaults to\n    half of physical memory (auto) in both. --compat=tlc (or DIVE_COMPAT=tlc) selects existing TLC-compatible behavior; known gaps are documented.\n    Core runs ordinary check, simulate, dfid and tlc. For finite strategies and proofs, see\n    dive check --help. --core-sample N compares the successors of N sampled states with an\n    independent evaluator's in the JSON report (core.sample).
     Options Core does not implement are not listed; they still parse and refuse by name\n    (exit 3).\n",
@@ -2232,6 +2234,7 @@ pub fn main() -> ExitCode {
         Some("worker") => check_command_mode(&args[1..], &mut stdout, &mut stderr, true),
         Some("tlc") => tlc::command(&args[1..], &mut stdout, &mut stderr),
         Some("simulate") => simulate_command(&args[1..], &mut stdout, &mut stderr),
+        Some("test") => action::command(&args[1..], &mut stdout, &mut stderr),
         Some("validate-trace") => validate_trace_command(&args[1..], &mut stdout, &mut stderr),
         Some(cmd @ "lsp") => {
             let _ = writeln!(

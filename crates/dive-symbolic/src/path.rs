@@ -762,6 +762,72 @@ fn deadlocked(cx: &mut Cx<'_>) -> Result<Option<Bdd>, Error> {
     cx.manager.and(&constraint, &disabled).map(Some)
 }
 
+/// Check the assertion of a single-action test on every successor.
+/// A deadlock in the preparation predicate has a one-state witness.
+/// The assertion is deliberately not checked on the preparation, nor
+/// is the action run again from its successors.
+///
+/// # Errors
+/// Refuses an empty preparation, additional model roles or an assertion
+/// that cannot be evaluated on every successor. A bound or resource
+/// refusal is never a successful test.
+///
+/// ```no_run
+/// # fn run(input: &dive_symbolic::SymbolicInput) -> Result<(), dive_symbolic::Error> {
+/// let limits = dive_symbolic::Limits::default();
+/// let failure = dive_symbolic::path::test_action(input, &limits)?;
+/// # let _ = failure;
+/// # Ok(())
+/// # }
+/// ```
+pub fn test_action(input: &SymbolicInput, limits: &Limits) -> Result<Option<Trace>, Error> {
+    require(
+        input.invariants.len() == 1
+            && input.check_deadlock
+            && input.constraints.is_empty()
+            && input.action_constraints.is_empty()
+            && input.init_properties.is_empty()
+            && input.step_properties.is_none()
+            && input.temporal.is_empty()
+            && input.specification.is_none(),
+        "single-action test needs one state assertion and no other properties or constraints",
+    )?;
+    crate::over_layouts(input, limits, |cx| {
+        let initial = cx.model.initial.clone();
+        require(
+            !cx.manager.is_false(&initial),
+            "single-action preparation has no states",
+        )?;
+        cx.model.check_action_partials(cx.manager, &initial)?;
+        // Grow an escaping layout before deciding enabledness. An
+        // out-of-layout action is still a step.
+        let next = image(cx, &initial, Stage::Layer).map_err(Error::from)?;
+        let disabled = deadlocked(cx)?
+            .ok_or_else(|| Error::Bug("missing action deadlock check".to_owned()))?;
+        let blocked = cx.manager.and(&initial, &disabled)?;
+        if !cx.manager.is_false(&blocked) {
+            return dialect::witness(cx, &[initial], &blocked, &Ending::Deadlock).map(Some);
+        }
+        require(
+            !cx.manager.is_false(&next),
+            "single-action test found no successor",
+        )?;
+        cx.model.check_invariant_partials(cx.manager, &next)?;
+        let properties = cx.model.properties.clone();
+        require(
+            properties.len() == 1,
+            "single-action test lost its state assertion",
+        )?;
+        let layers = [initial, next];
+        let Some((_, candidate)) = violated(cx, &layers, &layers[1], &properties)? else {
+            return Ok(None);
+        };
+        candidate
+            .map(Some)
+            .ok_or_else(|| Error::Bug("missing action counterexample".to_owned()))
+    })
+}
+
 /// The answer of the bound `depth` whose layer admits `admitted`.
 fn completed_bound(cx: &mut Cx<'_>, admitted: &Bdd, depth: u32) -> Result<Json, Error> {
     let states = count::state_count(cx, admitted)?;
