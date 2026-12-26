@@ -89,7 +89,7 @@ fn a_signal_during_the_check_prints_the_interrupted_row() -> Checked {
         assert_eq!(output.status.code(), Some(5), "SIG{signal}: {stdout}");
         assert_eq!(
             stdout,
-            "{\"verdict\": \"stopped\", \"reason\": \"interrupted\", \"profile\": \"dive\"}\n",
+            "{\"verdict\": \"stopped\", \"reason\": \"interrupted\", \"format\": \"dive-symbolic-terminal-report-v1\", \"profile\": \"dive\"}\n",
             "SIG{signal}"
         );
         assert_eq!(String::from_utf8(output.stderr)?, "");
@@ -107,7 +107,7 @@ fn a_time_limit_stops_the_check() -> Checked {
         assert_eq!(output.status.code(), Some(5), "{limit}");
         assert_eq!(
             String::from_utf8(output.stdout)?,
-            "{\"verdict\": \"stopped\", \"reason\": \"time limit\", \"profile\": \"dive\"}\n",
+            "{\"verdict\": \"stopped\", \"reason\": \"time limit\", \"format\": \"dive-symbolic-terminal-report-v1\", \"profile\": \"dive\"}\n",
             "{limit}"
         );
     }
