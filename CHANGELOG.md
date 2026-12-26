@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic checks accept a tuple assignment to a fixed function when the domain is exactly the tuple's positions.
 - Symbolic, compiled and bounded checks could report success after assigning a nonempty tuple, a nonempty record or a number to a function with an empty domain. They now check each such assignment.
 - Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.
 - Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
