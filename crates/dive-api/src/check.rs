@@ -472,7 +472,7 @@ fn admit_storage_request(req: &CheckRequest) -> Result<(), crate::ApiError> {
 /// # Errors
 /// [`crate::ApiError`] if the root file or the configuration cannot be read.
 pub fn check_file(req: &CheckRequest) -> Result<CheckReport, crate::ApiError> {
-    check_file_in(req, None, false, None, InitialStates::All)
+    check_file_in(req, None, FileMode::Ordinary, None, InitialStates::All)
 }
 
 /// Checks with Core under explicit strategy switches, as
@@ -486,7 +486,13 @@ pub fn check_file_core_opts(
     req: &CheckRequest,
     switches: &str,
 ) -> Result<CheckReport, crate::ApiError> {
-    check_file_in(req, None, false, Some(switches), InitialStates::All)
+    check_file_in(
+        req,
+        None,
+        FileMode::Ordinary,
+        Some(switches),
+        InitialStates::All,
+    )
 }
 
 /// Loads and checks files with TLC's configuration-first input error priority.
@@ -510,7 +516,7 @@ pub fn check_file_core_opts(
 /// # Errors
 /// [`crate::ApiError`] if the configuration or root file cannot be read.
 pub fn check_file_tlc_inputs(req: &CheckRequest) -> Result<CheckReport, crate::ApiError> {
-    check_file_in(req, None, true, None, InitialStates::All)
+    check_file_in(req, None, FileMode::ConfigFirst, None, InitialStates::All)
 }
 
 /// Runs the native pure-safety checkpoint/recovery slice. It refuses
@@ -540,13 +546,28 @@ pub fn check_file_checkpoint(
     req: &CheckRequest,
     checkpoint: &dive_runtime::checkpoint::Request,
 ) -> Result<CheckReport, crate::ApiError> {
-    check_file_in(req, Some(checkpoint), false, None, InitialStates::All)
+    check_file_in(
+        req,
+        Some(checkpoint),
+        FileMode::Ordinary,
+        None,
+        InitialStates::All,
+    )
+}
+
+/// Which configuration semantics a file check needs.
+#[derive(Clone, Copy)]
+pub(crate) enum FileMode {
+    Ordinary,
+    ConfigFirst,
+    /// Only the competing-failure search for an unreduced symbolic proof.
+    PropertyProof,
 }
 
 pub(crate) fn check_file_in(
     req: &CheckRequest,
     checkpoint: Option<&dive_runtime::checkpoint::Request>,
-    config_first: bool,
+    mode: FileMode,
     core_switches: Option<&str>,
     initial_states: InitialStates,
 ) -> Result<CheckReport, crate::ApiError> {
@@ -557,14 +578,12 @@ pub(crate) fn check_file_in(
     // stack, with no generation budget, as before.
     std::thread::scope(|scope| {
         match dive_core::spawn_worker(scope, || {
-            check_file_on_stack(req, checkpoint, config_first, core_switches, initial_states)
+            check_file_on_stack(req, checkpoint, mode, core_switches, initial_states)
         }) {
             Ok(thread) => thread
                 .join()
                 .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
-            Err(_) => {
-                check_file_on_stack(req, checkpoint, config_first, core_switches, initial_states)
-            }
+            Err(_) => check_file_on_stack(req, checkpoint, mode, core_switches, initial_states),
         }
     })
 }
@@ -576,7 +595,7 @@ pub(crate) fn check_file_in(
 fn check_file_on_stack(
     req: &CheckRequest,
     checkpoint: Option<&dive_runtime::checkpoint::Request>,
-    config_first: bool,
+    mode: FileMode,
     core_switches: Option<&str>,
     initial_states: InitialStates,
 ) -> Result<CheckReport, crate::ApiError> {
@@ -791,7 +810,7 @@ fn check_file_on_stack(
     };
     // TLC's Spec constructor parses ModelConfig before creating SpecProcessor
     // (tlaplus 94d0c50). Keep the file API's existing module-first order.
-    let config = if config_first {
+    let config = if matches!(mode, FileMode::ConfigFirst) {
         let cfg = crate::config::parse_config_file_in(&cfg_path, profile, &req.predicates)?;
         if !cfg.accepted() {
             report.phase = Phase::ConfigRejected(Box::new(cfg));
@@ -824,10 +843,16 @@ fn check_file_on_stack(
         Some(cfg) => cfg,
         None => crate::config::parse_config_file_in(&cfg_path, profile, &req.predicates)?,
     };
-    let Some(model) = cfg.config().cloned() else {
+    let Some(mut model) = cfg.config().cloned() else {
         report.phase = Phase::ConfigRejected(Box::new(cfg));
         return Ok(report);
     };
+    if matches!(mode, FileMode::PropertyProof) {
+        // The symbolic binder has checked the symmetry declaration.
+        // Its proof retains every labeling. Quotienting here could hide
+        // the very violation whose position we are checking (D-075).
+        model.symmetry = None;
+    }
     let ir = match dive_ir::lower(&analysis) {
         Ok(ir) => Arc::new(ir),
         Err(e) => {
@@ -3184,7 +3209,7 @@ mod evidence_controls {
                 ..req
             },
             None,
-            false,
+            FileMode::Ordinary,
             None,
             InitialStates::All,
         )

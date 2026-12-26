@@ -74,8 +74,11 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
         row.insert("profile", profile);
         hide_view_obligation(&mut row);
         if !not_applied.is_empty() {
-            let names = not_applied.iter().map(|name| Json::from(*name));
-            row.insert("not_applied", Json::Array(names.collect()));
+            let mut names: Vec<_> = not_applied.iter().map(|name| Json::from(*name)).collect();
+            if let Some(Json::Array(extra)) = row.get("not_applied") {
+                names.extend(extra.iter().cloned());
+            }
+            row.insert("not_applied", Json::Array(names));
         }
         outer(&row);
     };

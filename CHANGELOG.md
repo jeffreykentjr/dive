@@ -24,6 +24,7 @@ are in git history.
 - The symbolic strategies apply a cfg substitution for a standard operator, such as `Len <- M1`, where `WITH` names that operator.
 - The symbolic strategies read a configured value for `Nat` or `Int`, as in `Nat = {0, 1, 2}`. They refused it as `IR standard operator NaturalsNat`.
 - `dive check` counts one successor for a constant definition used as an action through `LET`, such as `LET m == G IN m` with `G == TRUE \/ TRUE`, as TLC does. It generated one for each disjunct.
+- `--property-proof` keeps symmetry reduction off when checking for an earlier failure. A real violation could disappear in that search and leave the proof without a trace.
 - A `--property-proof` of a violated invariant reports the failure `dive check` reports: another invariant, a deadlock or an evaluation error that comes first, with its trace and exit code. It reported the proved invariant. If a time or memory budget stops the search for the first failure, it reports the validated violation it found, with `core_search_stopped`.
 - A global cfg entry on a standard operator also reaches it where it is passed as an operator or named in `WITH`, when another `INSTANCE` copy of the operator is in use.
 - A global cfg substitution for a Java-implemented operator, such as `Len <- M1`, no longer applies to another `INSTANCE` copy of it, such as `I!Len`, as in TLC.

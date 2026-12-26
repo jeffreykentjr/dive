@@ -79,6 +79,11 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
         })()
         .map_err(|error| settle(&watch, error))?;
         let mut row = step.row;
+        // The proof checks every labeling, including during a search
+        // for an earlier failure (D-075). Report this per revision.
+        if input.symmetry.is_some() {
+            row.insert("not_applied", Json::Array(vec![Json::from("SYMMETRY")]));
+        }
         if let Some(finding) = &step.finding {
             // Whether a configured check besides the proved property could
             // end Core's search first.
