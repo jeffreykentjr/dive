@@ -19,13 +19,17 @@ pub(super) struct Failure {
     pub(super) root: Edge,
 }
 
-pub(super) fn check(failures: &[Failure], row: u64) -> Result<(), Error> {
+pub(super) fn check(failures: &[Failure], row: u64, depth: u64) -> Result<(), Error> {
     for failure in failures {
         if failure.dag.holds(failure.root, row) {
-            return Err(Error::refusal(format!(
+            let error = Error::refusal(format!(
                 "compiled search with a partial operator that can fail: {}",
                 failure.reason
-            )));
+            ));
+            return Err(match usize::try_from(depth) {
+                Ok(layer) => error.at_layer(layer),
+                Err(_) => error,
+            });
         }
     }
     Ok(())

@@ -163,6 +163,30 @@ fn check(
     )
     .map_err(|error| Error::refusal(format!("{FRONTEND}{}", error.message())))?;
     limits.check()?;
+    let result = check_source(request, revision, workers, watch, &source);
+    if let Err(error) = &result
+        && let Some(super::Diagnostic { mut row, trace }) =
+            super::confirmation(request, revision, &source, error, watch)?
+    {
+        let staged = if let Some(trace) = trace {
+            row.insert("witness_strategy", "core");
+            stage_trace(request.trace.as_deref(), &mut row, trace)?
+        } else {
+            None
+        };
+        return Ok((row, Status::Violation, staged));
+    }
+    result
+}
+
+fn check_source(
+    request: &CheckRequest,
+    revision: &Revision,
+    workers: u8,
+    watch: &Watch,
+    source: &super::super::BoundInput,
+) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
+    let limits = watch.limits();
     let input = &source.input;
     // Without a named layout the bind reads TypeInvariant, or else the
     // first configured invariant that declares one.
@@ -174,7 +198,7 @@ fn check(
         limits,
     ) {
         Err(refusal) if refusal.is_unsupported() => {
-            if let Some(row) = super::assumption(&source, &refusal) {
+            if let Some(row) = super::assumption(source, &refusal) {
                 limits.check()?;
                 return Ok((row, Status::Violation, None));
             }

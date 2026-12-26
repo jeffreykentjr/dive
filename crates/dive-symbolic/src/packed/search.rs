@@ -324,6 +324,9 @@ enum Halt {
 /// Extra data of a lowered program, empty for a flat search.
 #[derive(Clone, Copy, Default)]
 struct RowChecks<'a> {
+    /// Source layer, or zero for the initial emissions. Every worker
+    /// gets the same depth even when it takes only part of a layer.
+    depth: u64,
     weights: &'a [u64],
     invariant: &'a [Failure],
     action: &'a [Failure],
@@ -363,7 +366,7 @@ impl<'a> Wave<'a> {
     fn emit(&mut self, row: u64, weight: u64) -> Result<(), Error> {
         // Invariants and constraints run on a generated row even when
         // it is subsequently excluded by the constraint.
-        checked::check(self.checks.invariant, row)?;
+        checked::check(self.checks.invariant, row, self.checks.depth + 1)?;
         self.generated += u128::from(weight);
         if !self.program.admits(row) {
             // As TLC: the invariants are checked, and nothing else is done.
@@ -389,7 +392,7 @@ impl<'a> Wave<'a> {
     }
 
     fn expand(&mut self, row: u64) -> Result<(), Error> {
-        checked::check(self.checks.action, row)?;
+        checked::check(self.checks.action, row, self.checks.depth)?;
         if self.program.leaves(row) {
             self.left = true;
             return Ok(());
@@ -625,6 +628,7 @@ impl CheckedProgram {
     /// partial operator with its evaluation error.
     pub fn search_within(&self, workers: u8, rows: u64, limits: &Limits) -> Result<Outcome, Error> {
         let checks = RowChecks {
+            depth: 0,
             weights: &self.weighted.weights,
             invariant: &self.checks.invariant,
             action: &self.checks.action,
@@ -666,6 +670,7 @@ fn search_inner(
     let stop = AtomicBool::new(false);
     while !current.is_empty() {
         depth += 1;
+        let checks = RowChecks { depth, ..checks };
         wave = if current.len() > PARALLEL_ROWS && workers > 1 {
             let (width, wave) = parallel(program, checks, &seen, &current, spare, workers, limits)?;
             used = used.max(width);
