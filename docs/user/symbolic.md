@@ -348,7 +348,10 @@ times the size it has with one, so a large model holds more memory.
 A completed search reports exact `distinct` and `generated` counts and the
 breadth-first `depth`, as Core does. `generated` counts every initial state
 and every enabled action witness, including duplicates and self-loops. Counts
-above 2^53 are exact JSON integers.
+above 2^53 are exact JSON integers. If `Init` has no solutions, the
+search succeeds with zero generated states, distinct states and depth.
+If `Init` has solutions but the constraint excludes all of them, the
+search counts the generated initial states and reports depth one.
 
 A failing invariant or a deadlock gives a shortest counterexample, validated
 by replay, with `verdict: "invariant-violation"` or `"deadlock"`, the `depth`
