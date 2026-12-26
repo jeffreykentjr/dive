@@ -79,6 +79,11 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
         })()
         .map_err(|error| settle(&watch, error))?;
         let mut row = step.row;
+        // The proof checks every labeling, including during a search
+        // for an earlier failure (D-075). Report this per revision.
+        if input.symmetry.is_some() {
+            row.insert("not_applied", Json::Array(vec![Json::from("SYMMETRY")]));
+        }
         if let Some(finding) = &step.finding {
             // Whether a configured check besides the proved property could
             // end Core's search first.
@@ -129,12 +134,12 @@ fn validated(
         Ending::Deadlock => unproved(row),
         _ => competing,
     };
-    let trace = finding.trace.to_json();
-    let checked = || match (&request.mode, &finding.trace.ending) {
+    let mut trace = finding.trace.to_json();
+    let mut checked = || match (&request.mode, &finding.trace.ending) {
         (Mode::PropertyProof { property }, Ending::Invariant { .. }) => {
-            validate::validate_property_trace(revision, &trace, replay, property)
+            validate::validate_property_trace(revision, &mut trace, replay, property)
         }
-        _ => validate::validate_trace(revision, &trace, replay),
+        _ => validate::generated(revision, &mut trace, replay),
     };
     if undecided {
         // Core only decides which failure comes first: hold this one in case

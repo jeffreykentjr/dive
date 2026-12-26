@@ -1221,6 +1221,28 @@ fn a_specification_is_init_and_a_stuttering_next() -> Outcome<()> {
 }
 
 #[test]
+fn a_toolbox_specification_can_name_the_whole_temporal_formula() -> Outcome<()> {
+    let aliases = "Inner == Init /\\ [][Next]_vars\nOuter == Inner";
+    assert_eq!(check("Outer", aliases)?, Ok(()));
+    let partial = aliases.replace("[Next]_vars", "[Next]_x");
+    assert_eq!(
+        check("Outer", &partial)?,
+        Err("stuttering subscript omits variables".to_owned())
+    );
+    let doc = spec_document("Outer", aliases)?;
+    with_doc(&doc, &Base, &Limits::default(), |cx| {
+        let inner = cx.ir.root_def("Inner").ok_or("no Inner")?;
+        let replaced = atom(cx, &[Key::Int(1)]);
+        cx.model.overrides.insert(inner, replaced);
+        assert_eq!(
+            refusal(spec::check_specification(cx, "Spec"))?,
+            "expected Init and a stuttering Next action"
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn a_specification_name_must_be_one_top_level_definition() -> Outcome<()> {
     let doc = spec_document(r"Init /\ [][Next]_vars", "")?;
     with_doc(&doc, &Base, &Limits::default(), |cx| {

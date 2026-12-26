@@ -121,11 +121,18 @@ such as `n' = n + 1` taken once; run such a proof in the default profile
 other value is a usage error. Every row names its profile as
 `"profile": "dive"` or `"profile": "tlc"`.
 
-The configuration defaults to the module name with a `.cfg` extension;
-`--config FILE` names another. Each strategy prints one JSON object per line,
-one line per check, and exits with the [codes below](#exit-codes). Use
-`--output json` to specify the format explicitly. Core fallback under `auto`
-can also use Core's human report.
+The configuration defaults to the module name with a `.cfg` extension.
+Use `--config FILE` to name another. The named finite strategies print one
+JSON object per check by default. Use `--output human` for a readable result
+with the states and action labels of an inline counterexample.
+
+```sh
+dive check Receipts.tla --strategy symbolic --output human
+```
+
+Both formats use the same [exit codes](#exit-codes). With `--trace FILE`,
+the report gives the path and the file holds the JSON trace. Asking `auto`
+for human output selects Core.
 
 ## The finite layout
 
@@ -181,6 +188,11 @@ an inferred layout when a state leaves the chosen one.
 If `Init` has no solution, a complete assignment that a later test rules
 out can still supply the layout. The search admits no initial states.
 If `Init` offers no complete assignment, give a finite type invariant.
+In an ordinary symbolic search or bounded path check, each retry adds
+the values emitted by the first layer that left the layout. For example,
+if two counters always agree, an update enabled only when they differ
+does not widen the layout. Every retry checks the model again from
+`Init`. Induction and compiled checks can add values from other sources.
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
@@ -407,11 +419,17 @@ with a state-dependent member, such as `{{x}}`, is refused with
 `set-valued element with state-dependent members`.
 
 `INIT` and `NEXT`, or a `SPECIFICATION` of the form `Init /\ [][Next]_vars`
-covering every variable, are accepted. A `CONSTRAINT` limits which states are
+covering every variable, are accepted. A Toolbox configuration can name this
+formula through one or more definitions such as `ModelSpec == Spec`.
+A `CONSTRAINT` limits which states are
 expanded; invariants are still checked on every emitted state, so an excluded
-state can end a counterexample. `SYMMETRY` over up to six model values is
-supported. The report counts symmetry classes. `Init`, the constraint, the invariants and the actions must be symmetric on
-every state whose fields hold real values; an asymmetric one is refused as
+state can end a counterexample. The search can find tuple and record bounds
+under `SYMMETRY` in a configured invariant such as `TypeOK` even when
+`--type-invariant` is omitted. `SYMMETRY` over up to six model values is
+supported. The report counts symmetry classes. For this search,
+`Init`, the constraint, the invariants and the
+actions must be symmetric on every state whose fields hold real values.
+An asymmetric one is refused as
 `asymmetric Init, constraint or invariant` or `asymmetric action witnesses`.
 
 For a single safety search with four to six interchangeable indices and
@@ -466,6 +484,38 @@ invariant, possibly at a smaller depth. See
 prefix counts. `--trace FILE` writes the validated trace to a file instead of
 the row; `dive validate-trace` reads it.
 
+A symbolic trace can name the action that takes one state to the next.
+Look at `action` on the destination state. For a step of `Move(2)`,
+`name` is `Move` and `location` gives the call with its arguments and
+source location, as in Core. For split actions with encodable bindings,
+the symbolic checker also lists them by name in `parameters`.
+
+The checker tests the split actions on each concrete pair of states and
+uses the first pure action it finds to be true. Several actions can
+describe the same step. The initial state has no incoming action. A step
+without an identifiable pure action can also lack a label, for example
+when a temporal trace stutters. Independent validation checks the behavior
+against the specification. The location and parameter display are
+informational.
+
+If a bit-level search stops or refuses after it starts expanding
+layers, the terminal row includes `progress`. The sample gives the
+one-based `depth`, the number of `admitted_states` reached through
+that layer and the number of decision `nodes` held. It counts state
+assignments after the constraint. A reduced search counts one representative
+per class. The first expansion supplies a sample. The supervisor requests another each second.
+A refusal updates the sample through the last layer ready to expand.
+A stop can leave an earlier sample. Retrying a layout or starting another
+revision clears the sample. These numbers describe a partial search.
+They do not establish a result.
+
+During a long symbolic check the command prints elapsed time to standard
+error every 30 seconds. It includes resident memory in bytes where the
+system reports it. A bit-level forward search adds its latest sampled
+depth, admitted states and decision nodes. A bounded path search shows
+path depth and nodes. The progress lines leave standard output available
+for results.
+
 ### Partial operators in reached states
 
 A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a
@@ -475,8 +525,11 @@ symbolic search does the same: it refuses with the operator's reason, such
 as `CHOOSE with no element satisfying its predicate`, only when a reached
 state meets the operator's failing states, and otherwise reports Core's
 counts. A successor that a `CONSTRAINT` excludes counts as reached here:
-`dive check` reads its invariants without expanding it. A choice of the one
-lit flag, which fails only where no flag is lit, is answered when no execution turns every flag off. When a layer has a
+`dive check` reads its invariants without expanding it. This includes an integer used as a Boolean
+operand in an `IF` arm. For example, when `x = 2` is excluded by a state
+constraint, an assignment can use `IF x # 2 THEN y ELSE y /\ ready`
+without evaluating the invalid conjunction on the excluded row.
+A choice of the one lit flag, which fails only where no flag is lit, is answered when no execution turns every flag off. When a layer has a
 deadlock and a successor of the layer reaches a failing invariant, `dive
 check` reports whichever its search meets first, so the search refuses. The
 refusal says only that a reached state hits the operator; `dive check`
@@ -485,14 +538,22 @@ reports it. When the model is refused for another reason while it is read,
 and an initial state already meets a partial operator's failure, the
 refusal names the operator, which is what `dive check` reports.
 
+An action constraint is read only on a step that `Next` emits, after the
+successor passes the state constraints and the step passes every earlier
+action constraint. A division by zero on a step skipped here does not
+stop the search. TLC still checks the successor's invariants even when
+a constraint excludes it.
+
 The other exact routes check the states they reason about: a recheck its
 reused layers too, `--prove-inductive` its candidate, named induction its
 candidate's states and every legal state for the invariants, and
-`--property-proof` its closure. `--strategy compiled` keeps no diagrams of
-the reached states, so it refuses such a model with `compiled search with a
-partial operator that can fail:` and the operator's reason, and `auto` takes
-the diagram search instead. Symmetry and replay fixtures refuse it the same
-way.
+`--property-proof` its closure. `--strategy compiled` checks invariant and
+constraint errors on every generated row, even a row a constraint excludes.
+It checks action errors only on rows it expands. If it reaches an error, it
+refuses with `compiled search with a partial operator that can fail:` and
+the operator's reason. Symmetry and replay fixtures still refuse a possible
+failure anywhere in the layout. `auto` uses the diagram search when these
+checks are needed.
 
 ### Records and sets as whole values
 
@@ -692,6 +753,12 @@ fails, it computes a closed predicate over the variables the property depends
 on, or finds a concrete counterexample. The row has format
 `dive-property-proof-v1` and names the `property`.
 
+A property proof checks the full model even with `SYMMETRY`. The search
+for an earlier failure also keeps the original states. If renaming processes
+changes the invariant, the proof can expose a violation that TLC skips with
+symmetry reduction. Compare with TLC after removing `SYMMETRY`
+([D-075](../tlc-differences.md#d-075-property-proofs-check-unreduced-states)).
+
 A counterexample from a property proof is validated against the proved
 invariant alone. `dive validate-trace` on its `--trace` file with the full
 config can fail, because another invariant breaks earlier in the trace.
@@ -755,12 +822,19 @@ indexed by the state. From 33 bits, a model with proved index symmetry over two
 to six interchangeable lanes indexes it by the orbit; any other keeps the
 states it reaches in a hash set, which shares the bitset's half of
 `--max-memory` and stops with `compiled state bitset exceeds available memory`
-beyond it. Under `SYMMETRY` it takes only model values that index functions or sets
-directly; model values in scalar fields, records, or set members used as indexes
-are refused, and `--strategy symbolic` counts them. It needs complete `Init` and `Next` and supports configured invariants,
+beyond it. Under `SYMMETRY`, a model value can appear in a scalar field or
+inside a set used as a function key. When swapping index lanes cannot
+represent the symmetry, the checker verifies each generator and uses
+the smallest packed state among all its images as the orbit key. A
+counterexample keeps the actual states connected by each step. It needs complete `Init` and `Next` and supports configured invariants,
 deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
 is generated and has its invariants checked, and is neither counted as distinct
 nor expanded. No compiler or toolchain is used.
+
+If an assignment can leave a declared layout, the search first tries to
+infer a layout that includes the destination. If this fails, it can still
+use the declared layout when no expanded state emits such an assignment.
+A reached escape stops the search before it uses the incomplete layer.
 
 A packed program holds up to 512 guarded updates. When more than 512 action
 witnesses expand to the same 512 or fewer guard and update pairs, the search
@@ -852,6 +926,13 @@ says `CHECK_DEADLOCK FALSE`, deadlock. Each answer is an entry of
 excludes every initial state there is no behavior: after their invariants are
 checked, the row is `success` with `distinct: 0`, as TLC reports, and no
 induction step is run.
+
+If a timeout, interruption or refusal ends the check after it has
+answered a bound, the terminal row keeps those answers in
+`completed_bounds`. For example, a bad operation at step four can leave
+completed answers for steps one and two. Retrying a larger layout
+discards the previous attempt's answers. A partial run never proves
+the model or issues a path receipt for the unfinished query.
 
 To save an execution even when every checked state is safe, use
 `--example-trace FILE` with a path bound. For example,
@@ -1053,7 +1134,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
-| `not_applied` | Configuration statements the check accepted and did not apply: `ALIAS`, so a counterexample holds the states themselves; `VIEW`, so every state is visited ([D-067](../tlc-differences.md#d-067-symbolic-checks-do-not-apply-view)) |
+| `not_applied` | Lists unused options. The checker ignores `ALIAS` to show the original states and `VIEW` to keep all states distinct ([D-067](../tlc-differences.md#d-067-symbolic-checks-do-not-apply-view)). Property proofs also list `SYMMETRY` when they keep every labeling ([D-075](../tlc-differences.md#d-075-property-proofs-check-unreduced-states)). |
 | `ending`, `trace` or `trace_file`, `trace_validated` | The counterexample, always validated |
 | `strategy` | The route that ran. `auto` reports its selected finite strategy |
 | `reused`, `reused_layer_images` | Reuse across `--recheck` revisions |

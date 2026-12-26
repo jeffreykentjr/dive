@@ -11,17 +11,80 @@
 
 use std::sync::Arc;
 
-use crate::bdd::Manager;
+use crate::bdd::{Bdd, Manager};
 use crate::error::{Error, LayoutExit, require};
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
-use crate::model::{Bound, Cx};
+use crate::model::{Bound, Cx, Path};
+use crate::ordered::OrderedMap;
 use crate::path::{self, InferredPathDialect};
 use crate::property::infer;
+use crate::pyrepr::Key;
 use crate::report::Row;
 use crate::search;
 use crate::temporal;
 use crate::witness::Trace;
+
+/// Values outside one trial's layout, indexed by the exact sources
+/// emitting them. Several fields can leave on the same guard.
+#[derive(Debug, Default)]
+pub(crate) struct Growth {
+    by_source: OrderedMap<Bdd, Vec<(String, Key)>>,
+}
+
+impl Growth {
+    /// An encoded state only matters if it occurs in a reached layer.
+    /// Keep the terms separate, without building their union or testing
+    /// each one against the Cartesian product of all the fields.
+    pub(crate) fn record(
+        &mut self,
+        cx: &mut Cx<'_>,
+        path: &Path,
+        outside: &OrderedMap<Key, Bdd>,
+        guard: &Bdd,
+    ) -> Result<(), Error> {
+        if outside.is_empty() {
+            return Ok(());
+        }
+        let Some(Key::Model(name)) = path.first() else {
+            return Err(Error::Bug("a layout path without its variable".to_owned()));
+        };
+        for (key, predicate) in outside.iter() {
+            let sources = cx.manager.and(guard, predicate)?;
+            if cx.manager.is_false(&sources) {
+                continue;
+            }
+            let entries = self.by_source.get_or_insert_with(sources.clone(), Vec::new);
+            if entries.is_empty() {
+                cx.model.record_escaped(cx.manager, sources);
+            }
+            let value = (name.clone(), infer::escape_key(cx, path, key));
+            if !entries.contains(&value) {
+                entries.push(value);
+            }
+        }
+        Ok(())
+    }
+
+    /// Collect every escaped value at the first layer needing a wider
+    /// layout, including those of steps whose destination is excluded.
+    pub(crate) fn at(&self, manager: &mut Manager, layer: &Bdd) -> Result<infer::Escapes, Error> {
+        let mut alternatives = infer::Escapes::new();
+        for (sources, values) in self.by_source.iter() {
+            let hit = manager.and(layer, sources)?;
+            if manager.is_false(&hit) {
+                continue;
+            }
+            for (name, key) in values {
+                let keys = alternatives.get_or_insert_with(name.clone(), Vec::new);
+                if !keys.contains(key) {
+                    keys.push(key.clone());
+                }
+            }
+        }
+        Ok(alternatives)
+    }
+}
 
 /// The most layouts one check searches. Every trial adds an alternative to
 /// some field, so a counter needs one trial per value; a field holds at most
@@ -39,7 +102,7 @@ pub fn search(
     image_threads: usize,
     limits: &Limits,
 ) -> Result<(Row, Option<Trace>), Error> {
-    over_layouts(input, limits, |cx| {
+    trials(input, limits, true, |cx| {
         cx.image_threads = image_threads;
         let (mut row, mut trace) = search::step(cx)?;
         if trace.is_none() && !input.temporal.is_empty() {
@@ -72,6 +135,15 @@ pub fn search(
 pub fn over_layouts<T>(
     input: &SymbolicInput,
     limits: &Limits,
+    attempt: impl FnMut(&mut Cx<'_>) -> Result<T, Error>,
+) -> Result<T, Error> {
+    trials(input, limits, false, attempt)
+}
+
+fn trials<T>(
+    input: &SymbolicInput,
+    limits: &Limits,
+    reached_only: bool,
     mut attempt: impl FnMut(&mut Cx<'_>) -> Result<T, Error>,
 ) -> Result<T, Error> {
     require(input.symmetry.is_none(), "symmetry over an inferred layout")?;
@@ -80,7 +152,7 @@ pub fn over_layouts<T>(
     for _ in 0..TRIALS {
         limits.check()?;
         let mut manager = Manager::new(limits)?;
-        let dialect = Box::new(InferredPathDialect::over(layout.take()));
+        let dialect = Box::new(InferredPathDialect::over(layout.take(), reached_only));
         let mut bound = path::bind_path(&mut manager, input, None, dialect, limits)?;
         let outcome = {
             let ir = Arc::clone(&bound.model.doc.ir);

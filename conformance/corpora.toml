@@ -129,6 +129,13 @@ path = "conformance/corpus/symbolic-symmetry"
 license = "MIT"
 layout = "examples-manifest"
 
+# An asymmetric invariant with and without symmetry reduction.
+[[corpus]]
+id = "symbolic-proof-symmetry"
+path = "conformance/corpus/symbolic-proof-symmetry"
+license = "MIT"
+layout = "examples-manifest"
+
 # Inductive steps run by TLC from every state satisfying the candidate, the
 # independent answer for symbolic induction proofs.
 [[corpus]]
@@ -930,6 +937,13 @@ layout = "examples-manifest"
 [[corpus]]
 id = "symbolic-action"
 path = "conformance/corpus/symbolic-action"
+license = "MIT"
+layout = "examples-manifest"
+
+# Reading action constraints in order and only on eligible steps.
+[[corpus]]
+id = "symbolic-action-partials"
+path = "conformance/corpus/symbolic-action-partials"
 license = "MIT"
 layout = "examples-manifest"
 

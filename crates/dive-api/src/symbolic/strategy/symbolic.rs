@@ -77,6 +77,10 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
     let options = options(request)?;
     let mut engine = Session::new(watch.limits().clone());
     for (index, revision) in request.revisions.iter().enumerate() {
+        // A refusal during export belongs to this revision too.
+        if let Some(progress) = &request.budget.search_progress {
+            progress.clear();
+        }
         let started = Instant::now();
         let module = printed(index, &revision.module);
         let config = printed(index, &revision.config);
@@ -255,8 +259,7 @@ fn validated(
     finding: &Finding,
 ) -> Result<(), Error> {
     let mut trace = validate::candidate(revision, finding.trace.to_json());
-    while let Err(report) =
-        validate::validate_trace(revision, &trace, Replay::of(request.profile()))
+    while let Err(report) = validate::generated(revision, &mut trace, Replay::of(request.profile()))
     {
         if !named(&mut trace, &report) {
             return Err(Error::Bug(format!(

@@ -103,6 +103,17 @@ pub struct Query<'a> {
 }
 
 impl Query<'_> {
+    /// The requested depths and the last layer needed for the induction step too.
+    fn layer_bounds(&self) -> Result<(Vec<u32>, u32), Error> {
+        let bounds = self.sorted_bounds();
+        let last = bounds
+            .last()
+            .copied()
+            .ok_or_else(|| Error::refusal(NO_BOUNDS))?
+            .max(self.k_induction.unwrap_or(0));
+        Ok((bounds, last))
+    }
+
     /// The bounds in increasing order, each once: `sorted(set(bounds))`.
     #[must_use]
     pub fn sorted_bounds(&self) -> Vec<u32> {
@@ -170,6 +181,8 @@ impl Dialect for PathDialect {
 pub struct InferredPathDialect {
     /// The layout of this trial; `None` reads it from `Init`.
     inferred: Option<Types>,
+    /// Only searches expanding exact reached layers may filter growth.
+    growth: Option<RefCell<crate::inferred::Growth>>,
     /// The alternatives enabled assignments leave the layout for.
     escapes: RefCell<infer::Escapes>,
     /// The encoded states, once an escape needs them.
@@ -178,9 +191,10 @@ pub struct InferredPathDialect {
 
 impl InferredPathDialect {
     /// The dialect of the trial over `inferred`; `None` reads `Init`.
-    pub(crate) fn over(inferred: Option<Types>) -> Self {
+    pub(crate) fn over(inferred: Option<Types>, reached_only: bool) -> Self {
         Self {
             inferred,
+            growth: reached_only.then(RefCell::default),
             ..Self::default()
         }
     }
@@ -239,6 +253,10 @@ impl Dialect for InferredPathDialect {
         let Some(guard) = guard else {
             return Ok(false);
         };
+        if let Some(growth) = &self.growth {
+            growth.borrow_mut().record(cx, path, outside, guard)?;
+            return Ok(true);
+        }
         for sources in infer::escape(cx, &self.domain, &self.escapes, path, outside, guard, false)?
         {
             cx.model.record_escaped(cx.manager, sources);
@@ -531,6 +549,19 @@ fn python_equal(left: &Json, right: &Json) -> bool {
     }
 }
 
+/// On an escape, record just the values needed to retry this layer.
+/// Other layouts and induction keep the full relation's alternatives.
+pub(crate) fn leaves_layout(cx: &mut Cx<'_>, admitted: &Bdd) -> Result<bool, Error> {
+    let leaving = cx.model.leaves_layout(cx.manager, admitted)?;
+    if leaving
+        && let Some(dialect) = cx.dialect.as_any().downcast_ref::<InferredPathDialect>()
+        && let Some(growth) = &dialect.growth
+    {
+        *dialect.escapes.borrow_mut() = growth.borrow().at(cx.manager, admitted)?;
+    }
+    Ok(leaving)
+}
+
 /// The admitted states of `layer` and their successors under every action:
 /// `bounded_path`'s `image`.
 fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, TrialError> {
@@ -541,7 +572,7 @@ fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, TrialError> 
             .check_action_partials(cx.manager, &admitted)
             .map_err(TrialError::induction_partial)?;
     }
-    if cx.model.leaves_layout(cx.manager, &admitted)? {
+    if leaves_layout(cx, &admitted)? {
         return Err(Error::LeavesLayout(LayoutExit::PathSource).into());
     }
     let next = schedule::forward(cx, &admitted)?;
@@ -835,12 +866,16 @@ pub fn test_action(input: &SymbolicInput, limits: &Limits) -> Result<Option<Trac
 fn completed_bound(cx: &mut Cx<'_>, admitted: &Bdd, depth: u32) -> Result<Json, Error> {
     let states = count::state_count(cx, admitted)?;
     let executions = if states.is_zero() { "unsat" } else { "sat" };
-    Ok(Json::object([
+    let bound = Json::object([
         ("path_bound", Json::from(u64::from(depth))),
         ("admitted_states", Json::from(Count(states))),
         ("bad_prefix", Json::from("unsat")),
         ("executions", Json::from(executions)),
-    ]))
+    ]);
+    if let Some(progress) = &cx.limits.path_progress {
+        progress.bounds().push(bound.clone());
+    }
+    Ok(bound)
 }
 
 /// The answer of a path that ends in `bad` of its last layer: the failing
@@ -883,6 +918,31 @@ fn no_behavior(cx: &mut Cx<'_>, layers: &[Bdd], completed: &[Json]) -> Result<Op
     Ok(Some(row))
 }
 
+/// Completed bounds of the current layout of one path check.
+/// Clones observe the same query. A retry discards the previous trial.
+/// The supervisor can read this after stopping a worker, even if the
+/// worker has not returned from a long operation yet.
+#[derive(Clone, Debug, Default)]
+pub struct Progress(Arc<std::sync::Mutex<Vec<Json>>>);
+
+impl Progress {
+    /// A snapshot in the same format as the row's `completed_bounds`.
+    #[must_use]
+    pub fn completed(&self) -> Vec<Json> {
+        self.bounds().clone()
+    }
+
+    fn bounds(&self) -> std::sync::MutexGuard<'_, Vec<Json>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(crate) fn clear(&self) {
+        self.bounds().clear();
+    }
+}
+
 /// The layers, the bounds they answer and the induction step:
 /// `bounded_path`'s `solve`. Returns the row, a counterexample candidate and the seconds of
 /// each completed depth.
@@ -893,12 +953,7 @@ fn layers(
     example: Option<&mut Option<Json>>,
 ) -> Result<(Row, Option<Trace>, Vec<f64>), TrialError> {
     let initial = cx.model.initial.clone();
-    let bounds = query.sorted_bounds();
-    let last = bounds
-        .last()
-        .copied()
-        .ok_or_else(|| Error::refusal(NO_BOUNDS))?
-        .max(query.k_induction.unwrap_or(0));
+    let (bounds, last) = query.layer_bounds()?;
     let mut layers = vec![initial];
     let mut completed: Vec<Json> = Vec::new();
     let mut timings = Vec::new();
@@ -942,6 +997,9 @@ fn layers(
         // anything it reports from the layer's steps.
         let constraint = cx.model.constraint.clone();
         let admitted = cx.manager.and(&layer, &constraint)?;
+        if let Some(progress) = &cx.limits.search_progress {
+            progress.path_layer(depth, cx.manager);
+        }
         cx.model.check_action_partials(cx.manager, &admitted)?;
         if let Some(deadlocked) = &deadlocked {
             let bad = cx.manager.and(&layer, deadlocked)?;
@@ -1053,6 +1111,7 @@ pub fn check_with_example(
     clock: &mut dyn FnMut() -> f64,
     capture: bool,
 ) -> Result<Answer, Error> {
+    limits.discard_bounds();
     admit(input)?;
     if let Some(type_invariant) = query.type_invariant {
         let started = clock();
@@ -1134,6 +1193,7 @@ pub fn check_with_example(
 ///
 /// The new manager's refusal of `limits`.
 fn fresh(manager: &mut Manager, binds: &mut usize, limits: &Limits) -> Result<(), Error> {
+    limits.discard_bounds();
     if *binds > 0 {
         *manager = Manager::new(limits)?;
     }
@@ -1173,13 +1233,13 @@ fn inferred(
         // Each trial builds its own relation; the row reports the last one,
         // as `bounded_path.py` does.
         let started = clock();
-        let dialect = Box::new(InferredPathDialect {
-            inferred: layout.take(),
-            ..InferredPathDialect::default()
-        });
+        let dialect = Box::new(InferredPathDialect::over(
+            layout.take(),
+            query.k_induction.is_none(),
+        ));
         let mut bound = bind_path(manager, input, None, dialect, limits)?;
         match answer(manager, &mut bound, query, limits, clock, started, capture) {
-            Err(TrialError::Other(Error::LeavesLayout(_))) => {}
+            Err(TrialError::Other(Error::LeavesLayout(_))) => limits.discard_bounds(),
             done => return done.map_err(Error::from),
         }
         escaped = bound

@@ -66,8 +66,12 @@ fn proof(dir: &Path, property: &str) -> Result<(Status, Row), Box<dyn std::error
     request.mode = symbolic::Mode::PropertyProof {
         property: property.to_owned(),
     };
+    check(&request)
+}
+
+fn check(request: &CheckRequest) -> Result<(Status, Row), Box<dyn std::error::Error>> {
     let mut rows = Vec::new();
-    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    let outcome = symbolic::check(request, &mut |row| rows.push(row.clone()))?;
     let Outcome::Done(status) = outcome else {
         return Err(format!("no rows: {outcome:?}").into());
     };
@@ -248,6 +252,152 @@ fn a_violated_property_reports_what_core_finds_first() -> Checked {
             "{name}: {row:?}"
         );
     }
+    Ok(())
+}
+
+/// The property proof checks all labelings (D-075). With a second
+/// invariant configured it asks Core which failure comes first. That
+/// search must retain the labeling where IA fails too.
+#[test]
+fn the_first_failure_of_a_property_proof_keeps_asymmetric_states() -> Checked {
+    use dive_api::symbolic::{ExitStatus, Mode, Replay};
+
+    const PAIR: &str = "symbolic-proof-symmetry/specifications/Asymmetric";
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
+    let golden = |cfg: &str| -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+        let file = root.join(format!(
+            "golden/tlc-2026.10.06.014338/{PAIR}/{cfg}.cfg.json"
+        ));
+        let report: serde_json::Value = serde_json::from_slice(&std::fs::read(file)?)?;
+        Ok(report["result"].clone())
+    };
+    let full = golden("Unreduced")?;
+    assert_eq!(full["verdict"], "safety-violation");
+    assert_eq!(golden("Reduced")?["verdict"], "success");
+    let dir = root.join("corpus").join(PAIR);
+    let module = dir.join("Asymmetric.tla");
+    for cfg in ["Reduced", "Unreduced"] {
+        let config = dir.join(format!("{cfg}.cfg"));
+        let mut request = CheckRequest::new(module.clone(), config.clone(), Strategy::Symbolic);
+        request.proof_key = ProofKey::None;
+        request.type_invariant = Some("TypeOK".into());
+        if cfg == "Reduced" {
+            let (status, row) = check(&request)?;
+            assert_eq!(status, Status::Unsupported);
+            assert_eq!(
+                text(&row, "reason"),
+                Some("asymmetric Init, constraint or invariant")
+            );
+        }
+        request.mode = Mode::PropertyProof {
+            property: "IA".into(),
+        };
+        let (status, row) = check(&request)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        if cfg == "Reduced" {
+            assert_eq!(names(&row, "not_applied"), ["SYMMETRY"]);
+        } else {
+            assert!(row.get("not_applied").is_none());
+        }
+        let mut exit = ExitStatus::default();
+        exit.observe(&row);
+        assert_eq!(
+            exit.code(status, dive_api::ExitConvention::Tlc),
+            full["exit_code"]
+        );
+        let result: serde_json::Value = serde_json::from_str(&row.dumps()?)?;
+        assert_eq!(result["ending"]["name"], full["violated_property"]);
+        assert_eq!(result["depth"], full["trace"]["length"]);
+        assert_eq!(result["trace_validated"], true);
+        let revision = request.revisions.first().ok_or("missing proof revision")?;
+        symbolic::validate_trace(
+            revision,
+            row.get("trace").ok_or("no trace")?,
+            Replay::Default,
+        )?;
+
+        request.compat_tlc = true;
+        let (status, row) = check(&request)?;
+        assert_eq!(status, Status::Unsupported);
+        assert_eq!(
+            text(&row, "reason"),
+            Some("CHOOSE over names in TLC's intern order")
+        );
+    }
+    Ok(())
+}
+
+/// Naming the distinguished counter directly also lets the TLC profile
+/// check the violation. Depending on the name, the reduced TLC run can
+/// either find the violation or miss it.
+#[test]
+fn both_profiles_replay_the_counterexample_with_a_named_counter() -> Checked {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/symbolic-proof-symmetry/specifications/Asymmetric");
+    let source = std::fs::read_to_string(base.join("Asymmetric.tla"))?
+        .replace("MODULE Asymmetric", "MODULE M")
+        .replace("CONSTANT P", "CONSTANTS P, Focus")
+        .replace(r"(CHOOSE x \in P : TRUE)", "Focus");
+    let cfg = std::fs::read_to_string(base.join("Reduced.cfg"))?;
+    let dir = folder("named-counter")?;
+    for focus in ["p1", "p2"] {
+        write(&dir.0, &source, &format!("{cfg}CONSTANT Focus = {focus}\n"))?;
+        for compat_tlc in [false, true] {
+            let mut request =
+                CheckRequest::new(dir.0.join("M.tla"), dir.0.join("M.cfg"), Strategy::Symbolic);
+            request.compat_tlc = compat_tlc;
+            request.proof_key = ProofKey::None;
+            request.type_invariant = Some("TypeOK".into());
+            request.mode = symbolic::Mode::PropertyProof {
+                property: "IA".into(),
+            };
+            let (status, row) = check(&request)?;
+            assert_eq!(status, Status::Violation, "{focus}: {row:?}");
+            assert_eq!(names(&row, "not_applied"), ["SYMMETRY"]);
+            assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+            assert_eq!(row.get("depth"), Some(&Json::from(2_usize)));
+            assert_eq!(
+                row.get("ending").and_then(|e| e.get("name")),
+                Some(&Json::from("IA"))
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The declaration changes between revisions. Only the proof that sees
+/// it should list it, alongside the existing ALIAS notice.
+#[test]
+fn a_property_proof_reports_symmetry_per_revision() -> Checked {
+    let dir = folder("unreduced")?;
+    let base = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/symbolic-proof-symmetry/specifications/Asymmetric");
+    let source = std::fs::read_to_string(base.join("Asymmetric.tla"))?
+        .replace("MODULE Asymmetric", "MODULE M")
+        .replace("====", "Shown == [counters |-> f]\n====");
+    let cfg =
+        std::fs::read_to_string(base.join("Unreduced.cfg"))?.replace("INVARIANT IA", "ALIAS Shown");
+    write(&dir.0, &source, &cfg)?;
+    let second = dir.0.join("Second.cfg");
+    std::fs::write(&second, format!("{cfg}SYMMETRY Sym\n"))?;
+    let module = dir.0.join("M.tla");
+    let mut request = CheckRequest::new(module.clone(), dir.0.join("M.cfg"), Strategy::Symbolic);
+    request.proof_key = ProofKey::None;
+    request.type_invariant = Some("TypeOK".into());
+    request.mode = symbolic::Mode::PropertyProof {
+        property: "TypeOK".into(),
+    };
+    request
+        .revisions
+        .push(symbolic::Revision::new(module, second));
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    assert_eq!(outcome, Outcome::Done(Status::Success), "{rows:?}");
+    let [first, second] = rows.as_slice() else {
+        return Err("missing proof revision".into());
+    };
+    assert_eq!(names(first, "not_applied"), ["ALIAS"]);
+    assert_eq!(names(second, "not_applied"), ["ALIAS", "SYMMETRY"]);
     Ok(())
 }
 

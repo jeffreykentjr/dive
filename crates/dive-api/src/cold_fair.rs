@@ -141,6 +141,12 @@ fn check(request: &CheckRequest, selection: InitialStates) -> Result<Report, Api
         store: Store::Exact,
         ..request.clone()
     };
-    crate::check::check_file_in(&request, None, false, None, selection)
-        .map(|inner| Report { inner, selection })
+    crate::check::check_file_in(
+        &request,
+        None,
+        crate::check::FileMode::Ordinary,
+        None,
+        selection,
+    )
+    .map(|inner| Report { inner, selection })
 }
