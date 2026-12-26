@@ -53,6 +53,7 @@ Finite strategies:\n\
     --write-predicate FILE | --verify-predicate FILE\n\
     --recheck MODULE CFG         check another revision with symbolic (repeatable)\n\
     --refine-domains             learn set members for the symbolic layout\n\
+    --max-error N [--view NAME]  return up to N distinct failing symbolic paths\n\
     --simulate [--seed N]        sample one symbolic path without proving a bound\n\
     --example-trace FILE         save a validated symbolic-path example or counterexample\n\
     --trace FILE                 write a validated counterexample\n\

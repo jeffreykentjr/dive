@@ -83,6 +83,7 @@ configuration's (both, to replace a SPECIFICATION)
 --write-predicate FILE | --verify-predicate FILE
 --recheck MODULE CFG         check another revision with symbolic (repeatable)
 --refine-domains             learn set members for the symbolic layout
+--max-error N [--view NAME]  return up to N distinct failing symbolic paths
 --simulate [--seed N]        sample one symbolic path without proving a bound
 --example-trace FILE         save a validated symbolic-path example or counterexample
 --trace FILE                 write a validated counterexample

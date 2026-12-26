@@ -355,6 +355,10 @@ pub struct CheckRequest {
     /// Sample one symbolic path with this seed, validating the sampled word.
     /// Requires exactly one bound and excludes induction and receipts.
     pub simulation_seed: Option<i64>,
+    /// Maximum number of distinct failing paths to return, shortest first.
+    pub max_error: Option<u32>,
+    /// Variable or nullary state operator observed at each step of a failing path.
+    pub view: Option<String>,
     /// The resource budget.
     pub budget: Budget,
     /// The local proof key.
@@ -394,6 +398,8 @@ impl CheckRequest {
             trace: None,
             example_trace: None,
             simulation_seed: None,
+            max_error: None,
+            view: None,
             budget: Budget::default(),
             proof_key: ProofKey::default(),
             ablation: Ablation::default(),

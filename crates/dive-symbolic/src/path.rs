@@ -22,6 +22,7 @@
 //! Ported from `scripts/symbolic/bounded_path.py` (`PathModel`, `image`,
 //! `induction_step`, `solve`, and the pure part of `check`).
 
+mod enumerate;
 mod simulation;
 
 use std::any::Any;
@@ -264,6 +265,9 @@ pub struct Answer {
     pub result: Row,
     /// The counterexample candidate of a violated bound.
     pub trace: Option<Trace>,
+    /// Further paths from [`enumerate`]. Every path, including the
+    /// first one in `trace`, still requires independent validation.
+    pub additional: Vec<Trace>,
     /// A behavior requested by [`check_with_example`], only on a run
     /// without a violation and with an admitted initial state.
     pub example: Option<Json>,
@@ -1000,9 +1004,10 @@ pub fn check_with_example(
 }
 
 #[derive(Clone, Copy)]
-enum Mode {
+enum Mode<'a> {
     Check { capture: bool },
     Simulate(i64),
+    Enumerate(Enumeration<'a>),
 }
 
 /// Samples a single path through the BDD relation. A sampled behavior or
@@ -1039,13 +1044,68 @@ pub fn simulate(
     execute(manager, input, query, limits, clock, Mode::Simulate(seed))
 }
 
+/// Which distinct counterexamples to collect from a bounded path check.
+#[derive(Clone, Copy, Debug)]
+pub struct Enumeration<'a> {
+    /// Stop after finding this many different paths.
+    pub limit: u32,
+    /// Optional state variable or state operator compared at every depth.
+    pub view: Option<&'a str>,
+}
+
+/// Collects the shortest different paths ending in a failed invariant,
+/// initial property or deadlock. The caller must independently replay each.
+///
+/// # Errors
+///
+/// As [`check`], also for incompatible proof options, action properties,
+/// invalid views, and view values with no supported equality.
+///
+/// ```no_run
+/// # fn collect(input:&dive_symbolic::SymbolicInput, query:&dive_symbolic::path::Query<'_>) -> Result<(),dive_symbolic::Error> {
+/// use dive_symbolic::{Limits,bdd::Manager,path};
+/// let limits=Limits::default();
+/// let mut manager=Manager::new(&limits)?;
+/// let answer=path::enumerate(&mut manager,input,query,&limits,&mut || 0.0,
+///     path::Enumeration {limit:3,view:Some("Observed")})?;
+/// # let _ = answer;
+/// # Ok(())
+/// # }
+/// ```
+pub fn enumerate(
+    manager: &mut Manager,
+    input: &SymbolicInput,
+    query: &Query<'_>,
+    limits: &Limits,
+    clock: &mut dyn FnMut() -> f64,
+    options: Enumeration<'_>,
+) -> Result<Answer, Error> {
+    require(
+        options.limit > 0 && query.bounds.len() == 1 && query.k_induction.is_none(),
+        "counterexample enumeration requires a positive limit and one bound without induction",
+    )?;
+    require(
+        input.step_properties.as_ref().is_none_or(Vec::is_empty)
+            && input.action_constraints.is_empty(),
+        "counterexample enumeration with action properties or action constraints",
+    )?;
+    execute(
+        manager,
+        input,
+        query,
+        limits,
+        clock,
+        Mode::Enumerate(options),
+    )
+}
+
 fn execute(
     manager: &mut Manager,
     input: &SymbolicInput,
     query: &Query<'_>,
     limits: &Limits,
     clock: &mut dyn FnMut() -> f64,
-    mode: Mode,
+    mode: Mode<'_>,
 ) -> Result<Answer, Error> {
     admit(input)?;
     if let Some(type_invariant) = query.type_invariant {
@@ -1128,7 +1188,7 @@ fn inferred(
     query: &Query<'_>,
     limits: &Limits,
     clock: &mut dyn FnMut() -> f64,
-    mode: Mode,
+    mode: Mode<'_>,
 ) -> Result<Answer, Error> {
     let mut layout = None;
     let mut escaped = infer::Escapes::new();
@@ -1211,7 +1271,7 @@ fn answer(
     limits: &Limits,
     clock: &mut dyn FnMut() -> f64,
     started: f64,
-    mode: Mode,
+    mode: Mode<'_>,
 ) -> Result<Answer, TrialError> {
     let ir = Arc::clone(&bound.model.doc.ir);
     let mut cx = Cx::new(&ir, manager, &mut bound.model, &*bound.dialect, limits);
@@ -1220,8 +1280,12 @@ fn answer(
     let relation_actions = search::actions(&mut cx)?.len();
     let built = clock();
     let mut example = None;
+    let mut additional = Vec::new();
     let (result, trace, depth_seconds) = match mode {
         Mode::Check { capture } => layers(&mut cx, query, clock, capture.then_some(&mut example))?,
+        Mode::Enumerate(options) => {
+            enumerate::collect(&mut cx, query.bounds[0], options, clock, &mut additional)?
+        }
         Mode::Simulate(seed) => {
             simulation::walk(&mut cx, seed, query.bounds[0], clock, &mut example)?
         }
@@ -1230,6 +1294,7 @@ fn answer(
     Ok(Answer {
         result,
         trace,
+        additional,
         example,
         state_bits: cx.model.width,
         relation_actions,

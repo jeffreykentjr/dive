@@ -134,11 +134,14 @@ pub(super) const FORGED: &str = "ForgedCandidate";
 
 /// Under test, the candidate of a module named [`FORGED`] loses its last
 /// state, so its ending no longer holds and the validator rejects it.
+/// `ForgedLater` loses a state only on the second, longer path.
 #[cfg(test)]
 pub(super) fn candidate(revision: &Revision, mut trace: Json) -> Json {
-    if revision.module.file_stem() == Some(FORGED.as_ref())
-        && let Json::Object(members) = &mut trace
+    let name = revision.module.file_stem();
+    if let Json::Object(members) = &mut trace
         && let Some(Json::Array(states)) = members.get_mut(&"states".to_owned())
+        && (name == Some(FORGED.as_ref())
+            || (name == Some("ForgedLater".as_ref()) && states.len() > 3))
     {
         states.pop();
     }
@@ -229,9 +232,16 @@ Safe == x # 2
         std::fs::create_dir_all(&folder).expect("a test directory");
         let module = folder.join(format!("{name}.tla"));
         let config = folder.join(format!("{name}.cfg"));
-        std::fs::write(&module, format!("---- MODULE {name} ----\n{MODEL}")).expect("the module");
+        let multiple = matches!(name, "HonestLater" | "ForgedLater");
+        let source = if multiple {
+            MODEL.replace("Next == ", "Next == \\/ UNCHANGED x\n        ")
+        } else {
+            MODEL.to_owned()
+        };
+        std::fs::write(&module, format!("---- MODULE {name} ----\n{source}")).expect("the module");
         std::fs::write(&config, CFG).expect("the configuration");
         let mut request = CheckRequest::new(module, config, strategy);
+        request.max_error = multiple.then_some(2);
         request.type_invariant = Some("TypeOK".to_owned());
         let mut printed = Vec::new();
         let outcome = check(&request, &mut |row| printed.push(row.clone()));
@@ -267,6 +277,20 @@ Safe == x # 2
             let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
             assert!(reason.starts_with(FAILED), "{row:?}");
         }
+    }
+
+    #[test]
+    fn an_invalid_second_trace_rejects_the_entire_list() {
+        let path = || Strategy::symbolic_path(vec![3], None, PathReceipt::default());
+        let (status, row) = route("HonestLater", path());
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("counterexample_count"), Some(&Json::from(2_u64)));
+        let (status, row) = route("ForgedLater", path());
+        assert_eq!(status, Status::Error, "{row:?}");
+        let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
+        assert!(reason.starts_with(FAILED), "{row:?}");
+        assert!(row.get("counterexamples").is_none());
+        assert!(row.get("trace").is_none());
     }
 
     #[test]

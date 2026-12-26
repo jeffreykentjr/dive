@@ -654,6 +654,30 @@ excludes every initial state there is no behavior: after their invariants are
 checked, the row is `success` with `distinct: 0`, as TLC reports, and no
 induction step is run.
 
+To see several failures, give one bound and a positive `--max-error`.
+For example, if `Owner` names a variable or a pure state operator, run
+
+```sh
+dive check Lock.tla --strategy symbolic-path --path-bound 8 --max-error 3 --view Owner
+```
+
+This returns up to three failing paths, shortest first. Each path ends
+at its first failure. Two paths are distinct if their lengths differ or
+if `Owner` differs at any step, even when the paths end in the same state.
+Omit `--view` to compare complete states. The option affects only which
+counterexamples are shown. It does not merge states during the search.
+
+The JSON field `counterexamples` holds every independently validated trace,
+including the first one in `trace`. The verdict and exit status describe
+that first failure. The field `counterexample_count` is zero when the
+bound has no failure. The search stops at the requested count, so reaching
+the limit does not tell you how many other failures exist. An invalid
+candidate rejects the entire list.
+
+This mode checks invariants, initial properties and deadlocks. Action
+constraints and step properties currently give a named refusal. Choose a
+single check without simulation, induction, receipts or trace file options.
+
 To sample one path, add `--simulate` to a single path bound.
 
 ```sh
