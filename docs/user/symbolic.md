@@ -903,7 +903,8 @@ feature:
 - temporal properties outside an exhaustive `symbolic` check of one revision
   without symmetry or `VIEW`, `VIEW` under `--compat=tlc`, in proofs and path
   queries a `VIEW` that is more than state variables and literals in tuples and
-  records, `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one
+  records after applying configuration redirects and value assignments,
+  `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one
   revision or a `symbolic-path` check, both without symmetry, action properties
   outside those checks, a `PROPERTY` that is a state predicate without `[]`,
   stateful operators and expressions outside the supported fragment;

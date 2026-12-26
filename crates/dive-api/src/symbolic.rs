@@ -868,7 +868,7 @@ fn bind(
         m.next.as_ref().ok_or_else(|| rejected("missing NEXT"))?,
     )?;
     let invariants = named(&m, &exported, &m.invariants)?;
-    let (read, invariants) = view_obligation(ir.clone(), invariants, viewed)?;
+    let (read, invariants) = view_obligation(&m, ir.clone(), invariants, viewed)?;
     let assumptions = m
         .assumptions
         .iter()

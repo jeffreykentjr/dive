@@ -289,3 +289,54 @@ fn a_view_is_evaluated_on_a_state_an_accepted_step_also_reaches() {
     std::fs::remove_dir_all(&folder).unwrap();
     assert_eq!(outcome, Outcome::Done(Status::Unsupported), "{rows:?}");
 }
+
+#[test]
+fn a_computed_view_checks_only_configured_components() {
+    let folder = std::env::temp_dir().join(format!("dive-view-binding-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let module = folder.join("Bound.tla");
+    let config = folder.join("Bound.cfg");
+    std::fs::write(
+        &module,
+        r"---- MODULE Bound ----
+EXTENDS Integers
+VARIABLE x
+Init == x = 0
+Next == x' = (x + 1) % 3
+TypeOK == x \in 0..2
+D == 1 \div 0
+E == x + 1
+Shown == <<x + 1, [tag |-> D]>>
+====",
+    )
+    .unwrap();
+    for (binding, expected) in [
+        ("CONSTANT D = 1", Status::Success),
+        ("CONSTANT D <- E", Status::Success),
+        ("", Status::Unsupported),
+    ] {
+        std::fs::write(
+            &config,
+            format!("INIT Init\nNEXT Next\nINVARIANT TypeOK\nVIEW Shown\n{binding}\n"),
+        )
+        .unwrap();
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let request = CheckRequest::new(module.clone(), config.clone(), strategy);
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+            assert_eq!(outcome, Outcome::Done(expected), "{binding}: {rows:?}");
+            let row = rows.last().unwrap();
+            if expected == Status::Success {
+                assert_eq!(row.get("distinct"), Some(&Json::from(3_u64)));
+            } else {
+                assert!(
+                    row.get("reason")
+                        .and_then(Json::as_str)
+                        .is_some_and(|r| r.contains("division by zero")),
+                    "{row:?}"
+                );
+            }
+        }
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
