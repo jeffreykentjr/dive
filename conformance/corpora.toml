@@ -1133,3 +1133,10 @@ id = "indexed-init-guard"
 path = "conformance/corpus/indexed-init-guard"
 license = "MIT"
 layout = "examples-manifest"
+
+# LET operators and LAMBDAs forwarded through two operator parameters (#2267).
+[[corpus]]
+id = "symbolic-operator-frames"
+path = "conformance/corpus/symbolic-operator-frames"
+license = "MIT"
+layout = "examples-manifest"

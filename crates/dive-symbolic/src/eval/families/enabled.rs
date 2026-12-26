@@ -8,6 +8,7 @@ use crate::bdd::Bdd;
 use crate::branches::Call;
 use crate::dialect;
 use crate::error::Error;
+use crate::eval;
 use crate::model::{Assigned, Cx, Env};
 use crate::step_box;
 use crate::value::Value;
@@ -30,6 +31,11 @@ pub fn enabled(
     env: &Env,
     sub: Option<ExprId>,
 ) -> Result<Bdd, Error> {
+    // `~ENABLED <<A>>_v` hands over the subscripted action itself.
+    let (action, sub) = match (&eval::node(cx.ir, action)?.expr, sub) {
+        (Expr::StepAngle { action, sub }, None) => (*action, Some(*sub)),
+        _ => (action, sub),
+    };
     let mut out = cx.manager.constant(false);
     let empty = Assigned::default();
     let call = Call {

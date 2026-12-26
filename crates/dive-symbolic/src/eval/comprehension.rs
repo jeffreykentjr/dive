@@ -62,7 +62,7 @@ impl Checkpoint {
 
 /// `body` read once, eagerly, for a binding TLC reads where it is used: a
 /// `LET` value or an operator argument. `None` when the reading met a
-/// partial operator, so the binding must be [`Lazy`].
+/// partial operator or bound a Boolean in action position, so the binding must be [`Lazy`].
 ///
 /// # Errors
 ///
@@ -78,7 +78,15 @@ pub fn read_or_defer(
     if checkpoint.rewind_if_partial(cx, &value) {
         return Ok(None);
     }
-    value.map(Some)
+    // A Boolean argument or LET in an action can generate several
+    // successors. Keep its expression for the witness walk, even when
+    // its value has no partial operators. Ordinary value reads still
+    // share the result through the lazy binding.
+    let value = value?;
+    if cx.action_formula && ops::boolean(cx, &value).is_ok() {
+        return Ok(None);
+    }
+    Ok(Some(value))
 }
 
 /// The environment extended by the values of `LET` definitions, each
