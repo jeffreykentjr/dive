@@ -294,7 +294,7 @@ mod as_written_tests {
         std::fs::write(
             &module,
             format!(
-                "---- MODULE Case ----\nEXTENDS Integers, FiniteSets\nVARIABLE x\n\
+                "---- MODULE Case ----\nEXTENDS Integers, FiniteSets, Sequences\nVARIABLE x\n\
                  {definitions}\nInit == x = 0\nNext == x' = x\n====\n"
             ),
         )?;
@@ -352,6 +352,28 @@ Inv == <<"a">> \in {<<{}>>, <<"a">>}
                 .iter()
                 .any(|q| q.question == Question::Fault)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn smt_keeps_closed_arithmetic_and_sequence_substitutions() -> std::io::Result<()> {
+        for (number, (body, value)) in [
+            ("D == 2^3", "8"),
+            (r"D == <<1>> \o <<2>>", "<<1,2>>"),
+            (
+                "RECURSIVE R(_)\nR(n) == IF n=0 THEN 1 ELSE n+R(n-1)\nD == R(2)",
+                "4",
+            ),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let definitions = format!("CONSTANT C\n{body}\nInv == C = {value} /\\ x >= 0");
+            assert!(
+                !faults(100 + number, &definitions, "CONSTANT C <- D\nINVARIANT Inv")?,
+                "{body}"
+            );
+        }
         Ok(())
     }
 

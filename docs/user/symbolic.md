@@ -913,6 +913,10 @@ feature:
   profile, so a `CHOOSE` takes that profile's value order. A
   `D` with an intermediate result beyond 32 bits is refused under
   `DIVE_COMPAT=tlc`, where `dive check` reports TLC's overflow.
+  With `C <- D` as the only binding, SMT can keep the computed value of
+  closed integer powers, concatenated tuples and integer recursion such as
+  `Sum(3)`. This requires that any comparisons in the expression are on
+  integers. More general expressions still need direct SMT support.
   Operator substitutions (`Op <- Other`) and module-scoped bindings
   (`Op <- [M] Other`) are read as `dive check` reads them, including
   `H <- B` beside `B <- [M] E`. A substitution whose target is otherwise

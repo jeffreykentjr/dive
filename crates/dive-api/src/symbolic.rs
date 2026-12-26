@@ -103,6 +103,7 @@ mod core_search;
 mod exit;
 mod files;
 pub mod finite;
+mod fold;
 mod keyfile;
 mod obligations;
 mod request;
@@ -954,7 +955,7 @@ fn as_written(input: &mut SymbolicInput, text: &str) -> Result<(), ExportError> 
     Ok(())
 }
 
-/// Replaces each constant the configuration substitutes (`C <- D`) by `D`.
+/// Restore the body of each substitution unless its computed value is safe.
 fn constant_definitions(
     input: &mut SymbolicInput,
     cfg: &dive_config::ModelConfig,
@@ -980,6 +981,12 @@ fn constant_definitions(
             }
             let definition = input.ir.root_def(&target.text);
             match definition {
+                // With just this binding there can be no redirect or value
+                // override on D or any of the operators it calls.
+                Some(to)
+                    if module.is_none()
+                        && cfg.constants.len() == 1
+                        && fold::use_value(&input.ir, to) => {}
                 Some(to) if module.is_none() => replacements.push((id, to)),
                 _ => {
                     return Err(unsupported(format!(
