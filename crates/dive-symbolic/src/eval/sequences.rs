@@ -142,6 +142,41 @@ pub(super) fn string_member(cx: &mut Cx<'_>, value: &Value) -> Result<Bdd, Error
     Ok(inside)
 }
 
+/// Append reads the empty string as the empty sequence in the default profile.
+fn append(cx: &mut Cx<'_>, s: &Value, e: &Value, name: &str) -> Result<Value, Error> {
+    let mut out = OrderedMap::new();
+    let elements = scalars(cx, e, name)?;
+    let Value::Atom(atom) = s else {
+        return Err(Error::refusal(format!("sequence operand for {name}")));
+    };
+    for (key, guard) in atom.0.iter() {
+        if key.is_padding() || cx.manager.is_false(guard) {
+            continue;
+        }
+        let items = match key {
+            Key::Tuple(items) => items.as_slice(),
+            Key::Str(text) if text.is_empty() => {
+                if cx.model.doc.profile == Profile::Tlc {
+                    ops::partial(cx, guard, "Append of a string")?;
+                    continue;
+                }
+                &[]
+            }
+            _ => return Err(Error::refusal(format!("sequence operand for {name}"))),
+        };
+        for (element, condition) in &elements {
+            let both = cx.manager.and(guard, condition)?;
+            if cx.manager.is_false(&both) {
+                continue;
+            }
+            let mut longer = items.to_vec();
+            longer.push(element.clone());
+            join(cx, &mut out, Key::Tuple(longer), &both)?;
+        }
+    }
+    Ok(Atom(out).into())
+}
+
 /// An empty operand is an identity only when the other is a sequence.
 fn concat(cx: &mut Cx<'_>, left: &Value, right: &Value, name: &str) -> Result<Value, Error> {
     let (Value::Atom(left), Value::Atom(right)) = (left, right) else {
@@ -342,37 +377,7 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
                 join(cx, &mut out, key, guard)?;
             }
         }
-        (StdOp::SequencesAppend, [s, e]) => {
-            let elements = scalars(cx, e, name)?;
-            let Value::Atom(atom) = s else {
-                return Err(Error::refusal(format!("sequence operand for {name}")));
-            };
-            for (key, guard) in atom.0.iter() {
-                if key.is_padding() || cx.manager.is_false(guard) {
-                    continue;
-                }
-                let items = match key {
-                    Key::Tuple(items) => items.as_slice(),
-                    Key::Str(text) if text.is_empty() => {
-                        if cx.model.doc.profile == Profile::Tlc {
-                            ops::partial(cx, guard, "Append of a string")?;
-                            continue;
-                        }
-                        &[]
-                    }
-                    _ => return Err(Error::refusal(format!("sequence operand for {name}"))),
-                };
-                for (element, condition) in &elements {
-                    let both = cx.manager.and(guard, condition)?;
-                    if cx.manager.is_false(&both) {
-                        continue;
-                    }
-                    let mut longer = items.to_vec();
-                    longer.push(element.clone());
-                    join(cx, &mut out, Key::Tuple(longer), &both)?;
-                }
-            }
-        }
+        (StdOp::SequencesAppend, [s, e]) => return append(cx, s, e, name),
         (StdOp::SequencesConcat, [s, t]) => return concat(cx, s, t, name),
         (StdOp::SequencesSubSeq, [s, lower, upper]) => {
             let (from, to) = (scalars(cx, lower, name)?, scalars(cx, upper, name)?);
