@@ -8,6 +8,7 @@ are in git history.
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.
 - Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.
 - `--init NAME` and `--next NAME` check other initial and next-state predicates than the configuration names, for `dive check` and the symbolic strategies, and `dive validate-trace` replays with them. Both together replace a `SPECIFICATION`, except one with fairness under a `PROPERTY`, which is refused.
+- Symbolic search skips `ACTION_CONSTRAINT` checks on disabled steps and after an earlier constraint excludes the successor. It could refuse a model because of a division by zero that TLC never evaluated.
 - `--strategy symbolic-path --compat=tlc` refuses a non-tuple membership test on an empty Cartesian product read through `EXCEPT` or `:>`. It could report success where TLC stops with an error.
 - `dive check` leaves a tuple or a function on an integer interval unchanged when `EXCEPT` uses an untyped model value as the key. It could report an evaluation error.
 - `--strategy smt` now checks actions that pass local `LET` operators or `LAMBDA` expressions through other operators.
