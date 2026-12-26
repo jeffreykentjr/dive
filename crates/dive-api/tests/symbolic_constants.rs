@@ -22,13 +22,13 @@ fn repository(path: &str) -> PathBuf {
 }
 
 /// The rows of a symbolic check of an assumption model and its exit code.
-fn check(model: &str) -> (Vec<Row>, u8) {
+fn check(model: &str, strategy: Strategy) -> (Vec<Row>, u8) {
     let directory =
         repository("conformance/corpus/assumption-reporting/specifications/Assumptions");
     let request = CheckRequest::new(
         directory.join(format!("{model}.tla")),
         directory.join(format!("{model}.cfg")),
-        Strategy::Symbolic,
+        strategy,
     );
     let mut rows = Vec::new();
     let mut exit = ExitStatus::default();
@@ -56,29 +56,40 @@ fn golden(model: &str) -> serde_json::Value {
 fn models_without_behavior_agree_with_tlc() {
     for model in ["NoBehavior", "NoBehaviorFalse", "NoBehaviorError"] {
         let expected = golden(model);
-        let (rows, code) = check(model);
-        let [row] = rows.as_slice() else {
-            panic!("{model}: {rows:?}");
-        };
-        let Some(Json::Str(verdict)) = row.get("verdict") else {
-            panic!("{model}: {row:?}");
-        };
-        assert_eq!(expected["verdict"], verdict.as_str(), "{model}");
-        assert_eq!(expected["exit_code"], code, "{model}");
-        if verdict == "success" {
-            assert_eq!(row.get("distinct"), Some(&Json::from(0_u64)), "{model}");
-            assert_eq!(expected["counts"]["distinct_states"], 0, "{model}");
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::compiled(4),
+        ] {
+            let (rows, code) = check(model, strategy);
+            let [row] = rows.as_slice() else {
+                panic!("{model}: {rows:?}");
+            };
+            let Some(Json::Str(verdict)) = row.get("verdict") else {
+                panic!("{model}: {row:?}");
+            };
+            assert_eq!(expected["verdict"], verdict.as_str(), "{model}");
+            assert_eq!(expected["exit_code"], code, "{model}");
+            assert!(row.get("seed").and_then(Json::as_int).is_some(), "{row:?}");
+            if verdict == "success" {
+                assert_eq!(row.get("generated"), Some(&Json::from(0_u64)), "{model}");
+                assert_eq!(row.get("depth"), Some(&Json::from(0_u64)), "{model}");
+                assert_eq!(row.get("distinct"), Some(&Json::from(0_u64)), "{model}");
+                assert_eq!(expected["counts"]["distinct_states"], 0, "{model}");
+            }
         }
     }
 }
 
 #[test]
 fn a_model_with_a_behavior_is_not_answered_by_evaluation() {
-    let (rows, _) = check("AllTrue");
-    let [row] = rows.as_slice() else {
-        panic!("{rows:?}");
-    };
-    assert_ne!(row.get("distinct"), Some(&Json::from(0_u64)), "{row:?}");
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let (rows, _) = check("AllTrue", strategy);
+        let [row] = rows.as_slice() else {
+            panic!("{rows:?}");
+        };
+        assert_ne!(row.get("distinct"), Some(&Json::from(0_u64)), "{row:?}");
+    }
 }
 
 /// A path receipt is evidence about a search; a model with no behavior has
@@ -105,4 +116,48 @@ fn a_path_receipt_is_not_skipped() {
         assert_ne!(outcome, Outcome::Done(Status::Success), "{rows:?}");
         assert!(!file.exists(), "{rows:?}");
     }
+}
+
+#[test]
+fn a_constant_random_choice_replays_in_core() {
+    let directory =
+        std::env::temp_dir().join(format!("dive-constant-random-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("Model.tla");
+    let config = directory.join("Model.cfg");
+    std::fs::write(
+        &file,
+        r"---- MODULE Model ----
+EXTENDS Naturals, TLC
+CONSTANT K
+Pick == RandomElement(1..1000)
+ASSUME PrintT(K)
+====
+",
+    )
+    .unwrap();
+    std::fs::write(&config, "CONSTANT K <- Pick\n").unwrap();
+    let request = CheckRequest::new(&file, &config, Strategy::compiled(1));
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+    assert_eq!(outcome, Outcome::Done(Status::Success), "{rows:?}");
+    let [row] = rows.as_slice() else {
+        panic!("{rows:?}");
+    };
+    let seed = i64::try_from(row.get("seed").and_then(Json::as_int).unwrap()).unwrap();
+    let core = dive_api::check_file(&dive_api::CheckRequest {
+        file,
+        config: Some(config),
+        seed: Some(seed),
+        ..dive_api::CheckRequest::default()
+    })
+    .unwrap()
+    .to_json();
+    std::fs::remove_dir_all(directory).unwrap();
+    let output = core["output"].as_array().unwrap();
+    assert_eq!(output.len(), 1, "{core}");
+    assert_eq!(
+        row.get("output"),
+        Some(&Json::Array(vec![Json::from(output[0].as_str().unwrap())]))
+    );
 }

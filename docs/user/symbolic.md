@@ -855,9 +855,11 @@ See [how symbolic results differ from TLC](../tlc-differences.md#d-049-inductive
 ### Models without a behavior
 
 A configuration that names no `INIT`, `NEXT`, `SPECIFICATION`, invariant or
-property asks only for the `ASSUME`s. `symbolic`, `symbolic-path` and `auto`
+property asks only for the `ASSUME`s. `symbolic`, `symbolic-path`, `compiled` and `auto`
 evaluate them as `dive check` does and report `success` with zero states, or
 `assumption-failure`. What the assumptions print is in the row's `output`.
+To replay the evaluation in Core, pass the reported `seed` to `dive check` with
+`--seed` and, if present, `java_time` with `--java-time`.
 
 ### Exit codes
 
