@@ -53,6 +53,8 @@ mod symbolic_constants;
 mod symbolic_dependent_layout;
 #[path = "../symbolic_domain.rs"]
 mod symbolic_domain;
+#[path = "../symbolic_enabled_arguments.rs"]
+mod symbolic_enabled_arguments;
 #[path = "../symbolic_exact_integers.rs"]
 mod symbolic_exact_integers;
 #[path = "../symbolic_except.rs"]

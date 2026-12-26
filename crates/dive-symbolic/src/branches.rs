@@ -54,13 +54,15 @@ use quantifier::exists;
 use quantifier::state_quantifier;
 use unchanged::unchanged;
 
+use std::rc::Rc;
+
 use dive_ir::{Arg, BuiltinOp, Expr, ExprId, Level, OpRef, QuantKind};
 
 use crate::bdd::Bdd;
 use crate::dialect::{self, EmitBranch};
 use crate::error::{Error, require};
 use crate::eval::{self, comprehension, core};
-use crate::model::{Assigned, Cx, Env};
+use crate::model::{Assigned, Cx, Env, Lazy};
 use crate::ops;
 use crate::value::Value;
 
@@ -82,11 +84,33 @@ pub struct Call<'a> {
 }
 
 /// The state variable `expr` reads and whether it is primed, when it is one.
-fn variable(cx: &Cx<'_>, expr: ExprId) -> Result<Option<(dive_ir::VarId, bool)>, Error> {
-    Ok(match &eval::node(cx.ir, expr)?.expr {
-        Expr::Var { var, primed } => Some((*var, *primed)),
-        _ => None,
-    })
+/// TLC also looks through an argument or `LET` value read where it is used,
+/// so that `p = 1` assigns `x` where `p` is `x'`.
+fn variable(
+    cx: &Cx<'_>,
+    mut expr: ExprId,
+    env: &Env,
+) -> Result<Option<(dive_ir::VarId, bool)>, Error> {
+    let mut through: Option<Rc<Lazy>> = None;
+    loop {
+        let scope = through.as_ref().map_or(env, |lazy| &lazy.env);
+        match &eval::node(cx.ir, expr)?.expr {
+            Expr::Var { var, primed } if *primed || through.is_none() => {
+                return Ok(Some((*var, *primed)));
+            }
+            Expr::Local(local) => {
+                let Some(lazy) = scope
+                    .frame(local.up)
+                    .and_then(|frame| frame.deferred(local.slot, cx.model.query))
+                else {
+                    return Ok(None);
+                };
+                expr = lazy.body;
+                through = Some(lazy);
+            }
+            _ => return Ok(None),
+        }
+    }
 }
 
 /// The name of state variable `var`.
@@ -223,14 +247,15 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         // A lazy `LET` value stands where its use does, as an operator body
         // does: TLC walks its definition there.
         Expr::Local(local)
-            if call.env.frame(local.up).is_some_and(|frame| {
-                !frame.locals.contains_key(&local.slot) && frame.lazy(local.slot).is_some()
-            }) =>
+            if call
+                .env
+                .frame(local.up)
+                .is_some_and(|frame| frame.deferred(local.slot, cx.model.query).is_some()) =>
         {
             let Some(lazy) = call
                 .env
                 .frame(local.up)
-                .and_then(|frame| frame.lazy(local.slot))
+                .and_then(|frame| frame.deferred(local.slot, cx.model.query))
             else {
                 return Err(Error::Bug("a lazy LET value vanished".to_owned()));
             };
@@ -287,7 +312,7 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
             args,
         } if call.init => {
             if let [left, right] = &args[..]
-                && let Some((var, false)) = variable(cx, *left)?
+                && let Some((var, false)) = variable(cx, *left, call.env)?
                 && !assigned.contains_key(&var)
             {
                 let domain = member_domain(cx, call, *right)?;
@@ -310,7 +335,7 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
             args,
         } => {
             if let [left, right] = &args[..]
-                && let Some((var, primed)) = variable(cx, *left)?
+                && let Some((var, primed)) = variable(cx, *left, call.env)?
                 && primed != call.init
             {
                 // A variable assigned on this branch makes the equality a
@@ -334,7 +359,11 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
             }
         }
     }
-    admit_guard(ir, node)?;
+    // What this refuses could count several witnesses, which `ENABLED` does
+    // not count.
+    if cx.model.query == 0 {
+        admit_guard(ir, node)?;
+    }
     yield_guard(cx, call, emit)
 }
 
@@ -616,7 +645,8 @@ fn yield_guard(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> R
 ///
 /// Pure Boolean choices can be evaluated once or enumerated as several
 /// witnesses depending on binding order and operator level, so only
-/// alternatives that bind a state variable are admitted.
+/// alternatives that bind a state variable are admitted. `ENABLED` joins its
+/// witnesses and counts none, so there any alternative is.
 ///
 /// # Errors
 ///
@@ -634,7 +664,7 @@ pub fn action_alternatives(
     };
     dialect::branches(cx, &plain, &mut |cx, active, values| {
         require(
-            values.len() > before,
+            values.len() > before || cx.model.query > 0,
             "choice without assignment in action guard",
         )?;
         emit(cx, active, values)

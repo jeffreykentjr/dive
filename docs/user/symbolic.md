@@ -60,6 +60,12 @@ property is refused when one of its predicates is undefined in a reached state,
 such as a sequence index out of range there, where TLC stops with an error, and
 when an action in it leaves a variable without a primed value.
 
+An operator argument or `LET` value that contains a prime refers, inside
+`ENABLED`, to the successor `ENABLED` looks for. With
+`Op(p) == ENABLED (x' = 1 /\ p = 5)`, `Op(x')` is false in every step, as in
+TLC. A bound variable keeps its value: `\E i \in {x'} : Op(i)` is true when
+the step assigns 5 to `x`.
+
 A recursive Boolean expression can stop at a short-circuiting operand.
 For example, `R(k) == k = 0 \/ R(k - 1)` ends at zero when read as an
 invariant. A disjunction used to generate successors still explores every
