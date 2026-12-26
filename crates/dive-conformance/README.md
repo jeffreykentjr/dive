@@ -727,6 +727,13 @@ and a refutation covered by D-030 is `expected-divergence`. A `symbolic-path`
 agreement is bounded. `auto`'s Core fallbacks are graded from a second run with
 `--seed 0 --fp 0`.
 
+For the [D-062](../../docs/divergences.md#registry) literal membership models `RawScalarPrefixError` and
+`RawTuplePrefixError`, the default path check can report `bounded-safe`
+where TLC fails on the second state. The adapter records an expected
+divergence only for the registered evaluation error and a successful
+path without a count, violated property or trace. Whole searches still
+have to match the registered pair of generated counts.
+
 The whole measurement runs on a build host on demand, not in CI:
 
 ```sh

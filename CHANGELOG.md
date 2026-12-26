@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- The conformance harness recognizes the two registered [D-062](docs/divergences.md#registry) literal membership results from bounded symbolic paths.
+
 - Symbolic search accepts a Boolean field of a literal record as an action guard, such as `[a |-> TRUE, b |-> 2].a`.
 
 - `--run-dir DIR` writes each counterexample of a symbolic strategy as a TLA+ module, TLC `-tool` output, ITF and the trace `dive validate-trace` reads.
