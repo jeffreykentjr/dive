@@ -115,6 +115,8 @@ Above == x > 0
 Delegated == TRUE
 Indirect == Delegated /\ Above
 PrintValue == PrintT(x)
+Starter == PrintT(42)
+Cached == Starter /\ Above
 Live == TLCGet("level") > x
 All == \A i \in 0..x : i <= x
 UsingLet == LET V == x + 1 IN V > x
@@ -167,6 +169,8 @@ FalseLet == LET V == x + 1 IN V < x
         )?;
         assert_eq!(rejected.status.code(), Some(3), "{assertion}: {rejected:?}");
     }
+    let startup = run("Cached", two)?;
+    assert!(!startup.status.success(), "{startup:?}");
     for (name, config) in [
         ("Goal", "CONSTANT N = 1\nINIT Start\n"),
         ("Goal", "CONSTANT N = 1\nCHECK_DEADLOCK FALSE\n"),

@@ -82,7 +82,15 @@ pub fn test_action(
             .root_def(name)
             .ok_or_else(|| rejected(format!("unknown test definition {name}")))?;
         let id = ev.redirected(id);
-        if !ev.is_value_override(id) && ev.impure_on_trace(id) {
+        if !ev.is_value_override(id)
+            && (ev.impure_on_trace(id)
+                || model
+                    .model()
+                    .ir
+                    .def(id)
+                    .effects
+                    .intersects(dive_ir::Effects::IMPURE))
+        {
             return Err(unsupported(format!(
                 "single-action test needs a pure definition for {name}"
             )));
