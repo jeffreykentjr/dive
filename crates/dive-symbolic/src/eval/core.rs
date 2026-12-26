@@ -1182,7 +1182,7 @@ pub fn set_enum(
             out.insert(key.clone(), merged);
         }
     }
-    ops::comparable([out.keys()])?;
+    ops::comparable_elements(&[&out])?;
     Ok(Members::new(out, Enumeration::Reducible).into())
 }
 
@@ -2358,7 +2358,8 @@ pub fn builtin(
     let b = eval::eval(cx, second, env, assigned)?;
     match op {
         BuiltinOp::Eq | BuiltinOp::Neq => {
-            let equal = dialect::same(cx, &a, &b)?;
+            let result = dialect::same(cx, &a, &b);
+            let equal = ops::source_comparison(cx, result, &a, &b, false)?;
             if op == BuiltinOp::Eq {
                 Ok(Value::Bool(equal))
             } else {
@@ -2366,7 +2367,8 @@ pub fn builtin(
             }
         }
         BuiltinOp::In | BuiltinOp::NotIn => {
-            let inside = ops::contains(cx, &a, &b)?;
+            let result = ops::contains(cx, &a, &b);
+            let inside = ops::source_comparison(cx, result, &a, &b, true)?;
             if op == BuiltinOp::In {
                 Ok(Value::Bool(inside))
             } else {
@@ -2406,7 +2408,7 @@ fn combine_sets(
     right: &Members,
 ) -> Result<Value, Error> {
     typed_operands(op, left, right)?;
-    ops::comparable([left.items.keys(), right.items.keys()])?;
+    ops::comparable_elements(&[&left.items, &right.items])?;
     let absent = cx.manager.constant(false);
     let mut items = OrderedMap::new();
     for key in ops::merged_keys(&left.items, &right.items) {

@@ -116,6 +116,7 @@ Safe == x # 3
 fn an_invariant_partial_in_induction_can_use_an_inferred_layout() -> Checked {
     check_induction_partial(
         "induction-invariant-partial",
+        Some(76),
         "division by zero",
         r"---- MODULE Model ----
 EXTENDS Integers
@@ -133,6 +134,7 @@ Safe == 6 \div (3 - x) >= 0
 fn an_action_partial_in_induction_can_use_an_inferred_layout() -> Checked {
     check_induction_partial(
         "induction-action-partial",
+        None,
         "modulus must be a positive integer",
         r"---- MODULE Model ----
 EXTENDS Integers
@@ -146,7 +148,7 @@ Safe == x >= 0
     )
 }
 
-fn check_induction_partial(name: &str, reason: &str, module: &str) -> Checked {
+fn check_induction_partial(name: &str, exit: Option<u64>, reason: &str, module: &str) -> Checked {
     let folder = Folder::new(name)?;
     std::fs::write(folder.file("Model.tla"), module)?;
     std::fs::write(
@@ -178,9 +180,14 @@ fn check_induction_partial(name: &str, reason: &str, module: &str) -> Checked {
     let reached = module.replace("% 3", "% 4");
     std::fs::write(folder.file("Model.tla"), reached)?;
     let (status, row) = folder.run(request)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(text(&row, "reason"), reason);
-    Ok(())
+    if let Some(exit) = exit {
+        crate::symbolic_golden::evaluation(status, &row, exit, true);
+        folder.replay()
+    } else {
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        Ok(())
+    }
 }
 
 #[test]

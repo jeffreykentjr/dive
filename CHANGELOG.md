@@ -7,6 +7,10 @@ are in git history.
 
 - A direct membership test can match a typed model value in a set literal before a later element of another type. The symbolic strategies still check every element for evaluation errors.
 - The symbolic strategies can compare typed model values such as `A_1` and `A_2`. A comparison across types is refused by name.
+- Symbolic checks can use sets of pairs such as `{<<1, TRUE>>, <<2, 3>>}` when different first components decide inequality.
+- Symbolic and bounded path checks can report a reached comparison between incompatible scalar kinds. A skipped comparison or membership in an empty set no longer forces a refusal.
+- Symbolic and bounded path searches report a confirmed evaluation error with its TLC exit status and a replayed trace when available. Unconfirmed failures keep their named refusal.
+- Symbolic, bounded path and compiled searches report a failed `ASSUME` in a pure behavior model with its TLC error class and exit 10.
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.
 - Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.
 - `--init NAME` and `--next NAME` check other initial and next-state predicates than the configuration names, for `dive check` and the symbolic strategies, and `dive validate-trace` replays with them. Both together replace a `SPECIFICATION`, except one with fairness under a `PROPERTY`, which is refused.

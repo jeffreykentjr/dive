@@ -294,17 +294,17 @@ fn a_read_outside_the_domain_in_unreached_states_agrees_with_core() -> Checked {
 }
 
 #[test]
-fn a_reached_read_outside_the_domain_is_refused() -> Checked {
+fn a_reached_read_outside_the_domain_is_an_error() -> Checked {
     let folder = Folder::new("reached")?;
     for read in [r"f[x] = 0", r"x >= 2 => f[x] = 0", r"x < 3 => f[x] = 0"] {
         let module = guarded(AROUND, read);
         let (status, row) = folder.check(&module, GUARDED_CFG, 5)?;
         let core = folder.core()?;
         assert_eq!(core["verdict"], "evaluation-error", "{read}: {core}");
-        assert_eq!(status, Status::Unsupported, "{read}: {row:?}");
+        crate::symbolic_golden::evaluation(status, &row, 76, true);
         assert_eq!(text(&row, "reason"), OUTSIDE, "{read}");
         let (status, row) = folder.exact(&module, GUARDED_CFG, Strategy::Symbolic)?;
-        assert_eq!(status, Status::Unsupported, "{read}: {row:?}");
+        crate::symbolic_golden::evaluation(status, &row, 76, true);
         assert_eq!(text(&row, "reason"), OUTSIDE, "{read}");
     }
     Ok(())

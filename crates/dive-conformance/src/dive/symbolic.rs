@@ -146,17 +146,21 @@ fn paired(strategy: SymbolicStrategy, verdict: &str, golden: Option<&OracleResul
     }
 }
 
-/// A property broken by a step, or by an initial state (`property-violation`).
-fn broken_property(result: &mut OracleResult, verdict: &str, row: &Value) {
+fn finite_trace(row: &Value) -> Option<Trace> {
     let word = &row["trace"];
-    result.trace = word["states"].as_array().map(|states| Trace {
+    word["states"].as_array().map(|states| Trace {
         length: states.len() as u64,
         ending: TraceEnding::Finite,
         json: Some(word.clone()),
         steps: None,
         omitted: None,
         json_unavailable: None,
-    });
+    })
+}
+
+/// A property broken by a step, or by an initial state (`property-violation`).
+fn broken_property(result: &mut OracleResult, verdict: &str, row: &Value) {
+    result.trace = finite_trace(row);
     result.violated_property = row["ending"]["name"].as_str().map(str::to_owned);
     let (found, class) = if verdict == "property-violation" {
         (Verdict::SafetyViolation, "TLC_PROPERTY_VIOLATED_INITIAL")
@@ -170,8 +174,8 @@ fn broken_property(result: &mut OracleResult, verdict: &str, row: &Value) {
     result.error_class = Some(class.to_owned());
 }
 
-/// Maps a strategy's row into the oracle vocabulary. The error class is the
-/// one TLC gives the same ending; the rows carry none of their own.
+/// Maps a strategy's row into the oracle vocabulary. Use the reported
+/// evaluation error class and derive violation classes from the ending.
 fn row_result(
     strategy: SymbolicStrategy,
     golden: Option<&OracleResult>,
@@ -205,16 +209,8 @@ fn row_result(
             };
         }
         "invariant-violation" | "deadlock" => {
-            let word = &row["trace"];
-            let length = word["states"].as_array().map(|s| s.len() as u64);
-            result.trace = length.map(|length| Trace {
-                length,
-                ending: TraceEnding::Finite,
-                json: Some(word.clone()),
-                steps: None,
-                omitted: None,
-                json_unavailable: None,
-            });
+            result.trace = finite_trace(row);
+            let length = result.trace.as_ref().map(|trace| trace.length);
             if verdict == "deadlock" {
                 result.verdict = Verdict::Deadlock;
                 result.error_class = Some("TLC_DEADLOCK_REACHED".to_owned());
@@ -233,6 +229,23 @@ fn row_result(
         }
         "action-property-violation" | "property-violation" => {
             broken_property(&mut result, verdict, row);
+        }
+        "evaluation-error" => {
+            result.verdict = Verdict::EvaluationError;
+            result.verdict_code = row["tlc_code"].as_i64().and_then(|v| i32::try_from(v).ok());
+            result.exit_status = row["tlc_exit_status"]
+                .as_i64()
+                .and_then(|v| i32::try_from(v).ok())
+                .and_then(crate::tlc::codes::exit_status_name)
+                .map(str::to_owned);
+            result.error_class = row["error_class"].as_str().map(str::to_owned);
+            result.trace = finite_trace(row);
+            result.counts = Counts {
+                distinct_states: row["distinct"].as_u64(),
+                states_generated: row["generated"].as_u64(),
+                states_left_on_queue: row["left_on_queue"].as_u64(),
+                depth: row["depth"].as_u64(),
+            };
         }
         "assumption-failure" => {
             let reason = reason();
@@ -773,6 +786,34 @@ mod tests {
         };
         assert_eq!(verdict("success"), Some(Verdict::Success));
         assert_eq!(verdict("executions-too-short"), Some(Verdict::Unclassified));
+    }
+
+    #[test]
+    fn a_reached_error_preserves_the_reported_code_status_and_word() {
+        let row = json!({"verdict": "evaluation-error", "tlc_code": 2111, "tlc_exit_status": 76,
+            "error_class": "TLC_INVARIANT_EVALUATION_FAILED", "depth":2, "generated":3,
+            "distinct":2, "left_on_queue":1, "trace":{"states":[0,1]}});
+        for strategy in [SymbolicStrategy::Symbolic, SymbolicStrategy::Path] {
+            let found = asked(strategy, None, &row);
+            let answer = found.as_ref();
+            assert_eq!(answer.map(|r| r.verdict), Some(Verdict::EvaluationError));
+            assert_eq!(
+                answer.and_then(|r| r.error_class.as_deref()),
+                Some("TLC_INVARIANT_EVALUATION_FAILED")
+            );
+            assert_eq!(answer.and_then(|r| r.verdict_code), Some(2111));
+            assert_eq!(
+                answer.and_then(|r| r.exit_status.as_deref()),
+                Some("FAILURE_SAFETY_EVAL")
+            );
+            assert_eq!(answer.and_then(|r| r.counts.states_generated), Some(3));
+            assert_eq!(
+                answer
+                    .and_then(|r| r.trace.as_ref())
+                    .and_then(|trace| trace.json.as_ref()),
+                Some(&row["trace"])
+            );
+        }
     }
 
     #[test]

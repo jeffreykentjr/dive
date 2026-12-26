@@ -856,7 +856,9 @@ fn layers(
         let seen = with_rejected(cx, &layer, beyond.as_ref())?;
         // TLC reads the invariants of a state as it adds it, and fails on
         // a partial operator there before any of its invariants is judged.
-        cx.model.check_invariant_partials(cx.manager, &seen)?;
+        cx.model
+            .check_invariant_partials(cx.manager, &seen)
+            .map_err(|error| error.at_layer(layers.len()))?;
         if let Some((mut row, trace)) = violated(cx, &layers, &seen, &properties)? {
             row.insert("path_depth", u64::from(depth))
                 .insert("completed_bounds", Json::Array(completed))
@@ -872,7 +874,9 @@ fn layers(
         // anything it reports from the layer's steps.
         let constraint = cx.model.constraint.clone();
         let admitted = cx.manager.and(&layer, &constraint)?;
-        cx.model.check_action_partials(cx.manager, &admitted)?;
+        cx.model
+            .check_action_partials(cx.manager, &admitted)
+            .map_err(|error| error.at_layer(layers.len()))?;
         if let Some(deadlocked) = &deadlocked {
             let bad = cx.manager.and(&layer, deadlocked)?;
             if !cx.manager.is_false(&bad) {

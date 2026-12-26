@@ -238,6 +238,17 @@ pub fn key(cx: &mut Cx<'_>, value: &Value) -> Result<Key, Error> {
     }
 }
 
+/// A binder's domain can include a spare layout code that its own
+/// evaluation context rules out. Only legal states can reach the operand.
+fn live_spare(cx: &mut Cx<'_>, when: &Bdd) -> Result<bool, Error> {
+    let legal = crate::branches::legal_codes(cx)?;
+    let mut reached = cx.manager.and(when, &legal)?;
+    if let Some(context) = cx.context.clone() {
+        reached = cx.manager.and(&reached, &context)?;
+    }
+    Ok(!cx.manager.is_false(&reached))
+}
+
 /// The live alternatives of a state-dependent scalar index: every key whose
 /// condition is not false, in key order, or `None` when `value` is a set or
 /// one alternative under every state (the ground case [`key`] reads). A
@@ -276,15 +287,7 @@ pub fn live_alternatives(
     let mut out = Vec::with_capacity(live.len());
     for (key, when) in live {
         if key.is_padding() {
-            // As for a partial operator, only the evaluation context can
-            // reach the code: a binder's domain may hold a spare code that
-            // the binding's own condition rules out.
-            let legal = crate::branches::legal_codes(cx)?;
-            let mut reached = cx.manager.and(&when, &legal)?;
-            if let Some(context) = cx.context.clone() {
-                reached = cx.manager.and(&reached, &context)?;
-            }
-            require(cx.manager.is_false(&reached), spare)?;
+            require(!live_spare(cx, &when)?, spare)?;
             continue;
         }
         out.push((key, when));
@@ -423,6 +426,66 @@ enum Kind {
     Subset,
 }
 
+/// One operand of a source comparison. Only homogeneous primitive
+/// alternatives qualify. Compound values, model values and live spare
+/// codes keep their original refusal. An all-padding atom has no kind.
+fn scalar_operand(
+    cx: &mut Cx<'_>,
+    operand: &Value,
+    set: bool,
+) -> Result<Option<(Kind, Bdd)>, Error> {
+    let keys = match (operand, set) {
+        (Value::Bool(_), false) => return Ok(Some((Kind::Bool, cx.manager.constant(true)))),
+        (Value::Atom(atom), false) => &atom.0,
+        (Value::Members(members), true) => &members.items,
+        _ => return Ok(None),
+    };
+    let mut kind = None;
+    for (key, when) in keys.iter() {
+        let next = match key {
+            Key::Padding(_) if !live_spare(cx, when)? => continue,
+            Key::Str(_) => Kind::Str,
+            Key::Bool(_) => Kind::Bool,
+            Key::Int(_) | Key::BigInt(_) => Kind::Int,
+            _ => return Ok(None),
+        };
+        if *kind.get_or_insert(next) != next {
+            return Ok(None);
+        }
+    }
+    let active = keys
+        .iter()
+        .filter(|(key, _)| !key.is_padding())
+        .map(|(_, when)| when);
+    kind.map(|k| cx.manager.any(active).map(|live| (k, live)))
+        .transpose()
+}
+
+/// A rejected scalar comparison in a source expression can fail only
+/// where both operands are present. For membership, an empty set gives
+/// FALSE without comparing any element. All live incompatible pairs are
+/// recorded before returning that placeholder. Internal equality tests
+/// for domain layouts and assignments never come through this route.
+pub(crate) fn source_comparison(
+    cx: &mut Cx<'_>,
+    result: Result<Bdd, Error>,
+    left: &Value,
+    right: &Value,
+    membership: bool,
+) -> Result<Bdd, Error> {
+    if cx.model.deferring.is_some()
+        && let Err(Error::Refusal(reason)) = &result
+        && let Some((a, x)) = scalar_operand(cx, left, false)?
+        && let Some((b, y)) = scalar_operand(cx, right, membership)?
+        && a != b
+    {
+        let bad = cx.manager.and(&x, &y)?;
+        partial(cx, &bad, reason)?;
+        return Ok(cx.manager.constant(false));
+    }
+    result
+}
+
 /// The scalar kinds seen so far at each position of a group of keys.
 ///
 /// [`comparable`] takes groups of one type; a caller that compares the keys
@@ -544,6 +607,35 @@ where
     let mut seen = Comparison::default();
     for group in groups {
         seen.admit(group)?;
+    }
+    Ok(())
+}
+
+/// Pairs with different integer first components are unequal in both
+/// profiles. The second components only need a common scalar kind within
+/// each group sharing a first component. Check every alternative, including
+/// the member being sought, before comparing whole keys by identity.
+pub(crate) fn comparable_elements(groups: &[&OrderedMap<Key, Bdd>]) -> Result<(), Error> {
+    let Err(error) = comparable(groups.iter().map(|group| group.keys())) else {
+        return Ok(());
+    };
+    let mut seconds = HashMap::new();
+    for key in groups.iter().flat_map(|group| group.keys()) {
+        let Key::Tuple(fields) = key else {
+            return Err(error);
+        };
+        let [Key::Int(first), second] = fields.as_slice() else {
+            return Err(error);
+        };
+        let kind = match second {
+            Key::Str(_) => Kind::Str,
+            Key::Bool(_) => Kind::Bool,
+            Key::Int(_) => Kind::Int,
+            _ => return Err(error),
+        };
+        if *seconds.entry(first).or_insert(kind) != kind {
+            return Err(error);
+        }
     }
     Ok(())
 }
@@ -923,7 +1015,7 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
                 return Err(Error::refusal("membership kind"));
             };
             typed_domain(&atom.0, set)?;
-            comparable([atom.0.keys(), set.items.keys()])?;
+            comparable_elements(&[&atom.0, &set.items])?;
             // The Python engine reads each term through `boolean`, which
             // every dialect leaves alone on a Boolean expression.
             let absent = cx.manager.constant(false);
