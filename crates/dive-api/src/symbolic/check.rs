@@ -5,19 +5,54 @@
 //! are in [`usage`](super::usage).
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use super::VIEW_OBLIGATION;
-use dive_symbolic::StopReason;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::{
     Constant, Error, Flow, InputFormat, Json, Options, Profile, Row, Session, SymbolicInput,
 };
+use dive_symbolic::{StopReason, formats};
 use serde_json::Value;
 
 use super::request::{
     Budget, CheckOptions, CheckRequest, Fallback, Mode, Outcome, Status, Strategy, UsageError,
 };
 use super::{Flags, budget, constants, files, strategy, usage};
+
+/// Version the public row after the strategy and supervisor have finished
+/// assembling it. A stop can happen before a strategy even sees the request.
+fn version(row: &mut Row, result_format: &str) {
+    if row.get("format").is_none() {
+        let format = match row.get("verdict").and_then(Json::as_str) {
+            Some("unsupported" | "stopped" | "error") => formats::TERMINAL_REPORT,
+            _ => result_format,
+        };
+        row.insert("format", format);
+    }
+}
+
+fn describe(row: &mut Row, request: &CheckRequest, started: Instant) {
+    if row.get("format").is_some() {
+        return;
+    }
+    let format = match request.strategy {
+        Strategy::SymbolicPath { .. } => formats::PATH_REPORT,
+        Strategy::Smt { .. } => formats::SMT_REPORT,
+        _ => formats::REPORT,
+    };
+    version(row, format);
+    if matches!(
+        request.strategy,
+        Strategy::SymbolicPath { .. } | Strategy::Smt { .. }
+    ) && let Some(revision) = request.revisions.first()
+    {
+        use strategy::symbolic::python_path;
+        row.insert("module", python_path(&revision.module))
+            .insert("config", python_path(&revision.config))
+            .seconds(started.elapsed().as_secs_f64());
+    }
+}
 
 /// Runs a symbolic check.
 ///
@@ -66,11 +101,13 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
     }
     // Every row names the profile, as Core's report does in
     // `options.profile`.
+    let started = Instant::now();
     let profile = request.profile().as_str();
     let not_applied = not_applied(request);
     let outer = rows;
     let rows = &mut |row: &Row| {
         let mut row = row.clone();
+        describe(&mut row, request, started);
         row.insert("profile", profile);
         hide_view_obligation(&mut row);
         if !not_applied.is_empty() {
@@ -210,7 +247,7 @@ fn dispatch(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Finish
 /// ```
 #[must_use]
 pub fn check_input(input: &SymbolicInput, options: &CheckOptions) -> (Status, Row) {
-    budget::supervise_job(options.budget.clone(), &mut |_| {}, || {
+    let (status, mut row) = budget::supervise_job(options.budget.clone(), &mut |_| {}, || {
         let input = on_engine_stack(|| {
             validate_input(input)?;
             Ok::<_, Error>(input.clone())
@@ -220,7 +257,9 @@ pub fn check_input(input: &SymbolicInput, options: &CheckOptions) -> (Status, Ro
             on_engine_stack(|| in_memory(&input, &options, &budget))?
         })
     })
-    .unwrap_or_else(|error| (error.status(), Row::terminal(&error)))
+    .unwrap_or_else(|error| (error.status(), Row::terminal(&error)));
+    version(&mut row, formats::REPORT);
+    (status, row)
 }
 
 fn in_memory(

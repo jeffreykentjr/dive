@@ -168,7 +168,7 @@ fn a_deadline_ends_with_the_bare_stop_row() -> Checked {
     assert_eq!(status, Status::Stopped);
     assert_eq!(
         row.dumps()?,
-        r#"{"verdict": "stopped", "reason": "time limit", "profile": "dive"}"#
+        r#"{"verdict": "stopped", "reason": "time limit", "format": "dive-symbolic-terminal-report-v1", "profile": "dive"}"#
     );
     Ok(())
 }

@@ -898,7 +898,7 @@ mod tests {
         assert_eq!(status, Status::Stopped);
         assert_eq!(
             row,
-            serde_json::json!({"verdict": "stopped", "reason": "time limit", "profile": "dive"})
+            serde_json::json!({"verdict": "stopped", "reason": "time limit", "format": "dive-symbolic-terminal-report-v1", "profile": "dive"})
         );
 
         // A boundary state that fails a new target fails the certificate,
@@ -1413,7 +1413,7 @@ mod tests {
         assert_eq!(status, Status::Stopped);
         assert_eq!(
             row,
-            serde_json::json!({"verdict": "stopped", "reason": "interrupted", "profile": "dive"})
+            serde_json::json!({"verdict": "stopped", "reason": "interrupted", "format": "dive-symbolic-terminal-report-v1", "profile": "dive"})
         );
         // The abandoned check stops at its next stage; give it the time to
         // try to publish.

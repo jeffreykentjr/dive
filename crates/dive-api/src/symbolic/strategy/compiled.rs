@@ -832,7 +832,7 @@ Next == x < 5 /\ x' = x + 1
         assert_eq!(status, Status::Stopped);
         assert_eq!(
             row,
-            serde_json::json!({"verdict": "stopped", "reason": "time limit", "profile": "dive"})
+            serde_json::json!({"verdict": "stopped", "reason": "time limit", "format": "dive-symbolic-terminal-report-v1", "profile": "dive"})
         );
 
         // An exporter refusal is the worker's row.

@@ -9,8 +9,9 @@
 //! The JSON form (`serde`) is the interchange format the symbolic worker
 //! reads. It is private to one checkout: build the worker and the exporter
 //! from the same source. Object keys are written in sorted order.
-//! The module belongs to the symbolic preview planned for dive 0.3 and may
-//! change before that release.
+//! Use [`check`] for file-backed checks and [`check_input`] for an exported
+//! document. Public result rows identify their wire format in `format`.
+//! The symbolic formats guide describes report and stored proof compatibility.
 //!
 //! Anything the symbolic engine does not model is refused with an
 //! [`ExportError`] naming it; no partial document is produced.
@@ -58,6 +59,7 @@ use std::sync::Arc;
 use dive_eval::ConstBinding;
 
 pub use dive_ir::{ConstId, DeclId, DefId, ExprId, Ir};
+pub use dive_symbolic::formats::{PATH_REPORT, SMT_REPORT, TERMINAL_REPORT};
 use dive_symbolic::input::sorted_ir;
 pub use dive_symbolic::input::{
     Constant, InputFormat, NamedExpr, Profile, SymbolicInput, Symmetry,

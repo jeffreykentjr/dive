@@ -5,8 +5,8 @@
 //! the request's profile, and verifies and writes the path receipt
 //! ([`dive_symbolic::formats::PATH_RECEIPT`]). The row is `bounded_path.py`'s: the
 //! solver's result, `receipt_rechecked` or the validated trace, then the
-//! query and the size and timings of the relation. It has no `format`,
-//! `module`, `config` or `seconds`.
+//! query and the size and timings of the relation. The public check adds
+//! the report version, module, configuration and elapsed seconds.
 //!
 //! Ported from `scripts/symbolic/bounded_path.py` (`check`, `main`).
 
@@ -396,7 +396,16 @@ Admitted == x # 3
             .collect();
         assert_eq!(admitted, [1, 1, 1]);
         assert_eq!(text(&row, "strategy"), "symbolic-path");
-        assert!(row.get("format").is_none() && row.get("seconds").is_none());
+        assert_eq!(text(&row, "format"), "dive-symbolic-path-report-v1");
+        assert_eq!(
+            text(&row, "module"),
+            folder.file("PathControls.tla").to_string_lossy()
+        );
+        assert_eq!(
+            text(&row, "config"),
+            folder.file("PathControls.cfg").to_string_lossy()
+        );
+        assert!(matches!(row.get("seconds"), Some(Json::Float(s)) if *s >= 0.0));
 
         let receipt = folder.file("path-receipt.json");
         let (status, row) =
@@ -721,5 +730,10 @@ Partial == 1 \div x = 1
         let outcome = check(&request, &mut |row| printed.push(row.clone()));
         assert_eq!(outcome, Ok(Outcome::Done(Status::Stopped)));
         assert_eq!(reason(&printed[0]), "time limit");
+        assert_eq!(
+            text(&printed[0], "format"),
+            "dive-symbolic-terminal-report-v1"
+        );
+        assert!(matches!(printed[0].get("seconds"), Some(Json::Float(s)) if *s >= 0.0));
     }
 }

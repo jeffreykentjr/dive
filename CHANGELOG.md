@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic path, SMT and terminal reports now include a versioned `format`. Path and SMT rows also name their input files and report elapsed seconds. The path receipt format stays at v2.
 - Symbolic search accepts local Boolean action guards and counts the branches of a `LET` or an operator argument where it is used.
 
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.

@@ -228,8 +228,17 @@ fn compat_tlc(flag: Option<&str>, environment: Option<&str>) -> Result<bool, Str
 fn print(out: &mut impl std::io::Write, row: &Row) {
     let line = row
         .dumps()
-        .or_else(|error| Row::terminal(&error).dumps())
-        .unwrap_or_else(|_| r#"{"verdict": "error"}"#.to_owned());
+        .or_else(|error| {
+            Row::terminal(&error)
+                .insert("format", symbolic::TERMINAL_REPORT)
+                .dumps()
+        })
+        .unwrap_or_else(|_| {
+            format!(
+                r#"{{"verdict": "error", "format": "{}"}}"#,
+                symbolic::TERMINAL_REPORT
+            )
+        });
     let _ = writeln!(out, "{line}");
     let _ = out.flush();
 }

@@ -7,6 +7,9 @@ of them are a compatibility contract and for how long.
 | Format | Kind | Written by |
 | --- | --- | --- |
 | `dive-symbolic-report-v1` | Report | `symbolic`, `compiled` and `auto` rows |
+| `dive-symbolic-path-report-v1` | Report | `symbolic-path` results |
+| `dive-smt-report-v1` | Report | `smt` results |
+| `dive-symbolic-terminal-report-v1` | Report | Stops, refusals and errors without a strategy report |
 | `dive-property-proof-v1` | Report | `--property-proof` rows |
 | `dive-occupancy-report-v1` | Report | `occupancy` rows |
 | `dive-finite-induction-report-v1` | Report | `finite-induction` rows |
@@ -16,7 +19,7 @@ of them are a compatibility contract and for how long.
 | `dive-occupancy-support-v1` | Stored proof | `--write-predicate` with `occupancy` |
 | `dive-finite-induction-certificate-v1` | Stored proof | `--write-predicate` with `finite-induction` |
 | `source-named-induction-v1` | Stored proof | named induction certificates |
-| `dive-symbolic-path-receipt-v1` | Stored proof | `--write-path-receipt` |
+| `dive-symbolic-path-receipt-v2` | Stored proof | `--write-path-receipt` |
 | `closure_receipt` in a predicate file | Authenticated cache | `--property-proof` with a proof key |
 | `seal` in a whole-values predicate or certificate | Authenticated cache | `--write-predicate` with a proof key |
 | `source-obligation-cache-v1` | Authenticated cache | named induction `--obligation-cache` |
@@ -30,7 +33,19 @@ incompatible change takes a new version and a `CHANGELOG.md` entry that
 describes the migration. Timings (`seconds` and every field ending in
 `_seconds`), paths and JSON member order are not stable.
 
+For path and SMT queries, `module` and `config` identify the input files.
+`seconds` measures elapsed wall time through delivery of the result, including
+binding and counterexample validation. These fields also accompany a stop
+before binding. Check `verdict` to decide whether a result is conclusive.
+
+The Rust entry points are in `dive_api::symbolic`. The lower-level modules
+of `dive-symbolic` are unstable implementation interfaces.
+
 ## Stored proofs
+
+`--write-path-receipt` writes `dive-symbolic-path-receipt-v2`. The verifier
+still reads `dive-symbolic-path-receipt-v1` and reruns the check. A receipt
+and a path report have independent format versions.
 
 A stored proof is never trusted. dive checks a predicate or certificate
 against the model it is given as if it had found it itself, so a stale or
