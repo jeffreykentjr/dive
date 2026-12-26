@@ -184,7 +184,10 @@ fn shapes() -> Vec<(String, Option<u32>)> {
         (format!(r"{KEEP} /\ {GUARD}"), Some(2)),
         (format!(r"{KEEP} /\ {SOME}"), Some(2)),
         (format!(r"G /\ {KEEP}"), Some(2)),
-        (format!(r"([i \in Colors |-> {GUARD}])[A] /\ {KEEP}"), None),
+        (
+            format!(r"([i \in Colors |-> {GUARD}])[A] /\ {KEEP}"),
+            Some(3),
+        ),
         (format!(r"Identity({GUARD}) /\ {KEEP}"), Some(3)),
         (format!(r"Twice((x=x \/ x=x)) /\ {KEEP}"), Some(5)),
         (format!(r"(LET y == {GUARD} IN y) /\ {KEEP}"), Some(3)),
@@ -271,9 +274,8 @@ fn a_forced_formal_still_expands_in_action_position() -> Outcome<()> {
 fn refused_action_shapes_name_the_python_reason() -> Outcome<()> {
     let cases = [
         (
-            // TLC walks the body of a function constructor as an action.
-            format!(r"([i \in Colors |-> {GUARD}])[A] /\ {KEEP}"),
-            "unsupported action guard: FcnApply",
+            format!(r"([i \in Colors |-> {GUARD}])[Other] /\ {KEEP}"),
+            "function applied outside its domain",
         ),
         (
             format!(r"CASE x = A -> {KEEP}"),
