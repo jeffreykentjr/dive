@@ -145,18 +145,26 @@ pub(super) fn reached_error(
 ) -> Result<Option<Value>, Error> {
     // An action can already have emitted a successor before it fails.
     // Limit the diagnostic to this layer and its emissions.
-    let terminal = u64::try_from(layer).unwrap_or(u64::MAX);
+    let ceiling = u64::try_from(layer).unwrap_or(u64::MAX).saturating_add(1);
     let checked = search_within(
         revision,
         profile,
         CoreBudget::Core,
         SearchLimits {
-            depth: Some(terminal.saturating_add(1)),
+            depth: Some(ceiling),
             cancel,
             ..SearchLimits::default()
         },
     )?;
     let (verdict, trace) = counterexample(&checked.report);
+    // The diagnostic's own ceiling means there was no error to confirm
+    // at this layer. A real stop (including cancellation) still propagates.
+    if verdict == "stopped"
+        && checked.report["stopped"]["resource"] == "depth"
+        && checked.report["stopped"]["limit"].as_u64() == Some(ceiling)
+    {
+        return Ok(None);
+    }
     if matches!(verdict, "stopped" | "resource-limit") {
         return Err(Error::Stopped(StopReason::Budget(verdict.to_owned())));
     }
