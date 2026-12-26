@@ -4,6 +4,7 @@
 pub(super) mod auto;
 pub(super) mod compiled;
 pub(super) mod finite_induction;
+pub(super) mod induction;
 pub(super) mod occupancy;
 pub(super) mod path;
 pub(super) mod property;

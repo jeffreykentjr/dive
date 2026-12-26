@@ -546,6 +546,8 @@ pub struct Failure {
     pub obligation: Obligation,
     /// The name and zero-based ordinal of the selected root of Next.
     pub action: Option<(String, usize)>,
+    /// The original state variable names in the concrete states.
+    pub variables: Vec<String>,
     /// Source, followed by destination for a step.
     pub states: Vec<crate::witness::StateValues>,
 }
@@ -599,6 +601,7 @@ fn discharge(
         }
         *slot = Some(Failure {
             obligation: kind,
+            variables: cx.model.names.clone(),
             action,
             states,
         });
