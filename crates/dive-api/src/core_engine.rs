@@ -1078,6 +1078,16 @@ fn prepare_observed(
     // From `Init` on the live counters are not provided: reading one is
     // refused rather than answered with a count the core does not keep.
     dive_runtime::run::search_counters(&host);
+    // The binder's warnings, such as a constant-level invariant's. They are
+    // not diagnostics that keep a run off the shortcuts below.
+    let warnings = model
+        .output
+        .iter()
+        .filter_map(|m| match m {
+            dive_model::Message::Warning { code, message } => Some((code.code(), message.clone())),
+            dive_model::Message::Print(_) => None,
+        })
+        .collect();
     if let Some(v) = assumed {
         // Output printed while evaluating the ASSUMEs has an order the core
         // does not reproduce, so the core does not report it.
@@ -1091,7 +1101,14 @@ fn prepare_observed(
         } else {
             v
         };
-        return Err(early(result(v, options, ir)));
+        let mut failure = result(v, options, ir);
+        failure.warnings = warnings;
+        // Binding resolved the temporal roles before ASSUME ran. Preserve
+        // the declaration for warning 2279 even if no search starts.
+        if temporal && model.unreduced_symmetry_liveness() {
+            failure.symmetry_liveness = Some(model.symmetry_liveness().clone());
+        }
+        return Err(early(failure));
     }
     // What the binder printed at start-up (constant definitions, then the
     // ASSUMEs) comes first.
@@ -1104,16 +1121,6 @@ fn prepare_observed(
         })
         .collect();
     startup.extend(model.take_output());
-    // The binder's warnings, such as a constant-level invariant's. They are
-    // not diagnostics that keep a run off the shortcuts below.
-    let warnings = model
-        .output
-        .iter()
-        .filter_map(|m| match m {
-            dive_model::Message::Warning { code, message } => Some((code.code(), message.clone())),
-            dive_model::Message::Print(_) => None,
-        })
-        .collect();
     let (store, mut plan, compile_time) = compiled.map_err(Early::Result)?;
     if let Some(observer) = debugger {
         if let Some(map) = &plan.code.source_map

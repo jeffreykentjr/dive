@@ -1695,7 +1695,15 @@ impl CheckReport {
         output
     }
 
-    /// The `options` block: profile, options and seed.
+    /// TLC warns about reduction on a liveness check (EC 2279). Explain
+    /// the risk and what this run did about it, also on a temporal stop.
+    fn symmetry_warning(&self) -> Option<&'static str> {
+        let symmetry = self.symmetry_liveness()?;
+        (self.opts.eval.warnings && symmetry.unreduced()).then_some(
+            "Declaring symmetry during liveness checking is dangerous. Symmetry reduction can hide violations. This check is configured to use the full state space.",
+        )
+    }
+
     fn symmetry_liveness(&self) -> Option<&dive_model::SymmetryLivenessResolution> {
         match &self.phase {
             Phase::Checked(result) => result.symmetry_liveness.as_ref(),
@@ -2405,6 +2413,11 @@ impl CheckReport {
                 }
             }
         }
+        if let Some(message) = self.symmetry_warning()
+            && let Some(warnings) = doc["warnings"].as_array_mut()
+        {
+            warnings.push(json!({"code": 2279, "message": message}));
+        }
         doc
     }
 
@@ -2452,6 +2465,10 @@ impl CheckReport {
                 o.eval.host_access.names().join(",")
             );
         }
+        // As in the JSON report, binder warnings precede the symmetry warning.
+        let symmetry_warning = self
+            .symmetry_warning()
+            .map_or_else(String::new, |text| format!("Warning: {text}\n"));
         if let Some(symmetry) = self.symmetry_liveness()
             && symmetry.unreduced()
         {
@@ -2489,7 +2506,7 @@ impl CheckReport {
             Phase::Unlowered(why) => {
                 let _ = writeln!(out, "unsupported: {why}; no verdict produced");
             }
-            Phase::Temporal(r) => out.push_str(&temporal_human(r)),
+            Phase::Temporal(r) => out.push_str(&temporal_human(r, &symmetry_warning)),
             Phase::TemporalError(e) => {
                 let _ = writeln!(
                     out,
@@ -2530,6 +2547,7 @@ impl CheckReport {
                         }
                     }
                 }
+                out.push_str(&symmetry_warning);
                 if let Some((_, document, _)) = e.capture_row_error() {
                     let _ = writeln!(out, "The behavior up to this point is:");
                     for (index, state) in document.states.iter().enumerate() {
@@ -2541,6 +2559,7 @@ impl CheckReport {
                 for (_, w) in &r.warnings {
                     let _ = writeln!(out, "Warning: {w}");
                 }
+                out.push_str(&symmetry_warning);
                 for line in &r.output {
                     let _ = writeln!(out, "{line}");
                 }
@@ -3017,7 +3036,7 @@ fn temporal_property_names(names: &[String]) -> String {
     }
 }
 
-fn temporal_human(report: &crate::temporal::Report) -> String {
+fn temporal_human(report: &crate::temporal::Report, symmetry_warning: &str) -> String {
     use std::fmt::Write as _;
     let mut out = String::new();
     let Some(complete) = temporal_evidence(report) else {
@@ -3026,6 +3045,7 @@ fn temporal_human(report: &crate::temporal::Report) -> String {
     for (_, warning) in &complete.warnings {
         let _ = writeln!(out, "Warning: {warning}");
     }
+    out.push_str(symmetry_warning);
     for line in &complete.output {
         let _ = writeln!(out, "{line}");
     }
