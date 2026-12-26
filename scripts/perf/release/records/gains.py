@@ -84,6 +84,8 @@ def comparison(row, spec, rust, python, standing):
         if standing == "release":
             if not rust.get("host") or rust["host"] != python.get("host"):
                 return None, "Host settings differ or are missing"
+            if rust.get("measured_host") != python.get("measured_host"):
+                return None, "Measured host configurations differ or are missing"
             if any(run.get("workload") != spec["workload"]
                    or y2lib.compare(spec["expect"], run.get("observed", {})) for run in (row, selected)):
                 return None, "Workload or expected results differ"
