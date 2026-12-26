@@ -481,12 +481,16 @@ fn a_missing_set_cannot_alias_a_family_member() -> Checked {
     let module = COPY
         .replace("EXPR", "y")
         .replace("x \\in T", "x \\in {{},{1},{2}}");
-    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+    for (strategy, expected) in [
+        (Strategy::Symbolic, Status::Violation),
+        (Strategy::compiled(1), Status::Unsupported),
+        (
+            Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+            Status::Violation,
+        ),
+    ] {
         let (status, row) = folder.check_strategy(&module, FAMILY_CFG, strategy)?;
-        assert!(
-            matches!(status, Status::Violation | Status::Unsupported),
-            "{row:?}"
-        );
+        assert_eq!(status, expected, "{row:?}");
         if status == Status::Unsupported {
             assert!(
                 text(&row, "reason").contains("outside finite layout"),
@@ -494,6 +498,11 @@ fn a_missing_set_cannot_alias_a_family_member() -> Checked {
             );
         } else {
             assert_eq!(ending(&row), "TypeInvariant");
+            assert_eq!(
+                row.get("trace_validated"),
+                Some(&Json::Bool(true)),
+                "{row:?}"
+            );
             folder.replay()?;
         }
     }
