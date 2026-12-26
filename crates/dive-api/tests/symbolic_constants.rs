@@ -137,7 +137,7 @@ ASSUME PrintT(K)
     )
     .unwrap();
     std::fs::write(&config, "CONSTANT K <- Pick\n").unwrap();
-    let request = CheckRequest::new(&file, &config, Strategy::compiled(1));
+    let request = CheckRequest::new(file.clone(), config.clone(), Strategy::compiled(1));
     let mut rows = Vec::new();
     let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
     assert_eq!(outcome, Outcome::Done(Status::Success), "{rows:?}");
