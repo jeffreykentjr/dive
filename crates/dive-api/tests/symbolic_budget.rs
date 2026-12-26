@@ -115,6 +115,9 @@ fn untimed(rows: &[String]) -> Vec<serde_json::Value> {
 
 #[test]
 fn a_small_memory_budget_stops_without_counts() -> Checked {
+    if !crate::alone::alone("symbolic_budget::a_small_memory_budget_stops_without_counts")? {
+        return Ok(());
+    }
     let folder = kvs("small-budget")?;
     let mut checked = request(&folder.0, "medium.cfg");
     checked.budget.max_memory = Some(1 << 20);

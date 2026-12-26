@@ -604,7 +604,7 @@ fn a_reader_meets_a_partial_operator_only_where_it_reads() -> Checked {
             "D",
         ),
     ] {
-        let dir = folder(name)?;
+        let dir = folder(&format!("reader-{name}"))?;
         let module = format!(
             "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\nTypeInvariant == x \\in 0..3\n\
              tab == [i \\in {{0, 1}} |-> 0]\nSafe == x # 3\nCon == x < 2\n{definitions}\n\

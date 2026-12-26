@@ -291,7 +291,8 @@ fn other_kinds_of_alternative_refuse_by_name() -> Checked {
 fn core_stops_on_comparing_the_union_with_a_string() -> Checked {
     let &(name, body, _) = REFUSALS.first().ok_or("no union row")?;
     for &compat_tlc in &[false, true] {
-        let core = Folder::new(name, &module(body), "Fine", compat_tlc)?.core()?;
+        // A test of its own reads the same row in a folder named after it.
+        let core = Folder::new("union-core", &module(body), "Fine", compat_tlc)?.core()?;
         assert_ne!(
             core["verdict"], "success",
             "{name} compat {compat_tlc}: {core}"

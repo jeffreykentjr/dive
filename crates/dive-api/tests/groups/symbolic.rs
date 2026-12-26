@@ -3,6 +3,9 @@
 //! One test program for the `tests/*.rs` files listed here; add a new file
 //! to the list it belongs to.
 
+#[path = "../support/alone.rs"]
+mod alone;
+
 #[path = "../symbolic_action_agreement.rs"]
 mod symbolic_action_agreement;
 #[path = "../symbolic_action_constraint.rs"]

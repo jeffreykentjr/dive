@@ -50,6 +50,13 @@ fn owners(owners: usize, memory: BudgetSetting<u64>, compat_tlc: bool) -> (Value
 
 #[test]
 fn permutations_of_seven_values_run_and_a_group_past_the_budget_refuses_first() {
+    if !crate::alone::alone(
+        "symmetry_budget::permutations_of_seven_values_run_and_a_group_past_the_budget_refuses_first",
+    )
+    .unwrap()
+    {
+        return;
+    }
     let budget = BudgetSetting::Explicit(64 << 20);
     for compat_tlc in [false, true] {
         // 5,040 maps of seven entries fit in 64 MiB.
