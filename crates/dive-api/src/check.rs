@@ -1695,7 +1695,15 @@ impl CheckReport {
         output
     }
 
-    /// The `options` block: profile, options and seed.
+    /// TLC warns about reduction on a liveness check (EC 2279). Explain
+    /// the risk and what this run did about it, also on a temporal stop.
+    fn symmetry_warning(&self) -> Option<&'static str> {
+        let symmetry = self.symmetry_liveness()?;
+        (self.opts.eval.warnings && symmetry.unreduced()).then_some(
+            "Declaring symmetry during liveness checking is dangerous. Symmetry reduction can hide violations. This check uses the full state space.",
+        )
+    }
+
     fn symmetry_liveness(&self) -> Option<&dive_model::SymmetryLivenessResolution> {
         match &self.phase {
             Phase::Checked(result) => result.symmetry_liveness.as_ref(),
@@ -2405,6 +2413,11 @@ impl CheckReport {
                 }
             }
         }
+        if let Some(message) = self.symmetry_warning()
+            && let Some(warnings) = doc["warnings"].as_array_mut()
+        {
+            warnings.push(json!({"code": 2279, "message": message}));
+        }
         doc
     }
 
@@ -2451,6 +2464,9 @@ impl CheckReport {
                 "External inputs: explicit {} grants; recorded source-binding values are assumptions.",
                 o.eval.host_access.names().join(",")
             );
+        }
+        if let Some(warning) = self.symmetry_warning() {
+            let _ = writeln!(out, "Warning: {warning}");
         }
         if let Some(symmetry) = self.symmetry_liveness()
             && symmetry.unreduced()
