@@ -236,6 +236,14 @@ impl Dialect for InferredPathDialect {
         reason: &'static str,
     ) -> Result<bool, Error> {
         let _ = reason;
+        if cx.model.comparing
+            && let Some(guard) = guard
+        {
+            let invalid = cx.manager.any(outside.values())?;
+            let sources = cx.manager.and(guard, &invalid)?;
+            cx.model.record_escaped(cx.manager, sources);
+            return Ok(true);
+        }
         let Some(guard) = guard else {
             return Ok(false);
         };

@@ -471,6 +471,9 @@ pub struct Model {
     /// so it is never built ([`Model::leaves_layout`]). They may also hold
     /// states with a spare bit pattern, which no layer holds.
     escaped_sources: Vec<Bdd>,
+    /// Whether an encoding only compares a step with the graph's edges: its
+    /// escapes exclude the step and never grow the layout.
+    pub(crate) comparing: bool,
     /// Which formula is being read for a dialect that checks partial
     /// operators against the states it reaches
     /// ([`Dialect::defers_partials`]): `None` elsewhere, where a partial
@@ -572,6 +575,7 @@ impl Model {
             types: OrderedMap::new(),
             invalid_sources: manager.constant(false),
             escaped_sources: Vec::new(),
+            comparing: false,
             deferring: None,
             action_partials: OrderedMap::new(),
             invariant_partials: OrderedMap::new(),
@@ -664,6 +668,11 @@ impl Model {
     /// there: for an encoding whose escapes the caller reads by itself.
     pub(crate) fn swap_invalid(&mut self, sources: Bdd) -> Bdd {
         std::mem::replace(&mut self.invalid_sources, sources)
+    }
+
+    /// [`Model::swap_invalid`] for the terms an inferred layout keeps apart.
+    pub(crate) fn swap_escaped(&mut self, sources: Vec<Bdd>) -> Vec<Bdd> {
+        std::mem::replace(&mut self.escaped_sources, sources)
     }
 
     /// Whether any invalid source is recorded.
