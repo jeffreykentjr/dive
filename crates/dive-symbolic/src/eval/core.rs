@@ -2307,7 +2307,8 @@ pub fn builtin(
     let b = eval::eval(cx, second, env, assigned)?;
     match op {
         BuiltinOp::Eq | BuiltinOp::Neq => {
-            let equal = dialect::same(cx, &a, &b)?;
+            let result = dialect::same(cx, &a, &b);
+            let equal = ops::source_comparison(cx, result, &a, &b, false)?;
             if op == BuiltinOp::Eq {
                 Ok(Value::Bool(equal))
             } else {
@@ -2315,7 +2316,8 @@ pub fn builtin(
             }
         }
         BuiltinOp::In | BuiltinOp::NotIn => {
-            let inside = ops::contains(cx, &a, &b)?;
+            let result = ops::contains(cx, &a, &b);
+            let inside = ops::source_comparison(cx, result, &a, &b, true)?;
             if op == BuiltinOp::In {
                 Ok(Value::Bool(inside))
             } else {

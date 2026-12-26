@@ -391,6 +391,61 @@ enum Kind {
     Subset,
 }
 
+/// One operand of a source comparison. Only homogeneous primitive
+/// alternatives qualify. Compound values, model values and spare layout
+/// codes keep their original refusal.
+fn scalar_operand(
+    cx: &mut Cx<'_>,
+    operand: &Value,
+    set: bool,
+) -> Result<Option<(Kind, Bdd)>, Error> {
+    let keys = match (operand, set) {
+        (Value::Bool(_), false) => return Ok(Some((Kind::Bool, cx.manager.constant(true)))),
+        (Value::Atom(atom), false) => &atom.0,
+        (Value::Members(members), true) => &members.items,
+        _ => return Ok(None),
+    };
+    let mut kind = None;
+    for key in keys.keys() {
+        let next = match key {
+            Key::Str(_) => Kind::Str,
+            Key::Bool(_) => Kind::Bool,
+            Key::Int(_) | Key::BigInt(_) => Kind::Int,
+            _ => return Ok(None),
+        };
+        if *kind.get_or_insert(next) != next {
+            return Ok(None);
+        }
+    }
+    kind.map(|k| cx.manager.any(keys.values()).map(|live| (k, live)))
+        .transpose()
+}
+
+/// A rejected scalar comparison in a source expression can fail only
+/// where both operands are present. For membership, an empty set gives
+/// FALSE without comparing any element. All live incompatible pairs are
+/// recorded before returning that placeholder. Internal equality tests
+/// for domain layouts and assignments never come through this route.
+pub(crate) fn source_comparison(
+    cx: &mut Cx<'_>,
+    result: Result<Bdd, Error>,
+    left: &Value,
+    right: &Value,
+    membership: bool,
+) -> Result<Bdd, Error> {
+    if cx.model.deferring.is_some()
+        && let Err(Error::Refusal(reason)) = &result
+        && let Some((a, x)) = scalar_operand(cx, left, false)?
+        && let Some((b, y)) = scalar_operand(cx, right, membership)?
+        && a != b
+    {
+        let bad = cx.manager.and(&x, &y)?;
+        partial(cx, &bad, reason)?;
+        return Ok(cx.manager.constant(false));
+    }
+    result
+}
+
 /// The scalar kinds seen so far at each position of a group of keys.
 ///
 /// [`comparable`] takes groups of one type; a caller that compares the keys
