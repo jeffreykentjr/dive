@@ -96,6 +96,10 @@ pub struct Flags {
     pub simulate: bool,
     /// The requested simulation seed (`--seed`).
     pub simulation_seed: Option<i64>,
+    /// Maximum number of distinct failing paths to return, shortest first.
+    pub max_error: Option<u32>,
+    /// Variable or nullary state operator observed at each step of a failing path.
+    pub view: Option<String>,
     /// `--solver`.
     pub solver: bool,
 }
@@ -122,6 +126,8 @@ impl From<&CheckRequest> for Flags {
             example_trace: request.example_trace.is_some(),
             simulate: request.simulation_seed.is_some(),
             simulation_seed: request.simulation_seed,
+            max_error: request.max_error,
+            view: request.view.clone(),
             ..Self::default()
         };
         match &request.strategy {
@@ -238,6 +244,27 @@ pub fn usage(flags: &Flags) -> Result<(), UsageError> {
     }
     if flags.simulation_seed.is_some() && !flags.simulate {
         return refuse("--seed requires --simulate for a symbolic strategy");
+    }
+    if flags.view.is_some() && (flags.max_error.is_none() || flags.view.as_deref() == Some("")) {
+        return refuse("--view requires a name and --max-error");
+    }
+    if let Some(limit) = flags.max_error {
+        if limit == 0 || strategy != StrategyKind::SymbolicPath || flags.path_bounds.len() != 1 {
+            return refuse(
+                "--max-error requires a positive integer, --strategy symbolic-path and one --path-bound",
+            );
+        }
+        if flags.k_induction.is_some()
+            || flags.write_path_receipt
+            || flags.verify_path_receipt
+            || flags.simulate
+            || flags.trace
+            || flags.example_trace
+        {
+            return refuse(
+                "--max-error cannot be combined with induction, receipts, simulation or trace files",
+            );
+        }
     }
     if flags.simulate {
         if strategy != StrategyKind::SymbolicPath || flags.path_bounds.len() != 1 {

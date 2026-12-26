@@ -25,6 +25,23 @@ impl Family for Path {
     fn take(&mut self, argument: &mut Argument<'_, '_>, flags: &mut Flags) -> Result<bool, String> {
         let key = argument.key;
         match key {
+            "--max-error" => {
+                if flags.max_error.is_some() {
+                    return Err("--max-error given twice".to_owned());
+                }
+                flags.max_error = Some(
+                    argument
+                        .value()?
+                        .parse::<u32>()
+                        .map_err(|_| "--max-error expects a positive integer")?,
+                );
+            }
+            "--view" => {
+                if flags.view.is_some() {
+                    return Err("--view given twice".to_owned());
+                }
+                flags.view = Some(argument.value()?.to_owned());
+            }
             "--simulate" => {
                 if argument.inline.is_some() || flags.simulate {
                     return Err("--simulate takes no value and can only be given once".to_owned());
@@ -64,6 +81,8 @@ impl Family for Path {
     }
 
     fn apply(self, flags: &Flags, request: &mut CheckRequest) {
+        request.max_error = flags.max_error;
+        request.view.clone_from(&flags.view);
         if flags.simulate {
             request.simulate_path(flags.simulation_seed);
         }

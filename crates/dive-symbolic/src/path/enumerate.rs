@@ -12,7 +12,7 @@ use crate::bdd::Bit;
 use crate::model::{Assigned, Env};
 use crate::value::Value;
 use crate::{eval, ops, schedule, witness};
-use dive_ir::{ExprId, Level, VarId};
+use dive_ir::{Effects, ExprId, Level, VarId};
 
 #[derive(Clone, Copy)]
 enum View {
@@ -40,6 +40,12 @@ impl View {
         require(
             def.params.is_empty() && matches!(body.level, Level::Constant | Level::State),
             "path view requires a nullary state operator",
+        )?;
+        require(
+            !body
+                .effects
+                .intersects(Effects::IMPURE | Effects::LIVE_TLCGET),
+            "path view requires a pure state operator",
         )?;
         Ok(Self::Operator(def.body))
     }
@@ -71,10 +77,18 @@ impl View {
                     yes
                 });
             }
-            require(
-                !matches!(value, Value::Members(_)),
-                "a set-valued counterexample view",
-            )?;
+            if let Value::Members(set) = value {
+                // Choose the same membership decision for each candidate in
+                // every state of the class. Empty and constant sets work too.
+                let mut class = states.clone();
+                for present in set.items.values() {
+                    let yes = cx.manager.and(&class, present)?;
+                    if !cx.manager.is_false(&yes) {
+                        class = yes;
+                    }
+                }
+                return Ok(class);
+            }
             let Some(choices) = ops::live_alternatives(cx, &value, "spare code in path view")?
             else {
                 return Ok(states.clone());
