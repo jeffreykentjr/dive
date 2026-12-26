@@ -703,6 +703,7 @@ VARIABLE x
 TypeInvariant == x \in 0..1
 Init == x = 0
 Next == x' = 1
+Disabled == FALSE /\ Next
 Stay == x' = 0
 Both == Stay \/ Next
 Allowed == x' = 0
@@ -768,6 +769,10 @@ fn lower_level_checks_cannot_discard_rejected_steps() -> Outcome<()> {
     refuses_action_constraint(whole::bind(&doc, doc.invariants[0].expr, &limits));
     refuses_action_constraint(occupancy::source::admit(&doc, "TypeInvariant"));
     refuses_action_constraint(orbit::prove(&mut manager, &doc, None, &[], &limits));
+    let mut empty = doc.clone();
+    empty.action_constraints.clear();
+    empty.next = body(&doc.ir, "Disabled")?;
+    let prior = lower::bind(&mut manager, &empty, Some("TypeInvariant"), &limits).map_err(text)?;
     let mut bound =
         lower::bind(&mut manager, &doc, Some("TypeInvariant"), &limits).map_err(text)?;
     let mut cx = Cx::new(
@@ -777,6 +782,8 @@ fn lower_level_checks_cannot_discard_rejected_steps() -> Outcome<()> {
         &*bound.dialect,
         &limits,
     );
+    assert_eq!(cx.model.effects, prior.model.effects);
+    assert!(!dive_symbolic::recheck::same_relation(&mut cx, &prior).map_err(text)?);
     let initial = cx.model.initial.clone();
     refuses_action_constraint(induction::verify(&mut cx, &initial));
     refuses_action_constraint(predicate::step(&mut cx, None));
@@ -819,15 +826,24 @@ fn rechecks_include_rejected_steps_when_the_accepted_relation_is_unchanged() -> 
         let mut plain = prior.clone();
         plain.next = body(&doc.ir, "Stay")?;
         plain.action_constraints.clear();
-        let mut session = Session::new(Limits::default());
-        for (revision, generated) in [(&plain, 2), (&prior, 3), (&plain, 2)] {
-            let step = session.step(revision, &options).map_err(text)?;
-            let row: Value = serde_json::from_str(&step.row.dumps().map_err(text)?)
-                .map_err(|e| e.to_string())?;
-            assert_eq!(row["verdict"], "success");
-            assert_eq!(row["distinct"], 1);
-            assert_eq!(row["generated"], generated);
-            assert_eq!(row["reused"], false);
+        for (refine, keep) in [(false, false), (true, false), (true, true)] {
+            let mut other = Options::default();
+            other.refine_domains = refine;
+            other.keep_refined_layers = keep;
+            let mut session = Session::new(Limits::default());
+            for (revision, mode, generated) in [
+                (&plain, &other, 2),
+                (&prior, &options, 3),
+                (&plain, &other, 2),
+            ] {
+                let step = session.step(revision, mode).map_err(text)?;
+                let row: Value = serde_json::from_str(&step.row.dumps().map_err(text)?)
+                    .map_err(|e| e.to_string())?;
+                assert_eq!(row["verdict"], "success");
+                assert_eq!(row["distinct"], 1);
+                assert_eq!(row["generated"], generated);
+                assert_eq!(row["reused"], false);
+            }
         }
     }
     Ok(())

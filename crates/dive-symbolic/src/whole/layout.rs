@@ -16,7 +16,8 @@ use crate::error::Error;
 use crate::input::{InputFormat, SymbolicInput};
 
 /// Whether `input` is a safety document with no `SPECIFICATION`,
-/// `CONSTRAINT`, overridden definition, `ASSUME`, `SYMMETRY` or constant.
+/// `CONSTRAINT`, `ACTION_CONSTRAINT`, overridden definition, `ASSUME`,
+/// `SYMMETRY` or constant.
 #[must_use]
 pub fn supported_configuration(input: &SymbolicInput) -> bool {
     input.format == InputFormat::Safety
