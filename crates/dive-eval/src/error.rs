@@ -809,6 +809,20 @@ mod interruption_transport {
     use crate::Interrupted;
 
     #[test]
+    fn only_the_depth_guard_can_request_a_lazy_argument_retry() {
+        let d = dive_ir::DefId(1);
+        let expr = ExprId(2);
+        let depth = EvalError::depth_limit("evaluation nested too deeply".into());
+        let other = EvalError::resource_limit(depth.message());
+        let stop = EvalError::interrupted(Interrupted::new(9));
+        assert_eq!(depth.forcing(d, expr).depth_path(), Some(&[(d, expr)][..]));
+        assert_eq!(other.forcing(d, expr).depth_path(), None);
+        let stopped = stop.forcing(d, expr);
+        assert_eq!(stopped.depth_path(), None);
+        assert_eq!(stopped.interruption(), Some(Interrupted::new(9)));
+    }
+
+    #[test]
     fn generic_exception_provenance_requires_typed_transport_not_message_resemblance() {
         let actual = EvalError::general("same presentation");
         assert_eq!(actual.exception_kind(), Some(ExceptionKind::ToolRuntime));

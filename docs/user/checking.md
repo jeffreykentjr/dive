@@ -424,6 +424,11 @@ invariant immediately with exit 12.
   with `Init == x = 0`, `Next == Step(1)` and invariant `x < 3`, Core reports
   the step from 0 to 3. If checking the remaining disjunct reaches the limit,
   Core reports `unsupported` ([D-069](../tlc-differences.md#d-069-a-self-referential-substitution-that-never-stops)).
+  During trace validation, an argument read for the first time far into
+  the recursion may itself reach the depth limit. For a pure action,
+  dive can replay the chain of requested values in order. If a needed
+  function cannot be evaluated safely within the limit, validation
+  reports `unsupported`.
 - LET-bound recursive functions used through `f[arg]` keep their enclosing
   values across recursive and repeated calls, including `INSTANCE`
   substitutions. An unused failing LET binding or argument is not evaluated.

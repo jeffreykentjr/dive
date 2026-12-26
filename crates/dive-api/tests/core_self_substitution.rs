@@ -142,6 +142,81 @@ Inv == x < {limit}
     Ok(())
 }
 
+/// Unused cells stay lazy in ordinary replay. A partial function cannot
+/// rescue a depth failure, and an effect on either branch bars splitting.
+#[test]
+fn delayed_arguments_respect_partial_and_effectful_cells() -> Result<(), Box<dyn std::error::Error>>
+{
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT Op <- B\n";
+    for (limit, body, effect) in [
+        (2, r"IF i=0 THEN t[i]+1 ELSE 1 \div 0", false),
+        (215, r"IF i=0 THEN t[i]+1 ELSE 1 \div 0", false),
+        (
+            215,
+            r#"IF i=0 THEN t[i]+1 ELSE IF PrintT("dead") THEN 1 ELSE 2"#,
+            true,
+        ),
+        (
+            215,
+            r#"IF i=0 THEN IF PrintT("live") THEN t[i]+1 ELSE 2 ELSE 1"#,
+            true,
+        ),
+    ] {
+        let source = format!(
+            r"---- MODULE Probe ----
+EXTENDS Naturals{}
+VARIABLE x
+Op(n,m) == x'=1
+Inc(t) == [i \in 0..1 |-> {body}]
+B(n,m) == x'=(IF n={limit} THEN m[0] ELSE n) \/ Op(n+1,Inc(m))
+Init == x=0
+Next == Op(0,[i \in 0..1 |-> 1])
+Inv == x < {limit}
+====
+",
+            if effect { ", TLC" } else { "" }
+        );
+        let word = TraceDoc::from_json(&serde_json::json!({
+            "format":"dive-trace", "length":2, "variables":["x"], "version":1,
+            "ending":{"kind":"invariant","name":"Inv"},
+            "states":[{"action":null,"values":{"x":0}},
+                      {"action":{"name":"B","location":"<B>"},"values":{"x":limit+1}}]
+        }))?;
+        for compat_tlc in [false, true] {
+            let model = SpecModel::from_source(
+                "Probe.tla",
+                &source,
+                cfg,
+                &TraceOptions {
+                    compat_tlc,
+                    ..TraceOptions::default()
+                },
+            );
+            if effect {
+                let error = model.err().ok_or("effectful split should refuse")?;
+                assert!(
+                    error
+                        .to_string()
+                        .contains("next-state action expansion limit"),
+                    "{error}"
+                );
+                continue;
+            }
+            let validation = model?.validate(&word).validation;
+            if limit == 2 {
+                assert_eq!(validation, Validation::Valid);
+            } else {
+                assert!(
+                    matches!(validation, Validation::Unsupported(ref reason)
+                    if reason.contains("evaluation nested more than")),
+                    "{validation:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Self-references that reach action splitting and `UNCHANGED`, on which
 /// TLC overflows its stack: each is a named refusal, not an abort.
 #[test]
