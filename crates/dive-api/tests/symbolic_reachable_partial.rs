@@ -338,8 +338,30 @@ Next == /\ x' \in {0, 1}
 ";
 
 #[test]
-fn a_choice_failing_for_one_alternative_of_a_reached_state_is_refused() -> Checked {
-    Folder::new("primed", PRIMED, CFG)?.refuses(3, NO_WITNESS)
+fn a_choice_failing_after_one_more_emission_replays() -> Checked {
+    let folder = Folder::new("primed", PRIMED, CFG)?;
+    let core = folder.core()?;
+    assert_eq!(core["verdict"], "evaluation-error");
+    for path in [false, true] {
+        let (status, row) = if path {
+            folder.path(3, None)?
+        } else {
+            folder.exact(Strategy::Symbolic)?
+        };
+        crate::symbolic_golden::evaluation(status, &row, 75, true);
+        assert_eq!(text(&row, "reason"), NO_WITNESS);
+        assert_eq!(text(&row, "error_class"), "TLC_NESTED_EXPRESSION");
+        for (field, expected) in [
+            ("tlc_code", 2103_u64),
+            ("generated", 4),
+            ("distinct", 3),
+            ("depth", 2),
+        ] {
+            assert_eq!(row.get(field), Some(&Json::from(expected)), "{row:?}");
+        }
+        folder.replay()?;
+    }
+    Ok(())
 }
 
 /// The corpus pins the original errors, including the one Core cannot
@@ -647,8 +669,9 @@ fn the_compiled_search_checks_partial_operators_on_reached_rows() -> Checked {
     ] {
         let folder = Folder::new(name, &module, &cfg)?;
         let (status, row) = folder.exact(Strategy::compiled(1))?;
-        if name == "compiled-reached" {
-            crate::symbolic_golden::evaluation(status, &row, 76, true);
+        if matches!(name, "compiled-reached" | "compiled-primed") {
+            let exit = if name == "compiled-primed" { 75 } else { 76 };
+            crate::symbolic_golden::evaluation(status, &row, exit, true);
             folder.replay()?;
         } else {
             assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
