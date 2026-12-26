@@ -115,6 +115,14 @@ const D062_MODELS: [&str; 3] = [
     "specifications/MakeFcnMember/MakeFcnMember.cfg",
 ];
 
+/// D-062 literal memberships have a two-state evaluation error trace.
+/// The default path has no trace and supplies no state counts. A whole
+/// run must still meet the registry's exact generated-count pair.
+const D062_LITERALS: [&str; 2] = [
+    "specifications/RawScalarPrefixError/RawScalarPrefixError.cfg",
+    "specifications/RawTuplePrefixError/RawTuplePrefixError.cfg",
+];
+
 fn refused(reason: impl Into<String>) -> ImplResult<OracleResult> {
     ImplResult::Unsupported(reason.into())
 }
@@ -141,7 +149,11 @@ fn paired(strategy: SymbolicStrategy, verdict: &str, golden: Option<&OracleResul
         "success" => !path || no_behavior,
         "bounded-safe" => path,
         // No execution is that long. TLC's success reached the bound.
-        "executions-too-short" => path && succeeded.is_none(),
+        "executions-too-short" => {
+            path && succeeded.is_none()
+                && !golden
+                    .is_some_and(|g| g.verdict == Verdict::EvaluationError && g.trace.is_some())
+        }
         _ => true,
     }
 }
@@ -193,6 +205,15 @@ fn row_result(
                 "verdict `{verdict}` does not answer a {} question",
                 strategy.name()
             ));
+        }
+        "bounded-safe"
+            if !row["trace"].is_null()
+                || !row["violated_property"].is_null()
+                || !row["ending"].is_null()
+                || !row["trace_file"].is_null()
+                || (!row["error_class"].is_null() && row["error_class"] != "TLC_SUCCESS") =>
+        {
+            result.note = Some("bounded-safe row also reports an error or trace".to_owned());
         }
         "success" | "bounded-safe" | "executions-too-short" => {
             result.verdict = Verdict::Success;
@@ -453,6 +474,46 @@ fn d062(
     .then(|| "expected divergence D-062: the invariant holds".to_owned())
 }
 
+/// Only the missing counts of a bounded path prevent the ordinary
+/// registered difference from applying here. Never accept a reported
+/// count, property or error trace through this route.
+fn literal_path(
+    strategy: SymbolicStrategy,
+    model: &str,
+    golden: &OracleResult,
+    result: &OracleResult,
+    diffs: &[FieldDiff],
+) -> Option<String> {
+    (strategy == SymbolicStrategy::Path
+        && D062_LITERALS.contains(&model)
+        && golden.verdict == Verdict::EvaluationError
+        && golden.exit_code == Some(76)
+        && golden.error_class.as_deref() == Some("TLC_INVARIANT_EVALUATION_FAILED")
+        && golden.counts.states_generated == Some(2)
+        && golden.violated_property.is_none()
+        && matches!(
+            &golden.trace,
+            Some(Trace {
+                length: 2,
+                ending: TraceEnding::Finite,
+                ..
+            })
+        )
+        && result.verdict == Verdict::Success
+        && result.exit_code == Some(0)
+        && result.error_class.as_deref() == Some("TLC_SUCCESS")
+        && result.counts == Counts::default()
+        && result.violated_property.is_none()
+        && result.trace.is_none()
+        && diffs.iter().all(|diff| {
+            matches!(
+                diff.field.as_str(),
+                "verdict" | "error_class" | "exit_code" | "trace.length" | "trace.ending"
+            )
+        }))
+    .then(|| "expected divergence D-062: literal membership holds on the path".to_owned())
+}
+
 /// The two models whose `VIEW` hides a state that breaks `Small`, four states
 /// deep, from TLC.
 const D067_MODELS: [&str; 2] = [
@@ -604,6 +665,7 @@ impl Implementation for SymbolicImplementation {
             return None;
         }
         d062(model, golden, result, diffs)
+            .or_else(|| literal_path(self.strategy, model, golden, result, diffs))
             .or_else(|| d030(golden, result, diffs))
             .or_else(|| d067(model, golden, result, diffs))
             .or_else(|| d070(model, golden, result, diffs))
@@ -974,9 +1036,8 @@ mod tests {
         assert!(d062(model, &golden, &good, &property).is_none());
     }
 
-    #[test]
-    fn divergences_are_excused_only_in_the_default_profile() {
-        let mut implementation = SymbolicImplementation {
+    fn path_adapter() -> SymbolicImplementation {
+        SymbolicImplementation {
             dive: DiveImplementation {
                 options: Vec::new(),
                 engine: DiveEngine::Core,
@@ -988,7 +1049,102 @@ mod tests {
                 cache_root: "cache".into(),
             },
             strategy: SymbolicStrategy::Path,
+        }
+    }
+
+    #[test]
+    fn literal_path_requires_the_registered_error_and_a_clean_bounded_answer() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../conformance/golden/tlc-2026.10.06.014338/literal-set-history-primary");
+        let context = CompareContext {
+            workers: 1,
+            counts_comparable: true,
         };
+        for model in D062_LITERALS {
+            let file = root.join(format!("{model}.json"));
+            let golden = crate::golden::read_model_golden(&file)?.result;
+            assert_eq!(path_bound(&golden), 1);
+            let strategy = SymbolicStrategy::Path;
+            let good = asked(strategy, Some(&golden), &json!({"verdict":"bounded-safe"}));
+            let Some(good) = good else {
+                return Err(crate::error::Error::Config("missing path row".to_owned()));
+            };
+            let mut implementation = path_adapter();
+            let mut diffs = diff_results(&golden, &good, context);
+            implementation.mask(&good, &mut diffs);
+            assert!(diffs.iter().any(|d| d.field == "trace.length"));
+            assert!(
+                implementation
+                    .excuse(model, &golden, &good, &diffs)
+                    .is_some(),
+                "{diffs:?}"
+            );
+            assert!(
+                implementation
+                    .excuse("other.cfg", &golden, &good, &diffs)
+                    .is_none()
+            );
+            for profile in [Profile::Tlc, Profile::TlcWithOverrides(Vec::new())] {
+                implementation.dive.profile = profile;
+                assert!(
+                    implementation
+                        .excuse(model, &golden, &good, &diffs)
+                        .is_none()
+                );
+            }
+            implementation.dive.profile = Profile::Dive;
+            implementation.strategy = SymbolicStrategy::Symbolic;
+            assert!(
+                implementation
+                    .excuse(model, &golden, &good, &diffs)
+                    .is_none()
+            );
+            implementation.strategy = strategy;
+            let rejected = |result: &OracleResult| {
+                implementation
+                    .excuse(model, &golden, result, &diffs)
+                    .is_none()
+            };
+            for row in [
+                json!({"verdict":"bounded-safe","trace":{"states":[]}}),
+                json!({"verdict":"bounded-safe","violated_property":"Inv"}),
+                json!({"verdict":"bounded-safe","error_class":"TLC_DEADLOCK_REACHED"}),
+                json!({"verdict":"bounded-safe","depth":2}),
+                json!({"verdict":"bounded-safe","generated":2}),
+                json!({"verdict":"executions-too-short"}),
+                json!({"verdict":"success"}),
+            ] {
+                assert!(
+                    asked(strategy, Some(&golden), &row).is_some_and(|r| rejected(&r)),
+                    "{row}"
+                );
+            }
+            let mut bad = good.clone();
+            bad.trace.clone_from(&golden.trace);
+            assert!(rejected(&bad));
+            bad = good.clone();
+            bad.exit_code = Some(76);
+            assert!(rejected(&bad));
+            let mut wrong = golden.clone();
+            wrong.counts.states_generated = Some(1);
+            assert!(
+                implementation
+                    .excuse(model, &wrong, &good, &diffs)
+                    .is_none()
+            );
+            diffs.push(diff("violated_property", json!("Inv")));
+            assert!(
+                implementation
+                    .excuse(model, &golden, &good, &diffs)
+                    .is_none()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn divergences_are_excused_only_in_the_default_profile() {
+        let mut implementation = path_adapter();
         let golden = bare(Verdict::EvaluationError, Some(75), String::new());
         let good = bare(Verdict::Success, Some(0), String::new());
         let diffs = [diff("verdict", json!("success"))];
