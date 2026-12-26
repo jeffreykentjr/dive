@@ -1231,6 +1231,19 @@ impl Core {
         &self,
         d: dive_ir::DefId,
         params: bool,
+        substs: Option<&mut Vec<dive_ir::DeclId>>,
+    ) -> bool {
+        self.state_free_root(d, None, params, substs)
+    }
+
+    /// An argument selected within a definition may introduce its own
+    /// LET values. Only slots bound inside that expression are local to
+    /// the argument. The definition-wide cache keeps its original guard.
+    fn state_free_root(
+        &self,
+        d: dive_ir::DefId,
+        root: Option<ExprId>,
+        params: bool,
         mut substs: Option<&mut Vec<dive_ir::DeclId>>,
     ) -> bool {
         const WORK: usize = 4096;
@@ -1240,7 +1253,8 @@ impl Core {
         // Substitutions are dynamically scoped, so a callee's body inherits
         // its call's.
         let mut scopes: Vec<Vec<dive_ir::DeclId>> = vec![Vec::new()];
-        let mut todo = vec![(self.ir.def(d).body, d, 0_usize)];
+        let mut todo = vec![(root.unwrap_or(self.ir.def(d).body), d, 0_usize)];
+        let mut lets = std::collections::HashSet::new();
         let mut seen = std::collections::HashSet::new();
         let mut remaining = WORK;
         while let Some((e, frame, scope)) = todo.pop() {
@@ -1282,8 +1296,24 @@ impl Core {
             // their frame identity prevents a callee's slot number from being
             // mistaken for a binding in the calling definition. Outer slots,
             // parameters and LET thunks remain unknown and disable the cache.
+            if root.is_some()
+                && let Expr::Let { defs, .. } = &node.expr
+            {
+                for &id in defs {
+                    let Some(left) = remaining.checked_sub(1) else {
+                        return false;
+                    };
+                    remaining = left;
+                    let binding = self.ir.def(id);
+                    if let DefScope::LetValue { slot, .. } = binding.scope {
+                        lets.insert((frame, slot));
+                        todo.push((binding.body, frame, scope));
+                    }
+                }
+            }
             if let Expr::Local(local) = node.expr
                 && !self.state_free_local(local, frame, params.then_some(d))
+                && !(local.up == 0 && lets.contains(&(frame, local.slot)))
             {
                 return false;
             }
@@ -1506,6 +1536,25 @@ impl Core {
         if self.redirect(*target) != d || prefix.is_empty() || self.impure_redirect() {
             return None;
         }
+        // The splitter evaluated these closed arguments in the empty
+        // state. Independently establish which can be bound to scalar
+        // values here. A delayed argument may otherwise require all the
+        // previous frames at once when first demanded.
+        let closed: Vec<_> = args
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, arg)| {
+                let Arg::Expr {
+                    expr,
+                    pass: Pass::Lazy,
+                } = arg
+                else {
+                    return None;
+                };
+                self.state_free_root(d, Some(*expr), true, None)
+                    .then_some((slot, *expr))
+            })
+            .collect();
         Some((|| {
             let mut open = crate::eq3::Open::default();
             for _ in 0..self.opts.max_depth {
@@ -1526,7 +1575,23 @@ impl Core {
                         return Ok(Ev::V(Value::Bool(true)));
                     }
                 }
-                *callee = self.callee_env(callee, st, d, None, args)?;
+                let mut next = self.callee_env(callee, st, d, None, args)?;
+                if (0..args.len()).all(|i| matches!(callee.frame.slots.get(i), Some(Sv::Val(_)))) {
+                    for &(slot, expr) in &closed {
+                        // Errors stay lazy. A branch need never read the argument.
+                        if let Ok(Ev::V(
+                            value @ (Value::Int(_)
+                            | Value::BigInt(_)
+                            | Value::Bool(_)
+                            | Value::Str(_)
+                            | Value::Model(_)),
+                        )) = self.eval(&mut callee.clone(), &St::empty(), expr)
+                        {
+                            next.bind(slot, Sv::Val(value));
+                        }
+                    }
+                }
+                *callee = next;
             }
             Err(EvalError::resource_limit("next-state action evaluation limit").at(tail))
         })())
