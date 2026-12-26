@@ -1592,6 +1592,39 @@ fn skip_recursive_operand(cx: &mut Cx<'_>, env: &Env, needed: &Bdd) -> Result<bo
         && (cx.manager.is_false(needed) || decided(cx, env, needed)? == Some(false)))
 }
 
+/// Inferred layouts can contain no value for a guarded read yet. For
+/// instance, in `i=0 \/ f[i-1]` the first trial can have an empty map
+/// and just the value zero for i. Only spare codes need the right arm.
+/// Keep the ordinary read, including all its partial-operator guards,
+/// and prove that no legal state needs a result before ignoring a refusal.
+fn guarded_operand(
+    cx: &mut Cx<'_>,
+    needed: &Bdd,
+    item: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    let read = ops::narrowed(cx, needed, |cx| eval::eval(cx, item, env, assigned));
+    let missing = match &read {
+        Ok(Value::Atom(atom)) => !atom.0.keys().any(|key| matches!(key, Key::Bool(_))),
+        Err(Error::Refusal(_)) => true,
+        _ => false,
+    };
+    if missing && !cx.action_formula && cx.model.deferring.is_some() && !cx.manager.is_true(needed)
+    {
+        let live = match cx.context.clone() {
+            Some(guard) => cx.manager.and(&guard, needed)?,
+            None => needed.clone(),
+        };
+        let legal = legal_codes(cx)?;
+        let demanded = cx.manager.and(&live, &legal)?;
+        if cx.manager.is_false(&demanded) {
+            return Ok(Value::Bool(cx.manager.constant(false)));
+        }
+    }
+    read
+}
+
 /// A conjunction or disjunction list (`Junction`). A recursive expression
 /// only unfolds operands still needed in the current context.
 ///
@@ -1621,7 +1654,7 @@ pub fn junction(
         if (conjunction || !cx.action_formula) && skip_recursive_operand(cx, env, &before)? {
             break;
         }
-        let value = ops::narrowed(cx, &before, |cx| eval::eval(cx, item, env, assigned))?;
+        let value = guarded_operand(cx, &before, item, env, assigned)?;
         let value = dialect::boolean(cx, &value)?;
         result = if conjunction {
             cx.manager.and(&result, &value)?
@@ -1667,7 +1700,7 @@ pub fn implies(
     if skip_recursive_operand(cx, env, &holds)? {
         return Ok(Value::Bool(premise));
     }
-    let conclusion = ops::narrowed(cx, &holds, |cx| eval::eval(cx, conclusion, env, assigned))?;
+    let conclusion = guarded_operand(cx, &holds, conclusion, env, assigned)?;
     let conclusion = dialect::boolean(cx, &conclusion)?;
     Ok(Value::Bool(cx.manager.or(&premise, &conclusion)?))
 }
