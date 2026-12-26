@@ -130,6 +130,7 @@ def derive(row, values, work):
                 if isinstance(new, dict):
                     new = ", ".join(f"{new['numbered']}{i}" for i in range(1, new["count"] + 1))
                 text = text.replace(old, new)
+            text += d.get("append", "")
         with open(target, "w") as f:
             f.write(text)
         if sha256(target) != d["sha256"]:

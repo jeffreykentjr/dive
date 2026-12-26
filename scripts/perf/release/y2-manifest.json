@@ -1955,6 +1955,226 @@
    }
   },
   {
+   "id": "proof-tcommit-million-direct",
+   "workload": "TCommit, one million managers, direct",
+   "kind": "occupancy-proof",
+   "tier": "short",
+   "threads": [
+    1
+   ],
+   "command": [
+    "{dive}",
+    "check",
+    "{examples}/transaction_commit/TCommit.tla",
+    "--config",
+    "{work}/original.cfg",
+    "--strategy",
+    "occupancy",
+    "--type-invariant",
+    "TCTypeOK",
+    "--prove-inductive",
+    "{time_limit_args}",
+    "--max-memory",
+    "6g",
+    "--output",
+    "json"
+   ],
+   "timeout_s": 120,
+   "inputs": {
+    "{examples}/transaction_commit/TCommit.tla": "98974d8c5ee007f4f62188737c20c7dcdb05af099cc53a59c8b8651331fd925d"
+   },
+   "derive": [
+    {
+     "from": "{examples}/transaction_commit/TCommit.cfg",
+     "to": "original.cfg",
+     "replace": [
+      [
+       "r1, r2, r3",
+       {
+        "numbered": "r",
+        "count": 1000000
+       }
+      ]
+     ],
+     "sha256": "47a331e51554bfe0320b0a094fdea470bf895229b08c2ef7ec2e3f9ea293d3b1"
+    }
+   ],
+   "expect": {
+    "proof": "inductive-safety",
+    "invariants.0": "TCTypeOK",
+    "invariants.1": "TCConsistent"
+   },
+   "counts_from": {
+    "record": "2026-11-21-occupancy-edits.json",
+    "path": "larger_concrete_proof_domains.one_million.direct"
+   },
+   "python_baseline": {
+    "record": "2026-11-21-occupancy-edits.json",
+    "path": "larger_concrete_proof_domains.one_million.direct",
+    "wall_key": "wall_s",
+    "wall_s": 7.56,
+    "host": "c7i.4xlarge",
+    "threads": 1,
+    "reference_host": false,
+    "peak_rss_kib": 3156080
+   }
+  },
+  {
+   "id": "proof-tcommit-million-retained-original",
+   "workload": "TCommit, one million managers, retained original",
+   "kind": "occupancy-proof",
+   "tier": "short",
+   "threads": [
+    1
+   ],
+   "command": [
+    "{dive}",
+    "check",
+    "{examples}/transaction_commit/TCommit.tla",
+    "--config",
+    "{work}/original.cfg",
+    "--strategy",
+    "occupancy",
+    "--type-invariant",
+    "TCTypeOK",
+    "--verify-predicate",
+    "{work}/predicate.json",
+    "{time_limit_args}",
+    "--max-memory",
+    "6g",
+    "--output",
+    "json"
+   ],
+   "timeout_s": 120,
+   "inputs": {
+    "{examples}/transaction_commit/TCommit.tla": "98974d8c5ee007f4f62188737c20c7dcdb05af099cc53a59c8b8651331fd925d"
+   },
+   "derive": [
+    {
+     "from": "{examples}/transaction_commit/TCommit.cfg",
+     "to": "original.cfg",
+     "replace": [
+      [
+       "r1, r2, r3",
+       {
+        "numbered": "r",
+        "count": 1000000
+       }
+      ]
+     ],
+     "sha256": "47a331e51554bfe0320b0a094fdea470bf895229b08c2ef7ec2e3f9ea293d3b1"
+    },
+    {
+     "to": "predicate.json",
+     "write": "{\"format\":\"dive-occupancy-support-v1\",\"statuses\":[\"working\",\"prepared\",\"committed\",\"aborted\"],\"masks\":[1,2,3,4,6,8,9,10,11]}\n",
+     "sha256": "4bde049a0ad6235731d9c336f1dab28167e1dbe441323adb4e85829abf6c5472"
+    }
+   ],
+   "expect": {
+    "proof": "inductive-safety",
+    "invariants.0": "TCTypeOK",
+    "invariants.1": "TCConsistent"
+   },
+   "counts_from": {
+    "record": "2026-11-21-occupancy-edits.json",
+    "path": "larger_concrete_proof_domains.one_million.retained-original"
+   },
+   "python_baseline": {
+    "record": "2026-11-21-occupancy-edits.json",
+    "path": "larger_concrete_proof_domains.one_million.retained-original",
+    "wall_key": "wall_s",
+    "wall_s": 7.66,
+    "host": "c7i.4xlarge",
+    "threads": 1,
+    "reference_host": false,
+    "peak_rss_kib": 3156140
+   }
+  },
+  {
+   "id": "proof-tcommit-million-retained-stronger",
+   "workload": "TCommit, one million managers, retained stronger",
+   "kind": "occupancy-proof",
+   "tier": "short",
+   "threads": [
+    1
+   ],
+   "command": [
+    "{dive}",
+    "check",
+    "{work}/Edits.tla",
+    "--config",
+    "{work}/stronger.cfg",
+    "--strategy",
+    "occupancy",
+    "--type-invariant",
+    "TCTypeOK",
+    "--verify-predicate",
+    "{work}/predicate.json",
+    "{time_limit_args}",
+    "--max-memory",
+    "6g",
+    "--output",
+    "json"
+   ],
+   "timeout_s": 120,
+   "inputs": {
+    "{examples}/transaction_commit/TCommit.tla": "98974d8c5ee007f4f62188737c20c7dcdb05af099cc53a59c8b8651331fd925d"
+   },
+   "derive": [
+    {
+     "from": "{examples}/transaction_commit/TCommit.cfg",
+     "to": "stronger.cfg",
+     "replace": [
+      [
+       "r1, r2, r3",
+       {
+        "numbered": "r",
+        "count": 1000000
+       }
+      ]
+     ],
+     "sha256": "9bd4477ff0e1412e9d5ebb32e7ac03317510503d0a941b7ba83d5182f38f0cc1",
+     "append": "\nINVARIANT NoWorkingCommit\n"
+    },
+    {
+     "from": "{examples}/transaction_commit/TCommit.tla",
+     "to": "TCommit.tla",
+     "replace": [],
+     "sha256": "98974d8c5ee007f4f62188737c20c7dcdb05af099cc53a59c8b8651331fd925d"
+    },
+    {
+     "to": "Edits.tla",
+     "write": "---- MODULE Edits ----\nEXTENDS TCommit\nNoWorkingCommit == ~((\\E r \\in RM : rmState[r] = \"working\") /\\ (\\E r \\in RM : rmState[r] = \"committed\"))\nNonePrepared == \\A r \\in RM : rmState[r] # \"prepared\"\nWithoutAbort == \\E r \\in RM :\n      \\/ Prepare(r)\n      \\/ /\\ rmState[r] = \"prepared\" /\\ canCommit /\\ rmState' = [rmState EXCEPT ![r] = \"committed\"]\nDirectCommit == TCNext \\/ (\\E r \\in RM : rmState' = [rmState EXCEPT ![r] = \"committed\"])\n====\n",
+     "sha256": "ecf9b2296cbdad40e3ec84b74414d9bb6508c3157fec959b8540fa4d94e87635"
+    },
+    {
+     "to": "predicate.json",
+     "write": "{\"format\":\"dive-occupancy-support-v1\",\"statuses\":[\"working\",\"prepared\",\"committed\",\"aborted\"],\"masks\":[1,2,3,4,6,8,9,10,11]}\n",
+     "sha256": "4bde049a0ad6235731d9c336f1dab28167e1dbe441323adb4e85829abf6c5472"
+    }
+   ],
+   "expect": {
+    "proof": "inductive-safety",
+    "invariants.0": "TCTypeOK",
+    "invariants.1": "TCConsistent",
+    "invariants.2": "NoWorkingCommit"
+   },
+   "counts_from": {
+    "record": "2026-11-21-occupancy-edits.json",
+    "path": "larger_concrete_proof_domains.one_million.retained-stronger"
+   },
+   "python_baseline": {
+    "record": "2026-11-21-occupancy-edits.json",
+    "path": "larger_concrete_proof_domains.one_million.retained-stronger",
+    "wall_key": "wall_s",
+    "wall_s": 7.71,
+    "host": "c7i.4xlarge",
+    "threads": 1,
+    "reference_host": false,
+    "peak_rss_kib": 3156256
+   }
+  },
+  {
    "id": "mongoraft-induction",
    "workload": "MongoLoglessDynamicRaft Safety by named induction (IndAuto), 2 and 3 servers, with relocated verification and controls",
    "kind": "induction",
