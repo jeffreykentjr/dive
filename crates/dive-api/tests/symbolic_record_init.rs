@@ -344,6 +344,34 @@ fn a_field_of_more_than_100000_functions_is_refused() -> Checked {
         .refuses_on_path("Init exceeds 100000 expanded witnesses")
 }
 
+/// The growing set of votes changes the filter and a quantified domain.
+const QUORUM_FILTER: &str = r"---- MODULE Model ----
+EXTENDS Naturals, FiniteSets
+VARIABLE votes
+V == {1,2}
+Messages == [src : V, voters : SUBSET V]
+Init == votes={}
+Next == votes # V /\ votes' = IF votes={} THEN {1} ELSE V
+TypeOK == votes \subseteq V
+Remaining == {m \in Messages: votes \subseteq m.voters}
+Safe == /\ Cardinality(Remaining) = (IF votes={} THEN 8 ELSE IF votes={1} THEN 4 ELSE 2)
+        /\ \A m \in [src : V, voters : SUBSET votes] : m.voters \subseteq votes
+Bad == Cardinality(Remaining)=8
+Fault == Cardinality({m \in Messages: m.voters=votes /\ 1 \div Cardinality(m.voters)=1}) = 2
+====
+";
+
+#[test]
+fn filters_keep_exactly_the_records_containing_the_observed_votes() -> Checked {
+    let cfg = "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\nINVARIANT TypeOK ";
+    for prop in ["Safe", "Bad"] {
+        let folder = Folder::new("quorum-filter", QUORUM_FILTER, &format!("{cfg}{prop}\n"))?;
+        folder.agrees_with_core(2)?;
+    }
+    Folder::new("quorum-fault", QUORUM_FILTER, &format!("{cfg}Fault\n"))?
+        .refuses_on_path("division by zero")
+}
+
 /// A message carries a quorum as one set-valued field. A duplicate
 /// message changes no state but contributes a generated successor.
 #[test]
