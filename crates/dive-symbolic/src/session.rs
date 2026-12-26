@@ -489,14 +489,33 @@ impl Session {
                 self.previous_whole = None;
             }
             if let Some(previous) = self.previous_whole.as_mut() {
-                cached = whole::recheck(previous, input, layout)?;
+                cached = whole::recheck(previous, input, layout)?.map(|row| (row, None));
             }
             let result = match self.previous_whole.take() {
                 Some(previous) if cached.is_some() => Ok(previous),
                 _ => whole::bind(input, layout, &self.limits),
             };
             match result {
-                Ok(model) => whole = Some((model, chosen)),
+                Ok(mut model) => {
+                    // A filtered record layout may bind in both representations
+                    // but need the bit evaluator for an invariant or action.
+                    // Keep that complete, escape-free binding until the fresh
+                    // whole-values search answers. Proofs keep their encoding.
+                    let try_both = bits.is_some()
+                        && cached.is_none()
+                        && !options.write_predicate
+                        && options.verify_predicate.is_none();
+                    if try_both {
+                        match whole::step(&mut model, options.retain) {
+                            Ok(answer) => cached = Some(answer),
+                            Err(Error::Refusal(_)) => {}
+                            Err(error) => return Err(error),
+                        }
+                    }
+                    if !try_both || cached.is_some() {
+                        whole = Some((model, chosen));
+                    }
+                }
                 // A repeated equality need not reference the named layout
                 // in Init, or its domain can require the bit evaluator.
                 Err(error) if error.is_unsupported() && bits.is_some() => {}
@@ -580,7 +599,7 @@ impl Session {
         let (mut row, trace, predicate) = match &mut current {
             Current::Whole(model) => {
                 let (row, trace) = match cached {
-                    Some(row) => (row, None),
+                    Some(answer) => answer,
                     None => whole::step(model, options.retain)?,
                 };
                 let predicate = if options.write_predicate {
