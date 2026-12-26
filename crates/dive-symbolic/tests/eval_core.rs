@@ -265,12 +265,14 @@ T6 == <<TRUE, 1>> = <<1 = 1, 1>>
 T7 == ({1, 2} \X {1, 2}) \ {<<1, 1>>, <<2, 2>>} = {<<2, 1>>, <<1, 2>>}
 T8 == \A t \in {1} \X {2} \X {3} : t[1] + t[2] = t[3]
 T9 == <<1>> = [i \in {1} |-> 1]
+Component == <<{1}>>
+T10 == Component[1] = {1}
 F1 == <<1, 2>> = <<2, 1>>
 F2 == <<1>> \in {<<2>>}
 F3 == \E t \in {1, 2} \X {3} : t[2] = 1
 "#;
     with_defs(defs, |cx| {
-        for index in 1..=9 {
+        for index in 1..=10 {
             assert!(truth(cx, &format!("T{index}"))?, "T{index}");
         }
         for index in 1..=3 {
@@ -282,7 +284,7 @@ F3 == \E t \in {1, 2} \X {3} : t[2] = 1
     })?;
     refusals(
         r"
-Component == <<{1}>>
+Component == <<[i \in {2} |-> {1}]>>
 Position == <<1, 2>>[3]
 Scalar == 1[1]
 Factor == {1} \X 1
