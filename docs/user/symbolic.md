@@ -409,6 +409,15 @@ When a search infers its finite layout from `Init`, it can confirm a
 reached error on that layout too. For example, an out-of-bounds sequence
 read on a successor can report exit 76 even without a `TypeInvariant`.
 
+In an invariant, `ENABLED <<B>>_h` can hold even if `B` leaves `h'`
+unassigned. The default profile lets that step change `h`, regardless of
+the finite layout. This works for a variable or a tuple of variables.
+A subscript computed from the free variable or a later conjunct that can
+constrain it is still refused. Under `--compat=tlc`, a reached free read can
+instead report TLC's confirmed evaluation error. If another alternative
+may already have supplied a witness and the error cannot be confirmed,
+the check refuses by name. See [D-060](../tlc-differences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free).
+
 The other exact routes check the states they reason about: a recheck its
 reused layers too, `--prove-inductive` its candidate, named induction its
 candidate's states and every legal state for the invariants, and

@@ -11,6 +11,7 @@ are in git history.
 - Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.
 - Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
 
+- Symbolic, path and compiled checks can decide `ENABLED <<B>>_h` in an invariant when `B` leaves `h'` free. The TLC profile can replay and report TLC's error instead.
 - Symbolic and compiled searches can report a confirmed error reached on an inferred layout, including an out-of-bounds function or sequence read.
 - Compiled search reports a confirmed evaluation error with its TLC exit status. A canceled check leaves the trace destination untouched.
 - Symbolic and bounded path searches report a confirmed evaluation error with its TLC exit status and a replayed trace when available. Unconfirmed failures keep their named refusal.

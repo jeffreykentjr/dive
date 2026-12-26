@@ -118,10 +118,9 @@ pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Re
     };
     if cx.model.priming {
         require(!primed, "prime inside a primed expression")?;
-        return assigned
-            .get(&var)
-            .cloned()
-            .ok_or_else(|| Error::refusal(format!("primed state read before assignment: {name}")));
+        return assigned.get(&var).cloned().ok_or_else(|| {
+            Error::FreePrime(format!("primed state read before assignment: {name}"))
+        });
     }
     if cx.model.reading_init {
         let value = assigned.get(&var).filter(|_| !primed);

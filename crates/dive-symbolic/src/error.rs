@@ -89,6 +89,9 @@ pub enum Error {
     /// The finite fragment or this layout cannot represent the program.
     /// Nothing was approximated. The text is the reason the row carries.
     Refusal(String),
+    /// A primed expression needs a variable the action has not bound.
+    /// A literal subscripted ENABLED may decide that free choice (D-060).
+    FreePrime(String),
     /// A partial operator failed in an exact search layer. A source checker
     /// may confirm the error and its trace in the original model.
     ReachedPartial {
@@ -148,6 +151,7 @@ impl Error {
         matches!(
             self,
             Self::Refusal(_)
+                | Self::FreePrime(_)
                 | Self::ReachedPartial { .. }
                 | Self::FalseAssumption { .. }
                 | Self::NeedsValuePermutation(_)
@@ -178,6 +182,7 @@ impl Error {
     pub fn refusal_reason(&self) -> Option<String> {
         match self {
             Self::Refusal(reason)
+            | Self::FreePrime(reason)
             | Self::ReachedPartial { reason, .. }
             | Self::FalseAssumption { reason, .. } => Some(reason.clone()),
             Self::LeavesLayout(exit) => Some(exit.reason().to_owned()),
@@ -190,6 +195,7 @@ impl Error {
     pub fn status(&self) -> Status {
         match self {
             Self::Refusal(_)
+            | Self::FreePrime(_)
             | Self::ReachedPartial { .. }
             | Self::FalseAssumption { .. }
             | Self::NeedsValuePermutation(_)
@@ -204,6 +210,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Refusal(reason)
+            | Self::FreePrime(reason)
             | Self::ReachedPartial { reason, .. }
             | Self::FalseAssumption { reason, .. }
             | Self::NeedsValuePermutation(reason)

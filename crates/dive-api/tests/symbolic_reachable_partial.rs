@@ -1201,3 +1201,116 @@ fn a_lazy_let_predicate_keeps_its_failure_in_a_property_proof() -> Checked {
     assert_eq!(text(&row, "reason"), NO_WITNESS, "{row:?}");
     Ok(())
 }
+
+/// D-060. The action leaves h free even though the layout only contains
+/// h = 0. An unenabled branch has no candidate on which to read h'.
+#[test]
+fn enabled_can_change_a_free_subscript_variable() -> Checked {
+    let base = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, h
+TypeInvariant == x \in 0..1 /\ h \in {0}
+Init == x = 0 /\ h = 0
+Next == x' = 1 - x /\ UNCHANGED h
+B == x = 1 /\ x' = 0
+C == x = 0 /\ x' = 0
+Inv == x = 0 \/ TEST
+====";
+    for (name, expr) in [
+        ("free", "ENABLED <<B>>_h"),
+        ("tuple", "ENABLED <<B>>_<<x,h>>"),
+        ("disabled", "~ENABLED <<C>>_h"),
+    ] {
+        let folder = Folder::new(
+            &format!("enabled-{name}"),
+            &base.replace("TEST", expr),
+            "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\n",
+        )?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+            Strategy::compiled(1),
+        ] {
+            for compat_tlc in [false, true] {
+                let mut request = folder.request(strategy.clone(), Mode::Search);
+                request.compat_tlc = compat_tlc;
+                let (status, row) = folder.run(request)?;
+                if compat_tlc && name != "disabled" {
+                    crate::symbolic_golden::evaluation(status, &row, 76, true);
+                } else {
+                    assert_eq!(status, Status::Success, "{name}: {row:?}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A computed subscript or a later conjunct can rule out a change.
+/// Core can independently confirm TLC's literal ENABLED error there.
+#[test]
+fn only_the_tlc_profile_confirms_a_free_prime_in_a_computed_subscript() -> Checked {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
+    let spec = "enabled-free-primes/specifications/EnInv";
+    let corpus = root.join("corpus").join(spec);
+    let goldens = root.join("golden/tlc-2026.10.06.014338").join(spec);
+    let folder = Folder::new("enabled-pending", "", "")?;
+    for name in ["InvMod", "InvPend"] {
+        let expected: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(goldens.join(format!("{name}.cfg.json")))?)?;
+        let expected = &expected["result"];
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+            Strategy::compiled(1),
+        ] {
+            let mut request = CheckRequest::new(
+                corpus.join("EnInv.tla"),
+                corpus.join(format!("{name}.cfg")),
+                strategy,
+            );
+            let (status, row) = folder.run(request.clone())?;
+            assert_eq!(status, Status::Unsupported, "{row:?}");
+            request.compat_tlc = true;
+            let (status, row) = folder.run(request)?;
+            crate::symbolic_golden::evaluation(
+                status,
+                &row,
+                expected["exit_code"].as_u64().ok_or("exit")?,
+                true,
+            );
+            assert_eq!(row.get("tlc_code"), Some(&json(&expected["verdict_code"])));
+            assert_eq!(row.get("depth"), Some(&json(&expected["counts"]["depth"])));
+        }
+    }
+    Ok(())
+}
+
+/// TLC accepts the earlier witness. No evaluation error can be proven
+/// when the diagram also finds an alternative that leaves h free.
+#[test]
+fn the_internal_confirmation_depth_is_not_a_user_budget_stop() -> Checked {
+    let folder = Folder::new(
+        "enabled-earlier",
+        r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, h
+TypeInvariant == x \in 0..1 /\ h \in 0..2
+Init == x = 0 /\ h = 0
+Next == x' = 1 - x /\ h' = (h + 1) % 3
+B == x = 1 /\ x' = 0
+Late == (B /\ h' = (h+1)%3) \/ B
+Inv == x = 0 \/ ENABLED <<Late>>_h
+====",
+        "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\n",
+    )?;
+    let mut request = folder.request(Strategy::Symbolic, Mode::Search);
+    request.compat_tlc = true;
+    let (status, row) = folder.run(request)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        text(&row, "reason"),
+        "primed state read before assignment: h"
+    );
+    Ok(())
+}
