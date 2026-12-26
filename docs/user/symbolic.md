@@ -126,6 +126,11 @@ state and every successor fits the layout. A bound never silently drops a
 state: a reached step that leaves it is checked over a layout inferred from
 Init, described below, or refused by name.
 
+A bound such as `f \in [{} -> {0}]` admits only the empty function. The
+empty tuple and the empty record both represent it. The checker also
+verifies assignments to this field when it occupies no state bits. A
+different domain can give the refusal `function domain mismatch`.
+
 `--strategy symbolic` also accepts an action that leaves the layout only
 from states the search never reaches, as CoffeeCan's
 `[can EXCEPT !.black = @ + 1, !.white = @ - 2]` does from `black = 5,
