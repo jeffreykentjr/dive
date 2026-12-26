@@ -157,10 +157,16 @@ fn tuples_under_symmetry_agree_with_core() -> Checked {
         std::fs::write(dir.0.join("Pairs.cfg"), config)?;
         let core = core(&dir.0)?;
         assert_eq!(core["verdict"], "success", "{layout}: {core}");
-        let (status, row) = symbolic(&dir.0, Strategy::Symbolic)?;
-        assert_eq!(status, Status::Success, "{layout}: {row:?}");
-        for key in ["distinct", "generated"] {
-            assert_eq!(field(&row, key)?, &number(&core, key)?, "{layout}: {key}");
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::compiled(4),
+        ] {
+            let (status, row) = symbolic(&dir.0, strategy)?;
+            assert_eq!(status, Status::Success, "{layout}: {row:?}");
+            for key in ["distinct", "generated", "depth"] {
+                assert_eq!(field(&row, key)?, &number(&core, key)?, "{layout}: {key}");
+            }
         }
     }
     Ok(())
@@ -184,9 +190,16 @@ fn a_symmetric_tuple_action_is_counted() -> Checked {
         "CONSTANT P = {p1, p2, p3}\nINIT Init\nNEXT Next\nINVARIANT TypeOK\n\
          SYMMETRY Perms\nCHECK_DEADLOCK FALSE\n",
     )?;
-    let (status, row) = symbolic(&dir.0, Strategy::Symbolic)?;
-    assert_eq!(status, Status::Success, "{row:?}");
-    assert_eq!(field(&row, "distinct")?, &Json::from(2_i64));
-    assert_eq!(field(&row, "generated")?, &Json::from(12_i64));
+    for strategy in [
+        Strategy::Symbolic,
+        Strategy::compiled(1),
+        Strategy::compiled(4),
+    ] {
+        let (status, row) = symbolic(&dir.0, strategy)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(field(&row, "distinct")?, &Json::from(2_i64));
+        assert_eq!(field(&row, "generated")?, &Json::from(12_i64));
+        assert_eq!(field(&row, "depth")?, &Json::from(1_i64));
+    }
     Ok(())
 }
