@@ -63,6 +63,7 @@ pub(in crate::symbolic) fn run(
 fn fallback(error: &Error) -> Option<String> {
     match error {
         Error::Refusal(reason)
+        | Error::FalseAssumption { reason, .. }
         | Error::NeedsValuePermutation(reason)
         | Error::Stopped(StopReason::Budget(reason)) => Some(reason.clone()),
         Error::LeavesLayout(exit) => Some(exit.reason().to_owned()),
@@ -85,7 +86,7 @@ fn check(
     watch: &Watch,
 ) -> Result<Checked, Error> {
     let input = match super::symbolic::export(request, revision) {
-        Ok(input) => input,
+        Ok(bound) => bound.input,
         Err(Error::Refusal(reason)) => {
             return Ok(Checked::Core(
                 reason.strip_prefix(FRONTEND).unwrap_or(&reason).to_owned(),

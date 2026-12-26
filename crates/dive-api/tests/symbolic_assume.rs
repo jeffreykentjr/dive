@@ -1,10 +1,9 @@
-//! `ASSUME` and a safety `SPECIFICATION` under `finite-induction` and
-//! `occupancy`: a true assumption is checked and passed over, a false or
-//! unevaluable one ends the check as it ends `dive check`.
+//! An `ASSUME` under a safety `SPECIFICATION` can fail before the search.
+//! Verify that the first failed premise ends the check.
 
 use std::path::PathBuf;
 
-use dive_api::symbolic::{CheckRequest, Outcome, Status, Strategy, check};
+use dive_api::symbolic::{CheckRequest, Outcome, PathReceipt, Revision, Status, Strategy, check};
 use serde_json::Value;
 
 type Checked = Result<(), Box<dyn std::error::Error>>;
@@ -106,6 +105,95 @@ fn an_assumption_over_a_module_on_the_search_path_is_checked() -> Checked {
         });
         let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(outcome?, Outcome::Done(Status::Success), "{name}: {rows:?}");
+    }
+    Ok(())
+}
+
+/// A named assumption is checked before the assumption following it. An
+/// evaluation error under a short-circuited arm is never observed.
+#[test]
+fn behavior_models_report_the_first_assumption_that_fails() -> Checked {
+    for (name, strategy) in [
+        ("search", Strategy::Symbolic),
+        ("compiled", Strategy::compiled(1)),
+        (
+            "path",
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ),
+    ] {
+        for (case, condition, class) in [
+            (
+                "false",
+                "First == Limit > 2\nASSUME 1 \\div 0 = 0",
+                "TLC_ASSUMPTION_FALSE",
+            ),
+            (
+                "error",
+                r"Limit \div 0 = 1",
+                "TLC_ASSUMPTION_EVALUATION_ERROR",
+            ),
+        ] {
+            let (status, row) = run(&format!("{case}-{name}"), condition, strategy.clone())?;
+            assert_eq!(status, Status::Violation, "{name} {case}: {row}");
+            assert_eq!(row["verdict"], "assumption-failure", "{row}");
+            assert_eq!(row["error_class"], class, "{row}");
+            assert!(row["trace"].is_null(), "{row}");
+        }
+        let (status, row) = run(
+            &format!("skipped-{name}"),
+            r"Limit = 2 \/ Limit \div 0 = 1",
+            strategy,
+        )?;
+        assert_eq!(status, Status::Success, "{name}: {row}");
+    }
+    Ok(())
+}
+
+/// Each revision checks its own premises in both profiles, including after
+/// a successful first check that reads the same constant.
+#[test]
+fn a_recheck_reports_its_own_failed_assumption() -> Checked {
+    let folder = std::env::temp_dir().join(format!("dive-assume-edit-{}", std::process::id()));
+    std::fs::create_dir_all(&folder)?;
+    let module = folder.join("Machines.tla");
+    let config = folder.join("Machines.cfg");
+    let edit = folder.join("Edit.cfg");
+    std::fs::write(&module, MACHINES.replace("ASSUMPTION", "Limit = 2"))?;
+    std::fs::write(&config, CONFIG)?;
+    std::fs::write(&edit, CONFIG.replace("Limit = 2", "Limit = 1"))?;
+    for compat_tlc in [false, true] {
+        let mut request = CheckRequest::new(module.clone(), config.clone(), Strategy::Symbolic);
+        request.compat_tlc = compat_tlc;
+        request.revisions.push(Revision::new(&module, &edit));
+        let mut rows = Vec::new();
+        let outcome = check(&request, &mut |row| rows.push(row.clone()))?;
+        assert_eq!(outcome, Outcome::Done(Status::Violation), "{rows:?}");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            rows[0]
+                .get("verdict")
+                .and_then(dive_api::symbolic::Json::as_str),
+            Some("success")
+        );
+        assert_eq!(
+            rows[1]
+                .get("error_class")
+                .and_then(dive_api::symbolic::Json::as_str),
+            Some("TLC_ASSUMPTION_FALSE")
+        );
+    }
+    std::fs::remove_dir_all(folder)?;
+    Ok(())
+}
+
+/// A refusal on a mixed comparison or a nondecimal literal does not prove
+/// a premise false. The source evaluator cannot confirm either class here.
+#[test]
+fn unconfirmed_assumptions_keep_the_refusal() -> Checked {
+    for (name, assumption) in [("mixed", r#"{1, "one"} = {}"#), ("hex", r"\h1F = 31")] {
+        let (status, row) = run(name, assumption, Strategy::Symbolic)?;
+        assert_eq!(status, Status::Unsupported, "{name}: {row}");
+        assert!(row["error_class"].is_null(), "{name}: {row}");
     }
     Ok(())
 }

@@ -852,6 +852,20 @@ module and configuration paths where defined by the strategy. A refusal, error o
 configured constants, established without enumerating the reachable states.
 See [how symbolic results differ from TLC](../tlc-differences.md#d-049-inductive-safety-proofs).
 
+### Assumptions
+
+In a model with a behavior, `symbolic`, `symbolic-path` and `compiled`
+can confirm a failed `ASSUME` using Core before reporting a refusal. They
+check the assumptions of the current revision in order. The first failure
+ends that revision with `assumption-failure` and no state trace.
+The `error_class` is `TLC_ASSUMPTION_FALSE` for a false premise or
+`TLC_ASSUMPTION_EVALUATION_ERROR` if evaluation failed. A refused
+operation, resource limit or model with side effects retains the refusal.
+A false premise must be false in both evaluators. For example, a set with
+mixed element types may fail a comparison in TLC, so a symbolic refusal
+there is kept. Base-prefixed numerals such as `\h1F` can also prevent
+confirmation of an evaluation error.
+
 ### Models without a behavior
 
 A configuration that names no `INIT`, `NEXT`, `SPECIFICATION`, invariant or
@@ -865,7 +879,7 @@ The strategies exit with Core's code for the same outcome, under the same
 `--exit-codes native|tlc` convention (default `tlc`); see
 [exit codes](reports-and-errors.md#exit-codes). A validated invariant
 violation exits 12 (10 with `--exit-codes native`) and a deadlock 11. A failed
-assumption of a model without a behavior exits 10 (12 native). A path check
+assumption exits 10 (12 native). A path check
 that ends `bounded-safe` or `executions-too-short` exits 0: the latter means
 every execution ends before the bound, so every state was checked. A refusal
 or an inconclusive proof, `induction-inconclusive` among them, exits 3, an

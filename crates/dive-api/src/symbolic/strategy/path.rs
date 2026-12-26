@@ -19,11 +19,11 @@ use dive_symbolic::bdd::Manager;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::path::{self as engine, Query};
 use dive_symbolic::predicate;
-use dive_symbolic::{Error, InputFormat, Json, Row, Status, SymbolicInput, pyjson, pyrepr};
+use dive_symbolic::{Error, InputFormat, Json, Row, Status, pyjson, pyrepr};
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, PathReceipt, Replay, Revision, Strategy};
-use super::super::{Applies, ExportError, files, read_and_bind, validate};
+use super::super::{Applies, BoundInput, ExportError, files, read_and_bind, validate};
 
 /// The prefix of an exporter refusal, as `bounded_path.py` labels its
 /// exporter.
@@ -72,18 +72,18 @@ fn check(
         .first()
         .ok_or_else(|| Error::Bug("a check without a revision".to_owned()))?;
     let sources = digests(revision).map_err(stop)?;
-    let input = export(request, revision).map_err(stop)?;
+    let bound = export(request, revision).map_err(stop)?;
     let again = digests(revision).map_err(stop)?;
     if again != sources {
         return Err(stop(Error::refusal(CHANGED)));
     }
     watch.limits().check().map_err(stop)?;
     let query = Query {
-        type_invariant: engine::layout_invariant(&input, request.type_invariant.as_deref()),
+        type_invariant: engine::layout_invariant(&bound.input, request.type_invariant.as_deref()),
         bounds,
         k_induction,
     };
-    solve(request, revision, &input, &query, &sources, receipt, &watch).map_err(stop)
+    solve(request, revision, &bound, &query, &sources, receipt, &watch).map_err(stop)
 }
 
 /// The part of `check` after the export: the query, the receipt, the
@@ -91,12 +91,13 @@ fn check(
 fn solve(
     request: &CheckRequest,
     revision: &Revision,
-    input: &SymbolicInput,
+    bound: &BoundInput,
     query: &Query<'_>,
     sources: &[String],
     receipt: &PathReceipt,
     watch: &Watch,
 ) -> Result<(Row, Status), Error> {
+    let input = &bound.input;
     engine::admit(input)?;
     let binding = engine::binding(input, query, sources)?;
     let expect = match &receipt.verify {
@@ -113,7 +114,14 @@ fn solve(
     let started = Instant::now();
     let answer = engine::check(&mut manager, input, query, watch.limits(), &mut || {
         started.elapsed().as_secs_f64()
-    })?;
+    });
+    if let Err(error) = &answer
+        && let Some(row) = super::assumption(bound, error)
+    {
+        watch.limits().check()?;
+        return Ok((row, Status::Violation));
+    }
+    let answer = answer?;
     let mut row = answer.result.clone();
     if let Some(expect) = &expect {
         if answer.trace.is_some() || !engine::same_receipt(expect, &binding, &answer.result) {
@@ -200,7 +208,7 @@ fn digests(revision: &Revision) -> Result<Vec<String>, Error> {
 }
 
 /// The document of `revision`, or the exporter's refusal.
-fn export(request: &CheckRequest, revision: &Revision) -> Result<SymbolicInput, Error> {
+fn export(request: &CheckRequest, revision: &Revision) -> Result<BoundInput, Error> {
     read_and_bind(
         revision,
         InputFormat::Safety,
