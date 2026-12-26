@@ -256,8 +256,16 @@ pub fn cartesian(
         "symmetry on tuple-valued finite domains",
     )?;
     let mut values = Vec::with_capacity(items.len());
+    let mut deferred = None;
     for &item in items {
-        values.push(eval::eval(cx, item, env, assigned)?);
+        if let Some(set) = super::core::local_literal(cx, item, env, assigned)? {
+            if let Err(error) = ops::comparable_elements(&[&set.items]) {
+                deferred = Some(error);
+            }
+            values.push(set.into());
+        } else {
+            values.push(eval::eval(cx, item, env, assigned)?);
+        }
     }
     let mut sets = Vec::with_capacity(values.len());
     for value in &values {
@@ -265,6 +273,17 @@ pub fn cartesian(
             Value::Members(set) => sets.push(&**set),
             _ => return Err(Error::refusal("Cartesian product of a non-set")),
         }
+    }
+    if let Some(error) = deferred {
+        // Only a proved empty product can ignore comparisons inside
+        // a factor. The other factors have all been evaluated above.
+        if sets
+            .iter()
+            .any(|set| set.items.values().all(|when| cx.manager.is_false(when)))
+        {
+            return Ok(Members::new([], Enumeration::Unique).into());
+        }
+        return Err(error);
     }
     let factors: Vec<_> = sets.iter().map(|set| &set.items).collect();
     let items = product(cx, &factors, TUPLE_SIZE, Key::Tuple)?;

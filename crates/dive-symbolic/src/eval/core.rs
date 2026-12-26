@@ -1198,6 +1198,39 @@ pub(super) fn literal_items(
     Ok(out)
 }
 
+/// Read a simple local set literal without first comparing its members.
+/// Only immediate values can be read this way. Calls and nested locals
+/// must go through the ordinary memoized reading of the definition.
+pub(super) fn local_literal(
+    cx: &mut Cx<'_>,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Option<Members>, Error> {
+    let ir = cx.ir;
+    if cx.model.doc.profile == Profile::Default
+        && let Expr::Local(local) = &eval::node(ir, set)?.expr
+        && let Some(frame) = env.frame(local.up)
+        && !frame.locals.contains_key(&local.slot)
+        && let Some(binding) = frame.lazy(local.slot)
+        && let Expr::SetEnum(items) = &eval::node(ir, binding.body)?.expr
+        && items.len() >= 2
+    {
+        for &item in items {
+            if !matches!(
+                eval::node(ir, item)?.expr,
+                Expr::Bool(_) | Expr::Str(_) | Expr::Num(_) | Expr::Var { .. }
+            ) {
+                return Ok(None);
+            }
+        }
+        read_stale(cx, frame.is_stale(local.slot))?;
+        let items = cx.nested(|cx| literal_items(cx, items, &binding.env, assigned))?;
+        return Ok(Some(Members::new(items, Enumeration::Reducible)));
+    }
+    Ok(None)
+}
+
 /// A direct literal may contain the value itself even when comparison
 /// between two different elements is undecided (D-062).
 fn literal_membership(
@@ -1210,14 +1243,17 @@ fn literal_membership(
     if let Some(result) = typed_literal(cx, value, set, env, assigned)? {
         return Ok(Some(result));
     }
-    let Expr::SetEnum(items) = &eval::node(cx.ir, set)?.expr else {
+    let members = if let Some(members) = local_literal(cx, set, env, assigned)? {
+        members
+    } else if cx.model.doc.profile == Profile::Default
+        && let Expr::SetEnum(items) = &eval::node(cx.ir, set)?.expr
+        && items.len() >= 2
+    {
+        let items = cx.nested(|cx| literal_items(cx, items, env, assigned))?;
+        Members::new(items, Enumeration::Reducible)
+    } else {
         return Ok(None);
     };
-    if cx.model.doc.profile != Profile::Default || items.len() < 2 {
-        return Ok(None);
-    }
-    let items = cx.nested(|cx| literal_items(cx, items, env, assigned))?;
-    let members = Members::new(items, Enumeration::Reducible);
     if let Err(error) = ops::comparable_elements(&[&members.items]) {
         if ops::literal_covers(cx, value, &members)? {
             return Ok(Some(cx.manager.constant(true)));

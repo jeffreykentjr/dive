@@ -1091,8 +1091,10 @@ pub(crate) fn literal_covers(
     fn simple(key: &Key) -> bool {
         primitive(key) || matches!(key, Key::Tuple(fields) if fields.iter().all(primitive))
     }
-    if !members.items.keys().all(simple) {
-        return Ok(false);
+    for (key, when) in &members.items {
+        if !simple(key) && (!key.is_padding() || live_spare(cx, when)?) {
+            return Ok(false);
+        }
     }
     let value = match value {
         Value::Bool(function) => boolean_atom(cx, function)?,
