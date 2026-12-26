@@ -390,6 +390,9 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
         };
         return negation(cx, value, &name);
     }
+    if op == StdOp::SequencesExtContains {
+        return super::sequences::contains(cx, &name, args);
+    }
     if op == StdOp::SequencesExtIsPrefix {
         return super::sequences::is_prefix(cx, &name, args);
     }

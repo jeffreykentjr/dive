@@ -352,6 +352,25 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
     Ok(Atom(out).into())
 }
 
+/// A value occurs if it is not absent at every position. The membership
+/// walk visits each next element only while every earlier one differs.
+/// Unlike membership in `Seq(S)`, `Contains` requires an actual sequence
+/// even when the first operand is an untyped model value.
+pub(super) fn contains(cx: &mut Cx<'_>, name: &str, args: &[Value]) -> Result<Value, Error> {
+    let [sequence, target] = args else {
+        return Err(Error::refusal(format!("standard operator arity: {name}")));
+    };
+    let sequence = super::records::tuple_of(cx, sequence.clone())?;
+    if !matches!(sequence, Value::Sequence(_)) {
+        sequences(cx, &sequence, name)?;
+    }
+    let missing = membership(cx, &sequence, None, &mut |cx, _, item| {
+        let equal = crate::dialect::same(cx, item, target)?;
+        cx.manager.not(&equal)
+    })?;
+    Ok(Value::Bool(cx.manager.not(&missing)?))
+}
+
 /// `IsPrefix(s, t)` as `SequencesExt` defines it:
 /// `Len(s) <= Len(t) /\ SubSeq(s, 1, Len(s)) = SubSeq(t, 1, Len(s))`.
 /// `SubSeq(s, 1, Len(s))` is `s`, and the prefix of `t` is read only where
