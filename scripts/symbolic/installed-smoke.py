@@ -291,8 +291,8 @@ class Smoke:
         self.check("path-proof", [*args, "2", "--write-path-receipt", "path.json"], 0, *proof)
         verify = ["--verify-path-receipt", "path.json"]
         self.check("path-recheck", [*args, "2", *verify], 0, *proof, equal("receipt_rechecked", True))
-        self.check("path-wrong-k", [*args, "1", *verify], 2,
-                   ("receipt bound query mismatch", lambda row: "bound query" in field(row, "reason")))
+        self.check("path-wrong-k", [*args, "1", *verify], 3, equal("verdict", "unsupported"),
+                   equal("reason", "path receipt does not match the bound query"))
 
     def whole_values(self) -> None:
         args = ["check", "Whole.tla", "--strategy", "symbolic", "--output", "json"]

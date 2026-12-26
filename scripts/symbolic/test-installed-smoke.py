@@ -46,7 +46,7 @@ def canned() -> dict[str, tuple[int, object]]:
         "direct": (0, PROOF),
         "path-proof": (0, path),
         "path-recheck": (0, dict(path, receipt_rechecked=True)),
-        "path-wrong-k": (2, {"reason": "bound query mismatch"}),
+        "path-wrong-k": (3, {"verdict": "unsupported", "reason": "path receipt does not match the bound query"}),
         "edit-session": (12, [{"distinct": 8}, {"reused": True, "generated": 21},
                              {"trace_validated": True, "ending": {"name": "Empty"}, "reused": False}]),
         "saved-traces": (12, [{"trace_file": "Keep.json"}, {"trace": {"ending": {"name": "Empty"}}}]),
@@ -204,7 +204,7 @@ class Strict(unittest.TestCase):
     def test_false_proofs_and_wrong_modes(self) -> None:
         self.fails("path-proof", 0, {"verdict": "bounded-safe", "model_proved": False})
         self.fails("path-recheck", 0, canned()["path-proof"][1])
-        self.fails("path-wrong-k", 2, {"reason": "unknown option"})
+        self.fails("path-wrong-k", 3, {"verdict": "unsupported", "reason": "unknown option"})
         self.fails("whole-recheck", 0, dict(PROOF, encoding="whole-values", authorized_closure=True))
         self.fails("whole", 0, dict(OK, distinct=2, generated=2, depth=2))
         self.fails("tlc-profile", 0, dict(OK, profile="dive", distinct=8, generated=21, depth=4))
