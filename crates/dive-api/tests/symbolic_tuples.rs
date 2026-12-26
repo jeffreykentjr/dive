@@ -167,7 +167,7 @@ fn tuples_under_symmetry_agree_with_core() -> Checked {
 }
 
 /// With no explicit layout name the index-only bind must still request
-/// value permutations for a tuple or record operand in TypeOK (#2035).
+/// value permutations for a tuple or record operand in `TypeOK` (#2035).
 #[test]
 fn a_configured_symmetric_layout_is_found_by_its_bounds() -> Checked {
     let dir = folder("symmetric-layout")?;
