@@ -60,7 +60,8 @@ Finite strategies:\n\
     --time-limit DURATION|none --max-memory BYTES|auto|none (at least 1 MiB;\n\
     auto, the default, is half of physical memory or of a lower cgroup limit)\n\
     --exit-codes native|tlc      process statuses, as for Core (default tlc)\n\
-    Finite checks print JSON lines and exit as Core does: 0 success, 12 invariant\n\
+    --output json|human          JSON lines (default) or readable results and trace\n\
+    Finite checks exit as Core does: 0 success, 12 invariant\n\
     violation (10 native), 11 deadlock, 3 refused or inconclusive, 4 internal error,\n\
     5 stopped or interrupted.\n\n\
 Core options:\n\

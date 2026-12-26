@@ -1,0 +1,169 @@
+//! Human rendering of one symbolic check. Counterexample states use
+//! the same value reader as replay and the same state printer as Core.
+
+use std::fmt::Write as _;
+
+use dive_symbolic::{Json, Row};
+use dive_trace::{Ending, TraceDoc};
+use dive_value::{Ctx, Interner};
+
+use super::validate::to_value;
+
+/// Print a symbolic report, including the concrete behavior when present.
+/// A saved trace is identified by path and is never read back from disk.
+///
+/// ```
+/// use dive_api::symbolic::{Row, render_human};
+/// let mut row = Row::new();
+/// row.insert("verdict", "unsupported").insert("reason", "infinite set");
+/// assert!(render_human(&row).contains("infinite set"));
+/// ```
+#[must_use]
+pub fn render_human(row: &Row) -> String {
+    let text = |key| row.get(key).and_then(Json::as_str);
+    let mut out = String::new();
+    let strategy = text("strategy").unwrap_or("symbolic");
+    let _ = write!(out, "dive check");
+    if let Some(module) = text("module") {
+        let _ = write!(out, " {module}");
+    }
+    let _ = write!(out, " ({strategy}");
+    if let Some(profile) = text("profile") {
+        let _ = write!(out, ", profile {profile}");
+    }
+    let _ = writeln!(
+        out,
+        ")\nResult: {}",
+        text("verdict").unwrap_or("no verdict")
+    );
+    if let Some(reason) = text("reason") {
+        let _ = writeln!(out, "{reason}");
+    }
+    for (key, label) in [
+        ("property", "Property"),
+        ("constants", "Constants"),
+        ("not_applied", "Not applied"),
+        ("model_proved", "Model proved"),
+        ("receipt_rechecked", "Receipt rechecked"),
+        ("depth", "Depth"),
+        ("path_depth", "Path length"),
+        ("generated", "States generated"),
+        ("distinct", "Distinct states"),
+        ("workers_used", "Workers used"),
+    ] {
+        if let Some(value) = row.get(key) {
+            let _ = writeln!(out, "{label}: {}", display(value));
+        }
+    }
+    if let Some(Json::Array(bounds)) = row.get("completed_bounds") {
+        for bound in bounds {
+            let field = |key| bound.get(key).map(display).unwrap_or_default();
+            let _ = writeln!(
+                out,
+                "Bound {}: {} admitted states, executions {}, bad prefix {}",
+                field("path_bound"),
+                field("admitted_states"),
+                field("executions"),
+                field("bad_prefix")
+            );
+        }
+    }
+    if let Some(trace) = row.get("trace") {
+        let ctx = if text("profile") == Some("tlc") {
+            dive_eval::Options::tlc().ctx
+        } else {
+            dive_eval::Options::dive().ctx
+        };
+        if let Err(error) = behavior(&mut out, trace, ctx) {
+            let _ = writeln!(out, "Cannot display trace: {error}");
+        }
+    } else if let Some(ending) = row.get("ending") {
+        let _ = writeln!(out, "Ending: {}", display(ending));
+    }
+    for (key, label) in [
+        ("trace_file", "Counterexample"),
+        ("example_trace_file", "Example"),
+        ("counterexample_files", "Counterexample files"),
+        ("run_dir_error", "Cannot write counterexample files"),
+    ] {
+        if let Some(value) = row.get(key) {
+            let _ = writeln!(out, "{label}: {}", display(value));
+        }
+    }
+    if row.get("trace_validated").and_then(Json::as_bool) == Some(true) {
+        out.push_str("Trace validated.\n");
+    }
+    out
+}
+
+fn display(value: &Json) -> String {
+    match value {
+        Json::Str(text) => text.clone(),
+        _ => dive_symbolic::pyjson::dumps(value).unwrap_or_else(|e| e.to_string()),
+    }
+}
+
+fn behavior(out: &mut String, trace: &Json, ctx: Ctx) -> Result<(), String> {
+    let doc = TraceDoc::from_json(&to_value(trace)?)?;
+    let names = Interner::new();
+    match doc.ending.as_ref() {
+        Some(Ending::Invariant(name)) => {
+            let _ = writeln!(out, "Error: Invariant {name} is violated.");
+        }
+        Some(Ending::Property(name) | Ending::BadPrefix(name)) => {
+            let _ = writeln!(out, "Error: Property {name} is violated.");
+        }
+        Some(Ending::Deadlock) => out.push_str("Error: Deadlock reached.\n"),
+        Some(Ending::Stuttering | Ending::Lasso { .. }) => {
+            let _ = writeln!(
+                out,
+                "Error: Temporal properties violated: {}",
+                doc.properties.join(", ")
+            );
+        }
+        _ => {}
+    }
+    out.push_str("The behavior up to this point is:\n");
+    for (index, state) in doc.states.iter().enumerate() {
+        let label = doc.labels.get(index).and_then(Option::as_ref).map_or_else(
+            || {
+                if index == 0 {
+                    "<Initial predicate>"
+                } else {
+                    "<unlabeled step>"
+                }
+            },
+            |label| label.location.as_deref().unwrap_or(&label.name),
+        );
+        let _ = writeln!(out, "State {}: {label}", index + 1);
+        let values = doc
+            .variables
+            .iter()
+            .map(|name| {
+                let value = state
+                    .get(name)
+                    .ok_or_else(|| format!("missing variable {name}"))?;
+                dive_trace::value_json::from_json(value, &names, ctx)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let fields: Vec<_> = doc
+            .variables
+            .iter()
+            .map(String::as_str)
+            .zip(&values)
+            .collect();
+        let _ = writeln!(
+            out,
+            "{}",
+            dive_value::print::format_state(&fields, ctx).map_err(|e| e.to_string())?
+        );
+    }
+    match doc.ending {
+        Some(Ending::Lasso { back_to }) => {
+            let _ = writeln!(out, "Back to state {}", back_to.saturating_add(1));
+        }
+        Some(Ending::Stuttering) => out.push_str("Stuttering\n"),
+        _ => {}
+    }
+    Ok(())
+}

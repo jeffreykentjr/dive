@@ -107,11 +107,18 @@ such as `n' = n + 1` taken once; run such a proof in the default profile
 other value is a usage error. Every row names its profile as
 `"profile": "dive"` or `"profile": "tlc"`.
 
-The configuration defaults to the module name with a `.cfg` extension;
-`--config FILE` names another. Each strategy prints one JSON object per line,
-one line per check, and exits with the [codes below](#exit-codes). Use
-`--output json` to specify the format explicitly. Core fallback under `auto`
-can also use Core's human report.
+The configuration defaults to the module name with a `.cfg` extension.
+Use `--config FILE` to name another. The named finite strategies print one
+JSON object per check by default. Use `--output human` for a readable result
+with the states and action labels of an inline counterexample.
+
+```sh
+dive check Receipts.tla --strategy symbolic --output human
+```
+
+Both formats use the same [exit codes](#exit-codes). With `--trace FILE`,
+the report gives the path and the file holds the JSON trace. Asking `auto`
+for human output selects Core.
 
 ## The finite layout
 
