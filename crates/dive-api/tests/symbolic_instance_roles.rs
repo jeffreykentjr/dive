@@ -336,3 +336,36 @@ fn a_configured_value_of_nat_or_int_replaces_the_set() -> Checked {
     }
     Ok(())
 }
+
+#[test]
+fn a_named_instance_with_no_bindings_keeps_its_own_operator() -> Checked {
+    let folder = Folder::new("plain-copy")?;
+    std::fs::write(
+        folder.file("Add.tla"),
+        "---- MODULE Add ----\nEXTENDS Naturals\nF(v) == v + 1\n====\n",
+    )?;
+    let module = r"---- MODULE Wrap ----
+EXTENDS Naturals
+VARIABLE x
+I == INSTANCE Add
+G(v) == v + 2
+Init == x = 0
+Next == x < 3 /\ x' = I!F(x)
+TypeOK == x \in 0..4
+Safe == x # 3
+====";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK Safe\nCHECK_DEADLOCK FALSE\n";
+    let (status, row) = folder.check(module, cfg)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(depth(&row), Some(3));
+    assert_eq!(ending(&row), "Safe");
+    folder.replay()?;
+    let (status, row) = folder.check(
+        &module.replace("x # 3", "x # 4"),
+        &format!("{cfg}CONSTANT I!F <- G\n"),
+    )?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(depth(&row), Some(2));
+    folder.replay()?;
+    Ok(())
+}
