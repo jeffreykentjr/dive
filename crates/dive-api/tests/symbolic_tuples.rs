@@ -393,5 +393,19 @@ Inv == [i \in 1..2 |-> x] \notin ({axes})
             }
         }
     }
+    let mutant = std::fs::read_to_string(&file)?
+        .replace(r"\notin", r"\in")
+        .replace("Next == x' = 1", "Next == UNCHANGED x");
+    std::fs::write(&file, mutant)?;
+    let request = CheckRequest::new(
+        file.clone(),
+        file.with_extension("cfg"),
+        Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+    );
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    assert_eq!(outcome, Outcome::Done(Status::Violation), "{rows:?}");
+    let row = rows.last().ok_or("no row")?;
+    assert_eq!(field(row, "trace_validated")?, &Json::from(true));
     Ok(())
 }

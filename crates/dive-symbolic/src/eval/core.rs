@@ -2231,11 +2231,11 @@ fn finite_membership(
 fn ordered_components(
     cx: &mut Cx<'_>,
     tuple: &Value,
-    axes: &[ExprId],
+    operands: &[ExprId],
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Bdd, Error> {
-    let factors = axes
+    let factors = operands
         .iter()
         .map(|&axis| eval::eval(cx, axis, env, assigned))
         .collect::<Result<Vec<_>, _>>()?;
