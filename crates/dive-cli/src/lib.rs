@@ -676,6 +676,19 @@ fn check_command_mode(
                 }
             }
             "-deadlock" => req.no_deadlock = true,
+            "--init" | "--next" => {
+                let Some(name) = value() else {
+                    return usage_error(err, &format!("{flag} expects the name of an operator"));
+                };
+                let slot = if flag == "--init" {
+                    &mut req.predicates.init
+                } else {
+                    &mut req.predicates.next
+                };
+                if slot.replace(name).is_some() {
+                    return usage_error(err, &format!("{flag} given twice"));
+                }
+            }
             "--symmetry-liveness" => {
                 let Some(policy) = value().as_deref().and_then(symmetry_liveness) else {
                     return usage_error(
@@ -1216,6 +1229,19 @@ fn validate_trace_command(
     };
     while let Some(a) = it.next() {
         match a.as_str() {
+            "--init" | "--next" => {
+                let Some(name) = it.next() else {
+                    return usage_error(err, &format!("{a} expects the name of an operator"));
+                };
+                let slot = if a == "--init" {
+                    &mut opts.predicates.init
+                } else {
+                    &mut opts.predicates.next
+                };
+                if slot.replace(name.clone()).is_some() {
+                    return usage_error(err, &format!("{a} given twice"));
+                }
+            }
             "--sample" => sample = true,
             "--repair" => repair = true,
             "--output" => match it.next().map(String::as_str) {
