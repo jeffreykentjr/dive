@@ -182,15 +182,23 @@ impl Check<'_> {
             ending,
         };
         let trace = validate::candidate(self.revision, trace.to_json());
-        if let Err(report) =
-            validate::validate_trace(self.revision, &trace, Replay::of(self.request.profile()))
-        {
-            return Err(Error::Bug(format!(
-                "{}{}",
-                validate::FAILED,
-                validate::tail(&report)
-            )));
+        let failed =
+            |text: String| Error::Bug(format!("{}{}", validate::FAILED, validate::tail(&text)));
+        let value = validate::to_value(&trace).map_err(failed)?;
+        let report = validate::replay_report(
+            self.revision,
+            &value,
+            Replay::of(self.request.profile()),
+            None,
+        )
+        .map_err(failed)?;
+        if uncheckable_quantifier(&report) {
+            return Ok(inconclusive(
+                row,
+                "independent trace replay cannot decide this non-enumerable quantifier bound",
+            ));
         }
+        validate::accepted(&report).map_err(failed)?;
         row.insert("verdict", verdict);
         row.insert("depth", check.step + 1);
         match &self.request.trace {
@@ -203,6 +211,18 @@ impl Check<'_> {
             }
         }
         Ok((row, Status::Violation))
+    }
+}
+
+/// A quantified solution can require more arithmetic than the independent
+/// checker supports. Ordinary false transitions remain internal errors.
+fn uncheckable_quantifier(report: &crate::trace::Report) -> bool {
+    use crate::trace::Validation;
+    let bound = |s: &str| s.contains("non-enumerable quantifier bound");
+    match &report.validation {
+        Validation::Invalid(failure) => bound(&failure.detail),
+        Validation::Unsupported(reason) => bound(reason) || report.notes.iter().any(|s| bound(s)),
+        _ => false,
     }
 }
 

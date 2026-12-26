@@ -278,7 +278,8 @@ impl Proof<'_> {
 }
 
 fn prove(m: &Model, pred: &Pred, source: &State, target: Target<'_>) -> Option<bool> {
-    if pred.scope.has_substitutions()
+    if m.evaluator.options().ctx != dive_value::Ctx::dive()
+        || pred.scope.has_substitutions()
         || m.has_runtime_names()
         || m.evaluator.scope_has_effects(&pred.scope)
     {

@@ -182,6 +182,18 @@ impl Lower<'_> {
         }
     }
 
+    /// A list of pure integer quantifiers needs no enumeration. Other
+    /// bound lists still check construction of every domain, including
+    /// those after an empty domain. Set builders must always enumerate.
+    fn integer_bounds(&self, domains: &[(u32, TermId)]) -> bool {
+        domains.iter().all(|&(_, domain)| {
+            matches!(
+                self.terms.get(domain),
+                Some(Term::Infinite(Infinite::Nat | Infinite::Int))
+            )
+        })
+    }
+
     fn build_all(&mut self, domains: &[(u32, TermId)]) {
         for never in self.unbuilt(domains, 2) {
             self.fault(never);
@@ -582,7 +594,9 @@ impl Lower<'_> {
                 };
                 let b = Self::single(bounds)?;
                 let b = self.domains(&b, env)?;
-                self.build_all(&b);
+                if !self.integer_bounds(&b) {
+                    self.build_all(&b);
+                }
                 self.quant(k, &b, *body, env)?
             }
             Expr::SetFilter { bound, pred } => {
@@ -1229,7 +1243,9 @@ impl Lower<'_> {
                 for (slot, d) in Self::single(bounds)? {
                     domains.push((slot, self.on_path(d, env, &mut path)?));
                 }
-                self.build_all_on(&domains, 2, &mut path)?;
+                if !self.integer_bounds(&domains) {
+                    self.build_all_on(&domains, 2, &mut path)?;
+                }
                 let mut env = env.clone();
                 for (slot, domain) in domains {
                     let bind = self.fresh();

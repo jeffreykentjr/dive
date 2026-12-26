@@ -87,6 +87,15 @@ fn replay_checks(
     replay: Replay,
     only: Option<&str>,
 ) -> Result<(), String> {
+    accepted(&replay_report(revision, trace, replay, only)?)
+}
+
+pub(super) fn replay_report(
+    revision: &Revision,
+    trace: &Value,
+    replay: Replay,
+    only: Option<&str>,
+) -> Result<crate::trace::Report, String> {
     let options = TraceOptions {
         compat_tlc: replay.profile() == Profile::Tlc,
         run: match replay {
@@ -108,13 +117,16 @@ fn replay_checks(
         None => SpecModel::load(module, config, &options),
     }
     .map_err(|error| error.to_string())?;
-    let report = model
+    model
         .try_validate(&document)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())
+}
+
+pub(super) fn accepted(report: &crate::trace::Report) -> Result<(), String> {
     if matches!(report.validation, Validation::Valid) {
         Ok(())
     } else {
-        Err(format!("{}\n", report_json(&report)))
+        Err(format!("{}\n", report_json(report)))
     }
 }
 
