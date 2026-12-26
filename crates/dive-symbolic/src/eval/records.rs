@@ -12,7 +12,7 @@
 //! ([`Key::Str`] keys in name order), and a record set with a set of
 //! functions, sets or such records for a field is a [`RecordSpace`].
 
-use dive_ir::{ExprId, Field};
+use dive_ir::{Expr, ExprId, Field};
 
 use crate::bdd::Bdd;
 use crate::error::{Error, require, require_index_permutation};
@@ -42,7 +42,8 @@ pub fn record(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let (names, mut values) = fields_of(cx, fields, env, assigned)?;
+    let (names, sorted) = ordered_fields(cx, fields)?;
+    let mut values = field_values(cx, &sorted, env, assigned)?;
     let compound = |value: &Value| matches!(value, Value::Members(_) | Value::Function(_));
     if !values.iter().any(compound) {
         // Python's `boolean_atom`: a Boolean field of a scalar record is
@@ -95,7 +96,11 @@ pub fn record_set(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let (names, values) = fields_of(cx, fields, env, assigned)?;
+    let (names, sorted) = ordered_fields(cx, fields)?;
+    if empty_product(cx, sorted.iter().map(|field| field.value), env, assigned)? {
+        return Ok(Members::new([], Enumeration::Unique).into());
+    }
+    let values = field_values(cx, &sorted, env, assigned)?;
     if !values
         .iter()
         .all(|value| matches!(value, Value::Members(_)))
@@ -250,6 +255,9 @@ pub fn cartesian(
         cx.model.doc.symmetry.is_none(),
         "symmetry on tuple-valued finite domains",
     )?;
+    if empty_product(cx, items.iter().copied(), env, assigned)? {
+        return Ok(Members::new([], Enumeration::Unique).into());
+    }
     let mut values = Vec::with_capacity(items.len());
     for &item in items {
         values.push(eval::eval(cx, item, env, assigned)?);
@@ -486,15 +494,43 @@ fn not_scalar() -> Error {
     Error::refusal(NOT_SCALAR)
 }
 
-/// The field names in sorted order and their values, evaluated in that
-/// order with a structural sequence read as its whole value, after the
-/// checks Python makes before evaluating them.
-fn fields_of(
+/// An empty axis rules out every initial candidate, regardless of equality
+/// between members of the other axes. Every member expression still runs.
+fn empty_product(
     cx: &mut Cx<'_>,
-    fields: &[Field],
+    axes: impl Iterator<Item = ExprId>,
     env: &Env,
     assigned: &Assigned,
-) -> Result<(Vec<String>, Vec<Value>), Error> {
+) -> Result<bool, Error> {
+    if !cx.model.reading_init || cx.model.doc.profile != Profile::Default {
+        return Ok(false);
+    }
+    let mut factors = Vec::new();
+    for axis in axes {
+        let Expr::SetEnum(items) = &eval::node(cx.ir, axis)?.expr else {
+            return Ok(false);
+        };
+        factors.push(items);
+    }
+    if !factors.iter().any(|items| items.is_empty()) {
+        return Ok(false);
+    }
+    for items in factors {
+        cx.nested(|cx| {
+            for &item in items {
+                eval::eval(cx, item, env, assigned)?;
+            }
+            Ok(())
+        })?;
+    }
+    Ok(true)
+}
+
+/// Field names in sorted order after the checks that precede evaluation.
+fn ordered_fields<'a>(
+    cx: &Cx<'_>,
+    fields: &'a [Field],
+) -> Result<(Vec<String>, Vec<&'a Field>), Error> {
     require_index_permutation(
         cx.model.doc.symmetry.is_none(),
         "symmetry on record-valued finite domains",
@@ -507,6 +543,16 @@ fn fields_of(
     // `names` is sorted, so a duplicate sits next to its twin.
     let distinct = names.windows(2).all(|pair| pair[0] != pair[1]);
     require(distinct, "duplicate record field")?;
+    Ok((names, sorted))
+}
+
+/// Read a structural sequence as a whole value in each field.
+fn field_values(
+    cx: &mut Cx<'_>,
+    sorted: &[&Field],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Vec<Value>, Error> {
     let mut values = Vec::with_capacity(sorted.len());
     for field in sorted {
         // Python's `whole_sequence` per field, so the first field to refuse
@@ -514,7 +560,7 @@ fn fields_of(
         let value = eval::eval(cx, field.value, env, assigned)?;
         values.push(super::structural::whole(cx, &value)?);
     }
-    Ok((names, values))
+    Ok(values)
 }
 
 /// Every combination of one alternative per factor, the last factor

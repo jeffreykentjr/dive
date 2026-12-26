@@ -160,6 +160,13 @@ not under `SYMMETRY`, so an inferred layout wider than 32 bits is refused. The
 occupancy strategy does not infer one. A symbolic path also checks again over
 an inferred layout when a state leaves the chosen one.
 
+The default profile recognizes an empty Cartesian product or record
+set in `Init` when its factors are set literals and one is empty.
+For example, `x \in ({1, TRUE} \X {})` assigns no values to `x`, while
+`SUBSET ({1, TRUE} \X {})` contains the empty set. Every member expression
+must still evaluate. The compiled strategy needs at least one state bit,
+so it can refuse a layout whose only value is the empty set.
+
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
 The layout then holds every value the bound gives for any values of those
