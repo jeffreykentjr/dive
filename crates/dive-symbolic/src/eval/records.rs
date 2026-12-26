@@ -214,6 +214,10 @@ pub fn tuple(
         if let Value::Bool(function) = &value {
             value = ops::boolean_atom(cx, function)?;
         }
+        // A nested function on 1..n denotes the tuple of its values.
+        // Keep the same checks on domain, symmetry and product size as
+        // a sequence operator applied to this component.
+        let value = tuple_of(cx, value)?;
         values.push(super::structural::whole(cx, &value)?);
     }
     let mut factors = Vec::with_capacity(values.len());

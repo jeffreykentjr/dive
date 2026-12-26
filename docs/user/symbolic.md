@@ -129,7 +129,9 @@ Init, described below, or refused by name.
 A tuple can initialize or update a function on its positions. For example,
 `<<0, 1>>` fits `[1..2 -> 0..1]`. The checker uses the integer keys to place
 the entries, so the domain `{2, 1}` works too. The same tuple cannot fill
-a function on `{1, 3}`.
+a function on `{1, 3}`. A function on `1..n` with scalar entries can also
+supply a component of a tuple. For example, `<<f[2], f[1]>>` swaps the
+rows of a two-row matrix.
 
 A bound such as `f \in [{} -> {0}]` admits only the empty function. The
 empty tuple and the empty record both represent it. The checker also

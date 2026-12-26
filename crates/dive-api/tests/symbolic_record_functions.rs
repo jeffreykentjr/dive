@@ -464,3 +464,45 @@ Inv == TEST
     }
     Ok(())
 }
+
+/// Two function cells from the current state are also tuple components
+/// when their domains are exactly their positions.
+#[test]
+fn nested_function_cells_swap_as_tuples() -> Checked {
+    let dir = folder("nested-tuples")?;
+    let module = r"---- MODULE M ----
+EXTENDS Integers
+VARIABLE f
+Init == f = <<<<0,1>>,<<1,0>>>>
+Next == f' = <<f[2], f[1]>>
+TypeOK == f \in [1..2 -> [1..2 -> 0..1]]
+Safe == f[1][1] + f[1][2] = 1
+Bad == f[1][1] = 0
+====
+";
+    std::fs::write(dir.0.join("M.tla"), module)?;
+    for (prop, expected) in [("Safe", Status::Success), ("Bad", Status::Violation)] {
+        std::fs::write(
+            dir.0.join("M.cfg"),
+            format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {prop}\nCHECK_DEADLOCK FALSE\n"),
+        )?;
+        let path = Strategy::symbolic_path(vec![3], None, symbolic::PathReceipt::default());
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1), path.clone()] {
+            let bounded = strategy == path;
+            let (status, row) = symbolic(&dir.0, strategy)?;
+            assert_eq!(status, expected, "{row:?}");
+            if expected == Status::Violation {
+                assert_eq!(
+                    field(&row, "trace_validated")?,
+                    &Json::from(true),
+                    "{row:?}"
+                );
+            } else if !bounded {
+                for (key, count) in [("generated", 3_u64), ("distinct", 2), ("depth", 2)] {
+                    assert_eq!(field(&row, key)?, &Json::from(count), "{row:?}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
