@@ -340,6 +340,10 @@ pub struct CheckRequest {
     /// The configured invariant that declares the finite layout
     /// (`--type-invariant`).
     pub type_invariant: Option<String>,
+    /// The operator that bounds the constants the configuration leaves
+    /// unassigned (`--const-init`): one check covers every assignment it and
+    /// the `ASSUME`s admit. `symbolic` and `auto` only.
+    pub const_init: Option<String>,
     /// Learn the members of wide set fields (`--refine-domains`).
     pub refine_domains: bool,
     /// Where to write the closed set of a successful search
@@ -349,6 +353,9 @@ pub struct CheckRequest {
     pub verify_predicate: Option<PathBuf>,
     /// Where to write the first counterexample (`--trace`).
     pub trace: Option<PathBuf>,
+    /// Where to write each counterexample's files (`--run-dir`): an absent or
+    /// empty directory.
+    pub run_dir: Option<PathBuf>,
     /// The resource budget.
     pub budget: Budget,
     /// The local proof key.
@@ -367,10 +374,12 @@ impl CheckRequest {
             mode: Mode::Search,
             compat_tlc: false,
             type_invariant: None,
+            const_init: None,
             refine_domains: false,
             write_predicate: None,
             verify_predicate: None,
             trace: None,
+            run_dir: None,
             budget: Budget::default(),
             proof_key: ProofKey::default(),
             ablation: Ablation::default(),

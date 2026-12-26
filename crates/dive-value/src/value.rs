@@ -2,13 +2,13 @@
 //!
 //! [`Value`] is 16 bytes, immutable, `Send + Sync`, and cheap to clone: scalars are
 //! inline and compound values are shared behind an [`Arc`]. Compound values carry a
-//! precomputed (or lazily cached) hash, so hashing is O(1) and unequal values usually
+//! precomputed or lazily cached hash, so repeated hashing is O(1) and unequal values usually
 //! differ at the first hash comparison. Dropping a value is iterative, so any nesting
 //! depth is safe.
 
 use std::fmt;
 use std::hash::{Hash, Hasher};
-use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Arc, OnceLock};
 
 use num_bigint::BigInt;
@@ -136,7 +136,7 @@ impl Value {
             Self::Str(a) => mix2(K_STR, a.text_hash()),
             Self::Model(a) => mix2(K_MV, a.text_hash()),
             Self::Set(s) => s.hash64(),
-            Self::Fcn(f) => f.0.hash,
+            Self::Fcn(f) => f.hash64(),
         }
     }
 
@@ -257,6 +257,12 @@ pub trait DeferredSet: Send + Sync + fmt::Debug + std::any::Any {
     /// its lazy sets). The default, `None`, hides it.
     fn as_any(&self) -> Option<&dyn std::any::Any> {
         None
+    }
+    /// Whether a containing function may delay hashing this set until its
+    /// own hash is needed. Opt in only if delaying enumeration is harmless.
+    /// By default construction retains the provider's eager callbacks.
+    fn defer_hash(&self) -> bool {
+        false
     }
     /// An upper bound on the elements [`Self::elements`] visits, found
     /// without computing them ([`Set::enumeration_bound`]). The default,
@@ -561,6 +567,22 @@ impl Set {
         }
     }
 
+    /// Whether the deferred provider may visit more than 2^28 elements.
+    /// Startup conversion and action labels use this same limit to keep
+    /// large named sets symbolic. An unknown bound does not opt in.
+    ///
+    /// ```
+    /// use dive_value::{Ctx, Value};
+    /// let ctx = Ctx::dive();
+    /// let Value::Set(s) = Value::set(vec![], ctx)? else { unreachable!() };
+    /// assert!(!s.exceeds_startup_enumeration(ctx));
+    /// # Ok::<(), dive_value::ValueError>(())
+    /// ```
+    #[must_use]
+    pub fn exceeds_startup_enumeration(&self, ctx: Ctx) -> bool {
+        self.as_deferred().is_some() && self.enumeration_bound(ctx).is_some_and(|n| n > 1 << 28)
+    }
+
     /// The order-independent hash (see [`Value::hash64`]).
     #[must_use]
     pub fn hash64(&self) -> u64 {
@@ -795,7 +817,8 @@ pub(crate) fn set_hash(hashes: impl Iterator<Item = u64>, len: u128) -> u64 {
 pub struct Fcn(pub(crate) Arc<FcnInner>);
 
 pub(crate) struct FcnInner {
-    pub(crate) hash: u64,
+    /// Zero means uncached. A real zero hash is returned but never cached.
+    hash: AtomicU64,
     /// Order, literal receiver class and sealed constructor/source-hook facts.
     /// Replaces the old two bytes plus padding without growing the header.
     pub(crate) metadata: crate::receiver::FunctionMetadata,
@@ -831,12 +854,72 @@ pub enum FcnKind {
     General,
 }
 
-fn fcn_hash<'a>(pairs: impl Iterator<Item = (u64, &'a Value)>, len: usize) -> u64 {
-    let sum = pairs.fold(0u64, |acc, (dh, v)| acc.wrapping_add(mix2(dh, v.hash64())));
-    mix2(K_FCN ^ (len as u64), sum)
+/// Hash eager values at construction. Computing the size of a deferred set
+/// can enumerate its entire domain even when only membership is ever used.
+fn fcn_hash<'a>(pairs: impl Iterator<Item = (u64, &'a Value)>, len: usize) -> AtomicU64 {
+    let mut sum = 0_u64;
+    let mut pending = false;
+    for (key, value) in pairs {
+        let hash = match value {
+            Value::Set(set) if set.as_deferred().is_some_and(|s| s.defer_hash()) => 0,
+            Value::Fcn(child) => child.cached_hash(),
+            _ => value.hash64(),
+        };
+        pending |= hash == 0;
+        sum = sum.wrapping_add(mix2(key, hash));
+    }
+    if pending {
+        AtomicU64::new(0)
+    } else {
+        AtomicU64::new(mix2(K_FCN ^ (len as u64), sum))
+    }
 }
 
 impl Fcn {
+    /// Only the hash itself is published. The function is immutable.
+    pub(crate) fn cached_hash(&self) -> u64 {
+        self.0.hash.load(AtomicOrdering::Relaxed)
+    }
+
+    fn hash64(&self) -> u64 {
+        match self.cached_hash() {
+            0 => self.deferred_hash(),
+            hash => hash,
+        }
+    }
+
+    /// Use the same domain/value pairs as in `fcn_hash`, visiting pending
+    /// children iteratively so a lazy leaf can sit under arbitrarily many
+    /// tuples. As for sets, do not cache a suppressed provider evaluation.
+    #[cold]
+    fn deferred_hash(&self) -> u64 {
+        let before = quiet::suppressed();
+        let mut parents = Vec::new();
+        let (mut current, mut index, mut sum) = (self, 0, 0_u64);
+        loop {
+            if let Some((key, value)) = current.entry(index) {
+                if let Value::Fcn(child) = value
+                    && child.cached_hash() == 0
+                {
+                    parents.push((current, index, sum, key.hash64()));
+                    (current, index, sum) = (child, 0, 0);
+                    continue;
+                }
+                sum = sum.wrapping_add(mix2(key.hash64(), value.hash64()));
+                index += 1;
+                continue;
+            }
+            let hash = mix2(K_FCN ^ (current.len() as u64), sum);
+            if quiet::suppressed() == before {
+                current.0.hash.store(hash, AtomicOrdering::Relaxed);
+            }
+            let Some((parent, at, acc, key)) = parents.pop() else {
+                return hash;
+            };
+            (current, index, sum) = (parent, at + 1, acc.wrapping_add(mix2(key, hash)));
+        }
+    }
+
     pub(crate) fn tuple(elems: Vec<Value>) -> Self {
         Self::tuple_as(elems, true)
     }

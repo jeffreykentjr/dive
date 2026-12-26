@@ -159,6 +159,9 @@ fn empty_function_domain_normalizes_only_the_domain_and_yields_a_function() {
 #[derive(Debug)]
 struct Provider(std::sync::atomic::AtomicUsize);
 impl dive_value::DeferredSet for Provider {
+    fn defer_hash(&self) -> bool {
+        true
+    }
     fn kind(&self) -> dive_value::DeferredKind {
         dive_value::DeferredKind::Filter
     }
@@ -168,6 +171,38 @@ impl dive_value::DeferredSet for Provider {
     }
     fn member(&self, _elem: &Value, _ctx: Ctx) -> Option<dive_value::Result<bool>> {
         None
+    }
+}
+
+#[test]
+fn lazy_ranges_are_hashed_only_on_demand() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    for ctx in [Ctx::dive(), Ctx::tlc()] {
+        let names = dive_value::Interner::new();
+        let provider = std::sync::Arc::new(Provider(AtomicUsize::new(0)));
+        let wrap = |leaf: Value| {
+            let pair = Value::tuple(vec![leaf.clone(), Value::Int(1)]);
+            let record = Value::record(vec![(names.intern("a"), leaf)], ctx).expect("record");
+            Value::fcn(vec![(Value::Int(0), Value::tuple(vec![pair, record]))], ctx)
+                .expect("function")
+        };
+        let leaf = Value::deferred(provider.clone(), ctx);
+        let mut lazy = wrap(leaf.clone());
+        let mut eager = wrap(Value::set(vec![], ctx).expect("empty"));
+        let pending = wrap(leaf);
+        let ready = eager.clone();
+        for _ in 0..10_000 {
+            lazy = Value::tuple(vec![lazy]);
+            eager = Value::tuple(vec![eager]);
+        }
+        assert_eq!(provider.0.load(Ordering::Relaxed), 0);
+        assert_eq!(lazy.hash64(), eager.hash64());
+        assert_eq!(pending, ready);
+        assert_eq!(pending.hash64(), ready.hash64());
+        assert_eq!(lazy, eager);
+        assert_eq!(lazy.hash64(), eager.hash64());
+        assert_eq!(provider.0.load(Ordering::Relaxed), 1);
     }
 }
 

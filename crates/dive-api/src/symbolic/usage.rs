@@ -64,6 +64,8 @@ pub struct Flags {
     pub type_invariant: bool,
     /// Whether `--recheck` was given.
     pub recheck: bool,
+    /// Whether `--const-init` was given.
+    pub const_init: bool,
     /// `--refine-domains`.
     pub refine_domains: bool,
     /// `--prove-inductive`.
@@ -106,6 +108,7 @@ impl From<&CheckRequest> for Flags {
                 .as_deref()
                 .is_some_and(|name| !name.is_empty()),
             recheck: request.revisions.len() > 1,
+            const_init: request.const_init.is_some(),
             refine_domains: request.refine_domains,
             prove_inductive: request.mode == Mode::ProveInductive,
             order_by_path: request.ablation.order_by_path,
@@ -231,6 +234,14 @@ pub fn usage(flags: &Flags) -> Result<(), UsageError> {
         return refuse("--property-proof cannot be combined with another strategy");
     }
 
+    if flags.const_init {
+        if !matches!(strategy, StrategyKind::Symbolic | StrategyKind::Auto) {
+            return refuse("--const-init requires the symbolic or auto strategy");
+        }
+        if proof || flags.recheck || flags.refine_domains || predicate {
+            return refuse("--const-init checks reachability or direct induction of one revision");
+        }
+    }
     if strategy == StrategyKind::FiniteInduction
         && (flags.type_invariant
             || flags.recheck
