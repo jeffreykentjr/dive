@@ -208,10 +208,6 @@ impl Dialect for InferredPathDialect {
         true
     }
 
-    fn grown_layout(&self) -> bool {
-        self.inferred.is_some()
-    }
-
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -219,6 +215,7 @@ impl Dialect for InferredPathDialect {
     fn layout_types(&self, cx: &mut Cx<'_>, name: Option<&str>) -> Result<Option<Types>, Error> {
         let _ = name;
         if let Some(inferred) = &self.inferred {
+            cx.model.grown_layout = true;
             return Ok(Some(inferred.clone()));
         }
         // An `Init` that is a conjunction of `x \in S` and `x \subseteq S`

@@ -594,7 +594,7 @@ pub(crate) fn check_members(
     equality: bool,
 ) -> Result<(), Error> {
     let checked = comparable([left.items.keys(), right.items.keys()]);
-    if checked.is_ok() || !cx.dialect.grown_layout() || cx.model.deferring.is_none() {
+    if checked.is_ok() || !cx.model.grown_layout || cx.model.deferring.is_none() {
         return checked;
     }
     split_members(left.items.keys().chain(right.items.keys()))?;

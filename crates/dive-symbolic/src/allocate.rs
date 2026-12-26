@@ -80,7 +80,7 @@ fn nests_permuted(permuted: &HashSet<&str>, key: &Key) -> bool {
 /// An inferred powerset's domain lists all member bit positions. The
 /// member kinds are checked when an operation compares actual sets.
 fn member_keys(cx: &mut Cx<'_>, domain: &Value) -> Result<Vec<Key>, Error> {
-    if cx.dialect.grown_layout()
+    if cx.model.grown_layout
         && let Value::Members(set) = domain
         && set.items.values().all(|when| cx.manager.is_true(when))
         && crate::ops::split_members(set.items.keys()).is_ok()

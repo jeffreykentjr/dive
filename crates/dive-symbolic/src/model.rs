@@ -451,6 +451,9 @@ pub struct Model {
     ///
     /// [`layout::layout_types`]: crate::layout::layout_types
     pub layout_name: Option<String>,
+    /// The inferred layout grew after an escaping assignment. Set member
+    /// positions can now span kinds that never meet in a reached value.
+    pub(crate) grown_layout: bool,
     /// The full domain of each narrowed set field.
     pub whole_domains: OrderedMap<Path, Value>,
     /// Where an action emits a member outside a narrowed field, by member.
@@ -566,6 +569,7 @@ impl Model {
             whole_domains: OrderedMap::new(),
             records: Vec::new(),
             missing: OrderedMap::new(),
+            grown_layout: false,
             missing_unions: Vec::new(),
             initial_missing: Vec::new(),
             types: OrderedMap::new(),
