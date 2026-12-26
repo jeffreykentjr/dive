@@ -128,6 +128,9 @@ pub(super) fn limits(budget: &Budget) -> Result<Watch, Error> {
     let timed_out = Arc::new(AtomicBool::new(false));
     let max_memory = bounded(budget.max_memory.or_else(default_memory));
     let mut limits = Limits::default();
+    if let Some(progress) = &budget.search_progress {
+        limits = limits.with_search_progress(progress.clone());
+    }
     if let Some(progress) = &budget.path_progress {
         limits = limits.with_path_progress(progress.clone());
     }
@@ -285,6 +288,8 @@ where
     let run = run?;
     let stop = Arc::new(AtomicBool::new(false));
     budget.cancel = Some(Arc::clone(&stop));
+    let progress = budget.search_progress.clone();
+    let mut sampled = started;
     let (sender, receiver) = mpsc::channel();
     std::thread::Builder::new()
         .name("dive-symbolic-check".to_owned())
@@ -304,6 +309,12 @@ where
         if let Err(reason) = monitor.check() {
             stop.store(true, Ordering::Relaxed);
             return Err(reason);
+        }
+        if let Some(progress) = &progress
+            && sampled.elapsed() >= Duration::from_secs(1)
+        {
+            progress.request();
+            sampled = Instant::now();
         }
         match message {
             Ok(Message::Row(row)) => rows(&row),

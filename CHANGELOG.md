@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- A stopped or refused symbolic search reports the last sampled depth, admitted states and decision nodes.
+
 - A stopped or refused symbolic path check keeps completed bounds from the current layout.
 
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.
