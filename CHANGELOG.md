@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- A guard such as `Cardinality(votes) <= 2` can keep a symbolic message within the limit on set choices even for a large group of voters.
+
 - A symbolic message set can declare a field as `SUBSET Voters` without listing every possible quorum.
 - When a symbolic message includes a changing set such as the current votes, it keeps the members present when sent.
 - Symbolic checks can send, collect and filter messages whose fields include a set chosen from a finite family of quorums.
