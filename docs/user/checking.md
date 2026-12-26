@@ -512,6 +512,11 @@ exit 5 and no verdict.
 
 ### Sets, functions and CHOOSE
 
+- When choosing an initial value directly from a product or record set,
+  Core evaluates the component expressions first. It checks for empty sets in
+  source order. For example, neither `{} \X 7` nor `[a : {}, b : 7]`
+  contributes an initial value. Putting `7` first raises an enumeration
+  error. An expression such as `1 \div 0` still fails even in a later field.
 - Finite literals and mapped sets are built canonically. Mixed structured
   sets, such as a set holding both a tuple and a record of a different size,
   have an order-independent identity and can appear in validated

@@ -1675,6 +1675,56 @@ impl Gen<'_, '_, '_> {
         }
     }
 
+    /// Once an axis is empty there is no candidate. A later non-set need
+    /// not be enumerated, but all operand expressions must already have run.
+    fn empty_initial_axis(&self, rhs: ExprId, value: &Value, depth: u8) -> Result<Option<bool>> {
+        use dive_value::SetKind;
+        let Value::Set(set) = value else {
+            return Ok(None);
+        };
+        if depth >= 64 {
+            return Ok(None);
+        }
+        if depth > 0 && set.kind() == SetKind::Interval {
+            // A size overflow must reach the ordinary enumeration path.
+            return Ok(set
+                .size(self.core.ctx)
+                .ok()
+                .and_then(|n| i32::try_from(n).ok())
+                .map(|n| n == 0));
+        }
+        if depth > 0 && matches!(set.kind(), SetKind::Raw | SetKind::Enum) {
+            return Ok(Some(dive_value::tlc::is_empty(value, self.core.ctx)?));
+        }
+        match self.core.ir.expr(rhs) {
+            Expr::Cartesian(items) if set.kind() == SetKind::Product => {
+                for (&id, (_, component)) in items.iter().zip(set.components()) {
+                    match self.empty_initial_axis(id, &component, depth + 1)? {
+                        Some(false) => {}
+                        outcome => return Ok(outcome),
+                    }
+                }
+            }
+            Expr::RecordSet(fields) if set.kind() == SetKind::RcdSet => {
+                let components = set.components();
+                for (field, name) in fields.iter().zip(self.core.field_atoms(rhs)?) {
+                    let Some((_, axis)) = components
+                        .iter()
+                        .find(|(key, _)| key.as_ref() == Some(name))
+                    else {
+                        return Ok(None);
+                    };
+                    match self.empty_initial_axis(field.value, axis, depth + 1)? {
+                        Some(false) => {}
+                        outcome => return Ok(outcome),
+                    }
+                }
+            }
+            _ => return Ok(None),
+        }
+        Ok(Some(false))
+    }
+
     /// `x' = e`, `x' \in S`, `x' \subseteq S` (`x = e`, ... in an initial
     /// predicate).
     fn assign(
@@ -1743,6 +1793,14 @@ impl Gen<'_, '_, '_> {
                             // an entire domain so its stop can interrupt Init
                             // and successor enumeration.
                             return self.bind_interval(var, lo, hi, acts);
+                        }
+                        // Independent Init replay must check the source
+                        // order before enumerating a normalized record.
+                        if self.init
+                            && core.host.cache_domain() != 0
+                            && self.empty_initial_axis(rhs, &rval, 0)? == Some(true)
+                        {
+                            return Ok(Flow::Continue);
                         }
                         if let Some(elements) = core.in_element_stream(s)? {
                             for value in elements.with_owner(rval) {

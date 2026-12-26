@@ -1068,6 +1068,55 @@ impl Machine {
         }
     }
 
+    fn bound_value(&self, var: u16) -> Handle {
+        self.s1
+            .get(usize::from(var))
+            .copied()
+            .unwrap_or(Handle::EMPTY)
+    }
+
+    /// Check evaluated axes in source order. Unknown operands must go
+    /// through the ordinary cursor, including any error it would raise.
+    fn empty_choice(
+        &self,
+        code: &Code,
+        set: P,
+        value: Handle,
+        depth: u8,
+    ) -> Result<Option<bool>, Error> {
+        if depth >= 64 || !value.is_compound() {
+            return Ok(None);
+        }
+        let view = self.heap.view(value);
+        match code.nodes.get(set as usize) {
+            Some(Node::RecSet(fields, order))
+                if view.kind == crate::node::Kind::RecSet && view.data.len() == order.len() * 2 =>
+            {
+                for &field in order {
+                    let axis = view.data[order.len() + field];
+                    match self.empty_choice(code, fields[field].1, axis, depth + 1)? {
+                        Some(false) => {}
+                        result => return Ok(result),
+                    }
+                }
+                Ok(Some(false))
+            }
+            Some(Node::Product(parts))
+                if view.kind == crate::node::Kind::Product && view.data.len() == parts.len() =>
+            {
+                for (&p, &axis) in parts.iter().zip(view.data) {
+                    match self.empty_choice(code, p, axis, depth + 1)? {
+                        Some(false) => {}
+                        result => return Ok(result),
+                    }
+                }
+                Ok(Some(false))
+            }
+            _ if depth != 0 => Ok(self.heap.product_empty(value)?.0),
+            _ => Ok(None),
+        }
+    }
+
     fn assign_in(
         &mut self,
         code: &Code,
@@ -1076,11 +1125,7 @@ impl Machine {
         acts: u32,
         sink: &mut dyn Sink,
     ) -> Result<(), Error> {
-        let cur = self
-            .s1
-            .get(usize::from(var))
-            .copied()
-            .unwrap_or(Handle::EMPTY);
+        let cur = self.bound_value(var);
         // A primed definition's site over a filter is streamed as its body
         // is, without building the set to cache it.
         let set = match code.nodes.get(set as usize) {
@@ -1167,6 +1212,9 @@ impl Machine {
         }
         if !s.is_compound() {
             return Err(Error::eval("The right side of \\IN is not a set"));
+        }
+        if self.empty_choice(code, set, s, 0)? == Some(true) {
+            return Ok(());
         }
         if !self.heap.is_finite(s) {
             return self.assign_sampled(code, var, s, acts, sink);
@@ -1278,11 +1326,7 @@ impl Machine {
         acts: u32,
         sink: &mut dyn Sink,
     ) -> Result<(), Error> {
-        let cur = self
-            .s1
-            .get(usize::from(var))
-            .copied()
-            .unwrap_or(Handle::EMPTY);
+        let cur = self.bound_value(var);
         let s = self.eval(code, set)?;
         if !cur.is_empty() {
             return if self.member(cur, s)? {
@@ -1293,6 +1337,9 @@ impl Machine {
         }
         if !s.is_compound() {
             return Err(Error::eval("The right side of \\IN is not a set"));
+        }
+        if self.empty_choice(code, set, s, 0)? == Some(true) {
+            return Ok(());
         }
         if !self.heap.is_finite(s) {
             return self.assign_sampled(code, var, s, acts, sink);

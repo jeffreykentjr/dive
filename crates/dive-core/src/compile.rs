@@ -433,7 +433,7 @@ fn push_operands(n: &Node, out: &mut Vec<P>) {
             }
             out.extend(*other);
         }
-        Node::RecSet(fs) | Node::Record(fs) => out.extend(fs.iter().map(|&(_, x)| x)),
+        Node::RecSet(fs, _) | Node::Record(fs) => out.extend(fs.iter().map(|&(_, x)| x)),
         Node::Filter { bind, pred, subset } => {
             out.extend([bind.domain, *pred]);
             out.extend(*subset);
@@ -1532,7 +1532,7 @@ impl Compiler<'_> {
                     add(*o, &mut i);
                 }
             }
-            Node::RecSet(fs) | Node::Record(fs) => {
+            Node::RecSet(fs, _) | Node::Record(fs) => {
                 for &(_, x) in fs {
                     add(x, &mut i);
                 }
@@ -1723,7 +1723,7 @@ impl Compiler<'_> {
             Node::SetEnum(..) | Node::Range(..) | Node::Map { .. } => Red::Yes,
             Node::Product(_)
             | Node::FcnSet(..)
-            | Node::RecSet(_)
+            | Node::RecSet(_, _)
             | Node::Powerset(_)
             | Node::Std(StdFn::Seq, _) => Red::No,
             Node::Filter { bind, .. } => match self.red(bind.domain) {
@@ -2345,7 +2345,7 @@ impl Compiler<'_> {
             | Node::Domain(_)
             | Node::Powerset(_)
             | Node::FcnSet(..)
-            | Node::RecSet(_)
+            | Node::RecSet(_, _)
             | Node::Product(_) => true,
             Node::Const(h) => self.holds_lazy_set(*h, &mut 0),
             _ => false,
@@ -2477,6 +2477,23 @@ impl Compiler<'_> {
                 _ => {}
             }
         }
+        // A folded record set stores its fields in canonical order. Keep
+        // the source indices when an Init choice could reach a non-set
+        // before an empty field. A containing product needs them too.
+        let ordered_choice = self.init_mode
+            && match &n {
+                Node::RecSet(fields, _) => fields.iter().any(|&(_, p)| {
+                    !matches!(self.code.nodes.get(p as usize), Some(Node::Const(h))
+                    if self.m.heap.kind(*h).is_some_and(Kind::is_set))
+                }),
+                Node::Product(parts) => parts.iter().any(|&p| {
+                    matches!(
+                        self.code.nodes.get(p as usize),
+                        Some(Node::RecSet(..) | Node::Product(_))
+                    )
+                }),
+                _ => false,
+            };
         let foldable = !matches!(
             n,
             Node::Const(_) | Node::Slot(_) | Node::Var(_) | Node::Primed(_) | Node::Memo { .. }
@@ -2503,7 +2520,7 @@ impl Compiler<'_> {
             && !info.heavy
             && !info.effect;
         self.info.push(info);
-        if self.opts.fold && foldable && closed {
+        if self.opts.fold && foldable && closed && !ordered_choice {
             self.fold(id);
         }
         Ok(id)
@@ -3748,7 +3765,18 @@ impl Compiler<'_> {
                     return Err(Error::unsupported("a record with a repeated field"));
                 }
                 if is_set {
-                    self.push(Node::RecSet(out.into()))
+                    if !self.init_mode {
+                        return self.push(Node::RecSet(out.into(), Box::default()));
+                    }
+                    let mut order = Vec::with_capacity(fields.len());
+                    for field in fields {
+                        let name = self.string(&field.name)?;
+                        let index = out
+                            .binary_search_by(|f| self.m.heap.cmp(f.0, name))
+                            .map_err(|_| Error::internal("missing record set field"))?;
+                        order.push(index);
+                    }
+                    self.push(Node::RecSet(out.into(), order.into()))
                 } else {
                     self.push(Node::Record(out.into()))
                 }
@@ -4968,7 +4996,7 @@ impl Compiler<'_> {
                 Node::Powerset(_)
                     | Node::Product(_)
                     | Node::FcnSet(..)
-                    | Node::RecSet(_)
+                    | Node::RecSet(_, _)
                     | Node::Std(StdFn::Seq, _)
             )
         )

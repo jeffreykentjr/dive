@@ -245,8 +245,9 @@ pub enum Node {
     Product(Box<[P]>),
     /// `[D -> R]`
     FcnSet(P, P),
-    /// `[f : S, ...]`, field names sorted.
-    RecSet(Box<[(Handle, P)]>),
+    /// `[f : S, ...]`, field names sorted, with the indices in source order
+    /// for the emptiness test before initial enumeration. Other uses omit them.
+    RecSet(Box<[(Handle, P)]>, Box<[usize]>),
     /// `{x \in S : P}`
     Filter {
         /// The bound.
