@@ -100,6 +100,13 @@ pub trait Dialect {
         false
     }
 
+    /// Whether this bind uses a layout widened after observing escaping
+    /// assignments. A set's bit positions may represent different kinds
+    /// of members that never occur together in any reached value.
+    fn grown_layout(&self) -> bool {
+        false
+    }
+
     /// Whether a constant the configuration leaves unassigned binds to no
     /// value instead of refusing the document (`literal`). Only an orbit
     /// proof admits one; it refuses every read of it.

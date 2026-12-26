@@ -77,6 +77,20 @@ fn nests_permuted(permuted: &HashSet<&str>, key: &Key) -> bool {
     }
 }
 
+/// An inferred powerset's domain is a list of bit positions, not a
+/// value evaluated by the specification. Its member kinds are checked
+/// at the operations that compare actual sets.
+fn member_keys(cx: &mut Cx<'_>, domain: &Value) -> Result<Vec<Key>, Error> {
+    if cx.dialect.grown_layout()
+        && let Value::Members(set) = domain
+        && set.items.values().all(|when| cx.manager.is_true(when))
+        && crate::ops::split_members(set.items.keys()).is_ok()
+    {
+        return pyrepr::sorted(set.items.keys().cloned());
+    }
+    dialect::static_set(cx, domain)
+}
+
 /// The index keys of a function or set domain, in `repr` order.
 ///
 /// # Errors
@@ -86,10 +100,18 @@ fn nests_permuted(permuted: &HashSet<&str>, key: &Key) -> bool {
 /// permuted model values but not all, or holds one inside a key.
 fn indices(cx: &mut Cx<'_>, permuted: &HashSet<&str>, domain: &Value) -> Result<Vec<Key>, Error> {
     let mut seen = HashSet::new();
-    let keys: Vec<Key> = dialect::static_set(cx, domain)?
-        .into_iter()
-        .filter(|key| seen.insert(key.clone()))
-        .collect();
+    let keys: Vec<Key> = match domain {
+        Value::FunctionSpace(space) => dialect::static_set(cx, &space.domain)?,
+        Value::PowerSet(set) => member_keys(cx, &set.domain)?,
+        _ => {
+            return Err(Error::Bug(
+                "index domain without a set or function".to_owned(),
+            ));
+        }
+    }
+    .into_iter()
+    .filter(|key| seen.insert(key.clone()))
+    .collect();
     let touches = keys.iter().any(|key| is_permuted(permuted, key));
     let covers = permuted
         .iter()
@@ -137,7 +159,7 @@ impl Walk<'_> {
         )?;
         match bound {
             Value::FunctionSpace(space) => {
-                let keys = indices(cx, self.permuted, &space.domain)?;
+                let keys = indices(cx, self.permuted, bound)?;
                 for key in &keys {
                     let mut inner = path.clone();
                     inner.push(key.clone());
@@ -154,8 +176,8 @@ impl Walk<'_> {
                 }
                 Ok(())
             }
-            Value::PowerSet(set) => {
-                let keys = indices(cx, self.permuted, &set.domain)?;
+            Value::PowerSet(_) => {
+                let keys = indices(cx, self.permuted, bound)?;
                 self.planned_bits += keys.len() as u64;
                 self.exceeds(name)?;
                 for key in &keys {
@@ -463,13 +485,11 @@ pub fn allocate(
             let Value::FunctionSpace(space) = bound else {
                 continue;
             };
-            let inner_domain = match &space.codomain {
-                Value::FunctionSpace(codomain) => &codomain.domain,
-                Value::PowerSet(codomain) => &codomain.domain,
-                _ => continue,
-            };
-            let inner = indices(cx, &permuted, inner_domain)?;
-            let outer = indices(cx, &permuted, &space.domain)?;
+            if !matches!(space.codomain, Value::FunctionSpace(_) | Value::PowerSet(_)) {
+                continue;
+            }
+            let inner = indices(cx, &permuted, &space.codomain)?;
+            let outer = indices(cx, &permuted, bound)?;
             if inner == clusters && outer.iter().all(|key| !inner.contains(key)) {
                 outer_domains.insert(var.index(), outer);
             }
@@ -501,12 +521,10 @@ pub fn allocate(
     let mut owner_indexed = HashSet::new();
     if !wide_axes.is_empty() {
         for (var, bound) in types.iter() {
-            let domain = match bound {
-                Value::FunctionSpace(space) => &space.domain,
-                Value::PowerSet(set) => &set.domain,
-                _ => continue,
-            };
-            let keys = indices(cx, &permuted, domain)?;
+            if !matches!(bound, Value::FunctionSpace(_) | Value::PowerSet(_)) {
+                continue;
+            }
+            let keys = indices(cx, &permuted, bound)?;
             if wide_axes.contains(&&keys) {
                 owner_indexed.insert(var.index());
             }
@@ -636,7 +654,7 @@ fn build(cx: &mut Cx<'_>, bound: &Value, path: &Path) -> Result<Value, Error> {
         }
         Value::PowerSet(set) => {
             let mut members = Members::default();
-            for key in dialect::static_set(cx, &set.domain)? {
+            for key in member_keys(cx, &set.domain)? {
                 let mut inner = path.clone();
                 inner.push(key.clone());
                 let bit = leaf(cx, &inner)?

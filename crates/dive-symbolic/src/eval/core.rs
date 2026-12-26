@@ -2327,7 +2327,7 @@ pub fn builtin(
             let (Value::Members(left), Value::Members(right)) = (&a, &b) else {
                 return Err(Error::refusal("set operation kind"));
             };
-            ops::comparable([left.items.keys(), right.items.keys()])?;
+            ops::check_members(cx, left, right, false)?;
             let absent = cx.manager.constant(false);
             let mut items = OrderedMap::new();
             for key in ops::merged_keys(&left.items, &right.items) {

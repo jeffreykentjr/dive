@@ -346,3 +346,33 @@ fn options_the_whole_values_route_cannot_honor_keep_the_bind() -> Checked {
     }
     Ok(())
 }
+
+#[test]
+fn different_set_sizes_decide_an_offer_even_with_unrelated_elements() -> Checked {
+    let source = include_str!(
+        "../../../conformance/corpus/compiled-inferred-layout/specifications/MixedOffer/MixedOffer.tla"
+    ).replace("MixedOffer", "Model");
+    let cfg = include_str!(
+        "../../../conformance/corpus/compiled-inferred-layout/specifications/MixedOffer/MixedOffer.cfg"
+    );
+    let folder = Folder::new("mixed-offer", &source, cfg)?;
+    for strategy in [
+        Strategy::Symbolic,
+        Strategy::symbolic_path(vec![1], None, PathReceipt::default()),
+    ] {
+        let (status, row) = folder.check(strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("depth"), Some(&Json::from(2_u64)));
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        assert_eq!(
+            row.get("ending")
+                .and_then(|end| end.get("name"))
+                .and_then(Json::as_str),
+            Some("TypeOK")
+        );
+        folder.replay()?;
+    }
+    let valid = Folder::new("empty-offer", &source.replace("{{}}", "{}"), cfg)?;
+    valid.agrees()?;
+    Ok(())
+}

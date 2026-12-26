@@ -208,6 +208,10 @@ impl Dialect for InferredPathDialect {
         true
     }
 
+    fn grown_layout(&self) -> bool {
+        self.inferred.is_some()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

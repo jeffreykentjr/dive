@@ -555,6 +555,76 @@ fn pointwise(
     Ok(equal)
 }
 
+/// A layout learned from several states may have room for a string
+/// and a set without a single state storing both. Limit the fallback to
+/// these two groups, each comparable on its own.
+pub(crate) fn split_members<'a>(keys: impl IntoIterator<Item = &'a Key>) -> Result<(), Error> {
+    let mut sets = Comparison::default();
+    for key in keys {
+        match key {
+            Key::Str(_) => {}
+            Key::Subset(_) => sets.admit([key])?,
+            _ => return Err(Error::refusal("incomparable finite values")),
+        }
+    }
+    Ok(())
+}
+
+/// Presence of at least one string and of at least one set, respectively.
+fn groups(cx: &mut Cx<'_>, set: &Members) -> Result<(Bdd, Bdd), Error> {
+    let strings = cx.manager.any(
+        set.items
+            .iter()
+            .filter_map(|(key, when)| matches!(key, Key::Str(_)).then_some(when)),
+    )?;
+    let sets = cx.manager.any(
+        set.items
+            .iter()
+            .filter_map(|(key, when)| matches!(key, Key::Subset(_)).then_some(when)),
+    )?;
+    Ok((strings, sets))
+}
+
+/// Require comparable members where the sets are actually read. An
+/// equality against a fixed set can first decide unequal cardinalities.
+pub(crate) fn check_members(
+    cx: &mut Cx<'_>,
+    left: &std::rc::Rc<Members>,
+    right: &std::rc::Rc<Members>,
+    equality: bool,
+) -> Result<(), Error> {
+    let checked = comparable([left.items.keys(), right.items.keys()]);
+    if checked.is_ok() || !cx.dialect.grown_layout() || cx.model.deferring.is_none() {
+        return checked;
+    }
+    split_members(left.items.keys().chain(right.items.keys()))?;
+    let (x, a) = groups(cx, left)?;
+    let (y, b) = groups(cx, right)?;
+    let first = cx.manager.and(&x, &a)?;
+    let second = cx.manager.and(&y, &b)?;
+    let mixed = cx.manager.or(&first, &second)?;
+    let one = cx.manager.and(&x, &b)?;
+    let two = cx.manager.and(&y, &a)?;
+    let mut across = cx.manager.or(&one, &two)?;
+    if equality {
+        for (fixed, variable) in [(left, right), (right, left)] {
+            if fixed.items.values().all(|when| cx.manager.is_true(when)) {
+                let count = i64::try_from(fixed.items.len())
+                    .map_err(|_| Error::refusal("set cardinality outside integer range"))?;
+                let value = Value::Members(variable.clone());
+                let up_to = crate::eval::numeric::cardinality_bound(cx, &value, count)?;
+                let fewer = crate::eval::numeric::cardinality_bound(cx, &value, count - 1)?;
+                let enough = cx.manager.not(&fewer)?;
+                let same_size = cx.manager.and(&up_to, &enough)?;
+                across = cx.manager.and(&across, &same_size)?;
+                break;
+            }
+        }
+    }
+    let bad = cx.manager.or(&mixed, &across)?;
+    partial(cx, &bad, "incomparable finite values")
+}
+
 /// Whether `left` equals `right`. Base body of the
 /// [`same`](crate::dialect::Dialect::same) hook; it compares members through
 /// [`dialect::same`].
@@ -628,7 +698,7 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
             pointwise(cx, &a.0, &b.0)
         }
         (Value::Members(a), Value::Members(b)) => {
-            comparable([a.items.keys(), b.items.keys()])?;
+            check_members(cx, a, b, true)?;
             pointwise(cx, &a.items, &b.items)
         }
         (Value::Function(a), Value::Function(b)) => {
