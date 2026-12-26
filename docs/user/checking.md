@@ -28,6 +28,11 @@ in the module. The action label can show the set's name, as in `Move(Big)`.
 For a single action such as `Move(s) == f \in s /\ Step`, Core can also
 compile the original call with a pure, constant-level inline filter or
 configuration substitution. Its label may show the filter's source location.
+When `Move` splits into several actions, a pure inline filter can
+stay lazy in each action. It can capture scalar parameters of the top-level
+operator that constructs it, as in `Use(m) == Move({n \in Nat : n = m})`.
+Each branch keeps its own label and contributes its successors in the
+original order.
 If keeping a large argument lazy would repeat an effect or change the split,
 Core can report an unsupported split argument. An operation that needs
 every element can still run out of memory.
@@ -442,6 +447,22 @@ invariant immediately with exit 12.
 
 ### Recursion
 
+- A recursive action such as `Step(n) == x' = n \/ Step(n + 1)` can expose
+  a violation before the recursive call reaches the depth limit. For example,
+  with `Init == x = 0`, `Next == Step(1)` and invariant `x < 3`, Core reports
+  the step from 0 to 3. Nested disjunctions keep their source order.
+  In `Step(n) == x' = n \/ x' = n \/ Step(n + 1)` both copies count toward
+  the generated states until a violation stops checking. Core follows this
+  direct tail call up to the evaluation depth limit without nesting calls
+  on the host stack. `dive validate-trace` checks the step against the
+  recursive predicate, even when the step uses an argument for the first time.
+  If checking the remaining disjunct reaches the limit,
+  Core reports `unsupported` ([D-069](../tlc-differences.md#d-069-a-self-referential-substitution-that-never-stops)).
+  During trace validation, an argument read for the first time far into
+  the recursion may itself reach the depth limit. For a pure action,
+  dive can replay the chain of requested values in order. If a needed
+  function cannot be evaluated safely within the limit, validation
+  reports `unsupported`.
 - LET-bound recursive functions used through `f[arg]` keep their enclosing
   values across recursive and repeated calls, including `INSTANCE`
   substitutions. An unused failing LET binding or argument is not evaluated.

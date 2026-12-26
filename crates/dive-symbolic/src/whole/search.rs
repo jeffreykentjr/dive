@@ -183,6 +183,7 @@ fn check_property_names(input: &SymbolicInput) -> Result<(), Error> {
 }
 
 fn build(input: &SymbolicInput, layout: ExprId, limits: &Limits) -> Result<State, Error> {
+    input.require_unconstrained_actions()?;
     require(
         supported_configuration(input),
         "expected finite INIT/NEXT safety configuration",

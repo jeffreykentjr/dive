@@ -262,6 +262,9 @@ pub struct Answer {
     pub result: Row,
     /// The counterexample candidate of a violated bound.
     pub trace: Option<Trace>,
+    /// A behavior requested by [`check_with_example`], only on a run
+    /// without a violation and with an admitted initial state.
+    pub example: Option<Json>,
     /// The state bits of the layout.
     pub state_bits: u32,
     /// The merged actions of the relation.
@@ -762,6 +765,72 @@ fn deadlocked(cx: &mut Cx<'_>) -> Result<Option<Bdd>, Error> {
     cx.manager.and(&constraint, &disabled).map(Some)
 }
 
+/// Check the assertion of a single-action test on every successor.
+/// A deadlock in the preparation predicate has a one-state witness.
+/// The assertion is deliberately not checked on the preparation, nor
+/// is the action run again from its successors.
+///
+/// # Errors
+/// Refuses an empty preparation, additional model roles or an assertion
+/// that cannot be evaluated on every successor. A bound or resource
+/// refusal is never a successful test.
+///
+/// ```no_run
+/// # fn run(input: &dive_symbolic::SymbolicInput) -> Result<(), dive_symbolic::Error> {
+/// let limits = dive_symbolic::Limits::default();
+/// let failure = dive_symbolic::path::test_action(input, &limits)?;
+/// # let _ = failure;
+/// # Ok(())
+/// # }
+/// ```
+pub fn test_action(input: &SymbolicInput, limits: &Limits) -> Result<Option<Trace>, Error> {
+    require(
+        input.invariants.len() == 1
+            && input.check_deadlock
+            && input.constraints.is_empty()
+            && input.action_constraints.is_empty()
+            && input.init_properties.is_empty()
+            && input.step_properties.is_none()
+            && input.temporal.is_empty()
+            && input.specification.is_none(),
+        "single-action test needs one state assertion and no other properties or constraints",
+    )?;
+    crate::over_layouts(input, limits, |cx| {
+        let initial = cx.model.initial.clone();
+        require(
+            !cx.manager.is_false(&initial),
+            "single-action preparation has no states",
+        )?;
+        cx.model.check_action_partials(cx.manager, &initial)?;
+        // Grow an escaping layout before deciding enabledness. An
+        // out-of-layout action is still a step.
+        let next = image(cx, &initial, Stage::Layer).map_err(Error::from)?;
+        let disabled = deadlocked(cx)?
+            .ok_or_else(|| Error::Bug("missing action deadlock check".to_owned()))?;
+        let blocked = cx.manager.and(&initial, &disabled)?;
+        if !cx.manager.is_false(&blocked) {
+            return dialect::witness(cx, &[initial], &blocked, &Ending::Deadlock).map(Some);
+        }
+        require(
+            !cx.manager.is_false(&next),
+            "single-action test found no successor",
+        )?;
+        cx.model.check_invariant_partials(cx.manager, &next)?;
+        let properties = cx.model.properties.clone();
+        require(
+            properties.len() == 1,
+            "single-action test lost its state assertion",
+        )?;
+        let layers = [initial, next];
+        let Some((_, candidate)) = violated(cx, &layers, &layers[1], &properties)? else {
+            return Ok(None);
+        };
+        candidate
+            .map(Some)
+            .ok_or_else(|| Error::Bug("missing action counterexample".to_owned()))
+    })
+}
+
 /// The answer of the bound `depth` whose layer admits `admitted`.
 fn completed_bound(cx: &mut Cx<'_>, admitted: &Bdd, depth: u32) -> Result<Json, Error> {
     let states = count::state_count(cx, admitted)?;
@@ -821,6 +890,7 @@ fn layers(
     cx: &mut Cx<'_>,
     query: &Query<'_>,
     clock: &mut dyn FnMut() -> f64,
+    example: Option<&mut Option<Json>>,
 ) -> Result<(Row, Option<Trace>, Vec<f64>), TrialError> {
     let initial = cx.model.initial.clone();
     let bounds = query.sorted_bounds();
@@ -927,6 +997,9 @@ fn layers(
                 },
             );
     }
+    if let Some(slot) = example {
+        *slot = crate::witness::example(cx, &layers)?;
+    }
     Ok((row, None, timings))
 }
 
@@ -951,18 +1024,67 @@ pub fn check(
     limits: &Limits,
     clock: &mut dyn FnMut() -> f64,
 ) -> Result<Answer, Error> {
+    check_with_example(manager, input, query, limits, clock, false)
+}
+
+/// Like [`check`], optionally backtracking an example from the last
+/// admitted layer when no counterexample was found. The caller must
+/// independently validate either kind of trace.
+///
+/// # Errors
+/// As [`check`], also if the example cannot be reconstructed.
+///
+/// ```no_run
+/// # fn run(input: &dive_symbolic::SymbolicInput, query: &dive_symbolic::path::Query<'_>)
+/// # -> Result<(), dive_symbolic::Error> {
+/// let limits = dive_symbolic::Limits::default();
+/// let mut manager = dive_symbolic::bdd::Manager::new(&limits)?;
+/// let answer = dive_symbolic::path::check_with_example(
+///     &mut manager, input, query, &limits, &mut || 0.0, true)?;
+/// # let _ = answer;
+/// # Ok(())
+/// # }
+/// ```
+pub fn check_with_example(
+    manager: &mut Manager,
+    input: &SymbolicInput,
+    query: &Query<'_>,
+    limits: &Limits,
+    clock: &mut dyn FnMut() -> f64,
+    capture: bool,
+) -> Result<Answer, Error> {
     admit(input)?;
     if let Some(type_invariant) = query.type_invariant {
         let started = clock();
         let dialect = Box::new(PathDialect);
-        let mut bound = bind_path(manager, input, Some(type_invariant), dialect, limits)?;
-        match answer(manager, &mut bound, query, limits, clock, started) {
+        let mut bound = match bind_path(manager, input, Some(type_invariant), dialect, limits) {
+            Ok(bound) => bound,
+            // The configured predicate can omit a variable, for example
+            // the control location of a process. It remains an invariant
+            // over the inferred layout. A missing requested name is an
+            // input error and must not turn into an inferred query.
+            Err(refusal)
+                if refusal.is_unsupported()
+                    && input
+                        .invariants
+                        .iter()
+                        .any(|inv| inv.name == type_invariant) =>
+            {
+                fresh(manager, &mut 1, limits)?;
+                return match inferred(manager, input, query, limits, clock, capture) {
+                    Err(error) if error.is_unsupported() => Err(refusal),
+                    done => done.map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned())),
+                };
+            }
+            Err(error) => return Err(error),
+        };
+        match answer(manager, &mut bound, query, limits, clock, started, capture) {
             // A reached step leaves the named layout, which may break the
             // invariant that declares it: the inferred layout decides (#2024).
             Err(TrialError::Other(Error::LeavesLayout(_))) => {
                 drop(bound);
                 fresh(manager, &mut 1, limits)?;
-                return inferred(manager, input, query, limits, clock)
+                return inferred(manager, input, query, limits, clock, capture)
                     .map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned()));
             }
             done => {
@@ -986,7 +1108,7 @@ pub fn check(
             Err(error) if error.is_unsupported() => continue,
             Err(error) => return Err(error),
         };
-        match answer(manager, &mut bound, query, limits, clock, started) {
+        match answer(manager, &mut bound, query, limits, clock, started, capture) {
             // After a partial operator in induction the base layers have
             // completed. The inferred layout must check them again and
             // establish its own induction step.
@@ -1001,7 +1123,7 @@ pub fn check(
         }
     }
     fresh(manager, &mut binds, limits)?;
-    inferred(manager, input, query, limits, clock)
+    inferred(manager, input, query, limits, clock, capture)
         .map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned()))
 }
 
@@ -1032,6 +1154,7 @@ fn inferred(
     query: &Query<'_>,
     limits: &Limits,
     clock: &mut dyn FnMut() -> f64,
+    capture: bool,
 ) -> Result<Answer, Error> {
     let mut layout = None;
     let mut escaped = infer::Escapes::new();
@@ -1055,7 +1178,7 @@ fn inferred(
             ..InferredPathDialect::default()
         });
         let mut bound = bind_path(manager, input, None, dialect, limits)?;
-        match answer(manager, &mut bound, query, limits, clock, started) {
+        match answer(manager, &mut bound, query, limits, clock, started, capture) {
             Err(TrialError::Other(Error::LeavesLayout(_))) => {}
             done => return done.map_err(Error::from),
         }
@@ -1114,6 +1237,7 @@ fn answer(
     limits: &Limits,
     clock: &mut dyn FnMut() -> f64,
     started: f64,
+    capture: bool,
 ) -> Result<Answer, TrialError> {
     let ir = Arc::clone(&bound.model.doc.ir);
     let mut cx = Cx::new(&ir, manager, &mut bound.model, &*bound.dialect, limits);
@@ -1121,11 +1245,14 @@ fn answer(
     // induction step.
     let relation_actions = search::actions(&mut cx)?.len();
     let built = clock();
-    let (result, trace, depth_seconds) = layers(&mut cx, query, clock)?;
+    let mut example = None;
+    let (result, trace, depth_seconds) =
+        layers(&mut cx, query, clock, capture.then_some(&mut example))?;
     let finished = clock();
     Ok(Answer {
         result,
         trace,
+        example,
         state_bits: cx.model.width,
         relation_actions,
         active_properties: cx

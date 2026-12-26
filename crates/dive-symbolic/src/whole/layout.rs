@@ -16,11 +16,13 @@ use crate::error::Error;
 use crate::input::{InputFormat, SymbolicInput};
 
 /// Whether `input` is a safety document with no `SPECIFICATION`,
-/// `CONSTRAINT`, overridden definition, `ASSUME`, `SYMMETRY` or constant.
+/// `CONSTRAINT`, `ACTION_CONSTRAINT`, overridden definition, `ASSUME`,
+/// `SYMMETRY` or constant.
 #[must_use]
 pub fn supported_configuration(input: &SymbolicInput) -> bool {
     input.format == InputFormat::Safety
         && input.specification.as_deref().is_none_or(str::is_empty)
+        && input.action_constraints.is_empty()
         && input.constraints.is_empty()
         && input.overrides.is_empty()
         && input.assumptions.is_empty()

@@ -33,6 +33,11 @@ without `--strategy`. `--strategy symbolic` also applies `ACTION_CONSTRAINT`, as
 searches one revision exhaustively, and so does `--strategy symbolic-path`; the
 other strategies refuse it, and `auto` runs Core.
 
+When using the `dive-symbolic` Rust API directly, a `Session` searches
+a revision from `Init` if either that revision or its predecessor has
+an action constraint. A rejected step can still violate an invariant.
+Proofs and domain refinement refuse action constraints.
+
 Action properties, `PROPERTY [][A]_v`, are checked by that exhaustive
 `symbolic` search, without symmetry, and by `symbolic-path` within its bounds
 and in its induction step. As in TLC, every step is checked, also one to a
@@ -130,7 +135,10 @@ otherwise `TypeInvariant`, otherwise the first configured invariant that bounds
 every variable finitely, such as `TypeOK`. The checker verifies that every initial
 state and every successor fits the layout. A bound never silently drops a
 state: a reached step that leaves it is checked over a layout inferred from
-Init, described below, or refused by name.
+Init, described below, or refused by name. A bounded path check also tries
+this inference when the configured layout cannot bind every variable.
+The check still tests that invariant. An unconfigured name passed to
+`--type-invariant` is refused.
 
 A bound such as `f \in [{} -> {0}]` admits only the empty function. The
 empty tuple and the empty record both represent it. The checker also
@@ -170,6 +178,9 @@ or a predicate file. `--strategy compiled` infers the layout the same way, also
 not under `SYMMETRY`, so an inferred layout wider than 32 bits is refused. The
 occupancy strategy does not infer one. A symbolic path also checks again over
 an inferred layout when a state leaves the chosen one.
+If `Init` has no solution, a complete assignment that a later test rules
+out can still supply the layout. The search admits no initial states.
+If `Init` offers no complete assignment, give a finite type invariant.
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
@@ -190,6 +201,11 @@ inside a set, or as a function argument, is refused by name. A
 sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
 v]` or a member of `[1..n -> S]`, with `[i \in 1..0 |-> v] = <<>>`; a function
 on another domain compared with a tuple is refused as `mixed-type equality`.
+A function on `1..n` is also a tuple when tested for membership in
+a finite set of tuples. For example, `[i \in 1..2 |-> x] \in (S \X S)`
+tests whether both components belong to `S`. If a factor is empty in the
+current state, the product is empty there. With `--compat=tlc` the checker
+can still encounter a comparison error in an earlier factor.
 `Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o` and
 `SelectSeq` with a defined test operator, and `SequencesExt`'s `IsPrefix`,
 work on sequences the layout bounds, also when the sequence depends on the state; a test that reads the
@@ -280,10 +296,17 @@ the state, such as `IF Dir.Dirty THEN [Dir EXCEPT !.Dirty = FALSE] ELSE Dir`;
 alternatives of different scalar kinds make a value of either kind, but
 comparing such a value with a scalar of another kind is refused by name, and
 so is an `IF` between a set or function and a scalar.
+`Graphs!IsStronglyConnected` checks a finite directed graph with a
+`node` set and an `edge` set of ordered pairs. Nodes and edges can depend
+on the current state. Each present node must be able to reach every other
+present node. An empty graph satisfies this test.
+
 A quantifier or set builder may range over `SUBSET S` for a finite set of
 scalars `S`, even one that depends on the state, as in `\E S \in SUBSET
 who_is_on_bank[b]`: it walks every subset of the members `S` can have, each
-present where all its members are. A powerset of more than 12 possible
+present where all its members are. The same enumeration supports
+union, intersection and difference, for example `(SUBSET S) \ {{}}`
+for the nonempty subsets of `S`. A powerset of more than 12 possible
 members (4096 subsets), or of anything but a finite set of scalars, is
 refused by name.
 `\div` floors as `dive check` does, for a divisor of either sign; under
@@ -341,7 +364,10 @@ function at start-up. Otherwise the checker follows the enabled paths
 through the function body with the indices bound. The checker also follows
 these paths for an inline function, including one selected from a record
 such as `([test |-> [i \in P |-> i = x \/ x = 0]].test)[x]`. Only the
-body for the selected index is used.
+body for the selected index is used. A function stored in a record
+can also be selected with `Pick.test[x]`, where `Pick` is defined in a
+`LET` or at the top level. A top-level record computed at start-up
+supplies one Boolean value for that index.
 A configuration entry such as `K <- G` gives the action guard `K` the body
 of `G`. While a successor variable remains unassigned, a guard such as
 `G == \E i \in 1..2 : TRUE` contributes two witnesses through `K`, even
@@ -374,17 +400,27 @@ A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.
 A bound element `r` of such a set is a set (`i \in r`, `r \subseteq S`,
 `r \cup T`, `Cardinality(r)`), and `{m, n} \in Edges` tests a set against the
-family. A member set whose members depend on the state is refused with
+family. A state variable declared with `x \in Edges` can be read the
+same way. An assignment such as `x' = y \cup {i}` must give a member
+of the declared family wherever it is enabled. Constructing a new family
+with a state-dependent member, such as `{{x}}`, is refused with
 `set-valued element with state-dependent members`.
 
 `INIT` and `NEXT`, or a `SPECIFICATION` of the form `Init /\ [][Next]_vars`
 covering every variable, are accepted. A `CONSTRAINT` limits which states are
 expanded; invariants are still checked on every emitted state, so an excluded
 state can end a counterexample. `SYMMETRY` over up to six model values is
-supported: the search runs on labeled states and the report counts symmetry
-classes. `Init`, the constraint, the invariants and the actions must be symmetric on
+supported. The report counts symmetry classes. `Init`, the constraint, the invariants and the actions must be symmetric on
 every state whose fields hold real values; an asymmetric one is refused as
 `asymmetric Init, constraint or invariant` or `asymmetric action witnesses`.
+
+For a single safety search with four to six interchangeable indices and
+one or two bits per index, `symbolic` can keep just one state per class.
+It sorts the indexed fields after each step. A finding is checked again
+with the original labels to reconstruct a shortest trace. The
+`reachable_bdd_nodes` field measures the diagram actually searched.
+Wider layouts, permutations of stored values, retained searches and
+predicate output still use labeled states.
 
 ## Search the reachable states
 
@@ -393,9 +429,12 @@ dive check Receipts.tla --strategy symbolic --workers 4 --output json
 ```
 
 `--workers N` uses up to N threads for each bit-level forward image.
-Choose 1 through 8 (default 1). Whole-value searches and direct induction
-use one thread. With several threads the computed cache may grow to four
-times the size it has with one, so a large model holds more memory.
+Choose 1 through 8 (default 1). With several threads the computed cache
+may grow to four times the size it has with one, so a large model holds
+more memory. Whole-value searches, direct induction, predicate verification
+and property proofs run on one worker. When you ask for several, those
+checks report `"workers_used": 1`. A bit-level search can choose a different
+width for each image and omits the field.
 
 A completed search reports exact `distinct` and `generated` counts and the
 breadth-first `depth`, as Core does. `generated` counts every initial state
@@ -550,6 +589,42 @@ paths distinct from these files and the directory itself. With `--const-init`, o
 reported member writes files. Use the assignment in the row's `constants`
 field when replaying its trace. The row lists what was written in
 `counterexample_files`. `--strategy auto` does not take `--run-dir`.
+
+## Test a single action
+
+Run `dive test FILE.tla BEFORE ACTION ASSERTION` to check one step.
+Each name refers to a zero-argument definition in the module. The command
+infers a finite layout from `BEFORE`, tries `ACTION` from every prepared
+state and checks `ASSERTION` on every successor, including a step that
+leaves all variables unchanged. It never requires the assertion in the
+starting state or a second step from a successor.
+
+```sh
+dive test docs/user/examples/Counter.tla Init Next StrictBound --output json
+```
+
+This test passes because `Next` takes the counter from 0 to 1. The full
+invariant check in [the trace guide](traces.md) still reaches 4 and fails.
+Use `--config FILE.cfg` for constant assignments and replacements. The
+command uses no configuration file by default. In particular, a file
+containing `INIT`, `NEXT` or `INVARIANT` is rejected. `--compat=tlc`
+selects the TLC profile.
+
+A passing test exits 0. A prepared state with no enabled step yields
+`deadlock` (11). A false assertion yields `assertion-violation` (12).
+An empty preparation or an unsupported symbolic operation yields
+`unsupported` (3). The assertion can be a constant: `TRUE` only asks whether
+every prepared state can take a step, and `FALSE` always yields a validated
+step or a deadlock. A successful test makes no claim about later steps.
+
+Use `--trace FILE.json` to save a counterexample to a new file.
+A deadlock is independently validated at the prepared state. For a false
+assertion, dive validates the two-state behavior and independently evaluates
+the assertion in its last state. The trace records a behavior because the
+assertion may already be false or undefined in the first state. To replay
+the step, use `dive validate-trace` with the same `INIT` and `NEXT`
+definitions and constant bindings. If the assertion is defined in both
+states, `--eval ASSERTION` also shows its values.
 
 ## Prove safety by induction
 
@@ -778,6 +853,23 @@ excludes every initial state there is no behavior: after their invariants are
 checked, the row is `success` with `distinct: 0`, as TLC reports, and no
 induction step is run.
 
+To save an execution even when every checked state is safe, use
+`--example-trace FILE` with a path bound. For example,
+
+```sh
+dive check Counter.tla --strategy symbolic-path --path-bound 5 --example-trace path.json
+dive validate-trace Counter.tla --trace path.json
+```
+
+The checker follows one execution to the last nonempty layer, so it can
+save a shorter path if no execution reaches the bound. If a check finds a
+violation, the file contains that counterexample. The row gives the path in
+`example_trace_file` for an ordinary execution or `trace_file` for a
+counterexample. Each saved trace passes independent validation. If no initial state is admitted and there is no
+violation, the row reports `example_available: false` and writes no trace.
+Use a separate file for a path receipt. The example does not change the
+receipt or the verdict. Choose either `--example-trace` or `--trace`.
+
 When the path checker infers a layout, it starts with the values `Init`
 assigns and grows the layout, one trial at a time, by the values a reachable
 step leaves it for. A variable or function cell that holds
@@ -866,7 +958,7 @@ status table are interchangeable, compiled for an eligible packed layout of
 whole values when the bit layout refuses the model. The row's `strategy`
 field names the choice. `--workers` sets the worker count for compiled
 search or Core. If `auto` picks symbolic or occupancy, the search uses one
-thread.
+worker and reports `"workers_used": 1` when you asked for several.
 
 When no finite strategy admits the model, or the one it picked then refuses
 it or outgrows its decision-diagram node budget, `auto` prints

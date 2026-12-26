@@ -377,6 +377,7 @@ fn lower_program(cx: &mut Cx<'_>, weighted: bool) -> Result<WeightedProgram, Err
     let model = &*cx.model;
     let manager = &mut *cx.manager;
 
+    model.doc.require_unconstrained_actions()?;
     // `Rust.__init__`: the fields outside the lanes, then the lanes.
     let roles: HashSet<Bit> = model.roles.iter().flatten().copied().collect();
     let mut bits: Vec<Bit> = model

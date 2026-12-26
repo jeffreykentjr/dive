@@ -204,6 +204,7 @@ impl Source {
 /// [`DEFAULT_DEPTH_LIMIT`]; [`Error::Bug`] for a document that does not fit
 /// its own program.
 pub fn admit(input: &SymbolicInput, type_name: &str) -> Result<Source, Error> {
+    input.require_unconstrained_actions()?;
     require(input.format == InputFormat::Safety, "bound exporter format")?;
     require(
         input.symmetry.is_none(),

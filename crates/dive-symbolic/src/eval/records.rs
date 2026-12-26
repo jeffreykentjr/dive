@@ -260,8 +260,13 @@ pub fn cartesian(
     for &item in items {
         values.push(eval::eval(cx, item, env, assigned)?);
     }
+    cartesian_values(cx, &values)
+}
+
+/// Assemble a product after its operands have been evaluated.
+pub(super) fn cartesian_values(cx: &mut Cx<'_>, values: &[Value]) -> Result<Value, Error> {
     let mut sets = Vec::with_capacity(values.len());
-    for value in &values {
+    for value in values {
         match value {
             Value::Members(set) => sets.push(&**set),
             _ => return Err(Error::refusal("Cartesian product of a non-set")),
@@ -514,23 +519,19 @@ fn ordered_fields<'a>(cx: &Cx<'_>, fields: &'a [Field]) -> Result<Vec<&'a Field>
 pub(crate) fn inline_function(
     cx: &mut Cx<'_>,
     mut expr: ExprId,
+    path: &[&str],
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Option<ExprId>, Error> {
     let ir = cx.ir;
-    let mut path = Vec::new();
-    while let Expr::RecordSelect { record, field } = &eval::node(ir, expr)?.expr {
-        path.push(field);
-        expr = *record;
-    }
     let mut others = Vec::new();
-    for name in path.into_iter().rev() {
+    for &name in path.iter().rev() {
         let Expr::Record(fields) = &eval::node(ir, expr)?.expr else {
             return Ok(None);
         };
         let mut selected = None;
         for field in ordered_fields(cx, fields)? {
-            if &field.name == name {
+            if field.name.as_ref() == name {
                 selected = Some(field.value);
             } else {
                 others.push(field.value);
