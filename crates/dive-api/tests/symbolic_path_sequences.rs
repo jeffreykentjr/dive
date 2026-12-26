@@ -255,3 +255,22 @@ Fine == r.n = 0 \/ Len(r.last) = r.n - 1
 "#;
     agrees("records", module, "Bad", 2, "Fine", 2)
 }
+
+#[test]
+fn appended_records_keep_the_set_present_at_each_position() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLE history
+Init == history = <<>>
+Next == Len(history) < 2 /\ history' = Append(history, [seen |-> 1..Len(history)])
+Fine == Len(history) = 2 => history = <<[seen |-> {}], [seen |-> {1}]>>
+Bad == Len(history) = 2 => Head(Tail(history)).seen = {2}
+Fault == Head(history).seen = {}
+====
+";
+    agrees("message-history", module, "Bad", 2, "Fine", 2)?;
+    let (status, row) = Folder::new("message-first", module, "Fault")?.path(2)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "SequencesHead of the empty sequence");
+    Ok(())
+}

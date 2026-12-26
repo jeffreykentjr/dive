@@ -313,6 +313,17 @@ pub fn record_select(
     Ok(Atom(result).into())
 }
 
+/// Use the same message keys in a tuple or an append as in a set.
+/// Other functions keep their representation for the positional checks.
+pub(super) fn message_item(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error> {
+    if let Value::Function(fields) = &value
+        && let Some(record) = record_element(cx, fields)?
+    {
+        return Ok(record);
+    }
+    Ok(value)
+}
+
 /// `<<e, ...>>` (`Tuple`): a scalar with one alternative per combination
 /// of the components' alternatives. A Boolean component is a
 /// Boolean-valued scalar, as in a set.
@@ -334,7 +345,8 @@ pub fn tuple(
     )?;
     let mut values = Vec::with_capacity(items.len());
     for &item in items {
-        let mut value = eval::eval(cx, item, env, assigned)?;
+        let value = eval::eval(cx, item, env, assigned)?;
+        let mut value = message_item(cx, value)?;
         if let Value::Bool(function) = &value {
             value = ops::boolean_atom(cx, function)?;
         }
