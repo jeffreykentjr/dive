@@ -272,7 +272,7 @@ fn replay(
     let mut history = History::default();
     history.invariant = invariant;
     let next = matches!(trace.ending, Ending::NextStateError { .. });
-    history.closed_fields = invariant || next;
+    history.next = next;
     let init = Driver {
         initial: true,
         model,

@@ -3,11 +3,9 @@
 //! Core takes the first member of `S`, in its value order, that satisfies
 //! `P`, and stops with an error where none does. The symbolic engines take
 //! the same member in every state, so their verdicts, counts, depths and
-//! replayed counterexamples are Core's. A reached state without a witness is
-//! refused unless Core never evaluates the choice there: the conjuncts to the
-//! left of its assignment, the enclosing `IF` arm and `\E` binding rule it
-//! out, a sibling disjunct does not. The Python engine (`scripts/symbolic/engine.py`)
-//! reads them the same way.
+//! replayed counterexamples are Core's. A use with no witness reports a
+//! confirmed error or a named refusal. A sibling disjunct that emits an
+//! earlier candidate does not guard the choice.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -130,6 +128,50 @@ impl Folder {
                 self.replay()?;
             }
             other => return Err(format!("Core answered {other:?}: {core}").into()),
+        }
+        Ok(())
+    }
+
+    fn confirms_missing_witness(&self, generated: u64, distinct: u64, depth: u64) -> Checked {
+        let core = self.core()?;
+        assert_eq!(core["verdict"], "evaluation-error", "{core}");
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+            Strategy::compiled(1),
+        ] {
+            for compat_tlc in [false, true] {
+                let revision = Revision::new(self.file("Model.tla"), self.file("Model.cfg"));
+                let mut request = CheckRequest::new(
+                    revision.module.clone(),
+                    revision.config.clone(),
+                    strategy.clone(),
+                );
+                request.compat_tlc = compat_tlc;
+                let (status, row) = self.run(request)?;
+                crate::symbolic_golden::evaluation(status, &row, 75, true);
+                for (name, expected) in [
+                    ("generated", generated),
+                    ("distinct", distinct),
+                    ("depth", depth),
+                    ("tlc_code", 2103),
+                ] {
+                    assert_eq!(row.get(name), Some(&Json::from(expected)), "{row:?}");
+                }
+                assert_eq!(text(&row, "error_class"), "TLC_NESTED_EXPRESSION");
+                let word = json(&serde_json::from_slice(&std::fs::read(
+                    self.file("word.json"),
+                )?)?);
+                symbolic::validate_trace(
+                    &revision,
+                    &word,
+                    if compat_tlc {
+                        Replay::Tlc
+                    } else {
+                        Replay::Default
+                    },
+                )?;
+            }
         }
         Ok(())
     }
@@ -337,15 +379,7 @@ Next == \/ /\ x = 3
 #[test]
 fn a_sibling_disjunct_does_not_guard_the_choice() -> Checked {
     let folder = Folder::new("sibling", SIBLING, CFG)?;
-    let core = folder.core()?;
-    assert!(
-        !matches!(
-            core["verdict"].as_str(),
-            Some("success" | "invariant-violation")
-        ),
-        "{core}"
-    );
-    folder.refuses("CHOOSE with no element satisfying its predicate", false)
+    folder.confirms_missing_witness(5, 4, 4)
 }
 
 /// Model values, walked by their names' bytes in the default profile; a
@@ -451,24 +485,16 @@ fn a_choice_in_a_let_before_its_guards_agrees_with_core() -> Checked {
 }
 
 /// A use of the `LET` value in a state with no witness: Core stops with an
-/// error, and the symbolic routes refuse by name.
+/// error, and the symbolic routes confirm it independently.
 #[test]
-fn a_use_that_reaches_the_missing_witness_is_refused() -> Checked {
+fn a_use_that_reaches_the_missing_witness_is_replayed() -> Checked {
     let module = LET_TWO_USES.replace(
         "           \\/ ~d /\\ s'",
         "           \\/ d /\\ r = 1 /\\ UNCHANGED <<s, d>>\n           \\/ ~d /\\ s'",
     );
     assert!(module.contains("d /\\ r = 1"));
     let folder = Folder::new("let-reached-use", &module, CFG)?;
-    let core = folder.core()?;
-    assert!(
-        !matches!(
-            core["verdict"].as_str(),
-            Some("success" | "invariant-violation")
-        ),
-        "{core}"
-    );
-    folder.refuses("CHOOSE with no element satisfying its predicate", false)
+    folder.confirms_missing_witness(2, 2, 2)
 }
 
 /// A `LET` value whose choice can fail and that no disjunct uses: Core never

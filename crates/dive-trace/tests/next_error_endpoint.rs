@@ -644,3 +644,92 @@ Next == PrintT(x) /\ Assert(x=1, "bound") /\ x'=1"#;
     }
     Ok(())
 }
+
+#[test]
+fn sibling_history_proves_the_first_error_and_preserves_admission_bounds() -> TestResult {
+    let body = r"Init == x=0
+Next == x'=0 \/ x'=1 \/ x'=CHOOSE n \in 0..1 : n=2
+Safe == x<2";
+    let invariant = "INVARIANT Safe";
+    let input = Input::new(body, invariant)?;
+    for options in [Options::dive(), Options::tlc()] {
+        let request = input.request(options)?;
+        let session = input.session(options);
+        assert!(matches!(
+            session.try_read(&request)?.0.validation,
+            Validation::Unsupported(_)
+        ));
+        let ordered = |word: &TraceDoc| {
+            let mut wire = word.to_json();
+            wire["ending"]["endpoint"]["stage"] = json!("next-ordered-terminal");
+            wire["ending"]["endpoint"]["reported"] = json!(1000);
+            wire["ending"]["endpoint"]["deciding"] = json!(2103);
+            wire
+        };
+        let wire = ordered(&request);
+        let doc = TraceDoc::from_json(&wire)?;
+        let complete = Arc::new(StopAfter {
+            polls: AtomicUsize::new(0),
+            limit: usize::MAX,
+        });
+        assert_eq!(
+            session
+                .read_controlled(&doc, complete.clone())?
+                .0
+                .validation,
+            Validation::Valid
+        );
+        let polls = complete.polls.load(Ordering::SeqCst);
+        let interrupted = Arc::new(StopAfter {
+            polls: AtomicUsize::new(0),
+            limit: polls * 3 / 4,
+        });
+        assert!(matches!(
+            session.read_controlled(&doc, interrupted),
+            Err(ValidationRunError::Interrupted { .. })
+        ));
+        for (field, value) in [
+            ("/ending/endpoint/source/module", json!("Other")),
+            ("/ending/endpoint/reported", json!(2179)),
+            ("/ending/endpoint/deciding", json!(2147)),
+            ("/ending/ec", json!("TLC_MODULE_DIVISION_BY_ZERO")),
+        ] {
+            let mut bad = wire.clone();
+            *bad.pointer_mut(field).ok_or("field")? = value;
+            assert_ne!(
+                session.try_read(&TraceDoc::from_json(&bad)?)?.0.validation,
+                Validation::Valid
+            );
+        }
+        for wrong in [
+            body.replace("x<2", "x<1"),
+            body.replace("x=0\n", "x \\in 0..1\n"),
+            body.replace("x'=1", "x' \\in 1..64")
+                .replace("x<2", "x<100"),
+        ] {
+            let earlier = Input::new(&wrong, invariant)?;
+            let word = TraceDoc::from_json(&ordered(&earlier.request(options)?))?;
+            assert_ne!(
+                earlier.session(options).try_read(&word)?.0.validation,
+                Validation::Valid,
+                "{wrong}"
+            );
+        }
+        let unknown = Session::new(
+            Recipe::new(input.ir.clone(), input.config.clone(), options, false),
+            Some(dive_eval::RunConfig {
+                deadlock: false,
+                workers: 1,
+                seed: 0,
+                fingerprint: 0,
+                install: String::new(),
+                mode: dive_eval::RunMode::Check,
+            }),
+        );
+        assert!(matches!(
+            unknown.try_read(&doc)?.0.validation,
+            Validation::Unsupported(_)
+        ));
+    }
+    Ok(())
+}

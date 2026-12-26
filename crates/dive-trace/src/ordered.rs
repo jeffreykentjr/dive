@@ -493,7 +493,7 @@ impl Driver<'_> {
                 || candidate.complete()
                     && candidate.state.iter().any(|value| {
                         !value.as_ref().is_some_and(|value| {
-                            if history.closed_fields {
+                            if history.invariant || history.next {
                                 closed_value(value, 0, &mut work)
                             } else {
                                 matches!(
@@ -553,7 +553,7 @@ impl Driver<'_> {
         }
         let check_invariants = if inside {
             if let Some(history) = history {
-                let key = match self.key(candidate.state)? {
+                let key = match self.key(candidate.state, history.next)? {
                     Ok(key) => key,
                     Err(event) => return Ok(Some(with_candidate(event, candidate.state)?)),
                 };
@@ -661,7 +661,11 @@ impl Driver<'_> {
         }
     }
 
-    fn key(&self, state: &[Option<Value>]) -> Result<Result<Key, Event>, EvalError> {
+    fn key(
+        &self,
+        state: &[Option<Value>],
+        pure_next: bool,
+    ) -> Result<Result<Key, Event>, EvalError> {
         use dive_value::fp64::Fingerprinter;
         self.poll()?;
         let concrete = state
@@ -703,7 +707,7 @@ impl Driver<'_> {
         };
         // All values were independently shown scalar or bounded materialized tuples.
         // The ordinary value helper therefore has no lazy or unbounded traversal.
-        let index = if let Some(config) = self
+        let indices = if let Some(config) = self
             .host
             .run_config
             .lock()
@@ -719,17 +723,31 @@ impl Driver<'_> {
                     "ordered prefix fingerprint polynomial is unproved".into(),
                 )));
             };
-            index
+            index..index + 1
+        } else if pure_next {
+            // Without run metadata this pure replay must reach the same
+            // admission decision for every supported polynomial.
+            0..dive_value::fp64::POLYS.len()
         } else {
             return Ok(Err(Event::Refused(
                 "ordered prefix requires the actual run fingerprint polynomial".into(),
             )));
         };
-        let fp = dive_value::fp64::TlcFingerprint::new(index)
-            .ok_or_else(|| EvalError::bug("fingerprint polynomial missing"))?
-            .fingerprint_state(&values, ctx)?;
+        let mut fingerprints = Vec::new();
+        fingerprints
+            .try_reserve_exact(indices.len())
+            .map_err(|_| EvalError::resource_limit("ordered fingerprint storage unavailable"))?;
+        for index in indices {
+            self.poll()?;
+            let fingerprint = dive_value::fp64::TlcFingerprint::new(index)
+                .ok_or_else(|| EvalError::bug("fingerprint polynomial missing"))?;
+            fingerprints.push(fingerprint.fingerprint_state(&values, ctx)?);
+        }
         self.poll()?;
-        Ok(Ok(Key { values, fp }))
+        Ok(Ok(Key {
+            values,
+            fingerprints,
+        }))
     }
 
     fn fingerprint(&self, state: &[Option<Value>]) -> Result<Option<Event>, EvalError> {
@@ -823,7 +841,7 @@ fn with_candidate(event: Event, values: &[Option<Value>]) -> Result<Event, EvalE
 #[derive(Default)]
 pub(crate) struct History {
     pub(crate) invariant: bool,
-    pub(crate) closed_fields: bool,
+    pub(crate) next: bool,
     keys: Vec<Key>,
     pub(crate) admitted: Vec<State>,
     pub(crate) levels: Vec<usize>,
@@ -831,7 +849,7 @@ pub(crate) struct History {
 }
 struct Key {
     values: Vec<Value>,
-    fp: u64,
+    fingerprints: Vec<u64>,
 }
 impl History {
     fn admit(
@@ -842,9 +860,20 @@ impl History {
     ) -> Result<Result<bool, Event>, EvalError> {
         for old in &self.keys {
             if old.values == key.values {
+                if self.next && old.fingerprints != key.fingerprints {
+                    return Ok(Err(Event::Refused(
+                        "ordered prefix inconsistent key".into(),
+                    )));
+                }
                 return Ok(Ok(false));
             }
-            if old.fp == key.fp {
+            if old.fingerprints.len() != key.fingerprints.len()
+                || old
+                    .fingerprints
+                    .iter()
+                    .zip(&key.fingerprints)
+                    .any(|(a, b)| a == b)
+            {
                 return Ok(Err(Event::Refused(
                     "ordered prefix key fingerprint collision".into(),
                 )));
@@ -979,13 +1008,47 @@ mod history_controls {
     }
 
     #[test]
+    fn every_polynomial_must_agree_on_admission() -> Result<(), EvalError> {
+        let mut history = History::default();
+        history.next = true;
+        let key = |n, fingerprints| Key {
+            values: vec![Value::Int(n)],
+            fingerprints,
+        };
+        let zero = [Some(Value::Int(0))];
+        let one = [Some(Value::Int(1))];
+        assert!(matches!(
+            history.admit(key(0, vec![7, 17]), &zero, 1)?,
+            Ok(true)
+        ));
+        assert!(matches!(
+            history.admit(key(1, vec![8, 17]), &one, 2)?,
+            Err(Event::Refused(_))
+        ));
+        assert!(matches!(
+            history.admit(key(0, vec![7, 18]), &zero, 1)?,
+            Err(Event::Refused(_))
+        ));
+        assert!(matches!(
+            history.admit(key(0, vec![7, 17]), &zero, 1)?,
+            Ok(false)
+        ));
+        assert!(matches!(
+            history.admit(key(1, vec![8, 18]), &one, 2)?,
+            Ok(true)
+        ));
+        assert_eq!(history.admitted.len(), 2);
+        Ok(())
+    }
+
+    #[test]
     fn equal_fingerprints_cannot_merge_distinct_keys() -> Result<(), EvalError> {
         let mut history = History::default();
         assert!(matches!(
             history.admit(
                 Key {
                     values: vec![Value::Int(0)],
-                    fp: 17
+                    fingerprints: vec![17]
                 },
                 &[Some(Value::Int(0))],
                 1
@@ -993,7 +1056,7 @@ mod history_controls {
             Ok(true)
         ));
         assert!(
-            matches!(history.admit(Key { values: vec![Value::Int(1)], fp: 17 }, &[Some(Value::Int(1))], 1)?, Err(Event::Refused(reason)) if reason.contains("collision"))
+            matches!(history.admit(Key { values: vec![Value::Int(1)], fingerprints: vec![17] }, &[Some(Value::Int(1))], 1)?, Err(Event::Refused(reason)) if reason.contains("collision"))
         );
         assert_eq!(history.admitted.len(), 1);
         Ok(())
