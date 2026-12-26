@@ -636,8 +636,41 @@ Can(A) == ENABLED <<A>>_v
 Action == Can(Set)
 Subscript == LET t == v IN ENABLED <<Set>>_t
 Inner == LET A == Set IN ENABLED <<A>>_v
+CanLocal(A) == LET B(z) == A IN ENABLED <<B(1)>>_v
+Local == CanLocal(Set)
+CanWithin(A) == ENABLED <<LET B(z) == A IN B(1)>>_v
+Within == CanWithin(Set)
+Apply(B(_)) == ENABLED <<B(1)>>_v
+Lambda == Apply(LAMBDA z : v' = 0)
+CanApply(A) == Apply(LAMBDA z : A)
+Operator == CanApply(Set)
+Beside(k) == ENABLED <<v = v>>_v
+Unused == Beside(Set)
+Shadow(k) == ENABLED <<LET B(z) == z = z IN B(1)>>_v
+UnusedLocal == Shadow(Set)
 ====
+---- MODULE Pair ----
+VARIABLES v, w
+Set == v' = 0
+Free == ENABLED <<Set>>_<<v, w>>
+Bound == ENABLED <<Set /\ w' = w>>_<<v, w>>
+====
+---- MODULE Mid ----
+VARIABLE a
+J(k) == INSTANCE Pair WITH v <- a, w <- k
+Free == J(a)!Free
+Bound == J(a)!Bound
+====
+M == INSTANCE Mid WITH a <- x
+Argument == M!Free
+ArgumentBound == M!Bound
 A == INSTANCE Abs WITH v <- x
+Local == A!Local
+WithinLet == A!Within
+Lambda == A!Lambda
+Operator == A!Operator
+Unused == A!Unused
+UnusedLocal == A!UnusedLocal
 Direct == A!Direct
 Tuple == A!Tuple
 Free == A!Free
@@ -660,10 +693,11 @@ NestedInner == ENABLED (A!Inner /\ x' = 0)
         ev.eval_def(def, &St::state(Arc::from([Some(x.into())])))
     };
     for x in [0, 1] {
-        for name in ["Direct", "Tuple", "Within"] {
+        for name in ["Direct", "Tuple", "Within", "ArgumentBound"] {
             assert_eq!(at(name, x).expect(name), Value::Bool(x != 0), "{name} {x}");
         }
-        for name in ["Free", "FreeArgument"] {
+        // An argument the action does not reach changes nothing.
+        for name in ["Free", "FreeArgument", "Unused", "UnusedLocal", "Argument"] {
             assert_eq!(at(name, x).expect(name), Value::TRUE, "{name} {x}");
         }
     }
@@ -674,6 +708,10 @@ NestedInner == ENABLED (A!Inner /\ x' = 0)
         "NestedAction",
         "NestedSubscript",
         "NestedInner",
+        "Local",
+        "WithinLet",
+        "Lambda",
+        "Operator",
     ] {
         assert_ne!(at(name, 0).ok(), Some(Value::TRUE), "{name}");
     }

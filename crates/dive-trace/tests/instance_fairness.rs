@@ -152,6 +152,10 @@ WeakDefined(e) == WF_vs(Set(e))
 WeakApplied(e) == WF_(Id(v))(Set(e))
 WeakLet(e) == LET t == v IN WF_t(Set(e))
 StrongLet(e) == LET A == Set(e) IN SF_v(A)
+Fair(A, t) == WF_t(A)
+WeakPassed(e) == Fair(Set(e), v)
+FairAction(A) == WF_v(A)
+WeakPassedAction(e) == FairAction(Set(e))
 ====
 ---- MODULE Mid ----
 VARIABLES p, q
@@ -287,6 +291,40 @@ fn renamed_instance_fairness_has_the_truth_of_the_direct_condition() {
                         );
                     }
                 }
+            }
+        }
+    }
+}
+
+/// An action passed to an operator that applies fairness to it is refused by
+/// name. An answer here would have to agree with the direct condition.
+#[test]
+fn renamed_instance_fairness_of_an_action_argument_is_refused() {
+    for options in [BindOptions::tlc(), BindOptions::dive()] {
+        for form in [
+            "A!WeakPassed",
+            "A!WeakPassedAction",
+            "Twice!WeakPassedAction",
+        ] {
+            let source = RENAMED.replace(
+                "RenamedOne == A!Weak(1)",
+                &format!("RenamedOne == {form}(1)"),
+            );
+            let model = renamed_source(&source, "RenamedOne", &options);
+            let def = model.ir.root_def("RenamedOne").expect("RenamedOne");
+            let predicate = Pred::new(
+                model.ir.def(def).body,
+                model.evaluator.scope(def).expect("scope"),
+            );
+            for xs in [vec![0], vec![1], vec![0, 1]] {
+                let states = renamed_lasso("RenamedOne", &xs).states;
+                assert_eq!(
+                    dive_trace::temporal::evaluate_lasso(&model, &predicate, &states, 0),
+                    Err(dive_trace::temporal::TemporalError::Unsupported(
+                        "action/temporal operator argument".into()
+                    )),
+                    "{form} on {xs:?}"
+                );
             }
         }
     }
