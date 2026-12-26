@@ -364,6 +364,7 @@ struct Exported {
 /// The initial predicates and step formulas of the configured properties,
 /// each with the instance substitution it was found under written around it.
 struct Refined {
+    mixed: temporal::Mixed,
     ir: Ir,
     inits: Vec<dive_model::Named>,
     actions: Vec<dive_model::Named>,
@@ -390,7 +391,13 @@ fn refined(m: &dive_model::Model) -> Result<Refined, ExportError> {
     };
     let inits = wrap(&m.implied_inits)?;
     let actions = wrap(&m.implied_actions)?;
-    Ok(Refined { ir, inits, actions })
+    let mixed = temporal::mixed(m, &mut ir)?;
+    Ok(Refined {
+        ir,
+        inits,
+        actions,
+        mixed,
+    })
 }
 
 /// The expression of a role, evaluated in the exported specification.
@@ -778,24 +785,15 @@ fn exported(
     let fixed = overrides
         .map(|o| o.keys().copied().collect())
         .unwrap_or_default();
+    roots.extend_from_slice(&refined.mixed.roots);
     // The engines find the next-state relation inside the `SPECIFICATION`
     // too, so its body is written out with the roles.
-    let mut bodies: Vec<DefId> = cfg
+    let bodies: Vec<DefId> = cfg
         .specification
         .as_ref()
         .and_then(|name| resolved.root_def(&name.text))
         .into_iter()
         .collect();
-    // A refinement claim can contribute both a safety prefix and a
-    // temporal conjunct. Rebinding its body for the temporal planner
-    // must see the same substitutions as its initial and step predicates.
-    if !m.implied_inits.is_empty() && !m.implied_temporals.is_empty() {
-        bodies.extend(
-            cfg.properties
-                .iter()
-                .filter_map(|n| resolved.root_def(&n.text)),
-        );
-    }
     match resolved.with_instances_specialized(&roots, &bodies, &fixed) {
         Ok((specialized, written)) => Exported {
             ir: Arc::new(specialized),
@@ -927,8 +925,10 @@ fn bind(
         .transpose()?;
     let temporal = if m.implied_temporals.is_empty() {
         Vec::new()
+    } else if m.implied_inits.is_empty() {
+        temporal::plan(&exported.ir, &cfg, &binding)?
     } else {
-        temporal::plan(&exported.ir, &cfg, &binding, &m)?
+        refined.mixed.finish(&exported)?
     };
     Ok(SymbolicInput {
         temporal,
