@@ -119,6 +119,11 @@ pub fn apply_std(
                     return Err(arity(StdOp::FiniteSetsCardinality));
                 };
                 let set = operand(set)?;
+                if let Some(n) = super::core::local_product(cx, set, env, assigned)?
+                    .and_then(super::comprehension::ProductSize::exact)
+                {
+                    return Ok(Value::Bool(cx.manager.constant(n <= bound)));
+                }
                 let members = count_operand(cx, set, env, assigned)?;
                 let truth = cardinality_bound(cx, &members, bound)?;
                 return Ok(Value::Bool(truth));
@@ -128,7 +133,13 @@ pub fn apply_std(
     if op == StdOp::FiniteSetsCardinality
         && let [set] = args
     {
-        let members = count_operand(cx, operand(set)?, env, assigned)?;
+        let set = operand(set)?;
+        if let Some(n) = super::core::local_product(cx, set, env, assigned)?
+            .and_then(super::comprehension::ProductSize::exact)
+        {
+            return ops::atom(cx, &Key::Int(n));
+        }
+        let members = count_operand(cx, set, env, assigned)?;
         return cardinality(cx, &members);
     }
     let mut values = Vec::with_capacity(args.len());

@@ -188,6 +188,9 @@ fn is_finite_set(
     if infinite(cx, set)? {
         return Ok(Value::Bool(cx.manager.constant(false)));
     }
+    if eval::core::local_product(cx, set, env, assigned)?.is_some() {
+        return Ok(Value::Bool(cx.manager.constant(true)));
+    }
     let finite = match eval::eval(cx, set, env, assigned)? {
         Value::Members(_)
         | Value::PowerSet(_)

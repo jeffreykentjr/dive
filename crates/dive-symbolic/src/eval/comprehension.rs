@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use dive_ir::{Bound, DefId, DefScope, ExprId};
+use dive_ir::{Bound, DefId, DefScope, Expr, ExprId};
 
 use crate::bdd::Bdd;
 use crate::dialect::{self, Binder};
@@ -142,6 +142,12 @@ pub fn let_scope(
             continue;
         }
         let before = cx.model.stale_reads;
+        if product_size(cx, definition.body, &local, assigned)?.is_some() {
+            local.mark_stale(slot, core::stale(cx, definition.body, before));
+            let lazy = Lazy::new(definition.body, local.clone());
+            local.bind_lazy(slot, lazy);
+            continue;
+        }
         // A literal with incomparable members can still decide membership
         // by identity or supply a factor of a provably empty product.
         let value = if let Some(set) = core::simple_literal(cx, definition.body, &local, assigned)?
@@ -314,4 +320,87 @@ pub fn set_map(
         items,
         Enumeration::Reducible,
     ))))
+}
+
+/// What is known about the size of a finite product without comparing
+/// any members of its literal factors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ProductSize {
+    Empty,
+    Singleton,
+    Nonempty,
+}
+
+impl ProductSize {
+    pub(super) fn exact(self) -> Option<i64> {
+        match self {
+            Self::Empty => Some(0),
+            Self::Singleton => Some(1),
+            Self::Nonempty => None,
+        }
+    }
+}
+
+/// A nonempty mixed literal is finite even when we cannot determine its
+/// size. For products and function spaces that fact can be sufficient.
+/// Read all immediate operands, including those of an empty product.
+pub(super) fn product_size(
+    cx: &mut Cx<'_>,
+    expr: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Option<ProductSize>, Error> {
+    use ProductSize::{Empty, Nonempty, Singleton};
+    if cx.model.doc.profile != crate::input::Profile::Default
+        || cx.model.deferring != Some(crate::model::Deferred::Invariants)
+        || cx.model.doc.symmetry.is_some()
+    {
+        return Ok(None);
+    }
+    let Expr::Cartesian(items) = &eval::node(cx.ir, expr)?.expr else {
+        return Ok(None);
+    };
+    let mut mixed = false;
+    let mut literal = |cx: &mut Cx<'_>, id| -> Result<Option<ProductSize>, Error> {
+        if core::local_literal(cx, id, env, assigned)?.is_some() {
+            mixed = true;
+            return Ok(Some(Nonempty));
+        }
+        let Expr::SetEnum(terms) = &eval::node(cx.ir, id)?.expr else {
+            return Ok(None);
+        };
+        match terms.as_ref() {
+            [] => Ok(Some(Empty)),
+            [only] if core::immediate(cx, *only)? => {
+                eval::eval(cx, id, env, assigned)?;
+                Ok(Some(Singleton))
+            }
+            _ => Ok(None),
+        }
+    };
+    let mut size = Singleton;
+    for &item in items {
+        let factor = if let Expr::FcnSet { domain, range } = &eval::node(cx.ir, item)?.expr {
+            let (Some(domain), Some(range)) = (literal(cx, *domain)?, literal(cx, *range)?) else {
+                return Ok(None);
+            };
+            match (domain, range) {
+                // There is one empty function, and one function to a
+                // singleton, whatever the size of the other operand.
+                (Empty, _) | (_, Singleton) => Singleton,
+                (_, Empty) => Empty,
+                _ => Nonempty,
+            }
+        } else if let Some(axis) = literal(cx, item)? {
+            axis
+        } else {
+            return Ok(None);
+        };
+        size = match (size, factor) {
+            (Empty, _) | (_, Empty) => Empty,
+            (Singleton, Singleton) => Singleton,
+            _ => Nonempty,
+        };
+    }
+    Ok(mixed.then_some(size))
 }

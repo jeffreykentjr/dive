@@ -1198,6 +1198,14 @@ pub(super) fn literal_items(
     Ok(out)
 }
 
+/// A literal term without a call or partial operation.
+pub(super) fn immediate(cx: &Cx<'_>, item: ExprId) -> Result<bool, Error> {
+    Ok(matches!(
+        eval::node(cx.ir, item)?.expr,
+        Expr::Bool(_) | Expr::Str(_) | Expr::Num(_) | Expr::Var { primed: false, .. }
+    ))
+}
+
 /// Only immediate values may be read again without the memoized
 /// evaluation of a call or of a nested LET definition.
 pub(super) fn simple_literal(
@@ -1212,15 +1220,35 @@ pub(super) fn simple_literal(
         && items.len() >= 2
     {
         for &item in items {
-            if !matches!(
-                eval::node(cx.ir, item)?.expr,
-                Expr::Bool(_) | Expr::Str(_) | Expr::Num(_) | Expr::Var { primed: false, .. }
-            ) {
+            if !immediate(cx, item)? {
                 return Ok(None);
             }
         }
         let items = cx.nested(|cx| literal_items(cx, items, env, assigned))?;
         return Ok(Some(Members::new(items, Enumeration::Reducible)));
+    }
+    Ok(None)
+}
+
+/// Read a proved finite product size under the same stale-binding
+/// check as a normal local read. All other consumers read the value.
+pub(super) fn local_product(
+    cx: &mut Cx<'_>,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Option<super::comprehension::ProductSize>, Error> {
+    if cx.model.deferring == Some(crate::model::Deferred::Invariants)
+        && let Expr::Local(local) = &eval::node(cx.ir, set)?.expr
+        && let Some(frame) = env.frame(local.up)
+        && !frame.locals.contains_key(&local.slot)
+        && let Some(binding) = frame.lazy(local.slot)
+        && matches!(eval::node(cx.ir, binding.body)?.expr, Expr::Cartesian(_))
+    {
+        read_stale(cx, frame.is_stale(local.slot))?;
+        return cx.nested(|cx| {
+            super::comprehension::product_size(cx, binding.body, &binding.env, assigned)
+        });
     }
     Ok(None)
 }
