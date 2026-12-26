@@ -4,6 +4,7 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
+use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckRequest, ExitConvention, check_file};
 
 #[test]
@@ -64,6 +65,61 @@ fn a_violation_precedes_the_recursive_tail() -> Result<(), Box<dyn std::error::E
         assert_eq!(report["statistics"]["distinct"], 4);
         assert_eq!(report["statistics"]["depth"], 2);
     }
+    Ok(())
+}
+
+/// The second argument is demanded only at the failing successor. Replaying
+/// the relation must not stack every caller above that argument's thunks.
+#[test]
+fn a_late_recursive_argument_still_replays() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("dive-late-argument-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let file = dir.join("Late.tla");
+    let config = file.with_extension("cfg");
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT Op <- B\n";
+    std::fs::write(&config, cfg)?;
+    for limit in [215, 255] {
+        let source = format!(
+            r"---- MODULE Late ----
+EXTENDS Naturals
+VARIABLE x
+Op(n, m) == x' = 1
+B(n, m) == x' = (IF n = {limit} THEN m ELSE n) \/ Op(n+1, m+1)
+Init == x = 0
+Next == Op(0, 0)
+Inv == x < {limit}
+====
+"
+        );
+        std::fs::write(&file, &source)?;
+        for compat_tlc in [false, true] {
+            let result = check_file(&CheckRequest {
+                file: file.clone(),
+                config: Some(config.clone()),
+                compat_tlc,
+                workers: Some(1),
+                ..CheckRequest::default()
+            })?;
+            let report = result.to_json();
+            assert_eq!(result.exit_code_for(ExitConvention::Tlc), 12, "{report}");
+            assert_eq!(report["property"], "Inv");
+            assert_eq!(report["statistics"]["generated"], limit + 2);
+            assert_eq!(report["statistics"]["distinct"], limit + 1);
+            assert_eq!(report["statistics"]["depth"], 2);
+            let trace = TraceDoc::from_json(&report["counterexample"]["trace"])?;
+            let model = SpecModel::from_source(
+                "Late.tla",
+                &source,
+                cfg,
+                &TraceOptions {
+                    compat_tlc,
+                    ..TraceOptions::default()
+                },
+            )?;
+            assert_eq!(model.validate(&trace).validation, Validation::Valid);
+        }
+    }
+    std::fs::remove_dir_all(dir)?;
     Ok(())
 }
 
