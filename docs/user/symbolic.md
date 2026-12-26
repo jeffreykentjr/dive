@@ -126,6 +126,11 @@ state and every successor fits the layout. A bound never silently drops a
 state: a reached step that leaves it is checked over a layout inferred from
 Init, described below, or refused by name.
 
+A bound such as `f \in [{} -> {0}]` admits only the empty function. The
+empty tuple and the empty record both represent it. The checker also
+verifies assignments to this field when it occupies no state bits. A
+different domain can give the refusal `function domain mismatch`.
+
 `--strategy symbolic` also accepts an action that leaves the layout only
 from states the search never reaches, as CoffeeCan's
 `[can EXCEPT !.black = @ + 1, !.white = @ - 2]` does from `black = 5,
@@ -196,7 +201,13 @@ symbolic refusal, even if Core reports a concatenation error. See
 work on sequences the layout bounds, also when the sequence depends on the state; a test that reads the
 state is refused by name. `DOMAIN s` of a sequence is `1..Len(s)` in each
 state, `DOMAIN r` of a record is its field names, and `DOMAIN f` of a
-function is its fixed domain, so `ToSet(s) == {s[i] : i \in DOMAIN s}` is
+function is its set of keys. A function such as `[i \in 1..n |-> e]` can
+vary in length with the state when each entry is a scalar. The checker
+evaluates `e` under the condition that position `i` exists. A changing
+integer domain can also have gaps. For example,
+`[k \in DOMAIN f \ {id} |-> f[k]]` removes key `id` without renumbering
+the remaining entries. If the domain is `{1, 3}`, the function has no
+value at 2 and cannot be used as a sequence. The expression `ToSet(s) == {s[i] : i \in DOMAIN s}` is
 read; `DOMAIN` of a value that is not a function is refused by name. A binder
 such as `{s[i] : i \in DOMAIN s}` reads its body only for the members its
 domain holds. A set map whose elements are sequences, such as
@@ -213,12 +224,23 @@ folded in ascending order; where its members are not integers, only `+`, `*`,
 `\cup` or `\cap` applied to the accumulator is folded, and another operator is
 refused by name. A partial operator (`Head` or `Tail`
 Boolean or model value, where TLC stops with an error. Membership in `Seq(S)` is decided element
-by element; any other use of `Seq(S)` is refused by name. A partial operator (`Head` or `Tail`
-Boolean or model value, where TLC stops with an error. From the `TLC`
-module, `:>`, `@@`, `Assert`, `Print` and `PrintT` are read; a `:>` key or an
-`@@` domain that depends on the state is refused by name, a reached state with a failing
-`Assert` refuses as a [partial operator](#partial-operators-in-reached-states)
-does, and nothing is printed
+by element. Any other use of `Seq(S)` is refused by name.
+
+The `TLC` operators `:>` and `@@` support integer keys that change
+between states. In `f @@ (i :> v)`, `f` keeps its result at `i` if the key
+already exists. In `(i :> v) @@ f`, the result at `i` is always `v`.
+You can test `DOMAIN` and read results even when some integer keys are
+absent. For a stored log, an update such as
+`f' = f @@ ((Len(f)+1) :> v)` keeps the positions contiguous.
+For a top-level variable with an inferred layout, the checker can also
+store a map with gaps. Starting with `f = <<>>`, for example, a step
+`f' = f @@ (4 :> <<>>)` leaves only key 4 present, and its result is the
+empty tuple. A later assignment `f' = (2 :> 7)` removes key 4. The
+layout holds at most 256 integer keys with up to 255 scalar results
+per key, subject to the usual inference limits. Noninteger keys in a
+changing domain still give a named refusal. A reached state with a failing `Assert` refuses as a
+[partial operator](#partial-operators-in-reached-states) does.
+`Print` and `PrintT` produce no output
 ([D-066](../tlc-differences.md#d-066-symbolic-checks-print-nothing)). A partial operator (`Head` or `Tail`
 of the empty sequence, `SubSeq` outside it, `%` by zero, a missing record
 field, a function applied outside its domain) is read where TLC reads it:
@@ -728,6 +750,13 @@ says `CHECK_DEADLOCK FALSE`, deadlock. Each answer is an entry of
 excludes every initial state there is no behavior: after their invariants are
 checked, the row is `success` with `distinct: 0`, as TLC reports, and no
 induction step is run.
+
+A function on exactly `1..n` can grow or shrink like any other sequence.
+For example, after `q = [i \in 1..2 |-> i]` in `Init`, a bounded log can use
+`q' = Append(q, v)`. When inferring a layout from assignments, the checker
+tries a fixed function first. If a step assigns a tuple that cannot fit,
+the checker tries a sequence layout for that variable. A domain such as
+`{1, 3}` has a gap and does not describe a sequence.
 
 When the path checker infers a layout, it starts with the values `Init`
 assigns and grows the layout, one trial at a time, by the values a reachable

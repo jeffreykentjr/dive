@@ -163,9 +163,10 @@ impl Resume {
 /// The `type(value).__name__` Python's `len()` names when it refuses.
 fn python_type(value: &Value) -> &'static str {
     match value {
-        Value::Bool(_) | Value::Function(_) => "Function",
+        Value::Bool(_) | Value::Function(_) | Value::Sparse(_) => "Function",
         Value::Atom(_) => "Atom",
         Value::Members(_) => "Members",
+        Value::SparseSpace(_) => "SparseSpace",
         Value::FunctionSpace(_) => "FunctionSpace",
         Value::PowerSet(_) => "PowerSet",
         Value::RecordSpace(_) => "RecordSpace",

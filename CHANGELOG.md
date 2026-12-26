@@ -7,6 +7,12 @@ are in git history.
 
 - Core and the symbolic strategies treat `""` and `<<>>` as the same empty sequence in `Append`, `DOMAIN`, concatenation and direct `STRING` membership.
 - The symbolic strategies read a guard that applies a function defined at the top level, such as `CanServe[e, c]`, and count a lookup in a function computed at start-up as one test.
+- A symbolic update such as `[k \in DOMAIN f \ {id} |-> f[k]]` can remove an integer key and preserve the indices that remain.
+- Symbolic checks can infer storage for an integer map with gaps, preserving absent keys as the domain changes.
+- Symbolic checks can read functions built with `:>` and `@@` when an integer key depends on the state, including a log that grows one entry at a time.
+- Symbolic checks support functions on `1..n` when `n` varies with the state, including maps that grow by one position per step.
+- Symbolic searches can infer a growing or shrinking sequence layout when a variable starts as a function on `1..n` and a step assigns a tuple.
+- Symbolic, compiled and bounded checks could report success after assigning a nonempty tuple, a nonempty record or a number to a function with an empty domain. They now check each such assignment.
 - Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.
 - Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
 

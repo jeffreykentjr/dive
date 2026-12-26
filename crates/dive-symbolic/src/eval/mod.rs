@@ -41,6 +41,7 @@ pub mod numeric;
 pub mod pair_exclusion;
 pub mod records;
 pub mod sequences;
+pub(crate) mod sparse;
 pub mod structural;
 
 /// The node of `expr`.

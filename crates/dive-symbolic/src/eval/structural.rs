@@ -111,6 +111,19 @@ pub fn scalar(cx: &mut Cx<'_>, value: &Value) -> Result<Rc<Atom>, Error> {
 pub fn as_sequence(cx: &mut Cx<'_>, value: &Value) -> Result<Option<Rc<Sequence>>, Error> {
     match value {
         Value::Sequence(sequence) => Ok(Some(Rc::clone(sequence))),
+        Value::Sparse(map) => {
+            let values = map
+                .0
+                .iter()
+                .map(|(k, (_, v))| (k.clone(), v.clone()))
+                .collect();
+            let guards = map
+                .0
+                .iter()
+                .map(|(k, (g, _))| (k.clone(), g.clone()))
+                .collect();
+            Ok(from_positions(cx, &values, &guards)?.map(Rc::new))
+        }
         Value::Atom(atom) => {
             let mut len = OrderedMap::new();
             let mut slots: Vec<OrderedMap<Key, Bdd>> = Vec::new();
@@ -136,6 +149,45 @@ pub fn as_sequence(cx: &mut Cx<'_>, value: &Value) -> Result<Option<Rc<Sequence>
         }
         _ => Ok(None),
     }
+}
+
+/// A function whose domain varies with the state can be represented
+/// as a sequence exactly when position i+1 always implies position i.
+/// The length is i where i holds but i+1 does not. Position 0 stands
+/// for the start of the sequence and is always present.
+pub(super) fn from_positions(
+    cx: &mut Cx<'_>,
+    values: &OrderedMap<Key, Value>,
+    conditional: &OrderedMap<Key, Bdd>,
+) -> Result<Option<Sequence>, Error> {
+    let mut len = OrderedMap::new();
+    let mut slots = Vec::with_capacity(values.len());
+    let truth = cx.manager.constant(true);
+    let mut previous = &truth;
+    for index in 1..=values.len() {
+        let key = length_key(index)?;
+        let Some(slot) = values.get(&key) else {
+            return Ok(None);
+        };
+        let present = conditional.get(&key).unwrap_or(&truth);
+        let missing = cx.manager.not(previous)?;
+        let gap = cx.manager.and(present, &missing)?;
+        if !cx.manager.is_false(&gap) {
+            return Ok(None);
+        }
+        let absent = cx.manager.not(present)?;
+        let last = cx.manager.and(previous, &absent)?;
+        if !cx.manager.is_false(&last) {
+            len.insert(length_key(index - 1)?, last);
+        }
+        slots.push(Value::Atom(scalar(cx, slot)?));
+        previous = present;
+    }
+    len.insert(length_key(values.len())?, previous.clone());
+    Ok(Some(Sequence {
+        len: Atom(len),
+        slots,
+    }))
 }
 
 /// `DOMAIN sequence`: the indices `1..n` of the longest length `n`, each

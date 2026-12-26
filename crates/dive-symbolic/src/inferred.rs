@@ -80,8 +80,7 @@ pub fn over_layouts<T>(
     for _ in 0..TRIALS {
         limits.check()?;
         let mut manager = Manager::new(limits)?;
-        let dialect = Box::new(InferredPathDialect::over(layout.take()));
-        let mut bound = path::bind_path(&mut manager, input, None, dialect, limits)?;
+        let mut bound = path::bind_inferred(&mut manager, input, layout.take(), limits)?;
         let outcome = {
             let ir = Arc::clone(&bound.model.doc.ir);
             let mut cx = Cx::new(&ir, &mut manager, &mut bound.model, &*bound.dialect, limits);
