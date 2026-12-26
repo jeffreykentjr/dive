@@ -366,6 +366,19 @@ fn a_set_of_records_retains_a_set_field_as_one_key() -> Outcome<()> {
 }
 
 #[test]
+fn a_set_of_records_stores_a_positional_function_as_its_tuple() -> Outcome<()> {
+    with_defs(r"SetOfFunction == {[a |-> [i \in {1} |-> 0]]}", |cx| {
+        let key = record(&[("a", Key::Tuple(vec![int(0)]))]);
+        let expected = Members::new(ground(cx, &[key]), Enumeration::Reducible);
+        assert_eq!(
+            value(cx, "SetOfFunction").map_err(text)?,
+            Value::from(expected)
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn every_refusal_carries_the_python_text() -> Outcome<()> {
     let defs = r#"
 Selected == {1}.a
@@ -378,7 +391,7 @@ Spaces == [a : 1]
 SpaceAndScalar == [a : [{1} -> {1}], b : 1]
 SpaceAndValue == [a |-> {1}, b |-> [{1} -> {1}]]
 Mixed == [a |-> {1}] = [a |-> 1]
-SetOfFunction == {[a |-> [i \in {1} |-> 0]]}
+SetOfFunction == {[a |-> [i \in {0} |-> 0]]}
 Indexed == [p \in {1} |-> 0][[a |-> {1}]]
 Scalars == [a |-> {1}] \in [a : {1}]
 "#;

@@ -132,12 +132,15 @@ fn set_field(cx: &mut Cx<'_>, set: &Members) -> Result<Value, Error> {
     .into())
 }
 
-/// A record containing a set, read as a single member of a
+/// A record containing a set or positional function, read as one member of a
 /// family of messages. Keep each field's condition on the record so a
 /// choice of sender cannot change which set that sender contributed.
 pub(crate) fn record_element(cx: &mut Cx<'_>, function: &Function) -> Result<Option<Value>, Error> {
     if cx.model.doc.symmetry.is_some()
-        || !function.0.values().any(|v| matches!(v, Value::Members(_)))
+        || !function
+            .0
+            .values()
+            .any(|v| matches!(v, Value::Members(_) | Value::Function(_)))
     {
         return Ok(None);
     }
@@ -148,6 +151,12 @@ pub(crate) fn record_element(cx: &mut Cx<'_>, function: &Function) -> Result<Opt
         };
         let item = match value {
             Value::Members(set) => set_field(cx, set)?,
+            Value::Function(function) => {
+                let Some(tuples) = function_tuple(cx, function)? else {
+                    return Ok(None);
+                };
+                tuples.into()
+            }
             Value::Bool(flag) => ops::boolean_atom(cx, flag)?,
             Value::Atom(_) => value.clone(),
             _ => return Ok(None),
@@ -217,11 +226,12 @@ pub(crate) fn record_choices(cx: &mut Cx<'_>, space: &Value) -> Result<Option<Va
     let Value::RecordSpace(record) = space else {
         return Ok(None);
     };
-    if !record
-        .0
-        .iter()
-        .all(|(_, value)| matches!(value, Value::Members(_) | Value::PowerSet(_)))
-    {
+    if !record.0.iter().all(|(_, value)| {
+        matches!(
+            value,
+            Value::Members(_) | Value::PowerSet(_) | Value::FunctionSpace(_)
+        )
+    }) {
         return Ok(None);
     }
     let mut names = Vec::with_capacity(record.0.len());
@@ -233,6 +243,12 @@ pub(crate) fn record_choices(cx: &mut Cx<'_>, space: &Value) -> Result<Option<Va
         names.push(name.clone());
         values.push(match field {
             Value::PowerSet(power) => ops::subset_choices(cx, &power.domain)?,
+            Value::FunctionSpace(function) => {
+                let Some(tuples) = function_tuples(cx, function)? else {
+                    return Ok(None);
+                };
+                tuples.into()
+            }
             other => other.clone(),
         });
     }
@@ -492,6 +508,31 @@ pub fn component(cx: &mut Cx<'_>, tuples: &Atom, index: &Key) -> Result<Value, E
         result.insert(chosen.clone(), joined);
     }
     Ok(Atom(result).into())
+}
+
+/// A message key stores a positional function as one tuple. Restore
+/// its domain and members to check it against a function field without
+/// enumerating the field's entire function space.
+pub(crate) fn field_membership(
+    cx: &mut Cx<'_>,
+    member: &Value,
+    field: &Value,
+) -> Result<Bdd, Error> {
+    if let (Value::Atom(atom), Value::FunctionSpace(_)) = (member, field) {
+        let mut alternatives = atom.0.iter();
+        if let (Some((Key::Tuple(items), guard)), None) = (alternatives.next(), alternatives.next())
+            && cx.manager.is_true(guard)
+        {
+            let mut function = Function::default();
+            for (index, key) in items.iter().enumerate() {
+                let position = i64::try_from(index + 1)
+                    .map_err(|_| Error::Bug("a tuple longer than the integer range".to_owned()))?;
+                function.0.insert(Key::Int(position), ops::atom(cx, key)?);
+            }
+            return ops::contains(cx, &function.into(), field);
+        }
+    }
+    ops::contains(cx, member, field)
 }
 
 /// The length `n` of a domain whose keys are exactly the integers `1..n`

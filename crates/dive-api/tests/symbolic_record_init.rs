@@ -344,6 +344,31 @@ fn a_field_of_more_than_100000_functions_is_refused() -> Checked {
         .refuses_on_path("Init exceeds 100000 expanded witnesses")
 }
 
+/// A table with positions 1 and 2 travels with its message. Reading it
+/// through the set binder preserves both its domain and its two entries.
+const TABLE_MESSAGES: &str = r"---- MODULE Model ----
+EXTENDS Naturals, FiniteSets
+VARIABLES x, msgs
+Message(k) == [table |-> [i \in 1..2 |-> IF i=1 THEN k ELSE 2-k]]
+Messages == [table : [1..2 -> 0..2]]
+Init == x=0 /\ msgs={}
+Next == x<2 /\ x'=x+1 /\ msgs'=msgs \cup {Message(x)}
+TypeOK == x \in 0..2 /\ msgs \subseteq Messages
+Safe == /\ Cardinality(msgs)=x
+        /\ \A r \in msgs : r \in Messages /\ r.table[1] + r.table[2] = 2
+Bad == \A r \in msgs : r.table[1]=0
+====
+";
+
+#[test]
+fn messages_with_positional_functions_preserve_their_table_entries() -> Checked {
+    for prop in ["Safe", "Bad"] {
+        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {prop}\nCHECK_DEADLOCK FALSE\n");
+        Folder::new("table-message", TABLE_MESSAGES, &cfg)?.agrees_with_core(2)?;
+    }
+    Ok(())
+}
+
 /// A message carries a quorum as one set-valued field. A duplicate
 /// message changes no state but contributes a generated successor.
 #[test]
