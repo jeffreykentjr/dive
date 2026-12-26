@@ -154,6 +154,36 @@ Inv == Sum(x) = 0
 }
 
 #[test]
+fn constant_action_definitions_contribute_one_guard() {
+    let source = r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+G == TRUE \/ TRUE
+E == \E n \in {1, 2} : TRUE
+S == LET unused == x IN TRUE \/ TRUE
+Step == x < 2 /\ x' = x + 1
+Next == Guard /\ Step
+Inv == x <= 2
+====
+";
+    for (guard, expected) in [
+        ("G", 1),
+        ("(LET m == G IN m)", 1),
+        ("(LET m == E IN m)", 1),
+        ("(LET m == TRUE \\/ TRUE IN m)", 2),
+        ("S", 2),
+        ("(LET m == S IN m)", 2),
+    ] {
+        let system = lower(&source.replace("Guard", guard), CFG)
+            .unwrap_or_else(|detail| panic!("{guard}: {detail}"));
+        let branches = &system.actions[0].branches;
+        assert_eq!(branches.len(), expected, "{guard}");
+        assert!(branches.iter().all(|b| b.choices.is_empty()), "{guard}");
+    }
+}
+
+#[test]
 fn a_let_definition_used_as_an_action_splits_the_step() {
     let system = lower(
         r"---- MODULE Lowered ----

@@ -1286,6 +1286,16 @@ impl Lower<'_> {
                     _ => self.guard(id, env, path),
                 }
             }
+            // A module definition which TLC computed at startup is a
+            // single Boolean test. Its witnesses do not generate branches.
+            // Even an unused LET that reads state can prevent that startup
+            // evaluation. An inline LET definition still splits as written.
+            Expr::Def(d)
+                if ir.node(id).level == dive_ir::Level::Constant
+                    && !crate::branches::names_state(ir, *d) =>
+            {
+                self.guard(id, env, path)
+            }
             Expr::Def(d) if ir.def(*d).std.is_none() && !input.overrides.contains_key(d) => {
                 if ir.def(*d).recursive {
                     return Err("recursive action".into());
