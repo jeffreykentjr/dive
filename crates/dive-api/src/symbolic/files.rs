@@ -348,7 +348,7 @@ impl TraceStage {
         std::mem::replace(&mut *state, Publication::Closed)
     }
 
-    /// Unlink a pending file even if the worker is still inside sync_all.
+    /// Unlink a pending file even if the worker is still inside `sync_all`.
     pub(super) fn discard(&self) {
         drop(self.close());
     }
