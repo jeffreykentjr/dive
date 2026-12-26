@@ -408,11 +408,7 @@ Bad == Cardinality({m \in msgs: 1 \in m.votes})<=1
     Ok(())
 }
 
-/// Sending a message captures exactly the current votes. An absent
-/// voter must stay absent in the earlier message after a vote arrives.
-#[test]
-fn sent_records_retain_the_set_at_the_time_of_sending() -> Checked {
-    let module = r"---- MODULE Model ----
+const SENT_MESSAGES: &str = r"---- MODULE Model ----
 EXTENDS Naturals, FiniteSets
 VARIABLES votes, msgs
 V == {1,2}
@@ -427,11 +423,32 @@ TypeOK == votes \subseteq V /\ msgs \subseteq Messages
 Safe == /\ Cardinality(msgs) = Cardinality(votes)
         /\ \A m \in msgs : m.voters # votes /\ m.voters \subseteq votes
 Bad == \A m \in msgs : m.voters = {}
+Weights == [m \in Messages |-> Cardinality(m.voters)]
+IndexOK == Weights[Send] = Cardinality(votes)
+IndexBad == Weights[Send] = 0
+Outside == Weights[[voters |-> votes \cup {3}, src |-> 1]] = 1
 ====
 ";
-    for (prop, expected) in [("Safe", Status::Success), ("Bad", Status::Violation)] {
+
+/// Sending a message captures exactly the current votes. An absent
+/// voter must stay absent in the earlier message after a vote arrives.
+#[test]
+fn sent_records_retain_the_set_at_the_time_of_sending() -> Checked {
+    message_checks("sent-record", "Safe", "Bad")
+}
+
+#[test]
+fn functions_read_the_key_for_the_current_set_of_votes() -> Checked {
+    message_checks("sent-index", "IndexOK", "IndexBad")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK Outside\nCHECK_DEADLOCK FALSE\n";
+    Folder::new("bad-index", SENT_MESSAGES, cfg)?
+        .refuses_on_path("index outside finite function domain")
+}
+
+fn message_checks(name: &str, safe: &str, bad: &str) -> Checked {
+    for (prop, expected) in [(safe, Status::Success), (bad, Status::Violation)] {
         let cfg = format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {prop}\nCHECK_DEADLOCK FALSE\n");
-        let folder = Folder::new("sent-record", module, &cfg)?;
+        let folder = Folder::new(name, SENT_MESSAGES, &cfg)?;
         // The two transitions reach a terminal state at depth three.
         folder.agrees_with_core(2)?;
         let mut request = CheckRequest::new(
