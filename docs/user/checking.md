@@ -125,6 +125,10 @@ dive validate-trace TestMCReachability.tla --config graph7.cfg --library-path mo
 A successful witness replay establishes the violation. A sampling run that finds
 no witness leaves the exhaustive question open. [Source hashes, commands and the separate TLC witness](../../conformance/reports/perf/2026-11-20-closed-graph-inputs.json).
 
+A substitution such as `CONSTANT Small <- Any` can use a definition of
+`Any` in your specification. If the standard `TLC` module also supplies
+its built-in `Any`, Core reports the name collision as `unsupported`.
+
 A Boolean CFG substitution can also replace a parameterized user operator.
 For example, `CONSTANT SetStableTimestamp <- FALSE` disables the original
 WiredTiger Storage action. The substitution returns the Boolean at each
