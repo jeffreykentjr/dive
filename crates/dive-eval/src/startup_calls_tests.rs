@@ -20,6 +20,9 @@ Seed == 1 + 1
 WithPermutations == IF Seed = 2 THEN Permutations(N) ELSE {}
 UnionOfPermutations == Permutations(N) \cup Permutations(N \ {})
 Forms == <<Id(A), Id(B), Id(A)>>
+Filtered == {f \in [1..2 -> 1..2] : TRUE}
+TupleWithFilter == <<Filtered, 1>>
+RecordWithFilter == [a |-> Filtered]
 Printed == Show(N) /\ Show(N)
 Double(y) == y * 2
 Outer(x) == Double(x) + 1
@@ -65,6 +68,24 @@ fn hits(ev: &Evaluator) -> u64 {
 fn precompute(ev: &Evaluator, name: &str) -> Value {
     let def = ev.ir().root_def(name).expect("definition");
     ev.precompute(def).expect("evaluates").expect("a value")
+}
+
+#[test]
+fn precomputing_a_tuple_or_record_does_not_force_its_filter() {
+    for options in [Options::dive(), Options::tlc()] {
+        for name in ["TupleWithFilter", "RecordWithFilter"] {
+            let ev = evaluator(options);
+            let value = precompute(&ev, name);
+            let function = value.as_fcn().expect("tuple or record");
+            let (_, field) = function.entry(0).expect("first field");
+            let Value::Set(filter) = field else {
+                unreachable!("filtered set")
+            };
+            assert!(filter.as_deferred().is_some());
+            assert!(!filter.has_cached_elements());
+            assert_eq!(filter.size(options.ctx).expect("finite filter"), 4);
+        }
+    }
 }
 
 #[test]
