@@ -1119,6 +1119,19 @@ pub fn set_enum(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
+    let set = literal_members(cx, items, env, assigned)?;
+    ops::comparable([set.items.keys()])?;
+    Ok(set.into())
+}
+
+/// Evaluate every expression of a literal before comparing its members.
+/// A graph product with an empty factor needs no such comparisons.
+pub(super) fn literal_members(
+    cx: &mut Cx<'_>,
+    items: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Members, Error> {
     let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
     for &item in items {
         let mut member = eval::eval(cx, item, env, assigned)?;
@@ -1137,8 +1150,7 @@ pub fn set_enum(
             out.insert(key.clone(), merged);
         }
     }
-    ops::comparable([out.keys()])?;
-    Ok(Members::new(out, Enumeration::Reducible).into())
+    Ok(Members::new(out, Enumeration::Reducible))
 }
 
 /// `@` inside an `EXCEPT` update (`ExceptAt`): the `@` of the frame that

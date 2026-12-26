@@ -76,3 +76,43 @@ fn lowering_keeps_a_copy_of_nat_apart_from_the_configured_value() -> Checked {
     );
     Ok(())
 }
+
+#[test]
+fn directed_graph_products_match_pinned_tlc() -> Checked {
+    const GRAPHS: &[&str] = &[
+        "LazyEmptyProduct",
+        "LazyEmptyProductScalar",
+        "LazyReverseEmptyProduct",
+        "LazyNestedEmptyProduct",
+        "LazyIntervalEmptyProduct",
+        "LazyNonemptyProduct",
+    ];
+    symbolic_golden::search_matches_tlc("graph-empty-product", GRAPHS)?;
+    symbolic_golden::paths_match_tlc("graph-empty-product", GRAPHS)?;
+    symbolic_golden::paths_match_tlc("graph-empty-product", &["LazyEmptyProductViolation"])
+}
+
+#[test]
+fn a_missing_return_path_breaks_strong_connectivity() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Integers, FiniteSets, Sequences
+G == INSTANCE Graphs
+VARIABLE x
+TypeOK == x \in 0..2
+Init == x = 0
+Next == x < 2 /\ x' = x + 1
+Nodes == 0..x
+Edges == IF x < 2 THEN Nodes \X Nodes ELSE {<<0,1>>,<<1,2>>,<<2,1>>}
+Inv == G!IsStronglyConnected([node |-> Nodes, edge |-> Edges])
+====";
+    let config = "INIT Init\nNEXT Next\nINVARIANT TypeOK Inv\nCHECK_DEADLOCK FALSE\n";
+    let (core, status, row) = symbolic_golden::inline("directed-graph", module, config)?;
+    assert_eq!(core["verdict"], "invariant-violation", "{core}");
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(
+        row.get("trace_validated"),
+        Some(&symbolic::Json::Bool(true))
+    );
+    assert_eq!(row.get("depth"), Some(&symbolic::Json::from(3_u64)));
+    Ok(())
+}

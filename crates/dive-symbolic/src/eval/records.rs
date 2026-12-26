@@ -254,8 +254,13 @@ pub fn cartesian(
     for &item in items {
         values.push(eval::eval(cx, item, env, assigned)?);
     }
+    cartesian_values(cx, &values)
+}
+
+/// Assemble a product after its operands have been evaluated.
+pub(super) fn cartesian_values(cx: &mut Cx<'_>, values: &[Value]) -> Result<Value, Error> {
     let mut sets = Vec::with_capacity(values.len());
-    for value in &values {
+    for value in values {
         match value {
             Value::Members(set) => sets.push(&**set),
             _ => return Err(Error::refusal("Cartesian product of a non-set")),

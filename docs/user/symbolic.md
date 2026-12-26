@@ -257,6 +257,11 @@ the state, such as `IF Dir.Dirty THEN [Dir EXCEPT !.Dirty = FALSE] ELSE Dir`;
 alternatives of different scalar kinds make a value of either kind, but
 comparing such a value with a scalar of another kind is refused by name, and
 so is an `IF` between a set or function and a scalar.
+`Graphs!IsStronglyConnected` checks a finite directed graph with a
+`node` set and an `edge` set of ordered pairs. Nodes and edges can depend
+on the current state. Each present node must be able to reach every other
+present node. An empty graph satisfies this test.
+
 A quantifier or set builder may range over `SUBSET S` for a finite set of
 scalars `S`, even one that depends on the state, as in `\E S \in SUBSET
 who_is_on_bank[b]`: it walks every subset of the members `S` can have, each
