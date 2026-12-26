@@ -103,6 +103,7 @@ mod core_search;
 mod exit;
 mod files;
 pub mod finite;
+mod guidance;
 mod keyfile;
 mod obligations;
 mod request;
@@ -114,6 +115,7 @@ mod validate;
 
 pub use check::{check, check_input};
 pub use exit::ExitStatus;
+pub use guidance::Guidance;
 pub use obligations::source_obligations;
 #[doc(hidden)]
 pub use obligations::{NamedInduction, named_induction};

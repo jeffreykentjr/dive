@@ -40,6 +40,7 @@ dive-trace = { workspace = true }
 dive-smt = { workspace = true }
 dive-symbolic = { workspace = true }
 serde = { workspace = true }
+regex-lite = { workspace = true }
 serde_json = { workspace = true }
 
 # The proof-key file: one no-follow open and the user's id, without unsafe.

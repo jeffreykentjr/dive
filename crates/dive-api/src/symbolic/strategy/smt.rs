@@ -81,7 +81,11 @@ impl Check<'_> {
         row.insert("resource_limit", RESOURCE_LIMIT);
         if let Some(bound) = bound {
             row.insert("bound", u64::from(bound));
-            let obligations = dive_smt::bounded(self.system, bound).map_err(unsupported)?;
+            let obligations = self
+                .request
+                .guidance
+                .bounded(self.system, bound, &mut row)
+                .map_err(unsupported)?;
             return match self.solve(&obligations)? {
                 Verdict::Holds => {
                     row.insert("verdict", "bounded-safe");

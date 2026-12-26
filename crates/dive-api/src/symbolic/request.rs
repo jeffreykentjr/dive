@@ -332,6 +332,8 @@ pub struct CheckRequest {
     pub revisions: Vec<Revision>,
     /// The strategy.
     pub strategy: Strategy,
+    /// Optional branch and invariant filters for bounded SMT checks.
+    pub guidance: super::Guidance,
     /// What to establish.
     pub mode: Mode,
     /// Whether the caller runs in the TLC profile (`--compat=tlc`). Finite
@@ -364,6 +366,7 @@ impl CheckRequest {
         Self {
             revisions: vec![Revision::new(module, config)],
             strategy,
+            guidance: super::Guidance::default(),
             mode: Mode::Search,
             compat_tlc: false,
             type_invariant: None,

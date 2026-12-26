@@ -315,3 +315,41 @@ fn nested_values_that_do_not_compare_are_asked_as_faults() {
         assert_eq!(asks, faults, "{:?}", system.terms.get(holds));
     }
 }
+
+#[test]
+fn branch_filters_restrict_prefixes_but_deadlock_uses_the_original_relation() {
+    let run = |last, limit, blocked| {
+        let sys = counter(last, limit, true);
+        crate::bounded_filtered(&sys, 2, |s, _| s != blocked, |_, _| true)
+            .unwrap_or_else(|error| panic!("{error}"))
+            .checks
+    };
+    assert!(run(2, 2, 1).is_empty());
+    let checks = run(1, 2, 2);
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0].question, Question::Deadlock);
+    assert_eq!(checks[0].step, 1);
+    let checks = run(2, 1, 2);
+    assert_eq!(checks[0].question, Question::Violation("Below".to_owned()));
+    assert_eq!(checks[0].step, 1);
+}
+
+#[test]
+fn invariant_filters_use_zero_based_depth_and_index() {
+    let sys = counter(2, 1, false);
+    let run = |pair| {
+        crate::bounded_filtered(&sys, 2, |_, _| true, |s, i| (s, i) == pair)
+            .unwrap_or_else(|error| panic!("{error}"))
+            .checks
+    };
+    assert!(run((2, 0)).is_empty());
+    assert!(run((0, 1)).is_empty());
+    let checks = run((2, 1));
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0].question, Question::Violation("Below".to_owned()));
+    assert_eq!(checks[0].step, 2);
+    assert!(matches!(
+        crate::bounded_filtered(&sys, 2, |s, _| s != 0, |_, _| true),
+        Err(reason) if reason.contains("all initial branches")
+    ));
+}
