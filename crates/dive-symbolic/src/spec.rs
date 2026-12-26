@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use dive_ir::{DefScope, Expr, ExprId, JunctionKind, OpRef, QuantKind};
+use dive_ir::{DefScope, Expr, ExprId, JunctionKind, Level, OpRef, QuantKind};
 
 use crate::error::{Error, require};
 use crate::eval;
@@ -41,7 +41,7 @@ pub fn check_specification(cx: &mut Cx<'_>, name: &str) -> Result<(), Error> {
     // Fairness constrains infinite behaviors only: the states reachable in
     // any number of steps, and so every invariant answer, are those of
     // `Init /\ [][Next]_v`. Trailing fairness conjuncts are set aside.
-    let Some(always) = always_conjunct(ir, definition.body, 0) else {
+    let Some(always) = always_conjunct(cx, definition.body, 0) else {
         return Err(Error::refusal("expected Init and a stuttering Next action"));
     };
     let Expr::Always(step) = &eval::node(ir, always)?.expr else {
@@ -65,12 +65,18 @@ pub fn check_specification(cx: &mut Cx<'_>, name: &str) -> Result<(), Error> {
 /// nested binary conjunctions such as `Init /\ [][Next]_v /\ WF_v(Next)`.
 /// A conjunct that names a definition is read as its body, as in
 /// `LiveSpec == Spec /\ WF_v(Next)`.
-fn always_conjunct(ir: &dive_ir::Ir, expr: ExprId, depth: usize) -> Option<ExprId> {
+fn always_conjunct(cx: &Cx<'_>, expr: ExprId, depth: usize) -> Option<ExprId> {
+    let ir = cx.ir;
+    // Toolbox configurations commonly give the entire temporal formula
+    // a fresh name. An alias of a state predicate is still just a predicate.
+    if matches!(ir.expr(expr), Expr::Def(def) if ir.def(*def).level != Level::Temporal) {
+        return None;
+    }
     let Expr::Junction {
         kind: JunctionKind::And,
         items,
         ..
-    } = ir.expr(if depth == 0 { expr } else { unfolded(ir, expr) })
+    } = ir.expr(unfolded(cx, expr))
     else {
         return None;
     };
@@ -83,21 +89,26 @@ fn always_conjunct(ir: &dive_ir::Ir, expr: ExprId, depth: usize) -> Option<ExprI
     }
     match *items {
         [first, second] if depth < 64 && fairness(ir, second, 0, &mut HashMap::new()) => {
-            always_conjunct(ir, first, depth + 1).or(Some(unfolded(ir, second)))
+            always_conjunct(cx, first, depth + 1).or(Some(unfolded(cx, second)))
         }
-        [_, second] => Some(unfolded(ir, second)),
+        [_, second] => Some(unfolded(cx, second)),
         _ => None,
     }
 }
 
 /// The expression a chain of top-level definition names stands for.
-fn unfolded(ir: &dive_ir::Ir, mut expr: ExprId) -> ExprId {
+fn unfolded(cx: &Cx<'_>, mut expr: ExprId) -> ExprId {
+    let ir = cx.ir;
     for _ in 0..64 {
         let Expr::Def(def) = ir.expr(expr) else {
             break;
         };
         let definition = ir.def(*def);
-        if definition.std.is_some() || !matches!(definition.scope, DefScope::TopLevel) {
+        if definition.std.is_some()
+            || cx.model.overrides.contains_key(def)
+            || !definition.params.is_empty()
+            || !matches!(definition.scope, DefScope::TopLevel)
+        {
             break;
         }
         expr = definition.body;

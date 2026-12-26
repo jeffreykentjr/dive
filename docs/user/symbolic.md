@@ -335,7 +335,9 @@ family. A member set whose members depend on the state is refused with
 `set-valued element with state-dependent members`.
 
 `INIT` and `NEXT`, or a `SPECIFICATION` of the form `Init /\ [][Next]_vars`
-covering every variable, are accepted. A `CONSTRAINT` limits which states are
+covering every variable, are accepted. A Toolbox configuration can name this
+formula through one or more definitions such as `ModelSpec == Spec`.
+A `CONSTRAINT` limits which states are
 expanded; invariants are still checked on every emitted state, so an excluded
 state can end a counterexample. `SYMMETRY` over up to six model values is
 supported: the search runs on labeled states and the report counts symmetry
