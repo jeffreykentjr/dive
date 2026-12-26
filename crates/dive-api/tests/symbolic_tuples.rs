@@ -345,3 +345,53 @@ Inv == [i \in 1..2 |-> x] \notin ({axes})
     }
     Ok(())
 }
+
+/// In the declared layout there are nonempty products, but only x=0
+/// is reached. Reaching x=1 instead must expose the component error.
+#[test]
+fn a_product_can_be_empty_only_on_the_reachable_path() -> Checked {
+    let dir = folder("empty-product-path")?;
+    let file = dir.0.join("Order.tla");
+    std::fs::write(
+        file.with_extension("cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    for (axes, fails_first) in [(r"BOOLEAN \X (1..x)", true), (r"(1..x) \X BOOLEAN", false)] {
+        for (next, reaches_bad) in [("UNCHANGED x", false), ("x' = 1", true)] {
+            std::fs::write(
+                &file,
+                format!(
+                    r"---- MODULE Order ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..10
+Init == x = 0
+Next == {next}
+Inv == [i \in 1..2 |-> x] \notin ({axes})
+===="
+                ),
+            )?;
+            for compat in [false, true] {
+                let mut request = CheckRequest::new(
+                    file.clone(),
+                    file.with_extension("cfg"),
+                    Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+                );
+                request.compat_tlc = compat;
+                let mut rows = Vec::new();
+                let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+                let expected = if reaches_bad || (compat && fails_first) {
+                    Status::Unsupported
+                } else {
+                    Status::Success
+                };
+                assert_eq!(
+                    outcome,
+                    Outcome::Done(expected),
+                    "{axes} {next} {compat} {rows:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

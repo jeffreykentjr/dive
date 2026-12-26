@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Bounded symbolic paths check incompatible Cartesian product components only where the selected profile needs their comparison.
+
 - Symbolic searches can test a function on `1..n` for membership in a finite set of tuples, including a Cartesian product.
 
 - `dive check` keeps a large named filter lazy when passed to a split action such as `Step(Big)`. Its action label can show the name of the set without listing its elements.
