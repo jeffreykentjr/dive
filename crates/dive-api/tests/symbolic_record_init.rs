@@ -454,3 +454,63 @@ Bad == \A m \in msgs : m.voters = {}
     }
     Ok(())
 }
+
+#[test]
+fn guards_bound_the_set_values_in_a_message() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Naturals, FiniteSets
+VARIABLE votes
+Init == votes={}
+Next == /\ Cardinality(votes)<2
+        /\ votes'=IF votes={} THEN {1} ELSE {1,2}
+TypeOK == votes \subseteq 1..13
+Safe == Cardinality(votes)<=2 => \A m \in {[voters |-> votes]} : m.voters=votes
+Bad == LET Msg == [voters |-> votes]
+       IN /\ Cardinality(votes)<=1 => \A m \in {Msg} : m.voters=votes
+          /\ Cardinality(votes)=2 => \A m \in {Msg} : m.voters={}
+Fault == Cardinality(votes)<=2 => \A m \in {[voters |-> votes]} : 2 \in m.voters => 1 \div 0=0
+Wide == Cardinality({[voters |-> votes]})=1
+====
+";
+    let guarded = |prop: &str| {
+        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {prop}\nCHECK_DEADLOCK FALSE\n");
+        Folder::new("guarded-quorum", module, &cfg)
+    };
+    for (prop, expected) in [("Safe", Status::Success), ("Bad", Status::Violation)] {
+        let folder = guarded(prop)?;
+        folder.agrees_with_core(2)?;
+        let mut request = CheckRequest::new(
+            folder.file("Model.tla"),
+            folder.file("Model.cfg"),
+            Strategy::compiled(1),
+        );
+        request.proof_key = ProofKey::None;
+        request.type_invariant = Some("TypeOK".to_owned());
+        let (status, row) = folder.run(request)?;
+        assert_eq!(status, expected, "{row:?}");
+        if status == Status::Violation {
+            assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+            folder.replay()?;
+        } else {
+            for key in ["generated", "distinct", "depth"] {
+                assert_eq!(row.get(key), Some(&Json::from(3_u64)), "{row:?}");
+            }
+        }
+    }
+    for (prop, reason) in [
+        ("Wide", "set field exceeds 4096 alternatives"),
+        ("Fault", "division by zero"),
+    ] {
+        let folder = guarded(prop)?;
+        let mut request = CheckRequest::new(
+            folder.file("Model.tla"),
+            folder.path_cfg(),
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        );
+        request.type_invariant = Some("TypeOK".to_owned());
+        let (status, row) = folder.run(request)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(text(&row, "reason"), reason, "{row:?}");
+    }
+    Ok(())
+}

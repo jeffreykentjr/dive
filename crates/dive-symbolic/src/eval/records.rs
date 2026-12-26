@@ -80,6 +80,20 @@ pub fn record(
     Ok(Atom(items).into())
 }
 
+/// A wide field need only enumerate combinations that are possible
+/// under the guard of the expression reading it. Keep the original
+/// conditions for every remaining combination.
+fn field_choice(cx: &mut Cx<'_>, condition: &Bdd, context: Option<&Bdd>) -> Result<bool, Error> {
+    if cx.manager.is_false(condition) {
+        return Ok(false);
+    }
+    let Some(guard) = context else {
+        return Ok(true);
+    };
+    let both = cx.manager.and(condition, guard)?;
+    Ok(!cx.manager.is_false(&both))
+}
+
 /// One key per distinct set value. Each branch fixes both presence
 /// and absence, so a proper subset never names the same choice. Splitting
 /// only the alternatives that can hold also handles correlated fields.
@@ -93,6 +107,11 @@ fn set_field(cx: &mut Cx<'_>, set: &Members) -> Result<Value, Error> {
     });
     let keys = pyrepr::sorted(live)?;
     ops::comparable([keys.iter()])?;
+    // Below this width even the whole powerset fits the alternative limit.
+    let context = cx
+        .context
+        .clone()
+        .filter(|_| keys.len() > ops::SUBSET_ALPHABET);
     let mut choices = vec![(Vec::new(), cx.manager.constant(true))];
     for key in keys {
         let present = set
@@ -110,10 +129,10 @@ fn set_field(cx: &mut Cx<'_>, set: &Members) -> Result<Value, Error> {
         for (mut elements, when) in choices {
             let excluded = cx.manager.and(&when, &absent)?;
             let included = cx.manager.and(&when, present)?;
-            if !cx.manager.is_false(&excluded) {
+            if field_choice(cx, &excluded, context.as_ref())? {
                 next.push((elements.clone(), excluded));
             }
-            if !cx.manager.is_false(&included) {
+            if field_choice(cx, &included, context.as_ref())? {
                 elements.push(key.clone());
                 next.push((elements, included));
             }

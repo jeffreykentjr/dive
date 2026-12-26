@@ -171,7 +171,10 @@ can also hold functions and sets, as in `[slots : [0..3 -> V], readers :
 message keeps the exact set at the time of sending. For example,
 `msgs \subseteq [src : Voters, votes : SUBSET Voters]` allows any subset
 of voters. Each set field can have up to 4,096 choices and the full set
-can have up to 16,384 candidate records. A function field inside a
+can have up to 16,384 candidate records. For a wide field, the checker can
+exclude choices ruled out by the enclosing guard. For example, under
+`Cardinality(votes) <= 2`, a group of 13 voters gives at most 92 sets
+of votes instead of all 8,192 subsets. A function field inside a
 message or a record with set fields used as a function argument
 can still give a named refusal. A sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
 v]` or a member of `[1..n -> S]`, with `[i \in 1..0 |-> v] = <<>>`; a function
