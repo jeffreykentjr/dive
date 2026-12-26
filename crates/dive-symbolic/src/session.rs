@@ -462,52 +462,64 @@ impl Session {
                 .as_ref()
                 .is_some_and(|p| !p.is_empty())
             || !input.temporal.is_empty());
-        let bits = match bind::step(manager, &request, &self.limits) {
-            // A bind that deferred an escape takes the whole-values route
-            // where that route took the refused bind before.
-            Ok(bound) if !bound.model.refining && bound.model.has_invalid(manager) => {
-                match whole_layout(input, type_invariant, eligible)? {
-                    Some(layout) => Err(layout),
-                    None => Ok(bound),
-                }
+        let (bits, layout) = match bind::step(manager, &request, &self.limits) {
+            Ok(bound) => {
+                // Preserve the whole-values encoding for record models that
+                // filter a layout in Init, and for deferred escapes. Neither
+                // needs a bit-level refusal to select that representation.
+                let invalid = bound.model.has_invalid(manager);
+                let repeated = bound.model.record_layout && bound.model.repeated_init;
+                let prefer_whole = !bound.model.refining && (invalid || repeated);
+                let layout = whole_layout(input, type_invariant, eligible && prefer_whole)?;
+                let keep_bits = layout.is_none() || !invalid;
+                (keep_bits.then_some(bound), layout)
             }
-            Ok(bound) => Ok(bound),
             Err(error) if error.is_unsupported() => {
-                if let Some(layout) = whole_layout(input, type_invariant, eligible)? {
-                    Err(layout)
-                } else {
+                let Some(layout) = whole_layout(input, type_invariant, eligible)? else {
+                    self.unbound = true;
+                    return Err(error);
+                };
+                (None, Some(layout))
+            }
+            Err(error) => return Err(error),
+        };
+        let mut whole = None;
+        if let Some((layout, chosen)) = layout {
+            if chosen != self.layout_name {
+                self.previous_whole = None;
+            }
+            if let Some(previous) = self.previous_whole.as_mut() {
+                cached = whole::recheck(previous, input, layout)?;
+            }
+            let result = match self.previous_whole.take() {
+                Some(previous) if cached.is_some() => Ok(previous),
+                _ => whole::bind(input, layout, &self.limits),
+            };
+            match result {
+                Ok(model) => whole = Some((model, chosen)),
+                // A repeated equality need not reference the named layout
+                // in Init, or its domain can require the bit evaluator.
+                Err(error) if error.is_unsupported() && bits.is_some() => {}
+                Err(error) => {
                     self.unbound = true;
                     return Err(error);
                 }
             }
-            Err(error) => return Err(error),
-        };
-        let mut current = match bits {
-            Ok(bound) => {
-                // A revision laid out by another invariant starts afresh.
-                if bound.model.layout_name != self.layout_name {
-                    self.previous = None;
-                }
-                self.layout_name.clone_from(&bound.model.layout_name);
-                self.previous_whole = None;
-                Current::Bits(Box::new(bound))
-            }
-            Err((layout, chosen)) => {
-                if chosen != self.layout_name {
-                    self.previous_whole = None;
-                }
-                self.layout_name = chosen;
-                if let Some(previous) = self.previous_whole.as_mut() {
-                    cached = whole::recheck(previous, input, layout)?;
-                }
+        }
+        let mut current = if let Some((model, chosen)) = whole {
+            self.layout_name = chosen;
+            self.previous = None;
+            Current::Whole(model)
+        } else if let Some(bound) = bits {
+            // A revision laid out by another invariant starts afresh.
+            if bound.model.layout_name != self.layout_name {
                 self.previous = None;
-                let model = match self.previous_whole.take() {
-                    Some(previous) if cached.is_some() => previous,
-                    _ => whole::bind(input, layout, &self.limits)
-                        .inspect_err(|_| self.unbound = true)?,
-                };
-                Current::Whole(model)
             }
+            self.layout_name.clone_from(&bound.model.layout_name);
+            self.previous_whole = None;
+            Current::Bits(Box::new(bound))
+        } else {
+            return Err(Error::Bug("no representation for the session".to_owned()));
         };
 
         if options.verify_predicate.is_some() || inductive {
@@ -660,7 +672,7 @@ impl Session {
 }
 
 /// The layout of the whole-values route when the bit-level bind refuses
-/// or defers an escape: the named layout invariant if it has a record
+/// or prefers whole values: the named layout invariant if it has a record
 /// layout, or else the first configured invariant with one, and the chosen
 /// name when none was named. `None` when the route does not apply.
 ///

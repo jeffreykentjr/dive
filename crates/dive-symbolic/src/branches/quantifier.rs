@@ -19,6 +19,10 @@ pub(super) fn exists(
     body: ExprId,
     emit: &mut EmitBranch<'_>,
 ) -> Result<(), Error> {
+    let guard = call.init && eval::node(cx.ir, call.expr)?.level == dive_ir::Level::Constant;
+    if guard && call.assigned.len() == cx.model.names.len() {
+        return yield_guard(cx, call, emit);
+    }
     let binder = Binder {
         bounds,
         multiple: true,
@@ -42,7 +46,13 @@ pub(super) fn exists(
                     action_conjunct: false,
                 };
                 let inside = std::mem::replace(&mut cx.context, outer.clone());
-                let result = cx.nested(|cx| action_alternatives(cx, &arm, emit));
+                let result = cx.nested(|cx| {
+                    if guard {
+                        dialect::branches(cx, &arm, emit)
+                    } else {
+                        action_alternatives(cx, &arm, emit)
+                    }
+                });
                 cx.context = inside;
                 result
             },

@@ -131,6 +131,10 @@ pub struct Ir {
     /// The definitions a configuration substitutes for definitions.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) bound_defs: std::collections::BTreeMap<DefId, DefId>,
+    /// Function constructors evaluated during binding, including those
+    /// whose SANY level is higher than constant.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(crate) precomputed_functions: std::collections::BTreeSet<DefId>,
     /// The applications of a Java-implemented operator that name another
     /// `INSTANCE` copy of it than the root module's (`I!Len`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
@@ -138,6 +142,10 @@ pub struct Ir {
     /// The root definitions [`Ir::split_std_uses`] has set apart.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) split_std: Vec<DefId>,
+    /// The references [`Ir::with_walked_replacements`] marked, with the
+    /// definition each stands for.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) walked: std::collections::BTreeMap<ExprId, DefId>,
 }
 
 /// An expression node with its annotations.
@@ -430,6 +438,26 @@ impl Ir {
     #[must_use]
     pub fn def(&self, id: DefId) -> &Def {
         &self.defs[id.index()]
+    }
+
+    /// Records that binding produced a function value for this definition.
+    /// Its body and SANY level are unchanged.
+    ///
+    /// ```
+    /// # fn example(ir: &mut dive_ir::Ir, f: dive_ir::DefId) {
+    /// ir.mark_precomputed_function(f);
+    /// assert!(ir.is_precomputed_function(f));
+    /// # }
+    /// ```
+    pub fn mark_precomputed_function(&mut self, id: DefId) {
+        self.precomputed_functions.insert(id);
+    }
+
+    /// Whether binding marked this function as a value. See
+    /// [`Self::mark_precomputed_function`].
+    #[must_use]
+    pub fn is_precomputed_function(&self, id: DefId) -> bool {
+        self.precomputed_functions.contains(&id)
     }
 
     /// A copy of this IR with one new expression: the conjunction of
@@ -1095,6 +1123,123 @@ impl Ir {
         analysis::compute_effects(&mut out);
         analysis::compute_hashes(&mut out);
         out
+    }
+
+    /// Marks the references an action walks because the configuration
+    /// replaces them with a definition that can yield several witnesses.
+    /// Other uses still read the value. [`Ir::walked`] reads these marks.
+    #[must_use]
+    pub fn with_walked_replacements(
+        &self,
+        constants: &[(ConstId, DefId)],
+        definitions: &[DefId],
+    ) -> Self {
+        let mut out = self.clone();
+        let target = |e| match self.expr(e) {
+            Expr::Const(c) => constants.iter().find(|(from, _)| from == c).map(|x| x.1),
+            Expr::Def(d) => definitions.contains(d).then_some(*d),
+            _ => None,
+        };
+        for i in 0..self.exprs.len() {
+            let expr = ExprId::from_index(i);
+            let Some(mut to) = target(expr) else {
+                continue;
+            };
+            // A chain K <- H, H == L, L <- G also gives G's constructor
+            // when K is applied. Stop at an ordinary (unreplaced) name.
+            for _ in 0..constants.len() + definitions.len() {
+                let Some(next) = target(self.def(to).body) else {
+                    break;
+                };
+                to = next;
+            }
+            let choice = |e| {
+                matches!(
+                    self.expr(e),
+                    Expr::Junction {
+                        kind: JunctionKind::Or,
+                        ..
+                    } | Expr::Quant {
+                        kind: QuantKind::Exists,
+                        ..
+                    } | Expr::FcnCons { .. }
+                        // A local or passed argument may itself be a lazy
+                        // expression. Only the walk has its binding.
+                        | Expr::Local(_)
+                        | Expr::Apply {
+                            callee: OpRef::Param(_) | OpRef::Const(_),
+                            ..
+                        }
+                )
+            };
+            if self.guard_contains(self.def(to).body, choice, target) {
+                out.walked.insert(expr, to);
+            }
+        }
+        out
+    }
+
+    /// The definition an action walks at `e`, if the configuration put one
+    /// there ([`Ir::with_walked_replacements`]).
+    #[must_use]
+    pub fn walked(&self, e: ExprId) -> Option<DefId> {
+        self.walked.get(&e).copied()
+    }
+
+    /// Whether an action walks a replacement inside this guard. A
+    /// conjunction or implication can hide the replaced reference from a
+    /// caller that would otherwise read the whole guard as one test.
+    #[must_use]
+    pub fn walks_replacement(&self, e: ExprId) -> bool {
+        !self.walked.is_empty() && self.guard_contains(e, |e| self.walked(e).is_some(), |_| None)
+    }
+
+    /// Follow only positions walked as actions. Conditions and ordinary
+    /// references are values. Substitutions may refer back to one another.
+    fn guard_contains(
+        &self,
+        e: ExprId,
+        matches: impl Fn(ExprId) -> bool,
+        target: impl Fn(ExprId) -> Option<DefId>,
+    ) -> bool {
+        let mut pending = vec![e];
+        let mut seen = std::collections::HashSet::new();
+        while let Some(e) = pending.pop() {
+            if !seen.insert(e) {
+                continue;
+            }
+            if matches(e) {
+                return true;
+            }
+            match self.expr(e) {
+                Expr::Junction { items, .. } => pending.extend(items.iter().copied()),
+                Expr::Apply {
+                    callee: OpRef::Def(def),
+                    ..
+                } if self.def(*def).std.is_none() => pending.push(self.def(*def).body),
+                Expr::Label { body, .. }
+                | Expr::Selected(body)
+                | Expr::Let { body, .. }
+                | Expr::Implies(_, body)
+                | Expr::FcnApply { fcn: body, .. }
+                | Expr::Quant {
+                    kind: QuantKind::Forall,
+                    body,
+                    ..
+                } => pending.push(*body),
+                Expr::If { then, other, .. } => pending.extend([*then, *other]),
+                Expr::Case { arms, other } => {
+                    pending.extend(arms.iter().map(|a| a.value));
+                    pending.extend(*other);
+                }
+                _ => {
+                    if let Some(def) = target(e) {
+                        pending.push(self.def(def).body);
+                    }
+                }
+            }
+        }
+        false
     }
 
     /// A copy in which each use of a constant `c` without parameters reads

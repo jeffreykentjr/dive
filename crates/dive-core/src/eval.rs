@@ -1692,7 +1692,12 @@ impl Machine {
             } => self.composition_holds(code, *first, *then, reset),
             Node::Memo { site, body } => self.memo_eval(code, *site, *body),
             Node::Spec(b) => self.eval(code, *b).map_err(speculative),
-            Node::Beta { chain, fc, arg } => self.beta(code, *chain, *fc, *arg),
+            Node::Beta {
+                chain,
+                fc,
+                arg,
+                initial,
+            } => self.beta(code, *chain, *fc, *arg, *initial),
             Node::DomCheck { slot, domain, body } => {
                 let d = self.eval(code, *domain).map_err(speculative)?;
                 let x = self.slot(*slot);
@@ -1718,12 +1723,19 @@ impl Machine {
     /// the argument must be in the domain; with several it is a tuple of
     /// their number whose components, in order, must be in their domains.
     /// The body is then evaluated for that argument alone.
-    fn beta(&mut self, code: &Code, chain: P, fc: P, arg: P) -> Result<Handle, Error> {
+    fn beta(
+        &mut self,
+        code: &Code,
+        chain: P,
+        fc: P,
+        arg: P,
+        initial: bool,
+    ) -> Result<Handle, Error> {
         match code.nodes.get(chain as usize) {
             Some(Node::Lazy { slot, body }) => {
                 let v = self.slot(*slot);
                 if v.is_empty() {
-                    self.beta(code, *body, fc, arg)
+                    self.beta(code, *body, fc, arg, initial)
                 } else {
                     let a = self.eval_norm(code, arg)?;
                     self.apply(v, a)
@@ -1733,14 +1745,25 @@ impl Machine {
                 for &s in reset {
                     self.set_slot(s, Handle::EMPTY);
                 }
-                self.beta(code, *body, fc, arg)
+                self.beta(code, *body, fc, arg, initial)
             }
-            Some(Node::Spec(b)) => self.beta(code, *b, fc, arg),
+            Some(Node::Spec(b)) => self.beta(code, *b, fc, arg, initial),
             Some(Node::FcnCons { binds, body }) if chain == fc => {
                 if let [bind] = &binds[..]
                     && let [slot] = bind.slots[..]
                 {
-                    return self.beta_one(code, bind.domain, slot, arg, *body);
+                    let dom = self.eval(code, bind.domain)?;
+                    if initial
+                        && matches!(
+                            self.heap.kind(dom),
+                            Some(Kind::Set | Kind::SetEnum | Kind::Interval)
+                        )
+                    {
+                        let f = self.initial_function(code, dom, slot, *body)?;
+                        let a = self.eval_norm(code, arg)?;
+                        return self.apply(f, a);
+                    }
+                    return self.beta_one(code, dom, slot, arg, *body);
                 }
                 self.beta_many(code, chain, binds, arg, *body)
             }
@@ -1748,15 +1771,37 @@ impl Machine {
         }
     }
 
+    /// Evaluate each entry once using the already selected domain. A
+    /// conditional may select a finite interval or an infinite set.
+    fn initial_function(
+        &mut self,
+        code: &Code,
+        dom: Handle,
+        slot: u32,
+        body: P,
+    ) -> Result<Handle, Error> {
+        let domain = self.work_norm(dom)?;
+        let keys = self.work_elements(domain)?;
+        self.charge(keys.len())?;
+        let old = self.slot(slot);
+        let mut values = Vec::with_capacity(keys.len());
+        for &key in &keys {
+            self.set_slot(slot, key);
+            let value = self.eval_component(code, body);
+            self.set_slot(slot, old);
+            values.push(value?);
+        }
+        Ok(self.heap.fcn_sorted(&keys, &values))
+    }
+
     fn beta_one(
         &mut self,
         code: &Code,
-        domain: P,
+        dom: Handle,
         slot: u32,
         arg: P,
         body: P,
     ) -> Result<Handle, Error> {
-        let dom = self.eval(code, domain)?;
         let x = self.eval_norm(code, arg)?;
         if !self.member(x, dom)? {
             return Err(general(
@@ -4539,7 +4584,12 @@ impl Machine {
             // value of another class on the way.
             let v = self.heap.view(f);
             if v.kind == Kind::IntFcn {
-                if key.as_int().is_none() && !v.data.is_empty() {
+                // An untyped model value differs from every integer (D-070).
+                // Treat it as a miss, including the usual warning below.
+                let outside = !self.heap.store().semantics().tlc_comparisons
+                    && key.as_model_id().is_some()
+                    && compare::mv_type(&self.heap, key).is_none();
+                if key.as_int().is_none() && !v.data.is_empty() && !outside {
                     return Err(eval_err(
                         "Attempted to apply EXCEPT to a tuple at a non-integral index",
                     ));

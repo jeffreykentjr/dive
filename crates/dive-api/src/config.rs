@@ -38,14 +38,20 @@ pub fn parse_config_source(file: &str, source: &str) -> ConfigReport {
 /// [`ApiError::Unsupported`] for a configuration embedded in a `.tla` file
 /// (TLC reads those through `MonolithSpecExtractor`; dive does not yet).
 pub fn parse_config_file(path: &Path) -> Result<ConfigReport, ApiError> {
-    parse_config_file_in(path, dive_eval::Profile::Dive)
+    parse_config_file_in(
+        path,
+        dive_eval::Profile::Dive,
+        &dive_config::Predicates::default(),
+    )
 }
 
 /// [`parse_config_file`] in `profile`: `--compat=tlc` reads the file exactly
-/// as TLC does.
+/// as TLC does. `predicates` stand in for the file's own (`--init`,
+/// `--next`).
 pub(crate) fn parse_config_file_in(
     path: &Path,
     profile: dive_eval::Profile,
+    predicates: &dive_config::Predicates,
 ) -> Result<ConfigReport, ApiError> {
     let shown = path.display().to_string();
     if path.extension().is_some_and(|e| e == "tla") {
@@ -57,11 +63,71 @@ pub(crate) fn parse_config_file_in(
         path: shown.clone(),
         error,
     })?;
+    let bytes = with_predicates(bytes, predicates, cfg_options(profile))?;
     let (source, parse) = dive_config::parse_bytes_with(&bytes, cfg_options(profile));
     Ok(ConfigReport {
         file: shown,
         source,
         parse,
+    })
+}
+
+/// The configuration `bytes` with `predicates` in place of its own.
+pub(crate) fn with_predicates(
+    bytes: Vec<u8>,
+    predicates: &dive_config::Predicates,
+    options: dive_config::Options,
+) -> Result<Vec<u8>, ApiError> {
+    if predicates.is_empty() {
+        return Ok(bytes);
+    }
+    predicates
+        .apply(&String::from_utf8_lossy(&bytes), options)
+        .map(|text| text.into_owned().into_bytes())
+        .map_err(|error| ApiError::Rejected {
+            message: error.to_string(),
+        })
+}
+
+/// Why `predicates` cannot replace the `SPECIFICATION` of `config`: it
+/// assumes fairness, or another temporal formula, which a `PROPERTY` would
+/// then be checked without. A specification that does not bind cannot be
+/// shown to assume none.
+pub(crate) fn dropped_fairness(
+    ir: &std::sync::Arc<dive_ir::Ir>,
+    config: &[u8],
+    predicates: &dive_config::Predicates,
+    profile: dive_eval::Profile,
+) -> Option<String> {
+    if predicates.is_empty() {
+        return None;
+    }
+    let (_, parsed) = dive_config::parse_bytes_with(config, cfg_options(profile));
+    let cfg = parsed.into_config()?;
+    let name = &cfg.specification.as_ref()?.text;
+    // With `INIT` or `NEXT` beside it, nothing is replaced.
+    if cfg.properties.is_empty() || cfg.init.is_some() || cfg.next.is_some() {
+        return None;
+    }
+    let options = match profile {
+        dive_eval::Profile::Tlc => dive_model::BindOptions::tlc(),
+        dive_eval::Profile::Dive => dive_model::BindOptions::dive(),
+    };
+    // Binding walks expressions recursively.
+    let assumes_none = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(dive_eval::RECOMMENDED_STACK)
+            .spawn_scoped(scope, || {
+                dive_model::bind_reachable(std::sync::Arc::clone(ir), &cfg, &options)
+                    .is_ok_and(|model| model.temporals.is_empty())
+            })
+            .is_ok_and(|thread| thread.join().unwrap_or(false))
+    });
+    (!assumes_none).then(|| {
+        format!(
+            "--init and --next in place of SPECIFICATION {name} with a PROPERTY: \
+             its fairness would be dropped"
+        )
     })
 }
 

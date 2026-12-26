@@ -49,7 +49,7 @@ pub(super) fn finite_request(args: &[String]) -> bool {
             .map_or((arg.as_str(), None), |(k, v)| (k, Some(v)));
         let value = inline.or_else(|| it.next().map(String::as_str));
         match (key, value) {
-            ("--config" | "--time-limit" | "--max-memory", Some(_))
+            ("--config" | "--init" | "--next" | "--time-limit" | "--max-memory", Some(_))
             | ("--output", Some("json"))
             | ("--exit-codes", Some("native" | "tlc")) => {}
             ("--compat", Some(v)) => compat = Some(v),
@@ -69,12 +69,13 @@ pub(super) fn finite_request(args: &[String]) -> bool {
 /// The options only the finite strategies read. `auto` takes
 /// `--type-invariant` and leaves it out of a Core fallback; it refuses the
 /// others by name, since Core cannot read them.
-pub(super) const FINITE_ONLY: [&str; 13] = [
+pub(super) const FINITE_ONLY: [&str; 14] = [
     "--type-invariant",
     "--property-proof",
     "--write-predicate",
     "--verify-predicate",
     "--trace",
+    "--run-dir",
     "--max-orbits",
     "--path-bound",
     "--k-induction",

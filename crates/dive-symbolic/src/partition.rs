@@ -74,6 +74,16 @@ pub fn merge(cx: &mut Cx<'_>, updates: Vec<(Bdd, Bits)>) -> Result<(), Error> {
     for (guard, change) in updates {
         let key = effect(&change);
         let group = merged.get_or_insert_with(key, Vec::new);
+        // A new guard is appended only when it overlaps every earlier
+        // guard. Unions can only grow them, so any two entries still
+        // overlap. With at least two entries the last is also nonempty.
+        // Another copy therefore has no disjoint fit. Keep the witness
+        // (and its multiplicity) without repeating the entire scan.
+        if group.len() >= 2 && group.last() == Some(&guard) {
+            cx.manager.check()?;
+            group.push(guard);
+            continue;
+        }
         let mut placed = false;
         for other in group.iter_mut() {
             let overlap = cx.manager.and(&guard, other)?;

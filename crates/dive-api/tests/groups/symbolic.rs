@@ -45,6 +45,8 @@ mod symbolic_choose_compound;
 mod symbolic_choose_guard;
 #[path = "../symbolic_closures.rs"]
 mod symbolic_closures;
+#[path = "../symbolic_const_init.rs"]
+mod symbolic_const_init;
 #[path = "../symbolic_constants.rs"]
 mod symbolic_constants;
 #[path = "../symbolic_dependent_layout.rs"]
@@ -81,6 +83,8 @@ mod symbolic_formats;
 mod symbolic_fragment;
 #[path = "../symbolic_front_end.rs"]
 mod symbolic_front_end;
+#[path = "../symbolic_function_guard.rs"]
+mod symbolic_function_guard;
 #[path = "../symbolic_golden/mod.rs"]
 mod symbolic_golden;
 #[path = "../symbolic_guarded_assignment.rs"]
@@ -145,6 +149,8 @@ mod symbolic_path_layout;
 mod symbolic_path_sequences;
 #[path = "../symbolic_power.rs"]
 mod symbolic_power;
+#[path = "../symbolic_predicates.rs"]
+mod symbolic_predicates;
 #[path = "../symbolic_prime.rs"]
 mod symbolic_prime;
 #[path = "../symbolic_primed_membership.rs"]

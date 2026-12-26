@@ -55,7 +55,15 @@ a lasso or in stuttering and names every property its word violates. A
 successful row lists the checked names in `temporal_properties`. The other
 strategies, `symbolic-path` among them, refuse temporal properties, and `auto`
 runs Core. The search keeps every layer and repeats images until it reaches a
-fixed point, so it can take much longer than the reachability search.
+fixed point, so it can take much longer than the reachability search. A
+property is refused when one of its predicates is undefined in a reached state,
+such as a sequence index out of range there, where TLC stops with an error, and
+when an action in it leaves a variable without a primed value.
+
+A recursive Boolean expression can stop at a short-circuiting operand.
+For example, `R(k) == k = 0 \/ R(k - 1)` ends at zero when read as an
+invariant. A disjunction used to generate successors still explores every
+alternative, even after one has succeeded.
 
 ## A first check
 
@@ -242,9 +250,10 @@ such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions or as a value
 (without `OTHER`, a reached state with no true guard is refused), labels,
 `UNION`, tuple patterns such as `\E <<a, b>> \in S` in any binder,
 `RECURSIVE`
-operators, whose recursion must end in the states that reach it (`--strategy
-compiled` answers `unsupported` for a deadlock through a recursive action,
-which Core cannot replay), conjuncts that
+operators, whose recursion must end in the states that reach it (compiled
+deadlock replay through a recursive action requires Core to follow the
+action, as it can for a fixed integer countdown that reaches its assignment
+within 64 tests), conjuncts that
 apply a standard operator the checker reads, such as
 `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through indices and record
 fields with any number of clauses, also an index that depends on the state,
@@ -252,8 +261,9 @@ such as `![home].state` (an integer index or field name outside the domain
 of a function, record, tuple or sequence leaves it unchanged), reads `f[i]`, `t[i]` and `s[i]` of a function, tuple or
 sequence at such an index, and the usual Boolean, set and arithmetic
 operators, including unary minus, `\div` and `^`, where a negative exponent and
-`0^0` are partial. A Boolean field of a state variable, or of its
-function's value, such as `Dir.Pending`, can stand as a conjunct of an action.
+`0^0` are partial. A Boolean field such as `Dir.Pending` can stand as a
+conjunct of an action. A field of a literal record also counts as one test,
+even when both arms of a disjunction in the field are true.
 An `IF` may choose between a Boolean expression and a Boolean read from
 the state, such as `IF Dir.Dirty THEN [Dir EXCEPT !.Dirty = FALSE] ELSE Dir`;
 alternatives of different scalar kinds make a value of either kind, but
@@ -273,7 +283,11 @@ refused as `division by zero`, where `dive check` stops with TLC's error.
 decided for integer values without enumerating `Nat` or `Int`, and so are
 nested function sets such as `[S -> [T -> Nat]]` and filters such as
 `{n \in Nat : n > 0}`, whose predicate is read only for the values in its
-source set. A second
+source set.
+
+In `Init`, an equality for an already assigned variable tests its current
+value. For example, `r \in [a : 0..1] /\ r = [a |-> 0]` keeps just the
+record with `a = 0`. A second
 `x' = e` on a branch, or `UNCHANGED` of a variable already assigned, tests
 the value assigned, as TLC reads it (`--property-proof` still refuses this for
 a projected integer counter). A primed
@@ -288,9 +302,9 @@ A guard over the current state may combine tests, Boolean variables and reads
 through fields and indices such as `coordinator.request[i]` with `~`,
 `/\`, `=>`, `<=>` and bounded `\A`, also inside a disjunction of any number
 of arms. An arm may be an integer comparison (`<`, `=<`, `>`, `>=`) from
-`Naturals` or `Integers`, as in `\/ S \subseteq C \/ Cardinality(S) =< 2`;
-an implication
-whose conclusion is a disjunction or `\E` is refused by name.
+`Naturals` or `Integers`, as in `\/ S \subseteq C \/ Cardinality(S) =< 2`.
+In a guard `P => Q`, the checker follows each enabled path through `Q`
+where `P` holds and a successor variable remains unassigned.
 A `\A` or `\E` guard over a finite set, such as
 `\A q \in Proc \ {p} : beats(p, q)`, is walked as TLC walks it while a
 variable is still unassigned: `\E` gives one successor per element that
@@ -307,6 +321,16 @@ names a variable can prevent that evaluation. For example, a guard
 `G == LET d == x IN TRUE \/ TRUE` contributes two witnesses when an action
 still has a variable to assign. A guard that passes an operator can still
 count once if the operator returns before reading a variable.
+An action guard can apply a function defined at the top level, such as
+`CanServe[e, c]`. A lookup counts once if the checker computed the whole
+function at start-up. Otherwise the checker follows the enabled paths
+through the function body with the indices bound.
+A configuration entry such as `K <- G` gives the action guard `K` the body
+of `G`. While a successor variable remains unassigned, a guard such as
+`G == \E i \in 1..2 : TRUE` contributes two witnesses through `K`, even
+when a direct use of `G` reads a single Boolean. The same rule applies
+when `K[x]` applies a function supplied by the configuration.
+After all successor variables are assigned, the guard is one test.
 A function may be applied to an index that depends on the state, such as
 `load[boat]` or `who_is_on_bank[bank_of_boat]`. An index value outside the
 function's domain is a partial operator: it is refused with `index outside
@@ -357,6 +381,14 @@ breadth-first `depth`, as Core does. `generated` counts every initial state
 and every enabled action witness, including duplicates and self-loops. Counts
 above 2^53 are exact JSON integers.
 
+In `Init`, each true arm of a constant disjunction or witness of a bounded
+constant existential contributes a choice while any variable remains
+unassigned. For example, if `x` is the only variable, `(TRUE \/ TRUE) /\ x = 0`
+generates the initial state twice. Moving the disjunction after `x = 0`
+generates it once. This also applies when a configuration replacement
+supplies the disjunction. An indexed replacement such as `K[0]` tests a
+single function value in `Init`.
+
 A failing invariant or a deadlock gives a shortest counterexample, validated
 by replay, with `verdict: "invariant-violation"` or `"deadlock"`, the `depth`
 (the number of states in the counterexample) and the `ending`. The search checks every state of a breadth-first layer
@@ -404,7 +436,9 @@ possible value of a variable a small code instead of encoding it bit by bit.
 The report says `encoding: "whole-values"`. This applies to fresh searches of
 `INIT`/`NEXT` safety checks without CFG constants, symmetry, constraints or
 operator overrides; the type invariant must be configured and be a conjunct
-of Init.
+of Init. If an equality in Init filters the records of this layout, the
+checker keeps the whole-values predicate format when it can build that layout.
+Otherwise the equality can run on a bit layout.
 
 ### Wide set domains
 
@@ -417,6 +451,79 @@ For a set variable whose declared element type has more than 256 members,
 model reaches, restarting with more bits when a new member appears. The final
 pass must cover every reachable state before it reports success. The row adds
 `refinement_rounds` and `learned_members`.
+
+## Choose the predicates
+
+`--init NAME` and `--next NAME` check other predicates than the configuration
+names, without editing it:
+
+```sh
+dive check Counter.tla --strategy symbolic-path --path-bound 1 --init IndInv --next Next
+```
+
+Each one replaces the configuration's `INIT` or `NEXT`, and the check answers as
+it would for a configuration that names them. A `SPECIFICATION` is replaced as a
+whole, fairness included, so it takes both options; where it assumes fairness
+and there is a `PROPERTY`, the check is `unsupported`. `dive check` without a
+strategy takes them too, and `dive validate-trace` needs the same ones to replay
+a trace of such a check.
+
+## Leave constants open
+
+`--const-init NAME` checks every assignment that the operator `NAME` admits to
+the constants the configuration does not assign, as Apalache's `--cinit` does.
+
+```tla
+CONSTANTS N, Values
+ConstInit == /\ N \in 1..3
+             /\ Values \in SUBSET {"a", "b"}
+             /\ Values # {}
+```
+
+```sh
+dive check Ring.tla --config Ring.cfg --strategy symbolic --const-init ConstInit
+```
+
+`NAME` is a conjunction. Each open constant needs a conjunct `C = e`,
+`C \in S` or `C \subseteq S`, which may read constants bounded before it; the
+other conjuncts filter. An `ASSUME` filters too, and `excluded_by_assume`
+counts what it removed. An empty family is never a success.
+A family of more than 10,000 assignments, or a `\subseteq` bound over more than
+13 elements, is refused before any member is checked.
+
+Each member is checked on its own. If several members fail, the checker
+reports the shortest trace it found and the member's values in `constants`.
+For a liveness violation, `depth` measures the state graph and the trace
+can be shorter or longer. A liveness search can choose any violating fair
+cycle, so `shortest` is false if any member has a liveness violation or could
+not finish.
+
+A family succeeds only if every member does. On success, `distinct` and
+`generated` are sums over the members and `depth` is the largest.
+`instances` is the number of members.
+
+This works with `--strategy symbolic` and `auto`, with a search or
+`--prove-inductive`. Bounds over `Nat` or `Int`, and values that a
+configuration file cannot spell (functions, sequences, records), are refused.
+
+## Counterexample files
+
+`--run-dir DIR` writes each validated counterexample into an absent or empty
+directory, under the names Apalache uses:
+
+| File | Contents |
+|---|---|
+| `violation.tla` | A module that extends the checked one and defines `State0` onwards |
+| `MCviolation.out` | TLC's `-tool` output |
+| `violation.itf.json` | ITF. Model values are strings |
+| `violation.json` | The trace `dive validate-trace --trace` reads |
+
+A second counterexample, as from `--recheck`, adds `violation2.*`; the names
+without a number hold the latest one. Give `--trace` and other outputs
+paths distinct from these files and the directory itself. With `--const-init`, only the
+reported member writes files. Use the assignment in the row's `constants`
+field when replaying its trace. The row lists what was written in
+`counterexample_files`. `--strategy auto` does not take `--run-dir`.
 
 ## Prove safety by induction
 
@@ -684,6 +791,11 @@ Z3-compatible binary named by `--solver`.
 dive check Spec.tla --strategy smt --path-bound 10
 dive check Spec.tla --strategy smt --prove-inductive --solver /usr/bin/z3
 ```
+
+An action can pass a local `LET` operator or a `LAMBDA` to another operator.
+The passed operator keeps access to the variables where it was defined, even
+if another operator forwards it. For example, in
+`Step(k) == Apply(LAMBDA v : v + k, x)`, the lambda reads `k` from `Step`.
 
 With `--path-bound N`, every behavior of at most `N` steps is checked against
 the invariants, and for deadlock when the configuration asks. The verdict is

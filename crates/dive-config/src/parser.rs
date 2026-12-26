@@ -275,6 +275,8 @@ struct Reader<'a> {
     cur: Cursor<'a>,
     options: Options,
     cfg: ModelConfig,
+    /// The `INIT`, `NEXT` and `SPECIFICATION` statements, keyword to name.
+    behavior: Vec<TextRange>,
     seen_model_values: BTreeSet<String>,
     warnings: Vec<Diagnostic>,
 }
@@ -447,6 +449,9 @@ impl<'a> Reader<'a> {
             return Err(duplicate(keyword, loc));
         }
         self.check_name(&tt, &format!("{} name", keyword.text));
+        if matches!(s, Single::Init | Single::Next | Single::Specification) {
+            self.behavior.push(keyword.range.cover(tt.range));
+        }
         *self.single(s) = Some(name_of(&tt));
         self.cur.next()
     }
@@ -836,21 +841,34 @@ impl<'a> Reader<'a> {
 /// Reads a whole cfg text. Returns the configuration, or the first error,
 /// plus warnings found before it.
 pub(crate) fn read(src: &str, options: Options) -> (Option<ModelConfig>, Vec<Diagnostic>) {
-    let mut r = Reader {
+    let (mut reader, outcome) = run(src, options);
+    match outcome {
+        Ok(()) => (Some(reader.cfg), reader.warnings),
+        Err(e) => {
+            reader.warnings.push(e);
+            (None, reader.warnings)
+        }
+    }
+}
+
+/// The configuration and where its `INIT`, `NEXT` and `SPECIFICATION`
+/// statements stand, when the text is accepted.
+pub(crate) fn behavior(src: &str, options: Options) -> Option<(ModelConfig, Vec<TextRange>)> {
+    let (reader, outcome) = run(src, options);
+    outcome.ok().map(|()| (reader.cfg, reader.behavior))
+}
+
+fn run(src: &str, options: Options) -> (Reader<'_>, Result<(), Diagnostic>) {
+    let mut reader = Reader {
         cur: Cursor::new(src),
         options,
         cfg: ModelConfig::default(),
+        behavior: Vec::new(),
         seen_model_values: BTreeSet::new(),
         warnings: Vec::new(),
     };
-    match r.run() {
-        Ok(()) => (Some(r.cfg), r.warnings),
-        Err(e) => {
-            let mut d = r.warnings;
-            d.push(e);
-            (None, d)
-        }
-    }
+    let outcome = reader.run();
+    (reader, outcome)
 }
 
 #[cfg(test)]

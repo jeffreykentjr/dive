@@ -190,3 +190,69 @@ fn a_symmetric_tuple_action_is_counted() -> Checked {
     assert_eq!(field(&row, "generated")?, &Json::from(12_i64));
     Ok(())
 }
+
+fn product_path(file: &Path, compat_tlc: bool, expected: Status) -> Checked {
+    let path = Strategy::symbolic_path(vec![0, 2], None, PathReceipt::default());
+    let mut request = CheckRequest::new(file.into(), file.with_extension("cfg"), path);
+    request.compat_tlc = compat_tlc;
+    request.proof_key = ProofKey::None;
+    let mut rows = Vec::new();
+    let Outcome::Done(status) = symbolic::check(&request, &mut |row| rows.push(row.clone()))?
+    else {
+        return Err("no path verdict".into());
+    };
+    let row = rows.pop().ok_or("no row")?;
+    assert_eq!(status, expected, "{}: {row:?}", file.display());
+    if status == Status::Unsupported {
+        assert_eq!(
+            field(&row, "reason")?.as_str(),
+            Some("Cartesian product membership of a non-tuple"),
+            "{row:?}"
+        );
+    }
+    Ok(())
+}
+
+/// The pinned TLC goldens have exit 75 on the first membership test.
+/// D-062 permits the empty-set answer only in the default profile.
+#[test]
+fn projected_empty_products_keep_their_tuple_check() -> Checked {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/product-receivers/specifications");
+    for name in ["ExceptMember", "MakeFcnMember"] {
+        let file = root.join(name).join(format!("{name}.tla"));
+        product_path(&file, false, Status::Success)?;
+        product_path(&file, true, Status::Unsupported)?;
+    }
+    Ok(())
+}
+
+/// Only the selected branch demands a tuple, and only when membership
+/// is actually tested. A plain empty set imposes no such requirement.
+#[test]
+fn a_selected_product_checks_only_the_reached_candidate() -> Checked {
+    let dir = folder("selected")?;
+    let file = dir.0.join("Selected.tla");
+    std::fs::write(
+        file.with_extension("cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+    )?;
+    for (candidate, expected) in [("<<x, x>>", Status::Success), ("x", Status::Unsupported)] {
+        std::fs::write(
+            &file,
+            format!(
+                r"---- MODULE Selected ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == x' = 1-x
+S == IF x = 1 THEN {{}} \X {{x}} ELSE {{}}
+Inv == IF x = 0 THEN x \notin S ELSE {candidate} \notin S
+====
+"
+            ),
+        )?;
+        product_path(&file, true, expected)?;
+    }
+    Ok(())
+}

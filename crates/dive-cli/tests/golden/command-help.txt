@@ -75,13 +75,18 @@ Finite strategies:
 --strategy smt               check bounded paths or induction with an SMT solver
 --path-bound N               smt bound in Next steps (or --prove-inductive)
 --solver PATH                Z3-compatible solver for smt (default: sail on PATH)
+--init NAME --next NAME      initial and next-state predicates, in place of the
+configuration's (both, to replace a SPECIFICATION)
 --type-invariant NAME        select the finite layout invariant
+--const-init NAME            check every value NAME allows the unassigned constants
 --property-proof NAME        prove a named invariant with symbolic
 --prove-inductive            discharge induction obligations for the configured invariants
 --write-predicate FILE | --verify-predicate FILE
 --recheck MODULE CFG         check another revision with symbolic (repeatable)
 --refine-domains             learn set members for the symbolic layout
 --trace FILE                 write a validated counterexample
+--run-dir DIR                write each counterexample as violation.tla,
+MCviolation.out, violation.itf.json and violation.json (not with auto)
 --max-orbits N               limit occupancy representations
 --workers N                  1..8 workers for symbolic, compiled and auto (default 1)
 --compat tlc|dive            profile, as for Core (finite-induction refuses tlc)
@@ -95,6 +100,7 @@ violation (10 native), 11 deadlock, 3 refused or inconclusive, 4 internal error,
 Core options:
 --strategy bounded-path --path-bound K  check paths through K explicit Next transitions
 --config FILE.cfg       configuration (default FILE.cfg beside the source)
+--init NAME --next NAME predicates in place of the configuration's INIT and NEXT
 --compat tlc|dive       TLC-compatible or default profile (or DIVE_COMPAT)
 --workers N|auto        worker count; --sequential forces sequential search
 --seed N --fp N         replay seed and fingerprint polynomial

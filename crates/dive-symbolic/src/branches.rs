@@ -19,6 +19,7 @@
 //! | `a <= b` and friends of `Naturals` | one, guarded by the comparison |
 //! | an operator call | the body's, under the arguments |
 //! | a state-level disjunction in an action | one per arm when arms overlap inside an action conjunction that still assigns, else one |
+//! | a constant disjunction or bounded existential in `Init` | each enabled alternative until the last variable is bound, then one test |
 //! | another disjunction | each arm's, every one of which must assign |
 //! | a conjunction | the product of the items', left to right |
 //! | `\E` | each binding's body, every witness of which must assign |
@@ -154,7 +155,7 @@ fn recurse(
 ///
 /// The refusals of the formulas the walk does not admit (`unsupported
 /// action guard: <tag>`, `UNCHANGED in Init`, `UNCHANGED of non-variable`, `duplicate assignment
-/// <name>` (a projected integer counter, or `Init` of a record layout), `choice without assignment in action guard`, `unsupported action
+/// <name>` (a projected integer counter), `choice without assignment in action guard`, `unsupported action
 /// guard: overlapping boolean alternatives`, `CASE with no conditions
 /// true`), the evaluator's refusals, a
 /// stop, or `emit`'s error.
@@ -170,6 +171,15 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
     let node = eval::node(ir, call.expr)?;
     let assigned = call.assigned;
     let guard = &call.guard;
+    // A configuration replacement supplies its definition to the walk in
+    // both Init and Next. Once the state is complete it is just one test.
+    if let Some(def) = ir.walked(call.expr)
+        && (call.init || call.action_conjunct)
+        && assigned.len() < cx.model.names.len()
+    {
+        let (body, frame) = called(cx, call, def, &[])?;
+        return recurse(cx, call, body, &frame, call.action_conjunct, emit);
+    }
     match &node.expr {
         Expr::Let { defs, body } => {
             let scope = let_scope(cx, call, defs)?;
@@ -296,10 +306,7 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
                 // A variable assigned on this branch makes the equality a
                 // test of its value, as TLC reads it.
                 if assigned.contains_key(&var) {
-                    require(
-                        !(call.init && cx.model.record_layout),
-                        &format!("duplicate assignment {}", name(cx, var)?),
-                    )?;
+                    cx.model.repeated_init |= call.init;
                     return yield_guard(cx, call, emit);
                 }
                 // The path condition of this assignment: the conjuncts to
@@ -582,7 +589,13 @@ pub fn formula(cx: &mut Cx<'_>, call: &Call<'_>) -> Result<Value, Error> {
 
 /// One witness that assigns nothing, guarded by the formula's value.
 fn yield_guard(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Result<(), Error> {
-    let value = formula(cx, call)?;
+    // Once Init has assigned every variable, a pending guard is a value.
+    // In particular, TRUE \/ e no longer reaches a partial second arm.
+    let value = if call.init && call.assigned.len() == cx.model.names.len() {
+        evaluated(cx, call, call.expr)?
+    } else {
+        formula(cx, call)?
+    };
     let holds = dialect::boolean(cx, &value)?;
     let active = cx.manager.and(&call.guard, &holds)?;
     emit(cx, active, call.assigned)
