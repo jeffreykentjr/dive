@@ -362,7 +362,7 @@ impl ParseReport {
     /// The versioned JSON report. With `cst`, the whole concrete syntax tree
     /// is included under `"cst"`.
     ///
-    /// Shape (schema version 3):
+    /// Shape at [`PARSE_SCHEMA_VERSION`] 5
     ///
     /// ```text
     /// { "schema_version": 5, "command": "parse", "file": "...",
