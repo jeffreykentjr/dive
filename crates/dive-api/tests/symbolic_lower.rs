@@ -175,6 +175,43 @@ Inv == x >= 0
 }
 
 #[test]
+fn a_cycle_in_a_walked_guard_is_a_named_refusal() -> Result<(), String> {
+    let source = r"---- MODULE Lowered ----
+VARIABLE x
+CONSTANT K
+G == TRUE \/ K
+Init == x = 0
+Next == K /\ x' = x
+Inv == x = 0
+====
+";
+    let analysis = dive_api::dive_sema::analyze_source(
+        "Lowered.tla",
+        source,
+        &dive_api::dive_sema::Options::default(),
+    );
+    // Start with a valid bound document, then supply the action-walk
+    // metadata directly so the test does not depend on binder rejection.
+    let mut input = symbolic::export(
+        &analysis,
+        &format!("{CFG}CONSTANT K = TRUE\n"),
+        InputFormat::Safety,
+        Profile::Default,
+    )
+    .map_err(|error| error.message().to_string())?;
+    let ir = &input.ir;
+    let target = ir.root_def("G").ok_or("missing G")?;
+    let decl = *ir.consts().first().ok_or("missing K")?;
+    let k = ir.decl(decl).constant.ok_or("unbound K")?;
+    input.ir = ir.with_walked_replacements(&[(k, target)], &[]).into();
+    let Err(error) = dive_symbolic::lower::lower(&input) else {
+        panic!("a cyclic guard has no finite expansion");
+    };
+    assert_eq!(error.detail, "recursive configured guard");
+    Ok(())
+}
+
+#[test]
 fn an_indexed_replacement_walks_the_selected_entry_only_in_next() {
     let system = lower(
         r"---- MODULE Lowered ----

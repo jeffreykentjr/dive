@@ -32,6 +32,17 @@ struct Env {
     slots: BTreeMap<u32, Binding>,
 }
 
+impl Env {
+    /// A module body has no caller bindings.
+    fn root(def: DefId) -> Rc<Self> {
+        Rc::new(Env {
+            def,
+            parent: None,
+            slots: BTreeMap::new(),
+        })
+    }
+}
+
 #[derive(Clone)]
 enum Binding {
     Term(TermId),
@@ -64,6 +75,7 @@ struct Lower<'a> {
     substituted: BTreeMap<TermId, TermId>,
     binds: u32,
     depth: u32,
+    replacements: BTreeSet<DefId>,
     mode: Mode,
     /// Reading under a prime (`e'`).
     primed: bool,
@@ -1194,6 +1206,32 @@ impl Lower<'_> {
         Ok(out)
     }
 
+    /// Configuration targets have no formal parameters. A replacement
+    /// can still refer to itself through a constant in a branch that
+    /// evaluation of its startup value never needed.
+    fn replacement(
+        &mut self,
+        def: DefId,
+        body: ExprId,
+        key: Option<(u32, TermId)>,
+        path: Path,
+    ) -> R<Vec<Path>> {
+        let target = self.input.ir.def(def);
+        if !target.params.is_empty() || !matches!(target.scope, DefScope::TopLevel) {
+            return Err("configured guard with parameters or local bindings".into());
+        }
+        if !self.replacements.insert(def) {
+            return Err("recursive configured guard".into());
+        }
+        let mut frame = Env::root(def);
+        if let Some((slot, key)) = key {
+            frame = Self::bind_slot(&frame, slot, key);
+        }
+        let result = self.act(body, &frame, path);
+        self.replacements.remove(&def);
+        result
+    }
+
     /// Action position: every disjunction and existential splits, as TLC does.
     #[allow(clippy::too_many_lines, reason = "one arm per IR form")]
     fn act(&mut self, id: ExprId, env: &Rc<Env>, path: Path) -> R<Vec<Path>> {
@@ -1207,8 +1245,7 @@ impl Lower<'_> {
         // A configured name supplies its definition to the action walk.
         // Reading the precomputed value instead would lose witnesses.
         if let Some(def) = ir.walked(id) {
-            let frame = self.frame(def, &[], env, env)?;
-            return self.act(ir.def(def).body, &frame, path);
+            return self.replacement(def, ir.def(def).body, None, path);
         }
         // Init reads a function entry as a value. Next walks the selected
         // entry with its key bound, even for a constant replacement.
@@ -1227,8 +1264,7 @@ impl Lower<'_> {
             let Some(Term::Apply(_, key)) = self.terms.get(application) else {
                 return Err("indexed action guard".into());
             };
-            let frame = self.frame(def, &[], env, env)?;
-            return self.act(*body, &Self::bind_slot(&frame, slot, *key), path);
+            return self.replacement(def, *body, Some((slot, *key)), path);
         }
         match ir.expr(id) {
             Expr::Junction {
@@ -1528,11 +1564,7 @@ fn build(input: &SymbolicInput) -> R<System> {
             .position(|d| d.body == e)
             .and_then(|i| u32::try_from(i).ok())
             .map_or(DefId(0), DefId);
-        Rc::new(Env {
-            def,
-            parent: None,
-            slots: BTreeMap::new(),
-        })
+        Env::root(def)
     };
     let mut l = Lower {
         input,
@@ -1541,6 +1573,7 @@ fn build(input: &SymbolicInput) -> R<System> {
         substituted: BTreeMap::new(),
         binds: 0,
         depth: 0,
+        replacements: BTreeSet::new(),
         mode: Mode::State,
         primed: false,
         old_values: Vec::new(),
