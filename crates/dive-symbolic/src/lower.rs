@@ -1194,6 +1194,32 @@ impl Lower<'_> {
         if path.assigned.len() == ir.vars().len() {
             return self.guard(id, env, path);
         }
+        // A configured name supplies its definition to the action walk.
+        // Reading the precomputed value instead would lose witnesses.
+        if let Some(def) = ir.walked(id) {
+            let frame = self.frame(def, &[], env, env)?;
+            return self.act(ir.def(def).body, &frame, path);
+        }
+        // Init reads a function entry as a value. Next walks the selected
+        // entry with its key bound, even for a constant replacement.
+        if self.mode == Mode::Next
+            && let Expr::FcnApply { fcn, .. } = ir.expr(id)
+            && let Some(def) = ir.walked(*fcn)
+            && let Expr::FcnCons { bounds, body } = ir.expr(ir.def(def).body)
+        {
+            let [(slot, _)] = Self::single(bounds)?[..] else {
+                return Err("function of several arguments".into());
+            };
+            // Keep the lookup's domain and argument faults, and use the
+            // same key after substitution of earlier assignments.
+            let mut path = path;
+            let application = self.on_path(id, env, &mut path)?;
+            let Some(Term::Apply(_, key)) = self.terms.get(application) else {
+                return Err("indexed action guard".into());
+            };
+            let frame = self.frame(def, &[], env, env)?;
+            return self.act(*body, &Self::bind_slot(&frame, slot, *key), path);
+        }
         match ir.expr(id) {
             Expr::Junction {
                 kind: JunctionKind::And,

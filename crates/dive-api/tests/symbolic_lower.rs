@@ -154,6 +154,49 @@ Inv == Sum(x) = 0
 }
 
 #[test]
+fn configured_guards_split_only_before_the_final_assignment() {
+    let source = r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+CONSTANT K
+G == TRUE \/ TRUE
+Init == K /\ x = 0 /\ K
+Next == K /\ x' = x + 1 /\ K
+Inv == x >= 0
+====
+";
+    let cfg = format!("{CFG}CONSTANT K <- G\n");
+    for declaration in ["CONSTANT K", "K == FALSE"] {
+        let system = lower(&source.replace("CONSTANT K", declaration), &cfg)
+            .unwrap_or_else(|detail| panic!("{detail}"));
+        assert_eq!(system.init.len(), 2, "{declaration}");
+        assert_eq!(system.actions[0].branches.len(), 2, "{declaration}");
+    }
+}
+
+#[test]
+fn an_indexed_replacement_walks_the_selected_entry_only_in_next() {
+    let system = lower(
+        r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLES x, y
+CONSTANT K
+F == [k \in 0..2 |-> \E i \in 0..k : i <= k]
+Init == K[0] /\ x = 0 /\ y = 0
+Next == x' = x+1 /\ K[x'] /\ y' = x /\ K[y']
+Inv == x >= 0
+====
+",
+        &format!("{CFG}CONSTANT K <- F\n"),
+    )
+    .unwrap_or_else(|detail| panic!("{detail}"));
+    assert!(system.init[0].choices.is_empty());
+    let branch = &system.actions[0].branches[0];
+    assert_eq!(branch.choices.len(), 1);
+    assert!(branch.faults.iter().any(|f| f.after == 0));
+}
+
+#[test]
 fn a_let_definition_used_as_an_action_splits_the_step() {
     let system = lower(
         r"---- MODULE Lowered ----
