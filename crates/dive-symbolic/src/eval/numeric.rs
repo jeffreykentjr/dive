@@ -408,6 +408,23 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
         };
         return cardinality(cx, members);
     }
+    // The empty set has one ordering, the empty tuple. Converting
+    // it to a bag or taking its bag union gives the empty function.
+    // Every operand was evaluated before testing for emptiness.
+    if let [Value::Members(set)] = args
+        && matches!(
+            op,
+            StdOp::SequencesExtSetToSeqs | StdOp::BagsSetToBag | StdOp::BagsBagUnion
+        )
+        && set.items.values().all(|when| cx.manager.is_false(when))
+    {
+        return if op == StdOp::SequencesExtSetToSeqs {
+            let empty = (Key::Tuple(Vec::new()), cx.manager.constant(true));
+            Ok(Members::new([empty], Enumeration::Unique).into())
+        } else {
+            Ok(crate::value::Function(OrderedMap::new()).into())
+        };
+    }
     let name = python_name(op);
     if op == StdOp::BitsAnd {
         return bits_and(cx, args);
