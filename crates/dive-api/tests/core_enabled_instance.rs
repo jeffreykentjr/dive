@@ -1,4 +1,4 @@
-//! ENABLED can cross INSTANCE scopes whose variable mappings preserve names.
+//! ENABLED with name-preserving or isolated INSTANCE mappings.
 #![allow(clippy::expect_used, reason = "test fixtures")]
 use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_enabled_instance.json");
@@ -131,8 +131,77 @@ fn parameter_instances_preserve_query_results_and_demand_order() {
     check_case("EnabConstInstanceError", false, true, 2);
 }
 
+fn check_fresh_case(root: &Path, file: &Path, actual: &Value) {
+    let case = file
+        .strip_prefix(root.join("conformance/corpus"))
+        .expect("corpus case");
+    let name = case
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|s| s.to_str())
+        .expect("name");
+    let path = root
+        .join("conformance/golden/tlc-2026.10.06.014338")
+        .join(case)
+        .with_extension("cfg.json");
+    let pin: Value = serde_json::from_slice(&std::fs::read(path).expect("golden")).expect("JSON");
+    let pinned = &pin["result"]["exit_code"];
+    let exit = match name {
+        "hidden_remove_two"
+        | "delayed_helper_remove_two"
+        | "delayed_let_remove_two"
+        | "delayed_let_sibling_or"
+        | "leading_helper_remove_two" => {
+            assert_eq!(pinned, 12);
+            0
+        }
+        "delayed_let_remove_two_inverse" | "leading_helper_remove_two_inverse" => {
+            assert_eq!(pinned, 0);
+            12
+        }
+        _ => pinned.as_u64().expect("exit"),
+    };
+    assert_eq!(actual["exit"], exit, "{name}: {actual}");
+    assert_eq!(actual["distinct"], 1);
+    assert_eq!(actual["depth"], 1);
+    if exit == 0 {
+        assert_eq!(actual["verdict"], "success");
+        assert_eq!(actual["generated"], 2);
+        assert_eq!(actual["code"], 2193);
+        assert!(actual["trace"].is_null());
+        return;
+    }
+    assert_eq!(actual["verdict"], "invariant-violation");
+    assert_eq!(actual["property"], "Inv");
+    assert_eq!(actual["generated"], 1);
+    assert_eq!(actual["code"], 2107);
+    assert_eq!(actual["class"], "TLC_INVARIANT_VIOLATED_INITIAL");
+    let model = SpecModel::load(
+        file,
+        &file.with_extension("cfg"),
+        &TraceOptions {
+            compat_tlc: false,
+            run: Some((0, 0)),
+            ..TraceOptions::default()
+        },
+    )
+    .expect("independent validator binds");
+    let word = TraceDoc::from_json(&actual["trace"]).expect("decodes");
+    assert!(matches!(
+        model.validate(&word).validation,
+        Validation::Valid
+    ));
+    let mut mutant = actual["trace"].clone();
+    mutant["states"][0]["values"]["b"] = json!(7);
+    let forged = TraceDoc::from_json(&mutant).expect("mutant decodes");
+    assert!(matches!(
+        model.validate(&forged).validation,
+        Validation::Invalid(_)
+    ));
+}
+
 #[test]
-fn nonidentity_and_hidden_query_contexts_remain_explicitly_refused() {
+fn only_isolated_hidden_queries_use_fresh_bindings() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = vec![
         fixture("EnabNonidentityInstance"),
@@ -149,9 +218,7 @@ fn nonidentity_and_hidden_query_contexts_remain_explicitly_refused() {
             .join("specifications");
         for entry in std::fs::read_dir(dir).expect("corpus") {
             let entry = entry.expect("entry");
-            if entry.file_name() != "root_remove_two" {
-                files.push(entry.path().join("CallbackEnabled.tla"));
-            }
+            files.push(entry.path().join("CallbackEnabled.tla"));
         }
     }
     files.sort();
@@ -166,7 +233,18 @@ fn nonidentity_and_hidden_query_contexts_remain_explicitly_refused() {
                 fp: Some(0),
                 ..CheckRequest::default()
             };
-            let report = check_file(&req).expect("check returns refusal");
+            let report = check_file_core_opts(&req, "").expect("Core");
+            let dir = file
+                .parent()
+                .and_then(Path::file_name)
+                .and_then(|s| s.to_str());
+            if file.ends_with("CallbackEnabled.tla")
+                && (dir == Some("root_remove_two")
+                    || (!compat_tlc && dir != Some("delayed_let_nested")))
+            {
+                check_fresh_case(&root, &file, &observed(&report));
+                continue;
+            }
             let value = report.to_json();
             assert_eq!(
                 value["verdict"],

@@ -43,6 +43,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Finite symbolic, compiled and occupancy safety (explicit or automatic opt-in, D-030) | Explicit state counts at termination | Core BFS | A completed symbolic search reports exact counts. Refutations report a validated witness at the shortest depth at which any violation exists; because a whole layer is checked before it is expanded, this can be another state, another invariant, or a deadlock instead of TLC's invariant, possibly at a smaller depth (`Order.tla`, #1501). Its depth can also be smaller because no deeper layer exists when it stops, while TLC and Core count the deepest level admitted before their stop (`DeepLast`, #1809). A refutation's `depth` is its counterexample's length, one more than TLC's depth when the violating state lies outside `CONSTRAINT`. Proofs are D-049. | changing evidence | opt-in | `scripts/symbolic/check_source.py` compares TLC goldens and concrete Core results; `d030_order_is_expected_divergence` in `crates/dive-cli/tests/symbolic_engine.rs` grades `Order.tla` (#1501) against the pinned TLC golden as an expected divergence and replays all three words; `crates/dive-api/tests/symbolic_violation_depth.rs` |
 | Forced Boolean formals (Core and symbolic search, D-047) | A formal already forced by an earlier conjunct is read as a cached Boolean in action position; otherwise its argument is expanded | Expand the argument in action position independent of demand order | Nominal compat keeps the same expansion and documents the count gap | changing | default on Core and symbolic search | Exact ForcedFormal count pair; UnforcedFormal agrees; unrelated observables remain required |
 | Boolean recursive predicates (Core; D-029) | Action generation expands duplicate witnesses and can demand an already-unnecessary alternative | Evaluate effect-safe Boolean predicates and count emitted successors | Nominal compat retains Boolean evaluation and documents count/short-circuit gaps | changing | default on Core | Exact ActionCount/VoteProof count pairs and pinned OrError result; unrelated observables remain required |
+| Hidden successors in ENABLED (D-027) | A lazy primed read can retain the first candidate's value | Read the current candidate | Nominal TLC mode refuses nonidentity query mappings | changing | default | B2 and B4 in the Core semantic contract, `core_enabled_instance`, `lazy_query_words` |
 | Canonical finite sets (default Core; D-028) | Set construction errors and membership can depend on prior normalization of the same TLC object | Canonical finite literal and mapped sets | Nominal compat keeps canonical producers and names unsupported comparison shapes | changing | default on Core | ADR 0153; `core_receiver_consumers` |
 | Deterministic parallel search (`--workers N`, default `auto`) | Multi-worker BFS is only approximately breadth-first: depth and counterexample length vary with worker count, so exactness needs `-workers 1` (`TLCTrace.java`; tlaplus#883) | Exact BFS results identical to TLC's single-worker run | Any worker count gives the same verdict, counts, depth and chosen shortest counterexample | preserving | **implemented** (`dive check --workers N`, WP-D3: ADR 0015's three-phase level engine; specs using `TLCSet`, live `TLCGet`, randomness, I/O or runtime name constructors under TLC order run in reported sequential mode (#122)) | ADR 0004; harness worker-invariance runs at 1, 3, 4, 8 workers and chaos; `crates/dive-check/tests/invariance.rs`; Examples `DieHard` (TLC depth 9 vs trace 7 at 4 workers); probes in `crates/dive-api/tests/fixtures/checker/tlc-probes/` |
 | Replayable randomness (`--seed`, seed always reported) | `RandomElement`/`RandomSubset`/`Randomization` are unseeded in exhaustive mode unless `-seed` is given; state counts vary per run. Draws in `Next` are seeded from the state fingerprint, whose polynomial is random unless `-fp` is given, so `-seed` alone does not replay them. A draw before `Init` can make TLC lose the counterexample (exit 12, no trace) | TLC-like: fresh seed per run, but the seed used is always reported | `--seed S` alone reproduces the run exactly at any worker count (streams keyed by seed, state fingerprint or trace number, and position); `--compat=tlc` reproduces TLC's draws bit for bit | changing (only when a seed is fixed) | implemented in `dive-stdlib` (`random`, both modes) and wired into ordinary safety checking, including actual-bound configured RandomElement and `RandomSubset`/`RandomSetOfSubsets` in `Init` and `Next` (`conformance/corpus/random-subset`); randomness combined with VIEW or SYMMETRY uniformly refuses before binding; non-VIEW configured native random targets use the ordinary per-state stream; temporal checking admits randomness fixed at start-up in constant-level definitions (validation of its violations still refuses); strict initial-predecessor replay, randomness drawn during graph capture and recovery randomness remain explicit refusals (#178/#180, D-002) | Examples `SpanningTree/SpanTreeRandom.cfg`: 1.9k to 240k distinct states without a seed, stable with `-seed 0`, golden reproduced from the first six draws; `crates/dive-stdlib/tests/fixtures/random/` (six seeds, `RndTraceAssume`, `RndLetRedraw`); D-002 |
@@ -80,6 +81,28 @@ processes (ADR 0151). Its TLC-equivalent setting is distribution off. Current
 pure safety/refusal/private-admission bounds and complete-unit retry are explicit;
 focused both-profile process/word controls do not claim broad distributed-family
 or performance qualification. It introduces no result-changing default.
+
+## D-027: Hidden successors in ENABLED
+
+Core and the symbolic strategies isolate the successor of a closed
+`ENABLED` action with one injective variable mapping. Each candidate
+supplies the primed values used by lazy actuals and `LET` definitions.
+TLC's root-variable cache can reuse a previous hidden value (B2 and B4
+in the [Core contract](developer/core/02-semantic-contract.md)). The
+default also checks those hidden assignments during independent replay.
+
+In `lazy-enabled-cache/hidden_remove_two` and `lazy-query-lifetimes/` cases
+`delayed_helper_remove_two`, `delayed_let_remove_two`, `delayed_let_sibling_or`
+and `leading_helper_remove_two`, the second choice enables the step.
+TLC reports an initial `Inv` violation (2107, exit 12, no counts).
+The default succeeds (2193, exit 0, two generated, one distinct, depth one).
+For `delayed_let_remove_two_inverse` and `leading_helper_remove_two_inverse`
+the same choice reverses that outcome. The default reports `Inv` on the
+initial state (2107, exit 12, one generated and distinct, depth one).
+Only the violation has a finite one-state word. Every word must validate.
+
+`--compat=tlc` retains the named refusal on these nonidentity mappings.
+Independent replay in that profile keeps the original TLC answers.
 
 ## D-028: Canonical finite-set construction
 

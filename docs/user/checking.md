@@ -406,7 +406,12 @@ below holds in both profiles.
   variable of the same name, including nested instances. A query body may call
   recursive operators and functions when the compiled plan has no effects and
   no call reaches a nested `ENABLED` or composition.
-- These refuse: hidden or renamed instance variables, instance queries inside
+- In the default profile, a single closed `ENABLED` action may use renamed
+  variables if each maps directly and consistently to a distinct root
+  variable. Primed arguments and local definitions see the current candidate
+  ([D-027](../tlc-differences.md#d-027-hidden-successors-in-enabled)).
+  `--compat=tlc` still refuses these renamed queries.
+- Core refuses other hidden variable mappings, instance queries inside
   an initial predicate, state-dependent configuration operator overrides,
   query bodies with effects or nested queries, and recursive calls in a plan
   with any effect.

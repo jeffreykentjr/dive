@@ -438,8 +438,7 @@ call, is `Maybe`. Folding keeps the expression's value.
 
 **Not yet.** These need further demand-order or hidden-query lifetime support:
 - the demand-order analysis proper;
-- the B2 and B4 cache rules, which need hidden variables under an
-  `INSTANCE` query (still refused, §5.5, so D-027 is not yet observable);
+- callers that capture a hidden query variable from another scope (§5.5);
 - streaming a lazy filter as a quantifier or `CHOOSE` domain with
   short-circuit.
 
@@ -782,13 +781,14 @@ stripped:
   substitution scopes using the generator's variable-target resolution. TLC's
   branch cutoff cannot change such a variable lookup. Constants remain visible
   across the cutoff, and existing lazy compilation preserves their demand order.
+- **Isolated queries.** In the default profile, `Ir::isolated_query_renaming`
+  proves a direct, injective mapping in every use of one module. It checks
+  the one queried action and follows its helpers to exclude caller captures.
+  The fresh successor buffer then has a separate slot for each hidden name.
+  Primed reads use the current candidate (B2 and B4, D-027).
 - **Refused:**
-  - Hidden variables and nonidentity variable substitutions inside an instance.
-    TLC's `Context.branch` hides outer substitutions from primed lookups
-    (`02-semantic-contract.md` B3, open question 8). Its lazy cache also reuses
-    stale values across hidden variables (B2, corpus `lazy-enabled-cache`; B4,
-    `lazy-query-lifetimes`). All instance controls in those corpora and in
-    `lazy-enabled-capture` remain refused in both profiles.
+  - Other nonidentity variable substitutions, including aliases and nested
+    queries. The nominal TLC profile retains the name requirement.
   - Instance queries in an initial predicate: the current query buffer requires
     an established source state. This is a static refusal, allowing `auto` to
     select the reference engine before search.
@@ -818,9 +818,9 @@ with seed 0, fingerprint 0, one worker and final liveness checking gives:
 
 The lazy case leaves `1 \div 0` undemanded; the error case demands it only
 at the second state. Independent trace validation accepts both failing words
-and rejects forged state/error endings. The test retains 33 existing hidden
-instance controls plus nonidentity and initial-context controls (70 refusal
-cells). Seven rejected source controls additionally pin the frontend boundary:
+and rejects forged state/error endings. The corpus tests check the default
+answers and the named refusals for aliases, nested queries and initial
+contexts. Seven rejected source controls additionally pin the frontend boundary:
 constant and operator actuals that capture root state, primed state or hidden
 state fail SANY's level-zero requirement (TLC code 3002, exit 150). Forwarding
 through an instance formal retains the constraint at its application. Both
@@ -992,10 +992,8 @@ Next (M1, stream 2), from the census:
      111 generated, depth 5 with the pinned TLC, the reference engine and the
      core.
    - **Done: `ENABLED`** (§5.5), including constant/operator instance
-     parameters with proved identity variable mappings. Next: hidden and
-     nonidentity instance variables, with TLC's branch cutoff (B3) in both
-     profiles and the B2/B4 cache rules under `--compat=tlc` (register D-027
-     when the approved sound default becomes observable).
+     parameters with proved identity variable mappings. The default also admits
+     isolated hidden successor variables (D-027, §5.5).
    - **EWD998PCal**, safety with its constraint and without its properties
      and alias, now runs in the core with the reference engine's counts:
      321,370 distinct, 2,808,396 generated, depth 47. M3, indicative, load

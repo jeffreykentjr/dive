@@ -2692,9 +2692,9 @@ impl Compiler<'_> {
     ///
     /// An instance environment is supported when its variable substitutions
     /// resolve to the same root variables by name. TLC's branch cutoff then
-    /// leaves every primed lookup unchanged, and no hidden candidate state
-    /// requires the B2/B4 lazy-cache machinery. Other variable substitutions
-    /// remain refused.
+    /// leaves every primed lookup unchanged. A single isolated query
+    /// can also use an injective renaming of its hidden successors.
+    /// Re-evaluate lazy reads against each assignment (D-027).
     fn enabled(
         &mut self,
         a: Option<ExprId>,
@@ -2719,7 +2719,7 @@ impl Compiler<'_> {
         let step = std::mem::replace(&mut self.step, false);
         let cache = std::mem::take(&mut self.def_cache);
         let g = (|| {
-            self.enabled_substs()?;
+            self.enabled_substs(a)?;
             let action = self.g(a, env)?;
             if let Some(sub) = sub {
                 let (same, free, plain) = self.changed_test(sub, env)?;
@@ -2746,9 +2746,9 @@ impl Compiler<'_> {
         })
     }
 
-    /// Proves that hiding outer variable substitutions at an ENABLED branch
-    /// changes no variable lookup. Constants are not hidden by TLC's cutoff.
-    fn enabled_substs(&mut self) -> Result<(), Error> {
+    /// Proves that each hidden variable has its own slot. The query
+    /// assigns a fresh successor, preserving the caller's current values.
+    fn enabled_substs(&mut self, action: ExprId) -> Result<(), Error> {
         if self.substs.is_empty() {
             return Ok(());
         }
@@ -2763,12 +2763,26 @@ impl Compiler<'_> {
                 "ENABLED in an INSTANCE with a state-dependent configured operator (M1 core)",
             ));
         }
+        let isolated = if self.m.heap.store().semantics().hidden_queries
+            == crate::store::HiddenQueries::Fresh
+        {
+            self.ir.isolated_query_renaming(Some(action))
+        } else {
+            None
+        };
         for subst in self.substs.clone() {
             let decl = self.ir.decl(subst.decl);
             if !decl.variable {
                 // Source constant/operator actuals are level zero, including
                 // formal forwarding. Configuration bypasses were refused above.
                 // Query effects and unknown calls are checked after generation.
+                continue;
+            }
+            if let Some(dest) = isolated.as_ref().and_then(|slots| slots.get(&subst.decl))
+                && subst.depth == 0
+                && let Ok(Arg::Expr { expr, .. }) = subst.value
+                && matches!(self.ir.expr(expr), Expr::Var {var, primed:false} if var==dest)
+            {
                 continue;
             }
             let root = self

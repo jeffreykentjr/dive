@@ -114,6 +114,25 @@ fn reached_lexical_lifetimes_match_primary_in_both_transport_paths() {
     ]);
 }
 
+fn fresh_violation(name: &str, pinned: bool) -> bool {
+    match name {
+        "hidden_remove_two"
+        | "membership_argument_remove_two"
+        | "delayed_helper_remove_two"
+        | "delayed_let_remove_two"
+        | "delayed_let_sibling_or"
+        | "leading_helper_remove_two" => {
+            assert!(pinned);
+            false
+        }
+        "delayed_let_remove_two_inverse" | "leading_helper_remove_two_inverse" => {
+            assert!(!pinned);
+            true
+        }
+        _ => pinned,
+    }
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one primary and forged word matrix keeps every transport outcome together"
@@ -133,6 +152,13 @@ fn check_words(cases: &[(&str, &str, bool)]) {
                 .join(name)
         };
         for options in [BindOptions::tlc(), BindOptions::dive()] {
+            // Keep every pinned TLC answer. In the default profile, the
+            // second candidate can supply its own cut even for a lazy read.
+            let violation = if options.eval.is_tlc() {
+                violation
+            } else {
+                fresh_violation(name, violation)
+            };
             let analysis = dive_sema::analyze_file(
                 &fixture.join("CallbackEnabled.tla"),
                 &dive_sema::Options::default(),

@@ -66,6 +66,22 @@ pub enum StateRef {
 }
 
 impl StateRef {
+    /// The replay cache must not reuse a result when an isolated query's
+    /// hidden assignments have changed (D-027). The pinned TLC profile
+    /// and ordinary evaluator keep their root-only cache inclusion.
+    fn replay_agrees(&self, cached: &Self) -> bool {
+        let (Self::Named(now), Self::Named(before)) = (self, cached) else {
+            return true;
+        };
+        Arc::ptr_eq(now, before)
+            || now.context.upgrade().is_some_and(|core| {
+                core.opts.is_tlc() || core.ir.isolated_query_renaming(None).is_none()
+            })
+            || before
+                .assignments()
+                .all(|(name, value)| now.get(name) == Some(value))
+    }
+
     /// TLC's `TLCState.isSubset`: assigned root variables in the cached state
     /// have the same value here. Hidden query names do not invalidate a lazy
     /// value; this observable cache behavior matters across ENABLED candidates.
@@ -590,6 +606,7 @@ impl Thunk {
         (c.domain == domain
             && st.s0.includes(&c.s0)
             && st.s1.includes(&c.s1)
+            && (domain == 0 || (st.s0.replay_agrees(&c.s0) && st.s1.replay_agrees(&c.s1)))
             && control::equivalent(st.control, c.control))
         .then(|| c.val.clone())
     }

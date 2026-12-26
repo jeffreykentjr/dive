@@ -628,8 +628,20 @@ pub struct Semantics {
     /// (D-060, the default profile): the answer is TRUE. Off, the read of
     /// the unassigned variable fails, as TLC's does.
     pub free_primes: bool,
+    /// Fresh candidate bindings for isolated instance queries (D-027).
+    pub hidden_queries: HiddenQueries,
     /// Which EXCEPT update supplies a local operator's `@`.
     pub except_at: ExceptAtBinding,
+}
+
+/// Which hidden INSTANCE environments can be used for ENABLED.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HiddenQueries {
+    /// Only mappings which preserve the original variable names.
+    #[default]
+    IdentityOnly,
+    /// Also isolate each successor in a closed, injective query (D-027).
+    Fresh,
 }
 
 /// The binding of `@` in a local operator.
@@ -653,6 +665,7 @@ impl Semantics {
             tlc_comparisons: true,
             tlc_exploration: true,
             free_primes: false,
+            hidden_queries: HiddenQueries::IdentityOnly,
             except_at: ExceptAtBinding::Caller,
         }
     }
