@@ -329,10 +329,17 @@ family. A member set whose members depend on the state is refused with
 covering every variable, are accepted. A `CONSTRAINT` limits which states are
 expanded; invariants are still checked on every emitted state, so an excluded
 state can end a counterexample. `SYMMETRY` over up to six model values is
-supported: the search runs on labeled states and the report counts symmetry
-classes. `Init`, the constraint, the invariants and the actions must be symmetric on
+supported. The report counts symmetry classes. `Init`, the constraint, the invariants and the actions must be symmetric on
 every state whose fields hold real values; an asymmetric one is refused as
 `asymmetric Init, constraint or invariant` or `asymmetric action witnesses`.
+
+For a single safety search with four to six interchangeable indices and
+one or two bits per index, `symbolic` can keep just one state per class.
+It sorts the indexed fields after each step. A finding is checked again
+with the original labels to reconstruct a shortest trace. The
+`reachable_bdd_nodes` field measures the diagram actually searched.
+Wider layouts, permutations of stored values, retained searches and
+predicate output still use labeled states.
 
 ## Search the reachable states
 
