@@ -279,30 +279,33 @@ fn validate_trace_evaluates_only_after_replay() -> Result<(), Box<dyn std::error
 
     let spec = temp_file(
         "Inspect.tla",
-        r"---- MODULE Inspect ----
+        r#"---- MODULE Inspect ----
 EXTENDS Naturals, TLC
-VARIABLE n
-Init == n = 0
-Next == n' = n + 1
+VARIABLES n, k
+Init == n = 0 /\ k = 4
+Next == n' = n + 1 /\ UNCHANGED k
 Inv == n < 2
 Shift == 0
 Read == n
 Plus == n + Shift
-Pair == <<Read, Inv>>
+Pair == <<Read, Inv, k>>
 Apply(x) == x
 Loud == PrintT(n)
+Silent == TRUE
+Indirect == Silent /\ Inv
+Where == TLCGet("level") + n
 Broken == 1 \div (2 - n)
 Always == []Inv
 ====
-",
+"#,
     );
     std::fs::write(
         spec.with_extension("cfg"),
-        "CONSTANT Shift = 4\nCONSTANT Read <- Plus\nINIT Init\nNEXT Next\nINVARIANT Inv\n",
+        "CONSTANT Shift = 4\nCONSTANT Read <- Plus\nCONSTANT Silent <- Loud\nINIT Init\nNEXT Next\nINVARIANT Inv\n",
     )?;
     let trace = temp_file(
         "inspect.json",
-        r#"{"vars":["n"],"counterexample":{"state":[[1,{"n":0}],[2,{"n":1}],[3,{"n":2}]],"action":[]}}"#,
+        r#"{"vars":["k","n"],"counterexample":{"state":[[1,{"k":4,"n":0}],[2,{"k":4,"n":1}],[3,{"k":4,"n":2}]],"action":[]}}"#,
     );
     let file = spec.to_string_lossy();
     let word = trace.to_string_lossy();
@@ -331,15 +334,17 @@ Always == []Inv
     assert_eq!(
         result["evaluations"],
         json!([
-            {"Pair":{"seq":[4,true]},"Read":4,"Shift":4},
-            {"Pair":{"seq":[5,true]},"Read":5,"Shift":4},
-            {"Pair":{"seq":[6,false]},"Read":6,"Shift":4}
+            {"Pair":{"seq":[4,true,4]},"Read":4,"Shift":4},
+            {"Pair":{"seq":[5,true,4]},"Read":5,"Shift":4},
+            {"Pair":{"seq":[6,false,4]},"Read":6,"Shift":4}
         ])
     );
     let out = run(claim, &["--eval", "Read", "--output", "human"]);
     assert!(out.status.success(), "{out:?}");
     assert!(String::from_utf8(out.stdout)?.contains("State 3\n  Read = 6"));
-    for name in ["Missing", "Apply", "Next", "Always", "Loud", "Broken"] {
+    for name in [
+        "Missing", "Apply", "Next", "Always", "Loud", "Indirect", "Where", "Broken",
+    ] {
         let out = run(claim, &["--eval", "Inv", "--eval", name]);
         assert_eq!(out.status.code(), Some(3), "{name}: {out:?}");
         let result: Value = serde_json::from_slice(&out.stdout)?;

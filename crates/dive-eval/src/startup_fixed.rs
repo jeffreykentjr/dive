@@ -185,7 +185,7 @@ impl Evaluator {
     /// ```
     #[must_use]
     pub fn impure_after_startup(&self, expr: ExprId) -> bool {
-        self.startup_walk(expr, Ctx::Unknown)
+        self.startup_walk(expr, Ctx::Unknown, false)
     }
 
     /// [`Self::impure_after_startup`] for `expr` evaluated in `scope`: a
@@ -204,17 +204,36 @@ impl Evaluator {
     /// ```
     #[must_use]
     pub fn impure_after_startup_in(&self, expr: ExprId, scope: &Scope) -> bool {
-        self.validate_scope(scope).is_err() || self.startup_walk(expr, Ctx::Env(scope.env.clone()))
+        self.validate_scope(scope).is_err()
+            || self.startup_walk(expr, Ctx::Env(scope.env.clone()), false)
+    }
+
+    /// Like [`Self::impure_after_startup`], also refusing checker queries
+    /// such as `TLCGet("level")`. A recorded state has no live search host
+    /// from which to recover these values.
+    ///
+    /// ```
+    /// # fn example(ev: &dive_eval::Evaluator, e: dive_ir::ExprId) {
+    /// let needs_host = ev.impure_on_trace(e);
+    /// # let _ = needs_host;
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn impure_on_trace(&self, expr: ExprId) -> bool {
+        self.startup_walk(expr, Ctx::Unknown, true)
     }
 
     #[allow(
         clippy::too_many_lines,
         reason = "one worklist walk; its cases share the reach closure and the work list"
     )]
-    fn startup_walk(&self, expr: ExprId, root: Ctx) -> bool {
+    fn startup_walk(&self, expr: ExprId, root: Ctx, trace: bool) -> bool {
         let ir = self.ir();
         let core = &self.core;
-        let trust = !self.impure_redirect();
+        // A literal level query is pure during a search. For a trace,
+        // walk even statically pure nodes and withhold the literal-key
+        // exemption in `opref_impure`.
+        let trust = !trace && !self.impure_redirect();
         let impure = |e: ExprId| {
             !trust
                 || ir
@@ -388,7 +407,7 @@ impl Evaluator {
                             .is_none_or(|&d| reach(d, as_arg, work)),
                         op => opref_impure(op, key, work, &mut |d, work| reach(d, as_arg, work)),
                     };
-                    if src(callee, key, false, &mut work) {
+                    if src(callee, if trace { None } else { key }, false, &mut work) {
                         return true;
                     }
                     for a in args {

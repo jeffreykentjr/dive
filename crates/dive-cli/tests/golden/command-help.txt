@@ -42,7 +42,7 @@ COMMANDS:
                 [--config FILE.cfg] [--compat=tlc] [--store fp|exact] [--output human|json]
     dive simulate <FILE.tla> --traces N [--generate] [--exit-codes native|tlc] [--depth N] [--seed N] [--aril N] [--stats none|basic] [--time-limit DURATION|none] [--max-memory BYTES|auto|none] [--compat=tlc] [--output human|json]
     dive dfid <FILE.tla> --max-level N [--compat=tlc] [--seed N] [--worker-seeds S,...] [--time-limit DURATION|none] [--max-memory BYTES|auto|none] [--output human|json]
-    dive validate-trace <FILE.tla> [--trace TRACE.json] [--inputs RUN.json] [--config FILE.cfg] [--claim ENDING] [--sample | --repair (experimental)]
+    dive validate-trace <FILE.tla> [--trace TRACE.json] [--inputs RUN.json] [--config FILE.cfg] [--claim ENDING] [--eval NAME]... [--sample | --repair (experimental)]
                [--compat=tlc] [--symmetry-liveness unreduced|refuse|tlc] [--seed N] [--fp N] [-deadlock] [--output human|json] [--library-path DIR]... [--module-path DIR]...
 
     Eligible ordinary temporal checks use deterministic completed-level checks in the dive
@@ -244,12 +244,13 @@ for version/AST limits and JSON reports.
 
 === dive validate-trace --help ===
 USAGE: dive validate-trace FILE.tla [--trace TRACE.json] [--inputs RUN.json]
-                                [--config FILE.cfg] [--claim ENDING] [--sample | --repair (experimental)]
+                                [--config FILE.cfg] [--claim ENDING] [--eval NAME]... [--sample | --repair (experimental)]
                                 [--compat=tlc] [--symmetry-liveness unreduced|refuse|tlc]
                                 [--seed N] [--fp N] [--java-time MS] [-deadlock]
                                 [--output human|json] [--library-path DIR]... [--module-path DIR]...
 
 Independently validate a counterexample against its specification.
+--eval NAME evaluates a pure constant or state definition at each validated state. Repeat for more definitions. Unavailable with --sample or --repair.
 --repair (experimental) searches for short replacement paths for a named periodic word and requires --output json.
 
 === dive explain --help ===
