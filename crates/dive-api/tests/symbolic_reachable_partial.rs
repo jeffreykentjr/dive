@@ -958,3 +958,38 @@ fn a_lazy_let_predicate_keeps_its_failure_in_a_property_proof() -> Checked {
     assert_eq!(text(&row, "reason"), NO_WITNESS, "{row:?}");
     Ok(())
 }
+
+/// The declared layout admits x = 2, but the toggle never reaches it.
+/// The ELSE arm reads an integer as a conjunct only when x = 2 (#2166).
+#[test]
+fn a_boolean_error_in_an_unreached_assignment_arm_does_not_stop_search() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES x, y, s
+TypeOK == x \in 0..2 /\ y \in 0..2 /\ s \in 0..1
+Init == x = 0 /\ y = 0 /\ s = 0
+Next == /\ x' = 1 - x
+        /\ s' = s /\ y' = IF x # 2 THEN (y + 1) % 3 ELSE y /\ s = 0
+Safe == y < 2
+====";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n";
+    let folder = Folder::new("unreached-if", module, cfg)?;
+    let (status, row) = folder.exact(Strategy::Symbolic)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    for (key, count) in [("generated", 7_u64), ("distinct", 6), ("depth", 6)] {
+        assert_eq!(row.get(key), Some(&Json::from(count)), "{key}: {row:?}");
+    }
+
+    let reached = Folder::new("reached-if", &module.replace("x # 2", "x # 1"), cfg)?;
+    let (status, row) = reached.exact(Strategy::Symbolic)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "expected a Boolean expression");
+    assert_eq!(reached.core()?["verdict"], "evaluation-error");
+
+    let bad = Folder::new("violated-if", module, &format!("{cfg}INVARIANT Safe\n"))?;
+    let (status, row) = bad.exact(Strategy::Symbolic)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(row.get("depth"), Some(&Json::from(3_u64)));
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    bad.replay()
+}
