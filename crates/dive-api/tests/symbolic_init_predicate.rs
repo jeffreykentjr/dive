@@ -320,3 +320,53 @@ Bad == x # 1
     }
     Ok(())
 }
+
+/// An empty frontier contributes no layer. A nonempty frontier that the
+/// constraint rejects still contributes its one initial layer.
+#[test]
+fn an_empty_predicate_differs_from_an_excluded_state() -> Checked {
+    let dir = folder("excluded")?;
+    let source = r"---- MODULE Grid ----
+EXTENDS Integers
+VARIABLE x
+TypeOK == x \in 0..1
+Init == PRED
+Next == UNCHANGED x
+Exclude == x=2
+====";
+    for (init, expected) in [(r"x=0 /\ x=1", 0_u64), ("x=0", 1)] {
+        write(
+            &dir.0,
+            &source.replace("PRED", init),
+            &format!("{CONFIG}CONSTRAINT Exclude\n"),
+        )?;
+        for ordered in [true, false] {
+            let mut request = CheckRequest::new(
+                dir.0.join("Grid.tla"),
+                dir.0.join("Grid.cfg"),
+                Strategy::Symbolic,
+            );
+            request.proof_key = ProofKey::None;
+            request.type_invariant = Some("TypeOK".to_owned());
+            request.ablation.order_by_path = ordered;
+            request.ablation.single_partition = !ordered;
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+            assert!(
+                matches!(outcome, Outcome::Done(Status::Success)),
+                "{outcome:?}: {rows:?}"
+            );
+            let [row] = rows.as_slice() else {
+                return Err(format!("expected one result, got {rows:?}").into());
+            };
+            for (key, count) in [
+                ("distinct", 0),
+                ("generated", expected),
+                ("depth", expected),
+            ] {
+                assert_eq!(row.get(key), Some(&Json::from(count)), "{init}: {row:?}");
+            }
+        }
+    }
+    Ok(())
+}
