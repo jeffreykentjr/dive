@@ -61,7 +61,7 @@ fn dive(folder: &Path, args: &[&str]) -> std::io::Result<(i32, String, String)> 
 
 /// The CLI reports a constant FALSE action constraint through the same
 /// startup diagnostic as Core. An excluded successor can still violate
-/// TypeOK, but a constraint TLC never reads cannot raise an error.
+/// `TypeOK`, but a constraint TLC never reads cannot raise an error.
 #[test]
 fn symbolic_action_constraints_are_read_on_eligible_steps() -> Checked {
     const CASES: &str = "symbolic-action-partials/specifications/ActionRead";
