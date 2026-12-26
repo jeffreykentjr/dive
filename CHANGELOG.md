@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- A symbolic message set can declare a field as `SUBSET Voters` without listing every possible quorum.
 - Symbolic checks can send, collect and filter messages whose fields include a set chosen from a finite family of quorums.
 - A symbolic or compiled search can read a variable ranging over a finite family of sets and assign a set computed from the current state.
 

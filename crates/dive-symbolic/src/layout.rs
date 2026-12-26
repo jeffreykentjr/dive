@@ -181,6 +181,13 @@ fn visit(cx: &mut Cx<'_>, expr: ExprId, found: &mut Types) -> Result<(), Error> 
                 } else {
                     bound
                 };
+                // Both x \subseteq S and x \in SUBSET S need the same
+                // individual record keys for the membership bits.
+                let bound = match &bound {
+                    Value::PowerSet(set) => eval::records::record_choices(cx, &set.domain)?
+                        .map_or(bound, Value::powerset),
+                    _ => bound,
+                };
                 found.insert(var, bound);
                 Ok(())
             }

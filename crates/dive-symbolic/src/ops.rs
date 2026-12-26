@@ -772,7 +772,11 @@ fn over_records(
 ///
 /// A refusal unless both are sets with members of one kind.
 pub fn subset(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> {
-    let (Value::Members(a), Value::Members(b)) = (left, right) else {
+    let a = records::record_choices(cx, left)?;
+    let b = records::record_choices(cx, right)?;
+    let (Value::Members(a), Value::Members(b)) =
+        (a.as_ref().unwrap_or(left), b.as_ref().unwrap_or(right))
+    else {
         return Err(Error::refusal("subset of non-set"));
     };
     comparable([a.items.keys(), b.items.keys()])?;
