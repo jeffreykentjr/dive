@@ -368,6 +368,11 @@ fn primed_fields_and_binder_domains_give_replayable_words() -> Checked {
             assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
             assert_eq!(row.get("depth"), Some(&Json::from(2_u64)));
             folder.replay()?;
+            let file = std::fs::read_to_string(folder.file("word.json"))?;
+            let mut changed: serde_json::Value = serde_json::from_str(&file)?;
+            changed["states"][1]["values"]["x"] = serde_json::json!(0);
+            let source = Revision::new(folder.file("Model.tla"), folder.file("Model.cfg"));
+            assert!(symbolic::validate_trace(&source, &json(&changed), Replay::Default).is_err());
         }
     }
     Ok(())
@@ -377,7 +382,7 @@ fn primed_fields_and_binder_domains_give_replayable_words() -> Checked {
 fn another_branch_cannot_supply_a_missing_primed_value() -> Checked {
     let folder = primed_record(
         "primed-missing",
-        r"(x'=1 \/ UNCHANGED <<r>>) /\ x'#0 /\ UNCHANGED <<r>>",
+        r"(x'=0 \/ UNCHANGED <<r>>) /\ x'#0 /\ UNCHANGED <<r>>",
         "x=0",
     )?;
     refused(

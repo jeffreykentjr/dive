@@ -268,11 +268,7 @@ pub fn ground(model: &mut State, expr: ExprId, env: &Env) -> Result<WValue, Erro
     read_ground(model, expr, Scope::state(env))
 }
 
-pub(super) fn read_ground(
-    model: &mut State,
-    expr: ExprId,
-    env: Scope<'_>,
-) -> Result<WValue, Error> {
+fn read_ground(model: &mut State, expr: ExprId, env: Scope<'_>) -> Result<WValue, Error> {
     let values = read_value(model, expr, env)?;
     match values.get_index(0) {
         Some((only, guard)) if values.len() == 1 && model.manager.is_true(guard) => {
