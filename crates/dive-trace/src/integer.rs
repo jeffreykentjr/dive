@@ -339,3 +339,50 @@ pub(super) fn holds(m: &Model, pred: &Pred, st: &St) -> Option<bool> {
 pub(super) fn enabled(m: &Model, pred: &Pred, source: &State) -> Option<bool> {
     prove(m, pred, source, Target::Enabled)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Linear, Relation, Test, decide};
+
+    #[test]
+    fn affine_partitions_match_exhaustive_small_bounds() {
+        let mut seed = 259_u32;
+        let mut draw = |limit| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) % limit
+        };
+        for _ in 0..2048 {
+            let tests = std::array::from_fn::<_, 3, _>(|_| {
+                let a = i128::from(draw(13)) - 6;
+                let b = i128::from(draw(41)) - 20;
+                let rel = match draw(6) {
+                    0 => Relation::Eq,
+                    1 => Relation::Ne,
+                    2 => Relation::Le,
+                    3 => Relation::Lt,
+                    4 => Relation::Ge,
+                    _ => Relation::Gt,
+                };
+                Test(Linear(a, b), rel)
+            });
+            // Every nonconstant root is in [-20, 20]. Values at ±21
+            // represent both infinite tails, even for strict inequalities.
+            let holds = |n| tests.iter().all(|t| t.holds(n) == Some(true));
+            for natural in [false, true] {
+                let mut domain = (if natural { 0 } else { -21 })..=21;
+                assert_eq!(
+                    decide(&tests, natural, false),
+                    Some(domain.clone().any(holds))
+                );
+                assert_eq!(decide(&tests, natural, true), Some(domain.all(holds)));
+            }
+        }
+    }
+
+    #[test]
+    fn out_of_range_partition_arithmetic_declines() {
+        let huge = Test(Linear(-1, i128::MAX), Relation::Eq);
+        assert_eq!(decide(&[huge], false, false), None);
+        assert!(Linear(i128::MAX, 0).scale(2).is_none());
+    }
+}

@@ -143,6 +143,22 @@ The lasso back edge in a trace document is zero-based; the checker summary's
 `back_to` is one-based. Validate the trace document rather than rebuilding a
 lasso from displayed states.
 
+### Integer quantifiers
+
+In the default profile, the validator can check a predicate of the form
+`\E n \in Nat : P` or `\A n \in Int : P` with either domain. The body
+can compare linear integer expressions using conjunctions, for example
+`2*n > x /\ x' = n`. Each comparison changes truth only at the root
+of the difference between its two sides. The validator checks the integer
+points on either side and any exact equality, along with zero. It uses
+the concrete trace values and does not call the solver.
+
+To check a deadlock this way, the model must have one variable and an
+existential action that assigns it the chosen integer. All other conditions
+must use the current state and the bound integer alone. Nested quantifiers,
+nonlinear expressions and arithmetic beyond the validator's checked range
+can prevent replay.
+
 ### Deeply nested predicates on a periodic word
 
 During one validation, Dive reuses completed source inspections when the expression, analysis mode and retained pure bindings match. This helps heavily nested predicates and action families with many parameters. It still evaluates each actual transition, enabledness condition and temporal property on the supplied word. On the KIP-996 election witness this lets the native validator check all 255 fairness instances and the complete false-property set within the existing work limit. [Reproduction and controls](../developer/large-models.md#a-fair-counterexample-in-the-released-kafka-model)

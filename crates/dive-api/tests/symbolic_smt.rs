@@ -108,3 +108,23 @@ fn empty_products_still_check_the_kind_of_the_candidate() {
         }
     }
 }
+
+#[test]
+fn grouped_integer_choices_do_not_need_a_finite_enumeration() {
+    let source = SOURCE
+        .replace("EXTENDS Naturals", "EXTENDS Integers")
+        .replace(
+            "rung < 3 /\\ rung' = rung + 1",
+            r"\E i,j \in Nat : i+j=rung /\ rung'=j",
+        )
+        .replace("rung < 2", r"\E a \in Int, b \in Nat : a+b = rung");
+    assert!(source.contains("i+j=rung"));
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Low\n";
+    let queries = obligations(&source, cfg, 1);
+    assert!(queries.contains(&(Question::Violation("Low".to_owned()), 1)));
+    assert!(queries.contains(&(Question::Deadlock, 0)));
+    assert!(
+        !queries.iter().any(|(q, _)| *q == Question::Fault),
+        "{queries:?}"
+    );
+}

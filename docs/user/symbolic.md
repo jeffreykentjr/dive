@@ -780,6 +780,18 @@ the invariants, and for deadlock when the configuration asks. The verdict is
 `bounded-safe`, `invariant-violation` or `deadlock`. A counterexample is
 reported only after the independent trace validator has replayed it.
 
+The SMT strategy can quantify over the integers and natural numbers in a
+predicate, for example `\A i \in Int : \E j \in Nat : j > i`. It can also
+check actions such as `\E n \in Nat : n > x /\ x' = n`. Each step can
+choose a different integer. Checking for deadlock considers every possible
+choice, including values the trace has never visited. A list of bounds
+over integers can be written together, as in `\E i, j \in Nat : i + j = x`.
+This does not make an infinite set enumerable for other operations.
+
+A quantified formula can exhaust the solver's resources. A solver witness
+also needs [independent replay](traces.md#integer-quantifiers). When replay
+cannot decide an infinite bound, the result is `inconclusive`.
+
 With `--prove-inductive`, dive checks that the initial states satisfy the
 configured invariants and that no step leaves them. Each variable needs a type
 conjunct in an invariant, `x \in S` or `x \subseteq S`, which gives the states
