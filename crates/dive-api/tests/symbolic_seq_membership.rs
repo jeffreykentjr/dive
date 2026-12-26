@@ -3,6 +3,7 @@
 use crate::symbolic_golden;
 
 use dive_api::symbolic::Status;
+use dive_symbolic::Json;
 use symbolic_golden::Checked;
 
 const CORPUS: &str = "symbolic-seq-membership";
@@ -23,6 +24,7 @@ fn bounded_paths_match_tlc() -> Checked {
 #[test]
 fn a_failing_operand_of_an_empty_sequence_is_not_success() -> Checked {
     for (name, set) in [
+        ("seq-of-powersets", r"Seq(SUBSET [ext : Seq({1 \div 0})])"),
         ("seq-of-seq", r"Seq(Seq({1 \div 0}))"),
         ("seq-of-functions", r"Seq([{1 \div 0} -> Nat])"),
         ("seq-of-range", r"Seq(Seq((1 \div 0)..2))"),
@@ -37,5 +39,53 @@ fn a_failing_operand_of_an_empty_sequence_is_not_success() -> Checked {
         assert_ne!(core["verdict"], "success", "{set}: {core}");
         assert_eq!(status, Status::Unsupported, "{set}: {row:?}");
     }
+    Ok(())
+}
+
+#[test]
+fn membership_in_powersets_of_sequence_records_checks_each_member() -> Checked {
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\nCHECK_DEADLOCK FALSE\n";
+    let template = r"---- MODULE Model ----
+EXTENDS Integers, Sequences, FiniteSets
+VARIABLE x
+TypeInvariant == x \in 0..2
+Init == x = 0
+Next == x < 2 /\ x' = x+1
+Entry == [ext : Seq(0..1)]
+Entries == SUBSET Entry
+Inv == PROP
+====
+";
+    for predicate in [
+        r"{[ext |-> <<0,x%2>>]} \in Entries",
+        r"{[ext |-> <<x>>]} \in SUBSET [ext : Seq(Nat)]",
+        r"{<<j>> : j \in 0..x} \in SUBSET Seq(Nat)",
+        r"x<3 \/ {} \in SUBSET Seq({1 \div 0})",
+    ] {
+        let module = template.replace("PROP", predicate);
+        let (_, status, row) = symbolic_golden::inline("seq-power-safe", &module, cfg)?;
+        assert_eq!(status, Status::Success, "{predicate} {row:?}");
+        for key in ["generated", "distinct", "depth"] {
+            assert_eq!(row.get(key), Some(&Json::from(3_u64)), "{row:?}");
+        }
+    }
+    for predicate in [
+        r"{[ext |-> <<0,x>>]} \in Entries",
+        r"{<<j>> : j \in 0..x} \in SUBSET Seq(0..1)",
+    ] {
+        let module = template.replace("PROP", predicate);
+        let (_, status, row) = symbolic_golden::inline("seq-power-bad", &module, cfg)?;
+        assert_eq!(status, Status::Violation, "{predicate} {row:?}");
+        assert_eq!(row.get("trace_validated"), Some(&Json::from(true)));
+        assert_eq!(row.get("depth"), Some(&Json::from(3_u64)));
+        assert_eq!(
+            row.get("ending").and_then(|end| end.get("name")),
+            Some(&Json::from("Inv"))
+        );
+    }
+    let invalid = template.replace("PROP", r"0 \in SUBSET Nat");
+    let (_, status, row) = symbolic_golden::inline("seq-power-invalid", &invalid, cfg)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(row.get("reason"), Some(&Json::from("subset of non-set")));
     Ok(())
 }

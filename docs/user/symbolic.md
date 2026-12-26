@@ -269,6 +269,12 @@ the state, such as `IF Dir.Dirty THEN [Dir EXCEPT !.Dirty = FALSE] ELSE Dir`;
 alternatives of different scalar kinds make a value of either kind, but
 comparing such a value with a scalar of another kind is refused by name, and
 so is an `IF` between a set or function and a scalar.
+A finite set can be checked against a powerset without listing all
+subsets. For example, `seen \in SUBSET [ext : Seq(Nat)]` checks each
+member of `seen` as a record and each entry of its `ext` sequence as a
+natural number. Even when `seen` is empty, an error evaluating a set
+operand still stops the check.
+
 A quantifier or set builder may range over `SUBSET S` for a finite set of
 scalars `S`, even one that depends on the state, as in `\E S \in SUBSET
 who_is_on_bank[b]`: it walks every subset of the members `S` can have, each
