@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic checks can finish recursive predicates whose base case uses short-circuit disjunction, conjunction or implication.
 - Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.
 - `--init NAME` and `--next NAME` check other initial and next-state predicates than the configuration names, for `dive check` and the symbolic strategies, and `dive validate-trace` replays with them. Both together replace a `SPECIFICATION`, except one with fairness under a `PROPERTY`, which is refused.
 - `--strategy symbolic-path --compat=tlc` refuses a non-tuple membership test on an empty Cartesian product read through `EXCEPT` or `:>`. It could report success where TLC stops with an error.
