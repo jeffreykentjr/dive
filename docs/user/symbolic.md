@@ -220,8 +220,9 @@ absent. For a stored log, an update such as
 For a top-level variable with an inferred layout, the checker can also
 store a map with gaps. Starting with `f = <<>>`, for example, a step
 `f' = f @@ (4 :> <<>>)` leaves only key 4 present, and its result is the
-empty tuple. A later assignment `f' = (2 :> 7)` removes key 4. The
-layout holds at most 256 integer keys with up to 255 scalar results
+empty tuple. A later assignment `f' = (2 :> 7)` removes key 4.
+To save the current sequence `q`, use `f' = (i :> q) @@ f`. Later
+changes to `q` leave the saved tuple unchanged. The layout holds at most 256 integer keys with up to 255 scalar results
 per key, subject to the usual inference limits. Noninteger keys in a
 changing domain still give a named refusal. A reached state with a failing `Assert` refuses as a
 [partial operator](#partial-operators-in-reached-states) does.

@@ -713,3 +713,58 @@ Inv == TEST
     assert_eq!(text(&row, "reason"), "index outside finite function domain");
     Ok(())
 }
+
+#[test]
+fn optional_map_entries_hold_the_sequence_at_the_time_of_the_write() -> Checked {
+    let folder = Folder::new("sequence-map-entry")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    let template = r"---- MODULE Model ----
+EXTENDS Integers, TLC, Sequences, FiniteSets
+VARIABLES q,f,i
+Init == i=0 /\ f = <<>> /\ q= <<>>
+Next == i<3 /\ i'=i+1 /\ q'=Append(q,i) /\ f'=STEP
+Inv == PROP
+====
+";
+    for (step, safe, bad) in [
+        (
+            "f @@ ((2*i) :> q)",
+            r"i<3 \/ f[4]= <<0,1>>",
+            r"i<3 \/ f[4]= <<0,2>>",
+        ),
+        (
+            "f @@ (2 :> q)",
+            r"i=0 \/ f[2]= <<>>",
+            r"i<3 \/ f[2]= <<0,1>>",
+        ),
+        (
+            "(2 :> q) @@ f",
+            r"i<3 \/ f[2]= <<0,1>>",
+            r"i<3 \/ f[2]= <<>>",
+        ),
+    ] {
+        let model = template.replace("STEP", step);
+        let (status, row) = folder.check(&model.replace("PROP", safe), cfg, 3)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(text(&row, "verdict"), "bounded-safe");
+        let mut request = CheckRequest::new(
+            folder.file("Model.tla"),
+            folder.file("Model.cfg"),
+            Strategy::Symbolic,
+        );
+        request.proof_key = symbolic::ProofKey::None;
+        let (status, row) = folder.run(request)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        for key in ["generated", "distinct", "depth"] {
+            assert_eq!(row.get(key), Some(&Json::from(4_u64)), "{row:?}");
+        }
+        agrees_on_violation(&folder, &model.replace("PROP", bad), cfg, 3)?;
+    }
+    let absent = template
+        .replace("STEP", "f @@ ((2*i) :> q)")
+        .replace("PROP", r"i=0 \/ Len(f[1])=0");
+    let (status, row) = folder.check(&absent, cfg, 3)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "index outside finite function domain");
+    Ok(())
+}
