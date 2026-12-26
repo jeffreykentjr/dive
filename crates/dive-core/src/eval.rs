@@ -4539,7 +4539,12 @@ impl Machine {
             // value of another class on the way.
             let v = self.heap.view(f);
             if v.kind == Kind::IntFcn {
-                if key.as_int().is_none() && !v.data.is_empty() {
+                // An untyped model value differs from every integer (D-070).
+                // Treat it as a miss, including the usual warning below.
+                let outside = !self.heap.store().semantics().tlc_comparisons
+                    && key.as_model_id().is_some()
+                    && compare::mv_type(&self.heap, key).is_none();
+                if key.as_int().is_none() && !v.data.is_empty() && !outside {
                     return Err(eval_err(
                         "Attempted to apply EXCEPT to a tuple at a non-integral index",
                     ));

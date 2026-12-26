@@ -209,6 +209,9 @@ pub struct CheckRequest {
     pub file: PathBuf,
     /// The configuration; `<file stem>.cfg` beside it by default, as in TLC.
     pub config: Option<PathBuf>,
+    /// The predicates that stand in for the configuration's (`--init`,
+    /// `--next`).
+    pub predicates: dive_config::Predicates,
     /// Module directories searched before the standard modules.
     pub library_paths: Vec<PathBuf>,
     /// Module directories searched after the standard modules.
@@ -789,7 +792,7 @@ fn check_file_on_stack(
     // TLC's Spec constructor parses ModelConfig before creating SpecProcessor
     // (tlaplus 94d0c50). Keep the file API's existing module-first order.
     let config = if config_first {
-        let cfg = crate::config::parse_config_file_in(&cfg_path, profile)?;
+        let cfg = crate::config::parse_config_file_in(&cfg_path, profile, &req.predicates)?;
         if !cfg.accepted() {
             report.phase = Phase::ConfigRejected(Box::new(cfg));
             return Ok(report);
@@ -819,7 +822,7 @@ fn check_file_on_stack(
     }
     let cfg = match config {
         Some(cfg) => cfg,
-        None => crate::config::parse_config_file_in(&cfg_path, profile)?,
+        None => crate::config::parse_config_file_in(&cfg_path, profile, &req.predicates)?,
     };
     let Some(model) = cfg.config().cloned() else {
         report.phase = Phase::ConfigRejected(Box::new(cfg));
@@ -832,6 +835,17 @@ fn check_file_on_stack(
             return Ok(report);
         }
     };
+    if !req.predicates.is_empty() {
+        let bytes = std::fs::read(&cfg_path).map_err(|error| crate::ApiError::Io {
+            path: report.config.clone(),
+            error,
+        })?;
+        if let Some(feature) =
+            crate::config::dropped_fairness(&ir, &bytes, &req.predicates, profile)
+        {
+            return Err(crate::ApiError::Unsupported { feature });
+        }
+    }
     report.recorded_java_time = dive_model::reads_java_time(&ir, &model)
         .then_some(report.opts.java_time)
         .flatten();

@@ -77,6 +77,7 @@ pub mod temporal_reuse;
 pub mod trace;
 
 pub use config::{ConfigReport, parse_config_file, parse_config_source};
+pub use dive_config::Predicates;
 
 mod analyze;
 #[doc(hidden)]

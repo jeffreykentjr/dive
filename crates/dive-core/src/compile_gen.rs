@@ -675,6 +675,16 @@ impl Compiler<'_> {
         if depth > MAX_DEPTH {
             return Ok(None);
         }
+        if let Some(d) = self.replacement(f) {
+            // In Init a lookup tests the function value once. Only Next
+            // walks the replacement body with its argument bound (#2271).
+            if self.init_mode {
+                return Ok(None);
+            }
+            let body = self.ir.def(d).body;
+            let inner = self.new_env(d, None);
+            return self.fcn_lambda(body, inner, depth + 1);
+        }
         match self.ir.node(f).expr.clone() {
             Expr::FcnCons { .. } => Ok(Some((f, env))),
             Expr::Label { body: a, .. } | Expr::Selected(a) => self.fcn_lambda(a, env, depth + 1),
