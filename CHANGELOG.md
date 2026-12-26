@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies check `SequencesExt!Contains` in guards and invariants, including when the standard operator overrides a local definition.
 - Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
 
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.

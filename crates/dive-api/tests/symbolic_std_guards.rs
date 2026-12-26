@@ -8,8 +8,8 @@
 //! `x' = e` and `x' \in S` at the top level and inside disjuncts next to
 //! the guard. `IsPrefix` reads as its `SequencesExt` definition, and Core
 //! gives the same answers for it and for that definition on every model
-//! here, in both profiles. An operator the evaluator does not implement, a
-//! guard that reads an unassigned next-state value or is not Boolean, and
+//! here, in both profiles. A non-sequence passed to `Contains`, a guard
+//! that reads an unassigned next-state value or is not Boolean, and
 //! elements of different kinds refuse by name. The differential ladder
 //! compares the same models with the Python engine
 //! (`scripts/symbolic/differential/corpus/FIX1560p.toml`).
@@ -256,16 +256,6 @@ Fine == PRE(s, <<1, 2>>) \/ ~PRE(s, <<1, 2>>)
         "incomparable finite values",
     ),
     (
-        "unimplemented",
-        r#"VARIABLE s
-Init == s = <<>>
-Next == \/ Len(s) < 2 /\ s' = Append(s, "a")
-        \/ Contains(s, "a") /\ s' = <<>>
-Fine == Len(s) <= 2
-"#,
-        "IR standard operator SequencesExtContains",
-    ),
-    (
         "primed",
         r#"VARIABLE s
 Init == s = <<>>
@@ -354,6 +344,40 @@ fn guards_outside_the_fragment_refuse_by_name() -> Checked {
             assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
             assert_eq!(text(&row, "reason"), reason, "{name} compat {compat_tlc}");
         }
+    }
+    Ok(())
+}
+
+/// The former unsupported guard in `FIX1560p`. The reset revisits the
+/// empty sequence, and two appends give the longest shortest path.
+#[test]
+fn contains_reads_the_current_length_and_replays_a_missing_member() -> Checked {
+    let body = r#"VARIABLE s
+Init == s = <<>>
+Next == \/ Len(s) < 2 /\ s' = Append(s, "a")
+        \/ Contains(s, "a") /\ s' = <<>>
+Fine == Len(s) <= 2
+Bad == ~Contains(s, "a")
+"#;
+    for profile in [false, true] {
+        agrees(
+            "contains",
+            &module(body, false),
+            profile,
+            "Bad",
+            1,
+            "Fine",
+            2,
+        )?;
+        let bad = body.replace(r#"Contains(s, "a")"#, r#"Contains(1, "a")"#);
+        let folder = Folder::new("nonsequence", &module(&bad, false), "Fine", profile)?;
+        let (status, row) = folder.path(3)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(
+            text(&row, "reason"),
+            "sequence operand for SequencesExtContains",
+            "{row:?}"
+        );
     }
     Ok(())
 }
