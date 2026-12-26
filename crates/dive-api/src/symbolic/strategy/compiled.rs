@@ -25,10 +25,10 @@ use dive_symbolic::bdd::Manager;
 use dive_symbolic::dialect;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::model::{Cx, Point};
+use dive_symbolic::packed::checked::CheckedProgram;
 use dive_symbolic::packed::lower;
-use dive_symbolic::packed::program::Program;
-use dive_symbolic::packed::search::{self, Failed, Outcome as Found, Violation};
-use dive_symbolic::packed::witness;
+use dive_symbolic::packed::search::{Failed, Outcome as Found, Violation};
+
 use dive_symbolic::path::INFERRED_LAYOUT;
 use dive_symbolic::report::Ending;
 use dive_symbolic::witness::Trace;
@@ -179,7 +179,7 @@ fn check(
     };
     let ir = Arc::clone(&bound.model.doc.ir);
     let mut cx = Cx::new(&ir, &mut manager, &mut bound.model, &*bound.dialect, limits);
-    let program = lower::lower_weighted(&mut cx)?;
+    let program = CheckedProgram::lower(&mut cx)?;
 
     search_bound(request, revision, workers, watch, &mut cx, &program)
 }
@@ -205,12 +205,17 @@ fn inferred(
     if !named {
         return Err(refusal);
     }
+    // Once an inferred layout binds, keep a refusal from the reached
+    // rows, including the name of an operator that failed there.
+    let mut search_refused = false;
     let answered = over_layouts(input, watch.limits(), |cx| {
-        let program = lower::lower_weighted(cx)?;
-        search_bound(request, revision, workers, watch, cx, &program)
+        let program = CheckedProgram::lower(cx)?;
+        let result = search_bound(request, revision, workers, watch, cx, &program);
+        search_refused = result.as_ref().is_err_and(Error::is_unsupported);
+        result
     });
     match answered {
-        Err(error) if error.is_unsupported() => Err(refusal),
+        Err(error) if error.is_unsupported() && !search_refused => Err(refusal),
         done => done.map(|(mut row, status, trace)| {
             row.insert("layout", INFERRED_LAYOUT);
             (row, status, trace)
@@ -226,12 +231,11 @@ pub(super) fn search_bound(
     workers: u8,
     watch: &Watch,
     cx: &mut Cx<'_>,
-    weighted: &lower::WeightedProgram,
+    program: &CheckedProgram,
 ) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
-    let program = weighted.replay_program();
-    watch.bitset(search::bitset_bytes(program))?;
+    watch.bitset(program.bitset_bytes())?;
     let searched = Instant::now();
-    let found = weighted.search_within(workers, watch.sparse_rows(), cx.limits)?;
+    let found = program.search_within(workers, watch.sparse_rows(), cx.limits)?;
     let search_seconds = searched.elapsed().as_secs_f64();
     let (mut row, status, staged) = match found {
         Found::Success(_) => {
@@ -306,8 +310,8 @@ pub(super) fn search_bound(
     };
     // No compiler runs: the program is searched as soon as it is lowered.
     row.insert("workers_requested", u64::from(workers))
-        .insert("state_bits", u64::from(program.width()))
-        .insert("membership_bits", program.membership_bits)
+        .insert("state_bits", program.bits().len())
+        .insert("membership_bits", program.membership_bits())
         .insert("compile_seconds", rounded(0.0))
         .insert("search_seconds", rounded(search_seconds));
     Ok((row, status, staged))
@@ -324,12 +328,12 @@ fn layer(depth: Option<u64>) -> Result<usize, Error> {
 /// the bound model.
 fn compiled_witness(
     cx: &mut Cx<'_>,
-    program: &Program,
+    program: &CheckedProgram,
     depth: u64,
     property: usize,
 ) -> Result<Trace, Error> {
     let layer = layer(Some(depth))?;
-    let rows = witness::witness(program, layer, property, cx.limits)?;
+    let rows = program.witness(layer, property, cx.limits)?;
     let states = decode_rows(cx, program, &rows, layer)?;
     let name = cx
         .model
@@ -347,7 +351,7 @@ fn compiled_witness(
 /// The values of each packed row, which must be `depth` rows.
 fn decode_rows(
     cx: &mut Cx<'_>,
-    program: &Program,
+    program: &CheckedProgram,
     rows: &[u64],
     depth: usize,
 ) -> Result<Vec<dive_symbolic::witness::StateValues>, Error> {
@@ -357,7 +361,7 @@ fn decode_rows(
     let mut states = Vec::with_capacity(rows.len());
     for &row in rows {
         let mut point: Point = vec![false; width];
-        for (position, bit) in program.bits.iter().enumerate() {
+        for (position, bit) in program.bits().iter().enumerate() {
             let slot = usize::try_from(bit.0)
                 .ok()
                 .and_then(|index| point.get_mut(index))
@@ -437,7 +441,8 @@ mod tests {
 
     use super::super::super::request::{CheckRequest, Outcome, Replay, Revision, Status, Strategy};
     use super::super::super::{budget, check, core_search, validate};
-    use super::{NOT_VALIDATED, OTHER_LAYER, finding, on_engine_stack, same_layer, search};
+    use super::{NOT_VALIDATED, OTHER_LAYER, finding, on_engine_stack, same_layer};
+    use dive_symbolic::packed::search;
 
     type Checked = Result<(), Box<dyn std::error::Error>>;
 
