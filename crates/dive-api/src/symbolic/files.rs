@@ -10,6 +10,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use dive_symbolic::Error;
 
@@ -292,6 +293,7 @@ pub(super) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// A synced file waiting for the caller to accept publication.
+#[derive(Debug)]
 pub(super) struct StagedWrite {
     temporary: PathBuf,
     destination: PathBuf,
@@ -317,6 +319,80 @@ impl Drop for StagedWrite {
 
 /// Writes and syncs a temporary file beside the destination without changing it.
 pub(super) fn stage_write(path: &Path, bytes: &[u8]) -> io::Result<StagedWrite> {
+    let (staged, mut output) = create_stage(path)?;
+    output.write_all(bytes)?;
+    output.sync_all()?;
+    Ok(staged)
+}
+
+/// One compiled trace per supervised invocation. Its cleanup guard belongs
+/// to both the supervisor and the worker before any bytes are written.
+/// Neither holds the mutex across file I/O.
+#[derive(Clone, Debug, Default)]
+pub(super) struct TraceStage(Arc<Mutex<Publication>>);
+
+#[derive(Debug, Default)]
+enum Publication {
+    #[default]
+    Empty,
+    Pending(StagedWrite),
+    Closed,
+}
+
+impl TraceStage {
+    fn close(&self) -> Publication {
+        let mut state = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        std::mem::replace(&mut *state, Publication::Closed)
+    }
+
+    /// Unlink a pending file even if the worker is still inside sync_all.
+    pub(super) fn discard(&self) {
+        drop(self.close());
+    }
+
+    /// The supervisor alone accepts the worker's completed result.
+    pub(super) fn commit(self) -> io::Result<()> {
+        let Publication::Pending(staged) = self.close() else {
+            return Err(io::Error::other("compiled trace was not staged"));
+        };
+        staged.commit()
+    }
+
+    pub(super) fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<Self> {
+        self.write_with(path, bytes, File::sync_all)
+    }
+
+    fn write_with(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        sync: impl FnOnce(&File) -> io::Result<()>,
+    ) -> io::Result<Self> {
+        let (staged, mut output) = create_stage(path)?;
+        {
+            let mut state = self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if !matches!(*state, Publication::Empty) {
+                return Err(io::Error::other("compiled trace stage closed or occupied"));
+            }
+            *state = Publication::Pending(staged);
+        }
+        let result = output.write_all(bytes).and_then(|()| sync(&output));
+        drop(output);
+        if let Err(error) = result {
+            self.discard();
+            return Err(error);
+        }
+        Ok(self.clone())
+    }
+}
+
+fn create_stage(path: &Path) -> io::Result<(StagedWrite, File)> {
     let parent = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
@@ -324,7 +400,7 @@ pub(super) fn stage_write(path: &Path, bytes: &[u8]) -> io::Result<StagedWrite> 
     let stem = path
         .file_name()
         .map_or_else(|| "dive".into(), |name| name.to_string_lossy());
-    let (temporary, mut output) = loop {
+    let (temporary, output) = loop {
         let candidate = parent.join(format!(
             ".{stem}.{}.{}.tmp",
             std::process::id(),
@@ -347,9 +423,7 @@ pub(super) fn stage_write(path: &Path, bytes: &[u8]) -> io::Result<StagedWrite> 
         destination: path.to_owned(),
         committed: false,
     };
-    let written = output.write_all(bytes).and_then(|()| output.sync_all());
-    drop(output);
-    written.map(|()| staged)
+    Ok((staged, output))
 }
 
 /// A path as `posixpath` builds it while resolving: a root or none, and the
@@ -621,6 +695,81 @@ mod tests {
         Ok(folder)
     }
 
+    #[test]
+    fn stopped_compiled_sync_reclaims_the_file_before_the_worker_returns() -> Checked {
+        use super::super::budget;
+        use dive_symbolic::{Error, StopReason};
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+            mpsc,
+        };
+        use std::time::Duration;
+
+        let folder = scratch("trace-sync")?;
+        let path = folder.join("word.json");
+        for existing in [false, true] {
+            if existing {
+                std::fs::write(&path, b"previous")?;
+            }
+            let mut request = CheckRequest::new(
+                "M.tla".into(),
+                "M.cfg".into(),
+                Strategy::Compiled { workers: 1 },
+            );
+            let cancel = Arc::new(AtomicBool::new(false));
+            request.budget.cancel = Some(Arc::clone(&cancel));
+            let destination = path.clone();
+            let (release, paused) = mpsc::channel();
+            let (exited, finished) = mpsc::channel();
+            let stopped = budget::supervise(&request, &mut |_| {}, move |job, _| {
+                let result = job
+                    .budget
+                    .trace_stage
+                    .write_with(&destination, b"private", |file| {
+                        assert_eq!(file.metadata()?.len(), 7);
+                        cancel.store(true, Ordering::Release);
+                        // Remain inside sync until after the caller has inspected
+                        // the directory. No timing or scheduler race is involved.
+                        paused
+                            .recv_timeout(Duration::from_secs(10))
+                            .map_err(std::io::Error::other)?;
+                        file.sync_all()
+                    });
+                let _ = exited.send(result.is_ok());
+                result.map_err(|e| Error::Bug(e.to_string()))
+            });
+            assert!(matches!(stopped, Err(Error::Stopped(StopReason::Canceled))));
+            assert_eq!(std::fs::read_dir(&folder)?.count(), usize::from(existing));
+            if existing {
+                assert_eq!(std::fs::read(&path)?, b"previous");
+            }
+            release.send(())?;
+            assert!(finished.recv_timeout(Duration::from_secs(10))?);
+            assert_eq!(std::fs::read_dir(&folder)?.count(), usize::from(existing));
+        }
+        std::fs::remove_dir_all(folder)?;
+        Ok(())
+    }
+
+    #[test]
+    fn canceled_stage_cannot_publish_or_remove_another_invocations_file() -> Checked {
+        let folder = scratch("trace-stages")?;
+        let path = folder.join("trace.json");
+        let first = super::TraceStage::default();
+        let second = super::TraceStage::default();
+        let rejected = first.write(&path, b"rejected")?;
+        let accepted = second.write(&path, b"accepted")?;
+        first.discard();
+        assert!(rejected.commit().is_err());
+        assert!(first.write(&path, b"late").is_err());
+        assert_eq!(std::fs::read_dir(&folder)?.count(), 1);
+        accepted.commit()?;
+        assert_eq!(std::fs::read(&path)?, b"accepted");
+        assert_eq!(std::fs::read_dir(&folder)?.count(), 1);
+        std::fs::remove_dir_all(folder)?;
+        Ok(())
+    }
     #[test]
     fn a_write_replaces_the_whole_file_and_leaves_no_temporary() -> Checked {
         let folder = scratch("write")?;
