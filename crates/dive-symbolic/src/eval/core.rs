@@ -1963,13 +1963,28 @@ pub fn by_member(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Er
     Ok(integer_set(cx, set)?.is_some() || pointwise_set(cx, set, env)?)
 }
 
+/// A powerset whose base is tested by membership. Keep finite powersets
+/// on the usual route so their enumeration and selection are unchanged.
+fn powerset_base(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<Option<ExprId>, Error> {
+    if let Expr::Builtin {
+        op: BuiltinOp::PowerSet,
+        args,
+    } = &eval::node(cx.ir, set)?.expr
+        && let [base] = &**args
+        && by_member(cx, *base, env)?
+    {
+        return Ok(Some(*base));
+    }
+    Ok(None)
+}
+
 /// Whether membership in `set` is decided point by point, without
 /// evaluating it: a function set whose codomain is `Nat`, `Int` or such a
 /// set again (`[S -> Nat]`, `[S -> [T -> Int]]`), or a filter over `Nat` or
 /// `Int` with one bound name (`{n \in Nat : P}`), or a difference whose left
 /// operand is one of these or `Nat` or `Int` (`Nat \ {0}`), alone or as such a
 /// codomain; `Seq(S)`; a union or a set of records with such a part; and a
-/// powerset of such a set; a name for any of these ([`named_sets`]); a product with such a factor
+/// powerset of such a set. This also covers names ([`named_sets`]) and products
 /// (`Nat \X Nat`). Bare `Nat` and `Int` are decided
 /// by [`integer_membership`].
 fn pointwise_set(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Error> {
@@ -1988,11 +2003,8 @@ fn pointwise_set(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Er
         }
         Expr::Builtin {
             op: BuiltinOp::PowerSet,
-            args,
-        } => match &**args {
-            [base] => by_member(cx, *base, env),
-            _ => Ok(false),
-        },
+            ..
+        } => Ok(powerset_base(cx, set, env)?.is_some()),
         Expr::RecordSet(fields) => {
             for field in &**fields {
                 if by_member(cx, field.value, env)? {
@@ -2107,6 +2119,10 @@ fn pointwise_membership(
     if let Some(signed) = integer_set(cx, set)? {
         return integer_present(cx, value, signed);
     }
+    // The subset test also evaluates the base's operands for an empty value.
+    if let Some(base) = powerset_base(cx, set, Some(env))? {
+        return cx.nested(|cx| subset_by_member(cx, value, base, env, assigned));
+    }
     if let Some(range) = seq_range(cx, set)? {
         // `Seq(Nat)` and the like stay point by point; a finite `S` is
         // evaluated once.
@@ -2188,15 +2204,6 @@ fn pointwise_membership(
             args,
         } if pointwise_set(cx, set, Some(env))? => {
             union_membership(cx, value, set, args, env, assigned)
-        }
-        Expr::Builtin {
-            op: BuiltinOp::PowerSet,
-            args,
-        } if pointwise_set(cx, set, Some(env))? => {
-            // S is in SUBSET T exactly when every element of S is in T.
-            // Construct T's operands even when S is empty.
-            let base = args[0];
-            cx.nested(|cx| subset_by_member(cx, value, base, env, assigned))
         }
         Expr::RecordSet(fields) if pointwise_set(cx, set, Some(env))? => {
             evaluate_operands(cx, set, env, assigned)?;
