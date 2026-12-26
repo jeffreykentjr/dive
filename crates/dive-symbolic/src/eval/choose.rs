@@ -41,6 +41,7 @@ use crate::dialect::{self, Binder};
 use crate::error::{Error, require};
 use crate::input::Profile;
 use crate::model::{Assigned, Cx, Env};
+use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
 use crate::value::{Atom, Enumeration, Members, Value};
