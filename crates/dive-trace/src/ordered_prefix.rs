@@ -58,6 +58,47 @@ pub(crate) fn invariant(
     ))
 }
 
+/// An in-model sibling was emitted before the terminal error. Reconstruct
+/// its actual admission and checks instead of guessing whether it was new.
+pub(crate) fn next(
+    model: &Model,
+    trace: &Trace,
+    host: &TraceHost,
+    control: Option<&dyn HostControl>,
+) -> Result<Validation, EvalError> {
+    let Ending::NextStateError { ec, endpoint } = &trace.ending else {
+        return Ok(invalid("expected an ordered Next error"));
+    };
+    let Some((primary, deciding)) = endpoint.ordered_codes() else {
+        return Ok(invalid("expected both Next codes"));
+    };
+    if deciding == 2147
+        || endpoint.instantiated()
+        || trace.simulation
+        || model.view.is_some()
+        || !model.assumptions.is_empty()
+        || model.invariants.is_empty()
+        || model.stateful_checking().is_some()
+    {
+        return Ok(Validation::Unsupported(
+            "ordered Next history needs a pure direct model and an ordinary diagnostic".into(),
+        ));
+    }
+    let (validation, observed) = replay(model, trace, host, control, |site, error, _, _| {
+        site == Site::Next
+            && error.ec().name() == ec
+            && endpoint.matches_error_source(&model.ir, error)
+            && reported(error, site) == Some(primary)
+    })?;
+    Ok(
+        if validation == Validation::Valid && observed != Some(deciding) {
+            invalid("Next diagnostic execution has a different deciding identity")
+        } else {
+            validation
+        },
+    )
+}
+
 pub(crate) fn view(
     model: &Model,
     trace: &Trace,
@@ -209,7 +250,7 @@ fn replay(
     trace: &Trace,
     host: &TraceHost,
     control: Option<&dyn HostControl>,
-    matches: impl FnOnce(Site, &EvalError, Option<&str>, Option<&State>) -> bool,
+    matches: impl Fn(Site, &EvalError, Option<&str>, Option<&State>) -> bool,
 ) -> Result<(Validation, Option<u32>), EvalError> {
     let refuse = |reason| (Validation::Unsupported(reason), None);
     let invariant = matches!(trace.ending, Ending::InvariantError { .. });
@@ -230,6 +271,8 @@ fn replay(
     };
     let mut history = History::default();
     history.invariant = invariant;
+    let next = matches!(trace.ending, Ending::NextStateError { .. });
+    history.closed_fields = invariant || next;
     let init = Driver {
         initial: true,
         model,
@@ -337,7 +380,20 @@ fn replay(
     }
     let diagnostic = terminal.diagnostic_history(&mut history)?;
     let error = match diagnostic {
-        Event::Error { error, .. } => error,
+        Event::Error {
+            site,
+            error,
+            candidate,
+            name,
+        } => {
+            if next && !matches(site, &error, name.as_deref(), candidate.as_ref()) {
+                return Ok((
+                    invalid("Next diagnostic differs from the primary source or error"),
+                    None,
+                ));
+            }
+            error
+        }
         // TLC retains the original invariant wrapper when diagnostic execution
         // completes or quietly stops at a false predicate/incomplete candidate.
         Event::End

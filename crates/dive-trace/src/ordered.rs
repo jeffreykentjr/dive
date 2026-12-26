@@ -493,7 +493,7 @@ impl Driver<'_> {
                 || candidate.complete()
                     && candidate.state.iter().any(|value| {
                         !value.as_ref().is_some_and(|value| {
-                            if history.invariant {
+                            if history.closed_fields {
                                 closed_value(value, 0, &mut work)
                             } else {
                                 matches!(
@@ -581,6 +581,9 @@ impl Driver<'_> {
                     && (!self.model.invariants.is_empty()
                         || self.initial && !self.model.implied_inits.is_empty())
                 {
+                    self.host
+                        .needs_history
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
                     return Ok(Some(Event::Refused("ordered replay cannot infer global newness or invariant alias history for an in-model candidate".into())));
                 }
                 known_new
@@ -820,6 +823,7 @@ fn with_candidate(event: Event, values: &[Option<Value>]) -> Result<Event, EvalE
 #[derive(Default)]
 pub(crate) struct History {
     pub(crate) invariant: bool,
+    pub(crate) closed_fields: bool,
     keys: Vec<Key>,
     pub(crate) admitted: Vec<State>,
     pub(crate) levels: Vec<usize>,

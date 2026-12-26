@@ -363,6 +363,7 @@ impl<'a> Run<'a> {
             choices: None,
             predicate_init: AtomicBool::new(false),
             predicate_next: AtomicBool::new(false),
+            needs_history: AtomicBool::new(false),
             witnesses: Mutex::new(None),
             inputs: None,
             java_time: inner.as_ref().and_then(|host| host.java_time()),
@@ -2359,6 +2360,8 @@ pub(crate) struct TraceHost {
     pub(crate) choices: Option<Arc<crate::choices::Search>>,
     predicate_init: AtomicBool,
     predicate_next: AtomicBool,
+    /// An earlier sibling needs an independently reconstructed admission history.
+    pub(crate) needs_history: AtomicBool,
     /// The recorded existential witnesses of the step being checked.
     witnesses: Mutex<Option<Arc<[Value]>>>,
     /// The producing run's `JavaTime` (D-054): the bound model's host's, or
@@ -2500,6 +2503,7 @@ impl TraceHost {
             choices,
             predicate_init: AtomicBool::new(false),
             predicate_next: AtomicBool::new(false),
+            needs_history: AtomicBool::new(false),
             witnesses: Mutex::new(None),
             java_time,
             stops: SimulationStops::default(),
@@ -3259,6 +3263,7 @@ pub(crate) fn replay_next_controlled(
     trace: &Trace,
     state: &crate::State,
     checks_passed: u64,
+    with_history: bool,
     control: Option<Arc<dyn dive_eval::HostControl>>,
 ) -> Result<Report, ValidationRunError> {
     let _scope = control
@@ -3347,6 +3352,9 @@ pub(crate) fn replay_next_controlled(
             &run.host,
             run.control.as_deref(),
         ),
+        Ending::NextStateError { .. } if with_history => {
+            crate::ordered_prefix::next(model, trace, &run.host, run.control.as_deref())
+        }
         Ending::NextStateError { ec, endpoint } => crate::next_error::replay(
             model,
             state,
