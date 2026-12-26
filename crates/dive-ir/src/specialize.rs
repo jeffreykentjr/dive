@@ -261,13 +261,6 @@ impl Specializer<'_> {
         let relevant = self.relevant(def, env);
         let substitutes = self.reads.get(def.index()).is_some_and(|r| r.substitutes);
         if relevant.is_empty() && !substitutes {
-            // A named copy can have a source even when its module has
-            // nothing to substitute. Preserve its own id (and any calls
-            // redirected on that copy), but mark its body as plain only
-            // when no transitive read needs a substitution context.
-            if self.reads[def.index()].decls.is_empty() {
-                self.out.defs[def.index()].source = None;
-            }
             return Ok(def);
         }
         let key = (def, relevant);
@@ -719,7 +712,7 @@ impl Ir {
     /// a consumer reading it, such as the `SPECIFICATION` that names the
     /// next-state relation, finds the same written-out roots. The definitions in `fixed`,
     /// which the consumer replaces by their values, are read as they are.
-    /// So is a Java override. A reached copy that cannot read any
+    /// So is a Java override. A copy that cannot read any
     /// substitution loses its instance marker ([`Def::source`]).
     ///
     /// Meant, like [`Ir::with_renamings_resolved`] and after it, for
@@ -798,6 +791,21 @@ impl Ir {
                 if matches!(self.exprs[old.index()].expr, Expr::Subst { .. }) {
                     d.source = None;
                 }
+            }
+        }
+        // A named copy can have a source even when its module has
+        // nothing to substitute. Keep each copy's distinct id and calls.
+        // Include indirect callees: a plain caller needs no rewriting
+        // and so the specializer need never have visited its body.
+        for (i, reads) in s.reads.iter().enumerate() {
+            let d = &mut s.out.defs[i];
+            if d.source.is_some()
+                && d.std.is_none()
+                && !fixed.contains(&DefId::from_index(i))
+                && !reads.substitutes
+                && reads.decls.is_empty()
+            {
+                d.source = None;
             }
         }
         let mut out = s.out;

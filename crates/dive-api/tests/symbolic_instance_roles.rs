@@ -348,9 +348,10 @@ fn a_named_instance_with_no_bindings_keeps_its_own_operator() -> Checked {
 EXTENDS Naturals
 VARIABLE x
 I == INSTANCE Add
+Call(v) == I!F(v)
 G(v) == v + 2
 Init == x = 0
-Next == x < 3 /\ x' = I!F(x)
+Next == x < 3 /\ x' = Call(x)
 TypeOK == x \in 0..4
 Safe == x # 3
 ====";
