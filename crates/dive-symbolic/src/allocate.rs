@@ -108,6 +108,28 @@ fn width(choices: usize) -> u32 {
     top.bit_width().max(1)
 }
 
+/// Inferred scalar slots store observed alternatives by identity (ADR
+/// 0172). An integer sentinel and a later message record can share storage
+/// even when comparing them in an expression would be unspecified. Keep
+/// the ordinary checks for declared sets, index domains and record fields.
+fn scalar_choices(cx: &mut Cx<'_>, bound: &Value) -> Result<Vec<Key>, Error> {
+    if cx.dialect.as_any().is::<crate::path::InferredPathDialect>()
+        && let Value::Members(set) = bound
+        && set
+            .items
+            .keys()
+            .any(|key| matches!(key, Key::Int(_) | Key::BigInt(_)))
+        && set.items.keys().any(|key| matches!(key, Key::Record(_)))
+        && set.items.iter().all(|(key, when)| {
+            cx.manager.is_true(when) && matches!(key, Key::Int(_) | Key::BigInt(_) | Key::Record(_))
+        })
+    {
+        crate::ops::comparable([set.items.keys().filter(|key| matches!(key, Key::Record(_)))])?;
+        return pyrepr::sorted(set.items.keys().cloned());
+    }
+    dialect::static_set(cx, bound)
+}
+
 impl Walk<'_> {
     fn exceeds(&self, name: &str) -> Result<(), Error> {
         require(
@@ -194,7 +216,7 @@ impl Walk<'_> {
                 Ok(())
             }
             _ => {
-                let choices = dialect::static_set(cx, bound)?;
+                let choices = scalar_choices(cx, bound)?;
                 self.scalar(name, var, choices, path, inner_domain)
             }
         }
