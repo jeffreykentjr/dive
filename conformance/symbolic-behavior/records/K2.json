@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"Report false and unevaluable assumptions on the bound symbolic model (#2073)","slice":"K2","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"Lower hexadecimal source numerals to exact decimal values (#2391)","slice":"K2","entries":[
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-literals","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"reason":"Evaluating assumption line 4, col 8 to line 4, col 17 of module M failed.\n@!@!@STARTMSG 2215:0 @!@!@\nTLC expected a boolean value, but did not find one. line 4, col 8 to line 4, col 17 of module M\n@!@!@ENDMSG 2215 @!@!@","verdict":"assumption-failure"}],"exit":10,"id":"assume-values"},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-core","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
@@ -8,7 +8,7 @@
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-except-clauses","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"reason":"Evaluating assumption line 4, col 8 to line 4, col 57 of module M failed.\nAttempted to apply EXCEPT construct to the value 1.","verdict":"assumption-failure"}],"exit":10,"id":"assume-except-nonfunction"},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-except-outside","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
-{"answers":[{"reason":"number literal outside decimal digits: \\h1F","verdict":"unsupported"}],"exit":3,"id":"assume-hex"},
+{"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-hex","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-operator-argument","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-recursive","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},
 {"answers":[{"depth":2,"distinct":2,"generated":3,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"assume-nullary-builtin","tlc":[{"depth":2,"distinct":2,"generated":3,"verdict":"success"}]},

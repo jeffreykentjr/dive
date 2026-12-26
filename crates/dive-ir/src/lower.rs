@@ -103,7 +103,7 @@ fn lower_on_stack(analysis: &Analysis) -> Result<Ir, LowerError> {
 /// The lexer has already checked the digits. Convert a source radix once
 /// for every backend, before binding decides the permitted integer range.
 /// Preserve ordinary decimal text, including any leading zeros.
-fn numeral(text: &str) -> Box<str> {
+pub(crate) fn numeral(text: &str) -> Box<str> {
     let [b'\\', prefix, digits @ ..] = text.as_bytes() else {
         return text.into();
     };

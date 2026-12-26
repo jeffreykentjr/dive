@@ -23,6 +23,10 @@ Where dive cannot reproduce TLC, the case is listed with a reproducer under
 | Wall-clock budget (`--time-limit`) | None unless set; a set limit ends in `stopped`, exit 5 | None, as in TLC |
 | Memory budget (`--max-memory`) | Half of physical memory, then `stopped`, exit 5 | Same ceiling; TLC itself dies with `SYSTEM_OUT_OF_MEMORY` |
 
+In TLA+ modules, `\b11111`, `\o37`, `\h1F` and `31` denote the same
+integer. Use either case for the prefix. The selected integer range applies
+to the value in any base, including when the literal has leading zeros.
+
 A named opt-in on top of the TLC profile reports the profile as
 `tlc+overrides`: for example `--checkpoint-counters retain`,
 `--exit-codes native`, or an explicit time limit. Read the resolved profile and

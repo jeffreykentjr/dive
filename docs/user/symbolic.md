@@ -110,6 +110,10 @@ such as `n' = n + 1` taken once; run such a proof in the default profile
 other value is a usage error. Every row names its profile as
 `"profile": "dive"` or `"profile": "tlc"`.
 
+Module literals use the same integer range in binary (`\b11111`),
+octal (`\o37`), hexadecimal (`\h1F`) and decimal (`31`). Prefix letters
+can be uppercase or lowercase.
+
 The configuration defaults to the module name with a `.cfg` extension;
 `--config FILE` names another. Each strategy prints one JSON object per line,
 one line per check, and exits with the [codes below](#exit-codes). Use
@@ -863,8 +867,7 @@ The `error_class` is `TLC_ASSUMPTION_FALSE` for a false premise or
 operation, resource limit or model with side effects retains the refusal.
 A false premise must be false in both evaluators. For example, a set with
 mixed element types may fail a comparison in TLC, so a symbolic refusal
-there is kept. Base-prefixed numerals such as `\h1F` can also prevent
-confirmation of an evaluation error.
+there is kept.
 
 ### Models without a behavior
 

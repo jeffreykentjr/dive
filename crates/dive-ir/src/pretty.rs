@@ -204,7 +204,9 @@ fn expr(ir: &Ir, e: ExprId, out: &mut String) {
                     file.source
                         .get(origin.range.0 as usize..origin.range.1 as usize)
                 })
-                .filter(|source| source.starts_with('\\'));
+                // This text is also compared by same_pure_expression.
+                // A stale or synthetic origin cannot change a numeral.
+                .filter(|source| source.starts_with('\\') && crate::lower::numeral(source) == *n);
             out.push_str(spelling.unwrap_or(n));
         }
         Expr::Decimal { int, frac } => {
