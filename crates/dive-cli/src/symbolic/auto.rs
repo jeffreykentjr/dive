@@ -49,7 +49,7 @@ pub(super) fn finite_request(args: &[String]) -> bool {
             .map_or((arg.as_str(), None), |(k, v)| (k, Some(v)));
         let value = inline.or_else(|| it.next().map(String::as_str));
         match (key, value) {
-            ("--config" | "--time-limit" | "--max-memory", Some(_))
+            ("--config" | "--init" | "--next" | "--time-limit" | "--max-memory", Some(_))
             | ("--output", Some("json"))
             | ("--exit-codes", Some("native" | "tlc")) => {}
             ("--compat", Some(v)) => compat = Some(v),
