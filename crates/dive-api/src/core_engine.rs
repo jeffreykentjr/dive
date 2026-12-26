@@ -1103,6 +1103,11 @@ fn prepare_observed(
         };
         let mut failure = result(v, options, ir);
         failure.warnings = warnings;
+        // Binding resolved the temporal roles before ASSUME ran. Preserve
+        // the declaration for warning 2279 even if no search starts.
+        if temporal && model.unreduced_symmetry_liveness() {
+            failure.symmetry_liveness = Some(model.symmetry_liveness().clone());
+        }
         return Err(early(failure));
     }
     // What the binder printed at start-up (constant definitions, then the

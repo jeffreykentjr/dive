@@ -241,3 +241,69 @@ ASSUME {assumption}
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
+
+#[test]
+fn invariant_warnings_precede_liveness_even_if_assume_fails()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("dive-sym-assume-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("Warnings.tla");
+    std::fs::write(
+        path.with_extension("cfg"),
+        "CONSTANT S = {p1,p2}\nINIT Init\nNEXT Next\nINVARIANT Inv Also\nSYMMETRY Sym\nPROPERTY Live\n",
+    )?;
+    for (assumption, exit) in [("FALSE", 10), (r"1 \div 0 = 0", 10), ("TRUE", 0)] {
+        std::fs::write(
+            &path,
+            format!(
+                r"---- MODULE Warnings ----
+EXTENDS Naturals, TLC
+CONSTANT S
+VARIABLE x
+Init == x = 0
+Next == x' = 1-x
+Inv == TRUE
+Also == 1 = 1
+Sym == Permutations(S)
+Live == <>TRUE
+ASSUME {assumption}
+===="
+            ),
+        )?;
+        for profile in [&[][..], &["--compat=tlc"]] {
+            let run = |extra: &[&str]| {
+                Command::new(env!("CARGO_BIN_EXE_dive"))
+                    .arg("check")
+                    .arg(&path)
+                    .args(profile)
+                    .args(extra)
+                    .env_remove("DIVE_COMPAT")
+                    .output()
+            };
+            let human = run(&[])?;
+            let text = String::from_utf8_lossy(&human.stdout);
+            assert_eq!(human.status.code(), Some(exit), "{text}");
+            let mut lines = text.lines().filter_map(|s| s.strip_prefix("Warning: "));
+            for prefix in [
+                "The invariant Inv ",
+                "The invariant Also ",
+                "Declaring symmetry during liveness",
+            ] {
+                assert!(
+                    lines.next().is_some_and(|s| s.starts_with(prefix)),
+                    "{text}"
+                );
+            }
+            assert!(lines.next().is_none(), "{text}");
+            let json = run(&["--output", "json"])?;
+            assert_eq!(json.status, human.status);
+            let result: serde_json::Value = serde_json::from_slice(&json.stdout)?;
+            let warnings = result["warnings"].as_array().ok_or("no warnings")?;
+            let codes: Vec<_> = warnings.iter().filter_map(|w| w["code"].as_u64()).collect();
+            assert_eq!(codes, [2149, 2149, 2279], "{result}");
+            assert_eq!(warnings.len(), 3);
+        }
+    }
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
