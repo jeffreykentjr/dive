@@ -150,11 +150,22 @@ fn count_operand(
     if cx.model.doc.profile == Profile::Default
         && cx.model.deferring == Some(Deferred::Invariants)
         && let Expr::SetEnum(items) = &eval::node(cx.ir, expr)?.expr
-        && items.len() == 2
+        && let [left, right] = items.as_ref()
     {
         return cx.nested(|cx| {
             let out = super::core::literal_items(cx, items, env, assigned)?;
-            ops::counted_members(cx, &out)?;
+            // Both terms have been evaluated, including their partial
+            // operators. A record and a tuple with different domain sizes
+            // are unequal without comparing field names with indices.
+            let left = &eval::node(cx.ir, *left)?.expr;
+            let right = &eval::node(cx.ir, *right)?.expr;
+            if !matches!(
+                (left, right),
+                (Expr::Record(fields), Expr::Tuple(slots))
+                | (Expr::Tuple(slots), Expr::Record(fields)) if fields.len() != slots.len()
+            ) {
+                ops::counted_members(cx, &out)?;
+            }
             Ok(Members::new(out, Enumeration::Reducible).into())
         });
     }
