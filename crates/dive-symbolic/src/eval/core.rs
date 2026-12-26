@@ -1419,6 +1419,13 @@ fn replace_component(
                     "EXCEPT index outside finite function domain",
                 ));
             }
+            // A slot can start at a sentinel and receive a record later.
+            // Keep the failure on the exact guard that tries to update
+            // the sentinel. No replacement is read on that alternative.
+            (Key::Model(_) | Key::Int(_) | Key::BigInt(_), _) => {
+                ops::partial(cx, guard, "EXCEPT through a nonfunction")?;
+                None
+            }
             _ => return Err(Error::refusal("EXCEPT through a nonfunction")),
         };
         let Some((at, member)) = chosen else {
