@@ -28,14 +28,23 @@ impl Folder {
 
     /// Writes `Wrap.tla` and `Wrap.cfg` and checks the length-five bound.
     fn check(&self, module: &str, cfg: &str) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        self.strategy(
+            module,
+            cfg,
+            Strategy::symbolic_path(vec![5], None, PathReceipt::default()),
+        )
+    }
+
+    fn strategy(
+        &self,
+        module: &str,
+        cfg: &str,
+        strategy: Strategy,
+    ) -> Result<(Status, Row), Box<dyn std::error::Error>> {
         std::fs::write(self.file("Wrap.tla"), module)?;
         std::fs::write(self.file("Wrap.cfg"), cfg)?;
         let _ = std::fs::remove_file(self.file("word.json"));
-        let mut request = CheckRequest::new(
-            self.file("Wrap.tla"),
-            self.file("Wrap.cfg"),
-            Strategy::symbolic_path(vec![5], None, PathReceipt::default()),
-        );
+        let mut request = CheckRequest::new(self.file("Wrap.tla"), self.file("Wrap.cfg"), strategy);
         request.type_invariant = Some("TypeOK".to_owned());
         request.trace = Some(self.file("word.json"));
         let mut rows = Vec::new();
@@ -317,6 +326,21 @@ Safe == (x \in I!Nat) /\ ({comparison})
 "
         )
     };
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let (status, row) = folder.strategy(
+            &module("[{1} -> Nat] = [{1} -> {0, 1}]"),
+            cfg,
+            strategy.clone(),
+        )?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(row.get("distinct"), Some(&Json::from(3_u64)));
+        assert_eq!(row.get("generated"), Some(&Json::from(4_u64)));
+        let (status, row) =
+            folder.strategy(&module("[{1} -> Nat] = [{1} -> {0, 1, x}]"), cfg, strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("depth"), Some(&Json::from(3_u64)));
+        folder.replay()?;
+    }
     for comparison in [
         "[{1} -> Nat] = [{1} -> {0, 1}]",
         "[{1} -> Nat] # [{2} -> Nat]",
