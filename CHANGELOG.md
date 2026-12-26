@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic searches can infer a layout from a complete assignment even when a later test in `Init` rules out every initial state.
+
 - Symbolic, compiled and symbolic-path searches report zero states and depth zero when `Init` has no solutions.
 
 - `dive check` keeps a large named filter lazy when passed to a split action such as `Step(Big)`. Its action label can show the name of the set without listing its elements.
