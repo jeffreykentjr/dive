@@ -549,6 +549,11 @@ fails, it computes a closed predicate over the variables the property depends
 on, or finds a concrete counterexample. The row has format
 `dive-property-proof-v1` and names the `property`.
 
+When a type invariant uses `Nat`, `Int` or `Seq(S)`, the proof can infer a
+finite layout from the initial values and updates. A sequence may start at
+`<<>>`. If the values keep growing beyond the inferred bounds, the proof
+refuses.
+
 A counterexample from a property proof is validated against the proved
 invariant alone. `dive validate-trace` on its `--trace` file with the full
 config can fail, because another invariant breaks earlier in the trace.
