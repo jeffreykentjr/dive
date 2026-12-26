@@ -2478,7 +2478,7 @@ impl Core {
 // Splitting the next-state relation (`Tool.getActions`)
 // -----------------------------------------------------------------------------
 
-/// The most times the splitting inlines one definition inside itself.
+/// The most nested calls of a definition on the splitter's Rust stack.
 const MAX_SELF_INLINES: usize = 256;
 
 /// Why a subtree could not be split.
@@ -2500,21 +2500,28 @@ impl From<EvalError> for Split1 {
     }
 }
 
+type Parameters = Vec<(String, Value)>;
+
 struct Expander<'a> {
     evaluator: &'a Evaluator,
     split: &'a Split,
     out: Vec<Action>,
     /// The definitions inlined around the current node, with their
     /// parameters' values.
-    stack: Vec<(DefId, Vec<(String, Value)>)>,
+    stack: Vec<(DefId, Parameters)>,
     first_id: usize,
     remaining: usize,
 }
 
-/// The call is the last disjunct and the only one that can split
-/// further. Leaving a call unsplit in branching recursion could expand
-/// every path of an exponentially large tree up to the depth bound.
-fn linear_tail(ev: &Evaluator, body: &ActionTree, expr: ExprId, def: DefId) -> bool {
+/// Return the terminal disjuncts in source order only if the very
+/// last disjunct is this direct recursive call. Binary and bulleted
+/// disjunctions can nest. No other child may start another expansion.
+fn linear_prefix(
+    ev: &Evaluator,
+    body: &ActionTree,
+    expr: ExprId,
+    def: DefId,
+) -> Option<Vec<(ExprId, ActionName)>> {
     // Do not let the split depth decide how often an effectful call
     // runs. A local operator can also capture a lazy argument.
     let op = ev.ir().def(def);
@@ -2526,17 +2533,25 @@ fn linear_tail(ev: &Evaluator, body: &ActionTree, expr: ExprId, def: DefId) -> b
             .intersects(dive_ir::Effects::IMPURE | dive_ir::Effects::OPEN)
         || ev.impure_redirect()
     {
-        return false;
+        return None;
     }
-    let ActionTree::Disj { children, .. } = body else {
-        return false;
-    };
-    let Some((last, prefix)) = children.split_last() else {
-        return false;
-    };
-    !prefix.is_empty()
-        && prefix.iter().all(|a| matches!(a, ActionTree::Leaf { .. }))
-        && matches!(last, ActionTree::Inline { expr: tail, def: target, .. } if *tail == expr && *target == def)
+    let mut leaves = Vec::new();
+    let mut pending = vec![body];
+    while let Some(node) = pending.pop() {
+        match node {
+            ActionTree::Disj { children, .. } => pending.extend(children.iter().rev()),
+            ActionTree::Leaf { expr, name } => leaves.push((*expr, *name)),
+            ActionTree::Inline {
+                expr: tail,
+                def: target,
+                ..
+            } if *tail == expr && *target == def && pending.is_empty() && !leaves.is_empty() => {
+                return Some(leaves);
+            }
+            _ => return None,
+        }
+    }
+    None
 }
 
 impl Expander<'_> {
@@ -2727,6 +2742,89 @@ impl Expander<'_> {
         }
     }
 
+    /// Bind constant arguments in the caller's environment as for getActionsAppl.
+    fn inline_env(
+        &self,
+        def: DefId,
+        args: &[Arg],
+        env: &Env,
+    ) -> std::result::Result<(Env, Parameters), Split1> {
+        let core = &self.evaluator.core;
+        let st = St {
+            s0: StateRef::Empty,
+            s1: StateRef::Empty,
+            control: control::CLEAR,
+        };
+        let d = core.ir.def(def);
+        // `eval(args[i], con, TLCState.Empty)`: values, not lazy values.
+        let mut vals = Vec::with_capacity(args.len());
+        for a in args {
+            vals.push(match a {
+                Arg::Expr { expr, .. } => Sv::from(core.eval(&mut env.clone(), &st, *expr)?),
+                Arg::Op { op, .. } => Sv::op(core.op_value(env, op)?),
+            });
+        }
+        let parent = match d.scope {
+            DefScope::Local { .. } | DefScope::Inline { .. } => Some(
+                env.frame_at_depth(d.depth.saturating_sub(1))
+                    .cloned()
+                    .ok_or_else(|| Split1::Fatal(EvalError::bug("no enclosing frame")))?,
+            ),
+            DefScope::LetValue { .. } | DefScope::TopLevel => None,
+        };
+        let mut env1 = match d.scope {
+            // A zero-arity `LET` value is evaluated in its parent's frame.
+            DefScope::LetValue { .. } => env.clone(),
+            _ => Env::new(def, d.depth, d.frame.len(), parent, env.dynamic.clone()),
+        };
+        let mut params = Vec::new();
+        for (i, sv) in vals.into_iter().enumerate() {
+            if let (Sv::Val(v), Some(p)) = (&sv, d.params.get(i)) {
+                params.push((p.name.clone(), v.clone()));
+            }
+            env1.bind(i, sv);
+        }
+        Ok((env1, params))
+    }
+
+    /// One direct self call after one or more terminal leaves. The
+    /// caller's frame suffices at every step. Stay within the evaluator's
+    /// depth budget and leave the full remaining call as the last action.
+    fn linear_calls(
+        &mut self,
+        expr: ExprId,
+        def: DefId,
+        args: &[Arg],
+        env: &Env,
+        prefix: &[(ExprId, ActionName)],
+        depth: usize,
+    ) -> std::result::Result<(), Split1> {
+        let limit = self.evaluator.core.opts.max_depth as usize;
+        let mut caller = env.clone();
+        let base = self.stack.len();
+        let result = (|| {
+            for _ in depth..limit {
+                if self.remaining <= prefix.len() {
+                    break;
+                }
+                let (next, params) = match self.inline_env(def, args, &caller) {
+                    Ok(bound) => bound,
+                    Err(Split1::Throw(_)) => break,
+                    Err(fatal) => return Err(fatal),
+                };
+                self.stack.truncate(base);
+                self.stack.push((def, params));
+                for &(leaf, name) in prefix {
+                    self.push(leaf, &next, name)?;
+                }
+                caller = next;
+            }
+            self.push(expr, &caller, ActionName::Def(def))
+        })();
+        self.stack.truncate(base);
+        result
+    }
+
     /// `getActionsAppl` for a user definition: inlined with its constant
     /// arguments evaluated, or one action named after it.
     fn inline(
@@ -2746,58 +2844,25 @@ impl Expander<'_> {
                 "inlined definition without a tree",
             )));
         };
-        // At the inlining limit, leave the final call of a linear
-        // disjunction as one action in its caller's scope. The search
-        // can find a violation in the earlier actions. It still has to
-        // check the entire remaining relation before it can succeed.
-        // Other cycles, especially branching ones, remain bounded here.
-        if self.stack.iter().filter(|(outer, _)| *outer == def).count() >= MAX_SELF_INLINES {
-            if linear_tail(self.evaluator, body, expr, def) {
-                return self.push(expr, env, name);
-            }
+        let args = match &core.ir.node(expr).expr {
+            Expr::Apply { args, .. } => args.as_ref(),
+            _ => &[],
+        };
+        let depth = self.stack.iter().filter(|(outer, _)| *outer == def).count();
+        if depth > 0
+            && env.dynamic.subst.is_none()
+            && let Some(prefix) = linear_prefix(self.evaluator, body, expr, def)
+        {
+            return self.linear_calls(expr, def, args, env, &prefix, depth);
+        }
+        if depth >= MAX_SELF_INLINES {
             return Err(Split1::Fatal(EvalError::resource_limit(
                 "next-state action expansion limit",
             )));
         }
-        let args: Vec<Arg> = match &core.ir.node(expr).expr {
-            Expr::Apply { args, .. } => args.to_vec(),
-            _ => Vec::new(),
-        };
-        let st = St {
-            s0: StateRef::Empty,
-            s1: StateRef::Empty,
-            control: control::CLEAR,
-        };
         let attempt = (|| -> std::result::Result<(), Split1> {
             let d = core.ir.def(def);
-            // `eval(args[i], con, TLCState.Empty)`: values, not lazy values.
-            let mut vals = Vec::with_capacity(args.len());
-            for a in &args {
-                vals.push(match a {
-                    Arg::Expr { expr, .. } => Sv::from(core.eval(&mut env.clone(), &st, *expr)?),
-                    Arg::Op { op, .. } => Sv::op(core.op_value(env, op)?),
-                });
-            }
-            let parent = match d.scope {
-                DefScope::Local { .. } | DefScope::Inline { .. } => Some(
-                    env.frame_at_depth(d.depth.saturating_sub(1))
-                        .cloned()
-                        .ok_or_else(|| Split1::Fatal(EvalError::bug("no enclosing frame")))?,
-                ),
-                DefScope::LetValue { .. } | DefScope::TopLevel => None,
-            };
-            let mut env1 = match d.scope {
-                // A zero-arity `LET` value is evaluated in its parent's frame.
-                DefScope::LetValue { .. } => env.clone(),
-                _ => Env::new(def, d.depth, d.frame.len(), parent, env.dynamic.clone()),
-            };
-            let mut params = Vec::new();
-            for (i, sv) in vals.into_iter().enumerate() {
-                if let (Sv::Val(v), Some(p)) = (&sv, d.params.get(i)) {
-                    params.push((p.name.clone(), v.clone()));
-                }
-                env1.bind(i, sv);
-            }
+            let (env1, params) = self.inline_env(def, args, env)?;
             // Keep the call only when compiling it reproduces precisely the
             // one split leaf. The binder includes redirect effects in the
             // IR, so even an indirect print or draw bars reevaluation.

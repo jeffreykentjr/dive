@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check` and `dive validate-trace` can follow a recursive action such as `Step(n) == x' = n \/ Step(n + 1)` beyond the old 256-call limit. Core counts repeated assignments in nested disjunctions.
 - `dive check` can report a violation in the first successors of a recursive action such as `Step(n) == x' = n \/ Step(n + 1)`. It refused the model before checking any successor.
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.
 - Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.

@@ -68,6 +68,69 @@ fn a_violation_precedes_the_recursive_tail() -> Result<(), Box<dyn std::error::E
     Ok(())
 }
 
+/// A nested disjunction keeps every assignment in source order, including
+/// duplicates. The number of generated states includes the initial state.
+#[test]
+fn recursive_assignments_keep_each_leaf_and_their_order() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = std::env::temp_dir().join(format!("dive-linear-tail-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let file = dir.join("Linear.tla");
+    let config = file.with_extension("cfg");
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT Op <- Step\n";
+    std::fs::write(&config, cfg)?;
+    for (body, limit, generated) in [
+        (r"x' = n \/ x' = n \/ Op(n + 1)", 5, 12),
+        (r"x' = n \/ Op(n + 1)", 257, 259),
+        (r"x' = n \/ Op(n + 1)", 398, 400),
+        (r"x' = n \/ Op(n + 1)", 399, 401),
+    ] {
+        let source = format!(
+            r"---- MODULE Linear ----
+EXTENDS Naturals
+VARIABLE x
+Op(n) == x' = 1
+Step(n) == {body}
+Init == x = 0
+Next == Op(0)
+Inv == x < {limit}
+====
+"
+        );
+        std::fs::write(&file, &source)?;
+        for compat_tlc in [false, true] {
+            let result = check_file(&CheckRequest {
+                file: file.clone(),
+                config: Some(config.clone()),
+                compat_tlc,
+                workers: Some(1),
+                ..CheckRequest::default()
+            })?;
+            let report = result.to_json();
+            assert_eq!(report["verdict"], "invariant-violation", "{report}");
+            assert_eq!(report["property"], "Inv");
+            assert_eq!(result.exit_code_for(ExitConvention::Tlc), 12);
+            assert_eq!(report["statistics"]["generated"], generated);
+            assert_eq!(report["statistics"]["distinct"], limit + 1);
+            assert_eq!(report["counterexample"]["states"][1]["action"], "Step");
+            let trace = TraceDoc::from_json(&report["counterexample"]["trace"])?;
+            let model = SpecModel::from_source(
+                "Linear.tla",
+                &source,
+                cfg,
+                &TraceOptions {
+                    compat_tlc,
+                    ..TraceOptions::default()
+                },
+            )?;
+            assert_eq!(model.validate(&trace).validation, Validation::Valid);
+            assert_eq!(report["statistics"]["depth"], 2);
+        }
+    }
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
 /// The second argument is demanded only at the failing successor. Replaying
 /// the relation must not stack every caller above that argument's thunks.
 #[test]
@@ -88,6 +151,11 @@ fn a_late_recursive_argument_still_replays() -> Result<(), Box<dyn std::error::E
         (215, "[a |-> 0]", "RecordInc(m)", "m.a", 1),
         (215, "<<0>>", "TupleInc(m)", "m[1]", 1),
         (215, r"[i \in 0..1 |-> 0]", "FunctionInc(m)", "m[0]", 1),
+        (399, "0", "m+1", "m", 1),
+        (399, "1-1", "Bump(m)", "m", 2),
+        (399, "[a |-> 0]", "RecordInc(m)", "m.a", 1),
+        (399, "<<0>>", "TupleInc(m)", "m[1]", 1),
+        (399, r"[i \in 0..1 |-> 0]", "FunctionInc(m)", "m[0]", 1),
     ] {
         let source = format!(
             r"---- MODULE Late ----
