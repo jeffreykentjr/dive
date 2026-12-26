@@ -337,8 +337,8 @@ expanded; invariants are still checked on every emitted state, so an excluded
 state can end a counterexample. `SYMMETRY` over up to six model values is
 supported: the search runs on labeled states and the report counts symmetry
 classes. For this search, `Init`, the constraint, the invariants and the
-actions must be symmetric on
-every state whose fields hold real values; an asymmetric one is refused as
+actions must be symmetric on every state whose fields hold real values.
+An asymmetric one is refused as
 `asymmetric Init, constraint or invariant` or `asymmetric action witnesses`.
 
 ## Search the reachable states

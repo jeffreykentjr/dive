@@ -251,6 +251,82 @@ fn a_violated_property_reports_what_core_finds_first() -> Checked {
     Ok(())
 }
 
+/// The property proof checks all labelings (D-075). With a second
+/// invariant configured it asks Core which failure comes first. That
+/// search must retain the labeling where IA fails too.
+#[test]
+fn the_first_failure_of_a_property_proof_keeps_asymmetric_states() -> Checked {
+    use dive_api::symbolic::{ExitStatus, Mode, Replay};
+
+    const PAIR: &str = "symbolic-proof-symmetry/specifications/Asymmetric";
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
+    let golden = |cfg: &str| -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+        let file = root.join(format!(
+            "golden/tlc-2026.10.06.014338/{PAIR}/{cfg}.cfg.json"
+        ));
+        let report: serde_json::Value = serde_json::from_slice(&std::fs::read(file)?)?;
+        Ok(report["result"].clone())
+    };
+    let full = golden("Unreduced")?;
+    assert_eq!(full["verdict"], "safety-violation");
+    assert_eq!(golden("Reduced")?["verdict"], "success");
+    let dir = root.join("corpus").join(PAIR);
+    let module = dir.join("Asymmetric.tla");
+    let check = |request: &CheckRequest| -> Result<_, Box<dyn std::error::Error>> {
+        let mut rows = Vec::new();
+        let Outcome::Done(status) = symbolic::check(request, &mut |row| rows.push(row.clone()))?
+        else {
+            return Err("no property proof outcome".into());
+        };
+        Ok((status, rows.pop().ok_or("no property proof row")?))
+    };
+
+    for cfg in ["Reduced", "Unreduced"] {
+        let config = dir.join(format!("{cfg}.cfg"));
+        let mut request = CheckRequest::new(module.clone(), config.clone(), Strategy::Symbolic);
+        request.proof_key = ProofKey::None;
+        request.type_invariant = Some("TypeOK".into());
+        if cfg == "Reduced" {
+            let (status, row) = check(&request)?;
+            assert_eq!(status, Status::Unsupported);
+            assert_eq!(
+                text(&row, "reason"),
+                Some("asymmetric Init, constraint or invariant")
+            );
+        }
+        request.mode = Mode::PropertyProof {
+            property: "IA".into(),
+        };
+        let (status, row) = check(&request)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        let mut exit = ExitStatus::default();
+        exit.observe(&row);
+        assert_eq!(
+            exit.code(status, dive_api::ExitConvention::Tlc),
+            full["exit_code"]
+        );
+        let result: serde_json::Value = serde_json::from_str(&row.dumps()?)?;
+        assert_eq!(result["ending"]["name"], full["violated_property"]);
+        assert_eq!(result["depth"], full["trace"]["length"]);
+        assert_eq!(result["trace_validated"], true);
+        let revision = request.revisions.first().ok_or("missing proof revision")?;
+        symbolic::validate_trace(
+            revision,
+            row.get("trace").ok_or("no trace")?,
+            Replay::Default,
+        )?;
+
+        request.compat_tlc = true;
+        let (status, row) = check(&request)?;
+        assert_eq!(status, Status::Unsupported);
+        assert_eq!(
+            text(&row, "reason"),
+            Some("CHOOSE over names in TLC's intern order")
+        );
+    }
+    Ok(())
+}
+
 const STOPS: &str = r"x < 2 /\ x' = x + 1";
 
 /// #1873, #2029: Core finds `x = 2` deadlocked, and so does the proof; with
