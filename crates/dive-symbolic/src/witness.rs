@@ -167,6 +167,22 @@ fn read(
             }
             Ok(Json::object([("fcn", Json::Array(pairs))]))
         }
+        Value::Sparse(map) => {
+            let mut pairs=Vec::new();
+            for key in map.0.keys() {
+                let mut inner=path.clone();
+                inner.push(key.clone());
+                let Key::Tuple(slot)=code_key(model,point,&inner)? else {
+                    return Err(Error::refusal(INVALID_SCALAR));
+                };
+                match slot.as_slice() {
+                    [] => (),
+                    [item] => pairs.push(Json::Array(vec![scalar(key)?,scalar(item)?])),
+                    _ => return Err(Error::refusal(INVALID_SCALAR)),
+                }
+            }
+            Ok(Json::object([("fcn",Json::Array(pairs))]))
+        }
         Value::Members(members) => {
             let mut items = Vec::new();
             for key in members.items.keys() {
