@@ -830,6 +830,41 @@ struct BoundInput {
     input: SymbolicInput,
     assumptions: Option<Box<dive_model::Model>>,
     effectful: bool,
+    print_only: bool,
+}
+
+/// Diagnostics may discard printed lines under D-066. Restrict this to
+/// directly bound modules with no other host operation. Check operator
+/// arguments too, including those in inactive branches.
+fn only_print_effects(ir: &Ir, cfg: &dive_config::ModelConfig) -> bool {
+    use dive_ir::{OpRef, StdOp, StdSupport};
+
+    if cfg
+        .constants
+        .iter()
+        .any(|entry| matches!(entry, dive_config::ConstantEntry::Substitution { .. }))
+        || dive_model::reads_java_time(ir, cfg)
+    {
+        return false;
+    }
+    let mut prints = false;
+    for reference in ir.nodes().iter().flat_map(|node| node.expr.op_refs()) {
+        let op = match reference {
+            OpRef::Std(op) => Some(*op),
+            OpRef::Def(id) => ir.def(*id).std,
+            _ => None,
+        };
+        if let Some(op) = op {
+            if matches!(op, StdOp::TlcPrint | StdOp::TlcPrintT) {
+                prints = true;
+            } else if op.impure()
+                || matches!(op.support(), StdSupport::Io | StdSupport::Introspection)
+            {
+                return false;
+            }
+        }
+    }
+    prints
 }
 
 /// Preserve the labels and declaration order of the bound assumptions.
@@ -954,11 +989,13 @@ fn bind(
         symmetry,
     };
     let effectful = dive_runtime::admission::effectful(&m);
+    let print_only = effectful && input.assumptions.is_empty() && only_print_effects(&m.ir, &cfg);
     let assumptions = (!input.assumptions.is_empty()).then(|| Box::new(m));
     Ok(BoundInput {
         input,
         assumptions,
         effectful,
+        print_only,
     })
 }
 

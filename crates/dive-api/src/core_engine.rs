@@ -1832,6 +1832,7 @@ pub(crate) fn check(
     profile_tlc: bool,
     switches: Option<&str>,
     sample: Option<usize>,
+    silent_assertion: bool,
     route: Option<crate::core_temporal::Route>,
     distributed: Option<(&crate::DistributedOptions, &str)>,
     debugger: Option<&Arc<dyn dive_core::debug::Observer>>,
@@ -2279,6 +2280,17 @@ pub(crate) fn check(
         Some(Ok(captured)) => captured,
         Some(Err(_)) | None => None,
     };
+    // D-066 discards the diagnostic output of symbolic checks. The
+    // ordinary Core route still refuses unverifiable printing order.
+    // Leave all actual evaluations and error endpoints intact for replay.
+    if silent_assertion
+        && plan.effects.prints
+        && !plan.effects.draws
+        && !plan.effects.registers
+        && !plan.effects.level
+    {
+        out.printed.clear();
+    }
     let mut r = safety_result(&search, &model, &store, &plan, start, out);
     if let Some(refused) = uncertified_view_safety(
         &model,

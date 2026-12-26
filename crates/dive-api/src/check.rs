@@ -562,6 +562,8 @@ pub(crate) enum FileMode {
     ConfigFirst,
     /// Only the competing-failure search for an unreduced symbolic proof.
     PropertyProof,
+    /// Private confirmation of a reached symbolic assertion (D-066).
+    SilentAssertion,
 }
 
 pub(crate) fn check_file_in(
@@ -914,6 +916,7 @@ fn check_file_on_stack(
                 req.compat_tlc,
                 core_switches,
                 req.core_sample,
+                matches!(mode, FileMode::SilentAssertion),
                 core_route(req, options, initial_states),
                 req.distributed
                     .as_ref()

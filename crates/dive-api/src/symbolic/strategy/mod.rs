@@ -107,7 +107,7 @@ fn confirmation(
     let Error::ReachedPartial { reason, depth } = error else {
         return Ok(None);
     };
-    if bound.effectful
+    if (bound.effectful && !bound.print_only)
         || bound.input.symmetry.is_some()
         || bound
             .input
@@ -127,6 +127,7 @@ fn confirmation(
         request.profile(),
         request.budget.cancel.clone(),
         *depth,
+        bound.print_only,
     ) {
         Ok(Some(report)) => report,
         Ok(None) | Err(Error::Refusal(_)) => return Ok(None),
@@ -134,7 +135,7 @@ fn confirmation(
     };
     watch.limits().check()?;
     let mut row = Row::new();
-    row.insert("verdict", "evaluation-error")
+    row.insert("verdict", super::validate::from_value(&report["verdict"]))
         .insert("reason", reason.as_str())
         .insert("message", super::validate::from_value(&report["message"]))
         .insert(
