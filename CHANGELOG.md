@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic path checks can grow an inferred sequence layout to 32 positions. Exhaustive searches retain the 16-position growth limit.
+
 - Symbolic paths can slice, filter and check prefixes of queues whose inferred layout contains more than 16,384 possible sequences.
 
 - Symbolic checks accept local and anonymous `SelectSeq` tests, including tests passed through an operator parameter.
