@@ -696,6 +696,13 @@ fn strategy(
             name: parsed["ending"]["name"].as_str().unwrap_or("").to_owned(),
             depth: usize::try_from(parsed["depth"].as_u64().unwrap_or(0)).unwrap_or(0),
         },
+        Status::Violation if text("verdict") == "evaluation-error" => {
+            crate::symbolic_golden::evaluation(status, row, 76, true);
+            Answer::NoVerdict {
+                kind: text("verdict"),
+                reason: text("reason"),
+            }
+        }
         Status::Unsupported | Status::Stopped => Answer::NoVerdict {
             kind: text("verdict"),
             reason: text("reason"),
@@ -782,6 +789,36 @@ fn unwanted(want: Want, label: &str, answer: &Answer) -> Option<String> {
     }
 }
 
+/// Check the Core result and flag a rejection by the configuration reader.
+fn core_rejected(
+    model: &Model,
+    expected: &Answer,
+    compat_tlc: bool,
+    want: Want,
+    finding: &mut impl FnMut(String),
+) -> bool {
+    if let Answer::Broken(message) = expected {
+        finding(format!("Core internal error: {message}"));
+    }
+    // D-052: TLC's reader rejects every wide numeral; the default reads it.
+    let rejected = matches!(expected, Answer::NoVerdict { kind, .. } if kind == "rejected");
+    if model.shape == "cfg numeral" && rejected != compat_tlc {
+        finding(format!("Core {expected:?}"));
+    }
+
+    let core_answers = matches!(expected, Answer::Success { .. } | Answer::Violation { .. });
+    match want {
+        Want::Error(_) if core_answers => {
+            finding(format!("Core {expected:?} where it stops with an error"));
+        }
+        Want::Answer | Want::Refuse(_) if !core_answers => {
+            finding(format!("Core {expected:?} where it gives a verdict"));
+        }
+        _ => {}
+    }
+    rejected
+}
+
 fn compare(model: &Model, folder: &Path, tally: &mut Tally) -> Checked<()> {
     let module = folder.join(format!("{}.tla", model.name));
     let config = folder.join(format!("{}.cfg", model.name));
@@ -797,25 +834,8 @@ fn compare(model: &Model, folder: &Path, tally: &mut Tally) -> Checked<()> {
             ));
         };
         let (expected, core_trace) = core(&revision, compat_tlc);
-        if let Answer::Broken(message) = &expected {
-            finding(format!("Core internal error: {message}"));
-        }
-        // D-052: TLC's reader rejects every wide numeral; the default reads it.
-        let rejected = matches!(&expected, Answer::NoVerdict { kind, .. } if kind == "rejected");
-        if model.shape == "cfg numeral" && rejected != compat_tlc {
-            finding(format!("Core {expected:?}"));
-        }
         let want = model.want[usize::from(compat_tlc)];
-        let core_answers = matches!(expected, Answer::Success { .. } | Answer::Violation { .. });
-        match want {
-            Want::Error(_) if core_answers => {
-                finding(format!("Core {expected:?} where it stops with an error"));
-            }
-            Want::Answer | Want::Refuse(_) if !core_answers => {
-                finding(format!("Core {expected:?} where it gives a verdict"));
-            }
-            _ => {}
-        }
+        let rejected = core_rejected(model, &expected, compat_tlc, want, &mut finding);
         if let Some(trace) = &core_trace {
             if let Some(reason) = replay(&revision, &json(trace), compat_tlc) {
                 finding(format!("Core's counterexample: {reason}"));
@@ -846,6 +866,16 @@ fn compare(model: &Model, folder: &Path, tally: &mut Tally) -> Checked<()> {
                 // A cfg file Core rejects has no model to check.
                 (Answer::Success { .. } | Answer::Violation { .. }, _) if rejected => {
                     finding(format!("{label} {answer:?}, Core rejected the cfg file"));
+                }
+                (Answer::NoVerdict { kind, .. }, _) if kind == "evaluation-error" => {
+                    if matches!(&expected, Answer::NoVerdict { kind, .. } if kind == "evaluation-error")
+                    {
+                        tally.agreed += 1;
+                    } else {
+                        finding(format!(
+                            "{label} reported an evaluation error, Core {expected:?}"
+                        ));
+                    }
                 }
                 (Answer::NoVerdict { reason, kind }, _) => {
                     // The rejection names the reader's error.

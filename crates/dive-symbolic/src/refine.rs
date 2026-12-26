@@ -295,7 +295,7 @@ pub fn kept(model: &Model) -> Result<Vec<Coord>, Error> {
 /// does.
 fn restartable(error: &Error) -> bool {
     match error {
-        Error::Refusal(_) | Error::NeedsValuePermutation(_) | Error::LeavesLayout(_) => true,
+        refusal if refusal.is_unsupported() => true,
         Error::Stopped(reason) => !matches!(reason, StopReason::Canceled),
         _ => false,
     }

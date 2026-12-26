@@ -143,10 +143,14 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
         } else {
             assumption.name.clone()
         };
-        require(
-            holds == cx.manager.constant(true),
-            &format!("ASSUME {label} did not evaluate to TRUE"),
-        )?;
+        if !cx.manager.is_true(&holds) {
+            let reason = format!("ASSUME {label} did not evaluate to TRUE");
+            return Err(if cx.manager.is_false(&holds) {
+                Error::FalseAssumption { index, reason }
+            } else {
+                Error::refusal(reason)
+            });
+        }
     }
 
     if let Some(name) = &doc.specification {
