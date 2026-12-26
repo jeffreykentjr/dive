@@ -79,6 +79,25 @@ Inv == x < 3
 }
 
 #[test]
+fn a_selected_disjunction_still_splits_an_action() {
+    let source = r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+B == /\ lbl::(x = 0 \/ x < 2)
+     /\ TRUE
+Next == Selected /\ x' = x + 1
+Inv == x < 2
+====
+";
+    for selected in ["B!lbl", "B!1"] {
+        let system = lower(&source.replace("Selected", selected), CFG)
+            .unwrap_or_else(|detail| panic!("{selected}: {detail}"));
+        assert_eq!(system.actions[0].branches.len(), 2, "{selected}");
+    }
+}
+
+#[test]
 fn except_at_and_cartesian_products_are_lowered() {
     let system = lower(
         r"---- MODULE Lowered ----
@@ -135,6 +154,36 @@ Inv == Sum(x) = 0
 }
 
 #[test]
+fn constant_action_definitions_contribute_one_guard() {
+    let source = r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+G == TRUE \/ TRUE
+E == \E n \in {1, 2} : TRUE
+S == LET unused == x IN TRUE \/ TRUE
+Step == x < 2 /\ x' = x + 1
+Next == Guard /\ Step
+Inv == x <= 2
+====
+";
+    for (guard, expected) in [
+        ("G", 1),
+        ("(LET m == G IN m)", 1),
+        ("(LET m == E IN m)", 1),
+        ("(LET m == TRUE \\/ TRUE IN m)", 2),
+        ("S", 2),
+        ("(LET m == S IN m)", 2),
+    ] {
+        let system = lower(&source.replace("Guard", guard), CFG)
+            .unwrap_or_else(|detail| panic!("{guard}: {detail}"));
+        let branches = &system.actions[0].branches;
+        assert_eq!(branches.len(), expected, "{guard}");
+        assert!(branches.iter().all(|b| b.choices.is_empty()), "{guard}");
+    }
+}
+
+#[test]
 fn a_let_definition_used_as_an_action_splits_the_step() {
     let system = lower(
         r"---- MODULE Lowered ----
@@ -154,6 +203,34 @@ Inv == x < 3
     let branches = &system.actions[0].branches;
     assert_eq!(branches.len(), 2);
     assert!(branches.iter().all(|branch| branch.choices.len() == 1));
+}
+
+#[test]
+fn forwarded_operators_capture_their_definition_and_take_the_callers_arguments() {
+    let source = r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Run(Op(_), v) == Op(v + 1)
+Forward(F(_), w) == Run(F, w)
+Step(k) == LET Move(y) == x' = y + k
+               Value(y) == y + k
+           IN \/ Forward(Move, x)
+              \/ Forward(LAMBDA y : x' = y + k, x)
+              \/ x' = Forward(Value, x)
+              \/ x' = Forward(LAMBDA y : y + k, x)
+Next == Step(2) \/ x' = (x + 1) + 2
+Inv == x >= 0
+====
+";
+    let system = lower(source, CFG).unwrap_or_else(|detail| panic!("{detail}"));
+    let branches = &system.actions[0].branches;
+    assert_eq!(branches.len(), 5);
+    // The inline control and all four calls must produce the same interned
+    // expression. The offset, caller's parameter and state are distinct.
+    for branch in &branches[..4] {
+        assert_eq!(branch.updates, branches[4].updates);
+    }
 }
 
 #[test]

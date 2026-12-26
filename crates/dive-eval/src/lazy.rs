@@ -236,6 +236,10 @@ impl DeferredSet for Filter {
         vec![self.in_val.clone(), Value::Int(i64::from(self.pred.0))]
     }
 
+    fn defer_hash(&self) -> bool {
+        true
+    }
+
     fn enumeration_bound(&self, ctx: Ctx) -> Option<u64> {
         match &self.in_val {
             Value::Set(base) => base.enumeration_bound(ctx),
@@ -350,6 +354,10 @@ impl DeferredSet for SetOp {
 
     fn elements(&self, _ctx: Ctx) -> VResult<Vec<Value>> {
         self.core.setop_elements(self).map_err(to_value_error)
+    }
+
+    fn defer_hash(&self) -> bool {
+        true
     }
 
     fn enumeration_bound(&self, ctx: Ctx) -> Option<u64> {

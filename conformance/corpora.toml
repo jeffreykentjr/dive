@@ -878,6 +878,14 @@ path = "conformance/corpus/isfinite-nonset"
 license = "MIT"
 layout = "examples-manifest"
 
+# Constants left open (#1974): TLC on each family written with its constants
+# as variables.
+[[corpus]]
+id = "symbolic-const-init"
+path = "conformance/corpus/symbolic-const-init"
+license = "MIT"
+layout = "examples-manifest"
+
 # Configurations with ALIAS, which the symbolic strategies accept (#1984).
 [[corpus]]
 id = "symbolic-alias"
@@ -1061,6 +1069,13 @@ path = "conformance/corpus/symbolic-let-level"
 license = "MIT"
 layout = "examples-manifest"
 
+# Guards that apply a function defined at the top level.
+[[corpus]]
+id = "symbolic-function-guard"
+path = "conformance/corpus/symbolic-function-guard"
+license = "MIT"
+layout = "examples-manifest"
+
 # One construct each of the transition form the symbolic lowering produces,
 # compared with TLC by scripts/symbolic/lowering-differential.py.
 [[corpus]]
@@ -1110,5 +1125,33 @@ layout = "examples-manifest"
 [[corpus]]
 id = "scoped-value-target"
 path = "conformance/corpus/scoped-value-target"
+license = "MIT"
+layout = "examples-manifest"
+
+# Action guards selected by label or position (#2265).
+[[corpus]]
+id = "symbolic-selectors"
+path = "conformance/corpus/symbolic-selectors"
+license = "MIT"
+layout = "examples-manifest"
+
+# Guards the configuration replaces by a definition that holds in two ways (#2271).
+[[corpus]]
+id = "replaced-guard"
+path = "conformance/corpus/replaced-guard"
+license = "MIT"
+layout = "examples-manifest"
+
+# A function replacement is a test in Init and branches in Next (#2271).
+[[corpus]]
+id = "indexed-init-guard"
+path = "conformance/corpus/indexed-init-guard"
+license = "MIT"
+layout = "examples-manifest"
+
+# LET operators and LAMBDAs forwarded through two operator parameters (#2267).
+[[corpus]]
+id = "symbolic-operator-frames"
+path = "conformance/corpus/symbolic-operator-frames"
 license = "MIT"
 layout = "examples-manifest"

@@ -178,7 +178,7 @@ pub(super) fn failed_assumption(
     let (module, config) = (&revision.module, &revision.config);
     let analysis = dive_sema::analyze_file(module, &super::search_options(revision))
         .map_err(|error| io(module, &error))?;
-    let text = std::fs::read_to_string(config).map_err(|error| io(config, &error))?;
+    let text = revision.config_text().map_err(|error| io(config, &error))?;
     let (reading, binding) = super::profile_options(profile);
     let cfg = dive_config::parse_with(&text, reading)
         .into_config()
@@ -1111,7 +1111,7 @@ impl FiniteQuestion {
         let analysis = dive_sema::analyze_file(module, &super::search_options(revision))
             .map_err(|error| io(module, &error))?;
         let ir = lower(&analysis)?;
-        let text = std::fs::read_to_string(config).map_err(|error| io(config, &error))?;
+        let text = revision.config_text().map_err(|error| io(config, &error))?;
         let model = load(ir, &text, revision.no_deadlock)?;
         Ok(Self {
             model,

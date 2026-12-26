@@ -262,6 +262,7 @@ impl Core {
             env: env.clone(),
             name: ActionName::Unnamed,
             params: Vec::new(),
+            lazy_call: None,
             label: String::new(),
             id: usize::MAX,
         };

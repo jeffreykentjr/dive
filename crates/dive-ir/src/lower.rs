@@ -1878,8 +1878,10 @@ impl<'a> Lowerer<'a> {
             lexical_at: self.lexical_at,
             bound_consts: std::collections::BTreeMap::new(),
             bound_defs: std::collections::BTreeMap::new(),
+            precomputed_functions: std::collections::BTreeSet::new(),
             other_std_uses: self.other_std_uses,
             split_std: Vec::new(),
+            walked: BTreeMap::new(),
         };
         crate::analysis::compute_effects(&mut ir);
         crate::analysis::compute_hashes(&mut ir);

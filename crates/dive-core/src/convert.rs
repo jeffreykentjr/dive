@@ -76,13 +76,8 @@ impl DeferredSet for RecordUnion {
     }
 }
 
-/// The most elements the conversion of a start-up value visits to enumerate
-/// one lazy set. No machine holds more, so declining there refuses nothing a
-/// conversion could have answered.
-const MAX_STARTUP_ELEMENTS: u64 = 1 << 28;
-
-/// Whether converting `v` would enumerate a lazy set of more than
-/// [`MAX_STARTUP_ELEMENTS`] elements. For a definition's start-up value,
+/// Whether a start-up value contains a lazy set past the enumeration
+/// limit ([`Set::exceeds_startup_enumeration`]). For a definition's value,
 /// whose body the core can compile instead; [`from_value`] itself converts
 /// whatever it is given.
 pub(crate) fn exceeds_enumeration(v: &Value, ctx: Ctx) -> bool {
@@ -90,9 +85,7 @@ pub(crate) fn exceeds_enumeration(v: &Value, ctx: Ctx) -> bool {
     match v {
         Value::Set(s) => {
             if s.as_deferred().is_some() {
-                return s
-                    .enumeration_bound(ctx)
-                    .is_some_and(|n| n > MAX_STARTUP_ELEMENTS);
+                return s.exceeds_startup_enumeration(ctx);
             }
             if let Some((d, r)) = s.as_fcn_set() {
                 return exceeds_enumeration(d, ctx) || exceeds_enumeration(r, ctx);
