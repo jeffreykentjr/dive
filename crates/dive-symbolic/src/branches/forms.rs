@@ -41,11 +41,20 @@ fn application(
     arg: ExprId,
     emit: &mut EmitBranch<'_>,
 ) -> Result<bool, Error> {
-    if call.init {
-        return Ok(false);
-    }
     let ir = cx.ir;
     let replacement = ir.walked(fcn);
+    if call.init {
+        if replacement.is_none() {
+            return Ok(false);
+        }
+        // Init tests the indexed value once, even when the function body
+        // contains several alternatives that hold for this argument.
+        let value = evaluated(cx, call, call.expr)?;
+        let holds = dialect::boolean(cx, &value)?;
+        let active = cx.manager.and(&call.guard, &holds)?;
+        emit(cx, active, call.assigned)?;
+        return Ok(true);
+    }
     let def = match (replacement, &eval::node(ir, fcn)?.expr) {
         (Some(def), _) => def,
         (None, Expr::Def(def)) => *def,
