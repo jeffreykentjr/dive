@@ -407,3 +407,50 @@ Bad == Cardinality({m \in msgs: 1 \in m.votes})<=1
     }
     Ok(())
 }
+
+/// Sending a message captures exactly the current votes. An absent
+/// voter must stay absent in the earlier message after a vote arrives.
+#[test]
+fn sent_records_retain_the_set_at_the_time_of_sending() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Naturals, FiniteSets
+VARIABLES votes, msgs
+V == {1,2}
+Quorums == {{}, {1}, {2}, {1,2}}
+Messages == [src : {1,2}, voters : Quorums]
+Send == [src |-> IF 1 \in votes THEN 1 ELSE 2, voters |-> votes]
+Init == votes={} /\ msgs={}
+Next == /\ votes # V
+        /\ votes' = IF votes={} THEN {1} ELSE V
+        /\ msgs' = msgs \cup {Send}
+TypeOK == votes \subseteq V /\ msgs \subseteq Messages
+Safe == /\ Cardinality(msgs) = Cardinality(votes)
+        /\ \A m \in msgs : m.voters # votes /\ m.voters \subseteq votes
+Bad == \A m \in msgs : m.voters = {}
+====
+";
+    for (prop, expected) in [("Safe", Status::Success), ("Bad", Status::Violation)] {
+        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {prop}\nCHECK_DEADLOCK FALSE\n");
+        let folder = Folder::new("sent-record", module, &cfg)?;
+        // The two transitions reach a terminal state at depth three.
+        folder.agrees_with_core(2)?;
+        let mut request = CheckRequest::new(
+            folder.file("Model.tla"),
+            folder.file("Model.cfg"),
+            Strategy::compiled(1),
+        );
+        request.proof_key = ProofKey::None;
+        request.type_invariant = Some("TypeOK".to_owned());
+        let (status, row) = folder.run(request)?;
+        assert_eq!(status, expected, "{row:?}");
+        if status == Status::Violation {
+            assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+            folder.replay()?;
+        } else {
+            for key in ["generated", "distinct", "depth"] {
+                assert_eq!(row.get(key), Some(&Json::from(3_u64)), "{row:?}");
+            }
+        }
+    }
+    Ok(())
+}
