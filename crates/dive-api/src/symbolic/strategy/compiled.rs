@@ -160,6 +160,7 @@ fn check(
             action_properties: false,
             temporal: false,
         },
+        request.budget.cancel.as_ref(),
     )
     .map_err(|error| Error::refusal(format!("{FRONTEND}{}", error.message())))?;
     limits.check()?;

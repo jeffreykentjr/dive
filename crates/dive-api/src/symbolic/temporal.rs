@@ -11,7 +11,7 @@ use dive_liveness::formula::{self, AtomKind};
 use dive_liveness::plan::AtomTest;
 use dive_symbolic::temporal as out;
 
-use super::{ExportError, rejected, unsupported};
+use super::{ExportError, unsupported};
 
 fn slots(ev: &Evaluator, ir: &Ir, scope: &Scope) -> Result<Vec<(u32, out::Binding)>, ExportError> {
     let mut found = Vec::new();
@@ -63,9 +63,9 @@ pub(super) fn plan(
     ir: &Arc<Ir>,
     cfg: &dive_config::ModelConfig,
     binding: &dive_model::BindOptions,
+    cancel: super::admission::Cancel<'_>,
 ) -> Result<Vec<out::Property>, ExportError> {
-    let m = dive_model::bind_reachable(ir.clone(), cfg, binding)
-        .map_err(|e| rejected(format!("{e:?}")))?;
+    let m = super::admission::bind_reachable(ir.clone(), cfg, binding, cancel)?;
     let limits = formula::Limits::default();
     let mut found = Vec::new();
     // A claim that is only invariants and action properties is checked by

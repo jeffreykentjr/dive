@@ -810,6 +810,7 @@ fn bind(
     format: InputFormat,
     profile: Profile,
     applies: Applies,
+    cancel: admission::Cancel<'_>,
     no_deadlock: bool,
 ) -> Result<SymbolicInput, ExportError> {
     let orbits = format == InputFormat::OrbitProof;
@@ -823,7 +824,7 @@ fn bind(
     let cfg = parsed.into_config().ok_or_else(|| rejected(reason))?;
     check_config(&cfg, orbits, profile, applies)?;
     check_substitutions(&cfg, ir)?;
-    let (m, viewed) = bind_viewing(ir, &cfg, &binding, applies.failing_views)?;
+    let (m, viewed) = bind_viewing(ir, &cfg, &binding, applies.failing_views, cancel)?;
     let symmetry = m
         .prepare_symmetry(
             &cfg,
@@ -898,7 +899,7 @@ fn bind(
     let temporal = if m.implied_temporals.is_empty() {
         Vec::new()
     } else {
-        temporal::plan(&exported.ir, &cfg, &binding)?
+        temporal::plan(&exported.ir, &cfg, &binding, cancel)?
     };
     Ok(SymbolicInput {
         temporal,
@@ -1175,7 +1176,17 @@ pub fn export(
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
     let ir = lower(analysis)?;
-    on_binding_stack(|| bind(&ir, config, format, profile, Applies::default(), false))
+    on_binding_stack(|| {
+        bind(
+            &ir,
+            config,
+            format,
+            profile,
+            Applies::default(),
+            None,
+            false,
+        )
+    })
 }
 
 /// Reads a module and a model configuration from disk and builds the
@@ -1218,7 +1229,7 @@ pub fn export_revision(
     format: InputFormat,
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
-    read_and_bind(revision, format, profile, Applies::default())
+    read_and_bind(revision, format, profile, Applies::default(), None)
 }
 
 /// What the run that reads an export does with the parts of a configuration
@@ -1249,8 +1260,9 @@ pub(in crate::symbolic) fn read_and_bind(
     format: InputFormat,
     profile: Profile,
     applies: Applies,
+    cancel: admission::Cancel<'_>,
 ) -> Result<SymbolicInput, ExportError> {
-    read_input(revision, format, profile, applies).map(|(input, _)| input)
+    read_input(revision, format, profile, applies, cancel).map(|(input, _)| input)
 }
 
 /// Retain the exact configuration used for binding so SMT can recover the
@@ -1260,19 +1272,39 @@ fn read_input(
     format: InputFormat,
     profile: Profile,
     applies: Applies,
+    cancel: admission::Cancel<'_>,
 ) -> Result<(SymbolicInput, String), ExportError> {
     let (module, config) = (&revision.module, &revision.config);
     let analysis =
         dive_sema::analyze_file(module, &search_options(revision)).map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
     let text = revision.config_text().map_err(|e| io(config, &e))?;
-    let input =
-        on_binding_stack(|| bind(&ir, &text, format, profile, applies, revision.no_deadlock))?;
+    let input = on_binding_stack(|| {
+        bind(
+            &ir,
+            &text,
+            format,
+            profile,
+            applies,
+            cancel,
+            revision.no_deadlock,
+        )
+    })?;
     Ok((input, text))
 }
 
-fn smt_input(revision: &Revision, profile: Profile) -> Result<SymbolicInput, ExportError> {
-    let (mut input, text) = read_input(revision, InputFormat::Safety, profile, Applies::default())?;
+fn smt_input(
+    revision: &Revision,
+    profile: Profile,
+    cancel: admission::Cancel<'_>,
+) -> Result<SymbolicInput, ExportError> {
+    let (mut input, text) = read_input(
+        revision,
+        InputFormat::Safety,
+        profile,
+        Applies::default(),
+        cancel,
+    )?;
     as_written(&mut input, &text)?;
     Ok(input)
 }

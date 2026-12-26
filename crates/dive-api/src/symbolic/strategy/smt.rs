@@ -49,9 +49,9 @@ fn check(
         .revisions
         .first()
         .ok_or_else(|| Error::Bug("a check without a revision".to_owned()))?;
-    let input = smt_input(revision, request.profile()).map_err(|error: ExportError| {
-        Error::refusal(format!("Dive frontend: {}", error.message()))
-    })?;
+    let input = smt_input(revision, request.profile(), request.budget.cancel.as_ref()).map_err(
+        |error: ExportError| Error::refusal(format!("Dive frontend: {}", error.message())),
+    )?;
     let system = dive_symbolic::lower::lower(&input)
         .map_err(|unsupported| Error::refusal(format!("smt: {}", unsupported.detail)))?;
     let check = Check {
@@ -299,7 +299,7 @@ mod as_written_tests {
             ),
         )?;
         std::fs::write(&config, format!("INIT Init\nNEXT Next\n{lines}\n"))?;
-        let input = smt_input(&Revision::new(&module, &config), Profile::Default)
+        let input = smt_input(&Revision::new(&module, &config), Profile::Default, None)
             .unwrap_or_else(|error| panic!("{}", error.message()));
         std::fs::remove_dir_all(folder)?;
         let system = dive_symbolic::lower::lower(&input)
@@ -339,7 +339,7 @@ Inv == <<"a">> \in {<<{}>>, <<"a">>}
         revision.predicates.next = Some("Step".to_owned());
         revision.no_deadlock = true;
         revision.module_paths.push(modules);
-        let input = smt_input(&revision, Profile::Default)
+        let input = smt_input(&revision, Profile::Default, None)
             .unwrap_or_else(|error| panic!("{}", error.message()));
         std::fs::remove_dir_all(folder)?;
         assert!(!input.check_deadlock);

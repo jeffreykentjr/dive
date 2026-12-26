@@ -207,6 +207,7 @@ pub(super) fn export(
             action_properties: searches && matches!(request.strategy, Strategy::Symbolic),
             temporal: searches && matches!(request.strategy, Strategy::Symbolic),
         },
+        request.budget.cancel.as_ref(),
     )
     .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }
