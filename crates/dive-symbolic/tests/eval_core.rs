@@ -166,17 +166,22 @@ fn literals_are_ground_scalars() -> Outcome<()> {
     )
 }
 
-/// The lowering keeps `\h`, `\o` and `\b` numerals as written; Python's
-/// `int` fails on them with a `ValueError`.
 #[test]
-fn a_numeral_outside_the_fragment_is_refused() -> Outcome<()> {
+fn base_prefixed_numerals_use_the_same_range_as_decimal_ones() -> Outcome<()> {
+    with_defs("Hex == \\h1F\nOctal == \\o17\nBinary == \\b101", |cx| {
+        for (name, integer) in [("Hex", 31), ("Octal", 15), ("Binary", 5)] {
+            assert_eq!(
+                value(cx, name).map_err(text)?,
+                atom(cx, &[Key::Int(integer)])
+            );
+        }
+        Ok(())
+    })?;
     refusals(
-        "Hex == \\h1F\nOctal == \\o17\nBinary == \\b101\nLarge == 2147483648",
+        "Large == 2147483648\nWide == \\h80000000",
         &[
-            ("Hex", "number literal outside decimal digits: \\h1F"),
-            ("Octal", "number literal outside decimal digits: \\o17"),
-            ("Binary", "number literal outside decimal digits: \\b101"),
             ("Large", "integer outside the nominal TLC range"),
+            ("Wide", "integer outside the nominal TLC range"),
         ],
     )
 }

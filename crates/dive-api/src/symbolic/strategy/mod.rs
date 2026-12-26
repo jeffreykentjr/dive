@@ -41,13 +41,6 @@ fn assumption(
             ("TLC_ASSUMPTION_FALSE", message)
         }
         AssumptionOutcome::Error { error, message, .. } if error.class() == ErrorClass::Eval => {
-            // Core's source evaluator currently parses only decimal
-            // numerals. A valid base-prefixed literal can fail there.
-            if model.ir.nodes().iter().any(
-                |node| matches!(&node.expr, dive_ir::Expr::Num(text) if text.starts_with('\\')),
-            ) {
-                return None;
-            }
             ("TLC_ASSUMPTION_EVALUATION_ERROR", message)
         }
         _ => return None,

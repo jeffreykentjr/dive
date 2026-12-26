@@ -194,7 +194,19 @@ fn expr(ir: &Ir, e: ExprId, out: &mut String) {
     };
     match &node.expr {
         Expr::Bool(b) => out.push_str(if *b { "TRUE" } else { "FALSE" }),
-        Expr::Num(n) => out.push_str(n),
+        Expr::Num(n) => {
+            // A dump identifies the expression as written in the module.
+            let origin = node.origin;
+            let spelling = origin
+                .file
+                .and_then(|file| ir.files.get(file.index()))
+                .and_then(|file| {
+                    file.source
+                        .get(origin.range.0 as usize..origin.range.1 as usize)
+                })
+                .filter(|source| source.starts_with('\\'));
+            out.push_str(spelling.unwrap_or(n));
+        }
         Expr::Decimal { int, frac } => {
             let _ = write!(out, "{int}.{frac}");
         }

@@ -304,7 +304,8 @@ pub enum Unevaluable {
 pub enum Expr {
     /// `TRUE` or `FALSE`.
     Bool(bool),
-    /// A natural-number literal, as written. Whether it is too big is decided
+    /// A natural-number literal in decimal digits. The origin retains
+    /// the spelling of a base-prefixed literal. Its range is checked
     /// when the model is bound (`TLC_INTEGER_TOO_BIG` under `--int=tlc`).
     Num(Box<str>),
     /// A decimal literal `int.frac`. TLC refuses real numbers when it

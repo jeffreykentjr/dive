@@ -17,7 +17,7 @@
 //!
 //! | Python | Refusal |
 //! |---|---|
-//! | `int(x)` of a numeral that is not decimal (`\hFF`) | `number literal outside decimal digits: <text>` |
+//! | `int(x)` of a base-prefixed numeral (`\hFF`) | none, IR lowering supplies its exact decimal digits |
 //! | an operator passed as an argument (`a["Expr"]`) | `operator argument` |
 //! | a primed variable read before it is assigned | `primed state read before assignment: <name>` |
 //! | a state variable the layout does not hold | `state read outside the layout: <name>` |
@@ -69,8 +69,7 @@ pub const BINDING_LIMIT: u128 = 100_000;
 /// A refusal of a numeral that is not decimal and of an integer outside the
 /// profile's range ([`ops::integer`]).
 pub fn num(cx: &mut Cx<'_>, text: &str) -> Result<Value, Error> {
-    // Python's `int(x)`: the lowering keeps `\b`, `\o` and `\h` numerals as
-    // written, and `int` rejects them.
+    // Reject malformed numerals in a supplied IR document.
     let value = if !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()) {
         num_bigint::BigInt::parse_bytes(text.as_bytes(), 10)
     } else {

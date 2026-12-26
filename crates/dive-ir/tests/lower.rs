@@ -39,6 +39,46 @@ fn body<'a>(ir: &'a Ir, name: &str) -> &'a Expr {
 }
 
 #[test]
+fn base_prefixed_numerals_keep_their_spelling_and_lower_exactly() {
+    let text = r"---- MODULE M ----
+Hex == \H00001f
+Octal == \o037
+Binary == \B11111
+Zero == \b0
+Plain == 00031
+Wide == \h100000000000000000000000000000000
+====
+";
+    let ir = ir(text);
+    for (name, token, digits) in [
+        ("Hex", r"\H00001f", "31"),
+        ("Octal", r"\o037", "31"),
+        ("Binary", r"\B11111", "31"),
+        ("Zero", r"\b0", "0"),
+        ("Plain", "00031", "00031"),
+        (
+            "Wide",
+            r"\h100000000000000000000000000000000",
+            "340282366920938463463374607431768211456",
+        ),
+    ] {
+        let e = ir.def(def(&ir, name)).body;
+        assert_eq!(body(&ir, name), &Expr::Num(digits.into()));
+        assert_eq!(ir.human_readable_image(e).as_deref(), Some(token));
+        assert!(ir.pretty().contains(token));
+    }
+}
+
+#[test]
+fn malformed_prefixed_numerals_still_fail_before_lowering() {
+    for token in [r"\h", r"\o8", r"\b2", r"\hG", r"\b10_1"] {
+        let src = format!("---- MODULE M ----\nN == {token}\n====\n");
+        let a = analyze_source("M.tla", &src, &Options::default());
+        assert!(lower(&a).is_err(), "{token}");
+    }
+}
+
+#[test]
 fn folded_prime_keeps_both_expression_and_operand_locations() {
     let ir = ir("---- MODULE M ----\nVARIABLE x\nA == x'\n====\n");
     let expr = ir.def(def(&ir, "A")).body;

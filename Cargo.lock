@@ -313,6 +313,7 @@ version = "0.3.0"
 dependencies = [
  "dive-sema",
  "dive-syntax",
+ "num-bigint",
  "serde",
  "serde_json",
  "sha2",

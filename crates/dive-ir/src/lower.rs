@@ -100,6 +100,25 @@ fn lower_on_stack(analysis: &Analysis) -> Result<Ir, LowerError> {
     l.finish()
 }
 
+/// The lexer has already checked the digits. Convert a source radix once
+/// for every backend, before binding decides the permitted integer range.
+/// Preserve ordinary decimal text, including any leading zeros.
+fn numeral(text: &str) -> Box<str> {
+    let [b'\\', prefix, digits @ ..] = text.as_bytes() else {
+        return text.into();
+    };
+    let radix = match prefix.to_ascii_lowercase() {
+        b'b' => 2,
+        b'o' => 8,
+        b'h' => 16,
+        _ => return text.into(),
+    };
+    num_bigint::BigUint::parse_bytes(digits, radix).map_or_else(
+        || text.into(),
+        |value| value.to_str_radix(10).into_boxed_str(),
+    )
+}
+
 /// A name in scope while lowering a definition.
 #[derive(Debug, Clone, Copy)]
 enum Binding {
@@ -931,7 +950,7 @@ impl<'a> Lowerer<'a> {
         let kind = &self.m.node(node).kind;
         match kind {
             NodeKind::OpAppl(d) => self.appl(node, d),
-            NodeKind::Numeral(t) => self.push(Expr::Num(t.as_str().into()), node),
+            NodeKind::Numeral(t) => self.push(Expr::Num(numeral(t)), node),
             NodeKind::Decimal(a, b) => self.push(
                 Expr::Decimal {
                     int: a.as_str().into(),

@@ -186,14 +186,27 @@ fn a_recheck_reports_its_own_failed_assumption() -> Checked {
     Ok(())
 }
 
-/// A refusal on a mixed comparison or a nondecimal literal does not prove
-/// a premise false. The source evaluator cannot confirm either class here.
+/// A refusal on a mixed comparison does not prove a premise false.
 #[test]
-fn unconfirmed_assumptions_keep_the_refusal() -> Checked {
-    for (name, assumption) in [("mixed", r#"{1, "one"} = {}"#), ("hex", r"\h1F = 31")] {
+fn an_unconfirmed_comparison_keeps_the_refusal() -> Checked {
+    let (status, row) = run("mixed", r#"{1, "one"} = {}"#, Strategy::Symbolic)?;
+    assert_eq!(status, Status::Unsupported, "{row}");
+    assert!(row["error_class"].is_null(), "{row}");
+    Ok(())
+}
+
+#[test]
+fn assumptions_compare_the_value_of_a_base_prefixed_literal() -> Checked {
+    for (name, assumption) in [
+        ("hex", r"\h1F = 31"),
+        ("binary", r"\b11111 = \O37"),
+        ("large", r"\h80000000 = 2147483648"),
+    ] {
         let (status, row) = run(name, assumption, Strategy::Symbolic)?;
-        assert_eq!(status, Status::Unsupported, "{name}: {row}");
-        assert!(row["error_class"].is_null(), "{name}: {row}");
+        assert_eq!(status, Status::Success, "{name}: {row}");
     }
+    let (status, row) = run("false-hex", r"\h1F = 32", Strategy::Symbolic)?;
+    assert_eq!(status, Status::Violation, "{row}");
+    assert_eq!(row["error_class"], "TLC_ASSUMPTION_FALSE");
     Ok(())
 }
