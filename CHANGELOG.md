@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic checks report undefined configuration names as model errors (exit 151). Start-up diagnostics from Core respect `--exit-codes native`.
 - Occupancy proofs can check a table with more than 65,536 concrete action instances, including the million-manager Transaction Commit model.
 - The symbolic strategies read a guard that applies a function defined at the top level, such as `CanServe[e, c]`, and count a lookup in a function computed at start-up as one test.
 - Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.

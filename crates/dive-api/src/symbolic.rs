@@ -1071,8 +1071,8 @@ fn is_constant_invariant(message: &dive_model::Message) -> bool {
 pub enum Startup {
     /// TLC's warnings for invariants that are the constant TRUE.
     Warnings(Vec<String>),
-    /// An invariant is a constant other than TRUE, a configuration error
-    /// that `dive check` reports.
+    /// A configured name is undefined or has an invalid constant value.
+    /// `dive check` reports the binding error.
     CoreReports,
 }
 
@@ -1135,8 +1135,13 @@ fn startup_for(revision: &Revision, profile: Profile, applies: Applies) -> Start
                 .collect(),
         ),
         Err(failure)
-            if failure.error.kind
-                == dive_model::ErrorKind::Tlc(dive_model::Ec::TlcConfigIdHasValue) =>
+            if matches!(
+                failure.error.kind,
+                dive_model::ErrorKind::Tlc(
+                    dive_model::Ec::TlcConfigIdHasValue
+                        | dive_model::Ec::TlcConfigSpecifiedNotDefined
+                )
+            ) =>
         {
             Startup::CoreReports
         }
