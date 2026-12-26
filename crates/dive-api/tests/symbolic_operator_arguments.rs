@@ -357,9 +357,11 @@ fn comparison_arguments_keep_their_direction_and_strictness() -> Checked {
     }
     // The pinned TLC visits x = 0, 1 and 2. The third state is the
     // first one to fail Low, after two transitions.
-    let (status, row) = folder.check(COMPARISONS, cfg, 3)?;
-    assert_eq!(status, Status::Success, "{row:?}");
-    assert_eq!(text(&row, "verdict"), "bounded-safe", "{row:?}");
+    for (bound, verdict) in [(2, "bounded-safe"), (3, "executions-too-short")] {
+        let (status, row) = folder.check(COMPARISONS, cfg, bound)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(text(&row, "verdict"), verdict, "{row:?}");
+    }
     let (status, row) = folder.check(COMPARISONS, &bad, 3)?;
     assert_eq!(status, Status::Violation, "{row:?}");
     assert_eq!(depth(&row), Some(2), "{row:?}");
