@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic induction accepts `--candidate` and `--property`. A failed proof can show the independently checked state or action step that breaks the obligation.
+
 - Symbolic search accepts a Boolean field of a literal record as an action guard, such as `[a |-> TRUE, b |-> 2].a`.
 
 - `--run-dir DIR` writes each counterexample of a symbolic strategy as a TLA+ module, TLC `-tool` output, ITF and the trace `dive validate-trace` reads.

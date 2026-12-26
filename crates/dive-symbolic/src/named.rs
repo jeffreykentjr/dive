@@ -523,8 +523,51 @@ fn text_repr(text: &str, out: &mut String) {
     }
 }
 
-/// Refuses `bad` unless it is empty: `discharge`.
-fn discharge(cx: &mut Cx<'_>, bad: &Bdd, obligation: &str) -> Result<(), Error> {
+/// Which premise failed. These are proof obligations, not necessarily
+/// counterexamples reachable from the configured initial predicate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Obligation {
+    /// An initial state violates the property directly.
+    InitialSafety,
+    /// An initial state is outside the candidate.
+    Initiation,
+    /// An admitted candidate state violates the property.
+    Implication,
+    /// An admitted candidate state leaves the candidate on an admitted step.
+    Consecution,
+    /// A step from an admitted candidate state violates the property.
+    DestinationSafety,
+}
+
+/// An untrusted valuation or step. The caller must check it independently.
+#[derive(Clone, Debug)]
+pub struct Failure {
+    /// The failed premise.
+    pub obligation: Obligation,
+    /// The name and zero-based ordinal of the selected root of Next.
+    pub action: Option<(String, usize)>,
+    /// The original state variable names in the concrete states.
+    pub variables: Vec<String>,
+    /// Source, followed by destination for a step.
+    pub states: Vec<crate::witness::StateValues>,
+}
+
+struct Step<'a> {
+    action: &'a str,
+    ordinal: usize,
+    updated: &'a [(Bit, Bdd)],
+}
+
+type Capture<'a> = Option<&'a mut Option<Failure>>;
+
+fn discharge(
+    cx: &mut Cx<'_>,
+    bad: &Bdd,
+    obligation: &str,
+    capture: Capture<'_>,
+    kind: Obligation,
+    step: Option<Step<'_>>,
+) -> Result<(), Error> {
     if cx.manager.is_false(bad) {
         return Ok(());
     }
@@ -535,6 +578,34 @@ fn discharge(cx: &mut Cx<'_>, bad: &Bdd, obligation: &str) -> Result<(), Error> 
         .ok_or_else(|| Error::Bug("an empty set of states to pick from".to_owned()))?;
     let state = dialect::decode(cx, &point)?;
     let mut text = format!("{UNDISCHARGED}{obligation}{VALUATION}");
+    if let Some(slot) = capture {
+        let mut states = vec![state.clone()];
+        let mut action = None;
+        if let Some(step) = step {
+            let literals: Vec<_> = bits.iter().copied().zip(point.iter().copied()).collect();
+            let mut destination = point;
+            for &(bit, ref value) in step.updated {
+                let flag = cx.manager.restrict(value, &literals)?;
+                require(
+                    cx.manager.is_true(&flag) || cx.manager.is_false(&flag),
+                    "a non-ground induction update",
+                )?;
+                let index = bits
+                    .iter()
+                    .position(|b| *b == bit)
+                    .ok_or_else(|| Error::Bug("missing induction bit".to_owned()))?;
+                destination[index] = cx.manager.is_true(&flag);
+            }
+            states.push(dialect::decode(cx, &destination)?);
+            action = Some((step.action.to_owned(), step.ordinal));
+        }
+        *slot = Some(Failure {
+            obligation: kind,
+            variables: cx.model.names.clone(),
+            action,
+            states,
+        });
+    }
     python_str(&Json::Object(state), &mut text);
     Err(Error::refusal(text))
 }
@@ -640,6 +711,9 @@ fn preserve(
     updated: &[(Bit, Bdd)],
     term: &Bdd,
     obligation: &str,
+    capture: Capture<'_>,
+    kind: Obligation,
+    action: (&str, usize),
 ) -> Result<(), Error> {
     let premises = if cache.active() {
         Json::Array(vec![
@@ -667,7 +741,18 @@ fn preserve(
             "a failed obligation without its states".to_owned(),
         ));
     };
-    discharge(cx, &bad, obligation)
+    discharge(
+        cx,
+        &bad,
+        obligation,
+        capture,
+        kind,
+        Some(Step {
+            action: action.0,
+            ordinal: action.1,
+            updated,
+        }),
+    )
 }
 
 /// The certificate's row of one action root.
@@ -710,6 +795,46 @@ pub fn prove(
     cache: Option<&Cache<'_>>,
     limits: &Limits,
 ) -> Result<Proof, Error> {
+    run(manager, input, question, cache, limits, None)
+}
+
+/// Attempt the same proof as [`prove`] without a cache. On failure
+/// return a candidate state or step when a concrete premise fails.
+///
+/// # Errors
+///
+/// The refusals and stops of [`prove`] and failure to decode the step.
+///
+/// ```no_run
+/// # fn example(manager:&mut dive_symbolic::bdd::Manager,input:&dive_symbolic::SymbolicInput,
+/// # question:&dive_symbolic::named::Question<'_>, limits:&dive_symbolic::Limits)
+/// # -> Result<(), dive_symbolic::Error> {
+/// let result=dive_symbolic::named::diagnose(manager,input,question,limits)?;
+/// # let _ = result;
+/// # Ok(())
+/// # }
+/// ```
+pub fn diagnose(
+    manager: &mut Manager,
+    input: &SymbolicInput,
+    question: &Question<'_>,
+    limits: &Limits,
+) -> Result<Result<Proof, Failure>, Error> {
+    let mut failure = None;
+    match run(manager, input, question, None, limits, Some(&mut failure)) {
+        Ok(proof) => Ok(Ok(proof)),
+        Err(error) => failure.map(Err).ok_or(error),
+    }
+}
+
+fn run(
+    manager: &mut Manager,
+    input: &SymbolicInput,
+    question: &Question<'_>,
+    cache: Option<&Cache<'_>>,
+    limits: &Limits,
+    capture: Capture<'_>,
+) -> Result<Proof, Error> {
     let dialect = Box::new(Induction::new(input, question.layout));
     let mut bound = property::bind(
         manager,
@@ -727,7 +852,7 @@ pub fn prove(
         .is_some_and(|induction| induction.inner.counters().is_empty());
     let mut cx = Cx::new(&ir, manager, model, &**dialect, limits);
     require(counters_empty, INCOMPLETE_LAYOUT)?;
-    certify(&mut cx, input, question, cache)
+    certify(&mut cx, input, question, cache, capture)
 }
 
 /// The obligations of a bound model.
@@ -740,6 +865,7 @@ fn certify(
     input: &SymbolicInput,
     question: &Question<'_>,
     cache: Option<&Cache<'_>>,
+    mut capture: Capture<'_>,
 ) -> Result<Proof, Error> {
     let env = Env::default();
     let unassigned = Assigned::new();
@@ -804,15 +930,43 @@ fn certify(
 
     let unsafe_target = cx.manager.not(&target)?;
     let bad = cx.manager.and(&initial, &unsafe_target)?;
-    discharge(cx, &bad, "initial safety")?;
+    discharge(
+        cx,
+        &bad,
+        "initial safety",
+        capture.as_deref_mut(),
+        Obligation::InitialSafety,
+        None,
+    )?;
     let outside_candidate = cx.manager.not(&candidate_domain)?;
     let bad = cx.manager.and(&initial, &outside_candidate)?;
-    discharge(cx, &bad, "initiation")?;
+    discharge(
+        cx,
+        &bad,
+        "initiation",
+        capture.as_deref_mut(),
+        Obligation::Initiation,
+        None,
+    )?;
     let bad = cx.manager.and(&admitted, &unsafe_target)?;
-    discharge(cx, &bad, "safety implication")?;
+    discharge(
+        cx,
+        &bad,
+        "safety implication",
+        capture.as_deref_mut(),
+        Obligation::Implication,
+        None,
+    )?;
     let invalid = cx.model.invalid_union(cx.manager)?;
     let bad = cx.manager.and(&admitted, &invalid)?;
-    discharge(cx, &bad, "complete finite destination layout")?;
+    discharge(
+        cx,
+        &bad,
+        "complete finite destination layout",
+        None,
+        Obligation::Consecution,
+        None,
+    )?;
 
     let document = document(input)?;
     let input_sha256 = digest_document(&document)?;
@@ -852,7 +1006,7 @@ fn certify(
     };
 
     let mut actions = Vec::new();
-    for (action, root) in action_roots(cx)? {
+    for (ordinal, (action, root)) in action_roots(cx)?.into_iter().enumerate() {
         let mut row = ActionRow {
             alternatives: 0,
             occurrences: BigUint::default(),
@@ -901,6 +1055,9 @@ fn certify(
                     &updated,
                     &target,
                     &format!("{action} destination safety"),
+                    capture.as_deref_mut(),
+                    Obligation::DestinationSafety,
+                    (&action, ordinal),
                 )?;
                 for (index, term) in clauses.iter().enumerate() {
                     preserve(
@@ -912,6 +1069,9 @@ fn certify(
                         &updated,
                         term,
                         &format!("{action} preservation clause {}", index + 1),
+                        capture.as_deref_mut(),
+                        Obligation::Consecution,
+                        (&action, ordinal),
                     )?;
                 }
                 row.alternatives += 1;

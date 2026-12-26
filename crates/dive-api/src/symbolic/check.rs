@@ -188,6 +188,9 @@ enum Finished {
 /// The strategy of `request`, run on the thread [`budget::supervise`]
 /// starts.
 fn dispatch(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Finished, Error> {
+    if request.induction_names.is_some() {
+        return strategy::induction::run(request, rows).map(Finished::Ordinary);
+    }
     if let Some(outcome) = constants::run(request, rows) {
         return Ok(Finished::Ordinary(outcome));
     }

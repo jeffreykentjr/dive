@@ -70,6 +70,10 @@ pub struct Flags {
     pub refine_domains: bool,
     /// `--prove-inductive`.
     pub prove_inductive: bool,
+    /// Inductive candidate operator selected with `--candidate`.
+    pub candidate: Option<String>,
+    /// Safety invariant selected with `--property`.
+    pub property: Option<String>,
     /// The ablation switch `--order-by-path`.
     pub order_by_path: bool,
     /// The ablation switch `--single-partition`.
@@ -111,6 +115,8 @@ impl From<&CheckRequest> for Flags {
             const_init: request.const_init.is_some(),
             refine_domains: request.refine_domains,
             prove_inductive: request.mode == Mode::ProveInductive,
+            candidate: request.induction_names.as_ref().map(|pair| pair.0.clone()),
+            property: request.induction_names.as_ref().map(|pair| pair.1.clone()),
             order_by_path: request.ablation.order_by_path,
             single_partition: request.ablation.single_partition,
             write_predicate: request.write_predicate.is_some(),
@@ -229,6 +235,30 @@ pub fn usage(flags: &Flags) -> Result<(), UsageError> {
         .is_some_and(|workers| !(1..=8).contains(&workers))
     {
         return refuse("--workers expects an integer from 1 to 8");
+    }
+    if flags.candidate.is_some() || flags.property.is_some() {
+        if strategy != StrategyKind::Symbolic
+            || !flags.prove_inductive
+            || !flags.type_invariant
+            || flags.candidate.as_deref().is_none_or(str::is_empty)
+            || flags.property.as_deref().is_none_or(str::is_empty)
+        {
+            return refuse(
+                "named induction requires --strategy symbolic --prove-inductive --type-invariant NAME --candidate NAME --property NAME",
+            );
+        }
+        if flags.trace
+            || flags.recheck
+            || flags.const_init
+            || flags.refine_domains
+            || predicate
+            || ablation
+            || flags.property_proof.is_some()
+        {
+            return refuse(
+                "named induction checks one safety obligation without reachability options or trace export",
+            );
+        }
     }
     if flags.property_proof.is_some() && strategy != StrategyKind::Symbolic {
         return refuse("--property-proof cannot be combined with another strategy");

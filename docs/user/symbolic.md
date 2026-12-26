@@ -847,8 +847,33 @@ search deterministically and have no state limit.
 
 A named induction check proves that a candidate inductive invariant, a source
 operator, holds initially, is preserved by every action, and implies one
-property, over a finite layout given as another source operator. Call it from
-Rust with `dive_api::symbolic::source_obligations`:
+property, over a finite layout given as another source operator.
+
+```sh
+dive check ProofTrial.tla --strategy symbolic --prove-inductive \
+    --type-invariant Layout --candidate IndAuto --property Safety
+```
+
+Name three state predicates without parameters. The checker uses the
+configured initial states and actions. The selected property need not
+appear in the configuration. A proof returns `inductive-safety` with
+`property_proved: true` for that property alone.
+
+When a proof fails, `induction-inconclusive` (exit 3) identifies the
+failed predicate and the obligation. An initial state can fail the
+candidate (`initiation`) or the property itself (`initial-safety`).
+A candidate state that violates the property fails `implication`.
+For `consecution` the row includes both states and the action that
+leaves the candidate or breaks the property. The action index counts
+from one in the top-level disjunction of `Next`.
+
+The checker sets `witness_validated` after replaying the premise against
+the concrete specification. A candidate state can be unreachable, so
+these states describe a failed proof. Use a reachability check to look
+for an execution from `Init`. Named induction refuses `--trace`.
+
+For a reusable obligation cache, call
+`dive_api::symbolic::source_obligations` from Rust:
 
 ```rust,ignore
 use dive_api::symbolic::{self, ObligationRequest, Revision};

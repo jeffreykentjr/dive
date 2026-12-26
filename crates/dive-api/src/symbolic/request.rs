@@ -340,6 +340,9 @@ pub struct CheckRequest {
     /// The configured invariant that declares the finite layout
     /// (`--type-invariant`).
     pub type_invariant: Option<String>,
+    /// Optional inductive candidate and safety property for a named
+    /// induction check. Requires a finite layout and `Mode::ProveInductive`.
+    pub induction_names: Option<(String, String)>,
     /// The operator that bounds the constants the configuration leaves
     /// unassigned (`--const-init`): one check covers every assignment it and
     /// the `ASSUME`s admit. `symbolic` and `auto` only.
@@ -374,6 +377,7 @@ impl CheckRequest {
             mode: Mode::Search,
             compat_tlc: false,
             type_invariant: None,
+            induction_names: None,
             const_init: None,
             refine_domains: false,
             write_predicate: None,

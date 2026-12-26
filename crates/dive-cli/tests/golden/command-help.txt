@@ -81,6 +81,7 @@ configuration's (both, to replace a SPECIFICATION)
 --const-init NAME            check every value NAME allows the unassigned constants
 --property-proof NAME        prove a named invariant with symbolic
 --prove-inductive            discharge induction obligations for the configured invariants
+--candidate NAME --property NAME   check a named candidate with --type-invariant
 --write-predicate FILE | --verify-predicate FILE
 --recheck MODULE CFG         check another revision with symbolic (repeatable)
 --refine-domains             learn set members for the symbolic layout
