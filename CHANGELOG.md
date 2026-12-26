@@ -5,6 +5,9 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic and compiled searches can copy a sequence from a lookup when
+  the assigning action excludes every non-sequence result.
+
 - Symbolic and compiled searches count each true alternative of a constant disjunction or bounded existential in `Init` until the last variable is assigned. They test an indexed replacement such as `K[1]` once in `Init`.
 - The symbolic strategies count witnesses of a replaced existential or indexed guard in `Next` and detect a division by zero in a later witness.
 - `--run-dir DIR` writes each counterexample of a symbolic strategy as a TLA+ module, TLC `-tool` output, ITF and the trace `dive validate-trace` reads.

@@ -304,6 +304,59 @@ fn agrees_on_violation(folder: &Folder, module: &str, cfg: &str, bound: u32) -> 
     folder.replay()
 }
 
+#[test]
+fn only_assign_sequence_alternatives_under_the_snapshot_guard() -> Checked {
+    let folder = Folder::new("snapshot-guard")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\nCONSTANT Nil = Nil\n";
+    let template = r"---- MODULE Model ----
+EXTENDS Integers, Sequences
+CONSTANT Nil
+VARIABLES f,i
+Init == i=0 /\ f = [j \in {1} |-> <<>>]
+V == IF i=0 THEN Nil ELSE <<i>>
+Next == i<2 /\ i'=i+1 /\ (STEP)
+Inv == PROP
+====
+";
+    for step in [
+        "IF V=Nil THEN UNCHANGED f ELSE f'=[f EXCEPT ![1]=V]",
+        r"(V=Nil /\ UNCHANGED f) \/ (V#Nil /\ f'=[f EXCEPT ![1]=V])",
+        r"IF i=0 THEN UNCHANGED f ELSE f'=[j \in {1} |-> V]",
+    ] {
+        let model = template.replace("STEP", step);
+        let safe = model.replace("PROP", r"i<2 \/ f[1]= <<1>>");
+        let (status, row) = folder.check(&safe, cfg, 2)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(text(&row, "verdict"), "bounded-safe");
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let mut request =
+                CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+            request.proof_key = symbolic::ProofKey::None;
+            let (status, row) = folder.run(request)?;
+            assert_eq!(status, Status::Success, "{row:?}");
+            for key in ["generated", "distinct", "depth"] {
+                assert_eq!(row.get(key), Some(&Json::from(3_u64)), "{row:?}");
+            }
+        }
+        agrees_on_violation(
+            &folder,
+            &model.replace("PROP", r"i<2 \/ f[1]= <<2>>"),
+            cfg,
+            2,
+        )?;
+    }
+    let live = template
+        .replace("STEP", "f'=[f EXCEPT ![1]=V]")
+        .replace("PROP", "Len(f[1])<2");
+    let (status, row) = folder.check(&live, cfg, 2)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        text(&row, "reason"),
+        "scalar assignment outside finite layout"
+    );
+    Ok(())
+}
+
 const PATHS: &str = r#"---- MODULE Model ----
 EXTENDS Naturals, Sequences
 VARIABLE s
