@@ -57,6 +57,11 @@ strategies, `symbolic-path` among them, refuse temporal properties, and `auto`
 runs Core. The search keeps every layer and repeats images until it reaches a
 fixed point, so it can take much longer than the reachability search.
 
+A recursive Boolean expression can stop at a short-circuiting operand.
+For example, `R(k) == k = 0 \/ R(k - 1)` ends at zero when read as an
+invariant. A disjunction used to generate successors still explores every
+alternative, even after one has succeeded.
+
 ## A first check
 
 Save this model, which delivers each receipt at most once:
@@ -240,9 +245,10 @@ such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions or as a value
 (without `OTHER`, a reached state with no true guard is refused), labels,
 `UNION`, tuple patterns such as `\E <<a, b>> \in S` in any binder,
 `RECURSIVE`
-operators, whose recursion must end in the states that reach it (`--strategy
-compiled` answers `unsupported` for a deadlock through a recursive action,
-which Core cannot replay), conjuncts that
+operators, whose recursion must end in the states that reach it (compiled
+deadlock replay through a recursive action requires Core to follow the
+action, as it can for a fixed integer countdown that reaches its assignment
+within 64 tests), conjuncts that
 apply a standard operator the checker reads, such as
 `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through indices and record
 fields with any number of clauses, also an index that depends on the state,

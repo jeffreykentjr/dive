@@ -284,6 +284,122 @@ fn named_roles(
         .collect()
 }
 
+/// An action with constant parameters can tail-call itself before making
+/// its first assignment. Follow the selected IF arms in the split scope:
+/// the terminal arm still has to *generate* successors, whereas compiling
+/// that call as a Boolean would read an unassigned primed variable.
+fn split_tail(
+    model: &dive_model::Model,
+    expr: ExprId,
+    scope: &dive_eval::Scope,
+) -> Option<(ExprId, dive_eval::Scope)> {
+    use dive_ir::{Arg, DefScope, Expr, Level, OpRef};
+
+    let id = scope.def();
+    let def = model.ir.def(id);
+    let ev = &model.evaluator;
+    if def.body != expr
+        || def.scope != DefScope::TopLevel
+        || scope.has_substitutions()
+        || def.level != Level::Action
+        || def.params.len() != 1
+        || ev.is_value_override(id)
+    {
+        return None;
+    }
+    let Expr::If { cond, then, other } = model.ir.node(expr).expr else {
+        return None;
+    };
+    let tail = |arm| {
+        let Expr::Apply {
+            callee: OpRef::Def(d),
+            args,
+        } = &model.ir.node(arm).expr
+        else {
+            return None;
+        };
+        let [Arg::Expr { expr, .. }] = &args[..] else {
+            return None;
+        };
+        (ev.redirected(*d) == id && !ev.is_value_override(*d)).then_some(*expr)
+    };
+    let (argument, done, terminal) = match (tail(then), tail(other)) {
+        (None, Some(arg)) => (arg, true, then),
+        (Some(arg), None) => (arg, false, other),
+        _ => return None,
+    };
+    // Only specialize an integer loop over the split argument. Don't
+    // speculate on state reads or force a set, thunk or effect at startup.
+    if !matches!(ev.scope_params(scope, id).as_slice(), [Some(Value::Int(_))])
+        || ![cond, argument].into_iter().all(|e| {
+            model.ir.node(e).level == Level::Constant
+                && split_scalar(&model.ir, e)
+                && !ev.impure_after_startup_in(e, scope)
+        })
+    {
+        return None;
+    }
+    let mut current = scope.clone();
+    // Keep the original role if the loop fails or exceeds Core's call
+    // depth. No prefix of a recursion is a complete action.
+    for _ in 0..64 {
+        let eval = |e| ev.eval_scoped(&current, e, &St::constant()).ok();
+        let Value::Bool(is_done) = eval(cond)? else {
+            return None;
+        };
+        if is_done == done {
+            return Some((terminal, current));
+        }
+        let value @ Value::Int(_) = eval(argument)? else {
+            return None;
+        };
+        current = ev.scope_bind(&current, Slot(0), value).ok()?;
+    }
+    None
+}
+
+/// Only direct scalar operations on the integer parameter and literals.
+/// Evaluation itself stays with the binder, including arithmetic errors.
+fn split_scalar(ir: &Ir, expr: ExprId) -> bool {
+    use dive_ir::{Arg, BuiltinOp, Expr, OpRef, StdOp};
+    let scalar = |e| {
+        matches!(
+            ir.node(e).expr,
+            Expr::Local(LocalRef {
+                up: 0,
+                slot: Slot(0)
+            }) | Expr::Num(_)
+        )
+    };
+    match &ir.node(expr).expr {
+        Expr::Builtin {
+            op: BuiltinOp::Eq | BuiltinOp::Neq,
+            args,
+        } => args.iter().copied().all(scalar),
+        Expr::Apply {
+            callee:
+                OpRef::Std(
+                    StdOp::NaturalsPlus
+                    | StdOp::IntegersPlus
+                    | StdOp::NaturalsMinus
+                    | StdOp::IntegersMinus
+                    | StdOp::NaturalsLt
+                    | StdOp::IntegersLt
+                    | StdOp::NaturalsGt
+                    | StdOp::IntegersGt
+                    | StdOp::NaturalsLeq
+                    | StdOp::IntegersLeq
+                    | StdOp::NaturalsGeq
+                    | StdOp::IntegersGeq,
+                ),
+            args,
+        } => args
+            .iter()
+            .all(|a| matches!(a, Arg::Expr { expr, .. } if scalar(*expr))),
+        _ => scalar(expr),
+    }
+}
+
 fn action_roles(
     model: &dive_model::Model,
     actions: &[dive_eval::next::Action],
@@ -292,6 +408,7 @@ fn action_roles(
         .iter()
         .map(|a| {
             let (expr, scope) = a.compilation_predicate();
+            let (expr, scope) = split_tail(model, expr, &scope).unwrap_or((expr, scope));
             role(model, a.label().to_owned(), expr, &scope)
         })
         .collect()

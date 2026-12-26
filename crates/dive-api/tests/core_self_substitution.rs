@@ -428,3 +428,65 @@ fn self_use_inside_a_nested_definition_is_seen() {
         assert!(report.starts_with("\"unsupported\""), "{value}: {report}");
     }
 }
+
+/// The binder may enter a recursive action with a concrete parameter.
+/// Its terminal arm assigns x' before the invariant or deadlock check.
+#[test]
+fn split_tail_calls_generate_and_replay_their_successors() -> Result<(), Box<dyn std::error::Error>>
+{
+    use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
+    use dive_api::{ExitConvention, check_file_core_opts};
+
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/symbolic-recursion/specifications/Countdown");
+    let dir = std::env::temp_dir().join(format!("dive-tail-action-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let file = dir.join("Countdown.tla");
+    let cfg = file.with_extension("cfg");
+    let source = std::fs::read_to_string(root.join("Countdown.tla"))?;
+    let config = std::fs::read_to_string(root.join("Deadlock.cfg"))?;
+    for (next, bound, verdict, code, generated) in [
+        ("Step(2)", 2, "deadlock", 11, 3),
+        (r"Step(2) \/ Step(0)", 2, "deadlock", 11, 5),
+        ("Step(3)", 1, "invariant-violation", 12, 3),
+    ] {
+        std::fs::write(
+            &file,
+            source
+                .replace("Step(2)", next)
+                .replace("0..2", &format!("0..{bound}")),
+        )?;
+        std::fs::write(&cfg, &config)?;
+        for compat_tlc in [false, true] {
+            let req = CheckRequest {
+                file: file.clone(),
+                config: Some(cfg.clone()),
+                compat_tlc,
+                workers: Some(1),
+                seed: Some(0),
+                fp: Some(0),
+                ..CheckRequest::default()
+            };
+            let report = check_file_core_opts(&req, "")?;
+            let doc = report.to_json();
+            assert_eq!(report.verdict(), verdict, "{doc}");
+            assert_eq!(report.exit_code_for(ExitConvention::Tlc), code);
+            assert_eq!(doc["statistics"]["generated"], generated);
+            assert_eq!(doc["statistics"]["distinct"], 3);
+            assert_eq!(doc["statistics"]["depth"], 3);
+            let spec = SpecModel::load(
+                &file,
+                &cfg,
+                &TraceOptions {
+                    compat_tlc,
+                    run: Some((0, 0)),
+                    ..TraceOptions::default()
+                },
+            )?;
+            let word = TraceDoc::from_json(&doc["counterexample"]["trace"])?;
+            assert_eq!(spec.validate(&word).validation, Validation::Valid);
+        }
+    }
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
