@@ -1915,6 +1915,11 @@ and leaves functions on the other sets we tried, such as `{1, 3}`, unchanged.
 | **Default** | Core and symbolic checking leave the value unchanged. |
 | `--compat=tlc` | Symbolic checking reports `unsupported` for a tuple, a record, or a function on an empty domain or on consecutive integers. TLC accepts some such domains written as sets, such as `{0, 1}`. Core and trace replay leave the record unchanged. Core reports an evaluation error for the tuple and the function on `1..2`. For `2..3`, Core reports `unsupported` when independent replay cannot confirm the error. |
 
+A typed model value such as `T_a` used in `[[a |-> 0] EXCEPT ![m1] = 2]`
+with `CONSTANT m1 = T_a` causes an evaluation error in TLC and in Core's
+default profile. With `--compat=tlc`, Core reports `unsupported` for the
+membership test of a typed model value among strings.
+
 ## D-071: A constant that is both substituted and a target
 
 ```tla
