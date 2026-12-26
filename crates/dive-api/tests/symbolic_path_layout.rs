@@ -304,6 +304,69 @@ fn agrees_on_violation(folder: &Folder, module: &str, cfg: &str, bound: u32) -> 
     folder.replay()
 }
 
+#[test]
+fn a_too_small_symmetry_group_keeps_every_state_and_its_warning() -> Checked {
+    let folder = Folder::new("trivial-symmetry")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\nCHECK_DEADLOCK FALSE\n\
+               CONSTANTS P = {a} Q = {c} R = {d}\nSYMMETRY Sym\n";
+    let template = r"---- MODULE Model ----
+EXTENDS Naturals, TLC
+CONSTANTS P,Q,R
+VARIABLE x
+Sym == DECL
+TypeInvariant == x \in 0..2
+Init == x=0
+Next == x<2 /\ x'=x+1
+Trivial == TRUE
+Inv == PROP
+====
+";
+    for (declaration, name) in [
+        ("Permutations(P)", "P"),
+        (
+            r"Permutations(P) \cup Permutations(Q) \cup Permutations(R)",
+            "R",
+        ),
+    ] {
+        let model = template.replace("DECL", declaration);
+        let safe = model.replace("PROP", "x<=2");
+        let (status, row) = folder.check(&safe, cfg, 2)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(text(&row, "verdict"), "bounded-safe");
+        let revision = Revision::new(folder.file("Model.tla"), folder.file("Model.cfg"));
+        let warning = format!(
+            "The set {name} has been defined to be a symmetry set but contains less than two elements."
+        );
+        for profile in [symbolic::Profile::Default, symbolic::Profile::Tlc] {
+            assert_eq!(
+                symbolic::startup(&revision, profile),
+                symbolic::Startup::Warnings(vec![warning.clone()]),
+            );
+        }
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let mut request =
+                CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+            request.proof_key = symbolic::ProofKey::None;
+            let (status, row) = folder.run(request)?;
+            assert_eq!(status, Status::Success, "{row:?}");
+            for key in ["generated", "distinct", "depth"] {
+                assert_eq!(row.get(key), Some(&Json::from(3_u64)), "{row:?}");
+            }
+        }
+        agrees_on_violation(&folder, &model.replace("PROP", "x<2"), cfg, 2)?;
+    }
+    let mixed = template
+        .replace("DECL", r"Permutations(P) \cup Permutations(Q)")
+        .replace("PROP", "x<=2");
+    let (status, row) = folder.check(&mixed, &cfg.replace("{a}", "{a,b}"), 2)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert!(
+        text(&row, "reason").ends_with("symmetry startup warning"),
+        "{row:?}"
+    );
+    Ok(())
+}
+
 const PATHS: &str = r#"---- MODULE Model ----
 EXTENDS Naturals, Sequences
 VARIABLE s

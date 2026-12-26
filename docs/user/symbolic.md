@@ -359,6 +359,12 @@ classes. `Init`, the constraint, the invariants and the actions must be symmetri
 every state whose fields hold real values; an asymmetric one is refused as
 `asymmetric Init, constraint or invariant` or `asymmetric action witnesses`.
 
+If the checker warns that a symmetry set is too small and no permutation
+moves any value, it checks the labeled states without symmetry reduction.
+For example, a one-writer instance of a model using `Permutations(Writers)`
+can keep the same symmetry declaration. A warning with an active reduction
+still gives a named refusal.
+
 ## Search the reachable states
 
 ```sh
