@@ -314,6 +314,10 @@ names a variable can prevent that evaluation. For example, a guard
 `G == LET d == x IN TRUE \/ TRUE` contributes two witnesses when an action
 still has a variable to assign. A guard that passes an operator can still
 count once if the operator returns before reading a variable.
+An action guard can apply a function defined at the top level, such as
+`CanServe[e, c]`. A lookup counts once if the checker computed the whole
+function at start-up. Otherwise the checker follows the enabled paths
+through the function body with the indices bound.
 A function may be applied to an index that depends on the state, such as
 `load[boat]` or `who_is_on_bank[bank_of_boat]`. An index value outside the
 function's domain is a partial operator: it is refused with `index outside
