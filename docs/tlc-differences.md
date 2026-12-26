@@ -2834,6 +2834,29 @@ only a view that cannot fail: state variables and literals, in tuples, records
 and definitions without parameters. With
 `--compat=tlc` the symbolic strategies refuse a configuration that has `VIEW`.
 
+## D-075 Property proofs check unreduced states
+
+A `SYMMETRY` declaration tells TLC that permuting the named values preserves
+the model's behavior and its invariants. When that promise is false, TLC can
+skip a state that violates an invariant.
+
+For example, start two counters at zero and increment either one up to 2.
+Forbid the pair `(0, 1)` but allow `(1, 0)`. The
+[example](../conformance/corpus/symbolic-proof-symmetry/specifications/Asymmetric/Asymmetric.tla)
+uses `CHOOSE` to single out one counter. With `SYMMETRY Sym`, the pinned TLC
+reports success after six distinct states. Removing that line reveals a
+violation of `IA` at depth 2.
+
+`--strategy symbolic --property-proof IA` checks the invariant on the full
+model. When a second invariant or deadlock might fail first, that search also
+keeps both counter orders. In this example the proof reports the violation
+at depth 2 with or without the declaration. Ordinary symbolic search refuses
+the asymmetric invariant under `SYMMETRY`.
+
+The proof also runs without reduction under `--compat=tlc` where supported.
+That profile refuses this example's `CHOOSE` over model names. To compare a
+property proof with TLC, remove the `SYMMETRY` line from TLC's configuration.
+
 ## D-072 SMT reports no verdict where an evaluation may fail
 
 `dive check --strategy smt` does not model the order in which TLC visits the

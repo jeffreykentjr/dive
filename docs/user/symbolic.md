@@ -336,7 +336,8 @@ covering every variable, are accepted. A `CONSTRAINT` limits which states are
 expanded; invariants are still checked on every emitted state, so an excluded
 state can end a counterexample. `SYMMETRY` over up to six model values is
 supported: the search runs on labeled states and the report counts symmetry
-classes. `Init`, the constraint, the invariants and the actions must be symmetric on
+classes. For this search, `Init`, the constraint, the invariants and the
+actions must be symmetric on
 every state whose fields hold real values; an asymmetric one is refused as
 `asymmetric Init, constraint or invariant` or `asymmetric action witnesses`.
 
@@ -498,6 +499,12 @@ checker first tries the invariant itself as an inductive invariant; if that
 fails, it computes a closed predicate over the variables the property depends
 on, or finds a concrete counterexample. The row has format
 `dive-property-proof-v1` and names the `property`.
+
+A property proof checks the full model even with `SYMMETRY`. The search
+for an earlier failure also keeps the original states. If renaming processes
+changes the invariant, the proof can expose a violation that TLC skips with
+symmetry reduction. Compare with TLC after removing `SYMMETRY`
+([D-075](../tlc-differences.md#d-075-property-proofs-check-unreduced-states)).
 
 A counterexample from a property proof is validated against the proved
 invariant alone. `dive validate-trace` on its `--trace` file with the full
