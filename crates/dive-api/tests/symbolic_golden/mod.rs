@@ -18,7 +18,10 @@ fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn golden(corpus: &str, name: &str) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+pub(crate) fn golden(
+    corpus: &str,
+    name: &str,
+) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
     let path = repository().join(format!(
         "conformance/golden/tlc-2026.10.06.014338/{corpus}/specifications/{name}/{name}.cfg.json"
     ));
@@ -38,7 +41,7 @@ fn run(module: PathBuf, config: PathBuf, strategy: Strategy, compat_tlc: bool) -
     Ok((status, rows.pop().ok_or("no row")?))
 }
 
-fn check(corpus: &str, name: &str, strategy: Strategy, compat_tlc: bool) -> Run {
+pub(crate) fn check(corpus: &str, name: &str, strategy: Strategy, compat_tlc: bool) -> Run {
     let folder = repository().join(format!("conformance/corpus/{corpus}/specifications/{name}"));
     let module = folder.join(format!("{name}.tla"));
     let config = folder.join(format!("{name}.cfg"));
@@ -46,11 +49,11 @@ fn check(corpus: &str, name: &str, strategy: Strategy, compat_tlc: bool) -> Run 
 }
 
 /// The path strategy with a bound past the depth of every model here.
-fn paths() -> Strategy {
+pub(crate) fn paths() -> Strategy {
     Strategy::symbolic_path(vec![5], None, PathReceipt::default())
 }
 
-fn number(row: &Row, key: &str) -> Option<u64> {
+pub(crate) fn number(row: &Row, key: &str) -> Option<u64> {
     match row.get(key) {
         Some(Json::Int(value)) => u64::try_from(value.clone()).ok(),
         _ => None,
