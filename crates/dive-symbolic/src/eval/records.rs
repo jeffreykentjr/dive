@@ -326,7 +326,8 @@ pub(super) fn message_item(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error
 
 /// `<<e, ...>>` (`Tuple`): a scalar with one alternative per combination
 /// of the components' alternatives. A Boolean component is a
-/// Boolean-valued scalar, as in a set.
+/// Boolean-valued scalar, as in a set. A tuple with a set component
+/// keeps its positions instead of flattening that set into a scalar.
 ///
 /// # Errors
 ///
@@ -351,6 +352,17 @@ pub fn tuple(
             value = ops::boolean_atom(cx, function)?;
         }
         values.push(super::structural::whole(cx, &value)?);
+    }
+    // Keep a set in its position, preserving membership conditions and
+    // the TLC profile's Cartesian-product check through projection.
+    if values
+        .iter()
+        .any(|value| matches!(value, Value::Members(_)))
+        && values
+            .iter()
+            .all(|value| matches!(value, Value::Atom(_) | Value::Members(_)))
+    {
+        return super::structural::fixed(cx, values);
     }
     let mut factors = Vec::with_capacity(values.len());
     for value in &values {

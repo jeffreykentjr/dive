@@ -132,7 +132,8 @@ pub struct PowerSet {
 pub struct Sequence {
     /// The length, an integer scalar.
     pub len: Atom,
-    /// The value at positions 1, 2, ...: scalars.
+    /// Values at positions 1, 2, ... . Persisted positions are scalars.
+    /// Temporary tuples can also keep finite sets for indexed reads.
     pub slots: Vec<Value>,
 }
 
