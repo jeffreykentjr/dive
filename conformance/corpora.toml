@@ -975,6 +975,13 @@ path = "conformance/corpus/symbolic-record-store"
 license = "MIT"
 layout = "examples-manifest"
 
+# A record transition and its faulty edit, for whole-value proof reuse.
+[[corpus]]
+id = "symbolic-whole-proof"
+path = "conformance/corpus/symbolic-whole-proof"
+license = "MIT"
+layout = "examples-manifest"
+
 # Inclusion in and membership of sets built on `Nat` in the symbolic strategies.
 [[corpus]]
 id = "symbolic-nat-subsets"
