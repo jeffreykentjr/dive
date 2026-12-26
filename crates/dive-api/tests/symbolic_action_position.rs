@@ -211,11 +211,21 @@ fn inline_guard(
     guard: &str,
     mutant: bool,
 ) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+    stored_guard(dir, "", guard, mutant)
+}
+
+fn stored_guard(
+    dir: &Path,
+    definitions: &str,
+    guard: &str,
+    mutant: bool,
+) -> Result<(Status, Row), Box<dyn std::error::Error>> {
     let source = format!(
         r"---- MODULE Pos ----
 EXTENDS Integers
 VARIABLE x
 P == {{0,1}}
+{definitions}
 Init == x = 0
 TypeOK == x \in P
 Step == x' = 1-x
@@ -274,5 +284,51 @@ fn an_inline_function_preserves_faults_and_the_violating_step() -> Checked {
     assert_eq!(status, Status::Violation, "{row:?}");
     assert_eq!(field(&row, "depth")?, &Json::from(2_u64));
     assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+    Ok(())
+}
+
+#[test]
+fn a_function_in_a_record_keeps_the_bindings_that_constructed_it() -> Checked {
+    let dir = folder("stored")?;
+    let state = r"Pick == [a |-> [k \in P |-> x=0 \/ TRUE]]";
+    let fixed = r"Pick == [a |-> [k \in P |-> TRUE \/ TRUE]]";
+    for (definitions, guard, generated) in [
+        (state, "Pick.a[x]", 4_u64),
+        (fixed, "Pick.a[x]", 3),
+        (fixed, "LET y == Pick IN y.a[x]", 3),
+        (
+            r"Pick == [k \in P |-> IF k=0 THEN TRUE \/ TRUE ELSE 1 \div 0=1]",
+            "Pick[0]",
+            5,
+        ),
+        (
+            r"Pick == [a |-> [k \in P |-> TRUE \/ 1 \div 0=1]]",
+            "Pick.a[0]",
+            3,
+        ),
+        (
+            r"Pick == [a |-> [k \in P |-> IF k=0 THEN TRUE \/ TRUE ELSE 1 \div 0=1]]",
+            "Pick.a[0]",
+            5,
+        ),
+        (
+            "",
+            r"LET y == [a |-> [k \in P |-> x=0 \/ TRUE]] IN y.a[0]",
+            4,
+        ),
+    ] {
+        let (status, row) = stored_guard(&dir.0, definitions, guard, false)?;
+        assert_eq!(status, Status::Success, "{guard}: {row:?}");
+        for (key, expected) in [("generated", generated), ("distinct", 2), ("depth", 2)] {
+            assert_eq!(field(&row, key)?, &Json::from(expected), "{guard}: {row:?}");
+        }
+    }
+    let (status, row) = stored_guard(&dir.0, state, "Pick.a[x]", true)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+    let fault = r"Pick == [a |-> [k \in P |-> x=0 \/ TRUE], b |-> 1 \div 0]";
+    let (status, row) = stored_guard(&dir.0, fault, "Pick.a[x]", false)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(field(&row, "reason")?, &Json::from("division by zero"));
     Ok(())
 }

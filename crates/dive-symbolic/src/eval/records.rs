@@ -456,23 +456,19 @@ fn ordered_fields<'a>(cx: &Cx<'_>, fields: &'a [Field]) -> Result<Vec<&'a Field>
 pub(crate) fn inline_function(
     cx: &mut Cx<'_>,
     mut expr: ExprId,
+    path: &[&str],
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Option<ExprId>, Error> {
     let ir = cx.ir;
-    let mut path = Vec::new();
-    while let Expr::RecordSelect { record, field } = &eval::node(ir, expr)?.expr {
-        path.push(field);
-        expr = *record;
-    }
     let mut others = Vec::new();
-    for name in path.into_iter().rev() {
+    for &name in path.iter().rev() {
         let Expr::Record(fields) = &eval::node(ir, expr)?.expr else {
             return Ok(None);
         };
         let mut selected = None;
         for field in ordered_fields(cx, fields)? {
-            if &field.name == name {
+            if field.name.as_ref() == name {
                 selected = Some(field.value);
             } else {
                 others.push(field.value);

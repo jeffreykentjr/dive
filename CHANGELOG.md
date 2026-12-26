@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic searches accept a function in a named record as a guard in `Next`, including a record defined in a `LET`.
 - Symbolic and compiled searches follow the enabled branches of an inline function applied in a `Next` guard, including a function selected from a record.
 
 - Symbolic and compiled searches test a Boolean guard once after the last assignment in `Next`. They could refuse a disjunction when both arms held.
