@@ -790,6 +790,7 @@ pub fn subset(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error
 /// `space` a powerset, `value` a set and `space` a set of sets, or `value` a
 /// scalar and `space` a set; then the refusals of [`same`] and [`subset`].
 pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Error> {
+    records::check_product_member(cx, value, space)?;
     // A record with scalar fields in a set of functions or of records with
     // nonscalar fields: each alternative as the function on its field names.
     if let (Value::Atom(atom), Value::FunctionSpace(_) | Value::RecordSpace(_)) = (value, space)
@@ -953,6 +954,7 @@ pub fn select(cx: &mut Cx<'_>, cond: &Bdd, then: &Value, other: &Value) -> Resul
         (Value::Members(a), Value::Members(b)) => Ok(Members {
             items: choose(cx, cond, &a.items, &b.items)?,
             enumeration: Enumeration::Unproved,
+            tuple_required: records::selected_product(cx, cond, a, b)?,
         }
         .into()),
         (Value::Function(a), Value::Function(b)) => {
