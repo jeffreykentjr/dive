@@ -115,8 +115,6 @@ Above == x > 0
 Delegated == TRUE
 Indirect == Delegated /\ Above
 PrintValue == PrintT(x)
-Starter == PrintT(42)
-Cached == Starter /\ Above
 Live == TLCGet("level") > x
 All == \A i \in 0..x : i <= x
 UsingLet == LET V == x + 1 IN V > x
@@ -169,8 +167,6 @@ FalseLet == LET V == x + 1 IN V < x
         )?;
         assert_eq!(rejected.status.code(), Some(3), "{assertion}: {rejected:?}");
     }
-    let startup = run("Cached", two)?;
-    assert!(!startup.status.success(), "{startup:?}");
     for (name, config) in [
         ("Goal", "CONSTANT N = 1\nINIT Start\n"),
         ("Goal", "CONSTANT N = 1\nCHECK_DEADLOCK FALSE\n"),
@@ -180,6 +176,17 @@ FalseLet == LET V == x + 1 IN V < x
         let out = run(name, config)?;
         assert_eq!(out.status.code(), Some(1), "{out:?}");
     }
+    let path = dir.join("Options.tla");
+    let source = std::fs::read_to_string(&path)?;
+    std::fs::write(
+        path,
+        source.replace(
+            "====",
+            "Starter == PrintT(42)\nCached == Starter /\\ Above\n====",
+        ),
+    )?;
+    let startup = run("Cached", two)?;
+    assert_eq!(startup.status.code(), Some(3), "{startup:?}");
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
