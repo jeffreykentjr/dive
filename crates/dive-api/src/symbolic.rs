@@ -743,10 +743,14 @@ fn exported(
         .map(|&(from, _)| from)
         .filter(|&from| walkable(from))
         .collect();
-    let resolved = replaced
+    let replaced = replaced
         .with_walked_replacements(&constants, &definitions)
-        .with_constant_operators(&operators)
-        .with_renamings_resolved();
+        .with_constant_operators(&operators);
+    let resolved = if m.evaluator.options().is_tlc() {
+        replaced.with_renamings_resolved()
+    } else {
+        replaced.with_query_renamings()
+    };
     let mut roots: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();
     roots.extend(m.next.iter().map(|p| p.expr));
     roots.extend(m.invariants.iter().map(|x| x.pred.expr));

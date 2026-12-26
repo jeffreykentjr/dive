@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Core and the symbolic strategies can check a closed `ENABLED` action in an instance whose variables have distinct root names. Each candidate now supplies its own primed values to lazy arguments and local definitions.
+
 - Symbolic checks accept local and anonymous `SelectSeq` tests, including tests passed through an operator parameter.
 
 - Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.

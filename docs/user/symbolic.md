@@ -960,7 +960,8 @@ feature:
   is read as if written out by hand, as `InChan` and `OutChan` in InnerFIFO
   are, whether it binds names to variables, constants, other expressions or
   operators. A binding that reads a parameter of the instance, as in
-  `I(p) == INSTANCE M WITH x <- p`, a substituted read under `ENABLED`,
+  `I(p) == INSTANCE M WITH x <- p`, a substituted read under `ENABLED`
+  outside the isolated case below,
   recursive or `LET` definitions under an instance, and more than 1,024
   written-out definitions are refused;
 - the TLC profile with `--strategy finite-induction`;
@@ -968,6 +969,14 @@ feature:
   `--prove-inductive` with `--write-predicate`. A worker count is accepted
   with `symbolic`, `compiled` and `auto`. Invalid combinations print the
   reason and exit 2 before any check.
+
+In the default profile, a single `ENABLED` action inside an instance can
+read its own renamed variables. Each must map to a different root variable
+in every use. The action must be closed over its own variables and may
+receive them directly as arguments. For example, in `ENABLED Step(a')`,
+`Step` may assign `a'` before reading its argument. A read before assignment
+still refuses. Each candidate supplies its own values, including inside a
+`LET` or callback ([D-027](../tlc-differences.md#d-027-hidden-successors-in-enabled)).
 
 An exporter refusal starts with `Dive frontend:`.
 
