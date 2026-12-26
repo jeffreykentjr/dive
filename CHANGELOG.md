@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic and bounded path searches report a confirmed evaluation error with its TLC exit status and a replayed trace when available. Unconfirmed failures keep their named refusal.
 - Symbolic, bounded path and compiled searches report a failed `ASSUME` in a pure behavior model with its TLC error class and exit 10.
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.
 - Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.

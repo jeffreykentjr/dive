@@ -274,8 +274,8 @@ members (4096 subsets), or of anything but a finite set of scalars, is
 refused by name.
 `\div` floors as `dive check` does, for a divisor of either sign; under
 `DIVE_COMPAT=tlc`, a module that extends `Naturals` but not `Integers`
-divides as TLC's `Naturals` module does. A divisor that can be zero is
-refused as `division by zero`, where `dive check` stops with TLC's error.
+divides as TLC's `Naturals` module does. A zero divisor is checked only when
+[the operation is reached](#partial-operators-in-reached-states).
 `x \in Nat`, `x \in Int`, `f \in [S -> Nat]` and `f \in [S -> Int]` are
 decided for integer values without enumerating `Nat` or `Int`, and so are
 nested function sets such as `[S -> [T -> Nat]]` and filters such as
@@ -311,10 +311,10 @@ still has a variable to assign. A guard that passes an operator can still
 count once if the operator returns before reading a variable.
 A function may be applied to an index that depends on the state, such as
 `load[boat]` or `who_is_on_bank[bank_of_boat]`. An index value outside the
-function's domain is a partial operator: it is refused with `index outside
+function's domain is a partial operator. It stops the check with `index outside
 finite function domain` only where TLC would apply the function there, so
 `IF x < 2 THEN f[x] = 0 ELSE TRUE` over `f \in [0..1 -> 0..1]` is read.
-If a `CHOOSE` used as an `EXCEPT` index has no witness, the check refuses
+If a `CHOOSE` used as an `EXCEPT` index has no witness, the check stops
 when it reaches a state that evaluates the update there. An update that is
 never evaluated in such a state can still be checked.
 An operator may be passed to an operator parameter, as in `Twice(P(_), v) ==
@@ -373,22 +373,20 @@ the row; `dive validate-trace` reads it.
 
 ### Partial operators in reached states
 
-A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a
-`CHOOSE` with no witness or `%` by zero, stops `dive check` only in a state
-it reaches. The
-symbolic search does the same: it refuses with the operator's reason, such
-as `CHOOSE with no element satisfying its predicate`, only when a reached
-state meets the operator's failing states, and otherwise reports Core's
-counts. A successor that a `CONSTRAINT` excludes counts as reached here:
-`dive check` reads its invariants without expanding it. A choice of the one
-lit flag, which fails only where no flag is lit, is answered when no execution turns every flag off. When a layer has a
-deadlock and a successor of the layer reaches a failing invariant, `dive
-check` reports whichever its search meets first, so the search refuses. The
-refusal says only that a reached state hits the operator; `dive check`
-reports the evaluation error, and `auto` hands such a model to Core, which
-reports it. When the model is refused for another reason while it is read,
-and an initial state already meets a partial operator's failure, the
-refusal names the operator, which is what `dive check` reports.
+Symbolic and bounded path searches record the states where a partial
+operator would fail, such as a `CHOOSE` with no witness or `%` by zero.
+The search checks these failures only where an execution reaches the
+operator. It still reads the invariants of a successor excluded by a
+`CONSTRAINT`. An unreachable failure leaves the answer unchanged.
+
+For a single pure search, Core checks the original model up to the
+failing layer and its outgoing steps. A confirmed failure gives
+`evaluation-error` with `error_class`, `tlc_code` and `tlc_exit_status`.
+A failure in an initial invariant can have no trace. Every reported trace
+is independently replayed, including a successor rejected by a failing
+`ACTION_CONSTRAINT`. If Core finds another outcome first, the error class
+is unconfirmed or replay fails, the check keeps the operator's named
+refusal. `auto` hands such a model to Core.
 
 The other exact routes check the states they reason about: a recheck its
 reused layers too, `--prove-inductive` its candidate, named induction its
@@ -674,16 +672,14 @@ the invariants and, when deadlock is checked, are not deadlocked. When both
 the base and the step hold, the verdict is `inductive-safety` with
 `model_proved: true`; otherwise `induction-inconclusive`.
 
-A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a
-`CHOOSE` with no witness or `%` by zero, refuses the path query only where a
-state it checks meets the operator's failing states: a state of an exact
-layer, the last one included, or of the induction chain, which starts from
-every legal state that satisfies the invariants, as the
-[search](#partial-operators-in-reached-states) does.
+A partial operator in an exact path layer, including the final layer,
+receives the same [error check as a search](#partial-operators-in-reached-states).
+An induction chain can start at any legal state satisfying the invariants,
+so a failure there does not establish a reachable error.
 When this happens only during induction over an automatically selected
 layout such as `TypeOK`, the checker retries all the invariants over a
-layout inferred from `Init`. A failure on a reached layer still gives its
-named refusal, as does an induction failure with `--type-invariant` or a
+layout inferred from `Init`. An induction failure keeps its named
+refusal with `--type-invariant` or a
 configured `TypeInvariant`.
 
 `--write-path-receipt FILE` records the query and its answer.
@@ -833,7 +829,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 
 | Field | Meaning |
 | --- | --- |
-| `verdict` | `success`, `invariant-violation`, `deadlock`, `assumption-failure`, `unsupported`, `error`, `stopped`; path rows also `bounded-safe`, `executions-too-short`, `inductive-safety`, `induction-inconclusive` |
+| `verdict` | `success`, `invariant-violation`, `deadlock`, `assumption-failure`, `evaluation-error`, `unsupported`, `error`, `stopped`; path rows also `bounded-safe`, `executions-too-short`, `inductive-safety`, `induction-inconclusive` |
 | `proof` | `inductive-safety` or `inconclusive` on induction, predicate and property-proof rows |
 | `failed_obligation` | The obligation an inconclusive proof could not discharge |
 | `implied_invariants`, `unchecked_invariants` | On property-proof rows, the other configured invariants the proved set implies, and each it does not with its `reason` |

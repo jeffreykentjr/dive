@@ -789,6 +789,34 @@ mod tests {
     }
 
     #[test]
+    fn a_reached_error_preserves_the_reported_code_status_and_word() {
+        let row = json!({"verdict": "evaluation-error", "tlc_code": 2111, "tlc_exit_status": 76,
+            "error_class": "TLC_INVARIANT_EVALUATION_FAILED", "depth":2, "generated":3,
+            "distinct":2, "left_on_queue":1, "trace":{"states":[0,1]}});
+        for strategy in [SymbolicStrategy::Symbolic, SymbolicStrategy::Path] {
+            let found = asked(strategy, None, &row);
+            let answer = found.as_ref();
+            assert_eq!(answer.map(|r| r.verdict), Some(Verdict::EvaluationError));
+            assert_eq!(
+                answer.and_then(|r| r.error_class.as_deref()),
+                Some("TLC_INVARIANT_EVALUATION_FAILED")
+            );
+            assert_eq!(answer.and_then(|r| r.verdict_code), Some(2111));
+            assert_eq!(
+                answer.and_then(|r| r.exit_status.as_deref()),
+                Some("FAILURE_SAFETY_EVAL")
+            );
+            assert_eq!(answer.and_then(|r| r.counts.states_generated), Some(3));
+            assert_eq!(
+                answer
+                    .and_then(|r| r.trace.as_ref())
+                    .and_then(|trace| trace.json.as_ref()),
+                Some(&row["trace"])
+            );
+        }
+    }
+
+    #[test]
     fn a_failed_assumption_is_named_as_tlc_names_it() {
         let read = |reason: &str| {
             result(&json!({"verdict": "assumption-failure", "reason": reason}))

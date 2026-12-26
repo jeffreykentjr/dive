@@ -5,13 +5,13 @@
 //! of #1659 stop Core with an evaluation error only in a state it reaches.
 //! The symbolic engine records the current states in which a constraint, an
 //! invariant or an action reaches one, projected onto the current state,
-//! and refuses by name when the states a route reasons about meet them:
+//! and names the operator when the states a route reasons about meet it:
 //! the reached layers of a search or a path, a recheck's reused layers, a
 //! k-induction frontier, a direct induction's candidate or a property
 //! proof's closure.
-//! A failure TLC never reaches does not refuse the model. A refusal says
-//! only that such a state hits the operator; Core's evaluation error is
-//! never reported as a verdict. The compiled search keeps no diagrams of
+//! A failure TLC never reaches does not refuse the model. A single search
+//! or path check can report the error after exact confirmation on Core.
+//! The compiled search keeps no diagrams of
 //! the reached states, so it refuses a model with a recorded partial
 //! operator and `auto` takes the diagram search. The Python engine
 //! (`scripts/symbolic/engine.py`) reads them the same way.
@@ -342,6 +342,84 @@ Next == /\ x' \in {0, 1}
 #[test]
 fn a_choice_failing_for_one_alternative_of_a_reached_state_is_refused() -> Checked {
     Folder::new("primed", PRIMED, CFG)?.refuses(3, NO_WITNESS)
+}
+
+/// The corpus pins the original errors, including the one Core cannot
+/// verify. A checked word is replayed again from the published file.
+#[test]
+fn confirmed_reached_failures_match_the_pinned_tlc_codes() -> Checked {
+    let spec = "symbolic-reached-errors/specifications/ReachedError";
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
+    let corpus = root.join("corpus").join(spec);
+    let golden = root.join("golden/tlc-2026.10.06.014338").join(spec);
+    let dir = Folder::new("confirmed", "", "")?;
+    let module = corpus.join("ReachedError.tla");
+    for name in ["Initial", "Later", "Lookup", "Choice", "BadStep"] {
+        let cfg = corpus.join(format!("{name}.cfg"));
+        let source = Revision::new(module.clone(), cfg.clone());
+        let oracle: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(golden.join(format!("{name}.cfg.json")))?)?;
+        let expected = &oracle["result"];
+        assert_eq!(expected["verdict"], "evaluation-error");
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+        ] {
+            for compat_tlc in [false, true] {
+                let mut request = CheckRequest::new(module.clone(), cfg.clone(), strategy.clone());
+                request.compat_tlc = compat_tlc;
+                let (status, row) = dir.run(request)?;
+                if name == "Initial" {
+                    assert_eq!(expected["verdict_code"], 2147);
+                    assert_eq!(status, Status::Unsupported, "{row:?}");
+                    assert_eq!(text(&row, "reason"), "index outside finite function domain");
+                    continue;
+                }
+                crate::symbolic_golden::evaluation(
+                    status,
+                    &row,
+                    expected["exit_code"].as_u64().ok_or("exit code")?,
+                    true,
+                );
+                assert_eq!(text(&row, "error_class"), expected["error_class"]);
+                assert_eq!(row.get("tlc_code"), Some(&json(&expected["verdict_code"])));
+                let word = json(&serde_json::from_slice(&std::fs::read(
+                    dir.file("word.json"),
+                )?)?);
+                symbolic::validate_trace(
+                    &source,
+                    &word,
+                    if compat_tlc {
+                        Replay::Tlc
+                    } else {
+                        Replay::Default
+                    },
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_action_constraint_error_includes_the_emitted_state() -> Checked {
+    for (name, next) in [("loop", "x' = x"), ("advance", "x' = 1")] {
+        let module = modulus(next).replace("6 % (2 - x) # 5", r"1 \div x > 0");
+        let folder = Folder::new(name, &module, &format!("{CFG}ACTION_CONSTRAINT Safe\n"))?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ] {
+            let (status, row) = folder.exact(strategy)?;
+            crate::symbolic_golden::evaluation(status, &row, 255, true);
+            let word: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(folder.file("word.json"))?)?;
+            assert_eq!(word["ending"]["endpoint"]["site"], "action-constraint");
+            assert_eq!(word["states"].as_array().map(Vec::len), Some(2));
+            folder.replay()?;
+        }
+    }
+    Ok(())
 }
 
 /// `Safe` divides by zero at `x = 2`. With `CYCLE` the path stays at
