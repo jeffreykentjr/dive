@@ -27,7 +27,7 @@ use dive_symbolic::{
 
 use super::super::budget;
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
-use super::super::{Applies, ExportError, files, keyfile, read_and_bind, validate};
+use super::super::{Applies, ExportError, files, keyfile, read_and_bind, startup, validate};
 
 /// The prefix of an exporter refusal, as `engine.py` labels its exporter.
 pub(in crate::symbolic) const FRONTEND: &str = "Dive frontend: ";
@@ -84,10 +84,17 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
         let started = Instant::now();
         let module = printed(index, &revision.module);
         let config = printed(index, &revision.config);
-        let input = match export(request, revision) {
+        let bound = match bound(request, revision) {
             Ok(input) => input,
             Err(error) => {
-                let error = settle(&watch, error);
+                let ended = startup::row(&error);
+                let error = settle(&watch, refused(&error));
+                if let Some(mut row) = ended.filter(|_| !matches!(error, Error::Stopped(_))) {
+                    row.envelope(formats::REPORT, &module, &config)
+                        .seconds(started.elapsed().as_secs_f64());
+                    deliver(rows, row)?;
+                    return Ok(Outcome::Done(dive_symbolic::Status::Violation));
+                }
                 if !request.refine_domains || matches!(error, Error::Stopped(_)) {
                     return Err(error);
                 }
@@ -112,15 +119,33 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
                 return Ok(Outcome::Done(error.status()));
             }
         };
+        let input = &bound.input;
         let mut options = options.clone();
-        let step = (|| {
-            watch.limits().check()?;
-            if let Some(path) = &request.verify_predicate {
-                options.verify_predicate = Some(read_predicate(path)?);
-            }
-            engine.step(&input, &options)
-        })()
-        .map_err(|error| settle(&watch, error))?;
+        watch
+            .limits()
+            .check()
+            .map_err(|error| settle(&watch, error))?;
+        if let Some(path) = &request.verify_predicate {
+            options.verify_predicate =
+                Some(read_predicate(path).map_err(|error| settle(&watch, error))?);
+        }
+        let step = engine
+            .step(input, &options)
+            .map_err(|error| settle(&watch, error));
+        if let Err(error) = &step
+            && let Some(mut row) = super::diagnosis(request, revision, &bound, error, &watch)
+                .map_err(|error| settle(&watch, error))?
+        {
+            watch
+                .limits()
+                .check()
+                .map_err(|error| watch.reason(error))?;
+            row.envelope(formats::REPORT, &module, &config)
+                .seconds(started.elapsed().as_secs_f64());
+            deliver(rows, row)?;
+            return Ok(Outcome::Done(dive_symbolic::Status::Violation));
+        }
+        let step = step?;
         let mut row = step.row;
         if let Some((path, bytes)) = request.write_predicate.as_deref().zip(step.predicate) {
             files::write_atomic(path, &bytes)
@@ -195,7 +220,18 @@ pub(super) fn options(request: &CheckRequest) -> Result<Options, Error> {
 pub(super) fn export(
     request: &CheckRequest,
     revision: &Revision,
-) -> Result<dive_symbolic::SymbolicInput, Error> {
+) -> Result<super::super::BoundInput, Error> {
+    bound(request, revision).map_err(|error| refused(&error))
+}
+
+fn refused(error: &ExportError) -> Error {
+    Error::refusal(format!("{FRONTEND}{}", error.message()))
+}
+
+fn bound(
+    request: &CheckRequest,
+    revision: &Revision,
+) -> Result<super::super::BoundInput, ExportError> {
     let searches = request.revisions.len() == 1
         && request.mode == Mode::Search
         && !request.refine_domains
@@ -211,8 +247,8 @@ pub(super) fn export(
             action_properties: searches && matches!(request.strategy, Strategy::Symbolic),
             temporal: searches && matches!(request.strategy, Strategy::Symbolic),
         },
+        request.budget.cancel.as_ref(),
     )
-    .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }
 
 /// The first bytes of the predicate file at `path`, one more than the file

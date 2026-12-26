@@ -3,7 +3,15 @@
 //! The crate takes a bound safety question, a [`SymbolicInput`], and answers
 //! it on binary decision diagrams ([`dive_bdd`]): exact distinct and generated
 //! state counts, an inductive proof, or a counterexample candidate. It is the
-//! Rust port of dive's symbolic preview (ADR 0168).
+//! Rust implementation of the symbolic engine (ADR 0168).
+//!
+//! # API stability
+//!
+//! The engine modules in this crate are unstable implementation interfaces.
+//! They are public so that other workspace crates can assemble and test the
+//! engines. Applications should use `dive_api::symbolic`. The compatibility
+//! policy for reports and stored proofs applies to their serialized formats
+//! independently of these Rust interfaces (ADR 0169).
 //!
 //! # Purity
 //!

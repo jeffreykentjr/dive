@@ -5,8 +5,8 @@
 //! the request's profile, and verifies and writes the path receipt
 //! ([`dive_symbolic::formats::PATH_RECEIPT`]). The row is `bounded_path.py`'s: the
 //! solver's result, `receipt_rechecked` or the validated trace, then the
-//! query and the size and timings of the relation. It has no `format`,
-//! `module`, `config` or `seconds`.
+//! query and the size and timings of the relation. The public check adds
+//! the report version, module, configuration and elapsed seconds.
 //!
 //! Ported from `scripts/symbolic/bounded_path.py` (`check`, `main`).
 
@@ -19,11 +19,11 @@ use dive_symbolic::bdd::Manager;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::path::{self as engine, Query};
 use dive_symbolic::predicate;
-use dive_symbolic::{Error, InputFormat, Json, Row, Status, SymbolicInput, pyjson, pyrepr};
+use dive_symbolic::{Error, InputFormat, Json, Row, Status, pyjson, pyrepr};
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, PathReceipt, Replay, Revision, Strategy};
-use super::super::{Applies, ExportError, files, read_and_bind, validate};
+use super::super::{Applies, BoundInput, ExportError, files, read_and_bind, validate};
 
 /// The prefix of an exporter refusal, as `bounded_path.py` labels its
 /// exporter.
@@ -72,18 +72,30 @@ fn check(
         .first()
         .ok_or_else(|| Error::Bug("a check without a revision".to_owned()))?;
     let sources = digests(revision).map_err(stop)?;
-    let input = export(request, revision).map_err(stop)?;
+    let bound = export(request, revision).map_err(stop)?;
     let again = digests(revision).map_err(stop)?;
     if again != sources {
         return Err(stop(Error::refusal(CHANGED)));
     }
     watch.limits().check().map_err(stop)?;
     let query = Query {
-        type_invariant: engine::layout_invariant(&input, request.type_invariant.as_deref()),
+        type_invariant: engine::layout_invariant(&bound.input, request.type_invariant.as_deref()),
         bounds,
         k_induction,
     };
-    solve(request, revision, &input, &query, &sources, receipt, &watch).map_err(stop)
+    solve(request, revision, &bound, &query, &sources, receipt, &watch).map_err(stop)
+}
+
+/// Core supplies the diagnostic. Only the symbolic worker can report
+/// which smaller bounds it finished on the final layout.
+fn completed_bounds(request: &CheckRequest, row: &mut Row) {
+    if let Some(progress) = &request.budget.path_progress {
+        let completed = progress.completed();
+        if !completed.is_empty() {
+            row.insert("completed_bounds", Json::Array(completed))
+                .insert("model_proved", false);
+        }
+    }
 }
 
 /// The part of `check` after the export: the query, the receipt, the
@@ -91,12 +103,13 @@ fn check(
 fn solve(
     request: &CheckRequest,
     revision: &Revision,
-    input: &SymbolicInput,
+    bound: &BoundInput,
     query: &Query<'_>,
     sources: &[String],
     receipt: &PathReceipt,
     watch: &Watch,
 ) -> Result<(Row, Status), Error> {
+    let input = &bound.input;
     engine::admit(input)?;
     let binding = engine::binding(input, query, sources)?;
     let expect = match &receipt.verify {
@@ -118,7 +131,15 @@ fn solve(
         watch.limits(),
         &mut || started.elapsed().as_secs_f64(),
         request.example_trace.is_some(),
-    )?;
+    );
+    if let Err(error) = &answer
+        && let Some(mut row) = super::diagnosis(request, revision, bound, error, watch)?
+    {
+        watch.limits().check()?;
+        completed_bounds(request, &mut row);
+        return Ok((row, Status::Violation));
+    }
+    let answer = answer?;
     let mut row = answer.result.clone();
     if let Some(expect) = &expect {
         if answer.trace.is_some() || !engine::same_receipt(expect, &binding, &answer.result) {
@@ -234,7 +255,7 @@ fn digests(revision: &Revision) -> Result<Vec<String>, Error> {
 }
 
 /// The document of `revision`, or the exporter's refusal.
-fn export(request: &CheckRequest, revision: &Revision) -> Result<SymbolicInput, Error> {
+fn export(request: &CheckRequest, revision: &Revision) -> Result<BoundInput, Error> {
     read_and_bind(
         revision,
         InputFormat::Safety,
@@ -246,6 +267,7 @@ fn export(request: &CheckRequest, revision: &Revision) -> Result<SymbolicInput, 
             action_properties: true,
             temporal: false,
         },
+        request.budget.cancel.as_ref(),
     )
     .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }
@@ -426,7 +448,9 @@ Admitted == x # 3
             folder.file("PathControls.cfg"),
             Strategy::symbolic_path(vec![1, 2, 5], None, PathReceipt::default()),
         );
-        let input = super::export(&request, &request.revisions[0]).expect("input");
+        let input = super::export(&request, &request.revisions[0])
+            .expect("input")
+            .input;
         let progress = engine::Progress::default();
         let watcher = progress.clone();
         let limits = Limits::default()
@@ -459,7 +483,7 @@ Admitted == x # 3
     }
 
     #[test]
-    fn a_refusal_keeps_only_finished_bounds_of_the_final_layout() {
+    fn a_confirmed_error_keeps_only_finished_bounds_of_the_final_layout() {
         let folder = Folder::new("partial-bounds");
         let source = r"---- MODULE PathControls ----
 EXTENDS Naturals
@@ -480,13 +504,16 @@ Safe == IF x=4 THEN 1 % (x - x) = 0 ELSE TRUE
             let mut rows = Vec::new();
             let outcome = check(&request, &mut |row| rows.push(row.clone())).expect("valid check");
             assert!(
-                matches!(outcome, Outcome::Done(Status::Unsupported)),
+                matches!(outcome, Outcome::Done(Status::Violation)),
                 "{rows:?}"
             );
             let [row] = rows.as_slice() else {
                 panic!("expected one row: {rows:?}")
             };
             assert!(text(row, "reason").contains("modulus"), "{row:?}");
+            assert_eq!(text(row, "verdict"), "evaluation-error");
+            assert_eq!(int(row.get("tlc_exit_status")), 76);
+            assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
             let Some(Json::Array(bounds)) = row.get("completed_bounds") else {
                 panic!("no progress: {row:?}")
             };
@@ -497,7 +524,9 @@ Safe == IF x=4 THEN 1 % (x - x) = 0 ELSE TRUE
         }
         folder.write(&source.replace("x=4", "x=0"), CFG);
         let (status, row) = folder.query(vec![0, 1], None);
-        assert_eq!(status, Status::Unsupported);
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert!(text(&row, "reason").contains("modulus"), "{row:?}");
+        assert!(row.get("trace").is_none(), "{row:?}");
         assert!(row.get("completed_bounds").is_none(), "{row:?}");
     }
 
@@ -518,7 +547,16 @@ Safe == IF x=4 THEN 1 % (x - x) = 0 ELSE TRUE
             .collect();
         assert_eq!(admitted, [1, 1, 1]);
         assert_eq!(text(&row, "strategy"), "symbolic-path");
-        assert!(row.get("format").is_none() && row.get("seconds").is_none());
+        assert_eq!(text(&row, "format"), "dive-symbolic-path-report-v1");
+        assert_eq!(
+            text(&row, "module"),
+            folder.file("PathControls.tla").to_string_lossy()
+        );
+        assert_eq!(
+            text(&row, "config"),
+            folder.file("PathControls.cfg").to_string_lossy()
+        );
+        assert!(matches!(row.get("seconds"), Some(Json::Float(s)) if *s >= 0.0));
 
         let receipt = folder.file("path-receipt.json");
         let (status, row) =
@@ -767,8 +805,8 @@ Partial == 1 \div x = 1
     }
 
     #[test]
-    fn refusals_before_binding_name_the_configuration() {
-        let folder = Folder::new("refusals");
+    fn symmetric_layers_count_labeled_states_and_validate_the_path() {
+        let folder = Folder::new("symmetry");
         let fixtures =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/symbolic/fixtures");
         let request = CheckRequest::new(
@@ -778,8 +816,73 @@ Partial == 1 \div x = 1
         );
         let mut printed = Vec::new();
         let outcome = check(&request, &mut |row| printed.push(row.clone()));
-        assert_eq!(outcome, Ok(Outcome::Done(Status::Unsupported)));
-        assert_eq!(reason(&printed[0]), "symbolic paths with SYMMETRY");
+        assert_eq!(outcome, Ok(Outcome::Done(Status::Success)), "{printed:?}");
+        let Some(Json::Array(bounds)) = printed[0].get("completed_bounds") else {
+            panic!("{printed:?}");
+        };
+        assert_eq!(bounds[0].get("admitted_states"), Some(&Json::from(3_u64)));
+        let source = std::fs::read_to_string(fixtures.join("ReplayTiny.tla"))
+            .expect("source")
+            .replace("ReplayTiny", "PathControls")
+            .replace("TypeInvariant", "TypeOK");
+        let config = std::fs::read_to_string(fixtures.join("ReplayTiny.cfg"))
+            .expect("config")
+            .replace("TypeInvariant", "TypeOK");
+        folder.write(&source, &config);
+        let receipt = folder.file("symmetric-receipt.json");
+        let (status, row) = folder.run(None, PathReceipt::new(Some(receipt.clone()), None), None);
+        assert_eq!(status, Status::Success, "{row:?}");
+        let (status, row) = folder.run(None, verify(&receipt), None);
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(row.get("receipt_rechecked"), Some(&Json::Bool(true)));
+        folder.write(&source, &config.replace("TypeOK", "TypeOK NeverDone"));
+        let (status, row) = folder.run(None, PathReceipt::default(), None);
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("path_depth"), Some(&Json::from(2_u64)));
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    }
+
+    #[test]
+    fn symmetric_tuple_values_keep_all_labels_and_refuse_asymmetry() {
+        let folder = Folder::new("tuple-symmetry");
+        let source = r"---- MODULE PathControls ----
+EXTENDS Naturals, TLC
+CONSTANT P, First
+VARIABLES q, x
+Perms == Permutations(P)
+TypeOK == q \in P \X {1,2} /\ x \in 0..2
+Init == q \in P \X {1,2} /\ x = 0
+Next == \E a \in P : q' = <<a,3-q[2]>> /\ x<2 /\ x' = x+1
+Bad == x # 2
+Asym == q[1] # First
+====
+";
+        let cfg = "CONSTANTS P = {p1,p2,p3} First = p1\nINIT Init\nNEXT Next\nINVARIANT TypeOK\nSYMMETRY Perms\nCHECK_DEADLOCK FALSE\n";
+        folder.write(source, cfg);
+        let (status, row) = folder.query(vec![0, 1, 2], None);
+        assert_eq!(status, Status::Success, "{row:?}");
+        let Some(Json::Array(bounds)) = row.get("completed_bounds") else {
+            panic!("{row:?}");
+        };
+        let admitted: Vec<_> = bounds
+            .iter()
+            .map(|bound| int(bound.get("admitted_states")))
+            .collect();
+        assert_eq!(admitted, [6, 6, 6]);
+        folder.write(source, &format!("{cfg}INVARIANT Bad\n"));
+        let (status, row) = folder.query(vec![2], None);
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("path_depth"), Some(&Json::from(2_u64)));
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        folder.write(source, &format!("{cfg}INVARIANT Asym\n"));
+        let (status, row) = folder.query(vec![2], None);
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(reason(&row), "asymmetric Init, constraint or invariant");
+    }
+
+    #[test]
+    fn refusals_before_binding_name_the_configuration() {
+        let folder = Folder::new("refusals");
         // x = 2 is admitted and steps to 3, outside the layout and against
         // `TypeOK`: the inferred layout reports it (#2024).
         folder.write(
@@ -843,5 +946,10 @@ Partial == 1 \div x = 1
         let outcome = check(&request, &mut |row| printed.push(row.clone()));
         assert_eq!(outcome, Ok(Outcome::Done(Status::Stopped)));
         assert_eq!(reason(&printed[0]), "time limit");
+        assert_eq!(
+            text(&printed[0], "format"),
+            "dive-symbolic-terminal-report-v1"
+        );
+        assert!(matches!(printed[0].get("seconds"), Some(Json::Float(s)) if *s >= 0.0));
     }
 }

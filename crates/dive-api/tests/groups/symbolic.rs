@@ -207,6 +207,8 @@ mod symbolic_sets_of_sets;
 mod symbolic_smt;
 #[path = "../symbolic_standard_sets.rs"]
 mod symbolic_standard_sets;
+#[path = "../symbolic_startup.rs"]
+mod symbolic_startup;
 #[path = "../symbolic_state_guards.rs"]
 mod symbolic_state_guards;
 #[path = "../symbolic_state_index.rs"]

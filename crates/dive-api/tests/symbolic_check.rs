@@ -349,7 +349,7 @@ fn an_accepted_command_reaches_the_engine() -> Checked {
                 format!(
                     "{{\"verdict\": \"unsupported\", \"reason\": \"Dive frontend: \
                      semantic analysis: {}:1:1: error[DIVE-S0004]: no `---- MODULE` header \
-                     found\", \"profile\": \"dive\"}}\n",
+                     found\", \"format\": \"dive-symbolic-terminal-report-v1\", \"profile\": \"dive\"}}\n",
                     folder.0.join("M.tla").display()
                 ),
                 String::new()
@@ -613,6 +613,72 @@ fn bound_checks_refuse_an_unvalidated_finding_and_respect_pre_cancel() -> Checke
         row.get("reason").and_then(Json::as_str),
         Some("interrupted")
     );
+    Ok(())
+}
+
+/// Register reads, writes, random draws and lazy output have distinct
+/// requirements. Keep the actual reason available in each search mode.
+#[test]
+fn a_stateful_check_names_its_dependency() -> Checked {
+    use symbolic::{CheckRequest, Outcome, PathReceipt, Status, Strategy};
+
+    let folder = scratch("stateful-check")?;
+    let module = folder.0.join("Stateful.tla");
+    let config = folder.0.join("Stateful.cfg");
+    std::fs::write(
+        &config,
+        "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let source = r"---- MODULE Stateful ----
+EXTENDS Naturals, TLC
+VARIABLE x
+Init == x = 0
+Next == x < 1 /\ x' = x + 1
+TypeInvariant == x \in 0..1
+Inv == CONDITION
+====
+";
+    for (condition, reason) in [
+        ("TLCSet(0, x)", "TLC!TLCSet (writes TLC's registers)"),
+        ("TLCGet(0) = x", "TLC!TLCGet(0) (reads a register)"),
+        (
+            "TLCGet(x) = x",
+            "TLC!TLCGet of a key computed while checking",
+        ),
+        (
+            "RandomElement({x}) = x",
+            "TLC!RandomElement (draws from the expanded state's random stream)",
+        ),
+        (
+            r"LET F == [u \in {0} |-> PrintT(u+x)] IN F[0]",
+            "side effects inside a function TLC evaluates lazily",
+        ),
+    ] {
+        std::fs::write(&module, source.replace("CONDITION", condition))?;
+        let expected = format!("Dive frontend: stateful operator: {reason}");
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ] {
+            let request = CheckRequest::new(module.clone(), config.clone(), strategy);
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+            assert_eq!(
+                outcome,
+                Outcome::Done(Status::Unsupported),
+                "{condition}: {rows:?}"
+            );
+            let [row] = rows.as_slice() else {
+                return Err(format!("{condition}: {rows:?}").into());
+            };
+            assert_eq!(
+                row.get("reason").and_then(Json::as_str),
+                Some(expected.as_str()),
+                "{condition}: {row:?}"
+            );
+        }
+    }
     Ok(())
 }
 

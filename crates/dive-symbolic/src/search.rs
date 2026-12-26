@@ -104,7 +104,7 @@ pub fn actions(cx: &mut Cx<'_>) -> Result<Vec<(Bdd, Parts)>, Error> {
 /// field, the refusal `reachable source emits an assignment outside finite
 /// layout`, or a stop.
 pub fn violations(cx: &mut Cx<'_>, states: &Bdd) -> Result<Vec<(Ending, Bdd)>, Error> {
-    scan(cx, states, false)
+    scan(cx, states, false, None)
 }
 
 /// The first of [`violations`], computing no further: Python's
@@ -114,14 +114,23 @@ pub fn violations(cx: &mut Cx<'_>, states: &Bdd) -> Result<Vec<(Ending, Bdd)>, E
 ///
 /// As [`violations`].
 pub fn first_violation(cx: &mut Cx<'_>, states: &Bdd) -> Result<Option<(Ending, Bdd)>, Error> {
-    Ok(scan(cx, states, true)?.into_iter().next())
+    Ok(scan(cx, states, true, None)?.into_iter().next())
 }
 
 /// The body of `violations`, a generator in Python: the admission checks
 /// run first, then each violation as it is asked for.
-fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>, Error> {
+fn scan(
+    cx: &mut Cx<'_>,
+    states: &Bdd,
+    first: bool,
+    layer: Option<usize>,
+) -> Result<Vec<(Ending, Bdd)>, Error> {
     let constraint = cx.model.constraint.clone();
     let admitted = cx.manager.and(states, &constraint)?;
+    let at_layer = |error: Error| match layer {
+        Some(depth) => error.at_layer(depth),
+        None => error,
+    };
     let missing = emitted_members(cx, &admitted)?;
     if !missing.is_empty() {
         return Err(Error::Grow(missing));
@@ -133,7 +142,8 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
     // TLC reads the invariants of a state as it adds it, and fails on a
     // partial operator there before any of them is judged.
     cx.model
-        .check_state_partials(cx.manager, states, &admitted)?;
+        .check_state_partials(cx.manager, states, &admitted)
+        .map_err(at_layer)?;
     let mut found = Vec::new();
     for (name, property) in &cx.model.properties {
         let bad = cx.manager.not(property)?;
@@ -148,7 +158,9 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
     // An invariant violation of these states is found before their actions
     // are evaluated; the actions come before a deadlock.
     if found.is_empty() {
-        cx.model.check_action_partials(cx.manager, &admitted)?;
+        cx.model
+            .check_action_partials(cx.manager, &admitted)
+            .map_err(at_layer)?;
     }
     if cx.model.doc.check_deadlock {
         // A state whose every step an `ACTION_CONSTRAINT` rejects has
@@ -212,22 +224,25 @@ fn emitted_members(cx: &mut Cx<'_>, admitted: &Bdd) -> Result<Vec<Coord>, Error>
     }
     let unions = &cx.model.missing_unions;
     let mut emitted = Vec::new();
-    // Nodes of the tree still to test, as level and index, leftmost last.
+    // Each child's source set is contained in the parent union. Test
+    // both children on their parent's hit. That gives exactly admitted
+    // AND child, even when siblings overlap.
+    // Leftmost last keeps the original order of the missing members.
     let mut pending = Vec::new();
     if let Some(top) = unions.len().checked_sub(1) {
-        pending.push((top, 0));
+        pending.push((top, 0, admitted.clone()));
     }
-    while let Some((level, index)) = pending.pop() {
+    while let Some((level, index, candidates)) = pending.pop() {
         let Some(union) = unions.get(level).and_then(|nodes| nodes.get(index)) else {
             continue;
         };
-        let hit = cx.manager.and(admitted, union)?;
+        let hit = cx.manager.and(&candidates, union)?;
         if cx.manager.is_false(&hit) {
             continue;
         }
         if let Some(below) = level.checked_sub(1) {
-            pending.push((below, 2 * index + 1));
-            pending.push((below, 2 * index));
+            pending.push((below, 2 * index + 1, hit.clone()));
+            pending.push((below, 2 * index, hit));
         } else if let Some((coord, _)) = cx.model.missing.get_index(index) {
             emitted.push(coord.clone());
         }
@@ -449,7 +464,7 @@ fn layer_violation(
     depth: usize,
     frontier: &Bdd,
 ) -> Result<Option<(Ending, Bdd)>, Error> {
-    let violated = first_violation(cx, frontier)?;
+    let violated = scan(cx, frontier, true, Some(depth))?.into_iter().next();
     if depth == 1
         && !matches!(violated, Some((Ending::Invariant { .. }, _)))
         && let Some(found) = broken_initially(cx, frontier)?
@@ -533,7 +548,9 @@ fn walk_layers(
                 source_nodes,
             },
         )?;
-        if let Some((ending, target, beyond)) = rejected_violation(cx, &sources, &reached)? {
+        if let Some((ending, target, beyond)) =
+            rejected_violation(cx, &sources, &reached, depth + 1)?
+        {
             if let Some(retained) = &mut layers {
                 retained.push(beyond);
             }
@@ -637,6 +654,7 @@ fn rejected_violation(
     cx: &mut Cx<'_>,
     sources: &Bdd,
     reached: &Bdd,
+    depth: usize,
 ) -> Result<Option<(Ending, Bdd, Bdd)>, Error> {
     let Some(beyond) = rejected_successors(cx, sources)? else {
         return Ok(None);
@@ -644,7 +662,9 @@ fn rejected_violation(
     // A state already reached has passed.
     let unseen = cx.manager.not(reached)?;
     let beyond = cx.manager.and(&beyond, &unseen)?;
-    cx.model.check_unviewed_partials(cx.manager, &beyond)?;
+    cx.model
+        .check_unviewed_partials(cx.manager, &beyond)
+        .map_err(|error| error.at_layer(depth))?;
     for (name, property) in &cx.model.properties {
         if name == VIEW_OBLIGATION {
             continue;

@@ -171,6 +171,19 @@ fn a_guard_after_every_assignment_is_one_test() -> Checked {
     Ok(())
 }
 
+fn division_error(status: Status, row: &Row) -> Checked {
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(field(row, "verdict")?, &Json::from("evaluation-error"));
+    assert_eq!(
+        field(row, "error_class")?,
+        &Json::from("TLC_MODULE_DIVISION_BY_ZERO")
+    );
+    assert_eq!(field(row, "tlc_exit_status")?, &Json::from(255_u64));
+    assert_eq!(field(row, "depth")?, &Json::from(1_u64));
+    assert_eq!(field(row, "trace_validated")?, &Json::from(true));
+    Ok(())
+}
+
 #[test]
 fn a_completed_step_short_circuits_the_remaining_guard() -> Checked {
     let dir = folder("short-circuit")?;
@@ -178,7 +191,7 @@ fn a_completed_step_short_circuits_the_remaining_guard() -> Checked {
     agrees(&dir.0, "short circuit")?;
     write(&dir.0, r"UNCHANGED <<x, f>> /\ (FALSE \/ 1 \div 0 = 1)")?;
     let (status, row) = symbolic(&dir.0)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
+    division_error(status, &row)?;
     assert_eq!(field(&row, "reason")?, &Json::from("division by zero"));
     Ok(())
 }
@@ -214,7 +227,7 @@ fn a_comparison_reads_the_boolean_value_of_each_operand() -> Checked {
         agrees(&dir.0, &next)?;
         write(&dir.0, &next.replace("ok == TRUE", "ok == FALSE"))?;
         let (status, row) = symbolic(&dir.0)?;
-        assert_eq!(status, Status::Unsupported, "{test}: {row:?}");
+        division_error(status, &row)?;
         assert_eq!(field(&row, "reason")?, &Json::from("division by zero"));
     }
     Ok(())
@@ -312,7 +325,12 @@ fn an_inline_function_preserves_faults_and_the_violating_step() -> Checked {
         r"([a |-> [k \in P |-> k=0 \/ 1 \div 0=0]].a)[0]",
     ] {
         let (status, row) = inline_guard(&dir.0, guard, false)?;
-        assert_eq!(status, Status::Unsupported, "{guard}: {row:?}");
+        if guard.ends_with("[0]") {
+            // The error in the unselected entry still lacks a verified source word.
+            assert_eq!(status, Status::Unsupported, "{guard}: {row:?}");
+        } else {
+            division_error(status, &row)?;
+        }
         assert_eq!(field(&row, "reason")?, &Json::from("division by zero"));
     }
     let (status, row) = inline_guard(&dir.0, r"([a |-> [k \in P |-> x=0 \/ TRUE]].a)[x]", true)?;
@@ -363,7 +381,7 @@ fn a_function_in_a_record_keeps_the_bindings_that_constructed_it() -> Checked {
     assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
     let fault = r"Pick == [a |-> [k \in P |-> x=0 \/ TRUE], b |-> 1 \div 0]";
     let (status, row) = stored_guard(&dir.0, fault, "Pick.a[x]", false)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
+    division_error(status, &row)?;
     assert_eq!(field(&row, "reason")?, &Json::from("division by zero"));
     Ok(())
 }

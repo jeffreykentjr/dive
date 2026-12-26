@@ -504,3 +504,77 @@ Next == UNCHANGED r
     }
     Ok(())
 }
+
+#[test]
+fn a_singleton_boolean_guards_a_broadcast_outside_the_declared_type() -> Checked {
+    let source = include_str!(
+        "../../../conformance/corpus/symbolic-except/specifications/EarlyBroadcast/EarlyBroadcast.tla"
+    ).replace("EarlyBroadcast", "Model");
+    let cfg = include_str!(
+        "../../../conformance/corpus/symbolic-except/specifications/EarlyBroadcast/EarlyBroadcast.cfg"
+    );
+    let folder = Folder::new("early-broadcast", &source, cfg)?;
+    for strategy in [
+        Strategy::Symbolic,
+        Strategy::symbolic_path(vec![1], None, PathReceipt::default()),
+    ] {
+        let (status, row) = folder.check(strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("depth"), Some(&Json::from(2_u64)));
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        assert_eq!(
+            row.get("ending")
+                .and_then(|end| end.get("name"))
+                .and_then(Json::as_str),
+            Some("TypeInv")
+        );
+        folder.replay()?;
+    }
+    // With the guard closed, the assignment is unreachable.
+    let closed = source.replace("{TRUE}", "{FALSE}");
+    let folder = Folder::new("closed-broadcast", &closed, cfg)?;
+    folder.agrees()?;
+    Ok(())
+}
+
+#[test]
+fn different_set_sizes_decide_an_offer_even_with_unrelated_elements() -> Checked {
+    let source = include_str!(
+        "../../../conformance/corpus/compiled-inferred-layout/specifications/MixedOffer/MixedOffer.tla"
+    ).replace("MixedOffer", "Model");
+    let cfg = include_str!(
+        "../../../conformance/corpus/compiled-inferred-layout/specifications/MixedOffer/MixedOffer.cfg"
+    );
+    let folder = Folder::new("mixed-offer", &source, cfg)?;
+    for strategy in [
+        Strategy::Symbolic,
+        Strategy::symbolic_path(vec![1], None, PathReceipt::default()),
+    ] {
+        let (status, row) = folder.check(strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("depth"), Some(&Json::from(2_u64)));
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        assert_eq!(
+            row.get("ending")
+                .and_then(|end| end.get("name"))
+                .and_then(Json::as_str),
+            Some("TypeOK")
+        );
+        folder.replay()?;
+    }
+    let valid = Folder::new("empty-offer", &source.replace("{{}}", "{}"), cfg)?;
+    valid.agrees()?;
+    // A singleton containing the empty set cannot be compared with
+    // a singleton containing a string. Both have the same cardinality.
+    let singleton = source.replace(r#"{"a", "b"}"#, r#"{"a"}"#);
+    let invalid = Folder::new("invalid-offer", &singleton, cfg)?;
+    refused(
+        invalid.check(Strategy::symbolic_path(
+            vec![1],
+            None,
+            PathReceipt::default(),
+        ))?,
+        "incomparable finite values",
+    );
+    Ok(())
+}

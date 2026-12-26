@@ -17,7 +17,7 @@
 //!
 //! | Python | Refusal |
 //! |---|---|
-//! | `int(x)` of a numeral that is not decimal (`\hFF`) | `number literal outside decimal digits: <text>` |
+//! | `int(x)` of a base-prefixed numeral (`\hFF`) | none, IR lowering supplies its exact decimal digits |
 //! | an operator passed as an argument (`a["Expr"]`) | `operator argument` |
 //! | a primed variable read before it is assigned | `primed state read before assignment: <name>` |
 //! | a state variable the layout does not hold | `state read outside the layout: <name>` |
@@ -71,8 +71,7 @@ pub const BINDING_LIMIT: u128 = 100_000;
 /// A refusal of a numeral that is not decimal and of an integer outside the
 /// profile's range ([`ops::integer`]).
 pub fn num(cx: &mut Cx<'_>, text: &str) -> Result<Value, Error> {
-    // Python's `int(x)`: the lowering keeps `\b`, `\o` and `\h` numerals as
-    // written, and `int` rejects them.
+    // Reject malformed numerals in a supplied IR document.
     let value = if !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()) {
         num_bigint::BigInt::parse_bytes(text.as_bytes(), 10)
     } else {
@@ -342,6 +341,9 @@ pub fn apply(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
+    if let Some(comparison) = env.comparison(op) {
+        return super::numeric::apply_std(cx, comparison, args, env, assigned);
+    }
     let (bound, through) = callee(cx, op, env)?;
     // A configured value replaces the definition, also where it is applied
     // by name: the root module's `Nat` beside an `INSTANCE` copy of it.
@@ -385,10 +387,14 @@ pub(crate) fn named_recursion<T>(
     if !reason.starts_with("expression nesting exceeds") {
         return result;
     }
-    Err(Error::refusal(format!(
+    Err(Error::refusal(recursion_limit(cx, def)))
+}
+
+fn recursion_limit(cx: &Cx<'_>, def: DefId) -> String {
+    format!(
         "RECURSIVE operator {} does not end within the depth limit",
         cx.ir.def(def).name
-    )))
+    )
 }
 
 /// The operator an operator names, with the frame it encloses: a user
@@ -567,17 +573,16 @@ fn call_frame(
                             None => frame.bind_lazy(Slot(slot), Lazy::new(*expr, env.clone())),
                         }
                     }
-                    // A user definition, a `LAMBDA` or a parameter passed on is
-                    // bound with the frame it encloses; any other operator argument
-                    // is refused.
-                    Arg::Op {
-                        op: op @ (OpRef::Def(_) | OpRef::Param(_)),
-                        ..
-                    } => {
-                        let (bound, _) = callee(cx, op, env)?;
-                        operators.insert(Slot(slot), bound);
+                    Arg::Op { op, .. } => {
+                        if let Some(comparison) = env.comparison(op) {
+                            frame.bind_comparison(Slot(slot), comparison);
+                        } else if matches!(op, OpRef::Def(_) | OpRef::Param(_)) {
+                            let (bound, _) = callee(cx, op, env)?;
+                            operators.insert(Slot(slot), bound);
+                        } else {
+                            return Err(Error::refusal("operator argument"));
+                        }
                     }
-                    Arg::Op { .. } => return Err(Error::refusal("operator argument")),
                 }
             }
             Ok(())
@@ -1130,7 +1135,7 @@ pub fn set_enum(
     assigned: &Assigned,
 ) -> Result<Value, Error> {
     let set = literal_members(cx, items, env, assigned)?;
-    ops::comparable([set.items.keys()])?;
+    ops::comparable_elements(&[&set.items])?;
     Ok(set.into())
 }
 
@@ -1793,7 +1798,28 @@ pub fn if_then_else(
     }
     let then = ops::narrowed(cx, &condition, |cx| eval::eval(cx, then, env, assigned))?;
     let otherwise = cx.manager.not(&condition)?;
-    let other = ops::narrowed(cx, &otherwise, |cx| eval::eval(cx, other, env, assigned))?;
+    let other = ops::narrowed(cx, &otherwise, |cx| {
+        let result = eval::eval(cx, other, env, assigned);
+        // A recursive descent can loop on a graph allowed by the layout
+        // but never reached. Give an unresolved call no scalar alternatives.
+        // Its entire guard remains a refusal if reached, even when the
+        // surrounding operation would discard the result.
+        if let Err(Error::Refusal(reason)) = &result
+            && cx.model.deferring.is_some()
+            && matches!(then, Value::Atom(_))
+            && let Expr::Apply {
+                callee: OpRef::Def(def),
+                ..
+            } = cx.ir.expr(other)
+            && Some(*def) == env.unrolling
+            && *reason == recursion_limit(cx, *def)
+        {
+            let reached = cx.manager.constant(true);
+            ops::partial(cx, &reached, reason)?;
+            return Ok(Atom::default().into());
+        }
+        result
+    })?;
     let (then, other) = align_sets(cx, then, other)?;
     ops::select(cx, &condition, &then, &other)
 }
@@ -2465,7 +2491,8 @@ pub fn builtin(
     match op {
         BuiltinOp::Eq | BuiltinOp::Neq => {
             let (a, b) = align_sets(cx, a, b)?;
-            let equal = equal_values(cx, &a, &b)?;
+            let result = equal_values(cx, &a, &b);
+            let equal = ops::source_comparison(cx, result, &a, &b, false)?;
             if op == BuiltinOp::Eq {
                 Ok(Value::Bool(equal))
             } else {
@@ -2479,7 +2506,8 @@ pub fn builtin(
             } else {
                 a
             };
-            let inside = finite_membership(cx, &a, &b, second, env, assigned)?;
+            let result = finite_membership(cx, &a, &b, second, env, assigned);
+            let inside = ops::source_comparison(cx, result, &a, &b, true)?;
             if op == BuiltinOp::In {
                 Ok(Value::Bool(inside))
             } else {
@@ -2503,7 +2531,7 @@ fn set_operation(cx: &mut Cx<'_>, op: BuiltinOp, a: &Value, b: &Value) -> Result
     else {
         return Err(Error::refusal("set operation kind"));
     };
-    ops::comparable([left.items.keys(), right.items.keys()])?;
+    ops::check_members(cx, &left, &right, false)?;
     let absent = cx.manager.constant(false);
     let mut items = OrderedMap::new();
     for key in ops::merged_keys(&left.items, &right.items) {

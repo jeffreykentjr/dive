@@ -398,17 +398,39 @@ pub fn bind_reachable(
     cfg: &ModelConfig,
     opts: &BindOptions,
 ) -> Result<Model, Box<Failure>> {
+    bind_reachable_controlled(ir, cfg, opts, None).map_err(ControlledBindError::into_uncontrolled)
+}
+
+/// [`bind_reachable`] with an optional run control for evaluator work
+/// during startup. The same unused definitions are deferred in either case.
+///
+/// ```
+/// # fn example(ir: std::sync::Arc<dive_ir::Ir>, cfg: &dive_config::ModelConfig)
+/// # -> Result<(), dive_model::ControlledBindError> {
+/// let options = dive_model::BindOptions::dive();
+/// let model = dive_model::bind_reachable_controlled(ir, cfg, &options, None)?;
+/// # let _ = model;
+/// # Ok(()) }
+/// ```
+///
+/// # Errors
+/// As [`bind_controlled`], including the original interruption token.
+pub fn bind_reachable_controlled(
+    ir: Arc<Ir>,
+    cfg: &ModelConfig,
+    opts: &BindOptions,
+    control: Option<Arc<dyn dive_eval::HostControl>>,
+) -> Result<Model, ControlledBindError> {
     bind_in_deferring(
         ir,
         cfg,
         opts,
         false,
-        None,
+        control,
         false,
         Some(defer::Mode::UnusedOnly),
         false,
     )
-    .map_err(ControlledBindError::into_uncontrolled)
 }
 
 /// Binds a model for independent trace replay. An unreachable native

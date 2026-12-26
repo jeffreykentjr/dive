@@ -350,8 +350,10 @@ Mixed == x # "zero"
     (mixed,) = run(src, cfg, code=2)
     assert mixed["verdict"] == "unsupported" and "incomparable" in mixed["reason"]
     cfg.write_text(config(cap=3))
-    (refusal,) = run(src, cfg, code=2)
-    assert refusal["verdict"] == "unsupported" and "ASSUME" in refusal["reason"]
+    (failed,) = run(src, cfg, code=1)
+    assert failed["verdict"] == explicit(src, cfg)["verdict"] == "assumption-failure"
+    assert failed["error_class"] == "TLC_ASSUMPTION_FALSE"
+    assert failed["reason"] == "Assumption line 5, col 8 to line 5, col 15 of module Limits is false."
 
     src.write_text(r"""---- MODULE Limits ----
 EXTENDS Naturals, FiniteSets

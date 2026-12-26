@@ -3,6 +3,7 @@
 //! member set that depends on the state is refused by name.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dive_api::symbolic::{
     self, CheckRequest, Json, Outcome, PathReceipt, Replay, Revision, Row, Status, Strategy,
@@ -14,11 +15,19 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> std::io::Result<Self> {
-        let path =
-            std::env::temp_dir().join(format!("dive-sets-of-sets-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path)?;
-        Ok(Self(path))
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "dive-sets-of-sets-{name}-{}-{id}",
+                std::process::id()
+            ));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        }
     }
 
     fn file(&self, name: &str) -> PathBuf {
@@ -191,6 +200,22 @@ Listed == {1, 2, n + 10} \notin Offers /\ {1} \notin Offers /\ Items \notin Offe
 ";
 
 const MAPPED_CFG: &str = "CONSTANT Items <- ItemsVal\nINIT Init\nNEXT Next\n";
+
+/// Two checks can use the same model and worker count concurrently.
+#[test]
+fn two_copies_of_a_model_keep_distinct_inputs() -> Checked {
+    let first = Folder::new("SetKeyMembers")?;
+    std::fs::write(first.file("Model.cfg"), "INVARIANT Safe")?;
+    let second = Folder::new("SetKeyMembers")?;
+    assert_ne!(first.0, second.0);
+    std::fs::write(second.file("Model.cfg"), "INVARIANT Low")?;
+    drop(second);
+    assert_eq!(
+        std::fs::read_to_string(first.file("Model.cfg"))?,
+        "INVARIANT Safe"
+    );
+    Ok(())
+}
 
 #[test]
 fn sets_of_sets_agree_with_core() -> Checked {
@@ -579,5 +604,56 @@ fn powersets_combine_with_finite_families() -> Checked {
         assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
         folder.replay()?;
     }
+    Ok(())
+}
+
+/// A PlusCal temporary first holds a model value and then a set.
+const TEMPORARY: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+CONSTANT unset
+VARIABLES pc, temp
+Init == pc = 0 /\ temp = [i \in {1} |-> unset]
+Next == \/ pc = 0 /\ pc' = 1 /\ temp' = [temp EXCEPT ![1] = {1,2}]
+        \/ pc = 1 /\ temp[1] # {} /\ pc' = 1
+           /\ \E j \in temp[1] : temp' = [temp EXCEPT ![1] = @ \ {j}]
+        \/ pc = 1 /\ temp[1] = {} /\ pc' = 2 /\ UNCHANGED temp
+Safe == ((pc = 0) = (temp[1] = unset)) /\ (pc = 2 => temp[1] = {})
+Bad == pc # 2
+====";
+
+#[test]
+fn an_inferred_temporary_keeps_its_initial_value_distinct_from_the_empty_set() -> Checked {
+    let folder = Folder::new("temporary-set")?;
+    let cfg =
+        "CONSTANT unset = unset\nINIT Init\nNEXT Next\nINVARIANT Safe\nCHECK_DEADLOCK FALSE\n";
+    let (status, row) = folder.check_strategy(TEMPORARY, cfg, Strategy::Symbolic)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    for (key, count) in [("generated", 7_u64), ("distinct", 6), ("depth", 5)] {
+        assert_eq!(row.get(key), Some(&Json::from(count)), "{row:?}");
+    }
+    let bad = cfg.replace("Safe", "Safe Bad");
+    let (status, row) = folder.check_strategy(TEMPORARY, &bad, Strategy::Symbolic)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(ending(&row), "Bad");
+    assert_eq!(row.get("depth"), Some(&Json::from(5_u64)));
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    folder.replay()?;
+    let live = TEMPORARY.replace("pc = 1 /\\ temp[1] # {}", "pc # 2 /\\ temp[1] # {}");
+    let (status, row) = folder.check_strategy(&live, cfg, Strategy::Symbolic)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    let (status, row) = folder.check(&live, cfg, 2)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "binder over a non-atomic set");
+    // Once the layout holds both alternatives, putting the model value
+    // back before enumeration must still fail at that source.
+    let (prefix, _) = TEMPORARY.split_once("Safe ==").ok_or("missing invariant")?;
+    let later = format!(
+        r"{prefix}        \/ pc = 2 /\ pc' = 1 /\ temp' = [temp EXCEPT ![1] = unset]
+Safe == pc \in 0..2
+===="
+    );
+    let (status, row) = folder.check(&later, cfg, 7)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "expected a finite set");
     Ok(())
 }

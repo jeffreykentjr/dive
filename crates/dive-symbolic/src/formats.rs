@@ -15,6 +15,12 @@ pub const INPUT: &str = "dive-symbolic-input-v3";
 pub const ORBIT_INPUT: &str = "dive-orbit-proof-input-v2";
 /// Rows of the symbolic, compiled and auto strategies.
 pub const REPORT: &str = "dive-symbolic-report-v1";
+/// Results of bounded paths and k-induction, separate from stored receipts.
+pub const PATH_REPORT: &str = "dive-symbolic-path-report-v1";
+/// Results of a symbolic SMT query.
+pub const SMT_REPORT: &str = "dive-smt-report-v1";
+/// A stop, failure or refusal without a strategy-specific report.
+pub const TERMINAL_REPORT: &str = "dive-symbolic-terminal-report-v1";
 /// Rows of a property proof.
 pub const PROPERTY_PROOF: &str = "dive-property-proof-v1";
 /// Rows of the occupancy strategy.

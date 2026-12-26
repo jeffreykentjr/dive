@@ -101,7 +101,13 @@ impl Walker<'_> {
                     if Int::from_literal(text, self.mode).is_err()
                         && text.bytes().all(|b| b.is_ascii_digit())
                     {
-                        self.fail(BindError::tlc(Ec::TlcIntegerTooBig, &[text]));
+                        let spelling = ir
+                            .human_readable_image(e)
+                            .filter(|source| source.starts_with('\\'));
+                        self.fail(BindError::tlc(
+                            Ec::TlcIntegerTooBig,
+                            &[spelling.as_deref().unwrap_or(text)],
+                        ));
                     }
                 }
                 Expr::Decimal { int, frac } => {

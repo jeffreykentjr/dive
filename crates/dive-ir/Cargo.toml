@@ -18,6 +18,7 @@ include = ["/src/**", "/build.rs", "/Cargo.toml", "/README.md", "/LICENSE"]
 [dependencies]
 dive-sema = { workspace = true }
 dive-syntax = { workspace = true }
+num-bigint = { workspace = true }
 serde = { workspace = true }
 
 [build-dependencies]

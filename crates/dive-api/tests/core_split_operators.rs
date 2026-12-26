@@ -100,6 +100,54 @@ fn split_operator_substitutions_preserve_verdicts_counts_and_words()
     Ok(())
 }
 
+/// Pinned TLC reaches 0, 1 and 2 through each of the three operators.
+/// The forwarded call violates Low at the last of those states.
+#[test]
+fn comparisons_survive_splitting_and_replay() -> Result<(), Box<dyn std::error::Error>> {
+    let root =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/core-split-operators");
+    for compat_tlc in [false, true] {
+        for action in ["Direct", "Nested", "Indirect"] {
+            let config = root.join(format!("{action}.cfg"));
+            let request = CheckRequest {
+                file: root.join("Compare.tla"),
+                config: Some(config.clone()),
+                workers: Some(1),
+                seed: Some(0),
+                fp: Some(0),
+                compat_tlc,
+                ..Default::default()
+            };
+            let report = check_file(&request)?;
+            let row = report.to_json();
+            assert_eq!(row["engine"], "core");
+            for field in ["generated", "distinct", "depth"] {
+                assert_eq!(row["statistics"][field], 3, "{action} {row}");
+            }
+            if action == "Indirect" {
+                assert_eq!(row["verdict"], "invariant-violation");
+                assert_eq!(row["property"], "Low");
+                assert_eq!(report.exit_code_for(ExitConvention::Tlc), 12);
+                let model = SpecModel::load(
+                    &request.file,
+                    &config,
+                    &TraceOptions {
+                        compat_tlc,
+                        run: Some((0, 0)),
+                        ..Default::default()
+                    },
+                )?;
+                let trace = TraceDoc::from_json(&row["counterexample"]["trace"])?;
+                assert_eq!(model.validate(&trace).validation, Validation::Valid);
+            } else {
+                assert_eq!(row["verdict"], "success");
+                assert_eq!(report.exit_code_for(ExitConvention::Tlc), 0);
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn captured_operator_substitutions_keep_their_named_refusal()
 -> Result<(), Box<dyn std::error::Error>> {

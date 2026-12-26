@@ -87,7 +87,7 @@ fn stopped(stdout: &str, reason: &str, expanding: bool) -> Checked {
     assert_eq!(
         stdout,
         format!(
-            "{{\"verdict\": \"stopped\", \"reason\": \"{reason}\"{progress}, \"profile\": \"dive\"}}\n"
+            "{{\"verdict\": \"stopped\", \"reason\": \"{reason}\"{progress}, \"format\": \"dive-symbolic-terminal-report-v1\", \"profile\": \"dive\"}}\n"
         )
     );
     Ok(())

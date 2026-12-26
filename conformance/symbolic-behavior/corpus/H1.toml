@@ -1012,7 +1012,7 @@ CHECK_DEADLOCK FALSE
 CONSTRAINT Admitted
 '''
 
-# Refused before binding: symbolic paths with SYMMETRY.
+# The symmetric path layer has three labeled states after one step.
 [[entry]]
 id = "path-symmetry"
 kind = "path"

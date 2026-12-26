@@ -263,6 +263,7 @@ is not reinterpreted by this feature.
 - `symbolic-refinement` (`conformance/corpus/symbolic-refinement/`, `examples-manifest` layout): specifications used as properties in the symbolic strategies. Run it with `--corpus symbolic-refinement --tier all`.
 - `symbolic-let-field` (`conformance/corpus/symbolic-let-field/`, `examples-manifest` layout): a field of a `LET` value as an action guard. Run it with `--corpus symbolic-let-field --tier all`.
 - `symbolic-quantified-guard` (`conformance/corpus/symbolic-quantified-guard/`, `examples-manifest` layout): guards with several paths. Run it with `--corpus symbolic-quantified-guard --tier all`.
+- `symbolic-reached-errors` (`conformance/corpus/symbolic-reached-errors/`, `examples-manifest` layout) checks reached evaluation errors and a skipped division. Run it with `--corpus symbolic-reached-errors --tier all`.
 - `symbolic-record-store` (`conformance/corpus/symbolic-record-store/`, `examples-manifest` layout): chosen records stored in a function of records. Run it with `--corpus symbolic-record-store --tier all`.
 - `symbolic-whole-proof` (`conformance/corpus/symbolic-whole-proof/`, `examples-manifest` layout) checks a record transition and a faulty edit against TLC. Run it with `--corpus symbolic-whole-proof --tier all`.
 - `symbolic-nested-specification` (`conformance/corpus/symbolic-nested-specification/`, `examples-manifest` layout): a `SPECIFICATION` that names other definitions. Run it with `--corpus symbolic-nested-specification --tier all`.
@@ -273,6 +274,7 @@ is not reinterpreted by this feature.
 - `let-constant-action` (`conformance/corpus/let-constant-action/`, `examples-manifest` layout): a constant definition used as an action through `LET`. Run it with `--corpus let-constant-action --tier all`.
 - `startup-large-set` (`conformance/corpus/startup-large-set/`, `examples-manifest` layout): constants too large to enumerate that no action enumerates. Run it with `--corpus startup-large-set --tier all`.
 - `substitution-recursion` (`conformance/corpus/substitution-recursion/`, `examples-manifest` layout): a cfg substitution that makes a definition call itself. `GuardedSelfReference` terminates. `FirstUnsafeSuccessor` has infinitely many successors, and TLC finds a violation on the third. Run it with `--corpus substitution-recursion --tier all`.
+- `source-numerals` compares binary, octal, hexadecimal and decimal literals in a model with an invariant violation (#2391). Run with `--corpus source-numerals --tier all`.
 - `indexed-init-guard` compares the same replacement function lookup in `Init` and `Next` (#2271). Run it with `--corpus indexed-init-guard --tier all`.
 - `replaced-guard` (`conformance/corpus/replaced-guard/`, `examples-manifest` layout): action guards the cfg replaces by a definition that holds in two ways, with TLC's generated count. Run it with `--corpus replaced-guard --tier all`.
 - `scoped-value-target` (`conformance/corpus/scoped-value-target/`, `examples-manifest` layout): a module-scoped value on a definition a substitution also targets. Run it with `--corpus scoped-value-target --tier all`.
