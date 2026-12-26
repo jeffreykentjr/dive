@@ -10,8 +10,8 @@
 //!
 //! Ported from `witness` of `scripts/symbolic/packed_worker.rs.in`.
 
-use super::program::Program;
-use super::rank;
+use super::permutation;
+use super::program::{Action, Program};
 use super::search::{Seen, out_of_memory, push, rank_missing};
 use crate::error::Error;
 use crate::limits::Limits;
@@ -74,6 +74,18 @@ pub fn witness(
     property: usize,
     limits: &Limits,
 ) -> Result<Vec<u64>, Error> {
+    with_permutations(program, &[], depth, property, limits)
+}
+
+/// Use the same orbit identity as the search. Retain each original
+/// predecessor so a trace never jumps between equivalent states.
+pub(super) fn with_permutations(
+    program: &Program,
+    permutations: &[Action],
+    depth: usize,
+    property: usize,
+    limits: &Limits,
+) -> Result<Vec<u64>, Error> {
     // The pass visits no row the search did not, so the search's row limit
     // already bounds it.
     let seen = Seen::new(program, u64::MAX).map_err(|_| out_of_memory())?;
@@ -83,6 +95,7 @@ pub fn witness(
         limits.check()?;
         let mut visit = Visit {
             program,
+            permutations,
             seen: &seen,
             nodes: &mut nodes,
             terminal: layer == depth,
@@ -132,6 +145,7 @@ pub fn witness(
 /// The visit of one layer's rows.
 struct Visit<'a> {
     program: &'a Program,
+    permutations: &'a [Action],
     seen: &'a Seen,
     nodes: &'a mut Vec<(u64, usize)>,
     terminal: bool,
@@ -155,7 +169,8 @@ impl Visit<'_> {
             if !self.program.admits(row) {
                 continue;
             }
-            let Some((_, rank)) = rank::identity(self.program, row) else {
+            let Some((_, rank)) = permutation::identity(self.program, self.permutations, row)
+            else {
                 return Err(rank_missing());
             };
             if self.seen.mark(rank)? {

@@ -13,7 +13,7 @@
 //! rows, bounded by the caller's row limit ([`search_within`]).
 //!
 //! Otherwise the membership bitset has one bit per orbit index
-//! ([`rank::identity`]): [`Program::membership_bits`] bits, allocated with
+//! ([`super::rank::identity`]): [`Program::membership_bits`] bits, allocated with
 //! `try_reserve_exact`, so a bitset the machine cannot hold stops the run
 //! ([`BITSET_EXHAUSTED`]) instead of aborting it. Each layer expands the
 //! canonical rows of the previous one. A layer of more than [`PARALLEL_ROWS`]
@@ -43,8 +43,9 @@ use std::thread;
 
 use super::checked::{self, CheckedProgram, Failure};
 use super::lower::WeightedProgram;
-use super::program::Program;
-use super::rank::{self, RANK_MISSING};
+use super::permutation;
+use super::program::{Action, Program};
+use super::rank::RANK_MISSING;
 use crate::error::{Error, LayoutExit, StopReason};
 use crate::limits::Limits;
 use crate::pyjson::Json;
@@ -325,6 +326,7 @@ enum Halt {
 #[derive(Clone, Copy, Default)]
 struct RowChecks<'a> {
     weights: &'a [u64],
+    permutations: &'a [Action],
     invariant: &'a [Failure],
     action: &'a [Failure],
 }
@@ -371,7 +373,8 @@ impl<'a> Wave<'a> {
             self.invariant = Failed::merge(self.invariant, failure.map(Failed::One));
             return Ok(());
         }
-        let Some((key, rank)) = rank::identity(self.program, row) else {
+        let Some((key, rank)) = permutation::identity(self.program, self.checks.permutations, row)
+        else {
             // Projections cover every state satisfying all configured
             // invariants. A missing rank can still be a real finding.
             let failure = self.program.failed_property(row);
@@ -626,6 +629,7 @@ impl CheckedProgram {
     pub fn search_within(&self, workers: u8, rows: u64, limits: &Limits) -> Result<Outcome, Error> {
         let checks = RowChecks {
             weights: &self.weighted.weights,
+            permutations: &self.checks.permutations,
             invariant: &self.checks.invariant,
             action: &self.checks.action,
         };

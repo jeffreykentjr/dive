@@ -297,19 +297,61 @@ fn symmetry_over_set_keys_counts_orbits() -> Checked {
     Ok(())
 }
 
-/// Index bits cannot rename a model value inside a set member, so the packed
-/// search, which reduces by swapping them, refuses.
+/// Checked programs also count orbits that need permutations of model
+/// values inside an index key, a scalar, or both. Pinned TLC counts.
 #[test]
-fn compiled_refuses_symmetry_over_set_keys() -> Checked {
-    for model in [
-        corpus!("SetKeyMembers"),
-        corpus!("SetKeyDomain"),
-        corpus!("SetKeyLanes"),
+fn compiled_counts_symmetry_over_set_keys() -> Checked {
+    for (model, distinct, generated, depth) in [
+        (corpus!("SetKeyMembers"), 4, 13, 4),
+        (corpus!("SetKeyDomain"), 4, 13, 4),
+        (corpus!("SetKeyLanes"), 104, 937, 10),
+        (corpus!("SetKeyLanesInvariant"), 16, 97, 7),
+        (corpus!("EmptyEffectWitnesses"), 6, 34, 1),
+        (corpus!("ExceptAtVariable"), 18, 99, 1),
+        (corpus!("SetUnionMember"), 2, 5, 2),
     ] {
-        let (status, row) = row_of(model, Strategy::compiled(1))?;
-        assert_eq!(status, Status::Unsupported, "{}: {row:?}", model.0);
-        assert_eq!(text(&row, "reason"), "permuted atoms inside an index key");
+        for workers in [1, 4] {
+            let (status, row) = row_of(model, Strategy::compiled(workers))?;
+            assert_eq!(status, Status::Success, "{}: {row:?}", model.0);
+            for (key, expected) in [
+                ("distinct", distinct),
+                ("generated", generated),
+                ("depth", depth),
+            ] {
+                assert_eq!(
+                    count(&row, key),
+                    Some(expected),
+                    "{} {key}: {row:?}",
+                    model.0
+                );
+            }
+        }
     }
+    Ok(())
+}
+
+#[test]
+fn compiled_replays_an_orbit_witness_and_refuses_asymmetric_inputs() -> Checked {
+    let (name, module, cfg) = corpus!("SetKeyMembers");
+    let bad = module.replace("====", "Safe == x # T\n====");
+    let config = cfg.replace("INVARIANT TypeOK", "INVARIANT TypeOK Safe");
+    let (status, row) = row_of((name, &bad, &config), Strategy::compiled(1))?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(count(&row, "depth"), Some(4), "{row:?}");
+    assert_eq!(text(&row, "witness_strategy"), "compiled");
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+
+    let skew = module
+        .replace("CONSTANT S", "CONSTANT S, K")
+        .replace("x = {}", "x = {{K}}");
+    let config = format!("{cfg}\nCONSTANT K = a\n");
+    let (status, row) = row_of((name, &skew, &config), Strategy::compiled(1))?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        text(&row, "reason"),
+        "asymmetric Init, constraint or invariant",
+        "{row:?}"
+    );
     Ok(())
 }
 

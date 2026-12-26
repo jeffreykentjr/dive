@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, HashSet};
 use dive_bdd::{BddNode, Var};
 
 use super::checked::{Checks, Failure};
+use super::permutation;
 use super::program::{Action, Dag, Edge, Node, Program, Property};
 use super::rank;
 use crate::allocate::{Plan, TableOrder};
@@ -26,6 +27,7 @@ use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::model::{Bound, Cx, Effect};
 use crate::ordered::OrderedMap;
+use crate::symmetry::permuted::{self, Permuted};
 
 /// The most state bits the bind allocates for a packed program.
 pub const STATE_BIT_LIMIT: u32 = 63;
@@ -71,6 +73,31 @@ pub fn bind(
     type_invariant: Option<&str>,
     limits: &Limits,
 ) -> Result<Bound, Error> {
+    bind_program(manager, input, type_invariant, limits, false)
+}
+
+/// Bind a packed search with the verified value-permutation fallback.
+/// The flat [`Program`] cannot carry these maps, so only a checked search
+/// can use this entry point.
+///
+/// # Errors
+/// As [`bind()`], including any refusal of the symmetry proof.
+pub fn bind_checked(
+    manager: &mut Manager,
+    input: &SymbolicInput,
+    type_invariant: Option<&str>,
+    limits: &Limits,
+) -> Result<Bound, Error> {
+    bind_program(manager, input, type_invariant, limits, true)
+}
+
+fn bind_program(
+    manager: &mut Manager,
+    input: &SymbolicInput,
+    type_invariant: Option<&str>,
+    limits: &Limits,
+    checked: bool,
+) -> Result<Bound, Error> {
     let request = Request {
         input,
         type_invariant,
@@ -80,12 +107,17 @@ pub fn bind(
         direct_induction: false,
         defer_escapes: false,
     };
-    bind::source_model(manager, &request, Box::new(Base), &plan(), limits)
+    match bind::source_model(manager, &request, Box::new(Base), &plan(), limits) {
+        Err(Error::NeedsValuePermutation(_)) if checked => {
+            permuted::bind_capped(manager, &request, limits, STATE_BIT_LIMIT)
+        }
+        result => result,
+    }
 }
 
 /// The packed positions of a model and the running node count: the state
 /// of the Python generator's `Rust` object.
-struct Lowering {
+pub(super) struct Lowering {
     /// The packed position of each model bit, by bit.
     positions: Vec<Option<u32>>,
     /// The word size.
@@ -178,6 +210,35 @@ impl Lowering {
         Ok((dag, holds))
     }
 
+    fn checks(
+        &mut self,
+        manager: &mut Manager,
+        model: &crate::model::Model,
+        group: Option<&Permuted>,
+        checks: Option<&mut Checks>,
+    ) -> Result<(), Error> {
+        let Some(checks) = checks else {
+            return require(
+                group.is_none(),
+                "value permutations need a checked packed search",
+            );
+        };
+        if let Some(group) = group {
+            require(
+                model.roles.is_empty(),
+                "mixed packed symmetry representations",
+            )?;
+            require(
+                !group.permutations().is_empty(),
+                "unverified value permutations",
+            )?;
+            checks.permutations = permutation::compile(self, manager, group)?;
+        }
+        checks.invariant = self.failures(manager, &model.invariant_partials)?;
+        checks.action = self.failures(manager, &model.action_partials)?;
+        Ok(())
+    }
+
     fn failures(
         &mut self,
         manager: &mut Manager,
@@ -251,7 +312,7 @@ impl Lowering {
 
     /// `Rust.action`: one guarded update. Adjacent destination bits that
     /// copy a contiguous source field move together.
-    fn action(
+    pub(super) fn action(
         &mut self,
         manager: &mut Manager,
         guard: &Bdd,
@@ -448,10 +509,12 @@ pub(super) fn lower_program(
     initials.sort_unstable();
     let (actions, weights) = lowering.actions(manager, &model.effects, weighted)?;
     let properties = lowering.properties(manager, &model.properties)?;
-    if let Some(checks) = checks {
-        checks.invariant = lowering.failures(manager, &model.invariant_partials)?;
-        checks.action = lowering.failures(manager, &model.action_partials)?;
-    }
+    lowering.checks(
+        manager,
+        model,
+        cx.dialect.as_any().downcast_ref::<Permuted>(),
+        checks,
+    )?;
     let constraint = if manager.is_true(&model.constraint) {
         None
     } else {
