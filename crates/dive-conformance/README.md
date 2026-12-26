@@ -268,6 +268,7 @@ is not reinterpreted by this feature.
 - `let-constant-action` (`conformance/corpus/let-constant-action/`, `examples-manifest` layout): a constant definition used as an action through `LET`. Run it with `--corpus let-constant-action --tier all`.
 - `startup-large-set` (`conformance/corpus/startup-large-set/`, `examples-manifest` layout): constants too large to enumerate that no action enumerates. Run it with `--corpus startup-large-set --tier all`.
 - `substitution-recursion` (`conformance/corpus/substitution-recursion/`, `examples-manifest` layout): a cfg substitution that makes a definition call itself. Run it with `--corpus substitution-recursion --tier all`.
+- `source-numerals` compares binary, octal, hexadecimal and decimal literals in a model with an invariant violation (#2391). Run with `--corpus source-numerals --tier all`.
 - `indexed-init-guard` compares the same replacement function lookup in `Init` and `Next` (#2271). Run it with `--corpus indexed-init-guard --tier all`.
 - `replaced-guard` (`conformance/corpus/replaced-guard/`, `examples-manifest` layout): action guards the cfg replaces by a definition that holds in two ways, with TLC's generated count. Run it with `--corpus replaced-guard --tier all`.
 - `scoped-value-target` (`conformance/corpus/scoped-value-target/`, `examples-manifest` layout): a module-scoped value on a definition a substitution also targets. Run it with `--corpus scoped-value-target --tier all`.

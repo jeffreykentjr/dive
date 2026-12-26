@@ -1113,6 +1113,13 @@ path = "conformance/corpus/scoped-value-target"
 license = "MIT"
 layout = "examples-manifest"
 
+# Source-language binary, octal and hexadecimal numerals (#2391).
+[[corpus]]
+id = "source-numerals"
+path = "conformance/corpus/source-numerals"
+license = "MIT"
+layout = "examples-manifest"
+
 # Action guards selected by label or position (#2265).
 [[corpus]]
 id = "symbolic-selectors"
