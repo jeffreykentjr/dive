@@ -358,16 +358,30 @@ Messages == SPACE
 Init == msgs = {}
 Next == /\ Cardinality(msgs)<2
         /\ \E v \in Voters, q \in Quorums : v \in q /\ msgs' = msgs \cup {Message(v,q)}
-TypeOK == msgs \subseteq Messages
+TypeOK == BOUND
 Safe == \A m \in msgs : m.src \in m.votes
 Bad == Cardinality({m \in msgs: 1 \in m.votes})<=1
 ====
 ";
-    for space in [
-        "[src : Voters, votes : Quorums]",
-        r"{Message(v,q) : v \in Voters, q \in Quorums}",
+    for (space, bound) in [
+        (
+            "[src : Voters, votes : Quorums]",
+            r"msgs \subseteq Messages",
+        ),
+        (
+            r"{Message(v,q) : v \in Voters, q \in Quorums}",
+            r"msgs \subseteq Messages",
+        ),
+        (
+            "[src : Voters, votes : SUBSET Voters]",
+            r"msgs \subseteq Messages",
+        ),
+        (
+            "[votes : SUBSET Voters, src : Voters]",
+            r"msgs \in SUBSET Messages",
+        ),
     ] {
-        let module = source.replace("SPACE", space);
+        let module = source.replace("SPACE", space).replace("BOUND", bound);
         for (prop, expected) in [("Safe", Status::Success), ("Bad", Status::Violation)] {
             let cfg =
                 format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {prop}\nCHECK_DEADLOCK FALSE\n");

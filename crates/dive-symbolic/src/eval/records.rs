@@ -158,8 +158,41 @@ pub fn record_set(
         let fields = names.into_iter().map(Key::Str).zip(values).collect();
         return Ok(Value::RecordSpace(std::rc::Rc::new(RecordSpace(fields))));
     }
+    combinations(cx, &names, &values)
+}
+
+/// Expand a record alphabet only when a subset needs one key per record.
+/// A variable holding one record keeps the fieldwise layout, including
+/// large powersets that cannot be enumerated as individual records.
+pub(crate) fn record_choices(cx: &mut Cx<'_>, space: &Value) -> Result<Option<Value>, Error> {
+    let Value::RecordSpace(record) = space else {
+        return Ok(None);
+    };
+    if !record
+        .0
+        .iter()
+        .all(|(_, value)| matches!(value, Value::Members(_) | Value::PowerSet(_)))
+    {
+        return Ok(None);
+    }
+    let mut names = Vec::with_capacity(record.0.len());
+    let mut values = Vec::with_capacity(record.0.len());
+    for (name, field) in &record.0 {
+        let Key::Str(name) = name else {
+            return Ok(None);
+        };
+        names.push(name.clone());
+        values.push(match field {
+            Value::PowerSet(power) => ops::subset_choices(cx, &power.domain)?,
+            other => other.clone(),
+        });
+    }
+    combinations(cx, &names, &values).map(Some)
+}
+
+fn combinations(cx: &mut Cx<'_>, names: &[String], values: &[Value]) -> Result<Value, Error> {
     let mut sets = Vec::with_capacity(values.len());
-    for value in &values {
+    for value in values {
         match value {
             Value::Members(set) => sets.push(&**set),
             _ => return Err(not_scalar()),
