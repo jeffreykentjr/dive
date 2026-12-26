@@ -179,6 +179,17 @@ fn check(
     };
     let ir = Arc::clone(&bound.model.doc.ir);
     let mut cx = Cx::new(&ir, &mut manager, &mut bound.model, &*bound.dialect, limits);
+    if lower::may_leave(&mut cx)? {
+        // An inferred layout can expose a violation of the declared one.
+        // If the destination cannot be represented, the packed search can
+        // still prove no reached row ever emits it. A reached source stops
+        // that search before its incomplete successors can affect a result.
+        let refusal = Error::refusal("an assignment may leave the declared layout");
+        match inferred(request, revision, workers, watch, &input, refusal) {
+            Err(error) if error.is_unsupported() => {}
+            result => return result,
+        }
+    }
     let program = CheckedProgram::lower(&mut cx)?;
 
     search_bound(request, revision, workers, watch, &mut cx, &program)

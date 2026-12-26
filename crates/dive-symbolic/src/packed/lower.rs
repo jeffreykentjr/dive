@@ -77,6 +77,7 @@ pub fn bind(
 }
 
 /// Bind a packed search with the verified value-permutation fallback.
+/// An update leaving the layout records its sources for the search.
 /// The flat [`Program`] cannot carry these maps, so only a checked search
 /// can use this entry point.
 ///
@@ -105,7 +106,7 @@ fn bind_program(
         single_partition: false,
         learned: None,
         direct_induction: false,
-        defer_escapes: false,
+        defer_escapes: checked,
     };
     match bind::source_model(manager, &request, Box::new(Base), &plan(), limits) {
         Err(Error::NeedsValuePermutation(_)) if checked => {
@@ -113,6 +114,22 @@ fn bind_program(
         }
         result => result,
     }
+}
+
+/// Could an action from a legal row leave this layout? The packed search
+/// checks the recorded sources on expansion. An inferred layout may also
+/// represent the destination and permit a counterexample.
+///
+/// # Errors
+/// A resource stop while checking the source predicate.
+pub fn may_leave(cx: &mut Cx<'_>) -> Result<bool, Error> {
+    if !cx.model.has_invalid(cx.manager) {
+        return Ok(false);
+    }
+    let sources = cx.model.invalid_union(cx.manager)?;
+    let legal = crate::branches::legal_codes(cx)?;
+    let possible = cx.manager.and(&sources, &legal)?;
+    Ok(!cx.manager.is_false(&possible))
 }
 
 /// The packed positions of a model and the running node count: the state
