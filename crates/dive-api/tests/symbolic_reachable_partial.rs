@@ -352,7 +352,7 @@ fn confirmed_reached_failures_match_the_pinned_tlc_codes() -> Checked {
     let golden = root.join("golden/tlc-2026.10.06.014338").join(spec);
     let dir = Folder::new("confirmed", "", "")?;
     let module = corpus.join("ReachedError.tla");
-    for name in ["Initial", "Later", "Lookup", "Choice", "BadStep"] {
+    for name in ["Initial", "Later", "Lookup", "Choice", "BadStep", "Mixed"] {
         let cfg = corpus.join(format!("{name}.cfg"));
         let source = Revision::new(module.clone(), cfg.clone());
         let oracle: serde_json::Value =
@@ -393,6 +393,136 @@ fn confirmed_reached_failures_match_the_pinned_tlc_codes() -> Checked {
                         Replay::Default
                     },
                 )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The selected predicate is undefined only when there is an actual
+/// comparison to make. A guarded expression and an empty filter can avoid
+/// it entirely.
+#[test]
+fn incompatible_scalars_fail_only_when_compared() -> Checked {
+    for (name, predicate, expected) in [
+        ("boolean", r"x=0 \/ x=TRUE", Status::Violation),
+        ("reversed", r"x=0 \/ TRUE=x", Status::Violation),
+        ("string", r#"x=0 \/ x # "s""#, Status::Violation),
+        (
+            "live-filter",
+            r#"x \notin {v \in {"s"} : x=1}"#,
+            Status::Violation,
+        ),
+        (
+            "empty-filter",
+            r#"x \notin {v \in {"s"} : FALSE}"#,
+            Status::Success,
+        ),
+        ("disabled", r"x<2 \/ x=TRUE", Status::Success),
+        (
+            "conditional",
+            r#"x \notin (IF x>1 THEN {"s"} ELSE {})"#,
+            Status::Success,
+        ),
+        ("initial", "x = TRUE", Status::Unsupported),
+        (
+            "heterogeneous",
+            r#"x=0 \/ x \in {1,"s"}"#,
+            Status::Unsupported,
+        ),
+    ] {
+        let module = modulus(TOGGLE).replace("6 % (2 - x) # 5", predicate);
+        let folder = Folder::new(name, &module, &format!("{CFG}INVARIANT Safe\n"))?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ] {
+            for compat_tlc in [false, true] {
+                let mut request = folder.request(strategy.clone(), Mode::Search);
+                request.compat_tlc = compat_tlc;
+                let (status, row) = folder.run(request)?;
+                assert_eq!(status, expected, "{name} {compat_tlc}: {row:?}");
+                match expected {
+                    Status::Violation => {
+                        crate::symbolic_golden::evaluation(status, &row, 76, true);
+                        assert_eq!(text(&row, "error_class"), "TLC_INVARIANT_EVALUATION_FAILED");
+                        let word = json(&serde_json::from_slice(&std::fs::read(
+                            folder.file("word.json"),
+                        )?)?);
+                        symbolic::validate_trace(
+                            &Revision::new(folder.file("Model.tla"), folder.file("Model.cfg")),
+                            &word,
+                            if compat_tlc {
+                                Replay::Tlc
+                            } else {
+                                Replay::Default
+                            },
+                        )?;
+                    }
+                    Status::Unsupported => {
+                        let reason = if name == "initial" {
+                            "mixed-type equality"
+                        } else {
+                            "incomparable finite values"
+                        };
+                        assert_eq!(text(&row, "reason"), reason, "{name}: {row:?}");
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The unused fourth code is impossible in every legal state. Only the
+/// active alternative can make equality or membership fail.
+#[test]
+fn an_inactive_spare_is_not_a_scalar_alternative() -> Checked {
+    for maximum in [2, 4] {
+        for (name, predicate, expected) in [
+            (
+                "boolean",
+                r"IF x=0 THEN TRUE ELSE x # TRUE",
+                Status::Violation,
+            ),
+            (
+                "empty",
+                r"x=0 \/ x \notin {v \in BOOLEAN : FALSE}",
+                Status::Success,
+            ),
+            (
+                "selected",
+                r#"x=0 \/ (IF x=1 THEN "bad" ELSE "ok") # TRUE"#,
+                Status::Violation,
+            ),
+            (
+                "false",
+                r"x=0 \/ x \in {v \in BOOLEAN : FALSE}",
+                Status::Violation,
+            ),
+        ] {
+            let module = modulus(TOGGLE)
+                .replace("0..3", &format!("0..{maximum}"))
+                .replace("6 % (2 - x) # 5", predicate);
+            let folder = Folder::new(
+                &format!("spare-{maximum}-{name}"),
+                &module,
+                &format!("{CFG}INVARIANT Safe\n"),
+            )?;
+            for strategy in [
+                Strategy::Symbolic,
+                Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+            ] {
+                let (status, row) = folder.exact(strategy)?;
+                assert_eq!(status, expected, "{name}: {row:?}");
+                if name == "false" {
+                    assert_eq!(text(&row, "verdict"), "invariant-violation");
+                    folder.replay()?;
+                } else if expected == Status::Violation {
+                    crate::symbolic_golden::evaluation(status, &row, 76, true);
+                    folder.replay()?;
+                }
             }
         }
     }

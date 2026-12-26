@@ -229,7 +229,12 @@ arguments, such as `C == TRUE \/ TRUE`, is read as one value, as TLC
 evaluates it once before the search. A tuple
 compared with a function or record that equals it in TLA+, such as
 `<<1>> = [i \in {1} |-> 1]`, is refused by name. Tuples of different lengths are
-unequal whatever they hold, and in the default profile `"" = <<>>` is TRUE. A record field may be a
+unequal whatever they hold, and in the default profile `"" = <<>>` is TRUE.
+A set such as `{<<1, TRUE>>, <<2, 3>>}` has two distinct pairs because
+their first components differ. For sets of pairs with integer first
+components, second components can be Booleans, strings or integers as long
+as pairs sharing a first component agree on the kind of the second.
+A membership test also checks the pair being sought. A record field may be a
 Boolean, such as `[smoking |-> r \in dealer]`. A record can also hold
 functions and sets, as in `[slots : [0..3 -> V], readers : [0..3 ->
 SUBSET R]]`; it is the function on its field names, so it equals
@@ -378,6 +383,12 @@ operator would fail, such as a `CHOOSE` with no witness or `%` by zero.
 The search checks these failures only where an execution reaches the
 operator. It still reads the invariants of a successor excluded by a
 `CONSTRAINT`. An unreachable failure leaves the answer unchanged.
+
+For equalities and membership tests between different scalar kinds
+(integer, Boolean and string), a check stops only where the operands are
+compared. For example, `x = 0 \/ x \in {"s"}` can reach an error when
+an integer `x` changes from 0 to 1. An empty set has no elements to
+compare. A set containing several kinds of elements can still be refused.
 
 For a single pure search, Core checks the original model up to the
 failing layer and its outgoing steps. A confirmed failure gives
