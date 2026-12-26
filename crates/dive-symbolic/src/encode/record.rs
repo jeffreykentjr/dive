@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use crate::bdd::Bdd;
 use crate::error::Error;
-use crate::model::Cx;
+use crate::model::{Cx, Path};
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
 use crate::value::{Atom, Enumeration, Function, Members, Value};
@@ -17,10 +17,30 @@ pub(super) fn split(
     cx: &mut Cx<'_>,
     fields: &Function,
     value: &Value,
+    path: &Path,
+    guard: Option<&Bdd>,
 ) -> Result<Option<Value>, Error> {
     let Value::Atom(atom) = value else {
         return Ok(None);
     };
+    // A layout with no fields has no bits. Splitting into zero fields
+    // would otherwise erase *every* scalar, including a nonempty tuple.
+    // Both an empty tuple and an empty record denote the empty function.
+    if fields.0.is_empty() {
+        for (key, when) in atom.0.iter() {
+            let empty = match key {
+                Key::Tuple(items) => items.is_empty(),
+                Key::Record(items) => items.is_empty(),
+                _ => false,
+            };
+            if !empty && !cx.manager.is_false(when) {
+                return Ok(None);
+            }
+        }
+        let covered = cx.manager.any(atom.0.values())?;
+        super::require_total(cx, &covered, path, guard)?;
+        return Ok(Some(Function::default().into()));
+    }
     let mut out = OrderedMap::new();
     for (name, schema) in fields.0.iter() {
         let Key::Str(wanted) = name else {
