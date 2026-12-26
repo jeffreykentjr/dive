@@ -171,7 +171,7 @@ impl Dialect for PathDialect {
 #[derive(Debug, Default)]
 pub struct InferredPathDialect {
     /// The layout of this trial; `None` reads it from `Init`.
-    inferred: Option<Types>,
+    inferred: Option<Rc<Types>>,
     /// Functions that a step assigns a tuple. Shared across bind attempts
     /// so only the variable that failed changes representation on retry.
     sequences: Rc<RefCell<BTreeSet<String>>>,
@@ -186,7 +186,7 @@ pub struct InferredPathDialect {
 impl InferredPathDialect {
     /// The dialect of the trial over `inferred`; `None` reads `Init`.
     fn over(
-        inferred: Option<Types>,
+        inferred: Option<Rc<Types>>,
         sequences: Rc<RefCell<BTreeSet<String>>>,
         sparse: Rc<RefCell<BTreeSet<String>>>,
     ) -> Self {
@@ -248,7 +248,7 @@ impl Dialect for InferredPathDialect {
     fn layout_types(&self, cx: &mut Cx<'_>, name: Option<&str>) -> Result<Option<Types>, Error> {
         let _ = name;
         let source = if let Some(inferred) = &self.inferred {
-            inferred.clone()
+            (**inferred).clone()
         } else {
             // An `Init` that is a conjunction of `x \in S` and `x \subseteq S`
             // bounds every initial state as a type invariant does. Otherwise
@@ -1142,6 +1142,7 @@ pub(crate) fn bind_inferred(
     limits: &Limits,
 ) -> Result<Bound, Error> {
     let sequences = Rc::new(RefCell::new(BTreeSet::new()));
+    let layout = layout.map(Rc::new);
     let sparse = Rc::new(RefCell::new(BTreeSet::new()));
     let count = || sequences.borrow().len() + sparse.borrow().len();
     loop {

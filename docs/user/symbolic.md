@@ -216,9 +216,14 @@ between states. In `f @@ (i :> v)`, `f` keeps its result at `i` if the key
 already exists. In `(i :> v) @@ f`, the result at `i` is always `v`.
 You can test `DOMAIN` and read results even when some integer keys are
 absent. For a stored log, an update such as
-`f' = f @@ ((Len(f)+1) :> v)` keeps the positions contiguous. A changing
-domain with noninteger keys or a gap in the stored log still gives a
-named refusal. A reached state with a failing `Assert` refuses as a
+`f' = f @@ ((Len(f)+1) :> v)` keeps the positions contiguous.
+For a top-level variable with an inferred layout, the checker can also
+store a map with gaps. Starting with `f = <<>>`, for example, a step
+`f' = f @@ (4 :> <<>>)` leaves only key 4 present, and its result is the
+empty tuple. A later assignment `f' = (2 :> 7)` removes key 4. The
+layout holds at most 256 integer keys with up to 255 scalar results
+per key, subject to the usual inference limits. Noninteger keys in a
+changing domain still give a named refusal. A reached state with a failing `Assert` refuses as a
 [partial operator](#partial-operators-in-reached-states) does.
 `Print` and `PrintT` produce no output
 ([D-066](../tlc-differences.md#d-066-symbolic-checks-print-nothing)). A partial operator (`Head` or `Tail`
