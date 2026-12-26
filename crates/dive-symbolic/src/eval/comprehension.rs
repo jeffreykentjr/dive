@@ -81,9 +81,12 @@ pub fn read_or_defer(
     // A Boolean argument or LET in an action can generate several
     // successors. Keep its expression for the witness walk, even when
     // its value has no partial operators. Ordinary value reads still
-    // share the result through the lazy binding.
+    // share the result through the lazy binding. A function or record
+    // can carry the same alternatives until a guard selects its body.
     let value = value?;
-    if cx.action_formula && ops::boolean(cx, &value).is_ok() {
+    if cx.action_formula
+        && (matches!(value, Value::Function(_)) || ops::boolean(cx, &value).is_ok())
+    {
         return Ok(None);
     }
     Ok(Some(value))

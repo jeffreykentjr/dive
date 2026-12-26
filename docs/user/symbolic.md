@@ -308,7 +308,10 @@ function at start-up. Otherwise the checker follows the enabled paths
 through the function body with the indices bound. The checker also follows
 these paths for an inline function, including one selected from a record
 such as `([test |-> [i \in P |-> i = x \/ x = 0]].test)[x]`. Only the
-body for the selected index is used.
+body for the selected index is used. A function stored in a record
+can also be selected with `Pick.test[x]`, where `Pick` is defined in a
+`LET` or at the top level. A top-level record computed at start-up
+supplies one Boolean value for that index.
 A configuration entry such as `K <- G` gives the action guard `K` the body
 of `G`. While a successor variable remains unassigned, a guard such as
 `G == \E i \in 1..2 : TRUE` contributes two witnesses through `K`, even

@@ -32,6 +32,69 @@ pub(super) fn walk(
     }
 }
 
+/// Follow field selectors and lazy bindings to the scope that constructed
+/// the function. Each lazy binding captures an earlier environment. Its
+/// index expression still belongs to the caller.
+fn function_target(
+    cx: &mut Cx<'_>,
+    call: &Call<'_>,
+    mut expr: ExprId,
+) -> Result<Option<(ExprId, Env, bool)>, Error> {
+    let ir = cx.ir;
+    let mut env = call.env.clone();
+    let mut path = Vec::new();
+    while ir.walked(expr).is_none() {
+        match &eval::node(ir, expr)?.expr {
+            Expr::RecordSelect { record, field } => {
+                path.push(field.as_ref());
+                expr = *record;
+            }
+            Expr::Local(local) => {
+                let Some(lazy) = env
+                    .frame(local.up)
+                    .filter(|frame| !frame.locals.contains_key(&local.slot))
+                    .and_then(|frame| frame.lazy(local.slot))
+                else {
+                    return Ok(None);
+                };
+                expr = lazy.body;
+                env = lazy.env.clone();
+            }
+            _ => break,
+        }
+    }
+    let replacement = ir.walked(expr);
+    let def = match (replacement, &eval::node(ir, expr)?.expr) {
+        (Some(def), _) => Some(def),
+        (_, Expr::Def(def)) => Some(*def),
+        _ => None,
+    };
+    let precomputed = if let Some(def) = def {
+        let definition = ir.def(def);
+        if definition.std.is_some()
+            || !matches!(definition.scope, DefScope::TopLevel)
+            || cx.model.overrides.contains_key(&def)
+        {
+            return Ok(None);
+        }
+        let precomputed = replacement.is_none()
+            && (ir.is_precomputed_function(def)
+                || (definition.level == Level::Constant && !names_state(ir, def)));
+        expr = definition.body;
+        env = Env::default();
+        precomputed
+    } else {
+        false
+    };
+    let Some(constructor) = super::within(cx, call, |cx| {
+        eval::records::inline_function(cx, expr, &path, &env, call.assigned)
+    })?
+    else {
+        return Ok(None);
+    };
+    Ok(Some((constructor, env, precomputed)))
+}
+
 /// `f[e]` for a top-level or inline function while a variable is
 /// unassigned. A function computed at start-up is one test, including
 /// when an operator argument returns before reading a variable. A name
@@ -58,35 +121,8 @@ fn application(
         emit(cx, active, call.assigned)?;
         return Ok(true);
     }
-    let def = match (replacement, &eval::node(ir, fcn)?.expr) {
-        (Some(def), _) => Some(def),
-        (_, Expr::Def(def)) => Some(*def),
-        _ => None,
-    };
-    let empty = Env::default();
-    let (constructor, env, precomputed) = if let Some(def) = def {
-        let definition = ir.def(def);
-        if definition.std.is_some()
-            || !matches!(definition.scope, DefScope::TopLevel)
-            || cx.model.overrides.contains_key(&def)
-        {
-            return Ok(false);
-        }
-        let precomputed = replacement.is_none()
-            && (ir.is_precomputed_function(def)
-                || (definition.level == Level::Constant && !names_state(ir, def)));
-        (definition.body, &empty, precomputed)
-    } else {
-        // The function can close over the surrounding LET, quantifier
-        // or operator frame. Its application still reads the argument in
-        // the caller's scope.
-        let Some(id) = super::within(cx, call, |cx| {
-            eval::records::inline_function(cx, fcn, call.env, call.assigned)
-        })?
-        else {
-            return Ok(false);
-        };
-        (id, call.env, false)
+    let Some((constructor, env, precomputed)) = function_target(cx, call, fcn)? else {
+        return Ok(false);
     };
     let Expr::FcnCons { bounds, body } = &eval::node(ir, constructor)?.expr else {
         return Ok(false);
@@ -105,7 +141,7 @@ fn application(
     for &item in args {
         values.push(evaluated(cx, call, item)?);
     }
-    let members = matching_keys(cx, call, bounds, env, &values)?;
+    let members = matching_keys(cx, call, bounds, &env, &values)?;
     if call.assigned.len() >= cx.model.names.len() || precomputed {
         yield_guard(cx, call, emit)?;
         return Ok(true);
