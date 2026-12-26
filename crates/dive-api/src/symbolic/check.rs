@@ -93,6 +93,12 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
     request.budget.fallback = Arc::clone(&fallback);
     if matches!(request.strategy, Strategy::SymbolicPath { .. }) {
         request.budget.path_progress = Some(dive_symbolic::path::Progress::default());
+    } else if request.strategy == Strategy::Symbolic
+        && request.mode == Mode::Search
+        && !request.refine_domains
+        && request.verify_predicate.is_none()
+    {
+        request.budget.search_progress = Some(dive_symbolic::search::Progress::default());
     }
     let result = budget::supervise(&request, rows, dispatch).map(|finished| match finished {
         Finished::Ordinary(outcome) => outcome,
@@ -111,6 +117,12 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
                 row.insert("completed_bounds", Json::Array(completed))
                     .insert("model_proved", false);
             }
+        }
+        if matches!(error.status(), Status::Stopped | Status::Unsupported)
+            && let Some(progress) = &request.budget.search_progress
+            && let Some(sample) = progress.latest()
+        {
+            row.insert("progress", sample);
         }
         rows(&row);
         Outcome::Done(error.status())

@@ -515,3 +515,72 @@ fn a_function_of_a_symbolic_sequence_agrees_with_core() -> Checked {
     assert!(model.contains("Cost[r.q] < 4"));
     agrees_on_violation(&folder, &model, cfg, 5)
 }
+
+const LAYER_PROGRESS: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == x' = (x + 1) % 8 \/ x' = 7
+TypeOK == x \in 0..7
+Keep == x < 7
+Safe == IF x = 4 THEN 1 % (x - x) = 0 ELSE TRUE
+====
+";
+
+#[test]
+fn a_refusal_retains_only_the_admitted_states_ready_for_expansion() -> Checked {
+    let folder = Folder::new("progress-constraint")?;
+    std::fs::write(folder.file("Model.tla"), LAYER_PROGRESS)?;
+    std::fs::write(
+        folder.file("Model.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK Safe\nCONSTRAINT Keep\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let request = CheckRequest::new(
+        folder.file("Model.tla"),
+        folder.file("Model.cfg"),
+        Strategy::Symbolic,
+    );
+    let (status, row) = folder.run(request)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "modulus must be a positive integer");
+    let sample = row
+        .get("progress")
+        .ok_or_else(|| format!("no progress: {row:?}"))?;
+    // Layer five fails during the invariant scan. Seven was generated
+    // at layer two and never admitted.
+    assert_eq!(sample.get("depth"), Some(&Json::from(4_usize)));
+    assert_eq!(sample.get("admitted_states"), Some(&Json::from(4_usize)));
+    assert!(sample.get("nodes").and_then(Json::as_int).is_some());
+    assert!(row.get("distinct").is_none());
+    Ok(())
+}
+
+#[test]
+fn a_failed_recheck_does_not_report_the_previous_search() -> Checked {
+    let folder = Folder::new("progress-revision")?;
+    std::fs::write(folder.file("Model.tla"), LAYER_PROGRESS)?;
+    std::fs::write(
+        folder.file("Model.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK\n",
+    )?;
+    let mut request = CheckRequest::new(
+        folder.file("Model.tla"),
+        folder.file("Model.cfg"),
+        Strategy::Symbolic,
+    );
+    request.revisions.push(Revision::new(
+        folder.file("Missing.tla"),
+        folder.file("Model.cfg"),
+    ));
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    assert_eq!(outcome, Outcome::Done(Status::Unsupported), "{rows:?}");
+    let [first, second] = rows.as_slice() else {
+        return Err(format!("expected two revisions: {rows:?}").into());
+    };
+    assert_eq!(text(first, "verdict"), "success");
+    assert!(first.get("progress").is_none());
+    assert_eq!(text(second, "verdict"), "unsupported");
+    assert!(second.get("progress").is_none());
+    Ok(())
+}

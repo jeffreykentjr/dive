@@ -77,6 +77,10 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
     let options = options(request)?;
     let mut engine = Session::new(watch.limits().clone());
     for (index, revision) in request.revisions.iter().enumerate() {
+        // A refusal during export belongs to this revision too.
+        if let Some(progress) = &request.budget.search_progress {
+            progress.clear();
+        }
         let started = Instant::now();
         let module = printed(index, &revision.module);
         let config = printed(index, &revision.config);

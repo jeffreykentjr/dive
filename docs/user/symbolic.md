@@ -368,6 +368,17 @@ invariant, possibly at a smaller depth. See
 prefix counts. `--trace FILE` writes the validated trace to a file instead of
 the row; `dive validate-trace` reads it.
 
+If a bit-level search stops or refuses after it starts expanding
+layers, the terminal row includes `progress`. The sample gives the
+one-based `depth`, the number of `admitted_states` reached through
+that layer and the number of decision `nodes` held. It counts state
+assignments after the constraint, before symmetry reduction. The first
+expansion supplies a sample. The supervisor requests another each second.
+A refusal updates the sample through the last layer ready to expand.
+A stop can leave an earlier sample. Retrying a layout or starting another
+revision clears the sample. These numbers describe a partial search.
+They do not establish a result.
+
 ### Partial operators in reached states
 
 A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a

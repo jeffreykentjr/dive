@@ -321,6 +321,9 @@ impl Session {
     /// A refusal, a stop or a bug. The session is over; the caller reports
     /// [`Row::terminal`] as it is, with no tail.
     pub fn step(&mut self, input: &SymbolicInput, options: &Options) -> Result<Step, Error> {
+        if let Some(progress) = &self.limits.search_progress {
+            progress.clear();
+        }
         self.limits.check()?;
         if let Mode::PropertyProof { property } = &options.mode {
             return property::session::step(self, input, options, property);
