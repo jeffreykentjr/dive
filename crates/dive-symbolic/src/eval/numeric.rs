@@ -383,6 +383,28 @@ fn binary(op: StdOp, profile: Profile) -> Option<Binary> {
     })
 }
 
+/// The empty set has one ordering, the empty tuple. Converting
+/// it to a bag or taking its bag union gives the empty function.
+/// Every operand was evaluated before testing for emptiness.
+fn empty_conversion(cx: &Cx<'_>, op: StdOp, args: &[Value]) -> Option<Value> {
+    let [Value::Members(set)] = args else {
+        return None;
+    };
+    if !matches!(
+        op,
+        StdOp::SequencesExtSetToSeqs | StdOp::BagsSetToBag | StdOp::BagsBagUnion
+    ) || !set.items.values().all(|when| cx.manager.is_false(when))
+    {
+        return None;
+    }
+    if op == StdOp::SequencesExtSetToSeqs {
+        let empty = (Key::Tuple(Vec::new()), cx.manager.constant(true));
+        Some(Members::new([empty], Enumeration::Unique).into())
+    } else {
+        Some(crate::value::Function::default().into())
+    }
+}
+
 /// `op` on evaluated operands: the Python engine's `numeric`.
 ///
 /// `Cardinality(S)` is the scalar of each possible member count with the
@@ -408,22 +430,8 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
         };
         return cardinality(cx, members);
     }
-    // The empty set has one ordering, the empty tuple. Converting
-    // it to a bag or taking its bag union gives the empty function.
-    // Every operand was evaluated before testing for emptiness.
-    if let [Value::Members(set)] = args
-        && matches!(
-            op,
-            StdOp::SequencesExtSetToSeqs | StdOp::BagsSetToBag | StdOp::BagsBagUnion
-        )
-        && set.items.values().all(|when| cx.manager.is_false(when))
-    {
-        return if op == StdOp::SequencesExtSetToSeqs {
-            let empty = (Key::Tuple(Vec::new()), cx.manager.constant(true));
-            Ok(Members::new([empty], Enumeration::Unique).into())
-        } else {
-            Ok(crate::value::Function::default().into())
-        };
+    if let Some(converted) = empty_conversion(cx, op, args) {
+        return Ok(converted);
     }
     let name = python_name(op);
     if op == StdOp::BitsAnd {
