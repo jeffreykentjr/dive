@@ -564,7 +564,7 @@ pub fn member_domain(
         Some(domain) => domain,
         None => eval::eval(cx, expr, env, assigned)?,
     };
-    crate::eval::families::sets::set_operand(cx, value)
+    crate::eval::families::sets::required_set(cx, value)
 }
 
 /// `self.initial_choices(domain)`.

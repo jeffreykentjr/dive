@@ -150,7 +150,7 @@ fn check(
     watch: &Watch,
 ) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
     let limits = watch.limits();
-    let input = read_and_bind(
+    let source = read_and_bind(
         revision,
         InputFormat::Safety,
         request.profile(),
@@ -160,20 +160,50 @@ fn check(
             action_properties: false,
             temporal: false,
         },
+        request.budget.cancel.as_ref(),
     )
     .map_err(|error| Error::refusal(format!("{FRONTEND}{}", error.message())))?;
     limits.check()?;
+    let result = check_source(request, revision, workers, watch, &source);
+    if let Err(error) = &result
+        && let Some(super::Diagnostic { mut row, trace }) =
+            super::confirmation(request, revision, &source, error, watch)?
+    {
+        let staged = if let Some(trace) = trace {
+            row.insert("witness_strategy", "core");
+            stage_trace(request.trace.as_deref(), &mut row, trace)?
+        } else {
+            None
+        };
+        return Ok((row, Status::Violation, staged));
+    }
+    result
+}
+
+fn check_source(
+    request: &CheckRequest,
+    revision: &Revision,
+    workers: u8,
+    watch: &Watch,
+    source: &super::super::BoundInput,
+) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
+    let limits = watch.limits();
+    let input = &source.input;
     // Without a named layout the bind reads TypeInvariant, or else the
     // first configured invariant that declares one.
     let mut manager = Manager::new(limits)?;
     let mut bound = match lower::bind_checked(
         &mut manager,
-        &input,
+        input,
         request.type_invariant.as_deref(),
         limits,
     ) {
         Err(refusal) if refusal.is_unsupported() => {
-            return inferred(request, revision, workers, watch, &input, refusal);
+            if let Some(row) = super::assumption(source, &refusal) {
+                limits.check()?;
+                return Ok((row, Status::Violation, None));
+            }
+            return inferred(request, revision, workers, watch, input, refusal);
         }
         bound => bound?,
     };
@@ -185,7 +215,7 @@ fn check(
         // still prove no reached row ever emits it. A reached source stops
         // that search before its incomplete successors can affect a result.
         let refusal = Error::refusal("an assignment may leave the declared layout");
-        match inferred(request, revision, workers, watch, &input, refusal) {
+        match inferred(request, revision, workers, watch, input, refusal) {
             Err(error) if error.is_unsupported() => {}
             result => return result,
         }
@@ -226,6 +256,9 @@ fn inferred(
         result
     });
     match answered {
+        // The layout bound successfully. Keep the reached layer for
+        // independent confirmation of this failure in the source model.
+        Err(error @ Error::ReachedPartial { .. }) => Err(error),
         Err(error) if error.is_unsupported() && !search_refused => Err(refusal),
         done => done.map(|(mut row, status, trace)| {
             row.insert("layout", INFERRED_LAYOUT);
@@ -737,12 +770,39 @@ Zero == x = 0
     fn cancellation_after_staging_preserves_the_trace_destination() -> Checked {
         let model = Model::new("receipts-staged-stop", "Receipts", RECEIPTS)?;
         model.configure(&format!("{RECEIPTS_BASE}NEXT DeadEnd\n"))?;
+        check_staged_cancellation(&model)
+    }
+
+    #[test]
+    fn cancellation_after_confirming_a_partial_preserves_the_trace_destination() -> Checked {
+        let model = Model::new(
+            "error-staged-stop",
+            "Late",
+            r"---- MODULE Late ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x=0
+Next == x'=1-x
+Safe == 1 \div (1-x) = 1
+====
+",
+        )?;
+        model.configure("INIT Init\nNEXT Next\nINVARIANT TypeInvariant Safe\n")?;
+        let (status, row) = model.check(1)?;
+        assert_eq!(status, Status::Violation);
+        assert_eq!(row["verdict"], "evaluation-error");
+        assert_eq!(row["tlc_exit_status"], 76);
+        check_staged_cancellation(&model)
+    }
+
+    fn check_staged_cancellation(model: &Model) -> Checked {
         let mut inline = None;
         let outcome = check(&model.request(1), &mut |row| {
             inline = row.get("trace").cloned();
         })?;
         assert_eq!(outcome, Outcome::Done(Status::Violation));
-        let raw = pyjson::dumps(&inline.ok_or("the deadlock has no inline word")?)? + "\n";
+        let raw = pyjson::dumps(&inline.ok_or("the failure has no inline word")?)? + "\n";
 
         for (name, previous) in [
             ("absent.json", None),
@@ -880,7 +940,7 @@ Next == x < 5 /\ x' = x + 1
         assert_eq!(status, Status::Stopped);
         assert_eq!(
             row,
-            serde_json::json!({"verdict": "stopped", "reason": "time limit", "profile": "dive"})
+            serde_json::json!({"verdict": "stopped", "reason": "time limit", "format": "dive-symbolic-terminal-report-v1", "profile": "dive"})
         );
 
         // An exporter refusal is the worker's row.

@@ -52,6 +52,8 @@ Next == {next}
 enum Expect {
     /// Core's verdict, depth and, on success, counts.
     Agree,
+    /// A confirmed action error.
+    DivisionByZero,
     /// A refusal with this reason, where Core gives `core`.
     Refused {
         core: &'static str,
@@ -87,7 +89,7 @@ const fn refused(core: &'static str, reason: &'static str) -> Expect {
 
 const EVALUATION: &str = "evaluation-error";
 
-/// Conditions Core errors on: each refuses by name. A later `CASE`
+/// Each error is confirmed or refused by name. A later `CASE`
 /// condition that no state reaches is never read.
 const CONDITIONS: &[Case] = &[
     case(
@@ -113,7 +115,7 @@ const CONDITIONS: &[Case] = &[
     case(
         "if-div-zero",
         r"IF 4 \div x = 1 THEN x' = 0 /\ UNCHANGED f ELSE x' = (x + 1) % 4 /\ UNCHANGED f",
-        refused(EVALUATION, "division by zero"),
+        Expect::DivisionByZero,
     ),
     case(
         "if-mod-zero",
@@ -309,6 +311,16 @@ fn check(dir: &Path, case: &Case) -> Checked {
             assert_eq!(field(&row, "reason")?, &Json::from(reason), "{label}");
             return Ok(());
         }
+        Expect::DivisionByZero => {
+            assert_eq!(verdict, EVALUATION, "{label}: Core {core}");
+            crate::symbolic_golden::evaluation(status, &row, 255, true);
+            assert_eq!(
+                field(&row, "reason")?,
+                &Json::from("division by zero"),
+                "{label}"
+            );
+            return Ok(());
+        }
         Expect::Agree => {}
     }
     match verdict {
@@ -348,7 +360,7 @@ fn check(dir: &Path, case: &Case) -> Checked {
 }
 
 #[test]
-fn conditions_core_errors_on_refuse_by_name() -> Checked {
+fn conditions_core_errors_on_never_succeed() -> Checked {
     let dir = folder("conditions")?;
     for case in CONDITIONS {
         check(&dir.0, case)?;

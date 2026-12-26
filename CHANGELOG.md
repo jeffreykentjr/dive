@@ -6,6 +6,26 @@ are in git history.
 ## Unreleased
 
 - `dive check` and `dive validate-trace` decide `WF`, `SF` and `ENABLED <<A>>_v` correctly in an instantiated module when `INSTANCE` renames a variable of `v`, as in `INSTANCE Abs WITH v <- x`. In the default profile, `dive check` could report success for a violated property or a violation for a property that holds, and `dive validate-trace` could accept a wrong counterexample.
+- `--strategy symbolic` reports a temporal property that is a tautology, such as `([]<>P) => TRUE`, before it checks an `ASSUME` or an initial state, with exit 77. It reported a false `ASSUME` or a violated initial invariant first. With `--compat=tlc` it also reports the temporal formulas TLC refuses at start-up.
+
+- `--strategy symbolic-path` checks symmetric models with a configured finite layout and replays violations with the original process names.
+
+- Symbolic checks can read an action guard when the field initially has just one possible Boolean value.
+
+- Core keeps standard integer comparisons passed as arguments when splitting actions such as `Step(<)`.
+
+- Symbolic checks can use sets of pairs such as `{<<1, TRUE>>, <<2, 3>>}` when different first components decide inequality.
+- Symbolic and bounded path checks can report a reached comparison between incompatible scalar kinds. A skipped comparison or membership in an empty set no longer forces a refusal.
+- Symbolic and compiled searches can report a confirmed error reached on an inferred layout, including an out-of-bounds function or sequence read.
+- Compiled search reports a confirmed evaluation error with its TLC exit status. A canceled check leaves the trace destination untouched.
+- Symbolic and bounded path searches report a confirmed evaluation error with its TLC exit status and a replayed trace when available. Unconfirmed failures keep their named refusal.
+- Symbolic, bounded path and compiled searches report a failed `ASSUME` in a pure behavior model with its TLC error class and exit 10.
+- Symbolic search can check a recursive descent when only unreachable states take the recursive branch past its nesting limit.
+
+- Symbolic checks can pass integer comparisons to operator parameters, for example `Ordered(<, Keys)`.
+
+- Compiled checks can evaluate a model that names only constants and assumptions. The symbolic reports for these models now include the seed for replay in Core.
+
 - Long symbolic checks print progress to standard error every 30 seconds.
 
 - A stopped or refused symbolic search reports the last sampled depth, admitted states and decision nodes.
@@ -31,6 +51,7 @@ are in git history.
 
 - Symbolic searches can test a function on `1..n` for membership in a finite set of tuples, including a Cartesian product.
 - Symbolic searches can take the union, intersection or difference of a finite powerset and another set of sets.
+- Symbolic search can infer a set assignment to a temporary variable initialized with an untyped model value.
 
 - A symbolic or compiled search can read a variable ranging over a finite family of sets and assign a set computed from the current state.
 - `dive test FILE.tla BEFORE ACTION ASSERTION` checks a named action from every prepared state. It reports a deadlock or a false postcondition with a validated trace.
@@ -66,6 +87,7 @@ are in git history.
 - Symbolic and compiled searches follow a recursive implication in `Init` only while its premise holds.
 - A symbolic counterexample replays when `Init` assigns a variable in the conclusion of an implication. `--strategy auto` could stop with an internal error on such a violation.
 
+- Transition lowering preserves the choices of configured action guards and accepts finite function entries with nonsequence keys.
 - Symbolic and compiled searches count each true alternative of a constant disjunction or bounded existential in `Init` until the last variable is assigned. They test an indexed replacement such as `K[1]` once in `Init`.
 - The symbolic strategies count witnesses of a replaced existential or indexed guard in `Next` and detect a division by zero in a later witness.
 - Symbolic, compiled and bounded checks could report success when a primed argument such as `x'` in `Op(x')`, or a `LET` value that contains a prime, was read inside `ENABLED`. They used the value from the enclosing step; it now refers to the successor that `ENABLED` looks for, as in TLC.
@@ -76,6 +98,11 @@ are in git history.
 - Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
 
 - `--strategy symbolic` recognizes tuple and record bounds in a configured invariant such as `TypeOK` under `SYMMETRY`, even without `--type-invariant`.
+- Core and the symbolic strategies read binary, octal and hexadecimal module literals such as `\h1F`. A true `ASSUME` containing one could previously fail before the search began.
+- Symbolic checks can report a violated invariant when a variable changes from a pair of strings to a singleton containing a set.
+- Symbolic path, SMT and terminal reports now include a versioned `format`. Path and SMT rows also name their input files and report elapsed seconds. The path receipt format stays at v2.
+- Symbolic search accepts local Boolean action guards and counts the branches of a `LET` or an operator argument where it is used.
+
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.
 - When you request several workers, `--strategy symbolic` reports `"workers_used": 1` on whole-value searches and proofs. `--strategy auto` reports the same when it chooses symbolic or occupancy.
 - The `dive-symbolic` Rust API checks a revision afresh when an action constraint is present or removed. It refuses unsupported proof and refinement requests that could miss an invariant violation on a rejected step.
@@ -87,6 +114,8 @@ are in git history.
 - With a larger memory budget, `--strategy symbolic` can keep more search layers and avoid repeating the search to reconstruct a late counterexample.
 - `dive validate-trace` accepts Core counterexamples where an `EXCEPT` update uses an untyped model value as a record key. It also accepts a tuple key whose length differs from every field name in the default profile.
 - `--strategy smt` now checks actions that pass local `LET` operators or `LAMBDA` expressions through other operators.
+- `dive check` keeps a large named, inline, or configured filter lazy when passed to a split action such as `Step(Big)`. Its action label can show the name or source location of the set without listing its elements.
+- Interrupted symbolic checks now wait briefly for their workers to release memory and stop.
 - Symbolic checks can finish recursive predicates whose base case uses short-circuit disjunction, conjunction or implication.
 - Symbolic search accepts local Boolean action guards and counts the branches of a `LET` or an operator argument where it is used.
 - Symbolic and compiled searches test a repeated assignment in `Init` even when the model stores a record.

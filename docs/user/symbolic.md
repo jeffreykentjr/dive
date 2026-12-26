@@ -60,7 +60,9 @@ a lasso or in stuttering and names every property its word violates. A
 successful row lists the checked names in `temporal_properties`. The other
 strategies, `symbolic-path` among them, refuse temporal properties, and `auto`
 runs Core. The search keeps every layer and repeats images until it reaches a
-fixed point, so it can take much longer than the reachability search. A
+fixed point, so it can take much longer than the reachability search. As in
+plain `dive check`, a property that is a tautology, such as `([]<>P) => TRUE`,
+ends the check before any `ASSUME` or initial state is evaluated (exit 77). A
 property is refused when one of its predicates is undefined in a reached state,
 such as a sequence index out of range there, where TLC stops with an error, and
 when an action in it leaves a variable without a primed value.
@@ -75,6 +77,11 @@ A recursive Boolean expression can stop at a short-circuiting operand.
 For example, `R(k) == k = 0 \/ R(k - 1)` ends at zero when read as an
 invariant. A disjunction used to generate successors still explores every
 alternative, even after one has succeeded.
+
+For a scalar lookup such as `Find(i) == IF leaf[i] THEN i ELSE Find(child[i])`,
+the layout may admit a cycle that no reachable state contains. A recursive
+call past the nesting limit records the states that require it. Reaching any
+of those states still refuses the check and names the operator.
 
 ## A first check
 
@@ -120,6 +127,10 @@ such as `n' = n + 1` taken once; run such a proof in the default profile
 `DIVE_COMPAT` must be exactly `tlc` or `dive`; an empty one is unset, and any
 other value is a usage error. Every row names its profile as
 `"profile": "dive"` or `"profile": "tlc"`.
+
+Module literals use the same integer range in binary (`\b11111`),
+octal (`\o37`), hexadecimal (`\h1F`) and decimal (`31`). Prefix letters
+can be uppercase or lowercase.
 
 The configuration defaults to the module name with a `.cfg` extension.
 Use `--config FILE` to name another. The named finite strategies print one
@@ -270,7 +281,12 @@ arguments, such as `C == TRUE \/ TRUE`, is read as one value, as TLC
 evaluates it once before the search. A tuple
 compared with a function or record that equals it in TLA+, such as
 `<<1>> = [i \in {1} |-> 1]`, is refused by name. Tuples of different lengths are
-unequal whatever they hold, and in the default profile `"" = <<>>` is TRUE. A record field may be a
+unequal whatever they hold, and in the default profile `"" = <<>>` is TRUE.
+A set such as `{<<1, TRUE>>, <<2, 3>>}` has two distinct pairs because
+their first components differ. For sets of pairs with integer first
+components, second components can be Booleans, strings or integers as long
+as pairs sharing a first component agree on the kind of the second.
+A membership test also checks the pair being sought. A record field may be a
 Boolean, such as `[smoking |-> r \in dealer]`. A record can also hold
 functions and sets, as in `[slots : [0..3 -> V], readers : [0..3 ->
 SUBSET R]]`; it is the function on its field names, so it equals
@@ -303,6 +319,7 @@ operators, including unary minus, `\div` and `^`, where a negative exponent and
 `0^0` are partial. A Boolean field such as `Dir.Pending` can stand as a
 conjunct of an action. A field of a literal record also counts as one test,
 even when both arms of a disjunction in the field are true.
+This includes a field whose initial values are limited to `{TRUE}` or `{FALSE}`.
 An `IF` may choose between a Boolean expression and a Boolean read from
 the state, such as `IF Dir.Dirty THEN [Dir EXCEPT !.Dirty = FALSE] ELSE Dir`;
 alternatives of different scalar kinds make a value of either kind, but
@@ -323,8 +340,8 @@ members (4096 subsets), or of anything but a finite set of scalars, is
 refused by name.
 `\div` floors as `dive check` does, for a divisor of either sign; under
 `DIVE_COMPAT=tlc`, a module that extends `Naturals` but not `Integers`
-divides as TLC's `Naturals` module does. A divisor that can be zero is
-refused as `division by zero`, where `dive check` stops with TLC's error.
+divides as TLC's `Naturals` module does. A zero divisor is checked only when
+[the operation is reached](#partial-operators-in-reached-states).
 `x \in Nat`, `x \in Int`, `f \in [S -> Nat]` and `f \in [S -> Int]` are
 decided for integer values without enumerating `Nat` or `Int`, and so are
 nested function sets such as `[S -> [T -> Nat]]` and filters such as
@@ -390,12 +407,15 @@ state is one test. For example, if `x` is the only variable,
 `x' = ~x /\ (x \/ TRUE)` generates one successor even when both arms
 hold. Moving that disjunction before the assignment generates two
 successors when `x` is true.
+The transition form used for SMT keeps these alternatives separate.
+In `Init`, a direct replacement can supply several witnesses, but a
+lookup such as `K[1]` tests the selected value once.
 A function may be applied to an index that depends on the state, such as
 `load[boat]` or `who_is_on_bank[bank_of_boat]`. An index value outside the
-function's domain is a partial operator: it is refused with `index outside
+function's domain is a partial operator. It stops the check with `index outside
 finite function domain` only where TLC would apply the function there, so
 `IF x < 2 THEN f[x] = 0 ELSE TRUE` over `f \in [0..1 -> 0..1]` is read.
-If a `CHOOSE` used as an `EXCEPT` index has no witness, the check refuses
+If a `CHOOSE` used as an `EXCEPT` index has no witness, the check stops
 when it reaches a state that evaluates the update there. An update that is
 never evaluated in such a state can still be checked.
 An operator may be passed to an operator parameter, as in `Twice(P(_), v) ==
@@ -405,8 +425,9 @@ operator. Each application calls the definition passed. A `LET` operator or
 variables, `LET` values and `@`, as they stand there, wherever it is
 applied. Under `--compat=tlc`, a closure that reads `@` from another
 update is refused as `@ in a LET operator or LAMBDA applied under another
-EXCEPT update`. A built-in or standard operator passed as an argument is refused
-as `operator argument`.
+EXCEPT update`. The integer comparisons `<`, `>`, `<=` and `>=` can also be
+passed as arguments, for example in `Ordered(<, Keys)`. Other standard or built-in
+operators passed to user definitions are refused as `operator argument`.
 
 A constant set may have sets as members, such as `Edges == {{"a", "b"},
 {"b", "c"}}` or `{S \ {i} : i \in S}`, from the model or a configured value.
@@ -414,13 +435,25 @@ A bound element `r` of such a set is a set (`i \in r`, `r \subseteq S`,
 `r \cup T`, `Cardinality(r)`), and `{m, n} \in Edges` tests a set against the
 family. A state variable declared with `x \in Edges` can be read the
 same way. An assignment such as `x' = y \cup {i}` must give a member
-of the declared family wherever it is enabled. Constructing a new family
+of the declared family wherever it is enabled. A variable may hold a set of
+strings in one state and a set of sets in another. When comparing it with
+a fixed set, different cardinalities establish inequality. Comparing a
+string with a set at equal cardinalities is refused as `incomparable finite
+values`. Constructing a new family
 with a state-dependent member, such as `{{x}}`, is refused with
 `set-valued element with state-dependent members`.
+
+An inferred field can start with an untyped model value and later hold
+members of a finite family of sets. A binder such as `\E i \in temp[p]`
+requires a set whenever that binder runs. The model value remains distinct
+from the empty set.
 
 `INIT` and `NEXT`, or a `SPECIFICATION` of the form `Init /\ [][Next]_vars`
 covering every variable, are accepted. A Toolbox configuration can name this
 formula through one or more definitions such as `ModelSpec == Spec`.
+If the specification has several
+initial predicates, an initial state must satisfy all of them. For example,
+`x \in 0..3 /\ x > 1 /\ [][Next]_x` starts at 2 and 3.
 A `CONSTRAINT` limits which states are
 expanded; invariants are still checked on every emitted state, so an excluded
 state can end a counterexample. The search can find tuple and record bounds
@@ -518,25 +551,29 @@ for results.
 
 ### Partial operators in reached states
 
-A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a
-`CHOOSE` with no witness or `%` by zero, stops `dive check` only in a state
-it reaches. The
-symbolic search does the same: it refuses with the operator's reason, such
-as `CHOOSE with no element satisfying its predicate`, only when a reached
-state meets the operator's failing states, and otherwise reports Core's
-counts. A successor that a `CONSTRAINT` excludes counts as reached here:
-`dive check` reads its invariants without expanding it. This includes an integer used as a Boolean
-operand in an `IF` arm. For example, when `x = 2` is excluded by a state
-constraint, an assignment can use `IF x # 2 THEN y ELSE y /\ ready`
-without evaluating the invalid conjunction on the excluded row.
-A choice of the one lit flag, which fails only where no flag is lit, is answered when no execution turns every flag off. When a layer has a
-deadlock and a successor of the layer reaches a failing invariant, `dive
-check` reports whichever its search meets first, so the search refuses. The
-refusal says only that a reached state hits the operator; `dive check`
-reports the evaluation error, and `auto` hands such a model to Core, which
-reports it. When the model is refused for another reason while it is read,
-and an initial state already meets a partial operator's failure, the
-refusal names the operator, which is what `dive check` reports.
+Symbolic and bounded path searches record the states where a partial
+operator would fail, such as a `CHOOSE` with no witness or `%` by zero.
+The search checks these failures only where an execution reaches the
+operator. It still reads the invariants of a successor excluded by a
+`CONSTRAINT`. An unreachable failure leaves the answer unchanged.
+For example, when a state constraint excludes `x = 2`, an assignment can
+use `IF x # 2 THEN y ELSE y /\ ready` without reading the integer `y` as a
+Boolean on that excluded row.
+
+For equalities and membership tests between different scalar kinds
+(integer, Boolean and string), a check stops only where the operands are
+compared. For example, `x = 0 \/ x \in {"s"}` can reach an error when
+an integer `x` changes from 0 to 1. An empty set has no elements to
+compare. A set containing several kinds of elements can still be refused.
+
+For a single pure search, Core checks the original model up to the
+failing layer and its outgoing steps. A confirmed failure gives
+`evaluation-error` with `error_class`, `tlc_code` and `tlc_exit_status`.
+A failure in an initial invariant can have no trace. Every reported trace
+is independently replayed, including a successor rejected by a failing
+`ACTION_CONSTRAINT`. If Core finds another outcome first, the error class
+is unconfirmed or replay fails, the check keeps the operator's named
+refusal. `auto` hands such a model to Core.
 
 An action constraint is read only on a step that `Next` emits, after the
 successor passes the state constraints and the step passes every earlier
@@ -544,14 +581,19 @@ action constraint. A division by zero on a step skipped here does not
 stop the search. TLC still checks the successor's invariants even when
 a constraint excludes it.
 
+When a search infers its finite layout from `Init`, it can confirm a
+reached error on that layout too. For example, an out-of-bounds sequence
+read on a successor can report exit 76 even without a `TypeInvariant`.
+
 The other exact routes check the states they reason about: a recheck its
 reused layers too, `--prove-inductive` its candidate, named induction its
 candidate's states and every legal state for the invariants, and
 `--property-proof` its closure. `--strategy compiled` checks invariant and
 constraint errors on every generated row, even a row a constraint excludes.
-It checks action errors only on rows it expands. If it reaches an error, it
-refuses with `compiled search with a partial operator that can fail:` and
-the operator's reason. Symmetry and replay fixtures still refuse a possible
+It checks action errors only on rows it expands. An error on these rows
+undergoes the same layer check and replay. Compiled checks stage a trace
+file until the supervisor accepts the result. An unconfirmed error retains
+the operator's named refusal. Symmetry and replay fixtures still refuse a possible
 failure anywhere in the layout. `auto` uses the diagram search when these
 checks are needed.
 
@@ -967,22 +1009,25 @@ the invariants and, when deadlock is checked, are not deadlocked. When both
 the base and the step hold, the verdict is `inductive-safety` with
 `model_proved: true`; otherwise `induction-inconclusive`.
 
-A partial operator in a `CONSTRAINT`, an invariant or `Next`, such as a
-`CHOOSE` with no witness or `%` by zero, refuses the path query only where a
-state it checks meets the operator's failing states: a state of an exact
-layer, the last one included, or of the induction chain, which starts from
-every legal state that satisfies the invariants, as the
-[search](#partial-operators-in-reached-states) does.
+A partial operator in an exact path layer, including the final layer,
+receives the same [error check as a search](#partial-operators-in-reached-states).
+An induction chain can start at any legal state satisfying the invariants,
+so a failure there does not establish a reachable error.
 When this happens only during induction over an automatically selected
 layout such as `TypeOK`, the checker retries all the invariants over a
-layout inferred from `Init`. A failure on a reached layer still gives its
-named refusal, as does an induction failure with `--type-invariant` or a
+layout inferred from `Init`. An induction failure keeps its named
+refusal with `--type-invariant` or a
 configured `TypeInvariant`.
 
 `--write-path-receipt FILE` records the query and its answer.
 `--verify-path-receipt FILE` repeats the query on the current files and fails
-unless the answer is the same. This strategy refuses symmetry, an explicit
-`CHECK_DEADLOCK TRUE` and a configuration without an invariant.
+unless the answer is the same.
+
+With `SYMMETRY`, declare a finite layout in a configured invariant. The checker
+verifies the group on the initial states, predicates and actions before
+building layers. Each bound counts labeled states, including each choice of
+process name. A counterexample keeps those names for independent replay.
+An asymmetric model or a layout that needs inference is refused.
 
 ## SMT solving
 
@@ -1126,7 +1171,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 
 | Field | Meaning |
 | --- | --- |
-| `verdict` | `success`, `invariant-violation`, `deadlock`, `assumption-failure`, `unsupported`, `error`, `stopped`; path rows also `bounded-safe`, `executions-too-short`, `inductive-safety`, `induction-inconclusive` |
+| `verdict` | `success`, `invariant-violation`, `deadlock`, `assumption-failure`, `evaluation-error`, `unsupported`, `error`, `stopped`; path rows also `bounded-safe`, `executions-too-short`, `inductive-safety`, `induction-inconclusive` |
 | `proof` | `inductive-safety` or `inconclusive` on induction, predicate and property-proof rows |
 | `failed_obligation` | The obligation an inconclusive proof could not discharge |
 | `implied_invariants`, `unchecked_invariants` | On property-proof rows, the other configured invariants the proved set implies, and each it does not with its `reason` |
@@ -1145,12 +1190,27 @@ module and configuration paths where defined by the strategy. A refusal, error o
 configured constants, established without enumerating the reachable states.
 See [how symbolic results differ from TLC](../tlc-differences.md#d-049-inductive-safety-proofs).
 
+### Assumptions
+
+In a model with a behavior, `symbolic`, `symbolic-path` and `compiled`
+can confirm a failed `ASSUME` using Core before reporting a refusal. They
+check the assumptions of the current revision in order. The first failure
+ends that revision with `assumption-failure` and no state trace.
+The `error_class` is `TLC_ASSUMPTION_FALSE` for a false premise or
+`TLC_ASSUMPTION_EVALUATION_ERROR` if evaluation failed. A refused
+operation, resource limit or model with side effects retains the refusal.
+A false premise must be false in both evaluators. For example, a set with
+mixed element types may fail a comparison in TLC, so a symbolic refusal
+there is kept.
+
 ### Models without a behavior
 
 A configuration that names no `INIT`, `NEXT`, `SPECIFICATION`, invariant or
-property asks only for the `ASSUME`s. `symbolic`, `symbolic-path` and `auto`
+property asks only for the `ASSUME`s. `symbolic`, `symbolic-path`, `compiled` and `auto`
 evaluate them as `dive check` does and report `success` with zero states, or
 `assumption-failure`. What the assumptions print is in the row's `output`.
+To replay the evaluation in Core, pass the reported `seed` to `dive check` with
+`--seed` and, if present, `java_time` with `--java-time`.
 
 ### Exit codes
 
@@ -1158,7 +1218,7 @@ The strategies exit with Core's code for the same outcome, under the same
 `--exit-codes native|tlc` convention (default `tlc`); see
 [exit codes](reports-and-errors.md#exit-codes). A validated invariant
 violation exits 12 (10 with `--exit-codes native`) and a deadlock 11. A failed
-assumption of a model without a behavior exits 10 (12 native). A path check
+assumption exits 10 (12 native). A path check
 that ends `bounded-safe` or `executions-too-short` exits 0: the latter means
 every execution ends before the bound, so every state was checked. A refusal
 or an inconclusive proof, `induction-inconclusive` among them, exits 3, an
@@ -1179,6 +1239,15 @@ and library call takes half of physical memory, or of the control group's
 limit where that is lower. A check that runs out ends with
 `verdict: "stopped"` and exit 5, and carries no counts. `SIGINT`, `SIGTERM`
 and `SIGHUP` stop a check the same way, with reason `interrupted`.
+
+The memory check measures growth across the whole process. On Linux it
+counts resident and swapped pages. On macOS it counts resident pages.
+Other systems still apply the engine's allocation limits. If you run several
+checks in one process, their memory use can count against each other.
+
+When you interrupt a check or it reaches a limit, the supervisor signals
+the worker and allows up to 50 ms for cleanup. A worker blocked in a system
+call can outlive the check. Any later rows are discarded.
 
 For a single safety check, `--strategy symbolic` keeps the search layers
 needed to reconstruct a counterexample while the decision diagrams fit a
@@ -1215,7 +1284,16 @@ feature:
   `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one
   revision or a `symbolic-path` check, both without symmetry, action properties
   outside those checks, a `PROPERTY` that is a state predicate without `[]`,
-  stateful operators and expressions outside the supported fragment;
+  and expressions outside the supported fragment;
+- a behavior with no initial predicate. Configurations asking only for
+  assumptions are covered under [Models without a behavior](#models-without-a-behavior);
+- stateful operators that depend on the order in which individual states
+  are checked. The refusal names the operation, such as `TLCSet` writing
+  a register, `TLCGet` reading one or a live counter, or `RandomElement`
+  drawing from a state's random stream. A computed `TLCGet` key also
+  requires a stateful check. File and process operations, access to
+  checker internals, and side effects in a lazy function, filter or
+  binding are refused even if only a counterexample would reach them;
 - configuration substitutions other than `CONSTANT C <- D` for a pure,
   constant-level, zero-arity definition `D` of a module that is not
   instantiated. `C` gets the value `dive check` gives it in the same
@@ -1254,7 +1332,7 @@ feature:
   around the places it is used. Otherwise the choice is the least member, in
   `dive check`'s value order, that satisfies `P`;
 - a configuration the selected strategy does not admit, such as constraints
-  for `compiled` or symmetry for `symbolic-path`;
+  for `compiled` or symmetry without a configured layout for `symbolic-path`;
 - an `INSTANCE` substitution the strategies cannot write out. Each instance
   is read as if written out by hand, as `InChan` and `OutChan` in InnerFIFO
   are, whether it binds names to variables, constants, other expressions or

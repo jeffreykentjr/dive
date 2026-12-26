@@ -33,7 +33,11 @@ fn a_key_of_another_kind_is_never_success() -> Checked {
     ] {
         let (core, status, row) = symbolic_golden::inline(name, &module(inv), CONFIG)?;
         assert_ne!(core["verdict"], "success", "{name}: {core}");
-        assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+        if name == "state-dependent" {
+            symbolic_golden::evaluation(status, &row, 76, true);
+        } else {
+            assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+        }
     }
     Ok(())
 }

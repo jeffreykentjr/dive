@@ -9,8 +9,9 @@
 //! The JSON form (`serde`) is the interchange format the symbolic worker
 //! reads. It is private to one checkout: build the worker and the exporter
 //! from the same source. Object keys are written in sorted order.
-//! The module belongs to the symbolic preview planned for dive 0.3 and may
-//! change before that release.
+//! Use [`check`] for file-backed checks and [`check_input`] for an exported
+//! document. Public result rows identify their wire format in `format`.
+//! The symbolic formats guide describes report and stored proof compatibility.
 //!
 //! Anything the symbolic engine does not model is refused with an
 //! [`ExportError`] naming it; no partial document is produced.
@@ -60,6 +61,7 @@ use std::sync::Arc;
 use dive_eval::ConstBinding;
 
 pub use dive_ir::{ConstId, DeclId, DefId, ExprId, Ir};
+pub use dive_symbolic::formats::{PATH_REPORT, SMT_REPORT, TERMINAL_REPORT};
 use dive_symbolic::input::sorted_ir;
 pub use dive_symbolic::input::{
     Constant, InputFormat, NamedExpr, Profile, SymbolicInput, Symmetry,
@@ -113,6 +115,7 @@ mod obligations;
 mod request;
 mod run_dir;
 mod select;
+mod startup;
 mod strategy;
 mod temporal;
 mod usage;
@@ -202,6 +205,17 @@ pub enum ExportError {
         /// What failed.
         message: String,
     },
+    /// TLC ends the check in the temporal properties, before it evaluates an
+    /// `ASSUME` or an initial state: one is a tautology, or in the TLC
+    /// profile a formula it cannot handle.
+    Startup {
+        /// TLC's error code.
+        code: u32,
+        /// The name of that code.
+        name: &'static str,
+        /// TLC's message.
+        message: String,
+    },
     /// A size limit of finite induction was reached.
     Limit {
         /// The limit.
@@ -232,6 +246,7 @@ impl ExportError {
             | Self::Rejected { message }
             | Self::Candidate { message }
             | Self::Failed { message }
+            | Self::Startup { message, .. }
             | Self::Limit { message }
             | Self::Internal { message } => message,
         }
@@ -245,6 +260,7 @@ impl ExportError {
             | Self::Rejected { message }
             | Self::Candidate { message }
             | Self::Failed { message }
+            | Self::Startup { message, .. }
             | Self::Limit { message }
             | Self::Internal { message } => message.insert_str(0, prefix),
         }
@@ -836,26 +852,57 @@ fn explicit_deadlock(cfg: &dive_config::ModelConfig, no_deadlock: bool) -> bool 
     !no_deadlock && cfg.check_deadlock.as_ref().is_some_and(|flag| flag.value)
 }
 
+/// The document and, only when it has assumptions, their source evaluator.
+/// On a refusal use exactly this binding, even if the source files change.
+struct BoundInput {
+    input: SymbolicInput,
+    assumptions: Option<Box<dive_model::Model>>,
+    effectful: bool,
+}
+
+/// Preserve the labels and declaration order of the bound assumptions.
+fn assumptions(ir: &Ir, model: &dive_model::Model) -> Vec<NamedExpr> {
+    model
+        .assumptions
+        .iter()
+        .map(|id| {
+            let def = ir.def(*id);
+            NamedExpr {
+                name: def.name.clone(),
+                expr: def.body,
+            }
+        })
+        .collect()
+}
+
+fn read_config(
+    text: &str,
+    reading: dive_config::Options,
+) -> Result<dive_config::ModelConfig, ExportError> {
+    let parsed = dive_config::parse_with(text, reading);
+    let reason = parsed.error().map_or_else(
+        || "invalid configuration".to_owned(),
+        |error| format!("invalid configuration: {}", error.message),
+    );
+    parsed.into_config().ok_or_else(|| rejected(reason))
+}
+
 fn bind(
     ir: &Arc<Ir>,
     config: &str,
     format: InputFormat,
     profile: Profile,
     applies: Applies,
+    cancel: admission::Cancel<'_>,
     no_deadlock: bool,
-) -> Result<SymbolicInput, ExportError> {
+) -> Result<BoundInput, ExportError> {
     let orbits = format == InputFormat::OrbitProof;
     let (reading, mut binding) = profile_options(profile);
     binding.no_deadlock = no_deadlock;
-    let parsed = dive_config::parse_with(config, reading);
-    let reason = parsed.error().map_or_else(
-        || "invalid configuration".to_owned(),
-        |error| format!("invalid configuration: {}", error.message),
-    );
-    let cfg = parsed.into_config().ok_or_else(|| rejected(reason))?;
+    let cfg = read_config(config, reading)?;
     check_config(&cfg, orbits, profile, applies)?;
     check_substitutions(&cfg, ir)?;
-    let (m, viewed) = bind_viewing(ir, &cfg, &binding, applies.failing_views)?;
+    let (m, viewed) = bind_viewing(ir, &cfg, &binding, applies.failing_views, cancel)?;
     let symmetry = m
         .prepare_symmetry(
             &cfg,
@@ -874,6 +921,9 @@ fn bind(
             "unsupported startup diagnostic {:?}",
             m.output
         )));
+    }
+    if applies.temporal {
+        startup::before_assumptions(&m)?;
     }
     // TLC's liveness under a `VIEW` is not the engine's, and temporal
     // properties beside a property's initial predicate are not checked yet.
@@ -901,17 +951,7 @@ fn bind(
     )?;
     let invariants = named(&m, &exported, &m.invariants)?;
     let (read, invariants) = view_obligation(&m, ir.clone(), invariants, viewed)?;
-    let assumptions = m
-        .assumptions
-        .iter()
-        .map(|id| {
-            let def = ir.def(*id);
-            NamedExpr {
-                name: def.name.clone(),
-                expr: def.body,
-            }
-        })
-        .collect();
+    let assumptions = assumptions(&ir, &m);
     let constraints = predicates(&m, &exported, &m.constraints)?;
     let symmetry = symmetry.and_then(|p| p.reduction).map(|r| Symmetry {
         atoms: r
@@ -930,9 +970,9 @@ fn bind(
     let temporal = if m.implied_temporals.is_empty() {
         Vec::new()
     } else {
-        temporal::plan(&exported.ir, &cfg, &binding)?
+        temporal::plan(&exported.ir, &cfg, &binding, cancel)?
     };
-    Ok(SymbolicInput {
+    let input = SymbolicInput {
         temporal,
         action_constraints,
         assumptions,
@@ -951,6 +991,13 @@ fn bind(
         init_properties: named(&m, &exported, &refined.inits)?,
         step_properties,
         symmetry,
+    };
+    let effectful = dive_runtime::admission::effectful(&m);
+    let assumptions = (!input.assumptions.is_empty()).then(|| Box::new(m));
+    Ok(BoundInput {
+        input,
+        assumptions,
+        effectful,
     })
 }
 
@@ -1213,7 +1260,18 @@ pub fn export(
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
     let ir = lower(analysis)?;
-    on_binding_stack(|| bind(&ir, config, format, profile, Applies::default(), false))
+    on_binding_stack(|| {
+        bind(
+            &ir,
+            config,
+            format,
+            profile,
+            Applies::default(),
+            None,
+            false,
+        )
+    })
+    .map(|bound| bound.input)
 }
 
 /// Reads a module and a model configuration from disk and builds the
@@ -1256,7 +1314,7 @@ pub fn export_revision(
     format: InputFormat,
     profile: Profile,
 ) -> Result<SymbolicInput, ExportError> {
-    read_and_bind(revision, format, profile, Applies::default())
+    read_and_bind(revision, format, profile, Applies::default(), None).map(|bound| bound.input)
 }
 
 /// What the run that reads an export does with the parts of a configuration
@@ -1287,8 +1345,9 @@ pub(in crate::symbolic) fn read_and_bind(
     format: InputFormat,
     profile: Profile,
     applies: Applies,
-) -> Result<SymbolicInput, ExportError> {
-    read_input(revision, format, profile, applies).map(|(input, _)| input)
+    cancel: admission::Cancel<'_>,
+) -> Result<BoundInput, ExportError> {
+    read_input(revision, format, profile, applies, cancel).map(|(input, _)| input)
 }
 
 /// Retain the exact configuration used for binding so SMT can recover the
@@ -1298,19 +1357,40 @@ fn read_input(
     format: InputFormat,
     profile: Profile,
     applies: Applies,
-) -> Result<(SymbolicInput, String), ExportError> {
+    cancel: admission::Cancel<'_>,
+) -> Result<(BoundInput, String), ExportError> {
     let (module, config) = (&revision.module, &revision.config);
     let analysis =
         dive_sema::analyze_file(module, &search_options(revision)).map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
     let text = revision.config_text().map_err(|e| io(config, &e))?;
-    let input =
-        on_binding_stack(|| bind(&ir, &text, format, profile, applies, revision.no_deadlock))?;
+    let input = on_binding_stack(|| {
+        bind(
+            &ir,
+            &text,
+            format,
+            profile,
+            applies,
+            cancel,
+            revision.no_deadlock,
+        )
+    })?;
     Ok((input, text))
 }
 
-fn smt_input(revision: &Revision, profile: Profile) -> Result<SymbolicInput, ExportError> {
-    let (mut input, text) = read_input(revision, InputFormat::Safety, profile, Applies::default())?;
+fn smt_input(
+    revision: &Revision,
+    profile: Profile,
+    cancel: admission::Cancel<'_>,
+) -> Result<SymbolicInput, ExportError> {
+    let (bound, text) = read_input(
+        revision,
+        InputFormat::Safety,
+        profile,
+        Applies::default(),
+        cancel,
+    )?;
+    let mut input = bound.input;
     as_written(&mut input, &text)?;
     Ok(input)
 }

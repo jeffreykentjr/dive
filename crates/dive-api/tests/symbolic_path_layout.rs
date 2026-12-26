@@ -116,6 +116,7 @@ Safe == x # 3
 fn an_invariant_partial_in_induction_can_use_an_inferred_layout() -> Checked {
     check_induction_partial(
         "induction-invariant-partial",
+        Some(76),
         "division by zero",
         r"---- MODULE Model ----
 EXTENDS Integers
@@ -133,6 +134,7 @@ Safe == 6 \div (3 - x) >= 0
 fn an_action_partial_in_induction_can_use_an_inferred_layout() -> Checked {
     check_induction_partial(
         "induction-action-partial",
+        None,
         "modulus must be a positive integer",
         r"---- MODULE Model ----
 EXTENDS Integers
@@ -146,7 +148,7 @@ Safe == x >= 0
     )
 }
 
-fn check_induction_partial(name: &str, reason: &str, module: &str) -> Checked {
+fn check_induction_partial(name: &str, exit: Option<u64>, reason: &str, module: &str) -> Checked {
     let folder = Folder::new(name)?;
     std::fs::write(folder.file("Model.tla"), module)?;
     std::fs::write(
@@ -178,9 +180,14 @@ fn check_induction_partial(name: &str, reason: &str, module: &str) -> Checked {
     let reached = module.replace("% 3", "% 4");
     std::fs::write(folder.file("Model.tla"), reached)?;
     let (status, row) = folder.run(request)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(text(&row, "reason"), reason);
-    Ok(())
+    if let Some(exit) = exit {
+        crate::symbolic_golden::evaluation(status, &row, exit, true);
+        folder.replay()
+    } else {
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        Ok(())
+    }
 }
 
 #[test]
@@ -615,11 +622,26 @@ fn a_refusal_retains_only_the_admitted_states_ready_for_expansion() -> Checked {
         folder.file("Model.cfg"),
         "INIT Init\nNEXT Next\nINVARIANT TypeOK Safe\nCONSTRAINT Keep\nCHECK_DEADLOCK FALSE\n",
     )?;
-    let request = CheckRequest::new(
+    let mut request = CheckRequest::new(
         folder.file("Model.tla"),
         folder.file("Model.cfg"),
         Strategy::Symbolic,
     );
+    let (status, confirmed) = folder.run(request.clone())?;
+    assert_eq!(status, Status::Violation, "{confirmed:?}");
+    assert_eq!(text(&confirmed, "verdict"), "evaluation-error");
+    assert_eq!(
+        confirmed.get("tlc_exit_status"),
+        Some(&Json::from(76_usize))
+    );
+    folder.replay()?;
+
+    // Core can now confirm this single-revision error. A multi-revision
+    // check keeps the named refusal and the last completed sample.
+    request.revisions.push(Revision::new(
+        folder.file("Model.tla"),
+        folder.file("Model.cfg"),
+    ));
     let (status, row) = folder.run(request)?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(text(&row, "reason"), "modulus must be a positive integer");

@@ -292,20 +292,21 @@ fn a_read_outside_the_domain_in_unreached_states_agrees_with_core() -> Checked {
 }
 
 #[test]
-fn a_reached_read_outside_the_domain_is_refused() -> Checked {
+fn a_reached_read_outside_the_domain_is_an_error() -> Checked {
     let folder = Folder::new("reached")?;
     for read in [r"f[x] = 0", r"x >= 2 => f[x] = 0", r"x < 3 => f[x] = 0"] {
         let module = guarded(AROUND, read);
         let (status, row) = folder.check(&module, GUARDED_CFG, 5)?;
         let core = folder.core()?;
         assert_eq!(core["verdict"], "evaluation-error", "{read}: {core}");
-        assert_eq!(status, Status::Unsupported, "{read}: {row:?}");
+        crate::symbolic_golden::evaluation(status, &row, 76, true);
         assert_eq!(text(&row, "reason"), OUTSIDE, "{read}");
         let (status, row) = folder.exact(&module, GUARDED_CFG, Strategy::Symbolic)?;
-        assert_eq!(status, Status::Unsupported, "{read}: {row:?}");
+        crate::symbolic_golden::evaluation(status, &row, 76, true);
         assert_eq!(text(&row, "reason"), OUTSIDE, "{read}");
         let (status, row) = folder.exact(&module, GUARDED_CFG, Strategy::compiled(1))?;
-        assert_eq!(status, Status::Unsupported, "{read}: {row:?}");
+        crate::symbolic_golden::evaluation(status, &row, 76, true);
+        assert_eq!(text(&row, "witness_strategy"), "core");
         assert_eq!(
             text(&row, "reason"),
             format!("compiled search with a partial operator that can fail: {OUTSIDE}"),
@@ -468,4 +469,15 @@ fn index_classes_count_every_witness_and_check_excluded_successors() -> Checked 
     assert_eq!(row.get("depth"), Some(&Json::from(4_u64)));
     assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
     Ok(())
+}
+
+/// None of these checks declares a layout. A reached error during the
+/// inferred search takes precedence over the missing type invariant.
+#[test]
+fn inferred_search_preserves_the_reached_layer_for_replay() -> Checked {
+    use crate::symbolic_golden::reached_error_matches_tlc;
+    for name in ["NestedFcnState", "SeqStateIndex", "RecordOfFcnState"] {
+        reached_error_matches_tlc("function-state-invariant-errors", name)?;
+    }
+    reached_error_matches_tlc("comparison-receiver-primary", "NextDivZero")
 }

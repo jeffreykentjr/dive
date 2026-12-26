@@ -277,7 +277,10 @@ fn product_path(file: &Path, compat_tlc: bool, expected: Status) -> Checked {
     };
     let row = rows.pop().ok_or("no row")?;
     assert_eq!(status, expected, "{}: {row:?}", file.display());
-    if status == Status::Unsupported {
+    if status == Status::Violation {
+        crate::symbolic_golden::evaluation(status, &row, 76, true);
+    }
+    if status != Status::Success {
         assert_eq!(
             field(&row, "reason")?.as_str(),
             Some("Cartesian product membership of a non-tuple"),
@@ -311,7 +314,7 @@ fn a_selected_product_checks_only_the_reached_candidate() -> Checked {
         file.with_extension("cfg"),
         "INIT Init\nNEXT Next\nINVARIANT Inv\n",
     )?;
-    for (candidate, expected) in [("<<x, x>>", Status::Success), ("x", Status::Unsupported)] {
+    for (candidate, expected) in [("<<x, x>>", Status::Success), ("x", Status::Violation)] {
         std::fs::write(
             &file,
             format!(
@@ -454,8 +457,15 @@ Inv == [i \in 1..2 |-> x] \notin ({axes})
                 request.compat_tlc = compat;
                 let mut rows = Vec::new();
                 let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
-                let expected = if reaches_bad || (compat && fails_first) {
+                let expected = if compat && fails_first {
+                    // The unverified initial comparison still refuses.
                     Status::Unsupported
+                } else if reaches_bad {
+                    let row = rows.last().ok_or("missing evaluation error")?;
+                    assert_eq!(field(row, "verdict")?, &Json::from("evaluation-error"));
+                    assert_eq!(field(row, "tlc_exit_status")?, &Json::from(76_u64));
+                    assert_eq!(field(row, "trace_validated")?, &Json::from(true));
+                    Status::Violation
                 } else {
                     Status::Success
                 };

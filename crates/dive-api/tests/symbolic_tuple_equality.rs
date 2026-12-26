@@ -1,4 +1,4 @@
-//! Comparisons of tuples of different lengths (#1959).
+//! Tuple comparisons by length and by unequal first components.
 
 use crate::symbolic_golden;
 
@@ -40,5 +40,51 @@ Inv == /\ x \in 0..1
     )?;
     assert_eq!(core["verdict"], "success", "{core}");
     assert_eq!(status, dive_api::symbolic::Status::Success, "{row:?}");
+    Ok(())
+}
+
+/// An unequal integer prefix decides the comparison in either order.
+/// A shared prefix still requires comparable second fields.
+#[test]
+fn pair_comparisons_use_the_first_field_when_it_decides_inequality() -> Checked {
+    const SETS: &str = "literal-set-history-primary";
+    const PAIRS: &[&str] = &[
+        "AliasDemand",
+        "IndependentDemand",
+        "SharedAliasDemand",
+        "TupleFirstFieldDemand",
+        "TuplePermutationForward",
+        "TuplePermutationReverse",
+        "UncoveredUnionProducer",
+    ];
+    symbolic_golden::search_matches_tlc(SETS, PAIRS)?;
+    symbolic_golden::paths_match_tlc(SETS, PAIRS)?;
+    symbolic_golden::errors_are_refused(SETS, &["TupleLaterFieldError"])
+}
+
+#[test]
+fn the_candidate_and_all_its_alternatives_must_be_comparable() -> Checked {
+    use dive_api::symbolic::Status;
+    for (name, first, expected) in [
+        ("different", "x+3", Status::Success),
+        ("overlap", "x", Status::Unsupported),
+    ] {
+        let (_, status, row) = symbolic_golden::inline(
+            &format!("pair-{name}"),
+            &format!(
+                r#"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+Next == x' = 1 - x
+Inv == <<{first}, TRUE>> \notin {{<<1, 7>>, <<2, "s">>}}
+====
+"#
+            ),
+            "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\n",
+        )?;
+        assert_eq!(status, expected, "{name}: {row:?}");
+    }
     Ok(())
 }

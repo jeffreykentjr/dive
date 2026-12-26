@@ -355,6 +355,22 @@ fn binary(op: StdOp, profile: Profile) -> Option<Binary> {
     })
 }
 
+/// The standard integer comparisons. As operators passed to a parameter
+/// they still read two operands and return one Boolean.
+pub(crate) fn comparison(op: StdOp) -> bool {
+    matches!(
+        op,
+        StdOp::NaturalsLeq
+            | StdOp::NaturalsGeq
+            | StdOp::NaturalsLt
+            | StdOp::NaturalsGt
+            | StdOp::IntegersLeq
+            | StdOp::IntegersGeq
+            | StdOp::IntegersLt
+            | StdOp::IntegersGt
+    )
+}
+
 /// `op` on evaluated operands: the Python engine's `numeric`.
 ///
 /// `Cardinality(S)` is the scalar of each possible member count with the

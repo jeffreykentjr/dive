@@ -317,3 +317,55 @@ fn an_init_through_an_operator_argument_validates_core_s_word() -> Checked {
     folder.agrees_with_core(INIT_LAMBDA_BOUNDED, cfg, 6)?;
     Ok(())
 }
+
+/// A comparison passed to an assumption as in btree, then forwarded
+/// from a LET operator into a guard and used in an invariant.
+const COMPARISONS: &str = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..2
+Ordered(P(_,_), S) == /\ \A i \in S : ~P(i,i)
+                      /\ \A i,j \in S : i # j => P(i,j) \/ P(j,i)
+ASSUME Ordered(<, 0..2)
+Apply(P(_,_), a, b) == P(a,b)
+Step(P(_,_)) == LET Test(b) == Apply(P,x,b)
+                 IN Test(2) /\ x' = x + 1
+Init == x = 0
+Next == Step(<)
+Bounds == Apply(>=,x,0) /\ Apply(<=,x,2) /\ ~Apply(>,x,2)
+Low == Apply(<,x,2)
+====
+";
+
+#[test]
+fn comparison_arguments_keep_their_direction_and_strictness() -> Checked {
+    let folder = Folder::new("comparisons")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Bounds\nCHECK_DEADLOCK FALSE\n";
+    let bad = cfg.replace("Bounds", "Bounds Low");
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let (status, row) = folder.run(COMPARISONS, cfg, strategy.clone())?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        for key in ["generated", "distinct", "depth"] {
+            assert_eq!(row.get(key), Some(&Json::from(3_u64)), "{row:?}");
+        }
+        let (status, row) = folder.run(COMPARISONS, &bad, strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(ending(&row), "Low");
+        assert_eq!(row.get("depth"), Some(&Json::from(3_u64)));
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        folder.replay()?;
+    }
+    // The pinned TLC visits x = 0, 1 and 2. The third state is the
+    // first one to fail Low, after two transitions.
+    for (bound, verdict) in [(2, "bounded-safe"), (3, "executions-too-short")] {
+        let (status, row) = folder.check(COMPARISONS, cfg, bound)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(text(&row, "verdict"), verdict, "{row:?}");
+    }
+    let (status, row) = folder.check(COMPARISONS, &bad, 3)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(depth(&row), Some(2), "{row:?}");
+    assert_eq!(ending(&row), "Low");
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    folder.replay()
+}
