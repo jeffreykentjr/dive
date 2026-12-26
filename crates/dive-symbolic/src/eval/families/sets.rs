@@ -261,3 +261,13 @@ pub(crate) fn subset_operand(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Er
         other => set_operand(cx, other.clone()),
     }
 }
+
+/// A comparison or selection can combine an encoded family member
+/// with a set represented directly by its membership conditions.
+pub(crate) fn align_sets(cx: &mut Cx<'_>, a: Value, b: Value) -> Result<(Value, Value), Error> {
+    match (&a, &b) {
+        (Value::Atom(_), Value::Members(_)) => Ok((set_operand(cx, a)?, b)),
+        (Value::Members(_), Value::Atom(_)) => Ok((a, set_operand(cx, b)?)),
+        _ => Ok((a, b)),
+    }
+}

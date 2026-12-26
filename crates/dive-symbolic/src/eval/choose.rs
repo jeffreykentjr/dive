@@ -243,5 +243,5 @@ pub fn choose(
     // Under the evaluation context too, as every partial operator: a
     // choice in a `LET` definition that can fail is read at each use.
     crate::ops::partial(cx, &none, NO_WITNESS)?;
-    crate::ops::set_operand(cx, Atom(result).into())
+    crate::eval::families::sets::set_operand(cx, Atom(result).into())
 }

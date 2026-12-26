@@ -19,7 +19,6 @@
 //! value whose name is not a string and a set whose members are not a list
 //! are both an `unsupported configuration value`.
 
-pub(crate) use crate::eval::families::sets::{set_operand, subset_operand};
 mod integers;
 mod literal;
 mod powerset;
@@ -569,7 +568,7 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
     // Boolean expressions and Boolean-valued function cells have different
     // representations. Preserve the full alternatives when comparing them.
     let (left, right) = match (left, right) {
-        (Value::Bool(_), Value::Atom(_)) | (Value::Atom(_), Value::Members(_)) => (right, left),
+        (Value::Bool(_), Value::Atom(_)) => (right, left),
         _ => (left, right),
     };
     let bridged;
@@ -583,10 +582,6 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
                     .all(|key| matches!(key, Key::Bool(_) | Key::Padding(_))) =>
         {
             bridged = boolean_atom(cx, function)?;
-            &bridged
-        }
-        (Value::Members(_), Value::Atom(_)) => {
-            bridged = set_operand(cx, right.clone())?;
             &bridged
         }
         _ => right,
@@ -771,9 +766,7 @@ fn over_records(
 ///
 /// A refusal unless both are sets with members of one kind.
 pub fn subset(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> {
-    let (Value::Members(a), Value::Members(b)) =
-        (subset_operand(cx, left)?, subset_operand(cx, right)?)
-    else {
+    let (Value::Members(a), Value::Members(b)) = (left, right) else {
         return Err(Error::refusal("subset of non-set"));
     };
     comparable([a.items.keys(), b.items.keys()])?;
@@ -955,18 +948,6 @@ pub fn select(cx: &mut Cx<'_>, cond: &Bdd, then: &Value, other: &Value) -> Resul
         let lifted = boolean_atom(cx, function)?;
         return select(cx, cond, &lifted, other);
     }
-    let projected;
-    let (then, other) = match (then, other) {
-        (Value::Atom(_), Value::Members(_)) => {
-            projected = set_operand(cx, then.clone())?;
-            (&projected, other)
-        }
-        (Value::Members(_), Value::Atom(_)) => {
-            projected = set_operand(cx, other.clone())?;
-            (then, &projected)
-        }
-        _ => (then, other),
-    };
     require(then.same_kind(other), "mixed-type IF")?;
     match (then, other) {
         (Value::Atom(a), Value::Atom(b)) => Ok(Atom(choose(cx, cond, &a.0, &b.0)?).into()),

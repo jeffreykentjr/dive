@@ -48,6 +48,7 @@ use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
 use crate::eval::comprehension::{Checkpoint, read_or_defer};
+use crate::eval::families::sets::{align_sets, set_operand, subset_operand};
 use crate::eval::named_sets;
 use crate::input::Profile;
 use crate::model::{
@@ -1735,6 +1736,7 @@ pub fn if_then_else(
     let then = ops::narrowed(cx, &condition, |cx| eval::eval(cx, then, env, assigned))?;
     let otherwise = cx.manager.not(&condition)?;
     let other = ops::narrowed(cx, &otherwise, |cx| eval::eval(cx, other, env, assigned))?;
+    let (then, other) = align_sets(cx, then, other)?;
     ops::select(cx, &condition, &then, &other)
 }
 
@@ -2263,7 +2265,7 @@ pub fn builtin(
     };
     let a = eval::eval(cx, first, env, assigned)?;
     if op == BuiltinOp::PowerSet {
-        return Ok(Value::powerset(ops::set_operand(cx, a)?));
+        return Ok(Value::powerset(set_operand(cx, a)?));
     }
     if op == BuiltinOp::Domain && rest.is_empty() {
         return super::domain::domain(cx, &a);
@@ -2288,12 +2290,13 @@ pub fn builtin(
         }));
     }
     if op == BuiltinOp::Subseteq && by_member(cx, second, Some(env))? {
-        let a = ops::subset_operand(cx, &a)?;
+        let a = subset_operand(cx, &a)?;
         return subset_by_member(cx, &a, second, env, assigned);
     }
     let b = eval::eval(cx, second, env, assigned)?;
     match op {
         BuiltinOp::Eq | BuiltinOp::Neq => {
+            let (a, b) = align_sets(cx, a, b)?;
             let equal = dialect::same(cx, &a, &b)?;
             if op == BuiltinOp::Eq {
                 Ok(Value::Bool(equal))
@@ -2302,7 +2305,12 @@ pub fn builtin(
             }
         }
         BuiltinOp::In | BuiltinOp::NotIn => {
-            let b = ops::set_operand(cx, b)?;
+            let b = set_operand(cx, b)?;
+            let a = if matches!(b, Value::PowerSet(_)) {
+                set_operand(cx, a)?
+            } else {
+                a
+            };
             let inside = ops::contains(cx, &a, &b)?;
             if op == BuiltinOp::In {
                 Ok(Value::Bool(inside))
@@ -2310,7 +2318,11 @@ pub fn builtin(
                 Ok(Value::Bool(cx.manager.not(&inside)?))
             }
         }
-        BuiltinOp::Subseteq => Ok(Value::Bool(ops::subset(cx, &a, &b)?)),
+        BuiltinOp::Subseteq => {
+            let a = subset_operand(cx, &a)?;
+            let b = subset_operand(cx, &b)?;
+            Ok(Value::Bool(ops::subset(cx, &a, &b)?))
+        }
         BuiltinOp::Cup | BuiltinOp::Cap | BuiltinOp::SetMinus => set_operation(cx, op, a, b),
         _ => Err(Error::refusal(format!("IR builtin {}", builtin_name(op)))),
     }
@@ -2318,8 +2330,7 @@ pub fn builtin(
 
 /// Combine two sets pointwise, preserving their enumeration where needed.
 fn set_operation(cx: &mut Cx<'_>, op: BuiltinOp, a: Value, b: Value) -> Result<Value, Error> {
-    let (Value::Members(left), Value::Members(right)) =
-        (ops::set_operand(cx, a)?, ops::set_operand(cx, b)?)
+    let (Value::Members(left), Value::Members(right)) = (set_operand(cx, a)?, set_operand(cx, b)?)
     else {
         return Err(Error::refusal("set operation kind"));
     };
