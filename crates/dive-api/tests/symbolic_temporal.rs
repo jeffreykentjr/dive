@@ -371,6 +371,7 @@ Watch == (v = 0) /\ WF_v(Mark)
         (1, 0, hold, "", "A!Watch", bad),
         (1, 1, hold, "", "B!Watch", bad),
         (1, 0, hold, "", "B!Watch", "unsupported"),
+        (1, 1, hold, "", "WF_x(Mixed)", "unsupported"),
     ] {
         let body = format!(
             r"---- MODULE Concrete ----
@@ -381,6 +382,7 @@ Init == x = 0 /\ y = {init}
 Step == {step}
 Spec == Init /\ [][Step]_vars{fairness}
 SetX == y = 1 /\ x' = 1
+Mixed == y = 1 /\ x' = TRUE
 A == INSTANCE Abstract WITH v <- x
 B == INSTANCE Abstract WITH v <- IF x = 0 THEN 0 ELSE 1
 Claim == {claim}
@@ -388,7 +390,7 @@ TypeInvariant == x \in 0..{width} /\ y \in 0..1
 ====
 "
         );
-        std::fs::write(directory.join("Concrete.tla"), body).unwrap();
+        std::fs::write(directory.join("Concrete.tla"), &body).unwrap();
         let mut rows = Vec::new();
         symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
         let row = rows.pop().unwrap();
