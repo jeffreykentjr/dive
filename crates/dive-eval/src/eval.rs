@@ -757,6 +757,7 @@ impl Core {
                     Ev::F(lf) => {
                         let a = self.eval_v(env, st, *arg)?;
                         self.apply_lazy(&lf, &a, st.control)
+                            .map_err(|error| self.applied_argument(env, st, *fcn, &lf, error))
                     }
                     Ev::V(Value::Fcn(fv)) => {
                         let a = self.eval_v(env, st, *arg)?;
@@ -1575,6 +1576,65 @@ impl Core {
         })())
     }
 
+    /// Applying a lazy function may hit the depth guard *after* forcing
+    /// its thunk returned. Track direct parameter reads and forwarding
+    /// through helper parameters, verifying the very same cached lambda.
+    fn applied_argument(
+        &self,
+        mut env: &Env,
+        st: &St,
+        mut expr: ExprId,
+        f: &Arc<LazyFcn>,
+        mut error: EvalError,
+    ) -> EvalError {
+        if error.depth_path().is_none() {
+            return error;
+        }
+        for _ in 0..self.opts.max_depth {
+            let Expr::Local(local) = self.ir.expr(expr) else {
+                break;
+            };
+            let Some(Sv::Thunk(t)) = env
+                .frame_up(local.up)
+                .and_then(|frame| frame.slots.get(local.slot.index()))
+            else {
+                break;
+            };
+            if !matches!(t.cached(st, self.expression_cache()), Some(Ev::F(v)) if Arc::ptr_eq(f, &v))
+            {
+                break;
+            }
+            error = error.forcing(t.env.frame.def, t.expr);
+            env = &t.env;
+            expr = t.expr;
+        }
+        error
+    }
+
+    /// A closed function argument has already been read on the failed
+    /// path. Only retry ordinary finite constructors as values, the same
+    /// ones reducible at action splitting. Bound the number of cells per
+    /// frame and never enumerate a deferred set.
+    fn delayed_value(self: &Arc<Self>, t: &Arc<Thunk>, st: &St) -> Result<Option<Value>> {
+        match self.force(&mut t.env.clone(), &Sv::Thunk(t.clone()), st, t.expr)? {
+            Ev::V(v) => Ok(Some(v)),
+            Ev::F(f) => {
+                if f.rec_slot.is_none()
+                    && f.excepts.is_empty()
+                    && f.arity() == 1
+                    && let [bound] = f.bounds.as_slice()
+                    && is_reducible(&bound.domain)
+                    && crate::startup_fixed::no_deferred_set(&bound.domain)
+                    && let Value::Set(domain) = &bound.domain
+                    && domain.size(self.ctx)? <= u64::from(self.opts.max_depth)
+                {
+                    return self.materialize(&f).map(Some);
+                }
+                Ok(None)
+            }
+        }
+    }
+
     /// The first read of a late argument can demand hundreds of earlier
     /// frames. Only after a depth failure, evaluate the demanded arguments
     /// from oldest to newest in their original environments. This fills
@@ -1612,8 +1672,8 @@ impl Core {
         // retries, including non-linear dependencies.
         for _ in 0..self.opts.max_depth.saturating_mul(2) {
             let Some(t) = stack.last() else { return Ok(()) };
-            match self.force(&mut t.env.clone(), &Sv::Thunk(t.clone()), st, t.expr) {
-                Ok(Ev::V(v)) if crate::startup_fixed::no_deferred_set(&v) => {
+            match self.delayed_value(t, st) {
+                Ok(Some(v)) if crate::startup_fixed::no_deferred_set(&v) => {
                     stack.pop();
                 }
                 Err(e) if e.depth_path().is_some() => {

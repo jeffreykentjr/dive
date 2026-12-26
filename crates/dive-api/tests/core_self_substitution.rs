@@ -87,6 +87,7 @@ fn a_late_recursive_argument_still_replays() -> Result<(), Box<dyn std::error::E
         (215, "1-1", "Bump(m)", "m", 2),
         (215, "[a |-> 0]", "RecordInc(m)", "m.a", 1),
         (215, "<<0>>", "TupleInc(m)", "m[1]", 1),
+        (215, r"[i \in 0..1 |-> 0]", "FunctionInc(m)", "m[0]", 1),
     ] {
         let source = format!(
             r"---- MODULE Late ----
@@ -97,6 +98,7 @@ Inc(t) == t+1
 Bump(t) == Inc(Inc(t))
 RecordInc(t) == [a |-> t.a+1]
 TupleInc(t) == <<t[1]+1>>
+FunctionInc(t) == [i \in 0..1 |-> t[i]+1]
 B(n, m) == x' = (IF n = {limit} THEN {read} ELSE n) \/ Op(n+1, {argument})
 Init == x = 0
 Next == Op(0, {initial})
