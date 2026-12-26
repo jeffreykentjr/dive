@@ -837,7 +837,7 @@ struct BoundInput {
 /// directly bound modules with no other host operation. Check operator
 /// arguments too, including those in inactive branches.
 fn only_print_effects(ir: &Ir, cfg: &dive_config::ModelConfig) -> bool {
-    use dive_ir::{OpRef, StdOp, StdSupport};
+    use dive_ir::{Expr, OpRef, StdOp, StdSupport};
 
     if cfg
         .constants
@@ -847,21 +847,30 @@ fn only_print_effects(ir: &Ir, cfg: &dive_config::ModelConfig) -> bool {
     {
         return false;
     }
-    let mut prints = false;
-    for reference in ir.nodes().iter().flat_map(|node| node.expr.op_refs()) {
-        let op = match reference {
-            OpRef::Std(op) => Some(*op),
-            OpRef::Def(id) => ir.def(*id).std,
+    let native = ir.nodes().iter().flat_map(|node| {
+        // Nullary operators may be read as a definition, without a call.
+        let nullary = match node.expr {
+            Expr::Def(id) => ir.def(id).std,
             _ => None,
         };
-        if let Some(op) = op {
-            if matches!(op, StdOp::TlcPrint | StdOp::TlcPrintT) {
-                prints = true;
-            } else if op.impure()
-                || matches!(op.support(), StdSupport::Io | StdSupport::Introspection)
-            {
-                return false;
-            }
+        let calls = node
+            .expr
+            .op_refs()
+            .into_iter()
+            .filter_map(|reference| match reference {
+                OpRef::Std(op) => Some(*op),
+                OpRef::Def(id) => ir.def(*id).std,
+                _ => None,
+            });
+        nullary.into_iter().chain(calls)
+    });
+    let mut prints = false;
+    for op in native {
+        if matches!(op, StdOp::TlcPrint | StdOp::TlcPrintT) {
+            prints = true;
+        } else if op.impure() || matches!(op.support(), StdSupport::Io | StdSupport::Introspection)
+        {
+            return false;
         }
     }
     prints
