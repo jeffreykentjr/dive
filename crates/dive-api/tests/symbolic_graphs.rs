@@ -51,6 +51,21 @@ fn empty_graph_and_trivial_paths_match_tlc() -> Checked {
                             Some("executions-too-short")
                         );
                     }
+                } else if violation {
+                    // D-030 gives a shortest word without explicit prefix counts.
+                    assert_eq!(number(&row, "depth"), expected["counts"]["depth"].as_u64());
+                    let Some(Json::Array(states)) =
+                        row.get("trace").and_then(|trace| trace.get("states"))
+                    else {
+                        return Err(format!("missing word for {name}").into());
+                    };
+                    assert_eq!(states.len(), 3);
+                    for (x, state) in states.iter().enumerate() {
+                        assert_eq!(
+                            state.get("values").and_then(|v| v.get("x")),
+                            Some(&Json::Int(x.into()))
+                        );
+                    }
                 } else {
                     for (ours, theirs) in [
                         ("generated", "states_generated"),
