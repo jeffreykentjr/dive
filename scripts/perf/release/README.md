@@ -223,6 +223,14 @@ The configuration generator numbers the managers from `r1` through the
 requested size. To run just the smallest example, use
 `scripts/perf/release/node/chains.py y2 --only tcommit-3-occupancy OUT`.
 
+The three `proof-tcommit-million-*` rows check induction with a million
+explicitly named managers. The direct row constructs a support predicate.
+The two retained rows recheck the archived three-manager predicate against
+the original configuration and one with the added `NoWorkingCommit`
+invariant. The driver checks the predicate and input digests before timing
+the CLI. These rows require the specified invariants and an inductive proof
+without exploration counts or a trace.
+
 The AsyncRaft rows have no command and are skipped with their `rust_pending`
 reason. The EmergencyCall, I3DP and Scimitar sources are cloned at their pinned
 commits on first use. `gains.py y2 --python RECORD` compares with a committed

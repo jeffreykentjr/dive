@@ -85,7 +85,18 @@ def report_view(report):
 def compare(expect, report):
     """The expected keys whose value differs from the report's: [(key, expected, actual)]."""
     flat = report_view(report)
-    return [(k, v, flat.get(k)) for k, v in expect.items() if not same(flat.get(k), v)]
+    diff = [(k, v, flat.get(k)) for k, v in expect.items() if not same(flat.get(k), v)]
+    if expect.get("proof") == "inductive-safety" and isinstance(report, dict):
+        # This proves the configured invariants. It cannot provide a graph or a word.
+        for key in ("initial", *COUNTS, "trace", "trace_validated", "trace_file"):
+            if key in report or key in flat:
+                diff.append((key, "absent", "present"))
+        if report.get("failed_obligation") is not None:
+            diff.append(("failed_obligation", None, report["failed_obligation"]))
+        for key, value in flat.items():
+            if key.startswith("invariants.") and key not in expect:
+                diff.append((key, "absent", value))
+    return diff
 
 
 def parse_output(text, mode=None):

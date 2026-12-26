@@ -184,6 +184,36 @@ class Manifest(unittest.TestCase):
                 if row["kind"] == "occupancy":
                     self.assertEqual(e["occupancies"], (n + 1) * (n + 2) // 2 + n)
 
+    def test_million_manager_proofs_use_the_archived_predicate_and_current_properties(self):
+        source = record("2026-11-21-occupancy-edits.json")
+        domains = source["larger_concrete_proof_domains"]
+        cert = source["stages"]["reviewed_release"]["certificate"]
+        proofs = {r["id"].removeprefix("proof-tcommit-million-"): r for r in self.m["rows"]
+                  if r["kind"] == "occupancy-proof"}
+        self.assertEqual(set(proofs), {"direct", "retained-original", "retained-stronger"})
+        for mode, row in proofs.items():
+            with self.subTest(mode=mode):
+                archived = domains["one_million"][mode]
+                self.assertEqual(archived["exit"], 0)
+                self.assertEqual(y2lib.compare(row["expect"], archived), [])
+                self.assertEqual(row["python_baseline"]["wall_s"], archived["wall_s"])
+                self.assertEqual(y2run.widths(row, [1, 4, 8]), [1])
+                inputs = {d["to"]: d for d in row["derive"]}
+                cfg = "stronger.cfg" if mode == "retained-stronger" else "original.cfg"
+                self.assertIn("{work}/" + cfg, row["command"])
+                self.assertEqual(inputs[cfg]["replace"][0][1]["count"], 1_000_000)
+                for name in inputs.keys() - {"predicate.json"}:
+                    self.assertEqual(inputs[name]["sha256"], domains["source_sha256"][name])
+                if mode == "direct":
+                    self.assertIn("--prove-inductive", row["command"])
+                    self.assertNotIn("predicate.json", inputs)
+                else:
+                    command = row["command"]
+                    self.assertEqual(command[command.index("--verify-predicate") + 1], "{work}/predicate.json")
+                    self.assertEqual(json.loads(inputs["predicate.json"]["write"]), cert["value"])
+                    self.assertEqual(inputs["predicate.json"]["sha256"], cert["sha256"])
+                    self.assertEqual(inputs["predicate.json"]["sha256"], domains["predicate_sha256"])
+
     def test_occupancy_matches_the_documented_population_runs(self):
         source = record("2026-11-21-source-occupancy.json")
         rows = {int(r["id"].split("-")[1]): r for r in self.m["rows"] if r["kind"] == "occupancy"}
@@ -230,10 +260,20 @@ class Manifest(unittest.TestCase):
                         self.assertEqual(new["numbered"], "r")
                         new = ", ".join("r%d" % (i + 1) for i in range(new["count"]))
                     text = text.replace(old, new)
+                text += d.get("append", "")
                 self.assertEqual(hashlib.sha256(text.encode()).hexdigest(), d["sha256"], row["id"])
 
 
 class Compare(unittest.TestCase):
+    def test_induction_cannot_claim_counts_or_a_counterexample(self):
+        row = {"proof": "inductive-safety", "failed_obligation": None, "invariants": ["Safe"]}
+        expect = {"proof": "inductive-safety", "invariants.0": "Safe"}
+        self.assertEqual(y2lib.compare(expect, row), [])
+        for edit in [{"distinct_decimal": "0"}, {"generated": 1}, {"depth": 1}, {"trace": []},
+                     {"invariants": ["Safe", "Other"]}, {"failed_obligation": "Init inclusion"}]:
+            with self.subTest(edit=edit):
+                self.assertTrue(y2lib.compare(expect, {**row, **edit}))
+
     def test_counts_compare_exactly_whatever_the_spelling(self):
         expect = {"verdict": "success", "distinct": "21847450052839212624230656504451736779897953023116436713529106968318864898176",
                   "depth": 321}
