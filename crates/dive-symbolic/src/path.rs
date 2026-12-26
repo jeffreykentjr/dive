@@ -171,10 +171,12 @@ impl Dialect for PathDialect {
 #[derive(Debug, Default)]
 pub struct InferredPathDialect {
     /// The layout of this trial; `None` reads it from `Init`.
-    inferred: Option<Types>,
+    inferred: Option<Rc<Types>>,
     /// Functions that a step assigns a tuple. Shared across bind attempts
     /// so only the variable that failed changes representation on retry.
     sequences: Rc<RefCell<BTreeSet<String>>>,
+    /// Top-level variables whose assignments require optional entries.
+    sparse: Rc<RefCell<BTreeSet<String>>>,
     /// The alternatives enabled assignments leave the layout for.
     escapes: RefCell<infer::Escapes>,
     /// The encoded states, once an escape needs them.
@@ -183,10 +185,15 @@ pub struct InferredPathDialect {
 
 impl InferredPathDialect {
     /// The dialect of the trial over `inferred`; `None` reads `Init`.
-    fn over(inferred: Option<Types>, sequences: Rc<RefCell<BTreeSet<String>>>) -> Self {
+    fn over(
+        inferred: Option<Rc<Types>>,
+        sequences: Rc<RefCell<BTreeSet<String>>>,
+        sparse: Rc<RefCell<BTreeSet<String>>>,
+    ) -> Self {
         Self {
             inferred,
             sequences,
+            sparse,
             ..Self::default()
         }
     }
@@ -199,6 +206,15 @@ impl InferredPathDialect {
             && dialect.inferred.is_none()
         {
             dialect.sequences.borrow_mut().insert(name.clone());
+        }
+    }
+
+    /// Retry an inferred integer function with one optional slot per key.
+    pub(crate) fn sparse_assignment(cx: &Cx<'_>, path: &Path) {
+        if let [Key::Model(name)] = path.as_slice()
+            && let Some(dialect) = cx.dialect.as_any().downcast_ref::<Self>()
+        {
+            dialect.sparse.borrow_mut().insert(name.clone());
         }
     }
 
@@ -231,20 +247,38 @@ impl Dialect for InferredPathDialect {
 
     fn layout_types(&self, cx: &mut Cx<'_>, name: Option<&str>) -> Result<Option<Types>, Error> {
         let _ = name;
-        if let Some(inferred) = &self.inferred {
-            return Ok(Some(inferred.clone()));
-        }
-        // An `Init` that is a conjunction of `x \in S` and `x \subseteq S`
-        // bounds every initial state as a type invariant does. Otherwise
-        // the layout is read from the values `Init` assigns.
-        let init = cx.model.doc.init;
-        match layout::infer_types(cx, init) {
-            Err(Error::Refusal(_)) => {
-                let sequences = self.sequences.borrow().clone();
-                infer::initial_layout_with_sequences(cx, &sequences).map(Some)
+        let source = if let Some(inferred) = &self.inferred {
+            (**inferred).clone()
+        } else {
+            // An `Init` that is a conjunction of `x \in S` and `x \subseteq S`
+            // bounds every initial state as a type invariant does. Otherwise
+            // the layout is read from the values `Init` assigns.
+            let init = cx.model.doc.init;
+            match layout::infer_types(cx, init) {
+                Err(Error::Refusal(_)) => {
+                    let sequences = self.sequences.borrow().clone();
+                    infer::initial_layout_with_sequences(cx, &sequences)?
+                }
+                read => read?,
             }
-            read => read.map(Some),
+        };
+        let mut layout = Types::new();
+        for (var, bound) in source {
+            let selected = cx
+                .model
+                .names
+                .get(var.index())
+                .is_some_and(|name| self.sparse.borrow().contains(name));
+            layout.insert(
+                var,
+                if selected {
+                    crate::eval::sparse::layout(cx, &bound)?
+                } else {
+                    bound
+                },
+            );
         }
+        Ok(Some(layout))
     }
 
     fn layout_escape(
@@ -1099,20 +1133,24 @@ fn inferred(
 
 /// Keep the fixed function layout first. A sequence introduces variable
 /// lengths, which would make some fixed-size maps partial. On a tuple
-/// assignment to a function, retry only if this bind identified a new
-/// variable. At most one retry per variable, all before the first search.
+/// assignment try a sequence. If an integer domain can have gaps, try
+/// independent slots. Each variable is retried at most once per shape.
 pub(crate) fn bind_inferred(
     manager: &mut Manager,
     input: &SymbolicInput,
-    mut layout: Option<Types>,
+    layout: Option<Types>,
     limits: &Limits,
 ) -> Result<Bound, Error> {
     let sequences = Rc::new(RefCell::new(BTreeSet::new()));
+    let layout = layout.map(Rc::new);
+    let sparse = Rc::new(RefCell::new(BTreeSet::new()));
+    let count = || sequences.borrow().len() + sparse.borrow().len();
     loop {
-        let trial = InferredPathDialect::over(layout.take(), Rc::clone(&sequences));
-        let before = sequences.borrow().len();
+        let trial =
+            InferredPathDialect::over(layout.clone(), Rc::clone(&sequences), Rc::clone(&sparse));
+        let before = count();
         let result = bind_path(manager, input, None, Box::new(trial), limits);
-        if !matches!(result, Err(Error::Refusal(_))) || sequences.borrow().len() == before {
+        if !matches!(result, Err(Error::Refusal(_))) || count() == before {
             return result;
         }
     }

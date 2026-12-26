@@ -640,3 +640,76 @@ Missing == P[0]=10
     assert_eq!(text(&row, "reason"), "index outside finite function domain");
     Ok(())
 }
+
+#[test]
+fn optional_integer_slots_preserve_empty_values_and_remove_absent_keys() -> Checked {
+    let folder = Folder::new("optional-map")?;
+    let template = r"---- MODULE Model ----
+EXTENDS Integers, TLC, FiniteSets
+VARIABLES f,i
+Init == i=0 /\ f = <<>>
+Next == i<2 /\ i'=i+1 /\ f' = UPDATE
+Inv == TEST
+====
+";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    for (step, safe, bad) in [
+        (
+            "f @@ ((2*i+2) :> [key |-> i+7])",
+            r"\A k \in DOMAIN f : f[k].key=6+k \div 2",
+            r"\A k \in DOMAIN f : f[k].key<8",
+        ),
+        (
+            "((2*i) :> <<>>) @@ f",
+            r"Cardinality(DOMAIN f)=i /\ \A k \in DOMAIN f : f[k]= <<>>",
+            "Cardinality(DOMAIN f)<2",
+        ),
+        (
+            "i :> i+7",
+            r"i=0 \/ (DOMAIN f={i-1} /\ f[i-1]=i+6)",
+            r"i<2 \/ 0 \in DOMAIN f",
+        ),
+    ] {
+        let module = template.replace("UPDATE", step);
+        for (inv, expected) in [(safe, Status::Success), (bad, Status::Violation)] {
+            let module = module.replace("TEST", inv);
+            std::fs::write(folder.file("Model.tla"), &module)?;
+            std::fs::write(folder.file("Model.cfg"), cfg)?;
+            for strategy in [
+                Strategy::Symbolic,
+                Strategy::compiled(1),
+                Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+            ] {
+                let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+                let mut request =
+                    CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+                request.proof_key = symbolic::ProofKey::None;
+                let (status, row) = folder.run(request)?;
+                assert_eq!(status, expected, "{module} {row:?}");
+                if status == Status::Violation {
+                    let (key, at) = if bounded {
+                        ("path_depth", 2_u64)
+                    } else {
+                        ("depth", 3_u64)
+                    };
+                    assert_eq!(row.get(key), Some(&Json::from(at)), "{row:?}");
+                    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                    folder.replay()?;
+                } else if bounded {
+                    assert_eq!(text(&row, "verdict"), "bounded-safe");
+                } else {
+                    for key in ["generated", "distinct", "depth"] {
+                        assert_eq!(row.get(key), Some(&Json::from(3_u64)), "{row:?}");
+                    }
+                }
+            }
+        }
+    }
+    let missing = template
+        .replace("UPDATE", "f @@ ((2*i) :> 42)")
+        .replace("TEST", r"i=0 \/ f[i-1]=42");
+    let (status, row) = folder.check(&missing, cfg, 2)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "index outside finite function domain");
+    Ok(())
+}

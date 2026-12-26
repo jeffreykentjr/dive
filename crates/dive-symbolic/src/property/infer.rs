@@ -245,6 +245,7 @@ pub fn value_layout(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Error> {
         Value::FunctionSpace(_)
         | Value::PowerSet(_)
         | Value::RecordSpace(_)
+        | Value::SparseSpace(_)
         | Value::Sparse(_)
         | Value::IntegerUpdate(_)
         | Value::Sequence(_)
@@ -548,6 +549,9 @@ pub fn grow_layout(cx: &mut Cx<'_>, escapes: &Escapes) -> Result<Types, Error> {
 /// One bound of [`grow_layout`].
 fn grow(cx: &mut Cx<'_>, bound: &Value, keys: &[Key]) -> Result<Value, Error> {
     cx.nested(|cx| {
+        if let Value::SparseSpace(space) = bound {
+            return crate::eval::sparse::grow(space, keys);
+        }
         if let Value::RecordSpace(space) = bound {
             require(
                 keys.iter()
@@ -645,6 +649,10 @@ fn escape_key(cx: &Cx<'_>, path: &Path, key: &Key) -> Key {
     let mut prefix = Vec::new();
     for step in path.iter().skip(1) {
         match &bound {
+            Some(Value::SparseSpace(_)) => {
+                prefix.push(step.clone());
+                break;
+            }
             Some(Value::RecordSpace(space)) => {
                 let next = space
                     .0
