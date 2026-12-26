@@ -5,7 +5,7 @@ are in git history.
 
 ## Unreleased
 
-- Symbolic search accepts local Boolean action guards and counts the branches of a `LET` or an operator argument where it is used.
+- Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
 
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.
 - Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.
@@ -15,6 +15,8 @@ are in git history.
 - `--strategy smt` now checks actions that pass local `LET` operators or `LAMBDA` expressions through other operators.
 - `dive check` keeps a large named, inline, or configured filter lazy when passed to a split action such as `Step(Big)`. Its action label can show the name or source location of the set without listing its elements.
 - Symbolic checks can finish recursive predicates whose base case uses short-circuit disjunction, conjunction or implication.
+- Symbolic search accepts local Boolean action guards and counts the branches of a `LET` or an operator argument where it is used.
+
 - A module-scoped entry that also reaches an unused parameterized `INSTANCE` copy no longer refuses the model.
 - `--strategy smt` checks the kind of a value tested for membership in a record set or Cartesian product even when the set is empty. It could report success where TLC reports an evaluation error.
 - A module-scoped value on a definition is kept when a substitution such as `K <- Op` also targets it.

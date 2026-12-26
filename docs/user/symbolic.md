@@ -305,6 +305,9 @@ A `\A` or `\E` guard over a finite set, such as
 variable is still unassigned: `\E` gives one successor per element that
 holds, and `\A` reads each element's body in turn, so the generated counts
 match TLC's.
+Both sides of `=` and `#` are values. For example, in an action guard
+`LET ok == TRUE \/ (1 \div 0 = 1) IN ok = TRUE` gives one witness
+and never evaluates the division.
 A guard defined without parameters counts once when the checker has already
 computed its Boolean value at start-up. An unused `LET` definition that
 names a variable can prevent that evaluation. For example, a guard
