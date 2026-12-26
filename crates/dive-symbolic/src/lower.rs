@@ -242,14 +242,15 @@ impl Lower<'_> {
         Ok((e, b))
     }
 
-    /// The frame for applying `def` to `args` from `env`.
-    fn frame(&mut self, def: DefId, args: &[Arg], env: &Rc<Env>) -> R<Rc<Env>> {
+    /// A passed operator closes over the frame where it was named. Its
+    /// actual arguments instead refer to the caller, even after forwarding.
+    fn frame(&self, def: DefId, args: &[Arg], caller: &Rc<Env>, lexical: &Rc<Env>) -> R<Rc<Env>> {
         let input = self.input;
         let d = input.ir.def(def);
         let parent = match d.scope {
             DefScope::TopLevel => None,
             DefScope::Local { parent } | DefScope::Inline { parent } => {
-                let mut e = env.clone();
+                let mut e = lexical.clone();
                 while e.def != parent {
                     e = e.parent.clone().ok_or_else(|| {
                         format!(
@@ -265,8 +266,8 @@ impl Lower<'_> {
         let mut slots = BTreeMap::new();
         for (i, arg) in args.iter().enumerate() {
             let binding = match arg {
-                Arg::Expr { expr, .. } => Binding::Thunk(*expr, env.clone()),
-                Arg::Op { op, .. } => Binding::Op(op.clone(), env.clone()),
+                Arg::Expr { expr, .. } => Binding::Thunk(*expr, caller.clone()),
+                Arg::Op { op, .. } => Binding::Op(op.clone(), caller.clone()),
             };
             slots.insert(
                 u32::try_from(i).map_err(|_| "too many parameters")?,
@@ -280,10 +281,7 @@ impl Lower<'_> {
     fn resolve(callee: &OpRef, env: &Rc<Env>) -> R<(OpRef, Rc<Env>)> {
         match callee {
             OpRef::Param(r) => match Self::local(env, r.up, r.slot.0)?.1 {
-                Some(Binding::Op(op, at)) => {
-                    // Arguments are evaluated where they are written.
-                    Self::resolve(&op, &at).map(|(op, _)| (op, at))
-                }
+                Some(Binding::Op(op, at)) => Self::resolve(&op, &at),
                 _ => Err("operator parameter".into()),
             },
             other => Ok((other.clone(), env.clone())),
@@ -849,7 +847,7 @@ impl Lower<'_> {
 
     fn apply(&mut self, callee: &OpRef, args: &[Arg], env: &Rc<Env>) -> R<TermId> {
         let input = self.input;
-        let (op, _) = Self::resolve(callee, env)?;
+        let (op, lexical) = Self::resolve(callee, env)?;
         let values = |s: &mut Self| -> R<Vec<TermId>> {
             args.iter()
                 .map(|a| match a {
@@ -879,7 +877,7 @@ impl Lower<'_> {
                 if input.ir.def(d).recursive {
                     return Err("recursive operator".into());
                 }
-                let frame = self.frame(d, args, env)?;
+                let frame = self.frame(d, args, env, &lexical)?;
                 self.value(input.ir.def(d).body, &frame)
             }
             _ => Err("operator reference".into()),
@@ -1006,7 +1004,7 @@ impl Lower<'_> {
                 Ok(paths)
             }
             Expr::Def(d) if !input.overrides.contains_key(d) => {
-                let frame = self.frame(*d, &[], env)?;
+                let frame = self.frame(*d, &[], env, env)?;
                 self.unchanged(input.ir.def(*d).body, &frame, path)
             }
             _ => Err("UNCHANGED of a general expression".into()),
@@ -1302,11 +1300,11 @@ impl Lower<'_> {
                 if ir.def(*d).recursive {
                     return Err("recursive action".into());
                 }
-                let frame = self.frame(*d, &[], env)?;
+                let frame = self.frame(*d, &[], env, env)?;
                 self.act(ir.def(*d).body, &frame, path)
             }
             Expr::Apply { callee, args } => {
-                let (op, _) = Self::resolve(callee, env)?;
+                let (op, lexical) = Self::resolve(callee, env)?;
                 match op {
                     OpRef::Def(d)
                         if ir.def(d).std.is_none() && !input.overrides.contains_key(&d) =>
@@ -1314,7 +1312,7 @@ impl Lower<'_> {
                         if ir.def(d).recursive {
                             return Err("recursive action".into());
                         }
-                        let frame = self.frame(d, args, env)?;
+                        let frame = self.frame(d, args, env, &lexical)?;
                         self.act(ir.def(d).body, &frame, path)
                     }
                     _ => self.guard(id, env, path),

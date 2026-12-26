@@ -55,7 +55,15 @@ a lasso or in stuttering and names every property its word violates. A
 successful row lists the checked names in `temporal_properties`. The other
 strategies, `symbolic-path` among them, refuse temporal properties, and `auto`
 runs Core. The search keeps every layer and repeats images until it reaches a
-fixed point, so it can take much longer than the reachability search.
+fixed point, so it can take much longer than the reachability search. A
+property is refused when one of its predicates is undefined in a reached state,
+such as a sequence index out of range there, where TLC stops with an error, and
+when an action in it leaves a variable without a primed value.
+
+A recursive Boolean expression can stop at a short-circuiting operand.
+For example, `R(k) == k = 0 \/ R(k - 1)` ends at zero when read as an
+invariant. A disjunction used to generate successors still explores every
+alternative, even after one has succeeded.
 
 ## A first check
 
@@ -240,9 +248,10 @@ such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions or as a value
 (without `OTHER`, a reached state with no true guard is refused), labels,
 `UNION`, tuple patterns such as `\E <<a, b>> \in S` in any binder,
 `RECURSIVE`
-operators, whose recursion must end in the states that reach it (`--strategy
-compiled` answers `unsupported` for a deadlock through a recursive action,
-which Core cannot replay), conjuncts that
+operators, whose recursion must end in the states that reach it (compiled
+deadlock replay through a recursive action requires Core to follow the
+action, as it can for a fixed integer countdown that reaches its assignment
+within 64 tests), conjuncts that
 apply a standard operator the checker reads, such as
 `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through indices and record
 fields with any number of clauses, also an index that depends on the state,
@@ -410,6 +419,22 @@ For a set variable whose declared element type has more than 256 members,
 model reaches, restarting with more bits when a new member appears. The final
 pass must cover every reachable state before it reports success. The row adds
 `refinement_rounds` and `learned_members`.
+
+## Choose the predicates
+
+`--init NAME` and `--next NAME` check other predicates than the configuration
+names, without editing it:
+
+```sh
+dive check Counter.tla --strategy symbolic-path --path-bound 1 --init IndInv --next Next
+```
+
+Each one replaces the configuration's `INIT` or `NEXT`, and the check answers as
+it would for a configuration that names them. A `SPECIFICATION` is replaced as a
+whole, fairness included, so it takes both options; where it assumes fairness
+and there is a `PROPERTY`, the check is `unsupported`. `dive check` without a
+strategy takes them too, and `dive validate-trace` needs the same ones to replay
+a trace of such a check.
 
 ## Prove safety by induction
 
@@ -677,6 +702,11 @@ Z3-compatible binary named by `--solver`.
 dive check Spec.tla --strategy smt --path-bound 10
 dive check Spec.tla --strategy smt --prove-inductive --solver /usr/bin/z3
 ```
+
+An action can pass a local `LET` operator or a `LAMBDA` to another operator.
+The passed operator keeps access to the variables where it was defined, even
+if another operator forwards it. For example, in
+`Step(k) == Apply(LAMBDA v : v + k, x)`, the lambda reads `k` from `Step`.
 
 With `--path-bound N`, every behavior of at most `N` steps is checked against
 the invariants, and for deadlock when the configuration asks. The verdict is

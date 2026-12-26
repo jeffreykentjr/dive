@@ -21,6 +21,17 @@ and `dive` in any of these forms selects the default profile. The flag wins
 over the environment. Any other value, such as `TLC` or `none`, is a usage
 error (exit 2). The symbolic strategies read the profile the same way.
 
+If `Next == Move(Big)` and `Big` is a large filtered set, Core can test
+membership inside `Move` without enumerating the filter. This works when
+the argument is the startup value of a pure, constant-level definition
+in the module. The action label can show the set's name, as in `Move(Big)`.
+For a single action such as `Move(s) == f \in s /\ Step`, Core can also
+compile the original call with a pure, constant-level inline filter or
+configuration substitution. Its label may show the filter's source location.
+If keeping a large argument lazy would repeat an effect or change the split,
+Core can report an unsupported split argument. An operation that needs
+every element can still run out of memory.
+
 For message types written as unions of finite record sets, Core can check
 membership directly against the fields. This also works inside a containing
 record or a powerset, such as `MessagePool \in SUBSET Message`. Asking for the
@@ -125,6 +136,10 @@ dive validate-trace TestMCReachability.tla --config graph7.cfg --library-path mo
 A successful witness replay establishes the violation. A sampling run that finds
 no witness leaves the exhaustive question open. [Source hashes, commands and the separate TLC witness](../../conformance/reports/perf/2026-11-20-closed-graph-inputs.json).
 
+A substitution such as `CONSTANT Small <- Any` can use a definition of
+`Any` in your specification. If the standard `TLC` module also supplies
+its built-in `Any`, Core reports the name collision as `unsupported`.
+
 A Boolean CFG substitution can also replace a parameterized user operator.
 For example, `CONSTANT SetStableTimestamp <- FALSE` disables the original
 WiredTiger Storage action. The substitution returns the Boolean at each
@@ -223,7 +238,11 @@ before any search, for example at a false `ASSUME`, names no engine.
   has the details and limits.
 - **Results.** Verdicts, TLC's distinct and generated counts and depth,
   counterexample traces in the `dive-trace` format, and TLC's evaluation-error
-  endings where dive can reproduce them.
+  endings where dive can reproduce them. If the configuration replaces a
+  guard with a definition, each true alternative can generate a state while
+  variables remain unassigned. An indexed replacement such as `g[1]` tests
+  one value in `Init`. In `Next`, both true arms of the function body can
+  generate the same successor.
 - **Printing.** `Print`, `PrintT` and `ToString` print what TLC prints, in
   TLC's order. Ordinary in-memory safety checking with `Print` or `PrintT`
   can use several workers. If a worker reaches a print, the coordinator
@@ -371,6 +390,11 @@ below holds in both profiles.
   that query's candidate. The same holds inside callbacks such as `SelectSeq`
   in an invariant that uses `ENABLED` through an `INSTANCE`, even when an inner
   variable shares a name with an outer one.
+- When a top-level action calls itself in one arm of an `IF`, Core can
+  follow a constant integer argument to the arm that assigns the next state.
+  For example, `Step(2)` can count down via `Step(k - 1)` to an assignment
+  at `k = 0`. This applies when splitting the next-state relation binds the
+  argument and the test and update use simple integer operations.
 - Pure, nonrecursive `ENABLED` queries work through `INSTANCE` constant and
   operator parameters when each instantiated variable maps to the root
   variable of the same name, including nested instances. A query body may call

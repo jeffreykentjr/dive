@@ -715,7 +715,36 @@ fn exported(
             .iter()
             .filter_map(|&decl| operator_constant(m, decl))
             .collect();
+    // TLC's lookup gives a replacement's definition itself, so an action
+    // walks its body (#2271).
+    let walkable = |id: DefId| {
+        let def = replaced.def(id);
+        def.params.is_empty()
+            && def.std.is_none()
+            && !def.recursive
+            && def.scope == dive_ir::DefScope::TopLevel
+            && def.level == dive_ir::Level::Constant
+    };
+    let constants: Vec<(ConstId, DefId)> =
+        m.ir.consts()
+            .iter()
+            .filter_map(|&decl| {
+                let declared = m.ir.decl(decl);
+                let id = declared.constant?;
+                let ConstBinding::Def(target) = m.evaluator.constant_binding(id)? else {
+                    return None;
+                };
+                let target = m.evaluator.redirected(target);
+                (declared.arity == 0 && walkable(target)).then_some((id, target))
+            })
+            .collect();
+    let definitions: Vec<DefId> = others
+        .iter()
+        .map(|&(from, _)| from)
+        .filter(|&from| walkable(from))
+        .collect();
     let resolved = replaced
+        .with_walked_replacements(&constants, &definitions)
         .with_constant_operators(&operators)
         .with_renamings_resolved();
     let mut roots: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();
@@ -898,9 +927,8 @@ fn bind(
 /// value where TLC ends with an error. A constant the configuration replaces
 /// by a definition reads that definition again, and an invariant or constraint
 /// binding took for the constant TRUE is listed again.
-pub(super) fn as_written(input: &mut SymbolicInput, config: &Path) -> Result<(), ExportError> {
-    let text = std::fs::read_to_string(config).map_err(|e| rejected(e.to_string()))?;
-    let cfg = dive_config::parse_with(&text, profile_options(input.profile).0)
+fn as_written(input: &mut SymbolicInput, text: &str) -> Result<(), ExportError> {
+    let cfg = dive_config::parse_with(text, profile_options(input.profile).0)
         .into_config()
         .ok_or_else(|| rejected("unreadable configuration"))?;
     constant_definitions(input, &cfg)?;
@@ -1044,7 +1072,7 @@ pub fn startup(revision: &Revision, profile: Profile) -> Startup {
     let Ok(analysis) = dive_sema::analyze_file(&revision.module, &search_options(revision)) else {
         return none;
     };
-    let (Ok(ir), Ok(text)) = (lower(&analysis), std::fs::read_to_string(&revision.config)) else {
+    let (Ok(ir), Ok(text)) = (lower(&analysis), revision.config_text()) else {
         return none;
     };
     let (reading, binding) = profile_options(profile);
@@ -1222,12 +1250,48 @@ pub(in crate::symbolic) fn read_and_bind(
     profile: Profile,
     applies: Applies,
 ) -> Result<SymbolicInput, ExportError> {
+    read_input(revision, format, profile, applies).map(|(input, _)| input)
+}
+
+/// Retain the exact configuration used for binding so SMT can recover the
+/// constant obligations from it without a second file read.
+fn read_input(
+    revision: &Revision,
+    format: InputFormat,
+    profile: Profile,
+    applies: Applies,
+) -> Result<(SymbolicInput, String), ExportError> {
     let (module, config) = (&revision.module, &revision.config);
     let analysis =
         dive_sema::analyze_file(module, &search_options(revision)).map_err(|e| io(module, &e))?;
     let ir = lower(&analysis)?;
-    let text = std::fs::read_to_string(config).map_err(|e| io(config, &e))?;
-    on_binding_stack(|| bind(&ir, &text, format, profile, applies, revision.no_deadlock))
+    let text = revision.config_text().map_err(|e| io(config, &e))?;
+    let input =
+        on_binding_stack(|| bind(&ir, &text, format, profile, applies, revision.no_deadlock))?;
+    Ok((input, text))
+}
+
+fn smt_input(revision: &Revision, profile: Profile) -> Result<SymbolicInput, ExportError> {
+    let (mut input, text) = read_input(revision, InputFormat::Safety, profile, Applies::default())?;
+    as_written(&mut input, &text)?;
+    Ok(input)
+}
+
+/// [`dropped_fairness`](crate::config::dropped_fairness) of the files of
+/// `revision`. Files that cannot be read or lowered are the strategy's to
+/// report.
+fn dropped_fairness(revision: &Revision, profile: Profile) -> Option<String> {
+    if revision.predicates.is_empty() {
+        return None;
+    }
+    let analysis = dive_sema::analyze_file(&revision.module, &search_options(revision)).ok()?;
+    let ir = lower(&analysis).ok()?;
+    let config = std::fs::read(&revision.config).ok()?;
+    let profile = match profile {
+        Profile::Tlc => dive_eval::Profile::Tlc,
+        Profile::Default => dive_eval::Profile::Dive,
+    };
+    crate::config::dropped_fairness(&ir, &config, &revision.predicates, profile)
 }
 
 /// Where the modules of `revision` are searched for.
