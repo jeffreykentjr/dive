@@ -4,6 +4,7 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
+use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckRequest, ExitConvention, check_file};
 
 #[test]
@@ -76,10 +77,8 @@ fn recursive_assignments_keep_each_leaf_and_their_order() -> Result<(), Box<dyn 
     std::fs::create_dir_all(&dir)?;
     let file = dir.join("Linear.tla");
     let config = file.with_extension("cfg");
-    std::fs::write(
-        &config,
-        "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT Op <- Step\n",
-    )?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT Op <- Step\n";
+    std::fs::write(&config, cfg)?;
     for (body, limit, generated) in [
         (r"x' = n \/ x' = n \/ Op(n + 1)", 5, 12),
         (r"x' = n \/ Op(n + 1)", 257, 259),
@@ -96,7 +95,7 @@ Inv == x < {limit}
 ====
 "
         );
-        std::fs::write(&file, source)?;
+        std::fs::write(&file, &source)?;
         for compat_tlc in [false, true] {
             let result = check_file(&CheckRequest {
                 file: file.clone(),
@@ -111,6 +110,18 @@ Inv == x < {limit}
             assert_eq!(result.exit_code_for(ExitConvention::Tlc), 12);
             assert_eq!(report["statistics"]["generated"], generated);
             assert_eq!(report["statistics"]["distinct"], limit + 1);
+            assert_eq!(report["counterexample"]["states"][1]["action"], "Step");
+            let trace = TraceDoc::from_json(&report["counterexample"]["trace"])?;
+            let model = SpecModel::from_source(
+                "Linear.tla",
+                &source,
+                cfg,
+                &TraceOptions {
+                    compat_tlc,
+                    ..TraceOptions::default()
+                },
+            )?;
+            assert_eq!(model.validate(&trace).validation, Validation::Valid);
             assert_eq!(report["statistics"]["depth"], 2);
         }
     }
