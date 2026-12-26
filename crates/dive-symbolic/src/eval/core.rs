@@ -1752,24 +1752,28 @@ pub fn if_then_else(
     }
     let then = ops::narrowed(cx, &condition, |cx| eval::eval(cx, then, env, assigned))?;
     let otherwise = cx.manager.not(&condition)?;
-    let alternative = ops::narrowed(cx, &otherwise, |cx| eval::eval(cx, other, env, assigned));
-    // A recursive descent can loop on a cyclic graph allowed by the
-    // layout but never reached. Give an unresolved call no scalar
-    // alternatives. Its entire guard remains a refusal if reached,
-    // even when a surrounding operation would discard the result.
-    let alternative = match alternative {
-        Err(Error::Refusal(reason))
-            if cx.model.deferring.is_some()
-                && matches!(then, Value::Atom(_))
-                && matches!(cx.ir.expr(other), Expr::Apply { callee: OpRef::Def(def), .. }
-                    if Some(*def) == env.unrolling && reason == recursion_limit(cx, *def)) =>
+    let other = ops::narrowed(cx, &otherwise, |cx| {
+        let result = eval::eval(cx, other, env, assigned);
+        // A recursive descent can loop on a graph allowed by the layout
+        // but never reached. Give an unresolved call no scalar alternatives.
+        // Its entire guard remains a refusal if reached, even when the
+        // surrounding operation would discard the result.
+        if let Err(Error::Refusal(reason)) = &result
+            && cx.model.deferring.is_some()
+            && matches!(then, Value::Atom(_))
+            && let Expr::Apply {
+                callee: OpRef::Def(def),
+                ..
+            } = cx.ir.expr(other)
+            && Some(*def) == env.unrolling
+            && *reason == recursion_limit(cx, *def)
         {
-            ops::partial(cx, &otherwise, &reason)?;
-            Atom::default().into()
+            ops::partial(cx, &cx.manager.constant(true), reason)?;
+            return Ok(Atom::default().into());
         }
-        result => result?,
-    };
-    ops::select(cx, &condition, &then, &alternative)
+        result
+    })?;
+    ops::select(cx, &condition, &then, &other)
 }
 
 /// The enumeration of a set operation's result while `Init` is read.

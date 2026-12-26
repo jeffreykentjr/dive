@@ -226,12 +226,17 @@ fn recursive_descent_requires_termination_at_every_reached_lookup() -> Checked {
     assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
     assert_eq!(field(&row, "depth")?, &Json::from(2_u64));
     let looped = DESCENT.replace("|-> i=1", "|-> FALSE");
-    let cycle = written("cycle", &looped, "Holds\nCHECK_DEADLOCK FALSE")?;
-    let (status, row) = symbolic(&cycle.0)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(
-        field(&row, "reason")?,
-        &Json::from("RECURSIVE operator Find does not end within the depth limit")
-    );
+    let stalled = DESCENT
+        .replace("ELSE Find(1-i)", "ELSE Find(i)")
+        .replace("Find(x) = 1", "x <= 1");
+    for (name, spec) in [("cycle", &looped), ("stalled", &stalled)] {
+        let cycle = written(name, spec, "Holds\nCHECK_DEADLOCK FALSE")?;
+        let (status, row) = symbolic(&cycle.0)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(
+            field(&row, "reason")?,
+            &Json::from("RECURSIVE operator Find does not end within the depth limit")
+        );
+    }
     Ok(())
 }
