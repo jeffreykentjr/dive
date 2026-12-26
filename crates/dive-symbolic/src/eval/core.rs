@@ -1863,20 +1863,31 @@ fn integer_present(cx: &mut Cx<'_>, value: &Value, signed: bool) -> Result<Bdd, 
     cx.manager.any(&terms)
 }
 
-/// `x \in Nat`, `x \in Int` and their negations, for `x` a choice among
-/// integers. Padding alternatives are no member.
-fn integer_membership(
+/// Direct membership in Nat, Int or STRING does not enumerate the set.
+fn infinite_membership(
     cx: &mut Cx<'_>,
     op: BuiltinOp,
     value: &Value,
-    signed: bool,
-) -> Result<Value, Error> {
-    let present = integer_present(cx, value, signed)?;
-    Ok(Value::Bool(if op == BuiltinOp::NotIn {
+    set: ExprId,
+) -> Result<Option<Value>, Error> {
+    let present = if let Some(signed) = integer_set(cx, set)? {
+        integer_present(cx, value, signed)?
+    } else if matches!(
+        eval::node(cx.ir, set)?.expr,
+        Expr::Builtin {
+            op: BuiltinOp::String,
+            ..
+        }
+    ) {
+        super::sequences::string_member(cx, value)?
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(Value::Bool(if op == BuiltinOp::NotIn {
         cx.manager.not(&present)?
     } else {
         present
-    }))
+    })))
 }
 
 /// The `S` of `set` when it is `Seq(S)` and the configuration keeps `Seq`
@@ -1971,7 +1982,7 @@ pub fn by_member(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Er
 /// codomain; `Seq(S)`; a union or a set of records with such a part; and a
 /// name for any of these ([`named_sets`]); a product with such a factor
 /// (`Nat \X Nat`). Bare `Nat` and `Int` are decided
-/// by [`integer_membership`].
+/// by [`infinite_membership`].
 fn pointwise_set(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Error> {
     match &eval::node(cx.ir, set)?.expr {
         Expr::FcnSet { range, .. } => by_member(cx, *range, env),
@@ -2301,9 +2312,9 @@ pub fn builtin(
         )));
     };
     if matches!(op, BuiltinOp::In | BuiltinOp::NotIn)
-        && let Some(signed) = integer_set(cx, second)?
+        && let Some(result) = infinite_membership(cx, op, &a, second)?
     {
-        return integer_membership(cx, op, &a, signed);
+        return Ok(result);
     }
     if matches!(op, BuiltinOp::In | BuiltinOp::NotIn) && pointwise_set(cx, second, Some(env))? {
         let inside = pointwise_membership(cx, &a, second, env, assigned)?;

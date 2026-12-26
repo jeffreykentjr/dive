@@ -55,6 +55,12 @@ pub fn domain(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Error> {
                 .iter()
                 .map(|(name, _)| Key::Str(name.clone()))
                 .collect::<Vec<_>>(),
+            Key::Str(text) if text.is_empty() => {
+                if profile == crate::input::Profile::Tlc {
+                    ops::partial(cx, guard, NOT_A_FUNCTION)?;
+                }
+                continue;
+            }
             Key::Tuple(elements) => (1..=elements.len())
                 .map(|index| ops::integer(&BigInt::from(index), profile))
                 .collect::<Result<_, _>>()?,
