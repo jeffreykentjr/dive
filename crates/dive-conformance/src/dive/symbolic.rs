@@ -158,6 +158,18 @@ fn paired(strategy: SymbolicStrategy, verdict: &str, golden: Option<&OracleResul
     }
 }
 
+/// Do not discard a contradictory observation or turn a malformed
+/// count into a missing count when reading a successful path.
+fn conflicting_path_fields(row: &Value) -> bool {
+    ["trace", "violated_property", "ending", "trace_file"]
+        .iter()
+        .any(|field| !row[field].is_null())
+        || (!row["error_class"].is_null() && row["error_class"] != "TLC_SUCCESS")
+        || ["distinct", "generated", "depth"]
+            .iter()
+            .any(|field| !row[field].is_null() && !row[field].is_u64())
+}
+
 /// A property broken by a step, or by an initial state (`property-violation`).
 fn broken_property(result: &mut OracleResult, verdict: &str, row: &Value) {
     let word = &row["trace"];
@@ -206,14 +218,8 @@ fn row_result(
                 strategy.name()
             ));
         }
-        "bounded-safe"
-            if !row["trace"].is_null()
-                || !row["violated_property"].is_null()
-                || !row["ending"].is_null()
-                || !row["trace_file"].is_null()
-                || (!row["error_class"].is_null() && row["error_class"] != "TLC_SUCCESS") =>
-        {
-            result.note = Some("bounded-safe row also reports an error or trace".to_owned());
+        "bounded-safe" if conflicting_path_fields(row) => {
+            result.note = Some("inconsistent fields in bounded-safe row".to_owned());
         }
         "success" | "bounded-safe" | "executions-too-short" => {
             result.verdict = Verdict::Success;
@@ -490,6 +496,9 @@ fn literal_path(
         && golden.exit_code == Some(76)
         && golden.error_class.as_deref() == Some("TLC_INVARIANT_EVALUATION_FAILED")
         && golden.counts.states_generated == Some(2)
+        && golden.counts.distinct_states == Some(2)
+        && golden.counts.states_left_on_queue == Some(0)
+        && golden.counts.depth == Some(2)
         && golden.violated_property.is_none()
         && matches!(
             &golden.trace,
@@ -1111,6 +1120,7 @@ mod tests {
                 json!({"verdict":"bounded-safe","error_class":"TLC_DEADLOCK_REACHED"}),
                 json!({"verdict":"bounded-safe","depth":2}),
                 json!({"verdict":"bounded-safe","generated":2}),
+                json!({"verdict":"bounded-safe","generated":-1}),
                 json!({"verdict":"executions-too-short"}),
                 json!({"verdict":"success"}),
             ] {
