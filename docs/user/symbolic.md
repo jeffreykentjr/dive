@@ -355,8 +355,9 @@ covering every variable, are accepted. A `CONSTRAINT` limits which states are
 expanded; invariants are still checked on every emitted state, so an excluded
 state can end a counterexample. `SYMMETRY` over up to six model values is
 supported: the search runs on labeled states and the report counts symmetry
-classes. `Init`, the constraint, the invariants and the actions must be symmetric on
-every state whose fields hold real values; an asymmetric one is refused as
+classes. For this search, `Init`, the constraint, the invariants and the
+actions must be symmetric on every state whose fields hold real values.
+An asymmetric one is refused as
 `asymmetric Init, constraint or invariant` or `asymmetric action witnesses`.
 
 ## Search the reachable states
@@ -563,6 +564,12 @@ checker first tries the invariant itself as an inductive invariant; if that
 fails, it computes a closed predicate over the variables the property depends
 on, or finds a concrete counterexample. The row has format
 `dive-property-proof-v1` and names the `property`.
+
+A property proof checks the full model even with `SYMMETRY`. The search
+for an earlier failure also keeps the original states. If renaming processes
+changes the invariant, the proof can expose a violation that TLC skips with
+symmetry reduction. Compare with TLC after removing `SYMMETRY`
+([D-075](../tlc-differences.md#d-075-property-proofs-check-unreduced-states)).
 
 A counterexample from a property proof is validated against the proved
 invariant alone. `dive validate-trace` on its `--trace` file with the full
@@ -906,7 +913,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
-| `not_applied` | Configuration statements the check accepted and did not apply: `ALIAS`, so a counterexample holds the states themselves; `VIEW`, so every state is visited ([D-067](../tlc-differences.md#d-067-symbolic-checks-do-not-apply-view)) |
+| `not_applied` | Lists unused options. The checker ignores `ALIAS` to show the original states and `VIEW` to keep all states distinct ([D-067](../tlc-differences.md#d-067-symbolic-checks-do-not-apply-view)). Property proofs also list `SYMMETRY` when they keep every labeling ([D-075](../tlc-differences.md#d-075-property-proofs-check-unreduced-states)). |
 | `ending`, `trace` or `trace_file`, `trace_validated` | The counterexample, always validated |
 | `strategy` | The route that ran. `auto` reports its selected finite strategy |
 | `reused`, `reused_layer_images` | Reuse across `--recheck` revisions |

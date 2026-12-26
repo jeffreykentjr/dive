@@ -266,6 +266,7 @@ is not reinterpreted by this feature.
 - `symbolic-record-store` (`conformance/corpus/symbolic-record-store/`, `examples-manifest` layout): chosen records stored in a function of records. Run it with `--corpus symbolic-record-store --tier all`.
 - `symbolic-nested-specification` (`conformance/corpus/symbolic-nested-specification/`, `examples-manifest` layout): a `SPECIFICATION` that names other definitions. Run it with `--corpus symbolic-nested-specification --tier all`.
 - `symbolic-step` (`conformance/corpus/symbolic-step/`, `examples-manifest` layout): action properties in the symbolic strategies. Run it with `--corpus symbolic-step --tier all`.
+- `symbolic-proof-symmetry` (`conformance/corpus/symbolic-proof-symmetry/`, `examples-manifest` layout) checks the same asymmetric invariant with and without symmetry reduction. Run it with `--corpus symbolic-proof-symmetry --tier all`.
 - `symbolic-induction` (`conformance/corpus/symbolic-induction/`, `examples-manifest` layout): inductive steps as TLC models, starting from every state that satisfies the candidate. Run it with `--corpus symbolic-induction --tier all`.
 - `let-constant-action` (`conformance/corpus/let-constant-action/`, `examples-manifest` layout): a constant definition used as an action through `LET`. Run it with `--corpus let-constant-action --tier all`.
 - `startup-large-set` (`conformance/corpus/startup-large-set/`, `examples-manifest` layout): constants too large to enumerate that no action enumerates. Run it with `--corpus startup-large-set --tier all`.
