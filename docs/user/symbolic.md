@@ -694,6 +694,11 @@ dive check Spec.tla --strategy smt --path-bound 10
 dive check Spec.tla --strategy smt --prove-inductive --solver /usr/bin/z3
 ```
 
+An action can pass a local `LET` operator or a `LAMBDA` to another operator.
+The passed operator keeps access to the variables where it was defined, even
+if another operator forwards it. For example, in
+`Step(k) == Apply(LAMBDA v : v + k, x)`, the lambda reads `k` from `Step`.
+
 With `--path-bound N`, every behavior of at most `N` steps is checked against
 the invariants, and for deadlock when the configuration asks. The verdict is
 `bounded-safe`, `invariant-violation` or `deadlock`. A counterexample is
