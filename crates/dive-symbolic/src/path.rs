@@ -56,8 +56,8 @@ use crate::witness::Trace;
 /// The `strategy` of a symbolic-path row.
 pub const STRATEGY: &str = "symbolic-path";
 
-/// Refusal: the configuration declares a `SYMMETRY`.
-pub const SYMMETRY: &str = "symbolic paths with SYMMETRY";
+/// Symmetry requires a configured layout on which to prove the group action.
+pub const SYMMETRY: &str = "symbolic paths with SYMMETRY require a configured finite layout";
 /// Refusal: an admitted state of a layer takes an action whose assignment
 /// leaves the layout.
 pub const OUTSIDE_LAYOUT: &str = LayoutExit::PathSource.reason();
@@ -336,9 +336,24 @@ pub fn layout_invariant<'a>(input: &SymbolicInput, requested: Option<&'a str>) -
 ///
 /// # Errors
 ///
-/// [`SYMMETRY`].
+/// [`SYMMETRY`], an invalid group, or a property or action constraint
+/// whose preservation under the group is not checked.
 pub fn admit(input: &SymbolicInput) -> Result<(), Error> {
-    require(input.symmetry.is_none(), SYMMETRY)
+    if let Some(declaration) = &input.symmetry {
+        require(!input.invariants.is_empty(), SYMMETRY)?;
+        require(
+            input.action_constraints.is_empty(),
+            "symbolic paths with SYMMETRY and ACTION_CONSTRAINT",
+        )?;
+        require(
+            input.init_properties.is_empty()
+                && input.step_properties.as_ref().is_none_or(Vec::is_empty)
+                && input.temporal.is_empty(),
+            "symbolic paths with SYMMETRY and initial, step or temporal properties",
+        )?;
+        crate::symmetry::group::finite_group(declaration)?;
+    }
+    Ok(())
 }
 
 /// The canonical digest of a document: the SHA-256 of its JSON form packed
@@ -938,7 +953,8 @@ fn layers(
 /// the first configured invariant that binds as a layout. If none binds, a
 /// source leaves the chosen layout, or a partial operator fails only during
 /// the induction step, the check uses a layout inferred from `Init`.
-/// The answer's `layout` says which.
+/// The answer's `layout` says which. Under symmetry every layout must
+/// support the group proof, so there is no inferred fallback.
 ///
 /// # Errors
 ///
@@ -959,7 +975,7 @@ pub fn check(
         match answer(manager, &mut bound, query, limits, clock, started) {
             // A reached step leaves the named layout, which may break the
             // invariant that declares it: the inferred layout decides (#2024).
-            Err(TrialError::Other(Error::LeavesLayout(_))) => {
+            Err(TrialError::Other(Error::LeavesLayout(_))) if input.symmetry.is_none() => {
                 drop(bound);
                 fresh(manager, &mut 1, limits)?;
                 return inferred(manager, input, query, limits, clock)
@@ -977,20 +993,26 @@ pub fn check(
     // bind is passed over. Every layout after the first is bound in a
     // manager of its own.
     let mut binds = 0;
+    let mut refusal = None;
     for invariant in &input.invariants {
         fresh(manager, &mut binds, limits)?;
         let started = clock();
         let dialect = Box::new(PathDialect);
         let mut bound = match bind_path(manager, input, Some(&invariant.name), dialect, limits) {
             Ok(bound) => bound,
-            Err(error) if error.is_unsupported() => continue,
+            Err(error) if error.is_unsupported() => {
+                refusal = Some(error);
+                continue;
+            }
             Err(error) => return Err(error),
         };
         match answer(manager, &mut bound, query, limits, clock, started) {
             // After a partial operator in induction the base layers have
             // completed. The inferred layout must check them again and
             // establish its own induction step.
-            Err(TrialError::Other(Error::LeavesLayout(_)) | TrialError::InductionPartial(_)) => {
+            Err(TrialError::Other(Error::LeavesLayout(_)) | TrialError::InductionPartial(_))
+                if input.symmetry.is_none() =>
+            {
                 break;
             }
             done => {
@@ -999,6 +1021,9 @@ pub fn check(
                 });
             }
         }
+    }
+    if input.symmetry.is_some() {
+        return Err(refusal.unwrap_or_else(|| Error::refusal(SYMMETRY)));
     }
     fresh(manager, &mut binds, limits)?;
     inferred(manager, input, query, limits, clock)
@@ -1098,6 +1123,13 @@ pub(crate) fn bind_path(
         direct_induction: false,
         defer_escapes: false,
     };
+    if input.symmetry.is_some() {
+        // Prove the configured group preserves Init, every predicate and
+        // the multiset of steps. The exhaustive binder retries with value
+        // permutations when index renaming cannot represent the group.
+        // The exact-depth layers and witnesses retain the original names.
+        return bind::step(manager, &request, limits);
+    }
     let plan = Plan {
         order_by_path: false,
         table_order: Some(TableOrder::Inner),

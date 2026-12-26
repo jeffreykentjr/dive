@@ -688,8 +688,13 @@ configured `TypeInvariant`.
 
 `--write-path-receipt FILE` records the query and its answer.
 `--verify-path-receipt FILE` repeats the query on the current files and fails
-unless the answer is the same. This strategy refuses symmetry, an explicit
-`CHECK_DEADLOCK TRUE` and a configuration without an invariant.
+unless the answer is the same.
+
+With `SYMMETRY`, declare a finite layout in a configured invariant. The checker
+verifies the group on the initial states, predicates and actions before
+building layers. Each bound counts labeled states, including each choice of
+process name. A counterexample keeps those names for independent replay.
+An asymmetric model or a layout that needs inference is refused.
 
 ## SMT solving
 
@@ -948,7 +953,7 @@ feature:
   around the places it is used. Otherwise the choice is the least member, in
   `dive check`'s value order, that satisfies `P`;
 - a configuration the selected strategy does not admit, such as constraints
-  for `compiled` or symmetry for `symbolic-path`;
+  for `compiled` or symmetry without a configured layout for `symbolic-path`;
 - an `INSTANCE` substitution the strategies cannot write out. Each instance
   is read as if written out by hand, as `InChan` and `OutChan` in InnerFIFO
   are, whether it binds names to variables, constants, other expressions or

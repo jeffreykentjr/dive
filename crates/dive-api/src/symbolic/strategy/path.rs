@@ -645,8 +645,8 @@ Partial == 1 \div x = 1
     }
 
     #[test]
-    fn refusals_before_binding_name_the_configuration() {
-        let folder = Folder::new("refusals");
+    fn symmetric_layers_count_labeled_states_and_validate_the_path() {
+        let folder = Folder::new("symmetry");
         let fixtures =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/symbolic/fixtures");
         let request = CheckRequest::new(
@@ -656,8 +656,35 @@ Partial == 1 \div x = 1
         );
         let mut printed = Vec::new();
         let outcome = check(&request, &mut |row| printed.push(row.clone()));
-        assert_eq!(outcome, Ok(Outcome::Done(Status::Unsupported)));
-        assert_eq!(reason(&printed[0]), "symbolic paths with SYMMETRY");
+        assert_eq!(outcome, Ok(Outcome::Done(Status::Success)), "{printed:?}");
+        let Some(Json::Array(bounds)) = printed[0].get("completed_bounds") else {
+            panic!("{printed:?}");
+        };
+        assert_eq!(bounds[0].get("admitted_states"), Some(&Json::from(3_u64)));
+        let source = std::fs::read_to_string(fixtures.join("ReplayTiny.tla"))
+            .expect("source")
+            .replace("ReplayTiny", "PathControls")
+            .replace("TypeInvariant", "TypeOK");
+        let config = std::fs::read_to_string(fixtures.join("ReplayTiny.cfg"))
+            .expect("config")
+            .replace("TypeInvariant", "TypeOK");
+        folder.write(&source, &config);
+        let receipt = folder.file("symmetric-receipt.json");
+        let (status, row) = folder.run(None, PathReceipt::new(Some(receipt.clone()), None), None);
+        assert_eq!(status, Status::Success, "{row:?}");
+        let (status, row) = folder.run(None, verify(&receipt), None);
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(row.get("receipt_rechecked"), Some(&Json::Bool(true)));
+        folder.write(&source, &config.replace("TypeOK", "TypeOK NeverDone"));
+        let (status, row) = folder.run(None, PathReceipt::default(), None);
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("path_depth"), Some(&Json::from(2_u64)));
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    }
+
+    #[test]
+    fn refusals_before_binding_name_the_configuration() {
+        let folder = Folder::new("refusals");
         // x = 2 is admitted and steps to 3, outside the layout and against
         // `TypeOK`: the inferred layout reports it (#2024).
         folder.write(
