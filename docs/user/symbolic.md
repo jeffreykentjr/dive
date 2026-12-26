@@ -191,6 +191,14 @@ individual characters is outside this rule. A state-dependent string
 that may be nonempty together with a nonempty tuple can still trigger a
 symbolic refusal, even if Core reports a concatenation error. See
 [TLC differences](../tlc-differences.md) for the compatibility profile.
+
+A temporary tuple can carry finite sets. For example, `Append(<<x>>, S)[2]`
+and `Head(<<S>>)` both select `S` with the current state's members.
+When `S` is a Cartesian product, `--compat=tlc` keeps its tuple check
+on membership, even for an empty product. Storing such a sequence in
+a scalar layout or choosing between a set and a scalar at the same
+position can still give a named refusal.
+
 `Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o` and
 `SelectSeq` with a defined test operator, and `SequencesExt`'s `IsPrefix`,
 work on sequences the layout bounds, also when the sequence depends on the state; a test that reads the
