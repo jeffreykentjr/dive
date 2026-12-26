@@ -536,24 +536,24 @@ Inv == PROPERTY_TEST
             r"Len(f) < 3 /\ f' = Append(f, <<>>)",
             "Len(f) <= 3",
             "Len(f) < 3",
-            3,
-            3,
+            3_u64,
+            3_u64,
         ),
         (
             r"[i \in {} |-> 1]",
             r"Len(f) < 3 /\ f' = Append(f, Len(f))",
             "Len(f) <= 3",
             "Len(f) < 3",
-            4,
-            4,
+            4_u64,
+            4_u64,
         ),
         (
             r"[i \in {3,1,2} |-> i]",
             r"Len(f) > 0 /\ f' = Tail(f)",
             r"Len(f) = 0 \/ Head(f) = 4 - Len(f)",
             r"Len(f) = 0 \/ Head(f) <= 2",
-            4,
-            3,
+            4_u64,
+            3_u64,
         ),
     ] {
         let module = template.replace("INITIAL", initial).replace("ACTION", step);
@@ -580,11 +580,11 @@ Inv == PROPERTY_TEST
                     );
                     let key = if bounded { "path_depth" } else { "depth" };
                     let depth = if bounded { violated - 1 } else { violated };
-                    assert_eq!(row.get(key).and_then(Json::as_int), Some(depth), "{row:?}");
+                    assert_eq!(row.get(key), Some(&Json::from(depth)), "{row:?}");
                     folder.replay()?;
                 } else if !bounded {
                     for key in ["generated", "distinct", "depth"] {
-                        assert_eq!(row.get(key).and_then(Json::as_int), Some(count), "{row:?}");
+                        assert_eq!(row.get(key), Some(&Json::from(count)), "{row:?}");
                     }
                 }
             }
