@@ -445,6 +445,7 @@ Again == []<>(x = Target)
         ("Claim", "Mark <- Raise", true),
         ("Claim", "Target <- One Gate <- Shut", false),
         ("Claim", "Target <- One Gate = FALSE", false),
+        ("Claim", "Zero <- One", false),
         ("Again", "Target <- One", true),
         ("Again", "Target <- Zero", false),
     ] {

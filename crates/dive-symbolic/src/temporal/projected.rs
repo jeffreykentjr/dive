@@ -238,12 +238,6 @@ pub(super) fn read(
     let Some(update) = recognize(cx, atom.expr, sub) else {
         return Ok(None);
     };
-    if matches!(atom.test, Test::Enabled(_)) && matches!(cx.ir.expr(update.field), Expr::Var { .. })
-    {
-        // For a plain variable the ordinary action walk can assign any
-        // literal. It needs no witness from the finite layout.
-        return Ok(None);
-    }
     let env = Env::default();
     let guard = ops::narrowed(cx, states, |cx| predicate(cx, update.guard, &env))?;
     let domain = crate::property::infer::layout_domain(cx)?;
@@ -251,6 +245,12 @@ pub(super) fn read(
     let unset = cx.manager.not(&flag)?;
     let potential = cx.manager.conjunction(&[states.clone(), guard, unset])?;
     if matches!(atom.test, Test::Enabled(_)) {
+        if matches!(cx.ir.expr(update.field), Expr::Var { .. }) {
+            // Assign the literal to this variable, keeping the others
+            // fixed. This witnesses every guard-true change, even when
+            // the literal is outside the finite layout.
+            return Ok(Some(Truth::State(potential)));
+        }
         // Include witnesses excluded by a state or action constraint. A
         // miss in this projection calls for a wider layout, never FALSE.
         let satisfying = cx.manager.and(&domain, &flag)?;
