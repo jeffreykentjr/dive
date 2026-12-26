@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Bounded symbolic checks can return multiple independently replayed counterexamples. Use `--max-error N` and optionally `--view NAME` to distinguish paths by their observations.
+
 - Use `dive check --strategy symbolic-path --path-bound N --simulate` to sample one validated path. Replay it with `--seed` and the reported number.
 
 - `dive check --strategy symbolic-path --example-trace FILE` saves a validated execution even when the bounded check succeeds.

@@ -204,6 +204,7 @@ impl Paths {
                 out.push(trace);
             } else {
                 row.insert("path_depth", prefix.len() - 1)
+                    .insert("completed_bounds", Json::Array(Vec::new()))
                     .insert("model_proved", false);
                 self.first = Some((row, trace));
             }
@@ -246,6 +247,12 @@ fn failing(
     if let Some(deadlock) = deadlock {
         let stuck = cx.manager.and(&safe, deadlock)?;
         if !cx.manager.is_false(&stuck) {
+            // As in the single-path check, a sibling successor can
+            // encounter an undefined invariant while expanding the layer.
+            if !cx.model.invariant_partials.is_empty() {
+                let successors = schedule::forward(cx, &safe)?;
+                cx.model.check_invariant_partials(cx.manager, &successors)?;
+            }
             failures.push((Ending::Deadlock, stuck));
             let enabled = cx.manager.not(deadlock)?;
             safe = cx.manager.and(&safe, &enabled)?;
