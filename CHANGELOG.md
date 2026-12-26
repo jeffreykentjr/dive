@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- In symbolic invariants, the default profile counts a record and a tuple of different domain sizes as distinct members of a two-element set literal.
 - Symbolic, path and compiled checks can report a confirmed evaluation error when counting two incomparable literal elements in an invariant.
 - Symbolic and compiled searches can report a confirmed error reached on an inferred layout, including an out-of-bounds function or sequence read.
 - Compiled search reports a confirmed evaluation error with its TLC exit status. A canceled check leaves the trace destination untouched.

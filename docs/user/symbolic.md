@@ -394,8 +394,12 @@ For an invariant that takes the cardinality of a set written with two terms,
 the default profile can confirm an error such as
 `Cardinality({TRUE, 1}) = 2`. This also works for pairs with integer
 first fields. In `Cardinality({<<x, TRUE>>, <<1, 3>>}) = 2`, only `x = 1`
-requires comparing the incompatible second fields. The TLC profile
-can still refuse these mixed sets.
+requires comparing the incompatible second fields. A record and a tuple
+with different domain sizes are always distinct. For example,
+`Cardinality({[a |-> 1, b |-> 2], <<1>>})` is two. Both terms still
+have to be defined. Reversing their order does not change the count
+([D-009](../tlc-differences.md#d-009-comparisons-that-tlc-refuses-although-tla-answers-them)). The TLC profile
+can refuse these mixed sets.
 
 For a single pure search, Core checks the original model up to the
 failing layer and its outgoing steps. A confirmed failure gives

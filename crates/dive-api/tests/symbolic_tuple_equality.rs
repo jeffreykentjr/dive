@@ -43,6 +43,74 @@ Inv == /\ x \in 0..1
     Ok(())
 }
 
+/// D-009. Comparing the field names with the tuple indices is unnecessary
+/// when the number of arguments already distinguishes the functions.
+#[test]
+fn the_count_distinguishes_functions_by_domain_size() -> Checked {
+    use dive_api::symbolic::{PathReceipt, Status, Strategy};
+    for strategy in [
+        Strategy::Symbolic,
+        Strategy::compiled(1),
+        Strategy::symbolic_path(vec![4], None, PathReceipt::default()),
+    ] {
+        for compat in [false, true] {
+            let (status, row) = symbolic_golden::check(
+                "literal-set-history-primary",
+                "UncoveredRecordProducer",
+                strategy.clone(),
+                compat,
+            )?;
+            if compat {
+                assert_eq!(status, Status::Unsupported, "{row:?}");
+            } else {
+                assert_eq!(status, Status::Success, "{row:?}");
+                if !matches!(strategy, Strategy::SymbolicPath { .. }) {
+                    for key in ["generated", "distinct", "depth"] {
+                        assert_eq!(
+                            row.get(key),
+                            Some(&dive_api::symbolic::Json::from(3_u64)),
+                            "{row:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_size_difference_does_not_skip_a_record_field() -> Checked {
+    use dive_api::symbolic::Status;
+    for (name, terms, expected) in [
+        ("reverse", "<<1,x>>, [a |-> x]", Status::Success),
+        ("empty", "[a |-> x], <<>>", Status::Success),
+        ("equal", "[a |-> 0], <<x>>", Status::Unsupported),
+        ("partial", r"[a |-> 1 \div (1-x)], <<>>", Status::Violation),
+    ] {
+        let (_, status, row) = symbolic_golden::inline(
+            &format!("domain-size-{name}"),
+            &format!(
+                r"---- MODULE Model ----
+EXTENDS Naturals, FiniteSets
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+Next == x' = 1 - x
+Inv == Cardinality({{{terms}}})=2
+====
+"
+            ),
+            "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\n",
+        )?;
+        assert_eq!(status, expected, "{name}: {row:?}");
+        if name == "partial" {
+            symbolic_golden::evaluation(status, &row, 76, true);
+        }
+    }
+    Ok(())
+}
+
 /// An unequal integer prefix decides the comparison in either order.
 /// A shared prefix still requires comparable second fields.
 #[test]
