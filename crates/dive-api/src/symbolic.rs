@@ -299,7 +299,7 @@ fn internal(message: impl Into<String>) -> ExportError {
 /// Whether evaluating `root` in `ir` can reach an instance substitution or
 /// a substituted declaration: through its subexpressions, the definitions
 /// it uses and their bodies.
-fn reaches_substitution(ir: &Ir, root: ExprId) -> bool {
+fn reaches_substitution(m: &dive_model::Model, ir: &Ir, root: ExprId) -> bool {
     use dive_ir::{Expr, OpRef};
     let mut seen = vec![false; ir.defs().len()];
     let mut exprs = vec![root];
@@ -326,9 +326,12 @@ fn reaches_substitution(ir: &Ir, root: ExprId) -> bool {
                 && !*hit
             {
                 *hit = true;
-                // The TLA+ body of a Java override is never evaluated.
-                if ir.def(d).std.is_none() {
-                    exprs.push(ir.def(d).body);
+                // As in specialization, neither a Java override nor a
+                // configured value evaluates the original definition.
+                let def = ir.def(d);
+                if def.std.is_none() && !(def.params.is_empty() && m.evaluator.is_value_override(d))
+                {
+                    exprs.push(def.body);
                 }
             }
         }
@@ -401,7 +404,7 @@ fn role(
     let expr = exported.written.get(&p.expr).copied().unwrap_or(p.expr);
     // A role found under an instance keeps its substitutions in its scope.
     // They cannot change its value once nothing it evaluates reads one.
-    if !def.params.is_empty() || reaches_substitution(&exported.ir, expr) {
+    if !def.params.is_empty() || reaches_substitution(m, &exported.ir, expr) {
         if let Some(why) = &exported.unspecialized
             && def.params.is_empty()
         {
