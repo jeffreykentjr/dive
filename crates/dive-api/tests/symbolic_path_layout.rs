@@ -515,3 +515,80 @@ fn a_function_of_a_symbolic_sequence_agrees_with_core() -> Checked {
     assert!(model.contains("Cost[r.q] < 4"));
     agrees_on_violation(&folder, &model, cfg, 5)
 }
+
+/// A function on exactly 1..n is a tuple. Keep a fixed map on its
+/// original layout until assigning a tuple requires a sequence layout.
+#[test]
+fn functions_used_as_bounded_logs_grow_and_shrink() -> Checked {
+    let folder = Folder::new("function-log")?;
+    let template = r"---- MODULE Model ----
+EXTENDS Integers, Sequences
+VARIABLE f
+Init == f = INITIAL
+Next == ACTION
+Inv == PROPERTY_TEST
+====
+";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    for (initial, step, good, bad, count, violated) in [
+        (
+            r"[i \in 1..1 |-> <<>>]",
+            r"Len(f) < 3 /\ f' = Append(f, <<>>)",
+            "Len(f) <= 3",
+            "Len(f) < 3",
+            3_u64,
+            3_u64,
+        ),
+        (
+            r"[i \in {} |-> 1]",
+            r"Len(f) < 3 /\ f' = Append(f, Len(f))",
+            "Len(f) <= 3",
+            "Len(f) < 3",
+            4_u64,
+            4_u64,
+        ),
+        (
+            r"[i \in {3,1,2} |-> i]",
+            r"Len(f) > 0 /\ f' = Tail(f)",
+            r"Len(f) = 0 \/ Head(f) = 4 - Len(f)",
+            r"Len(f) = 0 \/ Head(f) <= 2",
+            4_u64,
+            3_u64,
+        ),
+    ] {
+        let module = template.replace("INITIAL", initial).replace("ACTION", step);
+        for (prop, expected) in [(good, Status::Success), (bad, Status::Violation)] {
+            let module = module.replace("PROPERTY_TEST", prop);
+            std::fs::write(folder.file("Model.tla"), &module)?;
+            std::fs::write(folder.file("Model.cfg"), cfg)?;
+            for strategy in [
+                Strategy::Symbolic,
+                Strategy::compiled(1),
+                Strategy::symbolic_path(vec![5], None, PathReceipt::default()),
+            ] {
+                let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+                let mut request =
+                    CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+                request.proof_key = symbolic::ProofKey::None;
+                let (status, row) = folder.run(request)?;
+                assert_eq!(status, expected, "{module} {row:?}");
+                if status == Status::Violation {
+                    assert_eq!(
+                        row.get("trace_validated"),
+                        Some(&Json::from(true)),
+                        "{row:?}"
+                    );
+                    let key = if bounded { "path_depth" } else { "depth" };
+                    let depth = if bounded { violated - 1 } else { violated };
+                    assert_eq!(row.get(key), Some(&Json::from(depth)), "{row:?}");
+                    folder.replay()?;
+                } else if !bounded {
+                    for key in ["generated", "distinct", "depth"] {
+                        assert_eq!(row.get(key), Some(&Json::from(count)), "{row:?}");
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}

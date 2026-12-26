@@ -104,6 +104,13 @@ fn visit(
             let split = record::split(cx, fields, value, path, guard)?;
             let value = split.as_ref().unwrap_or(value);
             let Value::Function(values) = value else {
+                if guard.is_some()
+                    && let Value::Atom(choices) = value
+                    && !choices.0.is_empty()
+                    && choices.0.keys().all(|key| matches!(key, Key::Tuple(_)))
+                {
+                    crate::path::InferredPathDialect::tuple_assignment(cx, path);
+                }
                 return Err(Error::refusal("function domain mismatch"));
             };
             require(
@@ -128,7 +135,8 @@ fn visit(
             set_field(cx, layout, members, path, guard, out)
         }
         Value::Sequence(layout) => {
-            let Some(sequence) = structural::as_sequence(cx, value)? else {
+            let value = crate::eval::records::tuple_of(cx, value.clone())?;
+            let Some(sequence) = structural::as_sequence(cx, &value)? else {
                 return Err(Error::refusal("scalar assignment outside finite layout"));
             };
             sequence_field(cx, layout, &sequence, path, guard, out)

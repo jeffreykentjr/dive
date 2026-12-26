@@ -54,6 +54,15 @@ pub type Escapes = OrderedMap<String, Vec<Key>>;
 /// inferred Init layout`, `no initial values for inferred layout`, those of
 /// [`value_layout`] and [`join_layout`], the walk's refusals, or a stop.
 pub fn initial_layout(cx: &mut Cx<'_>) -> Result<Types, Error> {
+    initial_layout_with_sequences(cx, &std::collections::BTreeSet::new())
+}
+
+/// Read a function assigned to a variable in `sequences` as its tuple
+/// when its actual domain is exactly 1..n and all its entries are scalars.
+pub(crate) fn initial_layout_with_sequences(
+    cx: &mut Cx<'_>,
+    sequences: &std::collections::BTreeSet<String>,
+) -> Result<Types, Error> {
     let init = cx.model.doc.init;
     // A product too large to enumerate, for a dialect that then builds it
     // as a predicate: each variable's bound joins the layouts of the values
@@ -107,7 +116,17 @@ pub fn initial_layout(cx: &mut Cx<'_>) -> Result<Types, Error> {
             "incomplete inferred Init layout",
         )?;
         for (var, value) in values.iter() {
-            let bound = value_layout(cx, value)?;
+            let bound = if cx
+                .model
+                .names
+                .get(var.index())
+                .is_some_and(|name| sequences.contains(name))
+            {
+                let tuple = crate::eval::records::tuple_of(cx, value.clone())?;
+                value_layout(cx, &tuple)?
+            } else {
+                value_layout(cx, value)?
+            };
             let joined = match found.get(var) {
                 Some(known) => join_layout(cx, known, &bound)?,
                 None => bound,

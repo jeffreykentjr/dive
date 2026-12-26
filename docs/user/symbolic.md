@@ -668,6 +668,13 @@ excludes every initial state there is no behavior: after their invariants are
 checked, the row is `success` with `distinct: 0`, as TLC reports, and no
 induction step is run.
 
+A function on exactly `1..n` can grow or shrink like any other sequence.
+For example, after `q = [i \in 1..2 |-> i]` in `Init`, a bounded log can use
+`q' = Append(q, v)`. When inferring a layout from assignments, the checker
+tries a fixed function first. If a step assigns a tuple that cannot fit,
+the checker tries a sequence layout for that variable. A domain such as
+`{1, 3}` has a gap and does not describe a sequence.
+
 When the path checker infers a layout, it starts with the values `Init`
 assigns and grows the layout, one trial at a time, by the values a reachable
 step leaves it for. A variable or function cell that holds
