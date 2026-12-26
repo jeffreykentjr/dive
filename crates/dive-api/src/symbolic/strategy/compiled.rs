@@ -244,6 +244,9 @@ fn inferred(
         result
     });
     match answered {
+        // The layout bound successfully. Keep the reached layer for
+        // independent confirmation of this failure in the source model.
+        Err(error @ Error::ReachedPartial { .. }) => Err(error),
         Err(error) if error.is_unsupported() && !search_refused => Err(refusal),
         done => done.map(|(mut row, status, trace)| {
             row.insert("layout", INFERRED_LAYOUT);

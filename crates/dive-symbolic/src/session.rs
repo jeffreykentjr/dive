@@ -370,6 +370,9 @@ impl Session {
         self.previous_whole = None;
         self.layout_name = None;
         let (mut row, trace) = match inferred::search(input, options.image_threads, &self.limits) {
+            // The layout bound successfully. Keep the reached layer for
+            // independent confirmation of this failure in the source model.
+            Err(error @ Error::ReachedPartial { .. }) => return Err(error),
             Err(error) if error.is_unsupported() => return Err(refusal),
             done => done?,
         };
