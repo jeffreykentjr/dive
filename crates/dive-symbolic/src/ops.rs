@@ -206,7 +206,7 @@ pub fn set_key(cx: &mut Cx<'_>, set: &Members) -> Result<Key, Error> {
     Ok(Key::Subset(pyrepr::sorted(live)?))
 }
 
-/// Represent a ground set or a record with ground set fields as one
+/// Represent a ground set or a record with finite set fields as one
 /// element of another set. Other values keep their representation.
 ///
 /// # Errors

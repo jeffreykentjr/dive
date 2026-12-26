@@ -21,7 +21,7 @@ use crate::input::Profile;
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::ordered::OrderedMap;
-use crate::pyrepr::Key;
+use crate::pyrepr::{self, Key};
 use crate::value::{Atom, Enumeration, Function, FunctionSpace, Members, RecordSpace, Value};
 
 /// The most alternatives a record or record set may have.
@@ -80,7 +80,59 @@ pub fn record(
     Ok(Atom(items).into())
 }
 
-/// A record containing a ground set, read as a single member of a
+/// One key per distinct set value. Each branch fixes both presence
+/// and absence, so a proper subset never names the same choice. Splitting
+/// only the alternatives that can hold also handles correlated fields.
+fn set_field(cx: &mut Cx<'_>, set: &Members) -> Result<Value, Error> {
+    let live = set.items.iter().filter_map(|(key, when)| {
+        if cx.manager.is_false(when) {
+            None
+        } else {
+            Some(key.clone())
+        }
+    });
+    let keys = pyrepr::sorted(live)?;
+    ops::comparable([keys.iter()])?;
+    let mut choices = vec![(Vec::new(), cx.manager.constant(true))];
+    for key in keys {
+        let present = set
+            .items
+            .get(&key)
+            .ok_or_else(|| Error::Bug("missing set field member".to_owned()))?;
+        if cx.manager.is_true(present) {
+            for (elements, _) in &mut choices {
+                elements.push(key.clone());
+            }
+            continue;
+        }
+        let absent = cx.manager.not(present)?;
+        let mut next = Vec::new();
+        for (mut elements, when) in choices {
+            let excluded = cx.manager.and(&when, &absent)?;
+            let included = cx.manager.and(&when, present)?;
+            if !cx.manager.is_false(&excluded) {
+                next.push((elements.clone(), excluded));
+            }
+            if !cx.manager.is_false(&included) {
+                elements.push(key.clone());
+                next.push((elements, included));
+            }
+            require(
+                next.len() <= 1 << ops::SUBSET_ALPHABET,
+                "set field exceeds 4096 alternatives",
+            )?;
+        }
+        choices = next;
+    }
+    Ok(Atom::from_iter(
+        choices
+            .into_iter()
+            .map(|(members, when)| (Key::Subset(members), when)),
+    )
+    .into())
+}
+
+/// A record containing a set, read as a single member of a
 /// family of messages. Keep each field's condition on the record so a
 /// choice of sender cannot change which set that sender contributed.
 pub(crate) fn record_element(cx: &mut Cx<'_>, function: &Function) -> Result<Option<Value>, Error> {
@@ -95,10 +147,7 @@ pub(crate) fn record_element(cx: &mut Cx<'_>, function: &Function) -> Result<Opt
             return Ok(None);
         };
         let item = match value {
-            Value::Members(set) => {
-                let key = ops::set_key(cx, set)?;
-                Atom::from_iter([(key, cx.manager.constant(true))]).into()
-            }
+            Value::Members(set) => set_field(cx, set)?,
             Value::Bool(flag) => ops::boolean_atom(cx, flag)?,
             Value::Atom(_) => value.clone(),
             _ => return Ok(None),
