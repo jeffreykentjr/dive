@@ -126,3 +126,21 @@ fn property_proofs_track_tlc() -> Checked {
         },
     )
 }
+
+#[test]
+fn configured_invariants_are_inductive_only_for_the_safe_transition() -> Checked {
+    let safe = golden(CORPUS, SAFE)?;
+    let bad = golden(CORPUS, MUTANT)?;
+    assert_eq!(safe["verdict"], "success");
+    assert_eq!(bad["verdict"], "safety-violation");
+    for strategy in [Strategy::occupancy(None), Strategy::Symbolic] {
+        let original = request(SAFE, strategy.clone(), Mode::ProveInductive);
+        let proof = run(&original, &safe["exit_code"])?;
+        assert_eq!(proof["proof"], "inductive-safety");
+        let edited = request(MUTANT, strategy, Mode::ProveInductive);
+        let rejected = run(&edited, &Value::from(3))?;
+        assert_eq!(rejected["proof"], "inconclusive", "{rejected}");
+        assert!(rejected["failed_obligation"].is_string(), "{rejected}");
+    }
+    Ok(())
+}
