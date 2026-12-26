@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic and bounded path checks can report a reached comparison between incompatible scalar kinds. A skipped comparison or membership in an empty set no longer forces a refusal.
 - Symbolic and bounded path searches report a confirmed evaluation error with its TLC exit status and a replayed trace when available. Unconfirmed failures keep their named refusal.
 - Symbolic, bounded path and compiled searches report a failed `ASSUME` in a pure behavior model with its TLC error class and exit 10.
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.

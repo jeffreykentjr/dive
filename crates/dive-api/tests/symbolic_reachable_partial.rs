@@ -354,7 +354,7 @@ fn confirmed_reached_failures_match_the_pinned_tlc_codes() -> Checked {
     let golden = root.join("golden/tlc-2026.10.06.014338").join(spec);
     let dir = Folder::new("confirmed", "", "")?;
     let module = corpus.join("ReachedError.tla");
-    for name in ["Initial", "Later", "Lookup", "Choice", "BadStep"] {
+    for name in ["Initial", "Later", "Lookup", "Choice", "BadStep", "Mixed"] {
         let cfg = corpus.join(format!("{name}.cfg"));
         let source = Revision::new(module.clone(), cfg.clone());
         let oracle: serde_json::Value =
@@ -395,6 +395,82 @@ fn confirmed_reached_failures_match_the_pinned_tlc_codes() -> Checked {
                         Replay::Default
                     },
                 )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The selected predicate is undefined only when there is an actual
+/// comparison to make. A guarded expression and an empty filter can avoid
+/// it entirely.
+#[test]
+fn incompatible_scalars_fail_only_when_compared() -> Checked {
+    for (name, predicate, expected) in [
+        ("boolean", r"x=0 \/ x=TRUE", Status::Violation),
+        ("reversed", r"x=0 \/ TRUE=x", Status::Violation),
+        ("string", r#"x=0 \/ x # "s""#, Status::Violation),
+        (
+            "live-filter",
+            r#"x \notin {v \in {"s"} : x=1}"#,
+            Status::Violation,
+        ),
+        (
+            "empty-filter",
+            r#"x \notin {v \in {"s"} : FALSE}"#,
+            Status::Success,
+        ),
+        ("disabled", r"x<2 \/ x=TRUE", Status::Success),
+        (
+            "conditional",
+            r#"x \notin (IF x>1 THEN {"s"} ELSE {})"#,
+            Status::Success,
+        ),
+        ("initial", "x = TRUE", Status::Unsupported),
+        (
+            "heterogeneous",
+            r#"x=0 \/ x \in {1,"s"}"#,
+            Status::Unsupported,
+        ),
+    ] {
+        let module = modulus(TOGGLE).replace("6 % (2 - x) # 5", predicate);
+        let folder = Folder::new(name, &module, &format!("{CFG}INVARIANT Safe\n"))?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ] {
+            for compat_tlc in [false, true] {
+                let mut request = folder.request(strategy.clone(), Mode::Search);
+                request.compat_tlc = compat_tlc;
+                let (status, row) = folder.run(request)?;
+                assert_eq!(status, expected, "{name} {compat_tlc}: {row:?}");
+                match expected {
+                    Status::Violation => {
+                        crate::symbolic_golden::evaluation(status, &row, 76, true);
+                        assert_eq!(text(&row, "error_class"), "TLC_INVARIANT_EVALUATION_FAILED");
+                        let word = json(&serde_json::from_slice(&std::fs::read(
+                            folder.file("word.json"),
+                        )?)?);
+                        symbolic::validate_trace(
+                            &Revision::new(folder.file("Model.tla"), folder.file("Model.cfg")),
+                            &word,
+                            if compat_tlc {
+                                Replay::Tlc
+                            } else {
+                                Replay::Default
+                            },
+                        )?;
+                    }
+                    Status::Unsupported => {
+                        let reason = if name == "initial" {
+                            "mixed-type equality"
+                        } else {
+                            "incomparable finite values"
+                        };
+                        assert_eq!(text(&row, "reason"), reason, "{name}: {row:?}");
+                    }
+                    _ => {}
+                }
             }
         }
     }

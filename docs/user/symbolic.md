@@ -379,6 +379,12 @@ The search checks these failures only where an execution reaches the
 operator. It still reads the invariants of a successor excluded by a
 `CONSTRAINT`. An unreachable failure leaves the answer unchanged.
 
+For equalities and membership tests between different scalar kinds
+(integer, Boolean and string), a check stops only where the operands are
+compared. For example, `x = 0 \/ x \in {"s"}` can reach an error when
+an integer `x` changes from 0 to 1. An empty set has no elements to
+compare. A set containing several kinds of elements can still be refused.
+
 For a single pure search, Core checks the original model up to the
 failing layer and its outgoing steps. A confirmed failure gives
 `evaluation-error` with `error_class`, `tlc_code` and `tlc_exit_status`.
