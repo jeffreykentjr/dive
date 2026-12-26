@@ -175,14 +175,6 @@ pub(super) fn failed_assumption(
     revision: &Revision,
     profile: dive_symbolic::Profile,
 ) -> Result<Option<String>, ExportError> {
-    Ok(assumption_failure(&assumption_model(revision, profile)?))
-}
-
-/// Bind the same sources and profile for a check of the original assumptions.
-pub(super) fn assumption_model(
-    revision: &Revision,
-    profile: dive_symbolic::Profile,
-) -> Result<Model, ExportError> {
     let (module, config) = (&revision.module, &revision.config);
     let analysis = dive_sema::analyze_file(module, &super::search_options(revision))
         .map_err(|error| io(module, &error))?;
@@ -191,8 +183,9 @@ pub(super) fn assumption_model(
     let cfg = dive_config::parse_with(&text, reading)
         .into_config()
         .ok_or_else(|| rejected("invalid model configuration"))?;
-    dive_model::bind_reachable(lower(&analysis)?, &cfg, &binding)
-        .map_err(|error| rejected(format!("{error:?}")))
+    let model = dive_model::bind_reachable(lower(&analysis)?, &cfg, &binding)
+        .map_err(|error| rejected(format!("{error:?}")))?;
+    Ok(assumption_failure(&model))
 }
 
 fn representation_observer(model: &Model) -> Option<StdOp> {

@@ -85,7 +85,7 @@ fn check(
     watch: &Watch,
 ) -> Result<Checked, Error> {
     let input = match super::symbolic::export(request, revision) {
-        Ok(input) => input,
+        Ok(bound) => bound.input,
         Err(Error::Refusal(reason)) => {
             return Ok(Checked::Core(
                 reason.strip_prefix(FRONTEND).unwrap_or(&reason).to_owned(),

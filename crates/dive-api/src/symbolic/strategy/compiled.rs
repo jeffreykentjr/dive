@@ -150,7 +150,7 @@ fn check(
     watch: &Watch,
 ) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
     let limits = watch.limits();
-    let input = read_and_bind(
+    let source = read_and_bind(
         revision,
         InputFormat::Safety,
         request.profile(),
@@ -163,21 +163,22 @@ fn check(
     )
     .map_err(|error| Error::refusal(format!("{FRONTEND}{}", error.message())))?;
     limits.check()?;
+    let input = &source.input;
     // Without a named layout the bind reads TypeInvariant, or else the
     // first configured invariant that declares one.
     let mut manager = Manager::new(limits)?;
     let mut bound = match lower::bind(
         &mut manager,
-        &input,
+        input,
         request.type_invariant.as_deref(),
         limits,
     ) {
         Err(refusal) if refusal.is_unsupported() => {
-            if let Some(row) = super::assumption(&input, revision, &refusal) {
+            if let Some(row) = super::assumption(&source, &refusal) {
                 limits.check()?;
                 return Ok((row, Status::Violation, None));
             }
-            return inferred(request, revision, workers, watch, &input, refusal);
+            return inferred(request, revision, workers, watch, input, refusal);
         }
         bound => bound?,
     };

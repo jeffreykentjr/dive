@@ -1,10 +1,9 @@
-//! `ASSUME` and a safety `SPECIFICATION` under `finite-induction` and
-//! `occupancy` and symbolic searches: a true assumption is checked and passed over, a false or
-//! unevaluable one ends the check as it ends `dive check`.
+//! An `ASSUME` under a safety `SPECIFICATION` can fail before the search.
+//! Verify that the first failed premise ends the check.
 
 use std::path::PathBuf;
 
-use dive_api::symbolic::{CheckRequest, Outcome, PathReceipt, Status, Strategy, check};
+use dive_api::symbolic::{CheckRequest, Outcome, PathReceipt, Revision, Status, Strategy, check};
 use serde_json::Value;
 
 type Checked = Result<(), Box<dyn std::error::Error>>;
@@ -147,5 +146,42 @@ fn behavior_models_report_the_first_assumption_that_fails() -> Checked {
         )?;
         assert_eq!(status, Status::Success, "{name}: {row}");
     }
+    Ok(())
+}
+
+/// Each revision checks its own premises in both profiles, including after
+/// a successful first check that reads the same constant.
+#[test]
+fn a_recheck_reports_its_own_failed_assumption() -> Checked {
+    let folder = std::env::temp_dir().join(format!("dive-assume-edit-{}", std::process::id()));
+    std::fs::create_dir_all(&folder)?;
+    let module = folder.join("Machines.tla");
+    let config = folder.join("Machines.cfg");
+    let edit = folder.join("Edit.cfg");
+    std::fs::write(&module, MACHINES.replace("ASSUMPTION", "Limit = 2"))?;
+    std::fs::write(&config, CONFIG)?;
+    std::fs::write(&edit, CONFIG.replace("Limit = 2", "Limit = 1"))?;
+    for compat_tlc in [false, true] {
+        let mut request = CheckRequest::new(module.clone(), config.clone(), Strategy::Symbolic);
+        request.compat_tlc = compat_tlc;
+        request.revisions.push(Revision::new(&module, &edit));
+        let mut rows = Vec::new();
+        let outcome = check(&request, &mut |row| rows.push(row.clone()))?;
+        assert_eq!(outcome, Outcome::Done(Status::Violation), "{rows:?}");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            rows[0]
+                .get("verdict")
+                .and_then(dive_api::symbolic::Json::as_str),
+            Some("success")
+        );
+        assert_eq!(
+            rows[1]
+                .get("error_class")
+                .and_then(dive_api::symbolic::Json::as_str),
+            Some("TLC_ASSUMPTION_FALSE")
+        );
+    }
+    std::fs::remove_dir_all(folder)?;
     Ok(())
 }

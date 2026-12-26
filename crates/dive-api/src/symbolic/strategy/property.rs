@@ -59,7 +59,8 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
         let started = Instant::now();
         let module = printed(index, &revision.module);
         let config = printed(index, &revision.config);
-        let input = export(request, revision).map_err(|error| settle(&watch, error))?;
+        let bound = export(request, revision).map_err(|error| settle(&watch, error))?;
+        let input = &bound.input;
         let mut options = options.clone();
         let step = (|| {
             watch.limits().check()?;
@@ -75,11 +76,11 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
                 });
                 options.verify_predicate = Some(bytes);
             }
-            engine.step(&input, &options)
+            engine.step(input, &options)
         })()
         .map_err(|error| settle(&watch, error));
         if let Err(error) = &step
-            && let Some(mut row) = super::assumption(&input, revision, error)
+            && let Some(mut row) = super::assumption(&bound, error)
         {
             watch
                 .limits()

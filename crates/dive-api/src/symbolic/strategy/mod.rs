@@ -12,20 +12,19 @@ pub(super) mod symbolic;
 
 /// A refusal may be a failed premise. Check the source assumptions in order
 /// with Core before reporting it. Only a false premise or an actual evaluation
-/// error decides the check. A limit, a missing feature or a changed file that
-/// no longer binds cannot turn a refusal into a violation.
+/// error decides the check. A limit or missing feature cannot turn a refusal
+/// into a violation.
 fn assumption(
-    input: &dive_symbolic::SymbolicInput,
-    revision: &super::Revision,
+    bound: &super::BoundInput,
     error: &dive_symbolic::Error,
 ) -> Option<dive_symbolic::Row> {
     use dive_eval::{AssumptionOutcome, ErrorClass};
 
-    if input.assumptions.is_empty() || !error.is_unsupported() {
+    if !error.is_unsupported() {
         return None;
     }
-    let model = super::finite::assumption_model(revision, input.profile).ok()?;
-    if dive_runtime::admission::effectful(&model) {
+    let model = bound.assumptions.as_deref()?;
+    if dive_runtime::admission::effectful(model) {
         return None;
     }
     let (class, message) = match model.check_assumptions() {

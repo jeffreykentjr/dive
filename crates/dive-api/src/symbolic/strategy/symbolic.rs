@@ -80,7 +80,7 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
         let started = Instant::now();
         let module = printed(index, &revision.module);
         let config = printed(index, &revision.config);
-        let input = match export(request, revision) {
+        let bound = match export(request, revision) {
             Ok(input) => input,
             Err(error) => {
                 let error = settle(&watch, error);
@@ -108,17 +108,21 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
                 return Ok(Outcome::Done(error.status()));
             }
         };
+        let input = &bound.input;
         let mut options = options.clone();
-        let step = (|| {
-            watch.limits().check()?;
-            if let Some(path) = &request.verify_predicate {
-                options.verify_predicate = Some(read_predicate(path)?);
-            }
-            engine.step(&input, &options)
-        })()
-        .map_err(|error| settle(&watch, error));
+        watch
+            .limits()
+            .check()
+            .map_err(|error| settle(&watch, error))?;
+        if let Some(path) = &request.verify_predicate {
+            options.verify_predicate =
+                Some(read_predicate(path).map_err(|error| settle(&watch, error))?);
+        }
+        let step = engine
+            .step(input, &options)
+            .map_err(|error| settle(&watch, error));
         if let Err(error) = &step
-            && let Some(mut row) = super::assumption(&input, revision, error)
+            && let Some(mut row) = super::assumption(&bound, error)
         {
             watch
                 .limits()
@@ -204,7 +208,7 @@ pub(super) fn options(request: &CheckRequest) -> Result<Options, Error> {
 pub(super) fn export(
     request: &CheckRequest,
     revision: &Revision,
-) -> Result<dive_symbolic::SymbolicInput, Error> {
+) -> Result<super::super::BoundInput, Error> {
     let searches = request.revisions.len() == 1
         && request.mode == Mode::Search
         && !request.refine_domains
