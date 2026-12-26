@@ -121,8 +121,8 @@ fn explain(
         .map_err(|e| Error::refusal(e.to_string()))?;
     let doc = TraceDoc::from_json(&validate::to_value(&json).map_err(Error::refusal)?)
         .map_err(Error::refusal)?;
-    let witness = dive_trace::Trace::decode(model.model(), &doc)
-        .map_err(|e| Error::refusal(e.to_string()))?;
+    let witness =
+        dive_trace::Trace::decode(model.model(), &doc).map_err(|e| Error::refusal(e.detail))?;
     induction::validate(
         model.model(),
         &witness.states,
