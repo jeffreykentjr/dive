@@ -8,8 +8,8 @@
 //! `x' = e` and `x' \in S` at the top level and inside disjuncts next to
 //! the guard. `IsPrefix` reads as its `SequencesExt` definition, and Core
 //! gives the same answers for it and for that definition on every model
-//! here, in both profiles. An operator the evaluator does not implement, a
-//! guard that reads an unassigned next-state value or is not Boolean, and
+//! here, in both profiles. A non-sequence passed to `Contains`, a guard
+//! that reads an unassigned next-state value or is not Boolean, and
 //! elements of different kinds refuse by name. The differential ladder
 //! compares the same models with the Python engine
 //! (`scripts/symbolic/differential/corpus/FIX1560p.toml`).
