@@ -928,7 +928,7 @@ fn closed_value(value: &Value, depth: usize, work: &mut usize) -> bool {
                 })
             }
         }
-        _ => false,
+        Value::BigInt(_) => false,
     }
 }
 
