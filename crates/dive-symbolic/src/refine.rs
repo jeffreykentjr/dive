@@ -52,6 +52,7 @@ use crate::pyjson::Json;
 use crate::pyrepr::{self, Key};
 use crate::recheck;
 use crate::report::{Count, Row};
+use crate::schedule::Forward;
 use crate::search;
 use crate::session::{Flow, Mode, Options, Session, Step};
 use crate::value::{Members, Value};
@@ -645,41 +646,38 @@ fn refined_reachability(cx: &mut Cx<'_>) -> Result<(Row, Option<Trace>), Error> 
         (reached, frontier, depth) = (closed, open, resume.depth);
         cx.resumed = true;
     }
+    let mut forward = Some(Forward::default());
     while !cx.manager.is_false(&frontier) {
-        depth += 1;
-        match search::first_violation(cx, &frontier) {
-            Ok(None) => {}
-            Ok(Some(_)) => return search::step(cx),
+        match layer(cx, forward.as_mut(), &reached, &frontier, &violating) {
+            Ok(Some((closed, open))) => {
+                reached = closed;
+                frontier = open;
+                depth += 1;
+            }
+            Ok(None) => {
+                drop(forward);
+                return search::step(cx);
+            }
+            Err(Error::Stopped(StopReason::NodeBudget { .. })) if forward.is_some() => {
+                // The schedule holds relations between layers. Release
+                // them and retry the same frontier one action at a time.
+                forward = None;
+                cx.manager.collect_garbage();
+            }
             Err(error) => {
                 if matches!(error, Error::Grow(_)) {
                     cx.resume = Some(Resume {
                         reached,
                         frontier,
-                        depth: depth - 1,
+                        depth,
                         layout: cx.model.layout.clone(),
                     });
                 }
                 return Err(error);
             }
         }
-        let mut successors = cx.manager.constant(false);
-        for (guard, parts) in search::actions(cx)? {
-            let emitted = search::image(cx, &frontier, &guard, &parts)?;
-            let bad = cx.manager.and(&emitted, &violating)?;
-            // Core reads the invariants of every emission, excluded ones
-            // too; the layered search refuses or reports in its order.
-            if !cx.manager.is_false(&bad)
-                || cx.model.meets_invariant_partials(cx.manager, &emitted)?
-            {
-                return search::step(cx);
-            }
-            let admitted = cx.manager.and(&emitted, &constraint)?;
-            successors = cx.manager.or(&successors, &admitted)?;
-        }
-        let unseen = cx.manager.not(&reached)?;
-        frontier = cx.manager.and(&successors, &unseen)?;
-        reached = cx.manager.or(&reached, &frontier)?;
     }
+    drop(forward);
     let symmetry = cx.model.symmetry;
     let initial_generated = cx.model.initial_generated.clone();
     let counts = dialect::counts(cx, &reached, symmetry, &initial_generated)?;
@@ -698,6 +696,51 @@ fn refined_reachability(cx: &mut Cx<'_>) -> Result<(Row, Option<Trace>), Error> 
         false,
     )?;
     Ok((row, None))
+}
+
+/// Check *all* emissions before applying the state constraint. A
+/// violation or a possible evaluation error needs the ordered search.
+fn admit(cx: &mut Cx<'_>, emitted: &Bdd, violating: &Bdd) -> Result<Option<Bdd>, Error> {
+    let bad = cx.manager.and(emitted, violating)?;
+    if !cx.manager.is_false(&bad) || cx.model.meets_invariant_partials(cx.manager, emitted)? {
+        return Ok(None);
+    }
+    Ok(Some(cx.manager.and(emitted, &cx.model.constraint)?))
+}
+
+/// Intersection distributes over union. Check and constrain one image
+/// per layer using the same schedule as exhaustive search. Without a
+/// schedule, filter each action separately before taking the union.
+fn layer(
+    cx: &mut Cx<'_>,
+    forward: Option<&mut Forward>,
+    reached: &Bdd,
+    frontier: &Bdd,
+    violating: &Bdd,
+) -> Result<Option<(Bdd, Bdd)>, Error> {
+    if search::first_violation(cx, frontier)?.is_some() {
+        return Ok(None);
+    }
+    let successors = if let Some(plan) = forward {
+        let emitted = plan.image(cx, frontier)?;
+        let Some(admitted) = admit(cx, &emitted, violating)? else {
+            return Ok(None);
+        };
+        admitted
+    } else {
+        let mut joined = cx.manager.constant(false);
+        for (guard, parts) in search::actions(cx)? {
+            let emitted = search::image(cx, frontier, &guard, &parts)?;
+            let Some(admitted) = admit(cx, &emitted, violating)? else {
+                return Ok(None);
+            };
+            joined = cx.manager.or(&joined, &admitted)?;
+        }
+        joined
+    };
+    let unseen = cx.manager.not(reached)?;
+    let next = cx.manager.and(&successors, &unseen)?;
+    Ok(Some((cx.manager.or(reached, &next)?, next)))
 }
 
 /// The guarded effects of `left` that `right` does not cover, with the
