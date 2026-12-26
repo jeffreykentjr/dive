@@ -167,6 +167,23 @@ impl Evaluator {
     /// ```
     #[must_use]
     pub fn split_filter_origin(&self, value: &Value) -> Option<(DefId, ExprId)> {
+        let (def, expr, args) = self.split_filter_parameters(value)?;
+        args.is_empty().then_some((def, expr))
+    }
+
+    /// The original filter expression and the scalar parameter values of
+    /// its defining frame, in declaration order. A thunk, enclosing frame,
+    /// substitution or composite argument prevents this handoff.
+    ///
+    /// ```
+    /// # fn inspect(eval: &dive_eval::Evaluator, value: &dive_value::Value) {
+    /// if let Some((def, _, args)) = eval.split_filter_parameters(value) {
+    ///     assert_eq!(eval.ir().def(def).params.len(), args.len());
+    /// }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn split_filter_parameters(&self, value: &Value) -> Option<(DefId, ExprId, Vec<Value>)> {
         use crate::env::{StateRef, control};
         use crate::lazy::Filter;
         use dive_ir::{Effects, Level};
@@ -185,7 +202,6 @@ impl Evaluator {
             || dynamic.at.is_some()
             || dynamic.cut.is_some()
             || frame.parent.is_some()
-            || frame.slots.iter().any(|sv| !matches!(sv, Sv::Unset))
         {
             return None;
         }
@@ -207,12 +223,24 @@ impl Evaluator {
         let blocked = Effects::IMPURE
             .union(Effects::OPEN)
             .union(Effects::USES_ENABLED);
-        (def.scope == DefScope::TopLevel
-            && def.params.is_empty()
-            && node.level == Level::Constant
-            && !node.effects.intersects(blocked)
-            && matches!(node.expr, Expr::SetFilter { .. }))
-        .then_some((frame.def, filter.node))
+        let (params, locals) = frame.slots.split_at_checked(def.params.len())?;
+        if def.scope != DefScope::TopLevel
+            || def.params.iter().any(|param| param.arity != 0)
+            || locals.iter().any(|slot| !matches!(slot, Sv::Unset))
+            || node.level != Level::Constant
+            || node.effects.intersects(blocked)
+            || !matches!(node.expr, Expr::SetFilter { .. })
+        {
+            return None;
+        }
+        let args = params
+            .iter()
+            .map(|slot| match slot {
+                Sv::Val(v) if !matches!(v, Value::Set(_) | Value::Fcn(_)) => Some(v.clone()),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some((frame.def, filter.node, args))
     }
 
     /// Resolves a known user operator for non-evaluating context analysis.

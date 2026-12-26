@@ -261,6 +261,12 @@ Inline == Act({n \in Nat : n = 1}) \/ Act({n \in Nat : n = 0})
 Multi(s) == (0 \in s /\ Step) \/ (0 \in s /\ x = 1 /\ x' = 8)
 Both == Multi({n \in Nat : n = 1}) \/ Multi({n \in Nat : n = 0})
 Reverse == Multi({n \in Nat : n = 0}) \/ Multi({n \in Nat : n = 1})
+Capture(m) == Multi({n \in Nat : n = m})
+Captured == Capture(1) \/ Capture(0)
+Give(s,m) == (m = 1 /\ 0 \in s /\ Step) \/ (0 \in s /\ m = 1 /\ x = 1 /\ x' = 8)
+Take(m,flag) == Give({n \in Nat : flag /\ n = m}, 1)
+Shadow == Take(0, TRUE)
+RejectBoth == Take(0, FALSE) \/ Take(1, TRUE)
 Still(s) == (0 \in s /\ Step) \/ (0 \in s /\ UNCHANGED x)
 Stutter == Still({n \in Nat : TRUE})
 Bad == x < 8
@@ -293,8 +299,11 @@ fn split_actions_keep_distinct_lazy_arguments() -> Result<(), Box<dyn std::error
         ("Both", 4, 4),
         ("Reverse", 4, 4),
         ("Stutter", 6, 3),
+        ("Captured", 4, 4),
+        ("Shadow", 4, 4),
+        ("RejectBoth", 1, 1),
     ] {
-        let multi = matches!(next, "Both" | "Reverse");
+        let multi = matches!(next, "Both" | "Reverse" | "Captured" | "Shadow");
         let violation = multi || matches!(next, "First" | "Inline");
         let property = if multi { "Bad" } else { "Small" };
         let mut cfg = format!(
@@ -372,6 +381,7 @@ ByName == Act({n \in Nat : TRUE}, Alias)
 Two == Branch({n \in Nat : TRUE})
 Capture(m) == Branch({n \in Nat : n = m})
 Captured == Capture(0)
+Composite == Capture(<<0>>)
 ViaConst == Branch({n \in Nat : n = K})
 ViaDef == Branch({n \in Nat : n = Alias})
 Read(key) == Print(key, 1)
@@ -387,6 +397,7 @@ ViaStd == Branch({n \in Nat : n = TLCGet("config")})
         ("ByName", "Effect", 1, false),
         ("Two", "Pure", 2, false),
         ("Captured", "Pure", 2, false),
+        ("Composite", "Pure", 2, false),
         ("ViaConst", "Effect", 2, false),
         ("ViaDef", "Effect", 2, false),
         ("ViaStd", "Pure", 2, false),
@@ -425,6 +436,11 @@ ViaStd == Branch({n \in Nat : n = TLCGet("config")})
                     assert_eq!(
                         model.evaluator.split_filter_origin(&value).is_some(),
                         next == "Two",
+                        "{next} with {target}"
+                    );
+                    assert_eq!(
+                        model.evaluator.split_filter_parameters(&value).is_some(),
+                        matches!(next, "Two" | "Captured"),
                         "{next} with {target}"
                     );
                 }
