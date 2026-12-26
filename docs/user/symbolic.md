@@ -388,6 +388,10 @@ is independently replayed, including a successor rejected by a failing
 is unconfirmed or replay fails, the check keeps the operator's named
 refusal. `auto` hands such a model to Core.
 
+When a search infers its finite layout from `Init`, it can confirm a
+reached error on that layout too. For example, an out-of-bounds sequence
+read on a successor can report exit 76 even without a `TypeInvariant`.
+
 The other exact routes check the states they reason about: a recheck its
 reused layers too, `--prove-inductive` its candidate, named induction its
 candidate's states and every legal state for the invariants, and

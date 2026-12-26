@@ -435,3 +435,14 @@ fn an_asymmetric_read_through_a_padded_model_value_index_is_refused() -> Checked
     }
     Ok(())
 }
+
+/// None of these checks declares a layout. A reached error during the
+/// inferred search takes precedence over the missing type invariant.
+#[test]
+fn inferred_search_preserves_the_reached_layer_for_replay() -> Checked {
+    use crate::symbolic_golden::reached_error_matches_tlc;
+    for name in ["NestedFcnState", "SeqStateIndex", "RecordOfFcnState"] {
+        reached_error_matches_tlc("function-state-invariant-errors", name)?;
+    }
+    reached_error_matches_tlc("comparison-receiver-primary", "NextDivZero")
+}
