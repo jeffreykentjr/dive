@@ -859,7 +859,7 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
                 let member = function.0.get(key).ok_or_else(|| {
                     Error::Bug("a record without a field of its domain".to_owned())
                 })?;
-                let term = cx.nested(|cx| contains(cx, member, field))?;
+                let term = cx.nested(|cx| records::field_membership(cx, member, field))?;
                 inside = cx.manager.and(&inside, &term)?;
             }
             cx.manager.and(&domain, &inside)

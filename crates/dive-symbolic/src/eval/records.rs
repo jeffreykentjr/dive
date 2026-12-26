@@ -510,6 +510,31 @@ pub fn component(cx: &mut Cx<'_>, tuples: &Atom, index: &Key) -> Result<Value, E
     Ok(Atom(result).into())
 }
 
+/// A message key stores a positional function as one tuple. Restore
+/// its domain and members to check it against a function field without
+/// enumerating the field's entire function space.
+pub(crate) fn field_membership(
+    cx: &mut Cx<'_>,
+    member: &Value,
+    field: &Value,
+) -> Result<Bdd, Error> {
+    if let (Value::Atom(atom), Value::FunctionSpace(_)) = (member, field) {
+        let mut alternatives = atom.0.iter();
+        if let (Some((Key::Tuple(items), guard)), None) = (alternatives.next(), alternatives.next())
+            && cx.manager.is_true(guard)
+        {
+            let mut function = Function::default();
+            for (index, key) in items.iter().enumerate() {
+                let position = i64::try_from(index + 1)
+                    .map_err(|_| Error::Bug("a tuple longer than the integer range".to_owned()))?;
+                function.0.insert(Key::Int(position), ops::atom(cx, key)?);
+            }
+            return ops::contains(cx, &function.into(), field);
+        }
+    }
+    ops::contains(cx, member, field)
+}
+
 /// The length `n` of a domain whose keys are exactly the integers `1..n`
 /// (`0` for the empty domain), or `None`.
 fn indices<'k>(keys: impl Iterator<Item = &'k Key>) -> Option<usize> {
