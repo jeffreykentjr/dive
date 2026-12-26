@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"W1","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"Named instance operators without substitutions now lower as plain definitions (#2202)","slice":"W1","entries":[
 {"answers":[{"depth":1,"distinct":4,"encoding":"whole-values","generated":12,"invariants":["TypeInvariant","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"whole-fresh","tlc":[{"depth":1,"distinct":4,"generated":12,"verdict":"success"}]},
 {"answers":[{"depth":1,"distinct":4,"encoding":"whole-values","generated":12,"invariants":["TypeInvariant"],"reused":false,"verdict":"success"}],"exit":0,"id":"whole-no-deadlock","tlc":[{"depth":1,"distinct":4,"generated":12,"verdict":"success"}]},
 {"answers":[{"depth":1,"encoding":"whole-values","ending":{"kind":"invariant","name":"Bad"},"length":1,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"whole-bad","tlc":[{"length":1,"property":"Bad","verdict":"safety-violation"}]},
@@ -22,7 +22,7 @@
 {"answers":[{"reason":"incomparable finite values","verdict":"unsupported"}],"exit":3,"id":"whole-incomparable-set-int"},
 {"answers":[{"reason":"incomparable finite values","verdict":"unsupported"}],"exit":3,"id":"whole-incomparable-alphabet"},
 {"answers":[{"reason":"incomplete action","verdict":"unsupported"}],"exit":3,"id":"whole-lazy-incomplete"},
-{"answers":[{"reason":"unsupported finite-value definition L!Zero","verdict":"unsupported"}],"exit":3,"id":"whole-definition-instance"},
+{"answers":[{"depth":1,"encoding":"whole-values","ending":{"kind":"invariant","name":"Bad"},"length":1,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"whole-definition-instance","tlc":[{"length":1,"property":"Bad","verdict":"safety-violation"}]},
 {"answers":[{"reason":"unsupported finite-value definition Z","verdict":"unsupported"}],"exit":3,"id":"whole-definition-recursive"},
 {"answers":[{"depth":3,"ending":{"kind":"invariant","name":"Bad"},"length":3,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"whole-exact-integers","tlc":[{"verdict":"overflow"}],"unconfirmed":"D-004: dive integers are exact; TLC overflows 32 bits."}
 ]}

@@ -943,7 +943,9 @@ feature:
 - an `INSTANCE` substitution the strategies cannot write out. Each instance
   is read as if written out by hand, as `InChan` and `OutChan` in InnerFIFO
   are, whether it binds names to variables, constants, other expressions or
-  operators. A binding that reads a parameter of the instance, as in
+  operators. A named copy such as `I!F` also works when the module has
+  nothing to substitute, including with `CONSTANT I!F <- G`.
+  A binding that reads a parameter of the instance, as in
   `I(p) == INSTANCE M WITH x <- p`, a substituted read under `ENABLED`,
   recursive or `LET` definitions under an instance, and more than 1,024
   written-out definitions are refused;
