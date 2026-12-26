@@ -49,6 +49,21 @@ INIT Init
 NEXT Next
 INVARIANT TypeInvariant
 """
+WHOLE = r"""---- MODULE Whole ----
+VARIABLE item
+TypeInvariant == item \in [members: SUBSET {"a","b"}, stage: {"set","empty"}]
+Init == /\ TypeInvariant
+        /\ item = [members |-> {}, stage |-> "empty"]
+Next == /\ item.stage = "empty"
+        /\ item' = [members |-> {"b"}, stage |-> "set"]
+Bounded == item.members # {"a", "b"}
+====
+"""
+WHOLE_CFG = """INIT Init
+NEXT Next
+INVARIANTS TypeInvariant Bounded
+CHECK_DEADLOCK FALSE
+"""
 MACHINES = """---- MODULE Machines ----
 CONSTANT Ids
 VARIABLE mode
@@ -220,6 +235,7 @@ class Smoke:
 
     def run(self) -> None:
         self.receipts()
+        self.whole_values()
         self.machines()
         self.bounded()
         self.receipts_proofs()
@@ -242,6 +258,10 @@ class Smoke:
                    equal("completed_bounds.0.admitted_states", 7))
         self.check("proof", self.symbolic("--verify-predicate", "closed.json", "--time-limit", "10s"), 0,
                    equal("proof", "inductive-safety"), absent("distinct"))
+        self.check("tlc-profile", self.symbolic("--compat=tlc"), 0, equal("profile", "tlc"), *success(8, 21, 4))
+        self.check("direct", self.symbolic("--prove-inductive"), 0,
+                   equal("proof", "inductive-safety"), absent("distinct"))
+        self.path_proof()
         self.write("OnlyEmpty.cfg", RECEIPTS_CFG + "INVARIANT Empty\n")
         self.check("edit-session", self.symbolic("--refine-domains", "--recheck", "Receipts.tla", "Receipts.cfg",
                                                  "--recheck", "Receipts.tla", "OnlyEmpty.cfg"), INVARIANT,
@@ -262,6 +282,27 @@ class Smoke:
                    equal("depth", 2), equal("ending.name", "Empty"))
         self.check("false-row-native", self.symbolic("--exit-codes", "native"), 10, truthy("trace_validated"),
                    equal("ending.name", "Empty"))
+
+    def path_proof(self) -> None:
+        args = ["check", "Receipts.tla", "--strategy", "symbolic-path", "--path-bound", "2",
+                "--output", "json", "--k-induction"]
+        proof = [equal("verdict", "inductive-safety"), equal("model_proved", True), equal("induction.bound", 2),
+                 equal("induction.base", "unsat"), equal("induction.step", "unsat"), absent("trace")]
+        self.check("path-proof", [*args, "2", "--write-path-receipt", "path.json"], 0, *proof)
+        verify = ["--verify-path-receipt", "path.json"]
+        self.check("path-recheck", [*args, "2", *verify], 0, *proof, equal("receipt_rechecked", True))
+        self.check("path-wrong-k", [*args, "1", *verify], 2,
+                   ("receipt bound query mismatch", lambda row: "bound query" in field(row, "reason")))
+
+    def whole_values(self) -> None:
+        args = ["check", "Whole.tla", "--strategy", "symbolic", "--output", "json"]
+        self.write("Whole.tla", WHOLE)
+        self.write("Whole.cfg", WHOLE_CFG)
+        self.check("whole", [*args, "--write-predicate", "whole.json"], 0,
+                   equal("encoding", "whole-values"), *success(2, 2, 2))
+        self.check("whole-recheck", [*args, "--verify-predicate", "whole.json"], 0,
+                   equal("encoding", "whole-values"), equal("proof", "inductive-safety"),
+                   equal("authorized_closure", False), absent("distinct"))
 
     def occupancy(self, *extra: str) -> list[str]:
         return ["check", "Machines.tla", "--strategy", "occupancy", "--output", "json", *extra]
