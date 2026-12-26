@@ -2489,6 +2489,27 @@ struct Expander<'a> {
 }
 
 impl Expander<'_> {
+    /// Rendering a lazy set can enumerate it before its action ever runs.
+    /// The startup name identifies the exact parameter without forcing it.
+    /// Pick the first name in IR order when several refer to the same set.
+    fn label_value(&self, value: &Value) -> String {
+        if let Value::Set(set) = value
+            && set.exceeds_startup_enumeration(self.core.ctx)
+            && let Some((_, def)) =
+                self.core
+                    .startup
+                    .iter()
+                    .zip(self.core.ir.defs())
+                    .find(|(cell, def)| {
+                        !def.name.is_empty()
+                            && matches!(cell.get(), Some(Value::Set(s)) if s.ptr_eq(set))
+                    })
+        {
+            return def.name.clone();
+        }
+        dive_value::print::to_tlc_string_lenient(value, self.core.ctx)
+    }
+
     fn push(
         &mut self,
         expr: ExprId,
@@ -2510,10 +2531,7 @@ impl Expander<'_> {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
-        let values: Vec<String> = params
-            .iter()
-            .map(|(_, v)| dive_value::print::to_tlc_string_lenient(v, self.core.ctx))
-            .collect();
+        let values: Vec<String> = params.iter().map(|(_, v)| self.label_value(v)).collect();
         let id = self.first_id + self.out.len();
         self.out.push(Action {
             owner: self.core.ir.clone(),
