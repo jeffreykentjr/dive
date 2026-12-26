@@ -402,15 +402,13 @@ pub(crate) fn typed_model(key: &Key) -> bool {
 /// can reject an ill-typed candidate. A constructed set can hide one of
 /// these in a branch or an operand. Literal sets and intervals, even
 /// empty ones, can be checked directly over the keys they enumerate.
-fn membership_kinds(keys: &OrderedMap<Key, Bdd>, set: &Members) -> Result<(), Error> {
+pub(crate) fn typed_domain(keys: &OrderedMap<Key, Bdd>, set: &Members) -> Result<(), Error> {
     if set.enumeration != Enumeration::Reducible && keys.keys().any(typed_model) {
         return Err(Error::refusal(
             "typed model membership without a known element type",
         ));
     }
-    let mut comparison = Comparison::default();
-    comparison.admit(keys.keys())?;
-    comparison.admit(set.items.keys())
+    Ok(())
 }
 
 /// The typed kinds of a key.
@@ -810,7 +808,8 @@ pub fn subset(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error
     let (Value::Members(a), Value::Members(b)) = (left, right) else {
         return Err(Error::refusal("subset of non-set"));
     };
-    membership_kinds(&a.items, b)?;
+    typed_domain(&a.items, b)?;
+    comparable([a.items.keys(), b.items.keys()])?;
     let absent = cx.manager.constant(false);
     let mut inside = cx.manager.constant(true);
     for (key, when) in a.items.iter() {
@@ -923,7 +922,8 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
             let (Value::Members(set), Value::Atom(atom)) = (space, value) else {
                 return Err(Error::refusal("membership kind"));
             };
-            membership_kinds(&atom.0, set)?;
+            typed_domain(&atom.0, set)?;
+            comparable([atom.0.keys(), set.items.keys()])?;
             // The Python engine reads each term through `boolean`, which
             // every dialect leaves alone on a Boolean expression.
             let absent = cx.manager.constant(false);

@@ -2327,6 +2327,15 @@ pub fn builtin(
             let (Value::Members(left), Value::Members(right)) = (&a, &b) else {
                 return Err(Error::refusal("set operation kind"));
             };
+            // Intersection and difference can test the members of a
+            // literal against a product before normalizing their result.
+            // Check the operands while the original domains are visible.
+            if op != BuiltinOp::Cup {
+                ops::typed_domain(&left.items, right)?;
+                if op == BuiltinOp::Cap {
+                    ops::typed_domain(&right.items, left)?;
+                }
+            }
             ops::comparable([left.items.keys(), right.items.keys()])?;
             let absent = cx.manager.constant(false);
             let mut items = OrderedMap::new();

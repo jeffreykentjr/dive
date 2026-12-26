@@ -736,5 +736,21 @@ Inv == CONDITION
             }
         }
     }
+    let hidden = source.replace("CONDITION", "TRUE").replace(
+        "Init == x = A",
+        r"Init == x = A /\ x \notin (({} \X {1}) \cap {x})",
+    );
+    std::fs::write(&module, hidden)?;
+    let request = CheckRequest::new(module, config, Strategy::Symbolic);
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    assert_eq!(outcome, Outcome::Done(Status::Unsupported), "{rows:?}");
+    assert_eq!(
+        rows.first()
+            .and_then(|row| row.get("reason"))
+            .and_then(Json::as_str),
+        Some("typed model membership without a known element type"),
+        "{rows:?}"
+    );
     Ok(())
 }
