@@ -235,12 +235,7 @@ fn split_occurrences_still_cross_the_plan_fold_budget() -> Result<(), Box<dyn st
     Ok(())
 }
 
-/// Keep a filter over Nat lazy even when its split action has the same
-/// expression and parameter slots as another occurrence with a different
-/// argument. A regression here fails without allocating an enormous set.
-#[test]
-fn split_actions_keep_distinct_lazy_arguments() -> Result<(), Box<dyn std::error::Error>> {
-    let source = r"---- MODULE SplitSets ----
+const SPLIT_SETS: &str = r"---- MODULE SplitSets ----
 EXTENDS Naturals
 CONSTANT K
 VARIABLE x
@@ -263,8 +258,21 @@ Configured == Act(K)
 Redirect == Act(Alias)
 Local == Act(LET L == Accept IN L)
 Inline == Act({n \in Nat : n = 1}) \/ Act({n \in Nat : n = 0})
+Multi(s) == (0 \in s /\ Step) \/ (0 \in s /\ x = 1 /\ x' = 8)
+Both == Multi({n \in Nat : n = 1}) \/ Multi({n \in Nat : n = 0})
+Reverse == Multi({n \in Nat : n = 0}) \/ Multi({n \in Nat : n = 1})
+Still(s) == (0 \in s /\ Step) \/ (0 \in s /\ UNCHANGED x)
+Stutter == Still({n \in Nat : TRUE})
+Bad == x < 8
 Small == x < 2
 ====";
+
+/// Keep a filter over Nat lazy even when its split action has the same
+/// expression and parameter slots as another occurrence with a different
+/// argument. A regression here fails without allocating an enormous set.
+#[test]
+fn split_actions_keep_distinct_lazy_arguments() -> Result<(), Box<dyn std::error::Error>> {
+    let source = SPLIT_SETS;
     let dir = std::env::temp_dir().join(format!("dive-split-sets-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let file = dir.join("SplitSets.tla");
@@ -282,13 +290,19 @@ Small == x < 2
         ("Redirect", 3, 3),
         ("Local", 3, 3),
         ("Inline", 3, 3),
+        ("Both", 4, 4),
+        ("Reverse", 4, 4),
+        ("Stutter", 6, 3),
     ] {
-        let violation = matches!(next, "First" | "Inline");
+        let multi = matches!(next, "Both" | "Reverse");
+        let violation = multi || matches!(next, "First" | "Inline");
+        let property = if multi { "Bad" } else { "Small" };
         let mut cfg = format!(
             "CONSTANT K <- Accept\nCONSTANT Alias <- Accept\nINIT Init\nNEXT {next}\nCHECK_DEADLOCK FALSE\n"
         );
         if violation {
-            cfg.push_str("INVARIANT Small\n");
+            use std::fmt::Write;
+            writeln!(cfg, "INVARIANT {property}")?;
         }
         std::fs::write(&config, &cfg)?;
         for compat_tlc in [false, true] {
@@ -306,9 +320,13 @@ Small == x < 2
             assert_eq!(status, if violation { 12 } else { 0 }, "{next}: {doc}");
             assert_eq!(doc["statistics"]["generated"], generated, "{next}");
             assert_eq!(doc["statistics"]["distinct"], distinct, "{next}");
-            assert_eq!(doc["statistics"]["depth"], distinct, "{next}");
+            assert_eq!(
+                doc["statistics"]["depth"],
+                if multi { 3 } else { distinct },
+                "{next}"
+            );
             if violation {
-                assert_eq!(doc["property"], "Small");
+                assert_eq!(doc["property"], property);
                 let model = SpecModel::from_source(
                     "SplitSets.tla",
                     source,
@@ -352,6 +370,10 @@ Branch(s) == (0 \in s /\ x' = 0) \/ (1 \in s /\ x' = 1)
 One == Act({n \in Nat : TRUE}, K)
 ByName == Act({n \in Nat : TRUE}, Alias)
 Two == Branch({n \in Nat : TRUE})
+Capture(m) == Branch({n \in Nat : n = m})
+Captured == Capture(0)
+ViaConst == Branch({n \in Nat : n = K})
+ViaDef == Branch({n \in Nat : n = Alias})
 ====";
     let analysis =
         dive_sema::analyze_source("Bindings.tla", source, &dive_sema::Options::default());
@@ -362,6 +384,9 @@ Two == Branch({n \in Nat : TRUE})
         ("One", "Effect", 1, false),
         ("ByName", "Effect", 1, false),
         ("Two", "Pure", 2, false),
+        ("Captured", "Pure", 2, false),
+        ("ViaConst", "Effect", 2, false),
+        ("ViaDef", "Effect", 2, false),
     ] {
         let cfg = dive_config::parse(&format!(
             "INIT Init\nNEXT {next}\nCONSTANT K <- {target}\nCONSTANT Alias <- {target}\n"
@@ -374,6 +399,28 @@ Two == Branch({n \in Nat : TRUE})
         ] {
             let model = dive_model::bind(ir.clone(), &cfg, &opts).expect("bind");
             assert_eq!(model.actions.len(), leaves);
+            if let [first, second] = &model.actions[..] {
+                assert_ne!(first.id(), second.id());
+                assert_ne!(first.expr(), second.expr());
+                assert_ne!(first.label(), second.label());
+                for action in [first, second] {
+                    let slot = dive_ir::LocalRef {
+                        up: 0,
+                        slot: dive_ir::Slot(0),
+                    };
+                    let value = model.evaluator.scope_slot(&action.scope(), slot);
+                    let value = match value {
+                        dive_eval::SlotView::Value(value) => Some(value),
+                        _ => None,
+                    }
+                    .expect("bound filter");
+                    assert_eq!(
+                        model.evaluator.split_filter_origin(&value).is_some(),
+                        next == "Two",
+                        "{next} with {target}"
+                    );
+                }
+            }
             for action in &model.actions {
                 assert_eq!(
                     action.compilation_predicate().0 != action.expr(),

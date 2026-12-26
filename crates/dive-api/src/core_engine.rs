@@ -1087,7 +1087,9 @@ fn compile_plan(
     let compiled = if debugger.is_some() {
         dive_core::compile::compile_debug(&h, Arc::clone(&store), core_opts)
     } else {
-        dive_core::compile(&h, Arc::clone(&store), core_opts)
+        dive_core::compile::compile_with_split_filters(&h, Arc::clone(&store), core_opts, |v| {
+            model.evaluator.split_filter_origin(v)
+        })
     };
     match compiled {
         Ok(plan) => Ok((store, plan, compile_started.elapsed())),

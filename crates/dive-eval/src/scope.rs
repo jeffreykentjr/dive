@@ -152,6 +152,56 @@ pub enum SlotView {
 }
 
 impl Evaluator {
+    /// The exact origin of a closed filter allocated by this evaluator
+    /// during action splitting. An empty frame of the returned definition
+    /// suffices to evaluate the expression again. Never consult a foreign
+    /// provider's callbacks or inspect elements of the set.
+    ///
+    /// ```
+    /// # fn inspect(eval: &dive_eval::Evaluator, value: &dive_value::Value) {
+    /// if let Some((def, expr)) = eval.split_filter_origin(value) {
+    ///     assert!(eval.ir().def(def).params.is_empty());
+    ///     assert_eq!(eval.ir().node(expr).level, dive_ir::Level::Constant);
+    /// }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn split_filter_origin(&self, value: &Value) -> Option<(DefId, ExprId)> {
+        use crate::env::{StateRef, control};
+        use crate::lazy::Filter;
+        use dive_ir::{Effects, Level};
+
+        let Value::Set(set) = value else { return None };
+        let owner: &dyn std::any::Any = set.as_deferred()?.as_ref();
+        let filter = owner.downcast_ref::<Filter>()?;
+        let frame = &filter.env.frame;
+        let dynamic = &filter.env.dynamic;
+        if !Arc::ptr_eq(&self.core, &filter.core)
+            || !matches!(filter.st.s0, StateRef::Empty)
+            || !matches!(filter.st.s1, StateRef::Empty)
+            || filter.st.control != control::CLEAR
+            || dynamic.subst.is_some()
+            || dynamic.change_slot.is_some()
+            || dynamic.at.is_some()
+            || dynamic.cut.is_some()
+            || frame.parent.is_some()
+            || frame.slots.iter().any(|sv| !matches!(sv, Sv::Unset))
+        {
+            return None;
+        }
+        let def = self.core.ir.def(frame.def);
+        let node = self.core.ir.node(filter.node);
+        let blocked = Effects::IMPURE
+            .union(Effects::OPEN)
+            .union(Effects::USES_ENABLED);
+        (def.scope == DefScope::TopLevel
+            && def.params.is_empty()
+            && node.level == Level::Constant
+            && !node.effects.intersects(blocked)
+            && matches!(node.expr, Expr::SetFilter { .. }))
+        .then_some((frame.def, filter.node))
+    }
+
     /// Resolves a known user operator for non-evaluating context analysis.
     ///
     /// Preserves its lexical parent and dynamic substitution context. Each

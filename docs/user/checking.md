@@ -28,6 +28,9 @@ in the module. The action label can show the set's name, as in `Move(Big)`.
 For a single action such as `Move(s) == f \in s /\ Step`, Core can also
 compile the original call with a pure, constant-level inline filter or
 configuration substitution. Its label may show the filter's source location.
+When `Move` splits into several actions, a pure inline filter with no captured
+bindings can stay lazy in each action. Each branch keeps its own label and
+contributes its successors in the original order.
 If keeping a large argument lazy would repeat an effect or change the split,
 Core can report an unsupported split argument. An operation that needs
 every element can still run out of memory.

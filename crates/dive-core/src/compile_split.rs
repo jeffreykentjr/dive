@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use super::{
-    Action, Compiler, DefId, Error, ExprId, FOLD_BUDGET, FOLD_FUEL, G, GNode, Node, Role, Slot,
+    Action, Compiler, DefId, Error, ExprId, FOLD_BUDGET, FOLD_FUEL, G, GNode, Node, Role, Sb, Slot,
 };
 
 struct SplitBody {
@@ -44,16 +44,34 @@ impl Compiler<'_> {
         FOLD_BUDGET.saturating_sub(self.stats.fold_fuel + self.shared_fold_fuel)
     }
 
+    /// A large split parameter retains the binder's exact value for replay.
+    /// Compile its source in the original empty context for each leaf.
+    pub(super) fn split_binding(&mut self, value: &dive_value::Value) -> Option<Sb> {
+        if let Some(def) = self.split_constant(value) {
+            return Some(Sb::SplitConstant(def));
+        }
+        let (def, expr) = self.filter?(value)?;
+        let frame = self.ir.defs().get(def.index())?;
+        let node = self.ir.nodes().get(expr.index())?;
+        if frame.scope != dive_ir::DefScope::TopLevel
+            || !frame.params.is_empty()
+            || !matches!(node.expr, dive_ir::Expr::SetFilter { .. })
+            || node.level != dive_ir::Level::Constant
+            || node.effects.intersects(dive_ir::Effects::IMPURE)
+        {
+            return None;
+        }
+        let env = self.new_env(def, None);
+        Some(Sb::SplitFilter { expr, env })
+    }
+
     /// The binder passed the startup value itself to a split action.
     /// Reuse the normal definition fallback only for the same allocation,
     /// never by comparing or hashing a possibly enormous set.
-    pub(super) fn split_constant(&self, value: &dive_value::Value) -> Option<DefId> {
+    fn split_constant(&self, value: &dive_value::Value) -> Option<DefId> {
         let dive_value::Value::Set(set) = value else {
             return None;
         };
-        if !set.exceeds_startup_enumeration(self.h.ctx) {
-            return None;
-        }
         self.h
             .precomputed
             .iter()
