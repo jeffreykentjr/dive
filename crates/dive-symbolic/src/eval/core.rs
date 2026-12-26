@@ -1009,7 +1009,7 @@ pub fn fcn_apply(
     let function = eval::eval(cx, fcn, env, assigned)?;
     if !matches!(
         function,
-        Value::Function(_) | Value::Atom(_) | Value::Sequence(_)
+        Value::Function(_) | Value::Sparse(_) | Value::Atom(_) | Value::Sequence(_)
     ) {
         return Err(Error::refusal("function application"));
     }
@@ -1025,6 +1025,9 @@ pub fn fcn_apply(
 pub fn apply_value(cx: &mut Cx<'_>, function: Value, argument: &Value) -> Result<Value, Error> {
     let function = match function {
         Value::Function(function) => function,
+        Value::Sparse(map) => {
+            return by_index(cx, argument, |cx, key| super::sparse::read(cx, &map, key));
+        }
         Value::Atom(tuples) => {
             return by_index(cx, argument, |cx, key| {
                 super::records::component(cx, &tuples, key)

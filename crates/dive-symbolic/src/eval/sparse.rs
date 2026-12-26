@@ -1,0 +1,102 @@
+//! Integer functions whose domains depend on the state. Missing keys
+//! are distinct from any result the function can return.
+
+use std::rc::Rc;
+
+use crate::bdd::Bdd;
+use crate::error::{Error, require};
+use crate::model::Cx;
+use crate::ops;
+use crate::ordered::OrderedMap;
+use crate::pyrepr::Key;
+use crate::value::{Atom, SparseFunction, Value};
+
+use super::structural;
+
+const NON_INTEGER: &str = "varying function domain with noninteger keys";
+
+/// Whether a function operand needs to retain a condition per key.
+pub(super) fn varies(value: &Value) -> bool {
+    match value {
+        Value::Sparse(_) => true,
+        Value::Sequence(sequence) => sequence.len.0.len() > 1,
+        Value::Atom(atom) => {
+            let mut lengths = atom.0.keys().filter_map(|key| match key {
+                Key::Tuple(items) => Some(items.len()),
+                _ => None,
+            });
+            lengths
+                .next()
+                .is_some_and(|first| lengths.any(|len| len != first))
+        }
+        _ => false,
+    }
+}
+
+/// Each alternative of the index gives a single present key.
+pub(super) fn singleton(keys: Vec<(Key, Bdd)>, value: &Value) -> Result<Value, Error> {
+    let mut entries = OrderedMap::new();
+    for (key, when) in keys {
+        require(key.as_integer().is_some(), NON_INTEGER)?;
+        entries.insert(key, (when, value.clone()));
+    }
+    Ok(Value::Sparse(Rc::new(SparseFunction(entries))))
+}
+
+/// A read under the condition of one index. A value chosen for a
+/// missing key can matter only where the partial operation fails.
+pub(super) fn read(cx: &mut Cx<'_>, map: &SparseFunction, key: &Key) -> Result<Value, Error> {
+    require(key.as_integer().is_some(), NON_INTEGER)?;
+    let (missing, result) = match map.0.get(key) {
+        Some((present, value)) => (cx.manager.not(present)?, value.clone()),
+        None => (cx.manager.constant(true), Atom::default().into()),
+    };
+    ops::partial(cx, &missing, "index outside finite function domain")?;
+    Ok(result)
+}
+
+/// The same representation for a fixed function or the positions of
+/// a sequence. No expansion into all possible tuples is needed.
+fn entries(cx: &mut Cx<'_>, value: &Value) -> Result<SparseFunction, Error> {
+    if let Value::Sparse(map) = value {
+        return Ok((**map).clone());
+    }
+    let mut out = SparseFunction::default();
+    if let Value::Function(map) = value {
+        for (key, item) in &map.0 {
+            require(key.as_integer().is_some(), NON_INTEGER)?;
+            out.0
+                .insert(key.clone(), (cx.manager.constant(true), item.clone()));
+        }
+        return Ok(out);
+    }
+    let Some(sequence) = structural::as_sequence(cx, value)? else {
+        return Err(Error::refusal(
+            "@@ requires integer functions for a varying domain",
+        ));
+    };
+    let Value::Members(domain) = structural::domain(cx, &sequence)? else {
+        return Err(Error::Bug("a sequence without a domain".to_owned()));
+    };
+    for ((key, when), item) in domain.items.iter().zip(&sequence.slots) {
+        out.0.insert(key.clone(), (when.clone(), item.clone()));
+    }
+    Ok(out)
+}
+
+/// The domain is the union. At a common candidate the left result
+/// takes precedence precisely where its key is present.
+pub(super) fn combine(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Value, Error> {
+    let mut out = entries(cx, left)?;
+    for (key, (also, item)) in entries(cx, right)?.0 {
+        if let Some((present, old)) = out.0.get_mut(&key) {
+            if !cx.manager.is_true(present) {
+                *old = cx.nested(|cx| ops::select(cx, present, old, &item))?;
+                *present = cx.manager.or(present, &also)?;
+            }
+        } else {
+            out.0.insert(key, (also, item));
+        }
+    }
+    Ok(Value::Sparse(Rc::new(out)))
+}

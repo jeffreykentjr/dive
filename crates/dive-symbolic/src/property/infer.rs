@@ -245,6 +245,7 @@ pub fn value_layout(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Error> {
         Value::FunctionSpace(_)
         | Value::PowerSet(_)
         | Value::RecordSpace(_)
+        | Value::Sparse(_)
         | Value::IntegerUpdate(_)
         | Value::Sequence(_)
         | Value::SeqSpace(_) => Err(Error::refusal("unsupported value in inferred Init layout")),

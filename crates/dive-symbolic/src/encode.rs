@@ -105,7 +105,7 @@ fn visit(
             let value = split.as_ref().unwrap_or(value);
             let Value::Function(values) = value else {
                 let tuple = match value {
-                    Value::Sequence(_) => true,
+                    Value::Sequence(_) | Value::Sparse(_) => true,
                     Value::Atom(choices) => {
                         !choices.0.is_empty()
                             && choices.0.keys().all(|key| matches!(key, Key::Tuple(_)))
