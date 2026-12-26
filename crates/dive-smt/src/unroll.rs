@@ -1,8 +1,8 @@
 //! Transcripts for bounded checking and induction.
 //!
 //! A state is the symbolic value of each variable. The first state is chosen
-//! by declared symbols; a step grounds every branch over the members of its
-//! choice domains, so that "no successor" is a plain disjunction.
+//! by declared symbols. Finite action choices are grounded. Integer choices
+//! use free witnesses for transitions and existential guards for availability.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -123,7 +123,7 @@ impl<'a> Unroll<'a> {
     fn new(system: &'a System) -> Self {
         Self {
             eval: Eval::new(system),
-            script: "(set-logic QF_NIA)\n".to_owned(),
+            script: String::new(),
             checks: Vec::new(),
             places: Vec::new(),
             states: Vec::new(),
@@ -157,6 +157,11 @@ impl<'a> Unroll<'a> {
 
     fn done(mut self) -> Obligations {
         self.flush();
+        let header = format!("(set-logic {})\n", self.eval.script.logic());
+        self.script.insert_str(0, &header);
+        for (offset, _) in &mut self.places {
+            *offset += header.len();
+        }
         Obligations {
             script: self.script,
             checks: self.checks,
@@ -375,7 +380,17 @@ impl<'a> Unroll<'a> {
                 out.push(self.leaf(branch, prefix)?);
                 return Ok(());
             };
-            for elem in self.eval.members(choice.domain)? {
+            let elements = if integers(&self.eval, choice.domain).is_some() {
+                let (value, guard) = self.fresh(choice.domain)?;
+                vec![Elem {
+                    guard,
+                    value: Rc::new(value),
+                    datum: None,
+                }]
+            } else {
+                self.eval.members(choice.domain)?
+            };
+            for elem in elements {
                 let prefix = self.eval.script.and(prefix, &elem.guard);
                 let old = self.eval.binds.insert(choice.bind, elem.value);
                 let grounded = self.ground(branch, at + 1, &prefix, out);
@@ -391,21 +406,37 @@ impl<'a> Unroll<'a> {
         result
     }
 
-    fn successors(&mut self, reached: &str) -> Outcome<Vec<Instance>> {
+    fn successors(&mut self, reached: &str) -> Outcome<(Vec<Instance>, Option<Name>)> {
         let system = self.eval.system;
         let mut out = Vec::new();
+        let mut enabled = Vec::new();
         for branch in system.actions.iter().flat_map(|action| &action.branches) {
+            let first = out.len();
             self.ground(branch, 0, reached, &mut out)?;
+            if !system.check_deadlock {
+                continue;
+            }
+            if branch
+                .choices
+                .iter()
+                .any(|choice| integers(&self.eval, choice.domain).is_some())
+            {
+                // The free witness above may miss every enabled value.
+                // Rebuild just the guard under existential quantifiers.
+                enabled.push(
+                    self.eval
+                        .under(reached, |eval| available(eval, branch, 0))?,
+                );
+            } else {
+                enabled.extend(out[first..].iter().map(|instance| instance.enabled.clone()));
+            }
         }
-        Ok(out)
-    }
-
-    /// Whether a state that satisfies `reached` enables no instance.
-    fn stuck(&mut self, reached: &str, instances: &[Instance]) -> Name {
-        let enabled: Vec<Name> = instances.iter().map(|i| i.enabled.clone()).collect();
-        let any = self.eval.script.any(&enabled);
-        let none = self.eval.script.not(&any);
-        self.eval.script.and(reached, &none)
+        let stuck = system.check_deadlock.then(|| {
+            let any = self.eval.script.any(&enabled);
+            let none = self.eval.script.not(&any);
+            self.eval.script.and(reached, &none)
+        });
+        Ok((out, stuck))
     }
 
     /// Asserts that one instance is taken and returns the state it leads to.
@@ -493,6 +524,33 @@ impl<'a> Unroll<'a> {
     }
 }
 
+fn integers(eval: &Eval<'_>, domain: TermId) -> Option<Infinite> {
+    match eval.system.terms.get(domain) {
+        Some(Term::Infinite(set @ (Infinite::Nat | Infinite::Int))) => Some(*set),
+        _ => None,
+    }
+}
+
+/// Existentially close the entire guard, including finite choices
+/// dependent on an earlier integer. Only the transition uses the updates.
+fn available(eval: &mut Eval<'_>, branch: &Branch, at: usize) -> Outcome<Name> {
+    let Some(choice) = branch.choices.get(at) else {
+        return eval.truth(branch.guard);
+    };
+    if let Some(set) = integers(eval, choice.domain) {
+        return eval.integer_quantifier(choice.bind, set, false, |e| available(e, branch, at + 1));
+    }
+    let mut any = Script::truth(false);
+    for elem in eval.members(choice.domain)? {
+        let holds = eval.under(&elem.guard, |e| {
+            e.with(choice.bind, elem.value, |e| available(e, branch, at + 1))
+        })?;
+        let here = eval.script.and(&elem.guard, &holds);
+        any = eval.script.or(&any, &here);
+    }
+    Ok(any)
+}
+
 /// The questions whether a behavior of at most `bound` steps violates an
 /// invariant, deadlocks (when the system asks) or fails to evaluate.
 ///
@@ -511,10 +569,9 @@ pub fn bounded(system: &System, bound: u32) -> Result<Obligations, String> {
             break;
         }
         let reached = unroll.constraints()?;
-        let instances = unroll.successors(&reached)?;
+        let (instances, stuck) = unroll.successors(&reached)?;
         unroll.ask_faults(step);
-        if system.check_deadlock {
-            let stuck = unroll.stuck(&reached, &instances);
+        if let Some(stuck) = stuck {
             unroll.ask(&stuck, Question::Deadlock, step);
         }
         if step == bound {
@@ -564,10 +621,9 @@ pub fn induction(system: &System) -> Result<[Obligations; 2], String> {
         assumed = step.eval.script.and(&assumed, &holds?);
     }
     step.ask_faults(0);
-    let instances = step.successors(&assumed)?;
+    let (instances, stuck) = step.successors(&assumed)?;
     step.ask_faults(0);
-    if system.check_deadlock {
-        let stuck = step.stuck(&assumed, &instances);
+    if let Some(stuck) = stuck {
         step.ask(&stuck, Question::Deadlock, 0);
     }
     let next = step.transition(instances)?;
