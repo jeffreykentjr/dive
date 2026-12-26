@@ -2149,6 +2149,20 @@ fn pointwise_membership(
         Expr::FcnSet { domain, range } => {
             let (domain, range) = (*domain, *range);
             let domain = eval::eval(cx, domain, env, assigned)?;
+            if matches!(value, Value::Sparse(_) | Value::Sequence(_)) {
+                let map = super::sparse::entries(cx, value)?;
+                // An empty map still constructs both operands.
+                let codomain = if by_member(cx, range, Some(env))? {
+                    evaluate_operands(cx, range, env, assigned)?;
+                    None
+                } else {
+                    Some(eval::eval(cx, range, env, assigned)?)
+                };
+                return super::sparse::test(cx, &map, &domain, |cx, _, member| match &codomain {
+                    None => pointwise_membership(cx, member, range, env, assigned),
+                    Some(set) => ops::contains(cx, member, set),
+                });
+            }
             let Value::Function(function) = value else {
                 return Err(Error::refusal("function-space element kind"));
             };

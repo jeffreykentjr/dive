@@ -565,6 +565,9 @@ fn pointwise(
 /// with a Boolean-valued scalar), of keys of different kinds, and of
 /// function spaces and powersets.
 pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> {
+    if matches!(left, Value::Sparse(_)) || matches!(right, Value::Sparse(_)) {
+        return crate::eval::sparse::same(cx, left, right);
+    }
     // Boolean expressions and Boolean-valued function cells have different
     // representations. Preserve the full alternatives when comparing them.
     let (left, right) = match (left, right) {
@@ -807,6 +810,12 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
     }
     match space {
         Value::FunctionSpace(functions) => {
+            if matches!(value, Value::Sparse(_) | Value::Sequence(_)) {
+                let map = crate::eval::sparse::entries(cx, value)?;
+                return crate::eval::sparse::test(cx, &map, &functions.domain, |cx, _, member| {
+                    contains(cx, member, &functions.codomain)
+                });
+            }
             let Value::Function(function) = value else {
                 return Err(Error::refusal("function-space element kind"));
             };
