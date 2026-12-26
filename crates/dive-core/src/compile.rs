@@ -2923,10 +2923,23 @@ impl Compiler<'_> {
             if let RoleSubst::Comparison { def, slot, op } = subst
                 && *def == frame
             {
-                let binding = self.envs[env]
-                    .slots
-                    .get_mut(slot.index())
-                    .ok_or_else(|| Error::internal("a split comparison outside its frame"))?;
+                if self
+                    .ir
+                    .def(frame)
+                    .params
+                    .get(slot.index())
+                    .is_none_or(|param| param.arity != 2)
+                    || self.h.std_redirects.contains_key(op)
+                {
+                    return Err(Error::unsupported(
+                        "a redirected or nonbinary split comparison",
+                    ));
+                }
+                let Some(binding @ Sb::Unset) = self.envs[env].slots.get_mut(slot.index()) else {
+                    return Err(Error::internal(
+                        "a missing or already bound split comparison slot",
+                    ));
+                };
                 *binding = Sb::OpArg {
                     op: OpRef::Std(*op),
                     env,

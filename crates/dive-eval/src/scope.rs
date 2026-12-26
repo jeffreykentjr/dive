@@ -259,7 +259,14 @@ impl Evaluator {
         else {
             return Ok(None);
         };
-        let mut work = usize::MAX;
+        // At most one lookup of the actual and one pass over the
+        // configured constants and operator definitions.
+        let mut work = self
+            .core
+            .consts
+            .len()
+            .saturating_add(self.core.ir.defs().len())
+            .saturating_add(1);
         self.unconfigured_native(value, &mut work, |op| {
             matches!(
                 op,

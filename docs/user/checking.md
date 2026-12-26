@@ -404,6 +404,10 @@ below holds in both profiles.
   an initial predicate, state-dependent configuration operator overrides,
   query bodies with effects or nested queries, and recursive calls in a plan
   with any effect.
+- An action such as `Step(<)` can pass an integer comparison to a binary
+  operator parameter, use it in a local `LET` action or forward it to another
+  action. This covers the standard `<`, `>`, `<=` and `>=` operators from
+  `Naturals` and `Integers` without configuration overrides.
 - Split Init/Next roles keep uncaptured top-level operator substitutions, as
   in the Examples `TwoPhase/MCTwoPhase` configuration, which checks with 5
   generated states, 4 distinct states and depth 4. Operator closures whose
