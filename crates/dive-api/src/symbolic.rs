@@ -852,7 +852,10 @@ fn bind(
             dive_model::symmetry::Limits::default(),
         )
         .map_err(|e| rejected(format!("{e:?}")))?;
-    if symmetry.as_ref().is_some_and(|p| !p.warnings.is_empty()) {
+    if symmetry
+        .as_ref()
+        .is_some_and(|p| !p.warnings.is_empty() && disabled_symmetry_warning(p).is_none())
+    {
         return Err(unsupported("symmetry startup warning"));
     }
     check_features(&m, applies.temporal)?;
@@ -1067,11 +1070,47 @@ fn is_constant_invariant(message: &dive_model::Message) -> bool {
     )
 }
 
+/// A declaration that the checked model disables needs no reduction.
+fn disabled_symmetry_warning(prepared: &dive_model::symmetry::Prepared) -> Option<&str> {
+    match &prepared.warnings[..] {
+        [
+            dive_model::Message::Warning {
+                code: dive_model::Ec::TlcSymmetrySetTooSmall,
+                message,
+            },
+        ] if prepared.reduction.is_none() => Some(message),
+        _ => None,
+    }
+}
+
+fn startup_warnings(model: &dive_model::Model, cfg: &dive_config::ModelConfig) -> Startup {
+    let mut warnings: Vec<_> = model
+        .output
+        .iter()
+        .filter(|message| is_constant_invariant(message))
+        .filter_map(|message| match message {
+            dive_model::Message::Warning { message, .. } => Some(message.clone()),
+            dive_model::Message::Print(_) => None,
+        })
+        .collect();
+    // Match the search's checked mode. Binding failures are reported by
+    // the search, and a disabled declaration follows invariant warnings.
+    if let Ok(Some(prepared)) = model.prepare_symmetry(
+        cfg,
+        dive_model::symmetry::Mode::Checked,
+        dive_model::symmetry::Limits::default(),
+    ) && let Some(warning) = disabled_symmetry_warning(&prepared)
+    {
+        warnings.push(warning.to_owned());
+    }
+    Startup::Warnings(warnings)
+}
+
 /// What binding a model says before any state is explored, beyond what the
 /// strategies report themselves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Startup {
-    /// TLC's warnings for invariants that are the constant TRUE.
+    /// TLC's warnings for constant TRUE invariants and disabled symmetry.
     Warnings(Vec<String>),
     /// An invariant is a constant other than TRUE, a configuration error
     /// that `dive check` reports.
@@ -1102,17 +1141,7 @@ pub fn startup(revision: &Revision, profile: Profile) -> Startup {
     };
     on_binding_stack(
         || match dive_model::bind_reachable(ir.clone(), &cfg, &binding) {
-            Ok(model) => Startup::Warnings(
-                model
-                    .output
-                    .iter()
-                    .filter(|message| is_constant_invariant(message))
-                    .filter_map(|message| match message {
-                        dive_model::Message::Warning { message, .. } => Some(message.clone()),
-                        dive_model::Message::Print(_) => None,
-                    })
-                    .collect(),
-            ),
+            Ok(model) => startup_warnings(&model, &cfg),
             Err(failure)
                 if failure.error.kind
                     == dive_model::ErrorKind::Tlc(dive_model::Ec::TlcConfigIdHasValue) =>
