@@ -46,6 +46,7 @@
 //! # Ok::<(), dive_api::ApiError>(())
 //! ```
 
+mod evaluate;
 mod repair;
 pub use repair::WordRepair;
 

@@ -20,6 +20,27 @@ either `JavaTime` is refused by name. The JSON report has `schema_version: 5`,
 `command: "validate-trace"` and `result`. The report version is separate from
 the trace document's own version. TLC `dumpTrace` JSON is also accepted.
 
+## Inspect values along a trace
+
+Use `--eval NAME` once for each zero-argument definition to inspect. For
+the counter above, `Bound` stays true while `StrictBound` becomes false
+at state 5.
+
+```sh
+dive validate-trace docs/user/examples/Counter.tla --config docs/user/examples/CounterViolation.cfg --trace counter-trace.json --compat=tlc --seed 7 --fp 0 --eval Bound --eval StrictBound
+```
+
+With `--output json`, `evaluations` is an array in trace order. Its final
+object here is `{"Bound":true,"StrictBound":false}`. Values use the same
+JSON encoding as trace variables. Human output numbers states from 1.
+A loop is shown once, with one row for each recorded state.
+
+The expressions must be pure constant or state definitions in the root
+module. Configuration assignments and replacements apply. Evaluation
+starts only after successful replay. An invalid trace keeps its validation
+failure. An unsupported expression or evaluation error returns `unsupported`
+with no partial rows. Use `--eval` separately from `--repair` and `--sample`.
+
 ## What validation checks
 
 The validator rebuilds binding and startup from the original source and

@@ -102,7 +102,7 @@ fn usage() -> String {
                [--checkpoint FILE --checkpoint-after-levels N | --recover FILE]
                [--checkpoint-counters tlc|retain]
                [--distributed-worker IP:port]... [--worker-key FILE] [--worker-timeout-ms N] [--distributed-retries N]
-               [--core-sample N] [--library-path DIR]... [--module-path DIR]...\n               experimental: [--independent-frontier] [--seen-disk-entries N] [--partitioned-fingerprints]\n               [--seen-directory DIR] [--seen-key-bytes N] [--seen-probe-steps N] [--seen-summary-pairs N]\n               [--lncheck cold-fair|periodic-all] [--cold-roots N] [--cold-init-emissions N] [--periodic-min-states N]\n    dive worker <FILE.tla> --seed N --fp N --worker-key FILE [--listen IP:port] [--worker-timeout-ms N] [--worker-max-units N]\n                [--config FILE.cfg] [--compat=tlc] [--store fp|exact] [--output human|json]\n    dive simulate <FILE.tla> --traces N [--generate] [--exit-codes native|tlc] [--depth N] [--seed N] [--aril N] [--stats none|basic] [--time-limit DURATION|none] [--max-memory BYTES|auto|none] [--compat=tlc] [--output human|json]\n    dive dfid <FILE.tla> --max-level N [--compat=tlc] [--seed N] [--worker-seeds S,...] [--time-limit DURATION|none] [--max-memory BYTES|auto|none] [--output human|json]\n    dive validate-trace <FILE.tla> [--trace TRACE.json] [--inputs RUN.json] [--config FILE.cfg] [--claim ENDING] [--sample | --repair (experimental)]\n               [--compat=tlc] [--symmetry-liveness unreduced|refuse|tlc] [--seed N] [--fp N] [-deadlock] [--output human|json] [--library-path DIR]... [--module-path DIR]...\n\n    Eligible ordinary temporal checks use deterministic completed-level checks in the dive
+               [--core-sample N] [--library-path DIR]... [--module-path DIR]...\n               experimental: [--independent-frontier] [--seen-disk-entries N] [--partitioned-fingerprints]\n               [--seen-directory DIR] [--seen-key-bytes N] [--seen-probe-steps N] [--seen-summary-pairs N]\n               [--lncheck cold-fair|periodic-all] [--cold-roots N] [--cold-init-emissions N] [--periodic-min-states N]\n    dive worker <FILE.tla> --seed N --fp N --worker-key FILE [--listen IP:port] [--worker-timeout-ms N] [--worker-max-units N]\n                [--config FILE.cfg] [--compat=tlc] [--store fp|exact] [--output human|json]\n    dive simulate <FILE.tla> --traces N [--generate] [--exit-codes native|tlc] [--depth N] [--seed N] [--aril N] [--stats none|basic] [--time-limit DURATION|none] [--max-memory BYTES|auto|none] [--compat=tlc] [--output human|json]\n    dive dfid <FILE.tla> --max-level N [--compat=tlc] [--seed N] [--worker-seeds S,...] [--time-limit DURATION|none] [--max-memory BYTES|auto|none] [--output human|json]\n    dive validate-trace <FILE.tla> [--trace TRACE.json] [--inputs RUN.json] [--config FILE.cfg] [--claim ENDING] [--eval NAME]... [--sample | --repair (experimental)]\n               [--compat=tlc] [--symmetry-liveness unreduced|refuse|tlc] [--seed N] [--fp N] [-deadlock] [--output human|json] [--library-path DIR]... [--module-path DIR]...\n\n    Eligible ordinary temporal checks use deterministic completed-level checks in the dive
     profile and final checking in the TLC profile.
     dive check uses TLC process statuses by default, independently of semantic profile.\n    --exit-codes native retains: 0 no error, 1 rejected input, 10 property violated, 11 deadlock,\n    12 assumption, 13 evaluation error. Both conventions keep 2 usage, 3 unsupported/resource\n    limit, 4 internal error and 5 stopped by a run budget (no verdict).\n    --time-limit defaults to none in both profiles, as in TLC; --max-memory defaults to\n    half of physical memory (auto) in both. --compat=tlc (or DIVE_COMPAT=tlc) selects existing TLC-compatible behavior; known gaps are documented.\n    Core runs ordinary check, simulate, dfid and tlc. For finite strategies and proofs, see\n    dive check --help. --core-sample N compares the successors of N sampled states with an\n    independent evaluator's in the JSON report (core.sample).
     Options Core does not implement are not listed; they still parse and refuse by name\n    (exit 3).\n",
@@ -1190,7 +1190,7 @@ fn cold_fair_report(
     }
 }
 
-/// `dive validate-trace <file> --trace <trace.json> [--config cfg] [--claim ENDING]
+/// `dive validate-trace <file> --trace <trace.json> [--config cfg] [--claim ENDING] [--eval NAME]...
 /// [--compat=tlc] [--seed N] [--fp N] [--deadlock] [--output human|json] [--library-path DIR]... [--module-path DIR]...`.
 ///
 /// Validates a counterexample or behavior against the specification with
@@ -1216,6 +1216,7 @@ fn validate_trace_command(
     let mut json = false;
     let mut sample = false;
     let mut repair = false;
+    let mut expressions = Vec::new();
     let mut seed: Option<i64> = None;
     let mut fp: Option<usize> = None;
     let mut opts = dive_api::trace::TraceOptions {
@@ -1241,6 +1242,15 @@ fn validate_trace_command(
                 if slot.replace(name.clone()).is_some() {
                     return usage_error(err, &format!("{a} given twice"));
                 }
+            }
+            "--eval" => {
+                let Some(name) = it.next().filter(|v| !v.is_empty() && !v.starts_with('-')) else {
+                    return usage_error(err, "--eval expects the name of an expression");
+                };
+                if expressions.contains(&name.as_str()) {
+                    return usage_error(err, &format!("--eval {name} given twice"));
+                }
+                expressions.push(name.as_str());
             }
             "--sample" => sample = true,
             "--repair" => repair = true,
@@ -1346,6 +1356,9 @@ fn validate_trace_command(
             ),
         );
     };
+    if !expressions.is_empty() && (repair || sample) {
+        return usage_error(err, "--eval cannot be combined with --sample or --repair");
+    }
     if repair && (!json || sample) {
         return usage_error(
             err,
@@ -1449,6 +1462,7 @@ fn validate_trace_command(
         }
         Err(e) => return usage_error(err, &e.to_string()),
     };
+    let mut evaluations = None;
     let mut repair_details = None;
     let report = match if repair {
         match model.repair_word(&doc) {
@@ -1477,6 +1491,13 @@ fn validate_trace_command(
         }
     } else if sample {
         model.try_validate_sample(&doc)
+    } else if !expressions.is_empty() {
+        model
+            .try_evaluate(&doc, &expressions)
+            .map(|(report, rows)| {
+                evaluations = report.validation.is_valid().then_some(rows);
+                report
+            })
     } else {
         model.try_validate(&doc)
     } {
@@ -1485,6 +1506,9 @@ fn validate_trace_command(
     };
     if json {
         let mut document = dive_api::trace::report_json(&report);
+        if let Some(rows) = evaluations {
+            document["evaluations"] = serde_json::Value::Array(rows);
+        }
         if let Some(details) = repair_details {
             document["repair"] = details;
         }
@@ -1494,6 +1518,14 @@ fn validate_trace_command(
         let _ = writeln!(out, "{document}");
     } else {
         let _ = write!(out, "{}", dive_api::trace::render_report(&report));
+        if let Some(rows) = evaluations {
+            for (index, row) in rows.iter().enumerate() {
+                let _ = writeln!(out, "State {}", index + 1);
+                for name in &expressions {
+                    let _ = writeln!(out, "  {name} = {}", row[*name]);
+                }
+            }
+        }
     }
     match report.validation {
         dive_api::trace::Validation::Valid => ExitCode::SUCCESS,
