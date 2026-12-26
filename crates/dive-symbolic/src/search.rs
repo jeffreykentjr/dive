@@ -207,22 +207,25 @@ fn emitted_members(cx: &mut Cx<'_>, admitted: &Bdd) -> Result<Vec<Coord>, Error>
     }
     let unions = &cx.model.missing_unions;
     let mut emitted = Vec::new();
-    // Nodes of the tree still to test, as level and index, leftmost last.
+    // Each child's source set is contained in the parent union. Test
+    // both children on their parent's hit. That gives exactly admitted
+    // AND child, even when siblings overlap.
+    // Leftmost last keeps the original order of the missing members.
     let mut pending = Vec::new();
     if let Some(top) = unions.len().checked_sub(1) {
-        pending.push((top, 0));
+        pending.push((top, 0, admitted.clone()));
     }
-    while let Some((level, index)) = pending.pop() {
+    while let Some((level, index, candidates)) = pending.pop() {
         let Some(union) = unions.get(level).and_then(|nodes| nodes.get(index)) else {
             continue;
         };
-        let hit = cx.manager.and(admitted, union)?;
+        let hit = cx.manager.and(&candidates, union)?;
         if cx.manager.is_false(&hit) {
             continue;
         }
         if let Some(below) = level.checked_sub(1) {
-            pending.push((below, 2 * index + 1));
-            pending.push((below, 2 * index));
+            pending.push((below, 2 * index + 1, hit.clone()));
+            pending.push((below, 2 * index, hit));
         } else if let Some((coord, _)) = cx.model.missing.get_index(index) {
             emitted.push(coord.clone());
         }
