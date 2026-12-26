@@ -169,6 +169,11 @@ pub(super) fn from_positions(
         let Some(slot) = values.get(&key) else {
             return Ok(None);
         };
+        // An integer map can store a finite set with all its guards.
+        // Leave it there instead of forcing a scalar sequence slot.
+        if matches!(slot, Value::Members(_)) {
+            return Ok(None);
+        }
         let present = conditional.get(&key).unwrap_or(&truth);
         let missing = cx.manager.not(previous)?;
         let gap = cx.manager.and(present, &missing)?;

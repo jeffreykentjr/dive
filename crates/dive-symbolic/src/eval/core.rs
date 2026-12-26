@@ -838,6 +838,14 @@ pub fn fcn_cons(
             [key] => key.clone(),
             _ => Key::Tuple(keys.to_vec()),
         };
+        // A spare code is not a key. Only discard it after proving
+        // that the binding cannot hold on a legal state.
+        if key.is_padding() {
+            let legal = legal_codes(cx)?;
+            let reached = cx.manager.and(&guard, &legal)?;
+            require(cx.manager.is_false(&reached), "symbolic function domain")?;
+            return Ok(());
+        }
         let value = if cx.manager.is_true(&guard) {
             eval::eval(cx, body, scope, assigned)?
         } else {
