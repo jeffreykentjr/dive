@@ -136,3 +136,60 @@ fn sequence_violations_replay_at_cores_depth() -> Checked {
     }
     Ok(())
 }
+
+/// Comparisons follow the insertion order, including which partial
+/// callbacks are reached. Equal keys keep their order with a strict test.
+#[test]
+fn sorting_respects_comparison_guards_and_preserves_ties() -> Checked {
+    let dir = folder("sort")?;
+    let source = r"---- MODULE Queue ----
+EXTENDS Naturals, Sequences, TLC
+VARIABLE x
+TypeOK == x \in 0..2
+Init == x = 0
+Next == x < 2 /\ x' = x+1
+Less(a,b) == a < b
+Sort(s,P(_,_)) == SortSeq(s,P)
+Partial(i,j) == IF i=2 /\ j=0 THEN 1 \div 0 = 1 ELSE i < j
+Good == /\ Sort(<<x,0,2>>, Less) = <<0,x,2>>
+        /\ SortSeq(<<0,1,2>>, Partial) = <<0,1,2>>
+        /\ Sort(<<[i |-> 1, id |-> x], [i |-> 1, id |-> 9]>>,
+                LAMBDA a,b : a.i < b.i)[1].id=x
+Bad == Sort(<<x,0,2>>,Less) = <<0,0,2>>
+Live == SortSeq(<<0,3,2>>, Partial) = <<0,2,3>>
+====";
+    std::fs::write(dir.0.join("Queue.tla"), source)?;
+    for (name, expected) in [
+        ("Good", Status::Success),
+        ("Bad", Status::Violation),
+        ("Live", Status::Unsupported),
+    ] {
+        std::fs::write(
+            dir.0.join("Queue.cfg"),
+            format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {name}\nCHECK_DEADLOCK FALSE\n"),
+        )?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+        ] {
+            let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+            let (status, row) = symbolic(&dir.0, strategy)?;
+            assert_eq!(status, expected, "{name}: {row:?}");
+            if status == Status::Success && !bounded {
+                for key in ["generated", "distinct", "depth"] {
+                    assert_eq!(field(&row, key)?, &Json::from(3_u64), "{row:?}");
+                }
+            }
+            if status == Status::Violation {
+                assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+                assert_eq!(field(&row, "depth")?, &Json::from(2_u64));
+            }
+            if status == Status::Unsupported {
+                let reason = field(&row, "reason")?.as_str().ok_or("missing reason")?;
+                assert!(reason.ends_with("division by zero"), "{row:?}");
+            }
+        }
+    }
+    Ok(())
+}
