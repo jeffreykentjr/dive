@@ -887,6 +887,15 @@ limit where that is lower. A check that runs out ends with
 `verdict: "stopped"` and exit 5, and carries no counts. `SIGINT`, `SIGTERM`
 and `SIGHUP` stop a check the same way, with reason `interrupted`.
 
+The memory check measures growth across the whole process. On Linux it
+counts resident and swapped pages. On macOS it counts resident pages.
+Other systems still apply the engine's allocation limits. If you run several
+checks in one process, their memory use can count against each other.
+
+When you interrupt a check or it reaches a limit, the supervisor signals
+the worker and allows up to 50 ms for cleanup. A worker blocked in a system
+call can outlive the check. Any later rows are discarded.
+
 ## Limits
 
 | Limit | Value |

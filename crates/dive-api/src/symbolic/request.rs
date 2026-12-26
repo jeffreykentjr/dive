@@ -233,7 +233,9 @@ pub struct Budget {
     /// budget, and the check stops with `memory exhausted` once the process
     /// has grown by more than all of it since the check began.
     ///
-    /// The growth is the whole process's resident size: the budget is meant
+    /// The growth is the whole process's resident size, plus swapped pages
+    /// on Linux. Only Linux and macOS report it. On other platforms the
+    /// engine still enforces its internal allocation limits. The budget is meant
     /// for one check per process, as the command line runs it. A caller that
     /// does other work in the same process, or runs several checks at once,
     /// should pass `Some(u64::MAX)` or allow for that work in the figure.
