@@ -240,7 +240,12 @@ pub(super) fn run(
     err: &mut impl std::io::Write,
 ) -> ExitCode {
     let started = std::time::Instant::now();
-    let core = auto::without_auto(args);
+    // Core has no `--const-init`: a family is always a finite request.
+    let core = auto::without_auto(args).filter(|_| {
+        !args
+            .iter()
+            .any(|a| a == "--const-init" || a.starts_with("--const-init="))
+    });
     if let Some(reason) = core.as_deref().and_then(auto::refusal) {
         return super::simulation_usage_error(err, &reason);
     }
@@ -268,7 +273,13 @@ pub(super) fn run(
         symbolic::Profile::Default
     };
     let mut warnings = Vec::new();
-    for (index, revision) in request.revisions.iter().enumerate() {
+    // A family's constants are bound only once its members are known.
+    let started_up = if request.const_init.is_none() {
+        request.revisions.as_slice()
+    } else {
+        &[]
+    };
+    for (index, revision) in started_up.iter().enumerate() {
         match symbolic::startup(revision, profile) {
             symbolic::Startup::Warnings(found) => warnings.extend(found),
             // `auto` reaches Core on its own. A later `--recheck` revision
@@ -286,6 +297,11 @@ pub(super) fn run(
     let mut exit = symbolic::ExitStatus::default();
     let checked = symbolic::check(&request, &mut |row| {
         exit.observe(row);
+        // A family's members report their start-up warnings in its row.
+        if let Some(symbolic::Json::Array(found)) = row.get("warnings") {
+            let found = found.iter().filter_map(symbolic::Json::as_str);
+            warnings.extend(found.map(str::to_owned));
+        }
         print(out, row);
     });
     match checked {
