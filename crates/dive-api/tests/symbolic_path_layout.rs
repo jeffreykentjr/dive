@@ -548,6 +548,14 @@ Inv == PROPERTY_TEST
             4_u64,
         ),
         (
+            r"[i \in 1..2 |-> i]",
+            r"Len(f)<4 /\ f' = [i \in 1..(Len(f)+1) |-> i]",
+            r"\A j \in DOMAIN f : f[j]=j",
+            "Len(f)<4",
+            3_u64,
+            3_u64,
+        ),
+        (
             r"[i \in {3,1,2} |-> i]",
             r"Len(f) > 0 /\ f' = Tail(f)",
             r"Len(f) = 0 \/ Head(f) = 4 - Len(f)",

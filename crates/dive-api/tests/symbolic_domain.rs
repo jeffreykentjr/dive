@@ -152,3 +152,50 @@ Bad == DOMAIN x = {}
     );
     Ok(())
 }
+
+#[test]
+fn variable_length_functions_guard_only_present_positions() -> Checked {
+    let dir = folder("variable-length")?;
+    let module = r"---- MODULE M ----
+EXTENDS Integers, Sequences
+VARIABLE x
+Init == x = 0
+Next == x < 3 /\ x' = x + 1
+TypeOK == x \in 0..3
+F == [i \in 1..x |-> 1 \div (x-i+1)]
+Safe == DOMAIN F = 1..x /\ (x = 0 \/ F[x] = 1)
+Bad == Len(F) < 3
+Live == x = 0 \/ [i \in 1..x |-> 1 \div (x-i)][x] = 1
+Hole == 2 \in DOMAIN [i \in IF x=0 THEN {1,3} ELSE {1,2,3} |-> i]
+====
+";
+    for (invariant, expected) in [
+        ("Safe", Status::Success),
+        ("Bad", Status::Violation),
+        ("Live", Status::Unsupported),
+        ("Hole", Status::Unsupported),
+    ] {
+        let cfg =
+            format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {invariant}\nCHECK_DEADLOCK FALSE\n");
+        write(&dir.0, module, &cfg)?;
+        let (status, row) = symbolic(&dir.0)?;
+        assert_eq!(status, expected, "{invariant} {row:?}");
+        match invariant {
+            "Safe" => {
+                for key in ["generated", "distinct", "depth"] {
+                    assert_eq!(field(&row, key)?, &Json::from(4_u64), "{row:?}");
+                }
+            }
+            "Bad" => {
+                assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+                assert_eq!(field(&row, "depth")?, &Json::from(4_u64));
+            }
+            "Live" => assert_eq!(field(&row, "reason")?, &Json::from("division by zero")),
+            _ => assert_eq!(
+                field(&row, "reason")?,
+                &Json::from("symbolic function domain")
+            ),
+        }
+    }
+    Ok(())
+}

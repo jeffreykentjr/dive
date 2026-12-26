@@ -814,8 +814,9 @@ pub fn fcn_set(
 ///
 /// # Errors
 ///
-/// A refusal of a domain member that is not there under every state, and
-/// the binder's and the body's refusals.
+/// A refusal of a state-dependent domain other than an initial interval
+/// of positive integers, a nonscalar element of such a sequence, and the
+/// binder's and the body's refusals.
 pub fn fcn_cons(
     cx: &mut Cx<'_>,
     bounds: &[Bound],
@@ -829,18 +830,31 @@ pub fn fcn_cons(
         known_domains: None,
     };
     let mut out = OrderedMap::new();
+    let mut conditional = OrderedMap::new();
     dialect::bindings(cx, &binder, env, assigned, &mut |cx, keys, guard, scope| {
-        require(cx.manager.is_true(&guard), "symbolic function domain")?;
         // Several variables make a function of tuples.
         let key = match keys {
             [key] => key.clone(),
             _ => Key::Tuple(keys.to_vec()),
         };
-        let value = eval::eval(cx, body, scope, assigned)?;
+        let value = if cx.manager.is_true(&guard) {
+            eval::eval(cx, body, scope, assigned)?
+        } else {
+            require(matches!(key, Key::Int(_)), "symbolic function domain")?;
+            if cx.manager.is_false(&guard) {
+                return Ok(());
+            }
+            let value = ops::narrowed(cx, &guard, |cx| eval::eval(cx, body, scope, assigned))?;
+            conditional.insert(key.clone(), guard);
+            value
+        };
         out.insert(key, value);
         Ok(())
     })?;
-    Ok(Function(out).into())
+    if conditional.is_empty() {
+        return Ok(Function(out).into());
+    }
+    super::structural::from_positions(cx, &out, &conditional)
 }
 
 /// `\A` or `\E` over finite domains (`Quant`). The body is evaluated under

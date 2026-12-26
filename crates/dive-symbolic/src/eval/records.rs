@@ -372,7 +372,7 @@ pub fn component(cx: &mut Cx<'_>, tuples: &Atom, index: &Key) -> Result<Value, E
 
 /// The length `n` of a domain whose keys are exactly the integers `1..n`
 /// (`0` for the empty domain), or `None`.
-fn indices<'k>(keys: impl Iterator<Item = &'k Key>) -> Option<usize> {
+pub(crate) fn indices<'k>(keys: impl Iterator<Item = &'k Key>) -> Option<usize> {
     let mut seen = Vec::new();
     for key in keys {
         let Key::Int(index) = key else {

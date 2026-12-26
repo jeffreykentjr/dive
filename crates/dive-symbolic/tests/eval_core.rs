@@ -822,17 +822,36 @@ fn state_reads_follow_the_phase() -> Outcome<()> {
 }
 
 #[test]
-fn a_function_domain_must_be_ground() -> Outcome<()> {
+fn a_varying_function_domain_must_be_an_initial_interval() -> Outcome<()> {
     with_defs("Table == [p \\in x |-> 1]", |cx| {
         cx.model.reading_init = false;
         let bit = cx.manager.current(Bit(0)).map_err(text)?;
         let truth = cx.manager.constant(true);
         let domain = Members::new(
-            [(Key::Int(1), truth), (Key::Int(2), bit)],
+            [(Key::Int(1), truth.clone()), (Key::Int(2), bit.clone())],
             Enumeration::Unproved,
         );
         cx.model.state.insert(VarId(0), domain.into());
-        assert_eq!(refusal(value(cx, "Table"))?, "symbolic function domain");
+        let Value::Sequence(table) = value(cx, "Table").map_err(text)? else {
+            return Err("expected a sequence over the selected positions".to_owned());
+        };
+        let short = cx.manager.not(&bit).map_err(text)?;
+        assert_eq!(
+            table.len,
+            Atom::from_iter([(Key::Int(1), short), (Key::Int(2), bit.clone())])
+        );
+        assert_eq!(table.slots, vec![atom(cx, &[Key::Int(1)]); 2]);
+
+        // Reject both a missing index and an index absent in just one state.
+        for domain in [
+            [(Key::Int(1), truth.clone()), (Key::Int(3), bit.clone())],
+            [(Key::Int(1), bit), (Key::Int(2), truth)],
+        ] {
+            cx.model
+                .state
+                .insert(VarId(0), Members::new(domain, Enumeration::Unproved).into());
+            assert_eq!(refusal(value(cx, "Table"))?, "symbolic function domain");
+        }
         Ok(())
     })
 }
