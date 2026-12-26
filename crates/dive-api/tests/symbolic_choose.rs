@@ -159,6 +159,11 @@ impl Folder {
                     assert_eq!(row.get(name), Some(&Json::from(expected)), "{row:?}");
                 }
                 assert_eq!(text(&row, "error_class"), "TLC_NESTED_EXPRESSION");
+                assert!(
+                    text(&row, "reason")
+                        .contains("CHOOSE with no element satisfying its predicate"),
+                    "{row:?}"
+                );
                 let word = json(&serde_json::from_slice(&std::fs::read(
                     self.file("word.json"),
                 )?)?);
