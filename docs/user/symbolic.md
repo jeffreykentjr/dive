@@ -156,6 +156,11 @@ or a predicate file. `--strategy compiled` infers the layout the same way, also
 not under `SYMMETRY`, so an inferred layout wider than 32 bits is refused. The
 occupancy strategy does not infer one. A symbolic path also checks again over
 an inferred layout when a state leaves the chosen one.
+In an ordinary symbolic search or bounded path check, each retry adds
+the values emitted by the first layer that left the layout. For example,
+if two counters always agree, an update enabled only when they differ
+does not widen the layout. Every retry checks the model again from
+`Init`. Induction and compiled checks can add values from other sources.
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
