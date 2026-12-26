@@ -79,6 +79,25 @@ Inv == x < 3
 }
 
 #[test]
+fn a_selected_disjunction_still_splits_an_action() {
+    let source = r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+B == /\ lbl::(x = 0 \/ x < 2)
+     /\ TRUE
+Next == Selected /\ x' = x + 1
+Inv == x < 2
+====
+";
+    for selected in ["B!lbl", "B!1"] {
+        let system = lower(&source.replace("Selected", selected), CFG)
+            .unwrap_or_else(|detail| panic!("{selected}: {detail}"));
+        assert_eq!(system.actions[0].branches.len(), 2, "{selected}");
+    }
+}
+
+#[test]
 fn except_at_and_cartesian_products_are_lowered() {
     let system = lower(
         r"---- MODULE Lowered ----
@@ -157,6 +176,34 @@ Inv == x < 3
 }
 
 #[test]
+fn forwarded_operators_capture_their_definition_and_take_the_callers_arguments() {
+    let source = r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Run(Op(_), v) == Op(v + 1)
+Forward(F(_), w) == Run(F, w)
+Step(k) == LET Move(y) == x' = y + k
+               Value(y) == y + k
+           IN \/ Forward(Move, x)
+              \/ Forward(LAMBDA y : x' = y + k, x)
+              \/ x' = Forward(Value, x)
+              \/ x' = Forward(LAMBDA y : y + k, x)
+Next == Step(2) \/ x' = (x + 1) + 2
+Inv == x >= 0
+====
+";
+    let system = lower(source, CFG).unwrap_or_else(|detail| panic!("{detail}"));
+    let branches = &system.actions[0].branches;
+    assert_eq!(branches.len(), 5);
+    // The inline control and all four calls must produce the same interned
+    // expression. The offset, caller's parameter and state are distinct.
+    for branch in &branches[..4] {
+        assert_eq!(branch.updates, branches[4].updates);
+    }
+}
+
+#[test]
 fn the_tlc_profile_is_refused() {
     let analysis = dive_api::dive_sema::analyze_source(
         "Lowered.tla",
@@ -226,4 +273,32 @@ Inv == x = 1
     )
     .unwrap_or_else(|detail| panic!("{detail}"));
     assert_eq!(system.actions[0].branches[0].faults.len(), 1);
+}
+
+#[test]
+fn lowering_never_drops_a_configured_property() {
+    fn refusal(input: &dive_symbolic::SymbolicInput) -> Option<String> {
+        dive_symbolic::lower::lower(input).err().map(|e| e.detail)
+    }
+
+    let analysis = dive_api::dive_sema::analyze_source(
+        "Lowered.tla",
+        r"---- MODULE Lowered ----
+VARIABLE x
+Init == x = FALSE
+Next == x' = ~x
+Inv == ~x
+Fixed == [][x' = x]_x
+====
+",
+        &dive_api::dive_sema::Options::default(),
+    );
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nPROPERTY Fixed\n";
+    let mut input = symbolic::export(&analysis, cfg, InputFormat::OrbitProof, Profile::Default)
+        .unwrap_or_else(|error| panic!("{}", error.message()));
+    assert_eq!(refusal(&input).as_deref(), Some("action property Fixed"));
+    input.step_properties = Some(Vec::new());
+    assert!(dive_symbolic::lower::lower(&input).is_ok());
+    input.init_properties.clone_from(&input.invariants);
+    assert_eq!(refusal(&input).as_deref(), Some("initial property Inv"));
 }
