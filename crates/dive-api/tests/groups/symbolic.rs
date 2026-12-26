@@ -151,6 +151,8 @@ mod symbolic_predicates;
 mod symbolic_prime;
 #[path = "../symbolic_primed_membership.rs"]
 mod symbolic_primed_membership;
+#[path = "../symbolic_proof_oracles.rs"]
+mod symbolic_proof_oracles;
 #[path = "../symbolic_property_others.rs"]
 mod symbolic_property_others;
 #[path = "../symbolic_property_replay.rs"]
