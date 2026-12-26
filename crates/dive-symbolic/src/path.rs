@@ -541,7 +541,7 @@ fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, TrialError> 
     if cx.model.leaves_layout(cx.manager, &admitted)? {
         return Err(Error::LeavesLayout(LayoutExit::PathSource).into());
     }
-    let next = schedule::forward(cx, &admitted)?;
+    let next = schedule::path_image(cx, &admitted)?;
     Ok(next)
 }
 
