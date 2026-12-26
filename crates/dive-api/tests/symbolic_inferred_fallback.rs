@@ -144,3 +144,47 @@ fn a_counter_is_bounded_by_the_path() -> Checked {
     }
     Ok(())
 }
+
+/// The first layer has only equal pairs. Encoding every pair as a
+/// possible source would add more than 256 alternatives to y.
+const CORRELATED: &str = r"VARIABLES x, y
+Init == x \in 0..16 /\ y = x
+Next == \/ x < 17 /\ x' = 17 /\ y' = IF x = y THEN 17 ELSE 17 * x + y
+        \/ x = 17 /\ UNCHANGED <<x, y>>
+Safe == x = y
+Bad == y < 17";
+
+#[test]
+fn unreachable_combinations_do_not_expand_the_inferred_layout() -> Checked {
+    for path in [false, true] {
+        for (goal, expected) in [("Safe", Status::Success), ("Bad", Status::Violation)] {
+            let (status, row) = run(
+                &format!("correlated-{path}-{goal}"),
+                CORRELATED,
+                goal,
+                |request| {
+                    if path {
+                        request.strategy = Strategy::symbolic_path(
+                            vec![1, 3],
+                            None,
+                            symbolic::PathReceipt::default(),
+                        );
+                    }
+                },
+            )?;
+            assert_eq!(status, expected, "{row:?}");
+            assert_eq!(text(&row, "layout"), Some("inferred"));
+            if expected == Status::Violation {
+                assert_eq!(text(&row, "verdict"), Some("invariant-violation"));
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+            } else if path {
+                assert_eq!(text(&row, "verdict"), Some("bounded-safe"));
+            } else {
+                assert_eq!(count(&row, "generated").as_deref(), Some("35"));
+                assert_eq!(count(&row, "distinct").as_deref(), Some("18"));
+                assert_eq!(count(&row, "depth").as_deref(), Some("2"));
+            }
+        }
+    }
+    Ok(())
+}

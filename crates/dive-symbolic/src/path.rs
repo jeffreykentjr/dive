@@ -170,6 +170,8 @@ impl Dialect for PathDialect {
 pub struct InferredPathDialect {
     /// The layout of this trial; `None` reads it from `Init`.
     inferred: Option<Types>,
+    /// Only searches expanding exact reached layers may filter growth.
+    growth: Option<RefCell<crate::inferred::Growth>>,
     /// The alternatives enabled assignments leave the layout for.
     escapes: RefCell<infer::Escapes>,
     /// The encoded states, once an escape needs them.
@@ -178,9 +180,10 @@ pub struct InferredPathDialect {
 
 impl InferredPathDialect {
     /// The dialect of the trial over `inferred`; `None` reads `Init`.
-    pub(crate) fn over(inferred: Option<Types>) -> Self {
+    pub(crate) fn over(inferred: Option<Types>, reached_only: bool) -> Self {
         Self {
             inferred,
+            growth: reached_only.then(RefCell::default),
             ..Self::default()
         }
     }
@@ -239,6 +242,10 @@ impl Dialect for InferredPathDialect {
         let Some(guard) = guard else {
             return Ok(false);
         };
+        if let Some(growth) = &self.growth {
+            growth.borrow_mut().record(cx, path, outside, guard)?;
+            return Ok(true);
+        }
         for sources in infer::escape(cx, &self.domain, &self.escapes, path, outside, guard, false)?
         {
             cx.model.record_escaped(cx.manager, sources);
@@ -528,6 +535,19 @@ fn python_equal(left: &Json, right: &Json) -> bool {
     }
 }
 
+/// On an escape, record just the values needed to retry this layer.
+/// Other layouts and induction keep the full relation's alternatives.
+pub(crate) fn leaves_layout(cx: &mut Cx<'_>, admitted: &Bdd) -> Result<bool, Error> {
+    let leaving = cx.model.leaves_layout(cx.manager, admitted)?;
+    if leaving
+        && let Some(dialect) = cx.dialect.as_any().downcast_ref::<InferredPathDialect>()
+        && let Some(growth) = &dialect.growth
+    {
+        *dialect.escapes.borrow_mut() = growth.borrow().at(cx.manager, admitted)?;
+    }
+    Ok(leaving)
+}
+
 /// The admitted states of `layer` and their successors under every action:
 /// `bounded_path`'s `image`.
 fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, TrialError> {
@@ -538,7 +558,7 @@ fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, TrialError> 
             .check_action_partials(cx.manager, &admitted)
             .map_err(TrialError::induction_partial)?;
     }
-    if cx.model.leaves_layout(cx.manager, &admitted)? {
+    if leaves_layout(cx, &admitted)? {
         return Err(Error::LeavesLayout(LayoutExit::PathSource).into());
     }
     let next = schedule::forward(cx, &admitted)?;
@@ -1050,10 +1070,10 @@ fn inferred(
         // Each trial builds its own relation; the row reports the last one,
         // as `bounded_path.py` does.
         let started = clock();
-        let dialect = Box::new(InferredPathDialect {
-            inferred: layout.take(),
-            ..InferredPathDialect::default()
-        });
+        let dialect = Box::new(InferredPathDialect::over(
+            layout.take(),
+            query.k_induction.is_none(),
+        ));
         let mut bound = bind_path(manager, input, None, dialect, limits)?;
         match answer(manager, &mut bound, query, limits, clock, started) {
             Err(TrialError::Other(Error::LeavesLayout(_))) => {}

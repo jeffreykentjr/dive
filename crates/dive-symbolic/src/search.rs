@@ -121,7 +121,7 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
     if !missing.is_empty() {
         return Err(Error::Grow(missing));
     }
-    if cx.model.leaves_layout(cx.manager, &admitted)? {
+    if crate::path::leaves_layout(cx, &admitted)? {
         return Err(Error::LeavesLayout(LayoutExit::Reached));
     }
 

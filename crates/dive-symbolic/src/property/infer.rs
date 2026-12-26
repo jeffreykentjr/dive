@@ -615,7 +615,7 @@ fn grow(cx: &mut Cx<'_>, bound: &Value, keys: &[Key]) -> Result<Value, Error> {
 /// record field has its own layout, so its escapes grow only that field.
 /// Under a record the key is the tuple of those fields and the key. Function
 /// indices are passed over, since every index shares the codomain's layout.
-fn escape_key(cx: &Cx<'_>, path: &Path, key: &Key) -> Key {
+pub(crate) fn escape_key(cx: &Cx<'_>, path: &Path, key: &Key) -> Key {
     let mut bound = path.first().and_then(|head| {
         let Key::Model(name) = head else { return None };
         let var = cx.model.names.iter().position(|known| known == name)?;
