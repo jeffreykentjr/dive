@@ -51,6 +51,31 @@ checks each of those conditions after the initial states and steps pass.
 It reports the configured property name once even when that property
 has several temporal conjuncts.
 
+For an abstract fairness action that sets a Boolean state predicate to
+`TRUE` and leaves the other variables of its subscript unchanged, the
+search can prove enabledness using a target outside the reachable graph.
+It checks actual occurrences separately on the graph. If a necessary
+witness is missing from the finite layout, the check refuses.
+
+For example, take the EWD998 module and configuration from the
+[pinned ring model](../../conformance/reports/perf/2026-11-21-ewd998-fair-ring.json).
+Set `EWD998` to the `specifications/ewd998` directory and
+`COMMUNITY_MODULES` to the directory containing its pinned `Functions.tla`.
+For a small run, copy the configuration to `Two.cfg` and change only
+`N = 4` to `N = 2`.
+
+```sh
+dive check "$EWD998/EWD998.tla" --config Two.cfg \
+  --library-path "$COMMUNITY_MODULES" --strategy symbolic --output json
+```
+
+This checks the three invariants, `Liveness` and the entire `TDSpec`
+refinement property. Expect 33,664 generated states, 6,876 distinct and
+depth 28. From the repository root, export both variables and run
+`python3 scripts/perf/scale/test_ewd998_cli.py` to check the two- and
+three-node counts against the published record with `target/release/dive`
+or a binary specified by `DIVE_BIN`.
+
 Temporal properties, with `WF`, `SF` and `ENABLED`, are checked by the
 exhaustive `symbolic` search of one revision without symmetry, once it has
 found no invariant, action-property or deadlock violation. A violation is

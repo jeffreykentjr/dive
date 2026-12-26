@@ -239,3 +239,95 @@ Claim == {property}
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+/// An abstract Boolean update needs an enabledness witness even when
+/// the concrete search cannot take that step.
+#[test]
+fn a_fair_abstract_update_separates_existence_from_actual_occurrence() {
+    let directory = std::env::temp_dir().join(format!("dive-projected-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let request = CheckRequest::new(
+        directory.join("Concrete.tla"),
+        directory.join("Concrete.cfg"),
+        Strategy::Symbolic,
+    );
+    let fair = r" /\ WF_vars(Step)";
+    let restrict = "CONSTRAINT Limit\n";
+    let fixed = "UNCHANGED y";
+    // On alternating y the guard holds every other step but the
+    // concrete action never preserves y. Only strong fairness fails.
+    let flip = "y' = 1 - y";
+    let bad = "liveness-violation";
+    for (guard, seen, change, mode, fairness, constraint, verdict) in [
+        ("v = 0", "x = 1", fixed, "WF", fair, "", "success"),
+        ("v = 0", "x = 1", fixed, "WF", "", "", bad),
+        ("v = 0", "x = 1", fixed, "WF", "", restrict, bad),
+        ("v = 1", "x = 1", fixed, "WF", "", restrict, "success"),
+        ("v = 0", "x = 1", flip, "WF", fair, "", "success"),
+        ("v = 0", "x = 1", flip, "SF", fair, "", bad),
+        (
+            "v = 0",
+            r"x = 1 /\ y = 1",
+            fixed,
+            "WF",
+            "",
+            "",
+            "unsupported",
+        ),
+        ("<<0>>[v] = 0", "x = 1", fixed, "WF", "", "", "unsupported"),
+    ] {
+        std::fs::write(
+            directory.join("Abstract.tla"),
+            format!(
+                r"---- MODULE Abstract ----
+EXTENDS Naturals
+VARIABLES v, marked
+vars == <<v, marked>>
+Mark == /\ {guard}
+        /\ marked' = TRUE
+        /\ UNCHANGED <<v>>
+Claim == (v = 0) /\ {mode}_vars(Mark)
+====
+"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            directory.join("Concrete.tla"),
+            format!(
+                r"---- MODULE Concrete ----
+EXTENDS Naturals
+VARIABLES x, y
+vars == <<x, y>>
+Init == x = 0 /\ y = 0
+Step == x' = 1 - x /\ {change}
+Spec == Init /\ [][Step]_vars{fairness}
+Seen == {seen}
+A == INSTANCE Abstract WITH v <- y, marked <- Seen
+Claim == A!Claim
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Limit == x = 0
+====
+"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            directory.join("Concrete.cfg"),
+            format!("SPECIFICATION Spec\nINVARIANT TypeInvariant\nPROPERTY Claim\nCHECK_DEADLOCK FALSE\n{constraint}"),
+        )
+        .unwrap();
+        let mut rows = Vec::new();
+        symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+        let row = rows.pop().unwrap();
+        assert_eq!(
+            row.get("verdict").and_then(Json::as_str),
+            Some(verdict),
+            "{guard} {seen} {change} {mode} {fairness} {constraint} {row:?}"
+        );
+        if verdict == bad {
+            assert_eq!(row.get("trace_validated"), Some(&Json::from(true)));
+        }
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}

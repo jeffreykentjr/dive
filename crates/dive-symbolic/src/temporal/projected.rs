@@ -1,0 +1,195 @@
+//! A fairness action of a refinement mapping. With a Boolean state
+//! expression P and a tuple U of variables, consider
+//!
+//! `<< G /\ P' = TRUE /\ UNCHANGED U >>_<<U, P>>`
+//!
+//! An enabled source must satisfy G and ~P. Conversely a valuation with
+//! the same U and P true witnesses enabledness. Prove this implication for
+//! every candidate source by projection. A finite layout can supply a
+//! witness but cannot rule out a witness beyond it. Check occurrences on
+//! actual edges separately, where the successor is already known.
+
+use std::collections::BTreeSet;
+
+use dive_ir::{BuiltinOp, DefScope, Expr, ExprId, JunctionKind, Level};
+
+use super::{Atom, Bdd, Bit, Cx, Edge, Env, Error, Key, Test, Truth, ops, predicate, require};
+
+struct Update {
+    guard: ExprId,
+    flag: ExprId,
+    kept: BTreeSet<Bit>,
+}
+
+/// Only closed, unmodified definitions. Leave calls with arguments,
+/// overrides and locals to the ordinary action evaluator.
+fn body<'a>(cx: &'a Cx<'_>, mut id: ExprId) -> Option<(ExprId, &'a Expr)> {
+    for _ in 0..8 {
+        let expr = &cx.ir.nodes().get(id.index())?.expr;
+        let Expr::Def(d) = expr else {
+            return Some((id, expr));
+        };
+        let def = cx.ir.defs().get(d.index())?;
+        if cx.model.overrides.contains_key(d)
+            || def.std.is_some()
+            || def.recursive
+            || !def.params.is_empty()
+            || def.scope != DefScope::TopLevel
+        {
+            return None;
+        }
+        id = def.body;
+    }
+    None
+}
+
+fn recognize(cx: &Cx<'_>, action: ExprId, sub: ExprId) -> Option<Update> {
+    let (
+        _,
+        Expr::Junction {
+            kind: JunctionKind::And,
+            items,
+            ..
+        },
+    ) = body(cx, action)?
+    else {
+        return None;
+    };
+    let &[guard, set, keep] = items.as_ref() else {
+        return None;
+    };
+    let (
+        _,
+        Expr::Builtin {
+            op: BuiltinOp::Eq,
+            args,
+        },
+    ) = body(cx, set)?
+    else {
+        return None;
+    };
+    let &[lhs, rhs] = args.as_ref() else {
+        return None;
+    };
+    let (_, Expr::Prime(flag)) = body(cx, lhs)? else {
+        return None;
+    };
+    let (flag, expr) = body(cx, *flag)?;
+    if matches!(expr, Expr::Var { .. })
+        || !matches!(body(cx, rhs)?.1, Expr::Bool(true))
+        || cx.ir.nodes().get(flag.index())?.level != Level::State
+        || !matches!(
+            cx.ir.nodes().get(guard.index())?.level,
+            Level::State | Level::Constant
+        )
+    {
+        return None;
+    }
+    let (_, Expr::Unchanged(tuple)) = body(cx, keep)? else {
+        return None;
+    };
+    let (_, Expr::Tuple(fixed)) = body(cx, *tuple)? else {
+        return None;
+    };
+    let (_, Expr::Tuple(vars)) = body(cx, sub)? else {
+        return None;
+    };
+    let (last, rest) = vars.split_last()?;
+    if body(cx, *last)?.0 != flag || rest.len() != fixed.len() {
+        return None;
+    }
+    let mut names = BTreeSet::new();
+    for (&var, &unchanged) in rest.iter().zip(fixed) {
+        let (
+            _,
+            Expr::Var {
+                var: left,
+                primed: false,
+            },
+        ) = body(cx, var)?
+        else {
+            return None;
+        };
+        let (
+            _,
+            Expr::Var {
+                var: right,
+                primed: false,
+            },
+        ) = body(cx, unchanged)?
+        else {
+            return None;
+        };
+        if left != right {
+            return None;
+        }
+        names.insert(cx.model.names.get(left.index())?.as_str());
+    }
+    let mut kept = BTreeSet::new();
+    for (path, leaf) in cx.model.layout.iter() {
+        let Key::Model(name) = path.first()? else {
+            return None;
+        };
+        if names.contains(name.as_str()) {
+            kept.extend(&leaf.bits);
+        }
+    }
+    Some(Update { guard, flag, kept })
+}
+
+pub(super) fn read(
+    cx: &mut Cx<'_>,
+    atom: &Atom,
+    states: &Bdd,
+    edges: &[Edge],
+) -> Result<Option<Truth>, Error> {
+    let (Test::Enabled(Some(sub)) | Test::Nonstuttering(sub)) = atom.test else {
+        return Ok(None);
+    };
+    if !atom.slots.is_empty() || cx.context.is_some() {
+        return Ok(None);
+    }
+    let Some(update) = recognize(cx, atom.expr, sub) else {
+        return Ok(None);
+    };
+    let env = Env::default();
+    let guard = ops::narrowed(cx, states, |cx| predicate(cx, update.guard, &env))?;
+    let domain = crate::property::infer::layout_domain(cx)?;
+    let flag = ops::narrowed(cx, &domain, |cx| predicate(cx, update.flag, &env))?;
+    let unset = cx.manager.not(&flag)?;
+    let potential = cx.manager.conjunction(&[states.clone(), guard, unset])?;
+    if matches!(atom.test, Test::Enabled(_)) {
+        // Include witnesses excluded by a state or action constraint. A
+        // miss in this projection calls for a wider layout, never FALSE.
+        let satisfying = cx.manager.and(&domain, &flag)?;
+        let hidden = cx
+            .model
+            .variables()
+            .filter(|bit| !update.kept.contains(bit))
+            .map(Bit::current)
+            .collect::<Vec<_>>();
+        let witnesses = cx.manager.exist(&satisfying, &hidden)?;
+        let missing = cx.manager.not(&witnesses)?;
+        let uncovered = cx.manager.and(&potential, &missing)?;
+        require(
+            cx.manager.is_false(&uncovered),
+            "cannot establish ENABLED for a projected Boolean update",
+        )?;
+        return Ok(Some(Truth::State(potential)));
+    }
+    require(atom.action, "a state atom over a step")?;
+    let mut occurrences = Vec::with_capacity(edges.len());
+    for edge in edges {
+        let after = cx.manager.compose(&flag, &edge.change)?;
+        let mut taken = cx.manager.and(&potential, &after)?;
+        for (bit, value) in &edge.change {
+            if update.kept.contains(bit) {
+                let current = cx.manager.current(*bit)?;
+                let same = cx.manager.equiv(&current, value)?;
+                taken = cx.manager.and(&taken, &same)?;
+            }
+        }
+        occurrences.push(taken);
+    }
+    Ok(Some(Truth::Action(occurrences)))
+}
