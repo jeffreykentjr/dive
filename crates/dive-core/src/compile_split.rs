@@ -257,6 +257,12 @@ fn shift_children(node: &mut GNode, offset: G) {
                 *g += offset;
             }
         }
+        GNode::LateTarget { arms, other, .. } => {
+            for g in arms {
+                *g += offset;
+            }
+            *other += offset;
+        }
         GNode::Case { arms, other } => {
             for (_, g) in arms {
                 *g += offset;

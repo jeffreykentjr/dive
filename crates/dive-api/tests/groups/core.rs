@@ -110,6 +110,8 @@ mod core_parallel;
 mod core_powerset_choice;
 #[path = "../core_prefix_function.rs"]
 mod core_prefix_function;
+#[path = "../core_primed_arguments.rs"]
+mod core_primed_arguments;
 #[path = "../core_primed_memo.rs"]
 mod core_primed_memo;
 #[path = "../core_primed_selectseq.rs"]

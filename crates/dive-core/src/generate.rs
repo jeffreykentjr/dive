@@ -889,6 +889,13 @@ impl Machine {
                     self.cont(code, acts, sink)
                 }
             }
+            GNode::LateTarget { arg, arms, other } => {
+                let arm = self
+                    .late_variable(code, *arg)?
+                    .and_then(|var| arms.get(usize::from(var)))
+                    .unwrap_or(other);
+                self.gen_node(code, *arm, acts, sink)
+            }
             GNode::Assign { var, rhs } => {
                 let cur = self
                     .s1
