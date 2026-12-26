@@ -2958,6 +2958,20 @@ impl Core {
                         .filter(|&i| i >= 1 && i <= t.len())
                         .map(|i| Ev::V(t[i - 1].clone())));
                 }
+                // TLA+ strings are tuples of characters (D-068). A tuple
+                // of a different length from every field name cannot
+                // select a field. This also applies to a function with
+                // an explicit string domain, before TLC's checked lookup.
+                if self.opts.comparisons == Comparisons::Tla
+                    && let Value::Fcn(key) = arg
+                    && let Some(tuple) = key.as_tuple()
+                    && let Some(fields) = fv.as_record()
+                    && fields
+                        .iter()
+                        .all(|(name, _)| name.as_str().chars().count() != tuple.len())
+                {
+                    return Ok(None);
+                }
                 if fv.is_record_literal() {
                     // D-070 in both Core profiles. An untyped model value
                     // cannot name a field. Skip this update, including its RHS.

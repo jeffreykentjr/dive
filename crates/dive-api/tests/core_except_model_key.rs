@@ -139,6 +139,20 @@ Inv == [F EXCEPT {key} = 1 \div (x - x)] # F
                 Validation::Invalid(_)
             ));
             let typed = CONFIG.replace("m1 = m1", "m1 = M_x");
+            std::fs::write(&config, &typed)?;
+            let typed_check = check_file_core_opts(&request, "")?;
+            std::fs::write(&config, CONFIG)?;
+            let row = typed_check.to_json();
+            if compat_tlc {
+                assert_eq!(typed_check.exit_code_for(ExitConvention::Tlc), 3, "{row}");
+                assert_eq!(row["verdict"], "unsupported");
+                assert!(row["message"].as_str().is_some_and(|message| {
+                    message.contains("membership test of a typed model value")
+                }));
+            } else {
+                assert_eq!(typed_check.exit_code_for(ExitConvention::Tlc), 75, "{row}");
+                assert_eq!(row["verdict"], "evaluation-error");
+            }
             let model = SpecModel::from_source("RecordKey.tla", &source, &typed, &options)?;
             let validation = model.validate(&trace).validation;
             assert!(
