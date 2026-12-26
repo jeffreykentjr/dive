@@ -15,6 +15,8 @@ are in git history.
 - `--strategy smt` now checks actions that pass local `LET` operators or `LAMBDA` expressions through other operators.
 - `dive check` keeps a large named, inline, or configured filter lazy when passed to a split action such as `Step(Big)`. Its action label can show the name or source location of the set without listing its elements.
 - Symbolic checks can finish recursive predicates whose base case uses short-circuit disjunction, conjunction or implication.
+- `--strategy compiled` checks partial operators such as `CHOOSE` when it reaches a state that evaluates them. An undefined expression in an unreachable state no longer prevents the search.
+- `--strategy compiled` accepts more than 512 action witnesses when they repeat at most 512 distinct guarded updates. Each enabled witness counts toward `generated`.
 - A module-scoped entry that also reaches an unused parameterized `INSTANCE` copy no longer refuses the model.
 - `--strategy smt` checks the kind of a value tested for membership in a record set or Cartesian product even when the set is empty. It could report success where TLC reports an evaluation error.
 - A module-scoped value on a definition is kept when a substitution such as `K <- Op` also targets it.

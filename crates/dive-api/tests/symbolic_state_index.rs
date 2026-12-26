@@ -280,15 +280,13 @@ fn a_read_outside_the_domain_in_unreached_states_agrees_with_core() -> Checked {
         let module = guarded(TOGGLE, read);
         folder.agrees_with_core(&module, GUARDED_CFG, 5)?;
         search_agrees_with_core(&folder, &module)?;
-        // The compiled search keeps no reached diagrams to check the
-        // recorded read against.
         let (status, row) = folder.exact(&module, GUARDED_CFG, Strategy::compiled(1))?;
-        assert_eq!(status, Status::Unsupported, "{read}: {row:?}");
-        assert_eq!(
-            text(&row, "reason"),
-            format!("compiled search with a partial operator that can fail: {OUTSIDE}"),
-            "{read}"
-        );
+        assert_eq!(status, Status::Success, "{read}: {row:?}");
+        let core = folder.core()?;
+        for key in ["distinct", "generated", "depth"] {
+            let expected = core["statistics"][key].as_u64().map(Json::from);
+            assert_eq!(row.get(key), expected.as_ref(), "{read} {key}: {core}");
+        }
     }
     Ok(())
 }
@@ -306,6 +304,13 @@ fn a_reached_read_outside_the_domain_is_an_error() -> Checked {
         let (status, row) = folder.exact(&module, GUARDED_CFG, Strategy::Symbolic)?;
         crate::symbolic_golden::evaluation(status, &row, 76, true);
         assert_eq!(text(&row, "reason"), OUTSIDE, "{read}");
+        let (status, row) = folder.exact(&module, GUARDED_CFG, Strategy::compiled(1))?;
+        assert_eq!(status, Status::Unsupported, "{read}: {row:?}");
+        assert_eq!(
+            text(&row, "reason"),
+            format!("compiled search with a partial operator that can fail: {OUTSIDE}"),
+            "{read}"
+        );
     }
     Ok(())
 }

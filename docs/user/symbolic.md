@@ -391,11 +391,13 @@ refusal. `auto` hands such a model to Core.
 The other exact routes check the states they reason about: a recheck its
 reused layers too, `--prove-inductive` its candidate, named induction its
 candidate's states and every legal state for the invariants, and
-`--property-proof` its closure. `--strategy compiled` keeps no diagrams of
-the reached states, so it refuses such a model with `compiled search with a
-partial operator that can fail:` and the operator's reason, and `auto` takes
-the diagram search instead. Symmetry and replay fixtures refuse it the same
-way.
+`--property-proof` its closure. `--strategy compiled` checks invariant and
+constraint errors on every generated row, even a row a constraint excludes.
+It checks action errors only on rows it expands. If it reaches an error, it
+refuses with `compiled search with a partial operator that can fail:` and
+the operator's reason. Symmetry and replay fixtures still refuse a possible
+failure anywhere in the layout. `auto` uses the diagram search when these
+checks are needed.
 
 ### Records and sets as whole values
 
@@ -569,6 +571,11 @@ are refused, and `--strategy symbolic` counts them. It needs complete `Init` and
 deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
 is generated and has its invariants checked, and is neither counted as distinct
 nor expanded. No compiler or toolchain is used.
+
+A packed program holds up to 512 guarded updates. When more than 512 action
+witnesses expand to the same 512 or fewer guard and update pairs, the search
+checks each pair once per state and counts every enabled witness. The
+100,000-witness expansion limit still applies.
 
 The row adds `state_bits`, `membership_bits` and `workers_requested`. Its
 `compile_seconds` field is zero. A
