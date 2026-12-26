@@ -294,7 +294,10 @@ refused as `division by zero`, where `dive check` stops with TLC's error.
 decided for integer values without enumerating `Nat` or `Int`, and so are
 nested function sets such as `[S -> [T -> Nat]]` and filters such as
 `{n \in Nat : n > 0}`, whose predicate is read only for the values in its
-source set.
+source set. The symbolic strategies can compare two function sets with
+`=` or `#` when their domains and ranges are finite member sets that
+are always nonempty. They compare the domains and ranges directly,
+without listing the functions.
 
 In `Init`, an equality for an already assigned variable tests its current
 value. For example, `r \in [a : 0..1] /\ r = [a |-> 0]` keeps just the
@@ -335,7 +338,10 @@ count once if the operator returns before reading a variable.
 An action guard can apply a function defined at the top level, such as
 `CanServe[e, c]`. A lookup counts once if the checker computed the whole
 function at start-up. Otherwise the checker follows the enabled paths
-through the function body with the indices bound.
+through the function body with the indices bound. The checker also follows
+these paths for an inline function, including one selected from a record
+such as `([test |-> [i \in P |-> i = x \/ x = 0]].test)[x]`. Only the
+body for the selected index is used.
 A configuration entry such as `K <- G` gives the action guard `K` the body
 of `G`. While a successor variable remains unassigned, a guard such as
 `G == \E i \in 1..2 : TRUE` contributes two witnesses through `K`, even
@@ -394,7 +400,10 @@ times the size it has with one, so a large model holds more memory.
 A completed search reports exact `distinct` and `generated` counts and the
 breadth-first `depth`, as Core does. `generated` counts every initial state
 and every enabled action witness, including duplicates and self-loops. Counts
-above 2^53 are exact JSON integers.
+above 2^53 are exact JSON integers. If `Init` has no solutions, the
+search succeeds with zero generated states, distinct states and depth.
+If `Init` has solutions but the constraint excludes all of them, the
+search counts the generated initial states and reports depth one.
 
 In `Init`, each true arm of a constant disjunction or witness of a bounded
 constant existential contributes a choice while any variable remains
@@ -402,7 +411,9 @@ unassigned. For example, if `x` is the only variable, `(TRUE \/ TRUE) /\ x = 0`
 generates the initial state twice. Moving the disjunction after `x = 0`
 generates it once. This also applies when a configuration replacement
 supplies the disjunction. An indexed replacement such as `K[0]` tests a
-single function value in `Init`.
+single function value in `Init`. An implication contributes one witness
+without reading its conclusion when its premise is false. When its premise
+holds, the conclusion can bind a variable or generate several witnesses.
 
 A failing invariant or a deadlock gives a shortest counterexample, validated
 by replay, with `verdict: "invariant-violation"` or `"deadlock"`, the `depth`
@@ -675,6 +686,11 @@ are refused, and `--strategy symbolic` counts them. It needs complete `Init` and
 deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
 is generated and has its invariants checked, and is neither counted as distinct
 nor expanded. No compiler or toolchain is used.
+
+A packed program holds up to 512 guarded updates. When more than 512 action
+witnesses expand to the same 512 or fewer guard and update pairs, the search
+checks each pair once per state and counts every enabled witness. The
+100,000-witness expansion limit still applies.
 
 The row adds `state_bits`, `membership_bits` and `workers_requested`. Its
 `compile_seconds` field is zero. A
@@ -991,6 +1007,12 @@ limit where that is lower. A check that runs out ends with
 `verdict: "stopped"` and exit 5, and carries no counts. `SIGINT`, `SIGTERM`
 and `SIGHUP` stop a check the same way, with reason `interrupted`.
 
+For a single safety check, `--strategy symbolic` keeps the search layers
+needed to reconstruct a counterexample while the decision diagrams fit a
+threshold within this budget. A larger memory allowance can keep more
+layers. If the check discards them and later finds a violation, it repeats
+the search up to that depth to rebuild the trace.
+
 ## Limits
 
 | Limit | Value |
@@ -1016,7 +1038,8 @@ feature:
 - temporal properties outside an exhaustive `symbolic` check of one revision
   without symmetry or `VIEW`, `VIEW` under `--compat=tlc`, in proofs and path
   queries a `VIEW` that is more than state variables and literals in tuples and
-  records, `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one
+  records after applying configuration redirects and value assignments,
+  `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one
   revision or a `symbolic-path` check, both without symmetry, action properties
   outside those checks, a `PROPERTY` that is a state predicate without `[]`,
   stateful operators and expressions outside the supported fragment;
@@ -1026,9 +1049,15 @@ feature:
   profile, so a `CHOOSE` takes that profile's value order. A
   `D` with an intermediate result beyond 32 bits is refused under
   `DIVE_COMPAT=tlc`, where `dive check` reports TLC's overflow.
+  With `C <- D` as the only binding, SMT can keep the computed value of
+  closed integer powers, concatenated tuples and integer recursion such as
+  `Sum(3)`. This requires that any comparisons in the expression are on
+  integers. More general expressions still need direct SMT support.
   Operator substitutions (`Op <- Other`) and module-scoped bindings
   (`Op <- [M] Other`) are read as `dive check` reads them, including
-  `H <- B` beside `B <- [M] E`. A substitution whose target is otherwise
+  `H <- B` beside `B <- [M] E`. A value assigned to a definition from an
+  instance, such as `D = [M] 3`, replaces its body including its reads of
+  substituted variables. A substitution whose target is otherwise
   configured, such as by `B = [M] 7`, and operator constants with parameters
   (`Op(a) = v`) are refused;
 - any enumeration of `Int` or `Nat`;
@@ -1056,7 +1085,9 @@ feature:
 - an `INSTANCE` substitution the strategies cannot write out. Each instance
   is read as if written out by hand, as `InChan` and `OutChan` in InnerFIFO
   are, whether it binds names to variables, constants, other expressions or
-  operators. A binding that reads a parameter of the instance, as in
+  operators. A named copy such as `I!F` also works when the module has
+  nothing to substitute, including with `CONSTANT I!F <- G`.
+  A binding that reads a parameter of the instance, as in
   `I(p) == INSTANCE M WITH x <- p`, a substituted read under `ENABLED`,
   recursive or `LET` definitions under an instance, and more than 1,024
   written-out definitions are refused;

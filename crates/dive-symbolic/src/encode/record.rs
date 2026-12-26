@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use crate::bdd::Bdd;
+use crate::dialect;
 use crate::error::Error;
 use crate::model::{Cx, Path};
 use crate::ordered::OrderedMap;
@@ -27,16 +28,19 @@ pub(super) fn split(
     // would otherwise erase *every* scalar, including a nonempty tuple.
     // Both an empty tuple and an empty record denote the empty function.
     if fields.0.is_empty() {
-        for (key, when) in atom.0.iter() {
-            let empty = match key {
-                Key::Tuple(items) => items.is_empty(),
-                Key::Record(items) => items.is_empty(),
-                _ => false,
-            };
-            if !empty && !cx.manager.is_false(when) {
-                return Ok(None);
-            }
-        }
+        let outside: OrderedMap<Key, Bdd> = atom
+            .0
+            .iter()
+            .filter(|(key, _)| match key {
+                Key::Tuple(items) => !items.is_empty(),
+                Key::Record(items) => !items.is_empty(),
+                _ => true,
+            })
+            .map(|(key, when)| (key.clone(), when.clone()))
+            .collect();
+        // As for every other field, a value outside the layout matters
+        // only where the action takes it.
+        dialect::layout_escape(cx, path, &outside, guard, "function domain mismatch")?;
         let covered = cx.manager.any(atom.0.values())?;
         super::require_total(cx, &covered, path, guard)?;
         return Ok(Some(Function::default().into()));

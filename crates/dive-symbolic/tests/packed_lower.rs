@@ -322,6 +322,28 @@ fn models() -> Outcome<Vec<Value>> {
 }
 
 #[test]
+fn weighted_lowering_still_checks_distinct_actions_before_nodes() -> Outcome<()> {
+    let limits = Limits::default();
+    let models = models()?;
+    for id in ["refuse-many-513", "refuse-actions-before-nodes"] {
+        let model = models.iter().find(|m| m["id"] == id).ok_or(id)?;
+        let mut manager = Manager::new(&limits).map_err(text)?;
+        let mut bound = bind(&mut manager, model)??;
+        let ir = Arc::clone(&bound.model.doc.ir);
+        let mut cx = Cx::new(
+            &ir,
+            &mut manager,
+            &mut bound.model,
+            &*bound.dialect,
+            &limits,
+        );
+        let error = lower::lower_weighted(&mut cx).err().ok_or(id)?;
+        assert_eq!(error.to_string(), model["refusal"], "{id}");
+    }
+    Ok(())
+}
+
+#[test]
 fn every_model_lowers_as_the_python_generator_does() -> Outcome<()> {
     let models = models()?;
     assert_eq!(models.len(), 25);

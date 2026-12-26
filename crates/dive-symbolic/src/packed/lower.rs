@@ -33,7 +33,7 @@ pub const STATE_BIT_LIMIT: u32 = 63;
 /// invariants.
 pub const NODE_LIMIT: usize = 8192;
 
-/// The most action witnesses a program may have.
+/// The most actions a program may have after lowering. See [`lower_weighted`].
 pub const ACTION_LIMIT: u64 = 512;
 
 /// The most symmetry lanes a program may have.
@@ -193,6 +193,42 @@ impl Lowering {
         Ok(properties)
     }
 
+    /// Check the action cap before lowering any DAG, as for a flat program.
+    fn actions(
+        &mut self,
+        manager: &mut Manager,
+        effects: &OrderedMap<(Bdd, Effect), u64>,
+        weighted: bool,
+    ) -> Result<(Vec<Action>, Vec<u64>), Error> {
+        const TOO_MANY: &str = "generated worker exceeds 512 action witnesses";
+        let total = effects
+            .values()
+            .copied()
+            .try_fold(0_u64, u64::checked_add)
+            .ok_or_else(|| Error::refusal(TOO_MANY))?;
+        let compact = total > ACTION_LIMIT;
+        if compact {
+            let distinct = effects.values().filter(|&&n| n > 0).count();
+            require(
+                weighted && u64::try_from(distinct).is_ok_and(|n| n <= ACTION_LIMIT),
+                TOO_MANY,
+            )?;
+        }
+        let mut actions = Vec::new();
+        let mut weights = Vec::new();
+        for ((guard, effect), &count) in effects.iter() {
+            if compact && count > 0 {
+                actions.push(self.action(manager, guard, effect)?);
+                weights.push(count);
+            } else {
+                for _ in 0..count {
+                    actions.push(self.action(manager, guard, effect)?);
+                }
+            }
+        }
+        Ok((actions, weights))
+    }
+
     /// `Rust.action`: one guarded update. Adjacent destination bits that
     /// copy a contiguous source field move together.
     fn action(
@@ -269,6 +305,54 @@ fn word_of(point: &[bool]) -> u64 {
         .fold(0, |word, (position, _)| word | 1 << position)
 }
 
+/// A search program with exact action multiplicities, created by
+/// [`lower_weighted`] or converted from a flat [`Program`].
+#[derive(Debug)]
+pub struct WeightedProgram {
+    pub(super) program: Program,
+    /// Empty for flat programs, otherwise one positive weight per action.
+    pub(super) weights: Vec<u64>,
+}
+
+impl From<Program> for WeightedProgram {
+    fn from(program: Program) -> Self {
+        Self {
+            program,
+            weights: Vec::new(),
+        }
+    }
+}
+
+impl WeightedProgram {
+    /// The packed layout and actions for sizing and witness reconstruction.
+    /// Repeated copies of an action add no edges to a shortest path. Use
+    /// [`Self::search_within`] to count all their generated successors.
+    #[must_use]
+    pub fn replay_program(&self) -> &Program {
+        &self.program
+    }
+}
+
+/// Lowers for compiled search. Above [`ACTION_LIMIT`] expanded witnesses,
+/// emit one action per distinct guard and effect in first-occurrence order.
+/// The corresponding weight is the length of its run in [`lower`].
+///
+/// ```
+/// # use dive_symbolic::{Error, model::Cx, packed::lower::lower_weighted};
+/// # fn run(cx: &mut Cx<'_>) -> Result<(), Error> {
+/// let program = lower_weighted(cx)?;
+/// let result = program.search_within(1, 100_000, cx.limits)?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// As [`lower`], applying the action and node limits to the emitted program.
+pub fn lower_weighted(cx: &mut Cx<'_>) -> Result<WeightedProgram, Error> {
+    lower_program(cx, true)
+}
+
 /// The packed program of the bound model (`Rust(model).emit(..)`).
 ///
 /// # Errors
@@ -282,6 +366,10 @@ fn word_of(point: &[bool]) -> u64 {
 /// compiled ranks` and `exact dense orbit membership exceeds 8 GiB`. Or a
 /// stop.
 pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
+    Ok(lower_program(cx, false)?.program)
+}
+
+fn lower_program(cx: &mut Cx<'_>, weighted: bool) -> Result<WeightedProgram, Error> {
     // A recorded partial operator is checked on the diagrams of the reached
     // states, which a compiled search does not keep.
     cx.model
@@ -332,17 +420,7 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
         initials.push(word_of(&point?));
     }
     initials.sort_unstable();
-    let total: u64 = model.effects.values().sum();
-    require(
-        total <= ACTION_LIMIT,
-        "generated worker exceeds 512 action witnesses",
-    )?;
-    let mut actions = Vec::new();
-    for ((guard, effect), &count) in model.effects.iter() {
-        for _ in 0..count {
-            actions.push(lowering.action(manager, guard, effect)?);
-        }
-    }
+    let (actions, weights) = lowering.actions(manager, &model.effects, weighted)?;
     let properties = lowering.properties(manager, &model.properties)?;
     let constraint = if manager.is_true(&model.constraint) {
         None
@@ -370,7 +448,7 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
         (None, 0)
     };
     let model = &*cx.model;
-    Ok(Program {
+    let program = Program {
         bits,
         word,
         fixed,
@@ -387,7 +465,8 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
         ranks,
         membership_bits,
         decision_nodes: lowering.total,
-    })
+    };
+    Ok(WeightedProgram { program, weights })
 }
 
 fn too_many_bits() -> Error {

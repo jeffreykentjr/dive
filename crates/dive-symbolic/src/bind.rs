@@ -176,8 +176,9 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
 
     // TLC counts every enabled Init witness before symmetry or duplicate
     // elimination. The search keeps their union; induction checks it.
+    // If no witness holds, the union is empty. Keep binding the model
+    // so the same layout checks and proof obligations apply.
     dialect::build_initial(cx, doc.init)?;
-    require(cx.model.initial != cx.manager.constant(false), "empty Init")?;
     if !cx.model.initial_missing.is_empty() {
         return Err(Error::Grow(cx.model.initial_missing.clone()));
     }

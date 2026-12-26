@@ -276,7 +276,8 @@ const STEPS: &[(&str, &str)] = &[
     ("spec", "expected Init and a stuttering Next action"),
     ("layout", "need one finite bound for every state variable"),
     ("allocate", "empty scalar domain"),
-    ("init", "empty Init"),
+    // Empty Init still checks the remaining formulas.
+    ("init", "expected a Boolean expression"),
     ("constraint", "expected a Boolean expression"),
     ("property", "expected a Boolean expression"),
     ("witness", "scalar assignment outside finite layout"),

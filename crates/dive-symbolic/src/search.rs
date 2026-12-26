@@ -249,15 +249,16 @@ pub fn image(cx: &mut Cx<'_>, states: &Bdd, guard: &Bdd, parts: &Parts) -> Resul
 }
 
 /// The depth TLC reports for these layers: their number, less one when the
-/// last holds only excluded emissions, and at least 1.
+/// last holds only excluded emissions. The depth is zero for an empty
+/// initial predicate and one if the constraint excludes all initial states.
 ///
 /// # Errors
 ///
-/// A stop, or [`Error::Bug`] for no layers (`Init` is never empty).
+/// A stop.
 pub fn depth(cx: &mut Cx<'_>, layers: &[Bdd]) -> Result<usize, Error> {
-    let last = layers
-        .last()
-        .ok_or_else(|| Error::Bug("a search without layers".to_owned()))?;
+    let Some(last) = layers.last() else {
+        return Ok(0);
+    };
     let admitted = cx.manager.and(last, &cx.model.constraint)?;
     let excluded = usize::from(cx.manager.is_false(&admitted));
     Ok((layers.len() - excluded).max(1))
@@ -332,7 +333,7 @@ fn walk(
     let mut frontier = reached.clone();
     let mut layers = Some(Vec::new());
     let mut depth = 0;
-    let mut admitted_depth = 1;
+    let mut admitted_depth = 0;
     while !cx.manager.is_false(&frontier) {
         depth += 1;
         if let Some(retained) = &mut layers {

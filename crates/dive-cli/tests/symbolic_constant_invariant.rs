@@ -183,3 +183,61 @@ fn dive_check_prints_the_warning_for_each_constant_invariant_once() -> std::io::
     }
     std::fs::remove_dir_all(live)
 }
+
+#[test]
+fn failed_assumptions_keep_earlier_invariant_warnings() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("dive-assume-warnings-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("Assumptions.tla");
+    std::fs::write(
+        path.with_extension("cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT Inv Also\n",
+    )?;
+    for assumption in ["FALSE", r"1 \div 0 = 0"] {
+        std::fs::write(
+            &path,
+            format!(
+                r"---- MODULE Assumptions ----
+EXTENDS Integers
+VARIABLE x
+Init == x = 0
+Next == x' = x
+Inv == TRUE
+Also == 1 = 1
+ASSUME {assumption}
+===="
+            ),
+        )?;
+        for profile in [&[][..], &["--compat=tlc"]] {
+            let run = |extra: &[&str]| {
+                Command::new(env!("CARGO_BIN_EXE_dive"))
+                    .arg("check")
+                    .arg(&path)
+                    .args(profile)
+                    .args(extra)
+                    .env_remove("DIVE_COMPAT")
+                    .output()
+            };
+            let human = run(&[])?;
+            let text = String::from_utf8_lossy(&human.stdout);
+            assert!(!human.status.success(), "{text}");
+            let json = run(&["--output", "json"])?;
+            assert_eq!(json.status, human.status);
+            let result: serde_json::Value = serde_json::from_slice(&json.stdout)?;
+            let warnings = result["warnings"].as_array().ok_or("no warnings")?;
+            assert_eq!(warnings.len(), 2, "{result}");
+            for (i, name) in ["Inv", "Also"].iter().enumerate() {
+                let line = format!("The invariant {name} is a constant-level formula");
+                assert_eq!(text.matches(&line).count(), 1, "{text}");
+                assert_eq!(warnings[i]["code"], 2149);
+                assert!(
+                    warnings[i]["message"]
+                        .as_str()
+                        .is_some_and(|s| s.starts_with(&line))
+                );
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}

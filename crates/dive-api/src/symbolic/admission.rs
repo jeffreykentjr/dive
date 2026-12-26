@@ -192,6 +192,7 @@ pub(super) fn bind_viewing(
 /// When `viewed`, turns the last invariant, the view as bound, into the
 /// obligation that evaluates it.
 pub(super) fn view_obligation(
+    m: &dive_model::Model,
     ir: std::sync::Arc<Ir>,
     mut invariants: Vec<NamedExpr>,
     viewed: bool,
@@ -199,14 +200,20 @@ pub(super) fn view_obligation(
     if !viewed {
         return Ok((ir, invariants));
     }
-    let view = invariants.pop().ok_or_else(|| internal("view"))?;
+    let view = invariants
+        .pop()
+        .ok_or_else(|| internal("missing bound VIEW expression"))?;
     // The engines compare tuples of scalars only, so each component is
     // evaluated on its own.
     let mut items = Vec::new();
-    components(&ir, view.expr, 0, &mut items);
+    components(m, &ir, view.expr, 0, &mut items);
+    // Specialization may have eliminated the last partial expression.
+    if items.is_empty() {
+        return Ok((ir, invariants));
+    }
     let (ir, expr) = ir
         .with_self_equalities(&items)
-        .ok_or_else(|| internal("view"))?;
+        .ok_or_else(|| internal("cannot construct the VIEW definedness check"))?;
     invariants.push(NamedExpr {
         name: VIEW_OBLIGATION.into(),
         expr,
@@ -216,26 +223,37 @@ pub(super) fn view_obligation(
 
 /// The expressions that evaluating `e` evaluates, through tuples, records and
 /// definitions without parameters, leaving out variables and literals.
-fn components(ir: &Ir, e: ExprId, depth: usize, out: &mut Vec<ExprId>) {
+fn components(m: &dive_model::Model, ir: &Ir, e: ExprId, depth: usize, out: &mut Vec<ExprId>) {
     use dive_ir::{Expr, OpRef};
     match ir.expr(e) {
         Expr::Var { primed: false, .. } | Expr::Bool(_) | Expr::Num(_) | Expr::Str(_) => {}
         Expr::Tuple(items) => {
             for &item in items {
-                components(ir, item, depth + 1, out);
+                components(m, ir, item, depth + 1, out);
             }
         }
         Expr::Record(fields) => {
             for field in fields {
-                components(ir, field.value, depth + 1, out);
+                components(m, ir, field.value, depth + 1, out);
             }
         }
         Expr::Def(d)
         | Expr::Apply {
             callee: OpRef::Def(d),
             ..
-        } if depth < 64 && ir.def(*d).std.is_none() && ir.def(*d).params.is_empty() => {
-            components(ir, ir.def(*d).body, depth + 1, out);
+        } if ir.def(*d).params.is_empty() => {
+            // The exported IR already contains the redirected body in
+            // the original slot. Value assignments live in the evaluator
+            // instead, and their original bodies must never be visited.
+            let target = m.evaluator.redirected(*d);
+            if !m.evaluator.is_value_override(target) {
+                let def = ir.def(*d);
+                if depth < 64 && def.std.is_none() {
+                    components(m, ir, def.body, depth + 1, out);
+                } else {
+                    out.push(e);
+                }
+            }
         }
         _ => out.push(e),
     }

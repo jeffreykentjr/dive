@@ -265,3 +265,163 @@ fn json(value: &serde_json::Value) -> Json {
         ),
     }
 }
+
+/// An empty Init admits no states even without a constraint. If a second
+/// disjunct still binds x, its initial state must be checked.
+#[test]
+fn empty_init_and_a_surviving_initial_disjunct() -> Checked {
+    let dir = folder("empty")?;
+    let source = r"---- MODULE Grid ----
+EXTENDS Integers
+VARIABLE x
+TypeOK == x \in 0..2
+Init == PRED
+Next == UNCHANGED x
+Bad == x # 1
+====";
+    let config = format!("{CONFIG}INVARIANT Bad\n");
+    for strategy in [
+        Strategy::Symbolic,
+        Strategy::compiled(1),
+        Strategy::symbolic_path(vec![0, 2], Some(1), PathReceipt::default()),
+    ] {
+        for init in [r"x = 0 /\ x = 1", r"x \in {}", r"\E i \in {} : x = i"] {
+            write(&dir.0, &source.replace("PRED", init), &config)?;
+            let (status, row) = symbolic(&dir.0, strategy.clone(), false)?;
+            assert_eq!(status, Status::Success, "{init}: {row:?}");
+            for key in ["generated", "distinct", "depth"] {
+                assert_eq!(row.get(key), Some(&Json::from(0_u64)), "{init}: {row:?}");
+            }
+        }
+        write(
+            &dir.0,
+            &source.replace("PRED", r"(x=0 /\ x=1) \/ x=1"),
+            &config,
+        )?;
+        let (status, row) = symbolic(&dir.0, strategy.clone(), false)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(
+            row.get("trace_validated"),
+            Some(&Json::from(true)),
+            "{row:?}"
+        );
+        write(
+            &dir.0,
+            &source.replace("PRED", r"x=1 \div 0 /\ x=1"),
+            &config,
+        )?;
+        let (status, row) = symbolic(&dir.0, strategy, false)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(
+            row.get("reason"),
+            Some(&Json::from("division by zero")),
+            "{row:?}"
+        );
+    }
+    Ok(())
+}
+
+/// An empty frontier contributes no layer. A nonempty frontier that the
+/// constraint rejects still contributes its one initial layer.
+#[test]
+fn an_empty_predicate_differs_from_an_excluded_state() -> Checked {
+    let dir = folder("excluded")?;
+    let source = r"---- MODULE Grid ----
+EXTENDS Integers
+VARIABLE x
+TypeOK == x \in 0..1
+Init == PRED
+Next == UNCHANGED x
+Exclude == x=2
+====";
+    for (init, expected) in [(r"x=0 /\ x=1", 0_u64), ("x=0", 1)] {
+        write(
+            &dir.0,
+            &source.replace("PRED", init),
+            &format!("{CONFIG}CONSTRAINT Exclude\n"),
+        )?;
+        for ordered in [true, false] {
+            let mut request = CheckRequest::new(
+                dir.0.join("Grid.tla"),
+                dir.0.join("Grid.cfg"),
+                Strategy::Symbolic,
+            );
+            request.proof_key = ProofKey::None;
+            request.type_invariant = Some("TypeOK".to_owned());
+            request.ablation.order_by_path = ordered;
+            request.ablation.single_partition = !ordered;
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+            assert!(
+                matches!(outcome, Outcome::Done(Status::Success)),
+                "{outcome:?}: {rows:?}"
+            );
+            let [row] = rows.as_slice() else {
+                return Err(format!("expected one result, got {rows:?}").into());
+            };
+            for (key, count) in [
+                ("distinct", 0),
+                ("generated", expected),
+                ("depth", expected),
+            ] {
+                assert_eq!(row.get(key), Some(&Json::from(count)), "{init}: {row:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `--refine-domains` counts layers as the plain search does: none for an
+/// empty Init, one where the constraint excludes every initial state. The
+/// counts are pinned TLC's.
+#[test]
+fn refined_domains_report_the_depth_of_an_empty_init() -> Checked {
+    let dir = folder("refined-empty")?;
+    for (init, constraint, generated, distinct, depth) in [
+        (r"x \in 0..2 /\ x > 5", "", 0_u64, 0_u64, 0_u64),
+        (r"x = 0 /\ x = 1", "CONSTRAINT Exclude\n", 0, 0, 0),
+        ("x = 0", "CONSTRAINT Exclude\n", 1, 0, 1),
+        ("x = 0", "", 2, 1, 1),
+    ] {
+        write(
+            &dir.0,
+            &format!(
+                r"---- MODULE Grid ----
+EXTENDS Integers
+VARIABLE x
+TypeOK == x \in 0..2
+Init == {init}
+Next == x' = x
+Exclude == x = 7
+===="
+            ),
+            &format!("{CONFIG}{constraint}"),
+        )?;
+        let mut request = CheckRequest::new(
+            dir.0.join("Grid.tla"),
+            dir.0.join("Grid.cfg"),
+            Strategy::Symbolic,
+        );
+        request.proof_key = ProofKey::None;
+        request.refine_domains = true;
+        let mut rows = Vec::new();
+        let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+        assert!(
+            matches!(outcome, Outcome::Done(Status::Success)),
+            "{init}: {rows:?}"
+        );
+        let row = rows.last().ok_or("no row")?;
+        for (key, expected) in [
+            ("generated", generated),
+            ("distinct", distinct),
+            ("depth", depth),
+        ] {
+            assert_eq!(
+                row.get(key),
+                Some(&Json::from(expected)),
+                "{init} {constraint}: {row:?}"
+            );
+        }
+    }
+    Ok(())
+}

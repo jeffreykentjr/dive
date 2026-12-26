@@ -179,7 +179,7 @@ fn check(
     };
     let ir = Arc::clone(&bound.model.doc.ir);
     let mut cx = Cx::new(&ir, &mut manager, &mut bound.model, &*bound.dialect, limits);
-    let program = lower::lower(&mut cx)?;
+    let program = lower::lower_weighted(&mut cx)?;
 
     search_bound(request, revision, workers, watch, &mut cx, &program)
 }
@@ -206,7 +206,7 @@ fn inferred(
         return Err(refusal);
     }
     let answered = over_layouts(input, watch.limits(), |cx| {
-        let program = lower::lower(cx)?;
+        let program = lower::lower_weighted(cx)?;
         search_bound(request, revision, workers, watch, cx, &program)
     });
     match answered {
@@ -226,11 +226,12 @@ pub(super) fn search_bound(
     workers: u8,
     watch: &Watch,
     cx: &mut Cx<'_>,
-    program: &Program,
+    weighted: &lower::WeightedProgram,
 ) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
+    let program = weighted.replay_program();
     watch.bitset(search::bitset_bytes(program))?;
     let searched = Instant::now();
-    let found = search::search_within(program, workers, watch.sparse_rows(), cx.limits)?;
+    let found = weighted.search_within(workers, watch.sparse_rows(), cx.limits)?;
     let search_seconds = searched.elapsed().as_secs_f64();
     let (mut row, status, staged) = match found {
         Found::Success(_) => {
@@ -614,6 +615,38 @@ Mixed == \/ /\ \A id \in IDs : got[id] = {}
                 "profile",
             ]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn repeated_actions_count_before_constraints_and_replay_in_order() -> Checked {
+        let source = r"---- MODULE Repeats ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..2
+Init == x = 0
+Next == (\E i \in 1..513 : x = 0 /\ x' = 1) \/ x' = 2 \/ UNCHANGED x
+Zero == x = 0
+====
+";
+        let model = Model::new("repeats", "Repeats", source)?;
+        let base = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\n";
+        for (extra, expected) in [
+            ("", [1, 3, 520, 2, 0]),
+            ("CONSTRAINT Zero\n", [1, 1, 516, 1, 0]),
+        ] {
+            model.configure(&format!("{base}{extra}"))?;
+            let (status, row) = model.check(1)?;
+            assert_eq!(status, Status::Success, "{row}");
+            assert_eq!(counts(&row), numbers(&expected));
+        }
+        model.configure(&format!("{base}CONSTRAINT Zero\nINVARIANT Zero\n"))?;
+        let (status, row) = model.check(1)?;
+        assert_eq!(status, Status::Violation, "{row}");
+        assert_eq!(row["ending"]["name"], "Zero");
+        assert_eq!(row["trace_validated"], true);
+        assert_eq!(row["witness_strategy"], "compiled");
+        assert_eq!(row["trace"]["states"][1]["values"]["x"], 1);
         Ok(())
     }
 

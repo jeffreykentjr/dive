@@ -18,7 +18,10 @@ fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn golden(corpus: &str, name: &str) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+pub(super) fn golden(
+    corpus: &str,
+    name: &str,
+) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
     let path = repository().join(format!(
         "conformance/golden/tlc-2026.10.06.014338/{corpus}/specifications/{name}/{name}.cfg.json"
     ));

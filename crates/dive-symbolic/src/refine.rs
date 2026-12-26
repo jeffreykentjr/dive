@@ -679,7 +679,9 @@ fn refined_reachability(cx: &mut Cx<'_>) -> Result<(Row, Option<Trace>), Error> 
     let symmetry = cx.model.symmetry;
     let initial_generated = cx.model.initial_generated.clone();
     let counts = dialect::counts(cx, &reached, symmetry, &initial_generated)?;
-    let depth = depth.max(1);
+    // The constraint may exclude every initial state, which still makes one
+    // layer. An empty Init makes none.
+    let depth = depth.max(usize::from(!cx.manager.is_false(&initial)));
     cx.model.refined_result = Some(Refined {
         reached: reached.clone(),
         depth,

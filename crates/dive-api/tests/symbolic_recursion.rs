@@ -199,3 +199,136 @@ fn a_deadlock_through_a_recursive_action() -> Checked {
     }
     Ok(())
 }
+
+/// TLC stops at R(0) without walking another recursive call. A failing
+/// invariant at the far end of the chain must still be reached.
+#[test]
+fn a_recursive_implication_can_stop_in_init() -> Checked {
+    let source = r"---- MODULE Recursion ----
+EXTENDS Integers
+VARIABLE x
+RECURSIVE R(_)
+R(k) == k # 0 => R(k - 1)
+Init == R(2) /\ x = 0
+Next == x < 2 /\ x' = x + 1
+TypeInvariant == x \in 0..2
+Inv == x \in 0..2
+Bad == x # 2
+====";
+    for (inv, status) in [("Inv", Status::Success), ("Bad", Status::Violation)] {
+        let dir = written("init-implication", source, inv)?;
+        std::fs::write(
+            dir.0.join("Recursion.cfg"),
+            format!("{CONFIG}INVARIANT {inv}\nCHECK_DEADLOCK FALSE\n"),
+        )?;
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let (got, row) = run(
+                dir.0.join("Recursion.tla"),
+                dir.0.join("Recursion.cfg"),
+                strategy,
+            )?;
+            assert_eq!(got, status, "{inv}: {row:?}");
+            assert_eq!(field(&row, "depth")?, &Json::from(3_u64));
+            if status == Status::Success {
+                for key in ["distinct", "generated"] {
+                    assert_eq!(field(&row, key)?, &Json::from(3_u64));
+                }
+            } else {
+                assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Pinned TLC reports `Bad` with exit 12 at depth 3 for each of these. The
+/// counterexample replays although only a conclusion assigns in Init.
+#[test]
+fn a_violation_after_an_assigning_implication_replays() -> Checked {
+    for initial in [
+        "TRUE => x = 0",
+        r"(TRUE => (x = 0 \/ x = 1)) /\ (x = 1 => FALSE)",
+        r"(FALSE => x = 2) /\ x = 0",
+        r"TRUE => \E i \in {0} : x = i",
+    ] {
+        let source = format!(
+            r"---- MODULE Recursion ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..2
+Init == {initial}
+Next == x < 2 /\ x' = x + 1
+Bad == x # 2
+===="
+        );
+        let dir = written("init-violation", &source, "Bad")?;
+        std::fs::write(
+            dir.0.join("Recursion.cfg"),
+            format!("{CONFIG}INVARIANT Bad\nCHECK_DEADLOCK FALSE\n"),
+        )?;
+        // `auto` may leave the model to Core, never fail its own replay.
+        let mut request = CheckRequest::new(
+            dir.0.join("Recursion.tla"),
+            dir.0.join("Recursion.cfg"),
+            Strategy::auto(1),
+        );
+        request.proof_key = ProofKey::None;
+        match symbolic::check(&request, &mut |_| {})? {
+            Outcome::Done(status) => assert_eq!(status, Status::Violation, "{initial}"),
+            Outcome::UseCore { .. } => {
+                assert_eq!(core(&dir.0)?["verdict"], "invariant-violation", "{initial}");
+            }
+            other => return Err(format!("{initial}: {other:?}").into()),
+        }
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let (status, row) = run(
+                dir.0.join("Recursion.tla"),
+                dir.0.join("Recursion.cfg"),
+                strategy.clone(),
+            )?;
+            assert_eq!(status, Status::Violation, "{initial} {strategy:?}: {row:?}");
+            assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+            assert_eq!(field(&row, "depth")?, &Json::from(3_u64), "{initial}");
+        }
+    }
+    Ok(())
+}
+
+/// An implication can itself supply an assignment or multiple witnesses.
+/// The right arm of a disjunction is a test only after x is assigned.
+#[test]
+fn a_true_initial_premise_walks_its_conclusion() -> Checked {
+    for (initial, generated) in [
+        (r"TRUE => x = 0", 3_u64),
+        (r"(TRUE => (TRUE \/ TRUE)) /\ x = 0", 4),
+        (r"(FALSE => x = 2) /\ x = 0", 3),
+        (r"x = 0 /\ (TRUE => (TRUE \/ (1 \div 0 = 1)))", 3),
+    ] {
+        let source = format!(
+            r"---- MODULE Recursion ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..2
+Init == {initial}
+Next == x < 2 /\ x' = x+1
+Inv == x \in 0..2
+===="
+        );
+        let dir = written("initial-choices", &source, "Inv")?;
+        std::fs::write(
+            dir.0.join("Recursion.cfg"),
+            format!("{CONFIG}INVARIANT Inv\nCHECK_DEADLOCK FALSE\n"),
+        )?;
+        let (status, row) = symbolic(&dir.0)?;
+        assert_eq!(status, Status::Success, "{initial}: {row:?}");
+        assert_eq!(
+            field(&row, "generated")?,
+            &Json::from(generated),
+            "{initial}"
+        );
+        for key in ["distinct", "depth"] {
+            assert_eq!(field(&row, key)?, &Json::from(3_u64), "{initial}");
+        }
+    }
+    Ok(())
+}

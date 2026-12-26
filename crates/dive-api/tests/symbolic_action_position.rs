@@ -219,3 +219,95 @@ fn a_comparison_reads_the_boolean_value_of_each_operand() -> Checked {
     }
     Ok(())
 }
+
+/// Apply a function while x is unassigned in Next. The first state
+/// has x = 0, and a successful guard toggles x.
+fn inline_guard(
+    dir: &Path,
+    guard: &str,
+    mutant: bool,
+) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+    let source = format!(
+        r"---- MODULE Pos ----
+EXTENDS Integers
+VARIABLE x
+P == {{0,1}}
+Init == x = 0
+TypeOK == x \in P
+Step == x' = 1-x
+Inv == x = 0
+Next == ({guard}) /\ Step
+===="
+    );
+    std::fs::write(dir.join("Pos.tla"), source)?;
+    let invariant = if mutant { "TypeOK Inv" } else { "TypeOK" };
+    std::fs::write(
+        dir.join("Pos.cfg"),
+        format!("INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\nINVARIANT {invariant}\n"),
+    )?;
+    symbolic(dir)
+}
+
+#[test]
+fn an_inline_function_walks_the_selected_body_in_its_environment() -> Checked {
+    let dir = folder("inline")?;
+    // Pinned TLC at one worker, including the initial state.
+    for (guard, generated) in [
+        (r"([k \in P |-> TRUE \/ TRUE])[0]", 5_u64),
+        (r"([a |-> [b |-> [k \in P |-> x=0 \/ TRUE]]].a.b)[0]", 4),
+        (r"\E j \in P : ([a |-> [k \in P |-> x=j \/ k=j]].a)[j]", 7),
+        (r"LET j == x IN ([a |-> [k \in P |-> x=j \/ k=j]].a)[j]", 5),
+        (
+            r"([a |-> [k \in P |-> k=0 \/ x=0], b |-> [t \in P |-> 1 \div 0]].a)[x]",
+            3,
+        ),
+        (
+            r"([a |-> [k \in P |-> IF k=0 THEN x=0 \/ TRUE ELSE 1 \div 0=0]].a)[0]",
+            4,
+        ),
+    ] {
+        let (status, row) = inline_guard(&dir.0, guard, false)?;
+        assert_eq!(status, Status::Success, "{guard}: {row:?}");
+        for (key, expected) in [("generated", generated), ("distinct", 2), ("depth", 2)] {
+            assert_eq!(field(&row, key)?, &Json::from(expected), "{guard}: {row:?}");
+        }
+    }
+    Ok(())
+}
+
+/// A function no one applies is not computed, in the search or the replay.
+/// Pinned TLC gives exit 12 at depth 2 for each guard.
+#[test]
+fn a_violation_beside_an_uncomputable_function_replays() -> Checked {
+    let dir = folder("inline-stored")?;
+    for guard in [
+        r"[a |-> [k \in P |-> k = 0], b |-> [t \in P |-> 1 \div 0]].a[x]",
+        r"[b |-> [t \in P |-> 1 \div 0], a |-> [k \in P |-> k = 0]].a[x]",
+        r"[c |-> [a |-> [k \in P |-> k = 0], b |-> [t \in P |-> 1 \div 0]]].c.a[x]",
+        r"[a |-> [k \in P |-> IF k = 0 THEN TRUE ELSE 1 \div 0 = 0]].a[x]",
+    ] {
+        let (status, row) = inline_guard(&dir.0, guard, true)?;
+        assert_eq!(status, Status::Violation, "{guard}: {row:?}");
+        assert_eq!(field(&row, "depth")?, &Json::from(2_u64), "{guard}");
+        assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+    }
+    Ok(())
+}
+
+#[test]
+fn an_inline_function_preserves_faults_and_the_violating_step() -> Checked {
+    let dir = folder("inline-fault")?;
+    for guard in [
+        r"([a |-> [k \in P |-> k=0 \/ x=0], b |-> 1 \div 0].a)[x]",
+        r"([a |-> [k \in P |-> k=0 \/ 1 \div 0=0]].a)[0]",
+    ] {
+        let (status, row) = inline_guard(&dir.0, guard, false)?;
+        assert_eq!(status, Status::Unsupported, "{guard}: {row:?}");
+        assert_eq!(field(&row, "reason")?, &Json::from("division by zero"));
+    }
+    let (status, row) = inline_guard(&dir.0, r"([a |-> [k \in P |-> x=0 \/ TRUE]].a)[x]", true)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(field(&row, "depth")?, &Json::from(2_u64));
+    assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+    Ok(())
+}

@@ -30,3 +30,24 @@ without the model checker.
 
 [Modules](modules.md) explains which library operators dive evaluates natively
 and which it reads from their TLA+ sources.
+
+## Export a parsed specification
+
+Save the complete syntax tree of one TLA+ source file with the parse report.
+
+```sh
+dive parse docs/user/examples/Counter.tla --output json --cst > Counter.json
+```
+
+Check that `schema_version` is `5`, `command` is `"parse"` and `accepted` is
+`true` before using the tree. The `file` field gives the input path. The
+`module` field names the outer module and `modules` lists it and any nested
+modules in source order. An unsuccessful parse can include a partial tree.
+Read `diagnostics` for errors and warnings.
+
+The `cst` field starts at a `SOURCE_FILE` node. Each node or token has a
+`kind` and a half-open byte range from `start` up to `end` in the decoded
+UTF-8 source. Walk each node's `children` in order and concatenate the
+`text` of the tokens to recover the input, including whitespace and comments.
+The tree preserves references to other modules as written. Use `dive analyze`
+to resolve them. The Rust equivalent is `parse_file(path)?.to_json(true)`.
