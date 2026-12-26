@@ -229,6 +229,17 @@ pub(crate) fn set_operand(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error>
     let Value::Atom(atom) = &value else {
         return Ok(value);
     };
+    // In a short inferred sequence the guarded read of a later position
+    // can have no alternatives yet. In a dead context only, a set consumer
+    // can use the empty set until the layout grows to include that read.
+    if atom.0.is_empty()
+        && cx
+            .context
+            .as_ref()
+            .is_some_and(|guard| cx.manager.is_false(guard))
+    {
+        return Ok(Members::new([], Enumeration::Unique).into());
+    }
     if !atom.0.keys().any(|key| matches!(key, Key::Subset(_)))
         || !atom
             .0
