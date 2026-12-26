@@ -126,6 +126,11 @@ state and every successor fits the layout. A bound never silently drops a
 state: a reached step that leaves it is checked over a layout inferred from
 Init, described below, or refused by name.
 
+A tuple can initialize or update a function on its positions. For example,
+`<<0, 1>>` fits `[1..2 -> 0..1]`. The checker uses the integer keys to place
+the entries, so the domain `{2, 1}` works too. The same tuple cannot fill
+a function on `{1, 3}`.
+
 A bound such as `f \in [{} -> {0}]` admits only the empty function. The
 empty tuple and the empty record both represent it. The checker also
 verifies assignments to this field when it occupies no state bits. A
