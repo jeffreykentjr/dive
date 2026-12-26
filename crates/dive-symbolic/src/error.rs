@@ -89,6 +89,14 @@ pub enum Error {
     /// The finite fragment or this layout cannot represent the program.
     /// Nothing was approximated. The text is the reason the row carries.
     Refusal(String),
+    /// A partial operator failed in an exact search layer. A source checker
+    /// may confirm the error and its trace in the original model.
+    ReachedPartial {
+        /// The operator's reason, as for the underlying refusal.
+        reason: String,
+        /// Number of states in a path to the failing layer, including Init.
+        depth: usize,
+    },
     /// A refusal that binding answers by retrying with value-permutation
     /// symmetry: a scalar value or a group action cannot be represented by
     /// swapping simple indices.
@@ -131,8 +139,20 @@ impl Error {
     pub fn is_unsupported(&self) -> bool {
         matches!(
             self,
-            Self::Refusal(_) | Self::NeedsValuePermutation(_) | Self::LeavesLayout(_)
+            Self::Refusal(_)
+                | Self::ReachedPartial { .. }
+                | Self::NeedsValuePermutation(_)
+                | Self::LeavesLayout(_)
         )
+    }
+
+    /// Annotate only a recorded partial failure checked against an exact
+    /// layer. A limit or interruption during the check is still a stop.
+    pub(crate) fn at_layer(self, depth: usize) -> Self {
+        match self {
+            Self::Refusal(reason) => Self::ReachedPartial { reason, depth },
+            other => other,
+        }
     }
 
     /// The reason of a refusal, other than a request for value-permutation
@@ -148,7 +168,7 @@ impl Error {
     #[must_use]
     pub fn refusal_reason(&self) -> Option<String> {
         match self {
-            Self::Refusal(reason) => Some(reason.clone()),
+            Self::Refusal(reason) | Self::ReachedPartial { reason, .. } => Some(reason.clone()),
             Self::LeavesLayout(exit) => Some(exit.reason().to_owned()),
             _ => None,
         }
@@ -158,9 +178,10 @@ impl Error {
     #[must_use]
     pub fn status(&self) -> Status {
         match self {
-            Self::Refusal(_) | Self::NeedsValuePermutation(_) | Self::LeavesLayout(_) => {
-                Status::Unsupported
-            }
+            Self::Refusal(_)
+            | Self::ReachedPartial { .. }
+            | Self::NeedsValuePermutation(_)
+            | Self::LeavesLayout(_) => Status::Unsupported,
             Self::Stopped(_) => Status::Stopped,
             Self::Grow(_) | Self::ChangedRelation | Self::Bug(_) => Status::Error,
         }
@@ -170,9 +191,10 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Refusal(reason) | Self::NeedsValuePermutation(reason) | Self::Bug(reason) => {
-                f.write_str(reason)
-            }
+            Self::Refusal(reason)
+            | Self::ReachedPartial { reason, .. }
+            | Self::NeedsValuePermutation(reason)
+            | Self::Bug(reason) => f.write_str(reason),
             Self::LeavesLayout(exit) => f.write_str(exit.reason()),
             Self::Grow(_) => f.write_str("set-domain growth outside refinement"),
             Self::ChangedRelation => f.write_str("changed relation outside refinement"),

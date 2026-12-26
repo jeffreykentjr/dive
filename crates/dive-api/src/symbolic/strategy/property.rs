@@ -232,7 +232,7 @@ fn reachable(request: &CheckRequest, revision: &Revision, row: &mut Row) -> Resu
 }
 
 /// Records the validated `trace` in `row` and in the request's trace file.
-fn publish(request: &CheckRequest, row: &mut Row, trace: Json) -> Result<(), Error> {
+pub(super) fn publish(request: &CheckRequest, row: &mut Row, trace: Json) -> Result<(), Error> {
     match request.trace.as_deref() {
         Some(path) => {
             let mut raw = pyjson::dumps(&trace)?;

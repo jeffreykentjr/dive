@@ -146,17 +146,21 @@ fn paired(strategy: SymbolicStrategy, verdict: &str, golden: Option<&OracleResul
     }
 }
 
-/// A property broken by a step, or by an initial state (`property-violation`).
-fn broken_property(result: &mut OracleResult, verdict: &str, row: &Value) {
+fn finite_trace(row: &Value) -> Option<Trace> {
     let word = &row["trace"];
-    result.trace = word["states"].as_array().map(|states| Trace {
+    word["states"].as_array().map(|states| Trace {
         length: states.len() as u64,
         ending: TraceEnding::Finite,
         json: Some(word.clone()),
         steps: None,
         omitted: None,
         json_unavailable: None,
-    });
+    })
+}
+
+/// A property broken by a step, or by an initial state (`property-violation`).
+fn broken_property(result: &mut OracleResult, verdict: &str, row: &Value) {
+    result.trace = finite_trace(row);
     result.violated_property = row["ending"]["name"].as_str().map(str::to_owned);
     let (found, class) = if verdict == "property-violation" {
         (Verdict::SafetyViolation, "TLC_PROPERTY_VIOLATED_INITIAL")
@@ -170,8 +174,8 @@ fn broken_property(result: &mut OracleResult, verdict: &str, row: &Value) {
     result.error_class = Some(class.to_owned());
 }
 
-/// Maps a strategy's row into the oracle vocabulary. The error class is the
-/// one TLC gives the same ending; the rows carry none of their own.
+/// Maps a strategy's row into the oracle vocabulary. Use the reported
+/// evaluation error class and derive violation classes from the ending.
 fn row_result(
     strategy: SymbolicStrategy,
     golden: Option<&OracleResult>,
@@ -205,16 +209,8 @@ fn row_result(
             };
         }
         "invariant-violation" | "deadlock" => {
-            let word = &row["trace"];
-            let length = word["states"].as_array().map(|s| s.len() as u64);
-            result.trace = length.map(|length| Trace {
-                length,
-                ending: TraceEnding::Finite,
-                json: Some(word.clone()),
-                steps: None,
-                omitted: None,
-                json_unavailable: None,
-            });
+            result.trace = finite_trace(row);
+            let length = result.trace.as_ref().map(|trace| trace.length);
             if verdict == "deadlock" {
                 result.verdict = Verdict::Deadlock;
                 result.error_class = Some("TLC_DEADLOCK_REACHED".to_owned());
@@ -233,6 +229,17 @@ fn row_result(
         }
         "action-property-violation" | "property-violation" => {
             broken_property(&mut result, verdict, row);
+        }
+        "evaluation-error" => {
+            result.verdict = Verdict::EvaluationError;
+            result.error_class = row["error_class"].as_str().map(str::to_owned);
+            result.trace = finite_trace(row);
+            result.counts = Counts {
+                distinct_states: row["distinct"].as_u64(),
+                states_generated: row["generated"].as_u64(),
+                states_left_on_queue: row["left_on_queue"].as_u64(),
+                depth: row["depth"].as_u64(),
+            };
         }
         "assumption-failure" => {
             let reason = reason();

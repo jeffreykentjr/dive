@@ -809,6 +809,7 @@ fn explicit_deadlock(cfg: &dive_config::ModelConfig, no_deadlock: bool) -> bool 
 struct BoundInput {
     input: SymbolicInput,
     assumptions: Option<Box<dive_model::Model>>,
+    effectful: bool,
 }
 
 /// Preserve the labels and declaration order of the bound assumptions.
@@ -932,8 +933,13 @@ fn bind(
         step_properties,
         symmetry,
     };
+    let effectful = dive_runtime::admission::effectful(&m);
     let assumptions = (!input.assumptions.is_empty()).then(|| Box::new(m));
-    Ok(BoundInput { input, assumptions })
+    Ok(BoundInput {
+        input,
+        assumptions,
+        effectful,
+    })
 }
 
 /// Restores to `input` what binding evaluated, for a backend that reports

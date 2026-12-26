@@ -63,6 +63,7 @@ pub(in crate::symbolic) fn run(
 fn fallback(error: &Error) -> Option<String> {
     match error {
         Error::Refusal(reason)
+        | Error::ReachedPartial { reason, .. }
         | Error::NeedsValuePermutation(reason)
         | Error::Stopped(StopReason::Budget(reason)) => Some(reason.clone()),
         Error::LeavesLayout(exit) => Some(exit.reason().to_owned()),

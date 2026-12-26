@@ -122,7 +122,8 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
             .step(input, &options)
             .map_err(|error| settle(&watch, error));
         if let Err(error) = &step
-            && let Some(mut row) = super::assumption(&bound, error)
+            && let Some(mut row) = super::diagnosis(request, revision, &bound, error, &watch)
+                .map_err(|error| settle(&watch, error))?
         {
             watch
                 .limits()

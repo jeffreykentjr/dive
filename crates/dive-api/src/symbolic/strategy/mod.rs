@@ -24,7 +24,7 @@ fn assumption(
         return None;
     }
     let model = bound.assumptions.as_deref()?;
-    if dive_runtime::admission::effectful(model) {
+    if bound.effectful {
         return None;
     }
     let (class, message) = match model.check_assumptions() {
@@ -39,4 +39,73 @@ fn assumption(
         .insert("error_class", class)
         .insert("reason", message);
     Some(row)
+}
+
+/// Only a partial operator met in a reached layer can ask Core to confirm
+/// the failure. Keep the original refusal unless the source model shows
+/// an evaluation error at that layer, independently replayed where TLC
+/// provides a trace. Never infer an outcome from an operator's message.
+fn diagnosis(
+    request: &super::CheckRequest,
+    revision: &super::Revision,
+    bound: &super::BoundInput,
+    error: &dive_symbolic::Error,
+    watch: &super::budget::Watch,
+) -> Result<Option<dive_symbolic::Row>, dive_symbolic::Error> {
+    use dive_symbolic::{Error, Mode, Row};
+
+    if let Some(row) = assumption(bound, error) {
+        return Ok(Some(row));
+    }
+    let Error::ReachedPartial { reason, depth } = error else {
+        return Ok(None);
+    };
+    if bound.effectful
+        || bound.input.symmetry.is_some()
+        || request.revisions.len() != 1
+        || request.mode != Mode::Search
+        || request.verify_predicate.is_some()
+        || request.refine_domains
+    {
+        return Ok(None);
+    }
+    watch.limits().check()?;
+    let report = match super::core_search::reached_error(
+        revision,
+        request.profile(),
+        request.budget.cancel.clone(),
+        *depth,
+    ) {
+        Ok(Some(report)) => report,
+        Ok(None) | Err(Error::Refusal(_)) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    watch.limits().check()?;
+    let mut row = Row::new();
+    row.insert("verdict", "evaluation-error")
+        .insert("reason", reason.as_str())
+        .insert("message", super::validate::from_value(&report["message"]))
+        .insert(
+            "tlc_exit_status",
+            super::validate::from_value(&report["tlc"]["exit_status"]),
+        )
+        .insert(
+            "error_class",
+            super::validate::from_value(&report["tlc"]["name"]),
+        );
+    for (name, key) in [
+        ("depth", "depth"),
+        ("distinct", "distinct"),
+        ("generated", "generated"),
+        ("left_on_queue", "left_on_queue"),
+    ] {
+        if let Some(value) = report["statistics"][key].as_u64() {
+            row.insert(name, value);
+        }
+    }
+    if let Some(trace) = report["counterexample"].get("trace") {
+        row.insert("ending", super::validate::from_value(&trace["ending"]));
+        property::publish(request, &mut row, super::validate::from_value(trace))?;
+    }
+    Ok(Some(row))
 }
