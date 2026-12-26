@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- `dive test FILE.tla BEFORE ACTION ASSERTION` checks a named action from every prepared state. It reports a deadlock or a false postcondition with a validated trace.
+
 - `dive validate-trace --eval NAME` shows the value of a named expression in each state after validation. Repeat `--eval` to inspect several definitions together.
 
 - Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.

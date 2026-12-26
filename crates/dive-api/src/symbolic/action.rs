@@ -60,11 +60,11 @@ pub fn test_action(
     let input = export(&analysis, &test, InputFormat::Safety, profile)?;
     let candidate = on_big_stack(|| path::test_action(&input, &dive_symbolic::Limits::default()))
         .map_err(|e| unsupported(e.to_string()))?
-        .map_err(symbolic_error)?;
+        .map_err(|e| symbolic_error(&e))?;
     let Some(trace) = candidate else {
         return Ok(None);
     };
-    let json = pyjson::dumps(&trace.to_json()).map_err(symbolic_error)?;
+    let json = pyjson::dumps(&trace.to_json()).map_err(|e| symbolic_error(&e))?;
     let value = serde_json::from_str(&json).map_err(|e| internal(e.to_string()))?;
     let doc = TraceDoc::from_json(&value).map_err(internal)?;
     // A postcondition can be false in the first state. Do not replay
@@ -114,7 +114,7 @@ fn confirm(model: &SpecModel, doc: TraceDoc, assertion: &str) -> Result<TraceDoc
     }
 }
 
-fn symbolic_error(e: Error) -> ExportError {
+fn symbolic_error(e: &Error) -> ExportError {
     let message = e.to_string();
     match e.status() {
         Status::Unsupported => unsupported(message),

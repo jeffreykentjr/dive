@@ -96,3 +96,76 @@ fn exactly_one_step_with_independent_replay() -> Result<(), Box<dyn std::error::
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
+
+#[test]
+fn single_action_keeps_assignments_and_rejects_unrelated_roles()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("dive-test-options-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(
+        dir.join("Options.tla"),
+        r#"---- MODULE Options ----
+EXTENDS Naturals, TLC
+CONSTANT N
+VARIABLE x
+Start == x = 0
+Take == x' = N
+Goal == x = 2
+Above == x > 0
+Delegated == TRUE
+Indirect == Delegated /\ Above
+PrintValue == PrintT(x)
+Live == TLCGet("level") > x
+All == \A i \in 0..x : i <= x
+UsingLet == LET V == x + 1 IN V > x
+FalseAll == \A i \in 0..x : i < x
+FalseLet == LET V == x + 1 IN V < x
+===="#,
+    )?;
+    let run = |assertion: &str, cfg: &str| {
+        std::fs::write(dir.join("Values.cfg"), cfg)?;
+        Command::new(env!("CARGO_BIN_EXE_dive"))
+            .current_dir(&dir)
+            .env_remove("DIVE_COMPAT")
+            .args([
+                "test",
+                "Options.tla",
+                "Start",
+                "Take",
+                assertion,
+                "--config",
+                "Values.cfg",
+                "--output",
+                "json",
+            ])
+            .output()
+    };
+    let two = "CONSTANT N = 2\n";
+    let one = "CONSTANT N = 1\n";
+    let bad = run("Goal", one)?;
+    assert_eq!(bad.status.code(), Some(12), "{bad:?}");
+    let value: Value = serde_json::from_slice(&bad.stdout)?;
+    assert_eq!(value["trace_validated"], true);
+    let good = run("Goal", two)?;
+    assert!(good.status.success(), "{good:?}");
+    let redirected = run("Goal", "CONSTANT N = 1\nCONSTANT Goal <- Above\n")?;
+    assert!(redirected.status.success(), "{redirected:?}");
+    for assertion in ["Live", "PrintValue", "Indirect"] {
+        let rejected = run(
+            assertion,
+            "CONSTANT N = 1\nCONSTANT Delegated <- PrintValue\n",
+        )?;
+        assert!(!rejected.status.success(), "{assertion}: {rejected:?}");
+    }
+    for (name, config) in [
+        ("Goal", "CONSTANT N = 1\nINIT Start\n"),
+        ("Goal", "CONSTANT N = 1\nCHECK_DEADLOCK FALSE\n"),
+        ("Goal\nINVARIANT Above", one),
+        ("Unknown", one),
+    ] {
+        let out = run(name, config)?;
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+    }
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}

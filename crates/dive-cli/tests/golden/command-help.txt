@@ -14,6 +14,7 @@ COMMANDS:
     parse           Parse a specification or configuration
     analyze         Resolve modules and analyze a specification
     translate       Translate PlusCal into TLA+
+    test            Check an assertion after one action
     validate-trace  Validate a counterexample independently
     explain         Explain an error code
     debug           Debug a safety check over the Debug Adapter Protocol (experimental)
@@ -42,6 +43,7 @@ COMMANDS:
                 [--config FILE.cfg] [--compat=tlc] [--store fp|exact] [--output human|json]
     dive simulate <FILE.tla> --traces N [--generate] [--exit-codes native|tlc] [--depth N] [--seed N] [--aril N] [--stats none|basic] [--time-limit DURATION|none] [--max-memory BYTES|auto|none] [--compat=tlc] [--output human|json]
     dive dfid <FILE.tla> --max-level N [--compat=tlc] [--seed N] [--worker-seeds S,...] [--time-limit DURATION|none] [--max-memory BYTES|auto|none] [--output human|json]
+    dive test FILE.tla BEFORE ACTION ASSERTION [--config FILE.cfg] [--trace TRACE.json] [--compat=tlc] [--output human|json]
     dive validate-trace <FILE.tla> [--trace TRACE.json] [--inputs RUN.json] [--config FILE.cfg] [--claim ENDING] [--eval NAME]... [--sample | --repair (experimental)]
                [--compat=tlc] [--symmetry-liveness unreduced|refuse|tlc] [--seed N] [--fp N] [-deadlock] [--output human|json] [--library-path DIR]... [--module-path DIR]...
 
@@ -241,6 +243,12 @@ Original AST: --ast returns bytes; -writeAST writes AST.tla and exits 255
 Explicitly unsupported: -spec -myspec -spec2 -myspec2
 See https://github.com/jeffreykentjr/dive/blob/main/docs/pluscal-translation.md
 for version/AST limits and JSON reports.
+
+=== dive test --help ===
+USAGE: dive test FILE.tla BEFORE ACTION ASSERTION [--config FILE.cfg] [--trace TRACE.json] [--compat=tlc] [--output human|json]
+
+Take one ACTION from each state allowed by BEFORE. Check ASSERTION only on successors.
+The optional configuration supplies constants and replacements only. A failure writes its independently validated trace to a new file with --trace.
 
 === dive validate-trace --help ===
 USAGE: dive validate-trace FILE.tla [--trace TRACE.json] [--inputs RUN.json]
