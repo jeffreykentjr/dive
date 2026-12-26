@@ -170,6 +170,17 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
     let node = eval::node(ir, call.expr)?;
     let assigned = call.assigned;
     let guard = &call.guard;
+    // A replaced name whose definition TLC walks (#2271). Only where a
+    // disjunction may still give several witnesses; elsewhere it is read as
+    // the test it was.
+    if let Some(def) = ir.walked(call.expr)
+        && !call.init
+        && call.action_conjunct
+        && assigned.len() < cx.model.names.len()
+    {
+        let (body, frame) = called(cx, call, def, &[])?;
+        return recurse(cx, call, body, &frame, call.action_conjunct, emit);
+    }
     match &node.expr {
         Expr::Let { defs, body } => {
             let scope = let_scope(cx, call, defs)?;
