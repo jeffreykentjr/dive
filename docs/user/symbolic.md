@@ -209,12 +209,18 @@ folded in ascending order; where its members are not integers, only `+`, `*`,
 `\cup` or `\cap` applied to the accumulator is folded, and another operator is
 refused by name. A partial operator (`Head` or `Tail`
 Boolean or model value, where TLC stops with an error. Membership in `Seq(S)` is decided element
-by element; any other use of `Seq(S)` is refused by name. A partial operator (`Head` or `Tail`
-Boolean or model value, where TLC stops with an error. From the `TLC`
-module, `:>`, `@@`, `Assert`, `Print` and `PrintT` are read; a `:>` key or an
-`@@` domain that depends on the state is refused by name, a reached state with a failing
-`Assert` refuses as a [partial operator](#partial-operators-in-reached-states)
-does, and nothing is printed
+by element. Any other use of `Seq(S)` is refused by name.
+
+The `TLC` operators `:>` and `@@` support integer keys that change
+between states. In `f @@ (i :> v)`, `f` keeps its result at `i` if the key
+already exists. In `(i :> v) @@ f`, the result at `i` is always `v`.
+You can test `DOMAIN` and read results even when some integer keys are
+absent. For a stored log, an update such as
+`f' = f @@ ((Len(f)+1) :> v)` keeps the positions contiguous. A changing
+domain with noninteger keys or a gap in the stored log still gives a
+named refusal. A reached state with a failing `Assert` refuses as a
+[partial operator](#partial-operators-in-reached-states) does.
+`Print` and `PrintT` produce no output
 ([D-066](../tlc-differences.md#d-066-symbolic-checks-print-nothing)). A partial operator (`Head` or `Tail`
 of the empty sequence, `SubSeq` outside it, `%` by zero, a missing record
 field, a function applied outside its domain) is read where TLC reads it:

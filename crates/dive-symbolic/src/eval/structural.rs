@@ -111,6 +111,24 @@ pub fn scalar(cx: &mut Cx<'_>, value: &Value) -> Result<Rc<Atom>, Error> {
 pub fn as_sequence(cx: &mut Cx<'_>, value: &Value) -> Result<Option<Rc<Sequence>>, Error> {
     match value {
         Value::Sequence(sequence) => Ok(Some(Rc::clone(sequence))),
+        Value::Sparse(map) => {
+            let values = map
+                .0
+                .iter()
+                .map(|(k, (_, v))| (k.clone(), v.clone()))
+                .collect();
+            let guards = map
+                .0
+                .iter()
+                .map(|(k, (g, _))| (k.clone(), g.clone()))
+                .collect();
+            let Value::Sequence(sequence) = from_positions(cx, &values, &guards)? else {
+                return Err(Error::Bug(
+                    "positions did not produce a sequence".to_owned(),
+                ));
+            };
+            Ok(Some(sequence))
+        }
         Value::Atom(atom) => {
             let mut len = OrderedMap::new();
             let mut slots: Vec<OrderedMap<Key, Bdd>> = Vec::new();

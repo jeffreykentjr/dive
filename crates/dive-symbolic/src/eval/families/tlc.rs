@@ -11,7 +11,7 @@ use super::Taken;
 use crate::bdd::Bdd;
 use crate::dialect;
 use crate::error::{Error, require};
-use crate::eval::{self, structural};
+use crate::eval::{self, sparse, structural};
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::ordered::OrderedMap;
@@ -96,6 +96,10 @@ fn make(
     if let Value::Bool(truth) = &key {
         key = ops::boolean_atom(cx, truth)?;
     }
+    if let Some(keys) = ops::live_alternatives(cx, &key, eval::core::SPARE_INDEX)? {
+        let value = eval::eval(cx, value, env, assigned)?;
+        return sparse::singleton(keys, &value);
+    }
     let key = ops::key(cx, &key)?;
     let value = eval::eval(cx, value, env, assigned)?;
     let mut function = OrderedMap::new();
@@ -115,6 +119,9 @@ fn combine(
 ) -> Result<Value, Error> {
     let left = eval::eval(cx, left, env, assigned)?;
     let right = eval::eval(cx, right, env, assigned)?;
+    if sparse::varies(&left) || sparse::varies(&right) {
+        return sparse::combine(cx, &left, &right);
+    }
     let scalar = matches!(left, Value::Atom(_)) || matches!(right, Value::Atom(_));
     let mut entries = entries(cx, &left)?;
     for (key, value) in self::entries(cx, &right)? {
