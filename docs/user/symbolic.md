@@ -159,6 +159,10 @@ or a predicate file. `--strategy compiled` infers the layout the same way, also
 not under `SYMMETRY`, so an inferred layout wider than 32 bits is refused. The
 occupancy strategy does not infer one. A symbolic path also checks again over
 an inferred layout when a state leaves the chosen one.
+An inferred slot can start with an integer such as `0` and later hold a
+message record. Storing both does not make the values comparable. An
+explicit comparison between the integer and a message can still give a
+named refusal.
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
