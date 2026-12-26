@@ -101,7 +101,7 @@ fn visit(
     }
     match schema {
         Value::Function(fields) => {
-            let split = record::split(cx, fields, value)?;
+            let split = record::split(cx, fields, value, path, guard)?;
             let value = split.as_ref().unwrap_or(value);
             let Value::Function(values) = value else {
                 return Err(Error::refusal("function domain mismatch"));
