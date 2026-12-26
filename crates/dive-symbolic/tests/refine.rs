@@ -693,3 +693,142 @@ fn refined_layer_edits_reuse_closures_and_layers() -> Outcome<()> {
     );
     Ok(())
 }
+
+/// Even when the accepted relation is empty, the rejected step violates Safe.
+fn constrained() -> Outcome<SymbolicInput> {
+    let mut doc = document(&Revision {
+        module: r"---- MODULE Rejected ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+Next == x' = 1
+Stay == x' = 0
+Both == Stay \/ Next
+Allowed == x' = 0
+Admitted == TRUE
+Safe == x = 0
+====",
+        init: "Init",
+        next: "Next",
+        constraint: "Admitted",
+        invariants: &["TypeInvariant", "Safe"],
+        deadlock: true,
+    })?;
+    doc.constraints.clear();
+    doc.action_constraints.push(body(&doc.ir, "Allowed")?);
+    Ok(doc)
+}
+
+fn refuses_action_constraint<T>(outcome: Result<T, Error>) {
+    assert!(matches!(outcome, Err(Error::Refusal(reason)) if reason.contains("ACTION_CONSTRAINT")));
+}
+
+#[test]
+fn rejected_steps_cannot_be_ignored_by_refinement_or_proofs() -> Outcome<()> {
+    let doc = constrained()?;
+    let mut options = Options::default();
+    options.refine_domains = true;
+    let step = Session::new(Limits::default())
+        .step(&doc, &options)
+        .map_err(text)?;
+    assert_eq!(step.flow, Flow::Stop(Status::Unsupported));
+    assert!(
+        step.row
+            .dumps()
+            .map_err(text)?
+            .contains("ACTION_CONSTRAINT")
+    );
+    for change in [
+        |options: &mut Options| options.mode = Mode::ProveInductive,
+        |options: &mut Options| {
+            options.mode = Mode::PropertyProof {
+                property: "Safe".to_owned(),
+            }
+        },
+        |options: &mut Options| options.write_predicate = true,
+        |options: &mut Options| options.verify_predicate = Some(Vec::new()),
+    ] {
+        let mut options = Options::default();
+        change(&mut options);
+        refuses_action_constraint(Session::new(Limits::default()).step(&doc, &options));
+    }
+    Ok(())
+}
+
+#[test]
+fn lower_level_checks_cannot_discard_rejected_steps() -> Outcome<()> {
+    use dive_symbolic::{
+        bdd::Manager, induction, model::Cx, occupancy, orbit, packed::lower, predicate,
+        property::certify, whole,
+    };
+    let doc = constrained()?;
+    let limits = Limits::default();
+    let mut manager = Manager::new(&limits).map_err(text)?;
+    refuses_action_constraint(whole::bind(&doc, doc.invariants[0].expr, &limits));
+    refuses_action_constraint(occupancy::source::admit(&doc, "TypeInvariant"));
+    refuses_action_constraint(orbit::prove(&mut manager, &doc, None, &[], &limits));
+    let mut bound =
+        lower::bind(&mut manager, &doc, Some("TypeInvariant"), &limits).map_err(text)?;
+    let mut cx = Cx::new(
+        &doc.ir,
+        &mut manager,
+        &mut bound.model,
+        &*bound.dialect,
+        &limits,
+    );
+    let initial = cx.model.initial.clone();
+    refuses_action_constraint(induction::verify(&mut cx, &initial));
+    refuses_action_constraint(predicate::step(&mut cx, None));
+    refuses_action_constraint(certify::certify(
+        &mut cx,
+        &initial,
+        &certify::Checked::new(),
+    ));
+    refuses_action_constraint(lower::lower(&mut cx));
+    refuses_action_constraint(refine::recheck(&mut cx, None, false));
+    Ok(())
+}
+
+#[test]
+fn rechecks_include_rejected_steps_when_the_accepted_relation_is_unchanged() -> Outcome<()> {
+    let mut doc = constrained()?;
+    for profile in [dive_symbolic::Profile::Default, dive_symbolic::Profile::Tlc] {
+        doc.profile = profile;
+        let mut prior = doc.clone();
+        prior.invariants.truncate(1);
+        let options = Options::default();
+        let mut session = Session::new(Limits::default());
+        for revision in [&prior, &doc, &prior, &doc] {
+            let step = session.step(revision, &options).map_err(text)?;
+            let row: Value = serde_json::from_str(&step.row.dumps().map_err(text)?)
+                .map_err(|e| e.to_string())?;
+            assert_eq!(row["reused"], false);
+            if revision.invariants.len() == 2 {
+                assert!(step.finding.is_some());
+                assert_eq!(row["ending"]["name"], "Safe");
+                assert_eq!(row["depth"], 2);
+            } else {
+                assert_eq!(row["verdict"], "success");
+                assert_eq!(row["generated"], 2);
+            }
+        }
+
+        // Adding or dropping only a rejected witness changes the count.
+        prior.next = body(&doc.ir, "Both")?;
+        let mut plain = prior.clone();
+        plain.next = body(&doc.ir, "Stay")?;
+        plain.action_constraints.clear();
+        let mut session = Session::new(Limits::default());
+        for (revision, generated) in [(&plain, 2), (&prior, 3), (&plain, 2)] {
+            let step = session.step(revision, &options).map_err(text)?;
+            let row: Value = serde_json::from_str(&step.row.dumps().map_err(text)?)
+                .map_err(|e| e.to_string())?;
+            assert_eq!(row["verdict"], "success");
+            assert_eq!(row["distinct"], 1);
+            assert_eq!(row["generated"], generated);
+            assert_eq!(row["reused"], false);
+        }
+    }
+    Ok(())
+}

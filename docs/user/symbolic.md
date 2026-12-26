@@ -33,6 +33,11 @@ without `--strategy`. `--strategy symbolic` also applies `ACTION_CONSTRAINT`, as
 searches one revision exhaustively, and so does `--strategy symbolic-path`; the
 other strategies refuse it, and `auto` runs Core.
 
+When using the `dive-symbolic` Rust API directly, a `Session` searches
+a revision from `Init` if either that revision or its predecessor has
+an action constraint. A rejected step can still violate an invariant.
+Proofs and domain refinement refuse action constraints.
+
 Action properties, `PROPERTY [][A]_v`, are checked by that exhaustive
 `symbolic` search, without symmetry, and by `symbolic-path` within its bounds
 and in its induction step. As in TLC, every step is checked, also one to a

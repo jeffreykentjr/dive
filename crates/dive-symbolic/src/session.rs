@@ -404,6 +404,14 @@ impl Session {
         learned: Option<&[Coord]>,
     ) -> Result<Step, Error> {
         self.unbound = false;
+        if options.mode != Mode::Search
+            || options.refine_domains
+            || options.write_predicate
+            || options.verify_predicate.is_some()
+            || learned.is_some()
+        {
+            input.require_unconstrained_actions()?;
+        }
         // Without a named layout, the bind reads it from TypeInvariant or
         // from the first configured invariant that declares one
         // (`layout::layout_types`).

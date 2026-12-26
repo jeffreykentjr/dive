@@ -246,6 +246,7 @@ fn prove_roles(
     atoms: &[String],
     limits: &Limits,
 ) -> Result<Row, Error> {
+    input.require_unconstrained_actions()?;
     require(
         input.format == InputFormat::OrbitProof && input.symmetry.is_none(),
         "expected original bound finite safety roles without symmetry",

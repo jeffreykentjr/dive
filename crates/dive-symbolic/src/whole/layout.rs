@@ -21,6 +21,7 @@ use crate::input::{InputFormat, SymbolicInput};
 pub fn supported_configuration(input: &SymbolicInput) -> bool {
     input.format == InputFormat::Safety
         && input.specification.as_deref().is_none_or(str::is_empty)
+        && input.action_constraints.is_empty()
         && input.constraints.is_empty()
         && input.overrides.is_empty()
         && input.assumptions.is_empty()

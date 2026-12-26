@@ -378,6 +378,13 @@ fn reuse_closure(cx: &mut Cx<'_>, complete: &Complete) -> Result<(Row, Option<Tr
 )]
 pub fn step(cx: &mut Cx<'_>, previous: &Bound) -> Result<(Row, Option<Trace>), Error> {
     cx.model.complete = None;
+    // The accepted relation alone does not identify which rejected
+    // steps to count or check, even when the accepted effects agree.
+    if !cx.model.doc.action_constraints.is_empty()
+        || !previous.model.doc.action_constraints.is_empty()
+    {
+        return search::step(cx);
+    }
     let Some(old) = previous.model.complete.as_ref() else {
         return search::step(cx);
     };

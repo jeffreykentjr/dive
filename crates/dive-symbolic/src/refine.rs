@@ -485,6 +485,7 @@ pub fn recheck(
     previous: Option<&Bound>,
     keep_layers: bool,
 ) -> Result<(Row, Option<Trace>), Error> {
+    cx.model.doc.require_unconstrained_actions()?;
     let Some(previous) = previous else {
         return if keep_layers {
             refined_layers(cx, None)
