@@ -98,9 +98,46 @@ fn expressions(
     Ok(())
 }
 
+// A configured definition redirect can also make the exported IR share a
+// body between two definitions. Plan direct temporal claims before that
+// rewrite, using the source evaluator that already knows the redirects.
+// Leave instance specialization on its established route.
+fn redirected(m: &dive_model::Model) -> bool {
+    // The source body alone does not reveal an instance introduced by
+    // a replacement. Check each resolved target, including constant
+    // operators used by a redirected definition.
+    let mut changed = false;
+    let instance = |d| super::reaches_substitution(&m.ir, m.ir.def(d).body);
+    for id in (0..m.ir.defs().len()).filter_map(|i| u32::try_from(i).ok().map(dive_ir::DefId)) {
+        let target = m.evaluator.redirected(id);
+        if target != id {
+            if instance(target) {
+                return false;
+            }
+            changed = true;
+        }
+    }
+    if !changed {
+        return false;
+    }
+    for &decl in m.ir.consts() {
+        if let Some(id) = m.ir.decl(decl).constant
+            && let Some(dive_eval::ConstBinding::Def(d)) = m.evaluator.constant_binding(id)
+            && instance(m.evaluator.redirected(d))
+        {
+            return false;
+        }
+    }
+    !m.temporals
+        .iter()
+        .chain(&m.implied_temporals)
+        .chain(&m.configured_properties)
+        .any(|p| super::reaches_substitution(&m.ir, p.pred.expr))
+}
+
 pub(super) fn mixed(m: &dive_model::Model, ir: &mut Ir) -> Result<Mixed, ExportError> {
     let mut mixed = Mixed::default();
-    if m.implied_inits.is_empty() || m.implied_temporals.is_empty() {
+    if m.implied_temporals.is_empty() || (m.implied_inits.is_empty() && !redirected(m)) {
         return Ok(mixed);
     }
     let names = m.implied_temporal_action_names();

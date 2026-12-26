@@ -62,7 +62,8 @@ source guard `G`. A step may change those variables too. A direct
 assignment can witness enabledness even for a target outside the finite
 layout. If a refinement mapping replaces `x` with a state expression,
 the search needs a witness for that expression. The same rules apply
-to `SF`.
+to `SF`. Direct temporal claims use the definitions selected by the
+configuration, including a replacement for a guard, target or action.
 
 For example, take the EWD998 module and configuration from the
 [pinned ring model](../../conformance/reports/perf/2026-11-21-ewd998-fair-ring.json).

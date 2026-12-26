@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Direct symbolic temporal claims can use configured replacements for guards, targets and actions.
+
 - Symbolic fairness checking can read a scalar assignment that leaves other variables free.
 
 - Symbolic fairness checking can verify an abstract Boolean update mapped to a concrete state predicate.
