@@ -2093,6 +2093,28 @@ fn union_membership(
     cx.manager.or(&first, &second)
 }
 
+/// Sequence membership checks the range operands even for the empty tuple.
+fn sequence_membership(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    range: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    // `Seq(Nat)` and the like stay point by point; a finite `S` is
+    // evaluated once.
+    let space = if by_member(cx, range, Some(env))? {
+        evaluate_operands(cx, range, env, assigned)?;
+        None
+    } else {
+        Some(eval::eval(cx, range, env, assigned)?)
+    };
+    super::sequences::membership(cx, value, None, &mut |cx, _, item| match &space {
+        None => cx.nested(|cx| pointwise_membership(cx, item, range, env, assigned)),
+        Some(space) => cx.nested(|cx| ops::contains(cx, item, space)),
+    })
+}
+
 /// Whether `value` is in `set`, decided point by point and never by
 /// enumerating `Nat` or `Int`. A function is in `[S -> T]` when its domain
 /// equals `S` and each of its values is in `T`; an integer is in `{n \in
@@ -2124,18 +2146,7 @@ fn pointwise_membership(
         return cx.nested(|cx| subset_by_member(cx, value, base, env, assigned));
     }
     if let Some(range) = seq_range(cx, set)? {
-        // `Seq(Nat)` and the like stay point by point; a finite `S` is
-        // evaluated once.
-        let space = if by_member(cx, range, Some(env))? {
-            evaluate_operands(cx, range, env, assigned)?;
-            None
-        } else {
-            Some(eval::eval(cx, range, env, assigned)?)
-        };
-        return super::sequences::membership(cx, value, None, &mut |cx, _, item| match &space {
-            None => cx.nested(|cx| pointwise_membership(cx, item, range, env, assigned)),
-            Some(space) => cx.nested(|cx| ops::contains(cx, item, space)),
-        });
+        return sequence_membership(cx, value, range, env, assigned);
     }
     match &eval::node(cx.ir, set)?.expr {
         Expr::FcnSet { domain, range } => {
