@@ -340,7 +340,10 @@ family. A member set whose members depend on the state is refused with
 `set-valued element with state-dependent members`.
 
 `INIT` and `NEXT`, or a `SPECIFICATION` of the form `Init /\ [][Next]_vars`
-covering every variable, are accepted. A `CONSTRAINT` limits which states are
+covering every variable, are accepted. If the specification has several
+initial predicates, an initial state must satisfy all of them. For example,
+`x \in 0..3 /\ x > 1 /\ [][Next]_x` starts at 2 and 3.
+A `CONSTRAINT` limits which states are
 expanded; invariants are still checked on every emitted state, so an excluded
 state can end a counterexample. `SYMMETRY` over up to six model values is
 supported: the search runs on labeled states and the report counts symmetry
@@ -920,7 +923,16 @@ feature:
   records, `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one
   revision or a `symbolic-path` check, both without symmetry, action properties
   outside those checks, a `PROPERTY` that is a state predicate without `[]`,
-  stateful operators and expressions outside the supported fragment;
+  and expressions outside the supported fragment;
+- a behavior with no initial predicate. Configurations asking only for
+  assumptions are covered under [Models without a behavior](#models-without-a-behavior);
+- stateful operators that depend on the order in which individual states
+  are checked. The refusal names the operation, such as `TLCSet` writing
+  a register, `TLCGet` reading one or a live counter, or `RandomElement`
+  drawing from a state's random stream. A computed `TLCGet` key also
+  requires a stateful check. File and process operations, access to
+  checker internals, and side effects in a lazy function, filter or
+  binding are refused even if only a counterexample would reach them;
 - configuration substitutions other than `CONSTANT C <- D` for a pure,
   constant-level, zero-arity definition `D` of a module that is not
   instantiated. `C` gets the value `dive check` gives it in the same

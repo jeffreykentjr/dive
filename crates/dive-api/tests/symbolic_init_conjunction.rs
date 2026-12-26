@@ -31,25 +31,31 @@ fn several_initial_predicates_are_conjoined_as_tlc_does() {
         .unwrap();
         let golden = serde_json::from_str::<serde_json::Value>(&golden).unwrap();
         let expected = &golden["result"];
-        let request = CheckRequest::new(
-            directory.join(format!("{model}.tla")),
-            directory.join(format!("{model}.cfg")),
-            Strategy::Symbolic,
-        );
-        let mut rows: Vec<Row> = Vec::new();
-        symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
-        let [row] = rows.as_slice() else {
-            panic!("{model}: {rows:?}");
-        };
-        assert_eq!(expected["verdict"], "success", "{model}");
-        assert_eq!(
-            row.get("verdict"),
-            Some(&Json::from("success")),
-            "{model}: {row:?}"
-        );
-        for (field, count) in [("distinct", "distinct_states"), ("depth", "depth")] {
-            let value = expected["counts"][count].as_u64().unwrap();
-            assert_eq!(row.get(field), Some(&Json::from(value)), "{model}: {row:?}");
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let request = CheckRequest::new(
+                directory.join(format!("{model}.tla")),
+                directory.join(format!("{model}.cfg")),
+                strategy,
+            );
+            let mut rows: Vec<Row> = Vec::new();
+            symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+            let [row] = rows.as_slice() else {
+                panic!("{model}: {rows:?}");
+            };
+            assert_eq!(expected["verdict"], "success", "{model}");
+            assert_eq!(
+                row.get("verdict"),
+                Some(&Json::from("success")),
+                "{model}: {row:?}"
+            );
+            for (field, count) in [
+                ("generated", "states_generated"),
+                ("distinct", "distinct_states"),
+                ("depth", "depth"),
+            ] {
+                let value = expected["counts"][count].as_u64().unwrap();
+                assert_eq!(row.get(field), Some(&Json::from(value)), "{model}: {row:?}");
+            }
         }
     }
 }
