@@ -55,6 +55,12 @@ Inv == x = 0 \/ [F EXCEPT {key} = 1 \div (x - x)] # F
         assert_eq!(replay(&source, false)?, Validation::Valid, "{source}");
         assert!(matches!(replay(&source, true)?, Validation::Invalid(_)));
         let mutant = source.replace("] # F", "] = F");
+        std::fs::write(&file, &mutant)?;
+        let unchanged = check_file_core_opts(&request, "")?;
+        assert_eq!(unchanged.exit_code_for(ExitConvention::Tlc), 0, "{mutant}");
+        let row = unchanged.to_json();
+        assert_eq!(row["verdict"], "success");
+        assert_eq!(row["statistics"]["distinct"], 2);
         assert!(
             matches!(replay(&mutant, false)?, Validation::Invalid(f) if f.check == dive_trace::Check::Ending)
         );
