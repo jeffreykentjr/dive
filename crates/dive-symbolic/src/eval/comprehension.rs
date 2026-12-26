@@ -142,7 +142,16 @@ pub fn let_scope(
             continue;
         }
         let before = cx.model.stale_reads;
-        let value = read_or_defer(cx, definition.body, &local, assigned)?;
+        // A literal with incomparable members can still decide membership
+        // by identity or supply a factor of a provably empty product.
+        let value = if let Some(set) = core::simple_literal(cx, definition.body, &local, assigned)?
+        {
+            ops::comparable_elements(&[&set.items])
+                .is_ok()
+                .then(|| set.into())
+        } else {
+            read_or_defer(cx, definition.body, &local, assigned)?
+        };
         // Eager or lazy, a value bound here outside `e'` to a current-state
         // reading is refused inside `e'` (`core::stale`).
         local.mark_stale(slot, core::stale(cx, definition.body, before));

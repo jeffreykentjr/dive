@@ -1198,35 +1198,48 @@ pub(super) fn literal_items(
     Ok(out)
 }
 
-/// Read a simple local set literal without first comparing its members.
-/// Only immediate values can be read this way. Calls and nested locals
-/// must go through the ordinary memoized reading of the definition.
+/// Only immediate values may be read again without the memoized
+/// evaluation of a call or of a nested LET definition.
+pub(super) fn simple_literal(
+    cx: &mut Cx<'_>,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Option<Members>, Error> {
+    if cx.model.doc.profile == Profile::Default
+        && cx.model.deferring == Some(crate::model::Deferred::Invariants)
+        && let Expr::SetEnum(items) = &eval::node(cx.ir, set)?.expr
+        && items.len() >= 2
+    {
+        for &item in items {
+            if !matches!(
+                eval::node(cx.ir, item)?.expr,
+                Expr::Bool(_) | Expr::Str(_) | Expr::Num(_) | Expr::Var { primed: false, .. }
+            ) {
+                return Ok(None);
+            }
+        }
+        let items = cx.nested(|cx| literal_items(cx, items, env, assigned))?;
+        return Ok(Some(Members::new(items, Enumeration::Reducible)));
+    }
+    Ok(None)
+}
+
+/// Recover a local literal in its binding frame, without comparing its
+/// members until the consumer needs to distinguish them.
 pub(super) fn local_literal(
     cx: &mut Cx<'_>,
     set: ExprId,
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Option<Members>, Error> {
-    let ir = cx.ir;
-    if cx.model.doc.profile == Profile::Default
-        && let Expr::Local(local) = &eval::node(ir, set)?.expr
+    if let Expr::Local(local) = &eval::node(cx.ir, set)?.expr
         && let Some(frame) = env.frame(local.up)
         && !frame.locals.contains_key(&local.slot)
         && let Some(binding) = frame.lazy(local.slot)
-        && let Expr::SetEnum(items) = &eval::node(ir, binding.body)?.expr
-        && items.len() >= 2
     {
-        for &item in items {
-            if !matches!(
-                eval::node(ir, item)?.expr,
-                Expr::Bool(_) | Expr::Str(_) | Expr::Num(_) | Expr::Var { .. }
-            ) {
-                return Ok(None);
-            }
-        }
         read_stale(cx, frame.is_stale(local.slot))?;
-        let items = cx.nested(|cx| literal_items(cx, items, &binding.env, assigned))?;
-        return Ok(Some(Members::new(items, Enumeration::Reducible)));
+        return simple_literal(cx, binding.body, &binding.env, assigned);
     }
     Ok(None)
 }
