@@ -113,7 +113,14 @@ fn solve(
     let started = Instant::now();
     let answer = engine::check(&mut manager, input, query, watch.limits(), &mut || {
         started.elapsed().as_secs_f64()
-    })?;
+    });
+    if let Err(error) = &answer
+        && let Some(row) = super::assumption(input, revision, error)
+    {
+        watch.limits().check()?;
+        return Ok((row, Status::Violation));
+    }
+    let answer = answer?;
     let mut row = answer.result.clone();
     if let Some(expect) = &expect {
         if answer.trace.is_some() || !engine::same_receipt(expect, &binding, &answer.result) {

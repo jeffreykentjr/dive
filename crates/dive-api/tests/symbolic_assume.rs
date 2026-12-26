@@ -1,10 +1,10 @@
 //! `ASSUME` and a safety `SPECIFICATION` under `finite-induction` and
-//! `occupancy`: a true assumption is checked and passed over, a false or
+//! `occupancy` and symbolic searches: a true assumption is checked and passed over, a false or
 //! unevaluable one ends the check as it ends `dive check`.
 
 use std::path::PathBuf;
 
-use dive_api::symbolic::{CheckRequest, Outcome, Status, Strategy, check};
+use dive_api::symbolic::{CheckRequest, Outcome, PathReceipt, Status, Strategy, check};
 use serde_json::Value;
 
 type Checked = Result<(), Box<dyn std::error::Error>>;
@@ -106,6 +106,46 @@ fn an_assumption_over_a_module_on_the_search_path_is_checked() -> Checked {
         });
         let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(outcome?, Outcome::Done(Status::Success), "{name}: {rows:?}");
+    }
+    Ok(())
+}
+
+/// A named assumption is checked before the assumption following it. An
+/// evaluation error under a short-circuited arm is never observed.
+#[test]
+fn behavior_models_report_the_first_assumption_that_fails() -> Checked {
+    for (name, strategy) in [
+        ("search", Strategy::Symbolic),
+        ("compiled", Strategy::compiled(1)),
+        (
+            "path",
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ),
+    ] {
+        for (case, condition, class) in [
+            (
+                "false",
+                "First == Limit > 2\nASSUME 1 \\div 0 = 0",
+                "TLC_ASSUMPTION_FALSE",
+            ),
+            (
+                "error",
+                r"Limit \div 0 = 1",
+                "TLC_ASSUMPTION_EVALUATION_ERROR",
+            ),
+        ] {
+            let (status, row) = run(&format!("{case}-{name}"), condition, strategy.clone())?;
+            assert_eq!(status, Status::Violation, "{name} {case}: {row}");
+            assert_eq!(row["verdict"], "assumption-failure", "{row}");
+            assert_eq!(row["error_class"], class, "{row}");
+            assert!(row["trace"].is_null(), "{row}");
+        }
+        let (status, row) = run(
+            &format!("skipped-{name}"),
+            r"Limit = 2 \/ Limit \div 0 = 1",
+            strategy,
+        )?;
+        assert_eq!(status, Status::Success, "{name}: {row}");
     }
     Ok(())
 }

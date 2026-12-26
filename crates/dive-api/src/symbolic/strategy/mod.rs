@@ -9,3 +9,35 @@ pub(super) mod path;
 pub(super) mod property;
 pub(super) mod smt;
 pub(super) mod symbolic;
+
+/// A refusal may be a failed premise. Check the source assumptions in order
+/// with Core before reporting it. Only a false premise or an actual evaluation
+/// error decides the check. A limit, a missing feature or a changed file that
+/// no longer binds cannot turn a refusal into a violation.
+fn assumption(
+    input: &dive_symbolic::SymbolicInput,
+    revision: &super::Revision,
+    error: &dive_symbolic::Error,
+) -> Option<dive_symbolic::Row> {
+    use dive_eval::{AssumptionOutcome, ErrorClass};
+
+    if input.assumptions.is_empty() || !error.is_unsupported() {
+        return None;
+    }
+    let model = super::finite::assumption_model(revision, input.profile).ok()?;
+    if dive_runtime::admission::effectful(&model) {
+        return None;
+    }
+    let (class, message) = match model.check_assumptions() {
+        AssumptionOutcome::False { message, .. } => ("TLC_ASSUMPTION_FALSE", message),
+        AssumptionOutcome::Error { error, message, .. } if error.class() == ErrorClass::Eval => {
+            ("TLC_ASSUMPTION_EVALUATION_ERROR", message)
+        }
+        _ => return None,
+    };
+    let mut row = dive_symbolic::Row::new();
+    row.insert("verdict", "assumption-failure")
+        .insert("error_class", class)
+        .insert("reason", message);
+    Some(row)
+}

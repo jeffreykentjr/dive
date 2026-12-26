@@ -77,7 +77,20 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
             }
             engine.step(&input, &options)
         })()
-        .map_err(|error| settle(&watch, error))?;
+        .map_err(|error| settle(&watch, error));
+        if let Err(error) = &step
+            && let Some(mut row) = super::assumption(&input, revision, error)
+        {
+            watch
+                .limits()
+                .check()
+                .map_err(|error| watch.reason(error))?;
+            row.envelope(formats::PROPERTY_PROOF, &module, &config)
+                .seconds(started.elapsed().as_secs_f64());
+            deliver(rows, row)?;
+            return Ok(Outcome::Done(dive_symbolic::Status::Violation));
+        }
+        let step = step?;
         let mut row = step.row;
         if let Some(finding) = &step.finding {
             // Whether a configured check besides the proved property could

@@ -173,6 +173,10 @@ fn check(
         limits,
     ) {
         Err(refusal) if refusal.is_unsupported() => {
+            if let Some(row) = super::assumption(&input, revision, &refusal) {
+                limits.check()?;
+                return Ok((row, Status::Violation, None));
+            }
             return inferred(request, revision, workers, watch, &input, refusal);
         }
         bound => bound?,
