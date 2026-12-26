@@ -97,6 +97,17 @@ pub fn value(manager: &mut Manager, value: &Value) -> Result<Json, Error> {
             ),
         ]),
         Value::Atom(atom) => Json::object([("atom", keyed(manager, &atom.0)?)]),
+        Value::Sparse(map) => {
+            let mut entries = Vec::with_capacity(map.0.len());
+            for (key, (guard, item)) in &map.0 {
+                entries.push(Json::Array(vec![
+                    Json::from(pyrepr::repr(key)?),
+                    function(manager, guard)?,
+                    self::value(manager, item)?,
+                ]));
+            }
+            Json::object([("sparse", Json::Array(entries))])
+        }
         Value::Function(map) => {
             let mut pairs = Vec::with_capacity(map.0.len());
             for (key, item) in map.0.iter() {
