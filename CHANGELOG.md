@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Bounded path comparisons recognize the registered results for projected empty products in AppendMember and ReceiverAfterProjection.
+
 - The conformance harness recognizes the two registered [D-062](docs/divergences.md#registry) literal membership results from bounded symbolic paths.
 
 - Symbolic search accepts a Boolean field of a literal record as an action guard, such as `[a |-> TRUE, b |-> 2].a`.
