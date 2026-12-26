@@ -355,6 +355,15 @@ fn comparison_arguments_keep_their_direction_and_strictness() -> Checked {
         assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
         folder.replay()?;
     }
-    folder.agrees_with_core(COMPARISONS, cfg, 3)?;
-    folder.agrees_with_core(COMPARISONS, &bad, 3)
+    // The pinned TLC visits x = 0, 1 and 2. The third state is the
+    // first one to fail Low, after two transitions.
+    let (status, row) = folder.check(COMPARISONS, cfg, 3)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "bounded-safe", "{row:?}");
+    let (status, row) = folder.check(COMPARISONS, &bad, 3)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(depth(&row), Some(2), "{row:?}");
+    assert_eq!(ending(&row), "Low");
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    folder.replay()
 }
