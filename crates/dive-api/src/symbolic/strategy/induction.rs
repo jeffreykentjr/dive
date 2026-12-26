@@ -2,7 +2,7 @@
 
 use super::super::budget;
 use super::super::request::{CheckRequest, Outcome, Revision};
-use super::super::{export_revision, validate};
+use super::super::{export, profile_options, search_options, validate};
 use crate::trace::{SpecModel, TraceDoc, TraceOptions};
 use dive_symbolic::bdd::Manager;
 use dive_symbolic::limits::on_engine_stack;
@@ -19,6 +19,38 @@ pub(in crate::symbolic) fn run(
     Ok(Outcome::Done(status))
 }
 
+// Bind a selected source invariant through the usual role checker. Keep
+// the original files intact and never treat the option as configuration text.
+fn selected_input(
+    revision: &Revision,
+    profile: Profile,
+    property: &str,
+) -> Result<dive_symbolic::SymbolicInput, Error> {
+    let mut text = revision
+        .config_text()
+        .map_err(|e| Error::refusal(e.to_string()))?;
+    let (options, _) = profile_options(profile);
+    let cfg = dive_config::parse_with(&text, options)
+        .into_config()
+        .ok_or_else(|| Error::refusal("invalid induction configuration"))?;
+    if !cfg.invariants.iter().any(|name| name.text == property) {
+        if !property
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            || !property.bytes().any(|b| b.is_ascii_alphabetic())
+        {
+            return Err(Error::refusal("expected a single induction property name"));
+        }
+        text.push_str("\nINVARIANT ");
+        text.push_str(property);
+        text.push('\n');
+    }
+    let analysis = dive_sema::analyze_file(&revision.module, &search_options(revision))
+        .map_err(|e| Error::refusal(e.to_string()))?;
+    export(&analysis, &text, InputFormat::Safety, profile)
+        .map_err(|e| Error::refusal(e.message().to_owned()))
+}
+
 fn check(request: &CheckRequest) -> Result<(Status, Row), Error> {
     let ([revision], Some(layout), Some((candidate, property))) = (
         request.revisions.as_slice(),
@@ -33,10 +65,7 @@ fn check(request: &CheckRequest) -> Result<(Status, Row), Error> {
         property,
     };
     let watch = budget::limits(&request.budget)?;
-    let export = || {
-        export_revision(revision, InputFormat::Safety, request.profile())
-            .map_err(|e| Error::refusal(e.message().to_owned()))
-    };
+    let export = || selected_input(revision, request.profile(), property);
     let input = export()?;
     let digest = named::input_sha256(&input)?;
     let mut manager = Manager::new(watch.limits())?;

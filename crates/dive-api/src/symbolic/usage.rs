@@ -72,7 +72,7 @@ pub struct Flags {
     pub prove_inductive: bool,
     /// Inductive candidate operator selected with `--candidate`.
     pub candidate: Option<String>,
-    /// Configured safety invariant selected with `--property`.
+    /// Safety invariant selected with `--property`.
     pub property: Option<String>,
     /// The ablation switch `--order-by-path`.
     pub order_by_path: bool,

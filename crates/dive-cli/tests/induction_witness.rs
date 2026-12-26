@@ -41,6 +41,19 @@ fn invoke(dir: &Path, args: &[&str]) -> std::io::Result<Output> {
         .output()
 }
 
+fn prove(dir: &Path, candidate: &str, property: &str, profile: &str) -> std::io::Result<Output> {
+    invoke(
+        dir,
+        &[
+            "--candidate",
+            candidate,
+            "--property",
+            property,
+            "--compat",
+            profile,
+        ],
+    )
+}
 #[test]
 fn named_obligations_check_concrete_states_and_edges() -> Checked {
     let dir = std::env::temp_dir().join(format!("dive-induction-{}", std::process::id()));
@@ -99,20 +112,10 @@ fn named_obligations_check_concrete_states_and_edges() -> Checked {
     ] {
         std::fs::write(
             dir.join("Trial.cfg"),
-            format!("INIT Init\nNEXT {next}\nINVARIANT Layout {property}\n"),
+            format!("INIT Init\nNEXT {next}\nINVARIANT Layout Safe\n"),
         )?;
         for profile in ["dive", "tlc"] {
-            let result = invoke(
-                &dir,
-                &[
-                    "--candidate",
-                    candidate,
-                    "--property",
-                    property,
-                    "--compat",
-                    profile,
-                ],
-            )?;
+            let result = prove(&dir, candidate, property, profile)?;
             assert_eq!(
                 result.status.code(),
                 Some(if kind.is_empty() { 0 } else { 3 }),
@@ -160,6 +163,7 @@ fn missing_and_conflicting_obligations_do_not_prove_anything() -> Checked {
         &["--property", "Safe"],
         &["--candidate", "Miss", "--property", "Safe"],
         &["--candidate", "Zero", "--property", "Missing"],
+        &["--candidate", "Zero", "--property", "Safe\nNEXT Stay"],
         &[
             "--candidate",
             "Zero",
