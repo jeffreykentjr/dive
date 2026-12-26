@@ -601,6 +601,52 @@ pub(crate) fn comparable_elements(groups: &[&OrderedMap<Key, Bdd>]) -> Result<()
     Ok(())
 }
 
+/// Counting two literal terms compares both present members. An unequal
+/// integer prefix already distinguishes pairs. Within each prefix group,
+/// overlap of two scalar kinds is exactly the failing comparison.
+pub(crate) fn counted_members(cx: &mut Cx<'_>, items: &OrderedMap<Key, Bdd>) -> Result<(), Error> {
+    let Err(error) = comparable_elements(&[items]) else {
+        return Ok(());
+    };
+    let pairs = matches!(items.keys().next(), Some(Key::Tuple(_)));
+    let mut groups: HashMap<i64, Vec<(Kind, Bdd)>> = HashMap::new();
+    let mut bad = cx.manager.constant(false);
+    for (key, when) in items.iter() {
+        let (prefix, scalar) = if pairs {
+            let Key::Tuple(fields) = key else {
+                return Err(error);
+            };
+            let [Key::Int(first), second] = fields.as_slice() else {
+                return Err(error);
+            };
+            (*first, second)
+        } else {
+            (0, key)
+        };
+        let kind = match scalar {
+            Key::Int(_) => Kind::Int,
+            Key::Str(_) => Kind::Str,
+            Key::Bool(_) => Kind::Bool,
+            _ => return Err(error),
+        };
+        let group = groups.entry(prefix).or_default();
+        let mut merged = false;
+        for (seen, present) in group.iter_mut() {
+            if *seen == kind {
+                *present = cx.manager.or(present, when)?;
+                merged = true;
+            } else {
+                let overlap = cx.manager.and(present, when)?;
+                bad = cx.manager.or(&bad, &overlap)?;
+            }
+        }
+        if !merged {
+            group.push((kind, when.clone()));
+        }
+    }
+    partial(cx, &bad, "incomparable finite values")
+}
+
 /// The keys of `left`, then the new ones of `right`: the Python engine's
 /// `merged_keys`.
 ///

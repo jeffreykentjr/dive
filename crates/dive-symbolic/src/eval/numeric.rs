@@ -42,7 +42,7 @@ use crate::bdd::Bdd;
 use crate::error::{Error, require};
 use crate::eval;
 use crate::input::Profile;
-use crate::model::{Assigned, Cx, Env};
+use crate::model::{Assigned, Cx, Deferred, Env};
 use crate::ops;
 use crate::pyrepr::Key;
 use crate::value::{Atom, Enumeration, Members, Value};
@@ -119,11 +119,17 @@ pub fn apply_std(
                     return Err(arity(StdOp::FiniteSetsCardinality));
                 };
                 let set = operand(set)?;
-                let members = eval::eval(cx, set, env, assigned)?;
+                let members = count_operand(cx, set, env, assigned)?;
                 let truth = cardinality_bound(cx, &members, bound)?;
                 return Ok(Value::Bool(truth));
             }
         }
+    }
+    if op == StdOp::FiniteSetsCardinality
+        && let [set] = args
+    {
+        let members = count_operand(cx, operand(set)?, env, assigned)?;
+        return cardinality(cx, &members);
     }
     let mut values = Vec::with_capacity(args.len());
     for arg in args {
@@ -131,6 +137,28 @@ pub fn apply_std(
         values.push(eval::eval(cx, expr, env, assigned)?);
     }
     numeric(cx, op, &values)
+}
+
+/// The result of a two-term literal here goes only into a count. Do not
+/// let another operation consume a set with incompatible alternatives.
+fn count_operand(
+    cx: &mut Cx<'_>,
+    expr: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    if cx.model.doc.profile == Profile::Default
+        && cx.model.deferring == Some(Deferred::Invariants)
+        && let Expr::SetEnum(items) = &eval::node(cx.ir, expr)?.expr
+        && items.len() == 2
+    {
+        return cx.nested(|cx| {
+            let out = super::core::literal_items(cx, items, env, assigned)?;
+            ops::counted_members(cx, &out)?;
+            Ok(Members::new(out, Enumeration::Reducible).into())
+        });
+    }
+    eval::eval(cx, expr, env, assigned)
 }
 
 /// The integer a scalar is under every state, if it is one alternative
