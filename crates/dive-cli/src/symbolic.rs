@@ -26,7 +26,8 @@ fn int(option: &str, value: &str) -> Result<i64, String> {
     clippy::too_many_lines,
     reason = "the common options and the strategy they make"
 )]
-fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention), String> {
+fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention, bool), String> {
+    let mut human = false;
     let mut flags = Flags::default();
     let mut convention = ExitConvention::Tlc;
     let mut module = None;
@@ -68,7 +69,13 @@ fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention), String> {
                 }
                 flags.workers = Some(workers);
             }
-            "--output" if argument.value()? == "json" => {}
+            "--output" => {
+                human = match argument.value()? {
+                    "json" => false,
+                    "human" => true,
+                    _ => return Err("--output expects json or human".to_owned()),
+                };
+            }
             "--compat" => compat = Some(argument.value()?.to_owned()),
             "--exit-codes" => {
                 convention = match argument.value()? {
@@ -154,7 +161,7 @@ fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention), String> {
     request.compat_tlc = compat_tlc(compat.as_deref(), environment.as_deref())?;
     families.apply(&flags, &mut request);
     request.budget.image_threads = image_threads;
-    Ok((request, convention))
+    Ok((request, convention, human))
 }
 
 /// Core's report of the first revision whose module SANY rejects, as
@@ -250,7 +257,7 @@ pub(super) fn run(
     {
         return auto::ordinary(core, out, err);
     }
-    let (request, convention) = match parse(args) {
+    let (request, convention, human) = match parse(args) {
         Ok(parsed) => parsed,
         Err(reason) => return super::simulation_usage_error(err, &reason),
     };
@@ -286,7 +293,12 @@ pub(super) fn run(
     let mut exit = symbolic::ExitStatus::default();
     let checked = symbolic::check(&request, &mut |row| {
         exit.observe(row);
-        print(out, row);
+        if human {
+            let _ = write!(out, "{}", symbolic::render_human(row));
+            let _ = out.flush();
+        } else {
+            print(out, row);
+        }
     });
     match checked {
         Err(error) => super::simulation_usage_error(err, error.message()),
