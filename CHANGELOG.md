@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- An `EXCEPT` update on a symbolic map with changing integer keys now skips the replacement expression for absent keys.
 - A symbolic check can choose between two integer maps with different keys, including a reset to the empty map.
 - Symbolic checks can infer storage for an integer map with gaps, preserving absent keys as the domain changes.
 - Symbolic checks can read functions built with `:>` and `@@` when an integer key depends on the state, including a log that grows one entry at a time.
