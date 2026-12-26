@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic fairness checking can verify an abstract Boolean update mapped to a concrete state predicate.
+
 - Symbolic search can check a refinement property that combines initial, step and temporal conditions.
 
 - Symbolic search accepts a Boolean field of a literal record as an action guard, such as `[a |-> TRUE, b |-> 2].a`.

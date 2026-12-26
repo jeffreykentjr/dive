@@ -239,3 +239,80 @@ Claim == {property}
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+/// An abstract Boolean update needs an enabledness witness even when
+/// the concrete search cannot take that step.
+#[test]
+fn a_fair_abstract_update_separates_existence_from_actual_occurrence() {
+    let directory = std::env::temp_dir().join(format!("dive-projected-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let request = CheckRequest::new(
+        directory.join("Concrete.tla"),
+        directory.join("Concrete.cfg"),
+        Strategy::Symbolic,
+    );
+    let fair = r" /\ WF_vars(Step)";
+    let restrict = "CONSTRAINT Limit\n";
+    for (guard, seen, fairness, constraint, verdict) in [
+        ("v = 0", "x = 1", fair, "", "success"),
+        ("v = 0", "x = 1", "", "", "liveness-violation"),
+        ("v = 0", "x = 1", "", restrict, "liveness-violation"),
+        ("v = 1", "x = 1", "", restrict, "success"),
+        ("v = 0", r"x = 1 /\ y = 1", "", "", "unsupported"),
+        ("<<0>>[v] = 0", "x = 1", "", "", "unsupported"),
+    ] {
+        std::fs::write(
+            directory.join("Abstract.tla"),
+            format!(
+                r"---- MODULE Abstract ----
+EXTENDS Naturals
+VARIABLES v, marked
+vars == <<v, marked>>
+Mark == /\ {guard}
+        /\ marked' = TRUE
+        /\ UNCHANGED <<v>>
+Claim == (v = 0) /\ WF_vars(Mark)
+====
+"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            directory.join("Concrete.tla"),
+            format!(
+                r"---- MODULE Concrete ----
+EXTENDS Naturals
+VARIABLES x, y
+vars == <<x, y>>
+Init == x = 0 /\ y = 0
+Step == x' = 1 - x /\ UNCHANGED y
+Spec == Init /\ [][Step]_vars{fairness}
+Seen == {seen}
+A == INSTANCE Abstract WITH v <- y, marked <- Seen
+Claim == A!Claim
+TypeInvariant == x \in 0..1 /\ y \in 0..1
+Limit == x = 0
+====
+"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            directory.join("Concrete.cfg"),
+            format!("SPECIFICATION Spec\nINVARIANT TypeInvariant\nPROPERTY Claim\nCHECK_DEADLOCK FALSE\n{constraint}"),
+        )
+        .unwrap();
+        let mut rows = Vec::new();
+        symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+        let row = rows.pop().unwrap();
+        assert_eq!(
+            row.get("verdict").and_then(Json::as_str),
+            Some(verdict),
+            "{guard} {seen} {fairness} {constraint} {row:?}"
+        );
+        if verdict == "liveness-violation" {
+            assert_eq!(row.get("trace_validated"), Some(&Json::from(true)));
+        }
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}

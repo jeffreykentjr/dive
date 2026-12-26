@@ -466,7 +466,7 @@ pub fn escape(
 
 /// The states no scalar field of which holds a spare bit pattern, and
 /// whose structural sequences hold their one encoding.
-fn layout_domain(cx: &mut Cx<'_>) -> Result<Bdd, Error> {
+pub(crate) fn layout_domain(cx: &mut Cx<'_>) -> Result<Bdd, Error> {
     let fields: Vec<_> = cx
         .model
         .layout

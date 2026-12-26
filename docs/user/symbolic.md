@@ -51,6 +51,12 @@ checks each of those conditions after the initial states and steps pass.
 It reports the configured property name once even when that property
 has several temporal conjuncts.
 
+For an abstract fairness action that sets a Boolean state predicate to
+`TRUE` and leaves the other variables of its subscript unchanged, the
+search can prove enabledness using a target outside the reachable graph.
+It checks actual occurrences separately on the graph. If a necessary
+witness is missing from the finite layout, the check refuses.
+
 Temporal properties, with `WF`, `SF` and `ENABLED`, are checked by the
 exhaustive `symbolic` search of one revision without symmetry, once it has
 found no invariant, action-property or deadlock violation. A violation is
