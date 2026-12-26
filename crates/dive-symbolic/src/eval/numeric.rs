@@ -136,6 +136,9 @@ pub fn apply_std(
         let expr = operand(arg)?;
         values.push(eval::eval(cx, expr, env, assigned)?);
     }
+    if let Some(converted) = empty_conversion(cx, op, &values) {
+        return Ok(converted);
+    }
     numeric(cx, op, &values)
 }
 
@@ -429,9 +432,6 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
             return Err(arity(op));
         };
         return cardinality(cx, members);
-    }
-    if let Some(converted) = empty_conversion(cx, op, args) {
-        return Ok(converted);
     }
     let name = python_name(op);
     if op == StdOp::BitsAnd {
