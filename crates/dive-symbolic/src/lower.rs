@@ -220,6 +220,16 @@ impl Lower<'_> {
                     ("seq", J::Array(a)) => {
                         Datum::Tuple(a.iter().map(Self::datum).collect::<R<_>>()?)
                     }
+                    ("fcn", J::Array(entries)) if o.len() == 1 => {
+                        let mut pairs = Vec::with_capacity(entries.len());
+                        for entry in entries {
+                            let Some([key, value]) = entry.as_array().map(Vec::as_slice) else {
+                                return Err("configured function entry".into());
+                            };
+                            pairs.push((Self::datum(key)?, Self::datum(value)?));
+                        }
+                        Datum::function(pairs).ok_or("conflicting configured function entries")?
+                    }
                     ("record", J::Object(f)) => Datum::record(
                         f.iter()
                             .map(|(k, v)| Ok((k.clone(), Self::datum(v)?)))
