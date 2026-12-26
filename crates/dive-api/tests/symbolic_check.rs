@@ -771,7 +771,7 @@ fn typed_literal_checks_construction_before_testing_the_prefix() -> Checked {
     for (from, to, expected) in [
         ("", "", Status::Success),
         (r"\in", r"\notin", Status::Violation),
-        ("<<1>>", r"<<1 \div (x-x)>>", Status::Unsupported),
+        ("<<1>>", r"<<1 \div (x-x)>>", Status::Violation),
         ("<<A_x>>, <<1>>", "<<1>>, <<A_x>>", Status::Unsupported),
     ] {
         std::fs::write(&module, source.replace(from, to))?;
@@ -782,6 +782,7 @@ fn typed_literal_checks_construction_before_testing_the_prefix() -> Checked {
                 Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
             ] {
                 let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+                let compiled = matches!(strategy, Strategy::Compiled { .. });
                 let mut request = CheckRequest::new(module.clone(), cfg.clone(), strategy);
                 request.compat_tlc = profile;
                 let mut rows = Vec::new();
@@ -801,15 +802,19 @@ fn typed_literal_checks_construction_before_testing_the_prefix() -> Checked {
                         "{row:?}"
                     );
                 }
-                if expected == Status::Unsupported && bounded {
-                    let detail = if to.contains("div") {
-                        "division by zero"
+                if to.contains("div") {
+                    crate::symbolic_golden::evaluation(expected, &row, 76, true);
+                    assert_eq!(row.get("tlc_code"), Some(&Json::from(2111_u64)));
+                    let reason = if compiled {
+                        "compiled search with a partial operator that can fail: division by zero"
                     } else {
-                        "typed model value compared outside its type"
+                        "division by zero"
                     };
+                    assert_eq!(row.get("reason").and_then(Json::as_str), Some(reason));
+                } else if expected == Status::Unsupported && bounded {
                     assert_eq!(
                         row.get("reason").and_then(Json::as_str),
-                        Some(detail),
+                        Some("typed model value compared outside its type"),
                         "{row:?}"
                     );
                 }
