@@ -253,13 +253,28 @@ fn a_fair_abstract_update_separates_existence_from_actual_occurrence() {
     );
     let fair = r" /\ WF_vars(Step)";
     let restrict = "CONSTRAINT Limit\n";
-    for (guard, seen, fairness, constraint, verdict) in [
-        ("v = 0", "x = 1", fair, "", "success"),
-        ("v = 0", "x = 1", "", "", "liveness-violation"),
-        ("v = 0", "x = 1", "", restrict, "liveness-violation"),
-        ("v = 1", "x = 1", "", restrict, "success"),
-        ("v = 0", r"x = 1 /\ y = 1", "", "", "unsupported"),
-        ("<<0>>[v] = 0", "x = 1", "", "", "unsupported"),
+    let fixed = "UNCHANGED y";
+    // On alternating y the guard holds every other step but the
+    // concrete action never preserves y. Only strong fairness fails.
+    let flip = "y' = 1 - y";
+    let bad = "liveness-violation";
+    for (guard, seen, change, mode, fairness, constraint, verdict) in [
+        ("v = 0", "x = 1", fixed, "WF", fair, "", "success"),
+        ("v = 0", "x = 1", fixed, "WF", "", "", bad),
+        ("v = 0", "x = 1", fixed, "WF", "", restrict, bad),
+        ("v = 1", "x = 1", fixed, "WF", "", restrict, "success"),
+        ("v = 0", "x = 1", flip, "WF", fair, "", "success"),
+        ("v = 0", "x = 1", flip, "SF", fair, "", bad),
+        (
+            "v = 0",
+            r"x = 1 /\ y = 1",
+            fixed,
+            "WF",
+            "",
+            "",
+            "unsupported",
+        ),
+        ("<<0>>[v] = 0", "x = 1", fixed, "WF", "", "", "unsupported"),
     ] {
         std::fs::write(
             directory.join("Abstract.tla"),
@@ -271,7 +286,7 @@ vars == <<v, marked>>
 Mark == /\ {guard}
         /\ marked' = TRUE
         /\ UNCHANGED <<v>>
-Claim == (v = 0) /\ WF_vars(Mark)
+Claim == (v = 0) /\ {mode}_vars(Mark)
 ====
 "
             ),
@@ -285,7 +300,7 @@ EXTENDS Naturals
 VARIABLES x, y
 vars == <<x, y>>
 Init == x = 0 /\ y = 0
-Step == x' = 1 - x /\ UNCHANGED y
+Step == x' = 1 - x /\ {change}
 Spec == Init /\ [][Step]_vars{fairness}
 Seen == {seen}
 A == INSTANCE Abstract WITH v <- y, marked <- Seen
@@ -308,9 +323,9 @@ Limit == x = 0
         assert_eq!(
             row.get("verdict").and_then(Json::as_str),
             Some(verdict),
-            "{guard} {seen} {fairness} {constraint} {row:?}"
+            "{guard} {seen} {change} {mode} {fairness} {constraint} {row:?}"
         );
-        if verdict == "liveness-violation" {
+        if verdict == bad {
             assert_eq!(row.get("trace_validated"), Some(&Json::from(true)));
         }
     }

@@ -143,9 +143,8 @@ pub(super) fn read(
     states: &Bdd,
     edges: &[Edge],
 ) -> Result<Option<Truth>, Error> {
-    let sub = match atom.test {
-        Test::Enabled(Some(sub)) | Test::Nonstuttering(sub) => sub,
-        _ => return Ok(None),
+    let (Test::Enabled(Some(sub)) | Test::Nonstuttering(sub)) = atom.test else {
+        return Ok(None);
     };
     if !atom.slots.is_empty() || cx.context.is_some() {
         return Ok(None);
