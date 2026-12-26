@@ -92,6 +92,7 @@ mod endpoint;
 pub mod format;
 mod initial;
 mod initial_temporal;
+mod integer;
 mod invariant_error;
 pub mod mutate;
 mod next_error;

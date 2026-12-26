@@ -1001,7 +1001,18 @@ impl<'a> Run<'a> {
                 } else if let Some(next) = &m.next {
                     self.seal(true);
                     let successor =
-                        crate::enabled::deadlock_successor(m, next, &trace.states[last]);
+                        crate::enabled::deadlock_successor(m, next, &trace.states[last]).or_else(
+                            |e| {
+                                if let crate::enabled::EnabledError::Invalid(message) = &e
+                                    && message.contains("non-enumerable quantifier bound")
+                                    && let Some(found) =
+                                        crate::integer::enabled(m, next, &trace.states[last])
+                                {
+                                    return Ok(found);
+                                }
+                                Err(e)
+                            },
+                        );
                     self.seal(false);
                     let read = path_read || level.as_ref().is_some_and(LevelWatch::read);
                     drop(level);
@@ -2200,6 +2211,14 @@ impl<'a> Run<'a> {
                     v.kind_name()
                 ),
             )),
+            Err(e)
+                if e.class() == ErrorClass::Eval
+                    && not_enumerable(&e)
+                    && matches!(check, Check::Next | Check::Init | Check::Invariant)
+                    && let Some(answer) = crate::integer::holds(m, pred, st) =>
+            {
+                Ok(answer)
+            }
             Err(e) => match e.class() {
                 ErrorClass::Eval => Err(invalid(
                     k,

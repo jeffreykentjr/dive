@@ -334,7 +334,7 @@ fn integer_steps_close_the_guard_before_negating_it_for_deadlock() {
     let obligations = bounded(&system, 1).unwrap_or_else(|e| panic!("{e}"));
     let text = &obligations.script;
     assert!(text.starts_with("(set-logic NIA)\n"));
-    assert!(text.contains("(declare-const c1 Int)"));
+    assert!(text.contains("(declare-const c2 Int)"));
     assert!(text.contains("(>= q0 0)"));
     assert!(text.contains("(> q0 0)"));
     assert!(text.contains("(exists ((q0 Int))"));
@@ -342,14 +342,14 @@ fn integer_steps_close_the_guard_before_negating_it_for_deadlock() {
     let witness = obligations.witness_script(0).unwrap_or_default();
     assert!(witness.contains("(exists ((q0 Int))"));
     assert_eq!(witness.matches("(check-sat)").count(), 1);
-    assert!(!witness.contains("(declare-const c2 Bool)"));
+    assert!(!witness.contains("(declare-const c3 Bool)"));
 
     // With no deadlock question a single free witness per step suffices.
     system.check_deadlock = false;
     let query = bounded(&system, 1).unwrap_or_else(|e| panic!("{e}"));
     assert!(query.script.starts_with("(set-logic QF_NIA)\n"));
     assert!(!query.script.contains("(exists "));
-    assert!(query.script.contains("(>= c1 0)"));
+    assert!(query.script.contains("(>= c2 0)"));
 }
 
 #[test]
