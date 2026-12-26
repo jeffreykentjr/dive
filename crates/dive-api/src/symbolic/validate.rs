@@ -234,7 +234,7 @@ Safe == x # 2
         let config = folder.join(format!("{name}.cfg"));
         let multiple = matches!(name, "HonestLater" | "ForgedLater");
         let source = if multiple {
-            MODEL.replace("Next == ", r"Next == \/ UNCHANGED x ")
+            MODEL.replace("Next == ", "Next == \\/ UNCHANGED x\n        ")
         } else {
             MODEL.to_owned()
         };
