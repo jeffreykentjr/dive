@@ -22,9 +22,11 @@ REL = os.path.join(ROOT, "scripts", "perf", "release")
 RECORDS = os.path.join(REL, "records")
 PERF = os.path.join(ROOT, "conformance", "reports", "perf")
 sys.path.insert(0, RECORDS)
+sys.path.insert(0, os.path.join(REL, "node"))
 sys.path.insert(0, os.path.join(ROOT, "scripts", "symbolic"))
 import campaign  # noqa: E402
 import y2lib  # noqa: E402
+import y2run  # noqa: E402
 from kvs_history import transaction_history_counts  # noqa: E402
 
 
@@ -173,12 +175,29 @@ class Manifest(unittest.TestCase):
 
     def test_tcommit_counts_equal_the_closed_forms(self):
         for row in self.m["rows"]:
-            if row["id"].startswith("tcommit-") and row["kind"] == "search":
+            if row["id"].startswith("tcommit-") and row["kind"] in ("search", "occupancy"):
                 n = int(row["id"].split("-")[1])
                 e = row["expect"]
                 self.assertEqual(int(e["distinct"]), 3 ** n + 2 ** n - 1)
                 self.assertEqual(int(e["generated"]), 1 + n * (3 ** n + 2 ** (n - 1)))
                 self.assertEqual(e["depth"], 2 * n + 1)
+                if row["kind"] == "occupancy":
+                    self.assertEqual(e["occupancies"], (n + 1) * (n + 2) // 2 + n)
+
+    def test_occupancy_matches_the_documented_population_runs(self):
+        source = record("2026-11-21-source-occupancy.json")
+        rows = {int(r["id"].split("-")[1]): r for r in self.m["rows"] if r["kind"] == "occupancy"}
+        self.assertEqual(set(rows), {3, 160, 256, 1000, 4096, 8192})
+        for n, row in rows.items():
+            with self.subTest(managers=n):
+                self.assertEqual(y2run.widths(row, [1, 4, 8]), [1])
+                self.assertEqual(y2run.widths(row, [4, 8]), [])
+                self.assertNotIn("{thread_args}", row["command"])
+                run = y2lib.resolve(source, row["python_baseline"]["path"])
+                self.assertEqual(run["complete"], f"TCommit-{n}")
+                self.assertEqual(run["exit"], 0)
+                self.assertEqual(row["derive"][0]["sha256"], source["cases"][run["complete"]]["cfg_sha256"])
+                self.assertEqual(row["inputs"][row["command"][2]], source["source"]["module_sha256"]["TCommit.tla"])
 
     def test_rows_are_well_formed(self):
         ids = [r["id"] for r in self.m["rows"]]
@@ -207,6 +226,9 @@ class Manifest(unittest.TestCase):
                 text = read(d["from"].replace("{examples}", examples))
                 for old, new in d["replace"]:
                     self.assertEqual(text.count(old), 1)
+                    if isinstance(new, dict):
+                        self.assertEqual(new["numbered"], "r")
+                        new = ", ".join("r%d" % (i + 1) for i in range(new["count"]))
                     text = text.replace(old, new)
                 self.assertEqual(hashlib.sha256(text.encode()).hexdigest(), d["sha256"], row["id"])
 
@@ -238,6 +260,35 @@ class Compare(unittest.TestCase):
 
 
 class Runner(unittest.TestCase):
+    def test_occupancy_checks_module_and_derived_config_before_running(self):
+        def digest(text):
+            return hashlib.sha256(text.encode()).hexdigest()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "model")
+            with open(src, "w") as f:
+                f.write("RM = {r1}")
+            row = {"id": "numbered", "inputs": {"{work}/model": digest("RM = {r1}")},
+                   "derive": [{"from": "{work}/model", "to": "R3.cfg",
+                               "replace": [["r1", {"numbered": "r", "count": 3}]],
+                               "sha256": digest("RM = {r1, r2, r3}")}]}
+            y2run.derive(row, {"work": tmp}, tmp)
+            self.assertEqual(read(os.path.join(tmp, "R3.cfg")), "RM = {r1, r2, r3}")
+            row["derive"][0]["sha256"] = "0" * 64
+            with self.assertRaisesRegex(y2run.Failure, "derived R3.cfg"):
+                y2run.derive(row, {"work": tmp}, tmp)
+            with open(src, "w") as f:
+                f.write("changed")
+            with self.assertRaisesRegex(y2run.Failure, "pinned digest"):
+                y2run.derive(row, {"work": tmp}, tmp)
+
+    def test_serial_only_selection_cannot_succeed_without_running(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = run(os.path.join(REL, "node", "y2run.py"), "--threads", "4",
+                    "--out", tmp, "--only", "tcommit-3-occupancy")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("no selected row", r.stderr)
+
     def test_unknown_rows_stop_the_runner(self):
         with tempfile.TemporaryDirectory() as tmp:
             r = run(os.path.join(REL, "node", "y2run.py"), "--dive", os.path.join(tmp, "dive"),
