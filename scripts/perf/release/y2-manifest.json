@@ -1494,6 +1494,211 @@
    }
   },
   {
+   "id": "compiled-tcommit-12",
+   "workload": "Compiled TCommit, 12 managers",
+   "kind": "compiled",
+   "tier": "short",
+   "command": [
+    "{dive}",
+    "check",
+    "{examples}/transaction_commit/TCommit.tla",
+    "--config",
+    "{work}/TCommit12.cfg",
+    "--strategy",
+    "compiled",
+    "{thread_args}",
+    "{time_limit_args}",
+    "--max-memory",
+    "{max_memory}",
+    "--output",
+    "json"
+   ],
+   "timeout_s": 120,
+   "inputs": {
+    "{examples}/transaction_commit/TCommit.tla": "98974d8c5ee007f4f62188737c20c7dcdb05af099cc53a59c8b8651331fd925d"
+   },
+   "derive": [
+    {
+     "from": "{examples}/transaction_commit/TCommit.cfg",
+     "to": "TCommit12.cfg",
+     "replace": [
+      [
+       "r1, r2, r3",
+       {
+        "numbered": "rm",
+        "count": 12
+       }
+      ]
+     ],
+     "sha256": "883ed93237aec285e4f9db667ff34f2676d86a9e931a4fc47553c9e6b37ebfe8"
+    }
+   ],
+   "expect": {
+    "verdict": "success",
+    "distinct": "535536",
+    "generated": "6401869",
+    "depth": 25
+   },
+   "counts_from": {
+    "record": "2026-11-21-compiled-finite-safety.json",
+    "path": "cells[name=tcommit12-1].counts"
+   },
+   "python_baseline": {
+    "record": "2026-11-21-compiled-finite-safety.json",
+    "path": "cells[name=tcommit12-1]",
+    "wall_key": "wall_s",
+    "wall_s": 0.65,
+    "host": "c7i.4xlarge",
+    "threads": 1,
+    "reference_host": false,
+    "peak_rss_kib": 249172
+   }
+  },
+  {
+   "id": "compiled-kvs-small",
+   "workload": "Compiled KVS Small",
+   "kind": "compiled",
+   "tier": "short",
+   "command": [
+    "{dive}",
+    "check",
+    "{examples}/KeyValueStore/MCKVS.tla",
+    "--config",
+    "{examples}/KeyValueStore/MCKVSSafetySmall.cfg",
+    "--strategy",
+    "compiled",
+    "{thread_args}",
+    "{time_limit_args}",
+    "--max-memory",
+    "{max_memory}",
+    "--output",
+    "json"
+   ],
+   "timeout_s": 120,
+   "inputs": {
+    "{examples}/KeyValueStore/KeyValueStore.tla": "0306e7659212ef214fdb40012f1f24a78b25669292a80127c815da5eec466b07",
+    "{examples}/KeyValueStore/MCKVS.tla": "4d66a40abeb29558b473770b736dc1bd16c841d9ac847b4644b36cd47d8c8962",
+    "{examples}/KeyValueStore/Util.tla": "7ffa38a940992bec344fe7d033e9ac7acc85e0180aeacee59512a26807e14254",
+    "{examples}/KeyValueStore/MCKVSSafetySmall.cfg": "2360ddff6cac82d84a7077e35cd5e77e7acf81a5d37fc37bc10f335082854103"
+   },
+   "expect": {
+    "verdict": "success",
+    "distinct": "3409605",
+    "generated": "56349379",
+    "depth": 23
+   },
+   "counts_from": {
+    "record": "2026-11-21-compiled-finite-safety.json",
+    "path": "cells[name=kvs-small-1].counts"
+   },
+   "python_baseline": {
+    "record": "2026-11-21-compiled-finite-safety.json",
+    "path": "cells[name=kvs-small-1]",
+    "wall_key": "wall_s",
+    "wall_s": 1.3,
+    "host": "c7i.4xlarge",
+    "threads": 1,
+    "reference_host": false,
+    "peak_rss_kib": 268668
+   }
+  },
+  {
+   "id": "compiled-kvs-medium",
+   "workload": "Compiled KVS Medium",
+   "kind": "compiled",
+   "tier": "short",
+   "command": [
+    "{dive}",
+    "check",
+    "{examples}/KeyValueStore/MCKVS.tla",
+    "--config",
+    "{examples}/KeyValueStore/MCKVSSafetyMedium.cfg",
+    "--strategy",
+    "compiled",
+    "{thread_args}",
+    "{time_limit_args}",
+    "--max-memory",
+    "{max_memory}",
+    "--output",
+    "json"
+   ],
+   "timeout_s": 120,
+   "inputs": {
+    "{examples}/KeyValueStore/KeyValueStore.tla": "0306e7659212ef214fdb40012f1f24a78b25669292a80127c815da5eec466b07",
+    "{examples}/KeyValueStore/MCKVS.tla": "4d66a40abeb29558b473770b736dc1bd16c841d9ac847b4644b36cd47d8c8962",
+    "{examples}/KeyValueStore/Util.tla": "7ffa38a940992bec344fe7d033e9ac7acc85e0180aeacee59512a26807e14254",
+    "{examples}/KeyValueStore/MCKVSSafetyMedium.cfg": "d3272277738dce3a0f0c16480e96870a1630c9ea1fb7e64fdca0f0763fc7a629"
+   },
+   "expect": {
+    "verdict": "success",
+    "distinct": "17220672",
+    "generated": "365609473",
+    "depth": 22
+   },
+   "counts_from": {
+    "record": "2026-11-21-compiled-finite-safety.json",
+    "path": "cells[name=kvs-medium-1-0-cold].counts"
+   },
+   "python_baseline": {
+    "record": "2026-11-21-compiled-finite-safety.json",
+    "path": "cells[name=kvs-medium-1-0-cold]",
+    "wall_key": "wall_s",
+    "wall_s": 4.3,
+    "host": "c7i.4xlarge",
+    "threads": 1,
+    "reference_host": false,
+    "peak_rss_kib": 554760
+   }
+  },
+  {
+   "id": "compiled-kvs-large",
+   "workload": "Compiled KVS Large",
+   "kind": "compiled",
+   "tier": "short",
+   "command": [
+    "{dive}",
+    "check",
+    "{examples}/KeyValueStore/MCKVS.tla",
+    "--config",
+    "{examples}/KeyValueStore/MCKVSSafetyLarge.cfg",
+    "--strategy",
+    "compiled",
+    "{thread_args}",
+    "{time_limit_args}",
+    "--max-memory",
+    "{max_memory}",
+    "--output",
+    "json"
+   ],
+   "timeout_s": 480,
+   "inputs": {
+    "{examples}/KeyValueStore/KeyValueStore.tla": "0306e7659212ef214fdb40012f1f24a78b25669292a80127c815da5eec466b07",
+    "{examples}/KeyValueStore/MCKVS.tla": "4d66a40abeb29558b473770b736dc1bd16c841d9ac847b4644b36cd47d8c8962",
+    "{examples}/KeyValueStore/Util.tla": "7ffa38a940992bec344fe7d033e9ac7acc85e0180aeacee59512a26807e14254",
+    "{examples}/KeyValueStore/MCKVSSafetyLarge.cfg": "c1f414a1caf84df31089ecb569de0dd6b835fad640f7545b2b7b239b7aad7964"
+   },
+   "expect": {
+    "verdict": "success",
+    "distinct": "594616815",
+    "generated": "13385471536",
+    "depth": 30
+   },
+   "counts_from": {
+    "record": "2026-11-21-compiled-wide-safety.json",
+    "path": "comparison[name=large-compiled-cold-1]"
+   },
+   "python_baseline": {
+    "record": "2026-11-21-compiled-wide-safety.json",
+    "path": "comparison[name=large-compiled-cold-1]",
+    "wall_key": "wall_seconds",
+    "wall_s": 268.65,
+    "host": "c7i.4xlarge",
+    "threads": 1,
+    "reference_host": false,
+    "peak_rss_kib": 4348172
+   }
+  },
+  {
    "id": "emergency-f3",
    "workload": "EmergencyCall f3",
    "kind": "search",

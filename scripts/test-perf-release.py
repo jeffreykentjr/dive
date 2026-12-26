@@ -199,6 +199,28 @@ class Manifest(unittest.TestCase):
                 self.assertEqual(row["derive"][0]["sha256"], source["cases"][run["complete"]]["cfg_sha256"])
                 self.assertEqual(row["inputs"][row["command"][2]], source["source"]["module_sha256"]["TCommit.tla"])
 
+    def test_compiled_ladder_uses_public_cold_runs_and_exact_counts(self):
+        rows = {r["id"]: r for r in self.m["rows"]}
+        cases = {"compiled-tcommit-12", "compiled-kvs-small", "compiled-kvs-medium", "compiled-kvs-large"}
+        self.assertEqual({key for key, row in rows.items() if row["kind"] == "compiled"}, cases)
+        for key in cases:
+            with self.subTest(row=key):
+                row = rows[key]
+                src = row["python_baseline"]
+                sample = y2lib.resolve(record(src["record"]), src["path"])
+                self.assertEqual(sample["workers_used"], 1)
+                self.assertGreater(sample["compile_seconds"], 0)
+                self.assertEqual(sample["verdict"], "success")
+                self.assertIn("{thread_args}", row["command"])
+                self.assertEqual(row["command"][row["command"].index("--strategy") + 1], "compiled")
+                if key == "compiled-tcommit-12":
+                    n = 12
+                    expected = {"distinct": str(3 ** n + 2 ** n - 1), "generated": str(1 + n * (3 ** n + 2 ** (n - 1))),
+                                "depth": 2 * n + 1, "verdict": "success"}
+                else:
+                    expected = rows[key.removeprefix("compiled-")]["expect"]
+                self.assertEqual(y2lib.compare(expected, row["expect"]), [])
+
     def test_rows_are_well_formed(self):
         ids = [r["id"] for r in self.m["rows"]]
         self.assertEqual(len(ids), len(set(ids)))
@@ -227,8 +249,9 @@ class Manifest(unittest.TestCase):
                 for old, new in d["replace"]:
                     self.assertEqual(text.count(old), 1)
                     if isinstance(new, dict):
-                        self.assertEqual(new["numbered"], "r")
-                        new = ", ".join("r%d" % (i + 1) for i in range(new["count"]))
+                        prefix = "rm" if row["id"] == "compiled-tcommit-12" else "r"
+                        self.assertEqual(new["numbered"], prefix)
+                        new = ", ".join(prefix + str(i + 1) for i in range(new["count"]))
                     text = text.replace(old, new)
                 self.assertEqual(hashlib.sha256(text.encode()).hexdigest(), d["sha256"], row["id"])
 
