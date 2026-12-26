@@ -54,6 +54,7 @@ fn prove(dir: &Path, candidate: &str, property: &str, profile: &str) -> std::io:
         ],
     )
 }
+
 #[test]
 fn named_obligations_check_concrete_states_and_edges() -> Checked {
     let dir = std::env::temp_dir().join(format!("dive-induction-{}", std::process::id()));
