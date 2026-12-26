@@ -245,6 +245,31 @@ fn action_guard_shapes_have_tlc_generated_counts() -> Outcome<()> {
 }
 
 #[test]
+fn a_literal_record_field_is_one_guard() -> Outcome<()> {
+    for guard in [
+        "[a |-> TRUE, b |-> 2].a",
+        r"[a |-> x = A \/ x = A].a",
+        r"[a |-> \E i \in Colors : TRUE].a",
+        "[outer |-> [a |-> TRUE]].outer.a",
+    ] {
+        let action = format!(r"{guard} /\ {KEEP}");
+        let doc = document(&paint(&action), &paint_constants())?;
+        assert_eq!(generated(&doc)?, 2, "{action}");
+    }
+    // An unselected field is evaluated too.
+    let action = format!(r"[a |-> TRUE, b |-> 1 \div 0].a /\ {KEEP}");
+    let source = paint(&action).replace("CONSTANTS", "EXTENDS Naturals\nCONSTANTS");
+    assert!(refusal(&source)?.contains("division by zero"));
+    // A function selected from a literal can still have several witnesses.
+    let applied = format!(r"[a |-> [i \in Colors |-> {GUARD}]].a[A] /\ {KEEP}");
+    assert_eq!(
+        refusal(&paint(&applied))?,
+        "unsupported action guard: FcnApply"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_function_field_read_contributes_one_witness_per_enabled_arm() -> Outcome<()> {
     let source = include_str!("fixtures/stored-guard/StoredGuard.tla");
     let doc = document(source, &[model("Key")])?;
@@ -701,6 +726,34 @@ fn a_large_product_init_binds_as_a_predicate() -> Outcome<()> {
     let predicate = Limits::default().with_initial_predicate_above(0);
     for size in [1, 2, 3] {
         assert_eq!(initial(size, &predicate)?, initial(size, &enumerated)?);
+    }
+    Ok(())
+}
+
+/// A binding read speculatively as a value must not explore the dormant
+/// arm. The same local in action position does explore that arm.
+#[test]
+fn a_boolean_binding_probes_the_value_and_walks_the_use() -> Outcome<()> {
+    let source = r"---- MODULE LazyGuard ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in BOOLEAN
+Init == x = TRUE
+Probe(v) == TEST
+Next == ACTION /\ UNCHANGED x
+====";
+    for guard in [
+        r"(LET v == TRUE \/ 1 \div 0 = 1 IN TEST)",
+        r"Probe(TRUE \/ 1 \div 0 = 1)",
+    ] {
+        let source = source.replace("ACTION", guard);
+        let read = document(&source.replace("TEST", "v = TRUE"), &[])?;
+        let bound = bind_with(&read).map_err(text)?;
+        assert_eq!(bound.model.partials_met, 0, "{guard}");
+        assert_eq!(generated(&read)?, 2, "{guard}");
+        let action = document(&source.replace("TEST", "v"), &[])?;
+        let bound = bind_with(&action).map_err(text)?;
+        assert!(bound.model.partials_met > 0, "{guard}");
     }
     Ok(())
 }

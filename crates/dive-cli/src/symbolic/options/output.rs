@@ -1,4 +1,4 @@
-//! What a run writes besides its report: `--trace`.
+//! What a run writes besides its report: `--trace` and `--run-dir`.
 
 use std::path::PathBuf;
 
@@ -9,6 +9,7 @@ use super::{Argument, Family};
 #[derive(Default)]
 pub(in super::super) struct Output {
     trace: Option<PathBuf>,
+    run_dir: Option<PathBuf>,
 }
 
 impl Family for Output {
@@ -18,6 +19,15 @@ impl Family for Output {
                 self.trace = Some(PathBuf::from(argument.value()?));
                 flags.trace = true;
             }
+            "--run-dir" => {
+                if self
+                    .run_dir
+                    .replace(PathBuf::from(argument.value()?))
+                    .is_some()
+                {
+                    return Err("--run-dir given twice".to_owned());
+                }
+            }
             _ => return Ok(false),
         }
         Ok(true)
@@ -25,5 +35,6 @@ impl Family for Output {
 
     fn apply(self, _: &Flags, request: &mut CheckRequest) {
         request.trace = self.trace;
+        request.run_dir = self.run_dir;
     }
 }

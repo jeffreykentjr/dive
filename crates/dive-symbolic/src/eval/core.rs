@@ -1584,8 +1584,16 @@ fn replace_paths(
     Ok(chosen)
 }
 
-/// A conjunction or disjunction list (`Junction`). Every item is evaluated,
-/// in order, whatever the items before it are.
+/// Stop unrolling a recursive operator when no legal state in this
+/// context can demand the operand. An action disjunction still walks
+/// every arm to count its witnesses.
+fn skip_recursive_operand(cx: &mut Cx<'_>, env: &Env, needed: &Bdd) -> Result<bool, Error> {
+    Ok(env.unrolling.is_some()
+        && (cx.manager.is_false(needed) || decided(cx, env, needed)? == Some(false)))
+}
+
+/// A conjunction or disjunction list (`Junction`). A recursive expression
+/// only unfolds operands still needed in the current context.
 ///
 /// # Errors
 ///
@@ -1610,6 +1618,9 @@ pub fn junction(
         } else {
             cx.manager.not(&result)?
         };
+        if (conjunction || !cx.action_formula) && skip_recursive_operand(cx, env, &before)? {
+            break;
+        }
         let value = ops::narrowed(cx, &before, |cx| eval::eval(cx, item, env, assigned))?;
         let value = dialect::boolean(cx, &value)?;
         result = if conjunction {
@@ -1637,7 +1648,7 @@ pub fn not(
     Ok(Value::Bool(cx.manager.not(&value)?))
 }
 
-/// `a => b` (`Implies`). Both operands are evaluated.
+/// `a => b` (`Implies`). A false premise can terminate recursion.
 ///
 /// # Errors
 ///
@@ -1653,6 +1664,9 @@ pub fn implies(
     let premise = dialect::boolean(cx, &premise)?;
     let holds = premise.clone();
     let premise = cx.manager.not(&premise)?;
+    if skip_recursive_operand(cx, env, &holds)? {
+        return Ok(Value::Bool(premise));
+    }
     let conclusion = ops::narrowed(cx, &holds, |cx| eval::eval(cx, conclusion, env, assigned))?;
     let conclusion = dialect::boolean(cx, &conclusion)?;
     Ok(Value::Bool(cx.manager.or(&premise, &conclusion)?))
@@ -2261,7 +2275,19 @@ pub fn builtin(
             builtin_name(op)
         )));
     };
-    let a = eval::eval(cx, first, env, assigned)?;
+    // Both sides of a comparison are values. Even in an action guard,
+    // a disjunction there short-circuits, including through a lazy LET
+    // or operator argument. Restore the action context on errors too.
+    let read = |cx: &mut Cx<'_>, expr| {
+        if !cx.action_formula || !matches!(op, BuiltinOp::Eq | BuiltinOp::Neq) {
+            return eval::eval(cx, expr, env, assigned);
+        }
+        cx.action_formula = false;
+        let result = eval::eval(cx, expr, env, assigned);
+        cx.action_formula = true;
+        result
+    };
+    let a = read(cx, first)?;
     if op == BuiltinOp::PowerSet {
         return Ok(Value::powerset(a));
     }
@@ -2290,7 +2316,7 @@ pub fn builtin(
     if op == BuiltinOp::Subseteq && by_member(cx, second, Some(env))? {
         return subset_by_member(cx, &a, second, env, assigned);
     }
-    let b = eval::eval(cx, second, env, assigned)?;
+    let b = read(cx, second)?;
     match op {
         BuiltinOp::Eq | BuiltinOp::Neq => {
             let equal = dialect::same(cx, &a, &b)?;

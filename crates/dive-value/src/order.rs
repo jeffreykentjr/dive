@@ -242,7 +242,8 @@ fn scalar_eq(a: &Value, b: &Value) -> Option<bool> {
             if f.ptr_eq(g) {
                 return Some(true);
             }
-            if f.0.hash != g.0.hash {
+            let (left, right) = (f.cached_hash(), g.cached_hash());
+            if left != 0 && right != 0 && left != right {
                 return Some(false);
             }
             return None;

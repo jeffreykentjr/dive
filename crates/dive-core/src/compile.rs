@@ -292,6 +292,8 @@ struct ThunkOrigin {
 enum Sb {
     Unset,
     Flat(u32),
+    /// A large named constant supplied as an evaluated split argument.
+    SplitConstant(DefId),
     Arg {
         expr: ExprId,
         env: usize,
@@ -1902,6 +1904,81 @@ impl Compiler<'_> {
         }
     }
 
+    /// Resolve a fixed path to a lazy set, as in `f \in Pair[1].domain`.
+    /// Only skip scalar constants alongside it: constructing another
+    /// component could raise an error or have an effect. A function body
+    /// can supply the set only for an in-domain argument and when the
+    /// resulting set reads no bound slot.
+    fn projected_lazy_set(&self, mut set: P) -> Option<P> {
+        let node = |p: P| self.code.nodes.get(p as usize);
+        let constant = |p| match node(p)? {
+            Node::Const(value) => Some(*value),
+            _ => None,
+        };
+        let scalar = |p| constant(p).is_some_and(|value| !value.is_compound());
+        let mut path = Vec::new();
+        loop {
+            let (receiver, key) = match node(set)? {
+                Node::Select(receiver, key) => (*receiver, *key),
+                Node::Apply(receiver, arg) => (*receiver, constant(*arg)?),
+                Node::Beta { chain, arg, .. } => (*chain, constant(*arg)?),
+                _ => break,
+            };
+            path.push(key);
+            set = receiver;
+        }
+        if path.is_empty() {
+            return None;
+        }
+        while let Some(key) = path.pop() {
+            while let Node::Lazy { slot, body } = node(set)? {
+                if !self.def_slots.contains(slot) {
+                    return None;
+                }
+                set = *body;
+            }
+            set = match node(set)? {
+                Node::Tuple(items) => {
+                    let index = usize::try_from(key.as_int()?).ok()?.checked_sub(1)?;
+                    if items
+                        .iter()
+                        .enumerate()
+                        .any(|(i, &p)| i != index && !scalar(p))
+                    {
+                        return None;
+                    }
+                    *items.get(index)?
+                }
+                Node::Record(fields) => {
+                    if fields.iter().any(|&(field, p)| field != key && !scalar(p)) {
+                        return None;
+                    }
+                    fields.iter().find(|(field, _)| *field == key)?.1
+                }
+                Node::FcnCons { binds, body } => {
+                    let [bind] = &binds[..] else { return None };
+                    let domain = constant(bind.domain)?;
+                    if bind.tuple || bind.slots.len() != 1 || !domain.is_compound() {
+                        return None;
+                    }
+                    let range = self.m.heap.view(domain);
+                    let index = key.as_int()?;
+                    if range.kind != Kind::Interval
+                        || index < range.lo
+                        || index > range.data.first()?.as_int()?
+                    {
+                        return None;
+                    }
+                    *body
+                }
+                _ => return None,
+            };
+        }
+        let info = self.info.get(set as usize)?;
+        // A call can hide an effect inside a recursive operator.
+        (info.free.is_empty() && !info.effect && !info.calls && self.lazy_set(set)).then_some(set)
+    }
+
     /// Whether `[S -> T]` with the range `p` is decided by structural
     /// membership: `T` is a filter of a constant set TLC keeps lazy (such as
     /// `{n \in Nat : P}`) or another such set of functions over a constant
@@ -3018,15 +3095,53 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    fn role_env(&mut self, r: &Role) -> Result<(usize, Vec<(u32, Handle)>), Error> {
+    /// Only split action parameters can use definition bodies in place
+    /// of evaluated slots. Other bindings always get flat presets.
+    fn bind_role_slots(
+        &mut self,
+        env: usize,
+        slots: &[(Slot, Value)],
+        split: bool,
+        preset: &mut Vec<(u32, Handle)>,
+    ) -> Result<(), Error> {
+        let def = self.envs[env].def;
+        for (slot, v) in slots {
+            if split
+                && slot.index() < self.ir.def(def).params.len()
+                && let Some(d) = self.split_constant(v)
+                && let Some(binding) = self.envs[env].slots.get_mut(slot.index())
+            {
+                *binding = Sb::SplitConstant(d);
+                continue;
+            }
+            if split && matches!(v, Value::Set(s) if s.exceeds_startup_enumeration(self.h.ctx)) {
+                return Err(Error::unsupported(
+                    "a large deferred split argument without a pure constant binding (core)",
+                ));
+            }
+            let flat = self.alloc();
+            let h = self.convert(v)?;
+            if let Some(s) = self.envs[env].slots.get_mut(slot.index()) {
+                *s = Sb::Flat(flat);
+            }
+            preset.push((flat, h));
+        }
+        Ok(())
+    }
+
+    fn role_env(&mut self, r: &Role, split: bool) -> Result<(usize, Vec<(u32, Handle)>), Error> {
         self.next_slot = 0;
         self.new_frame();
-        self.role_env_after(r)
+        self.role_env_after(r, split)
     }
 
     /// [`Self::role_env`] for a role compiled into the same frame as the
     /// previous one: its slots follow the previous role's.
-    fn role_env_after(&mut self, r: &Role) -> Result<(usize, Vec<(u32, Handle)>), Error> {
+    fn role_env_after(
+        &mut self,
+        r: &Role,
+        split: bool,
+    ) -> Result<(usize, Vec<(u32, Handle)>), Error> {
         self.reset_stack.clear();
         self.def_cache.clear();
         self.at_stack.clear();
@@ -3046,14 +3161,7 @@ impl Compiler<'_> {
             .chain(std::iter::once((r.def, &r.slots)))
         {
             let env = self.new_env(def, parent);
-            for (slot, v) in slots {
-                let flat = self.alloc();
-                let h = self.convert(v)?;
-                if let Some(s) = self.envs[env].slots.get_mut(slot.index()) {
-                    *s = Sb::Flat(flat);
-                }
-                preset.push((flat, h));
-            }
+            self.bind_role_slots(env, slots, split, &mut preset)?;
             frames.push((env, def));
             parent = Some(env);
         }
@@ -3103,14 +3211,7 @@ impl Compiler<'_> {
                         ));
                     }
                     let senv = self.new_env(*def, None);
-                    for (slot, v) in slots {
-                        let flat = self.alloc();
-                        let h = self.convert(v)?;
-                        if let Some(s) = self.envs[senv].slots.get_mut(slot.index()) {
-                            *s = Sb::Flat(flat);
-                        }
-                        preset.push((flat, h));
-                    }
+                    self.bind_role_slots(senv, slots, false, &mut preset)?;
                     self.bind_role_lets(senv, *def);
                     SubstEntry {
                         id: self.subst_id(),
@@ -3132,7 +3233,7 @@ impl Compiler<'_> {
 
     fn action(&mut self, r: &Role, init: bool) -> Result<Action, Error> {
         self.init_mode = init;
-        let (env, preset) = self.role_env(r)?;
+        let (env, preset) = self.role_env(r, !init)?;
         let g = self.g(r.expr, env)?;
         Ok(Action {
             name: r.name.clone(),
@@ -3156,9 +3257,9 @@ impl Compiler<'_> {
         let mut presets = Vec::new();
         for (i, r) in roles.iter().enumerate() {
             let (env, preset) = if i == 0 {
-                self.role_env(r)?
+                self.role_env(r, false)?
             } else {
-                self.role_env_after(r)?
+                self.role_env_after(r, false)?
             };
             presets.extend(preset);
             let g = self.g(r.expr, env)?;
@@ -3176,7 +3277,7 @@ impl Compiler<'_> {
 
     fn check(&mut self, r: &Role) -> Result<Check, Error> {
         self.init_mode = false;
-        let (env, preset) = self.role_env(r)?;
+        let (env, preset) = self.role_env(r, false)?;
         if let Some(bound) = &mut self.bound_preset {
             bound.extend(preset);
         } else if !preset.is_empty() {
@@ -3336,7 +3437,7 @@ impl Compiler<'_> {
             return Ok(check);
         }
         self.init_mode = false;
-        let (env, preset) = self.role_env(r)?;
+        let (env, preset) = self.role_env(r, false)?;
         if let Some(bound) = &mut self.bound_preset {
             bound.extend(preset);
         } else if !preset.is_empty() {
@@ -3427,7 +3528,7 @@ impl Compiler<'_> {
     /// `VIEW`: one value-valued conjunct, the whole expression.
     fn view(&mut self, r: &Role) -> Result<Check, Error> {
         self.init_mode = false;
-        let (env, preset) = self.role_env(r)?;
+        let (env, preset) = self.role_env(r, false)?;
         if !preset.is_empty() {
             return Err(Error::unsupported("a VIEW with bound parameters (core)"));
         }
@@ -4113,6 +4214,8 @@ impl Compiler<'_> {
             .unwrap_or(Sb::Unset);
         match sb {
             Sb::Flat(f) => self.push(Node::Slot(f)),
+            // The argument was a constant before the role's substitutions.
+            Sb::SplitConstant(d) => self.outside(0, |c| c.def_use(d, fe, Mode::Plain)),
             Sb::Arg {
                 expr,
                 env: aenv,
@@ -6080,6 +6183,7 @@ impl Compiler<'_> {
             }
             B::In | B::NotIn => {
                 let (x, set) = (a(0)?, a(1)?);
+                let set = self.projected_lazy_set(set).unwrap_or(set);
                 if self.lazy_set(set) {
                     return self.push(Node::InLazy {
                         elem: x,

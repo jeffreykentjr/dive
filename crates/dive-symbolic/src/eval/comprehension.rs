@@ -74,7 +74,12 @@ pub fn read_or_defer(
     assigned: &Assigned,
 ) -> Result<Option<Value>, Error> {
     let checkpoint = Checkpoint::new(cx);
+    // This speculative read only asks for a value. Walking every arm here
+    // can unroll recursion past its base case before a comparison gets the
+    // value. A Boolean in an action still keeps its expression below.
+    let action = std::mem::take(&mut cx.action_formula);
     let value = eval::eval(cx, body, env, assigned);
+    cx.action_formula = action;
     if checkpoint.rewind_if_partial(cx, &value) {
         return Ok(None);
     }
@@ -83,7 +88,7 @@ pub fn read_or_defer(
     // its value has no partial operators. Ordinary value reads still
     // share the result through the lazy binding.
     let value = value?;
-    if cx.action_formula && ops::boolean(cx, &value).is_ok() {
+    if action && ops::boolean(cx, &value).is_ok() {
         return Ok(None);
     }
     Ok(Some(value))

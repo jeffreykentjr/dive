@@ -440,3 +440,62 @@ Property == PROPERTY
     }
     Ok(())
 }
+
+/// Compare first-fit merging against literal truth tables. These sequences
+/// include repeated empty guards, and guards made equal by a prior union.
+#[test]
+fn repeated_guards_preserve_the_order_and_count_of_witnesses() -> Outcome<()> {
+    use dive_symbolic::bdd::Bit;
+    use dive_symbolic::model::Bits;
+    use dive_symbolic::partition;
+
+    let limits = Limits::default();
+    let mut manager = Manager::new(&limits).map_err(text)?;
+    let doc = order_model(STEPS.len())?;
+    let mut bound = bind_doc(&mut manager, &doc, false, false).map_err(text)?;
+    let bit = manager.current(Bit(0)).map_err(text)?;
+    let guards = [
+        manager.constant(false),
+        manager.not(&bit).map_err(text)?,
+        bit,
+        manager.constant(true),
+    ];
+    let mut cx = Cx::new(
+        &doc.ir,
+        &mut manager,
+        &mut bound.model,
+        &*bound.dialect,
+        &limits,
+    );
+    for sequence in 0..4_usize.pow(5) {
+        let mut expected = Vec::<usize>::new();
+        let mut updates = Vec::new();
+        for pos in 0..5 {
+            let mask = (sequence >> (2 * pos)) & 3;
+            updates.push((guards[mask].clone(), Bits::new()));
+            if let Some(fit) = expected.iter_mut().find(|other| **other & mask == 0) {
+                *fit |= mask;
+            } else {
+                expected.push(mask);
+            }
+        }
+        partition::merge(&mut cx, updates).map_err(text)?;
+        let actual = &cx.model.action_effects;
+        assert_eq!(actual.len(), expected.len(), "sequence {sequence}");
+        for ((guard, _), mask) in actual.iter().zip(&expected) {
+            assert_eq!(guard, &guards[*mask], "sequence {sequence}");
+        }
+        assert_eq!(
+            usize::try_from(cx.model.effects.values().sum::<u64>()),
+            Ok(expected.len())
+        );
+        for ((guard, _), count) in cx.model.effects.iter() {
+            let expected_count = expected
+                .iter()
+                .filter(|&&mask| &guards[mask] == guard)
+                .count();
+            assert_eq!(usize::try_from(*count), Ok(expected_count));
+        }
+    }
+    Ok(())
+}

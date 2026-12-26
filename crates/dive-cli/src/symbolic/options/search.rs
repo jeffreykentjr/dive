@@ -1,5 +1,5 @@
 //! What `dive check` takes about the model itself: `--init`, `--next`,
-//! `--library-path`, `--module-path` and `-deadlock`.
+//! `--library-path`, `--module-path` `-deadlock` and `--const-init`.
 
 use std::path::PathBuf;
 
@@ -15,10 +15,11 @@ pub(super) struct Search {
     module_paths: Vec<PathBuf>,
     no_deadlock: bool,
     predicates: Predicates,
+    const_init: Option<String>,
 }
 
 impl Family for Search {
-    fn take(&mut self, argument: &mut Argument<'_, '_>, _: &mut Flags) -> Result<bool, String> {
+    fn take(&mut self, argument: &mut Argument<'_, '_>, flags: &mut Flags) -> Result<bool, String> {
         if argument.key == "-deadlock" && argument.inline.is_none() {
             self.no_deadlock = true;
             return Ok(true);
@@ -34,6 +35,14 @@ impl Family for Search {
             }
             return Ok(true);
         }
+        if argument.key == "--const-init" {
+            let name = argument.value()?.to_owned();
+            if self.const_init.replace(name).is_some() {
+                return Err("--const-init given twice".to_owned());
+            }
+            flags.const_init = true;
+            return Ok(true);
+        }
         let list = match argument.key {
             "--library-path" => &mut self.library_paths,
             "--module-path" => &mut self.module_paths,
@@ -44,6 +53,7 @@ impl Family for Search {
     }
 
     fn apply(self, _: &Flags, request: &mut CheckRequest) {
+        request.const_init = self.const_init;
         for revision in &mut request.revisions {
             revision.library_paths.clone_from(&self.library_paths);
             revision.module_paths.clone_from(&self.module_paths);
