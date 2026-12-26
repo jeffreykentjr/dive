@@ -160,6 +160,7 @@ pub(super) fn reached_error(
         revision,
         profile,
         CoreBudget::Core,
+        FileMode::Ordinary,
         SearchLimits {
             depth: Some(ceiling),
             cancel,
