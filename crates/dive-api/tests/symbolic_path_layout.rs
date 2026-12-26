@@ -642,6 +642,55 @@ Missing == P[0]=10
 }
 
 #[test]
+fn a_conditional_assignment_replaces_the_map_domain() -> Checked {
+    let folder = Folder::new("conditional-map")?;
+    let template = r"---- MODULE Model ----
+EXTENDS Integers, TLC
+VARIABLES f,i
+Init == i=0 /\ f = <<>>
+Next == i<3 /\ i'=i+1 /\ f' = UPDATE
+Inv == PROP
+====
+";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    for (step, safe, bad) in [
+        (
+            r"IF i=1 THEN <<>> ELSE f @@ ((2*i) :> i+10)",
+            r"DOMAIN f=CASE i=1 -> {0} [] i=3 -> {4} [] OTHER -> {}",
+            r"i<3 \/ 4 \notin DOMAIN f",
+        ),
+        (
+            r"IF i=0 THEN (4 :> <<>>) ELSE (2 :> 7)",
+            r"i<2 \/ DOMAIN f={2}",
+            r"i<2 \/ DOMAIN f={4}",
+        ),
+    ] {
+        let module = template.replace("UPDATE", step);
+        let (status, row) = folder.check(&module.replace("PROP", safe), cfg, 3)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(text(&row, "verdict"), "bounded-safe");
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let mut request =
+                CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+            request.proof_key = symbolic::ProofKey::None;
+            let (status, row) = folder.run(request)?;
+            assert_eq!(status, Status::Success, "{row:?}");
+            for key in ["generated", "distinct", "depth"] {
+                assert_eq!(row.get(key), Some(&Json::from(4_u64)), "{row:?}");
+            }
+        }
+        agrees_on_violation(&folder, &module.replace("PROP", bad), cfg, 3)?;
+    }
+    let missing = template
+        .replace("UPDATE", "IF i=1 THEN <<>> ELSE f @@ ((2*i) :> i+10)")
+        .replace("PROP", r"i<2 \/ f[0]=10");
+    let (status, row) = folder.check(&missing, cfg, 3)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "index outside finite function domain");
+    Ok(())
+}
+
+#[test]
 fn optional_integer_slots_preserve_empty_values_and_remove_absent_keys() -> Checked {
     let folder = Folder::new("optional-map")?;
     let template = r"---- MODULE Model ----

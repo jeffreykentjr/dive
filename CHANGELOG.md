@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- A symbolic check can choose between two integer maps with different keys, including a reset to the empty map.
 - Symbolic checks can infer storage for an integer map with gaps, preserving absent keys as the domain changes.
 - Symbolic checks can read functions built with `:>` and `@@` when an integer key depends on the state, including a log that grows one entry at a time.
 - Symbolic checks support functions on `1..n` when `n` varies with the state, including maps that grow by one position per step.

@@ -37,7 +37,7 @@ use std::collections::HashMap;
 use crate::bdd::{Bdd, Bit};
 use crate::dialect;
 use crate::error::{Error, require};
-use crate::eval::{records, structural};
+use crate::eval::{records, sparse, structural};
 use crate::input::Profile;
 use crate::model::{Cx, Deferred};
 use crate::ordered::OrderedMap;
@@ -919,6 +919,36 @@ fn choose(
     Ok(chosen)
 }
 
+/// An IF or CASE expression can return functions with distinct domains.
+/// Keep that choice at the expression boundary. Selecting cells within
+/// a fixed layout still requires a common domain.
+pub(crate) fn select_branch(
+    cx: &mut Cx<'_>,
+    cond: &Bdd,
+    then: &Value,
+    other: &Value,
+) -> Result<Value, Error> {
+    match (then, other) {
+        (Value::Function(a), Value::Function(b))
+            if !same_keys(&a.0, &b.0)
+                && a.0
+                    .keys()
+                    .chain(b.0.keys())
+                    .all(|key| key.as_integer().is_some()) =>
+        {
+            return sparse::select(cx, cond, then, other);
+        }
+        (Value::Function(map), Value::Sequence(_) | Value::Atom(_))
+        | (Value::Sequence(_) | Value::Atom(_), Value::Function(map))
+            if map.0.keys().all(|key| key.as_integer().is_some()) =>
+        {
+            return sparse::select(cx, cond, then, other);
+        }
+        _ => {}
+    }
+    select(cx, cond, then, other)
+}
+
 /// `IF cond THEN then ELSE other` on values of one kind. A Boolean
 /// expression against a scalar is first lifted into the scalar, which tags
 /// each alternative's kind by its key. A chosen set is a new set: its
@@ -929,6 +959,9 @@ fn choose(
 /// A refusal of values of different kinds, of functions with different
 /// domains, and of function spaces and powersets.
 pub fn select(cx: &mut Cx<'_>, cond: &Bdd, then: &Value, other: &Value) -> Result<Value, Error> {
+    if matches!(then, Value::Sparse(_)) || matches!(other, Value::Sparse(_)) {
+        return sparse::select(cx, cond, then, other);
+    }
     if matches!(then, Value::Sequence(_)) || matches!(other, Value::Sequence(_)) {
         let a = structural::as_sequence(cx, then)?;
         let b = structural::as_sequence(cx, other)?;
