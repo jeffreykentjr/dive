@@ -654,6 +654,22 @@ excludes every initial state there is no behavior: after their invariants are
 checked, the row is `success` with `distinct: 0`, as TLC reports, and no
 induction step is run.
 
+To save an execution even when every checked state is safe, use
+`--example-trace FILE` with a path bound. For example,
+
+```sh
+dive check Counter.tla --strategy symbolic-path --path-bound 5 --example-trace path.json
+dive validate-trace Counter.tla --trace path.json
+```
+
+The checker follows one execution to the last nonempty layer, so it can
+save a shorter path if no execution reaches the bound. If a check finds a
+violation, the file contains that counterexample. Each saved trace passes
+independent validation. If no initial state is admitted and there is no
+violation, the row reports `example_available: false` and writes no trace.
+Use a separate file for a path receipt. The example does not change the
+receipt or the verdict. Choose either `--example-trace` or `--trace`.
+
 When the path checker infers a layout, it starts with the values `Init`
 assigns and grows the layout, one trial at a time, by the values a reachable
 step leaves it for. A variable or function cell that holds
