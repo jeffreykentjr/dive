@@ -183,7 +183,7 @@ pub(super) fn failed_assumption(
     let cfg = dive_config::parse_with(&text, reading)
         .into_config()
         .ok_or_else(|| rejected("invalid model configuration"))?;
-    let model = dive_model::bind_reachable(lower(&analysis)?, &cfg, &binding)
+    let model = dive_model::bind_reachable_predicates(lower(&analysis)?, &cfg, &binding)
         .map_err(|error| rejected(format!("{error:?}")))?;
     Ok(assumption_failure(&model))
 }

@@ -221,6 +221,54 @@ fn support_proofs_hold_at_8193_owners_where_exact_search_refuses() -> Checked {
 }
 
 #[test]
+fn population_proofs_bind_source_actions_beyond_the_export_limit() -> Checked {
+    let folder = scratch("wide-actions")?;
+    let ids = (0..1025)
+        .map(|i| format!("p{i}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut request = machines(&folder.0, &ids, "TypeInvariant Always")?;
+    let revision = request.revisions.first().ok_or("missing revision")?;
+    // 64 identical branches with 1,025 owners have 65,600 concrete action
+    // instances. Occupancy checks them over the two statuses instead.
+    let arm = MACHINES
+        .lines()
+        .find_map(|line| line.strip_prefix("Next == "))
+        .ok_or("no action")?;
+    let branches = vec![arm; 64].join("\n        \\/ ");
+    let source = MACHINES.replace(
+        &format!("Next == {arm}"),
+        &format!("Always == TRUE\nASSUME Ids # {{}}\nNext == \\/ {branches}"),
+    );
+    std::fs::write(&revision.module, &source)?;
+    let Err(reason) =
+        symbolic::export_revision(revision, symbolic::InputFormat::Safety, request.profile())
+    else {
+        return Err("ordinary export lost its action limit".into());
+    };
+    assert!(
+        reason
+            .message()
+            .contains("next-state action expansion limit"),
+        "{reason}"
+    );
+    assert!(matches!(request.startup(revision), symbolic::Startup::Warnings(w) if w.len() == 1));
+    request.mode = Mode::ProveInductive;
+    let (status, row, _) = run(&request)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(row.get("proof"), Some(&Json::from("inductive-safety")));
+    std::fs::write(&revision.config, config(&ids, "TypeInvariant SomeOff"))?;
+    let (status, row, _) = run(&request)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(row.get("failed_obligation"), Some(&Json::from("SomeOff")));
+    std::fs::write(&revision.module, source.replace("Ids # {}", "Ids = {}"))?;
+    let (status, row, _) = run(&request)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(row.get("verdict"), Some(&Json::from("assumption-failure")));
+    Ok(())
+}
+
+#[test]
 fn an_inconclusive_proof_names_the_failed_obligation() -> Checked {
     let folder = scratch("inconclusive")?;
     let mut request = machines(&folder.0, "a, b", "TypeInvariant SomeOff")?;

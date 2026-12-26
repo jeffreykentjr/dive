@@ -411,6 +411,39 @@ pub fn bind_reachable(
     .map_err(ControlledBindError::into_uncontrolled)
 }
 
+/// Binds the original predicates for an exporter that never executes
+/// concrete actions. Uses [`bind_reachable`]'s startup policy, leaving
+/// `init_actions` and `actions` empty even when the source quantifies
+/// over many action instances. Inspect `init` and `next` instead.
+///
+/// ```
+/// # fn export(ir: std::sync::Arc<dive_ir::Ir>, cfg: &dive_config::ModelConfig)
+/// # -> Result<(), Box<dive_model::Failure>> {
+/// let m = dive_model::bind_reachable_predicates(ir, cfg, &dive_model::BindOptions::tlc())?;
+/// assert!(m.init_actions.is_empty() && m.actions.is_empty());
+/// # Ok(()) }
+/// ```
+///
+/// # Errors
+/// As [`bind_reachable`], with the predicate-only randomness check of [`Recipe::bind`].
+pub fn bind_reachable_predicates(
+    ir: Arc<Ir>,
+    cfg: &ModelConfig,
+    opts: &BindOptions,
+) -> Result<Model, Box<Failure>> {
+    bind_in_deferring(
+        ir,
+        cfg,
+        opts,
+        true,
+        None,
+        false,
+        Some(defer::Mode::UnusedOnly),
+        false,
+    )
+    .map_err(ControlledBindError::into_uncontrolled)
+}
+
 /// Binds a model for independent trace replay. An unreachable native
 /// `Permutations` of a configured, explicit set of untyped model values
 /// needs no materialization. Selected roles and other startup operations
@@ -617,7 +650,7 @@ fn bind_in_deferring(
     let result = run(
         &mut b,
         predicates_only,
-        defer.filter(|mode| !predicates_only || *mode == defer::Mode::UnusedPermutations),
+        defer.filter(|mode| !predicates_only || *mode != defer::Mode::Core),
     );
     b.drain_prints();
     match result {

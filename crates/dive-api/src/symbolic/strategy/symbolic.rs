@@ -202,6 +202,7 @@ pub(super) fn export(
         InputFormat::Safety,
         request.profile(),
         Applies {
+            occupancy: false,
             failing_views: searches,
             action_constraints: searches && matches!(request.strategy, Strategy::Symbolic),
             action_properties: searches && matches!(request.strategy, Strategy::Symbolic),

@@ -615,7 +615,9 @@ the reachable ones, and only when that set is inductive; otherwise the row
 names the failing obligation in `predicate_not_written` and no file is
 written. `--verify-predicate` proves an edited model safe with the file, even
 when process names, their number or the order of statuses change.
-`--prove-inductive` proves the support directly. Core evaluates any `ASSUME`
+`--prove-inductive` proves the support directly. Both proof modes check
+the quantified actions over statuses without expanding an action per process.
+The 8,192-process limit applies to exact search. Core evaluates any `ASSUME`
 first; a false one ends the check with `assumption-failure`.
 
 ## Finite-induction certificates
