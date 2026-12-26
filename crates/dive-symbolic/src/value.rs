@@ -49,6 +49,9 @@ pub struct Members {
     pub items: OrderedMap<Key, Bdd>,
     /// What is known about the set's raw enumeration.
     pub enumeration: Enumeration,
+    /// In the TLC profile, where membership requires a tuple because the
+    /// set came from a Cartesian product. Independent of its enumeration.
+    pub tuple_required: Option<Bdd>,
 }
 
 impl Members {
@@ -71,6 +74,7 @@ impl Members {
         Self {
             items: items.into_iter().collect(),
             enumeration,
+            tuple_required: None,
         }
     }
 }

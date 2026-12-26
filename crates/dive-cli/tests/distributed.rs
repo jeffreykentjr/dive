@@ -63,7 +63,18 @@ fn worker(
     store: &str,
     key: &Path,
 ) -> Result<Worker, Box<dyn std::error::Error>> {
+    worker_with(file, profile, store, key, &[])
+}
+/// [`worker`] with `options` besides.
+fn worker_with(
+    file: &Path,
+    profile: &str,
+    store: &str,
+    key: &Path,
+    options: &[&str],
+) -> Result<Worker, Box<dyn std::error::Error>> {
     let mut child = command(file, profile, store, "worker")
+        .args(options)
         .arg("--worker-key")
         .arg(key)
         .arg("--listen=127.0.0.1:0")
@@ -279,6 +290,37 @@ fn two_process_workers_match_local_safety_in_both_profiles_and_stores() -> TestR
             }
         }
     }
+    Ok(())
+}
+
+/// Workers and coordinator read the configuration through the same `--next`.
+#[test]
+fn workers_check_the_named_predicates() -> TestResult {
+    let scratch = Scratch::new()?;
+    let file = scratch.0.join("Named.tla");
+    std::fs::write(
+        &file,
+        "---- MODULE Named ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\n\
+         Next == x < 3 /\\ x' = x + 1\nStep == x < 8 /\\ x' = x + 2\nSmall == x < 8\n====\n",
+    )?;
+    std::fs::write(
+        scratch.0.join("Named.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT Small\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let key = scratch.0.join("key");
+    let named = ["--next", "Step"];
+    let workers = [
+        worker_with(&file, "dive", "exact", &key, &named)?,
+        worker_with(&file, "dive", "exact", &key, &named)?,
+    ];
+    let mut coordinator = command(&file, "dive", "exact", "check");
+    coordinator.args(named).arg("--worker-key").arg(&key);
+    for worker in &workers {
+        coordinator.args(["--distributed-worker", &worker.address]);
+    }
+    let done = coordinator.output()?;
+    let report: Value = serde_json::from_slice(&done.stdout)?;
+    assert_eq!(done.status.code(), Some(12), "{report}");
     Ok(())
 }
 

@@ -21,6 +21,17 @@ pub(super) fn junction(
         JunctionKind::Or if !call.init && matches!(level, Level::State | Level::Constant) => {
             boolean_alternatives(cx, call, level, items, emit)
         }
+        JunctionKind::Or if call.init && level == Level::Constant => {
+            if call.assigned.len() == cx.model.names.len() {
+                return super::yield_guard(cx, call, emit);
+            }
+            // These arms need not bind a variable. Each true arm continues
+            // the enclosing Init with the same partial assignment.
+            for &item in items {
+                super::recurse(cx, call, item, call.env, false, emit)?;
+            }
+            Ok(())
+        }
         JunctionKind::Or => {
             for &item in items {
                 let arm = Call {
@@ -125,6 +136,7 @@ pub(super) fn boolean_alternatives(
     for &item in &arms {
         let node = eval::node(cx.ir, item)?;
         let one_test = match &node.expr {
+            _ if can_count_arms && cx.ir.walks_replacement(item) => false,
             Expr::Const(_) | Expr::Bool(_) => true,
             _ => plain_guard(cx.ir, item)? || one_path(cx.ir, node, 0)?,
         };
