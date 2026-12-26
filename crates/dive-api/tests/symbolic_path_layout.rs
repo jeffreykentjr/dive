@@ -715,6 +715,55 @@ Inv == TEST
 }
 
 #[test]
+fn two_log_deletions_ignore_absent_indices_of_an_inferred_counter() -> Checked {
+    let folder = Folder::new("double-deletion")?;
+    let module = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES f,i
+Init == i=0 /\ f= <<1,2,3>>
+Drop(g,n) == [k \in DOMAIN g \ {n} |-> g[k]]
+Next == i<3 /\ i'=i+1 /\ f'=Drop(Drop(f,i),i+1)
+Inv == DOMAIN f=(i+1)..3
+Bad == i#2 \/ 1 \in DOMAIN f
+====
+";
+    std::fs::write(folder.file("Model.tla"), module)?;
+    for (inv, expected) in [("Inv", Status::Success), ("Bad", Status::Violation)] {
+        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT {inv}\nCHECK_DEADLOCK FALSE\n");
+        std::fs::write(folder.file("Model.cfg"), cfg)?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+        ] {
+            let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+            let mut request =
+                CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+            request.proof_key = symbolic::ProofKey::None;
+            let (status, row) = folder.run(request)?;
+            assert_eq!(status, expected, "{inv} {row:?}");
+            if status == Status::Violation {
+                let (key, at) = if bounded {
+                    ("path_depth", 2_u64)
+                } else {
+                    ("depth", 3_u64)
+                };
+                assert_eq!(row.get(key), Some(&Json::from(at)), "{row:?}");
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                folder.replay()?;
+            } else if bounded {
+                assert_eq!(text(&row, "verdict"), "bounded-safe");
+            } else {
+                for key in ["generated", "distinct", "depth"] {
+                    assert_eq!(row.get(key), Some(&Json::from(4_u64)), "{row:?}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn removing_a_log_entry_keeps_the_original_indices() -> Checked {
     let folder = Folder::new("deleted-key")?;
     let module = r"---- MODULE Model ----

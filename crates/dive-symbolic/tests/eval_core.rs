@@ -862,6 +862,21 @@ fn only_initial_intervals_of_positions_are_sequences() -> Outcome<()> {
                 );
             }
         }
+        let absent = cx.manager.constant(false);
+        let only_one = Members::new(
+            [
+                (Key::Int(1), cx.manager.constant(true)),
+                (Key::Padding(0), absent.clone()),
+                (Key::Bool(true), absent),
+            ],
+            Enumeration::Unproved,
+        );
+        cx.model.state.insert(VarId(0), only_one.into());
+        let Value::Function(fixed) = value(cx, "Table").map_err(text)? else {
+            return Err("expected a function with just key 1".to_owned());
+        };
+        assert_eq!(fixed.0.len(), 1);
+        assert_eq!(fixed.0.get(&Key::Int(1)), Some(&atom(cx, &[Key::Int(1)])));
         let other = Members::new([(Key::Bool(true), bit)], Enumeration::Unproved);
         cx.model.state.insert(VarId(0), other.into());
         assert_eq!(refusal(value(cx, "Table"))?, "symbolic function domain");
