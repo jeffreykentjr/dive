@@ -2477,6 +2477,23 @@ impl Compiler<'_> {
                 _ => {}
             }
         }
+        // A folded record set stores its fields in canonical order. Keep
+        // the source indices when an Init choice could reach a non-set
+        // before an empty field. A containing product needs them too.
+        let ordered_choice = self.init_mode
+            && match &n {
+                Node::RecSet(fields, _) => fields.iter().any(|&(_, p)| {
+                    !matches!(self.code.nodes.get(p as usize), Some(Node::Const(h))
+                    if self.m.heap.kind(*h).is_some_and(Kind::is_set))
+                }),
+                Node::Product(parts) => parts.iter().any(|&p| {
+                    matches!(
+                        self.code.nodes.get(p as usize),
+                        Some(Node::RecSet(..) | Node::Product(_))
+                    )
+                }),
+                _ => false,
+            };
         let foldable = !matches!(
             n,
             Node::Const(_) | Node::Slot(_) | Node::Var(_) | Node::Primed(_) | Node::Memo { .. }
@@ -2503,7 +2520,7 @@ impl Compiler<'_> {
             && !info.heavy
             && !info.effect;
         self.info.push(info);
-        if self.opts.fold && foldable && closed {
+        if self.opts.fold && foldable && closed && !ordered_choice {
             self.fold(id);
         }
         Ok(id)

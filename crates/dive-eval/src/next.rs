@@ -1677,41 +1677,44 @@ impl Gen<'_, '_, '_> {
 
     /// Once an axis is empty there is no candidate. A later non-set need
     /// not be enumerated, but all operand expressions must already have run.
-    fn empty_initial_axis(&self, rhs: ExprId, set: &dive_value::Set) -> Result<bool> {
+    fn empty_initial_axis(&self, rhs: ExprId, value: &Value, depth: u8) -> Result<Option<bool>> {
         use dive_value::SetKind;
-        if !self.init || !matches!(set.kind(), SetKind::Product | SetKind::RcdSet) {
-            return Ok(false);
+        let Value::Set(set) = value else {
+            return Ok(None);
+        };
+        if depth >= 64 {
+            return Ok(None);
         }
-        let components = set.components();
-        if components.iter().all(|(_, v)| matches!(v, Value::Set(_))) {
-            return Ok(false);
+        if depth > 0 && matches!(set.kind(), SetKind::Raw | SetKind::Enum | SetKind::Interval) {
+            return Ok(Some(dive_value::tlc::is_empty(value, self.core.ctx)?));
         }
-        let mut ordered = Vec::new();
         match self.core.ir.expr(rhs) {
-            Expr::Cartesian(_) => ordered.extend(components.iter().map(|(_, v)| v)),
-            Expr::RecordSet(_) => {
-                for name in self.core.field_atoms(rhs)? {
+            Expr::Cartesian(items) if set.kind() == SetKind::Product => {
+                for (&id, (_, component)) in items.iter().zip(set.components()) {
+                    match self.empty_initial_axis(id, &component, depth + 1)? {
+                        Some(false) => {}
+                        outcome => return Ok(outcome),
+                    }
+                }
+            }
+            Expr::RecordSet(fields) if set.kind() == SetKind::RcdSet => {
+                let components = set.components();
+                for (field, name) in fields.iter().zip(self.core.field_atoms(rhs)?) {
                     let Some((_, axis)) = components
                         .iter()
                         .find(|(key, _)| key.as_ref() == Some(name))
                     else {
-                        return Ok(false);
+                        return Ok(None);
                     };
-                    ordered.push(axis);
+                    match self.empty_initial_axis(field.value, axis, depth + 1)? {
+                        Some(false) => {}
+                        outcome => return Ok(outcome),
+                    }
                 }
             }
-            _ => return Ok(false),
+            _ => return Ok(None),
         }
-        for axis in ordered {
-            let Value::Set(s) = axis else { break };
-            if !matches!(s.kind(), SetKind::Raw | SetKind::Enum | SetKind::Interval) {
-                break;
-            }
-            if dive_value::tlc::is_empty(axis, self.core.ctx)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        Ok(Some(false))
     }
 
     /// `x' = e`, `x' \in S`, `x' \subseteq S` (`x = e`, ... in an initial
@@ -1783,7 +1786,7 @@ impl Gen<'_, '_, '_> {
                             // and successor enumeration.
                             return self.bind_interval(var, lo, hi, acts);
                         }
-                        if self.empty_initial_axis(rhs, s)? {
+                        if self.init && self.empty_initial_axis(rhs, &rval, 0)? == Some(true) {
                             return Ok(Flow::Continue);
                         }
                         if let Some(elements) = core.in_element_stream(s)? {

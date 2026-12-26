@@ -1075,25 +1075,46 @@ impl Machine {
             .unwrap_or(Handle::EMPTY)
     }
 
-    fn empty_record_choice(&self, code: &Code, set: P, value: Handle) -> Result<bool, Error> {
-        let Some(Node::RecSet(_, order)) = code.nodes.get(set as usize) else {
-            return Ok(false);
-        };
+    /// Check evaluated axes in source order. Unknown operands must go
+    /// through the ordinary cursor, including any error it would raise.
+    fn empty_choice(
+        &self,
+        code: &Code,
+        set: P,
+        value: Handle,
+        depth: u8,
+    ) -> Result<Option<bool>, Error> {
+        if depth >= 64 || !value.is_compound() {
+            return Ok(None);
+        }
         let view = self.heap.view(value);
-        if view.kind != crate::node::Kind::RecSet || view.data.len() / 2 != order.len() {
-            return Ok(false);
-        }
-        // Record fields are stored in value order. TLC asks each axis for
-        // emptiness in source order, after evaluating all field expressions.
-        for &field in order {
-            let axis = view.data[order.len() + field];
-            match self.heap.product_empty(axis)?.0 {
-                Some(true) => return Ok(true),
-                Some(false) => {}
-                None => break,
+        match code.nodes.get(set as usize) {
+            Some(Node::RecSet(fields, order))
+                if view.kind == crate::node::Kind::RecSet && view.data.len() == order.len() * 2 =>
+            {
+                for &field in order {
+                    let axis = view.data[order.len() + field];
+                    match self.empty_choice(code, fields[field].1, axis, depth + 1)? {
+                        Some(false) => {}
+                        result => return Ok(result),
+                    }
+                }
+                Ok(Some(false))
             }
+            Some(Node::Product(parts))
+                if view.kind == crate::node::Kind::Product && view.data.len() == parts.len() =>
+            {
+                for (&p, &axis) in parts.iter().zip(view.data) {
+                    match self.empty_choice(code, p, axis, depth + 1)? {
+                        Some(false) => {}
+                        result => return Ok(result),
+                    }
+                }
+                Ok(Some(false))
+            }
+            _ if depth != 0 => Ok(self.heap.product_empty(value)?.0),
+            _ => Ok(None),
         }
-        Ok(false)
     }
 
     fn assign_in(
@@ -1192,7 +1213,7 @@ impl Machine {
         if !s.is_compound() {
             return Err(Error::eval("The right side of \\IN is not a set"));
         }
-        if self.empty_record_choice(code, set, s)? {
+        if self.empty_choice(code, set, s, 0)? == Some(true) {
             return Ok(());
         }
         if !self.heap.is_finite(s) {
@@ -1317,7 +1338,7 @@ impl Machine {
         if !s.is_compound() {
             return Err(Error::eval("The right side of \\IN is not a set"));
         }
-        if self.empty_record_choice(code, set, s)? {
+        if self.empty_choice(code, set, s, 0)? == Some(true) {
             return Ok(());
         }
         if !self.heap.is_finite(s) {
