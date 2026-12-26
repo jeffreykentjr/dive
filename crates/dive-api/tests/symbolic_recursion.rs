@@ -199,3 +199,39 @@ fn a_deadlock_through_a_recursive_action() -> Checked {
     }
     Ok(())
 }
+
+const DESCENT: &str = r"---- MODULE Recursion ----
+EXTENDS Naturals
+VARIABLES leaf,x
+TypeInvariant == leaf \in [0..1 -> BOOLEAN] /\ x \in 0..1
+RECURSIVE Find(_)
+Find(i) == IF leaf[i] THEN i ELSE Find(1-i)
+Init == leaf = [i \in 0..1 |-> i=1] /\ x=0
+Next == x=0 /\ x'=Find(x) /\ UNCHANGED leaf
+Holds == Find(x) = 1
+Bad == x=0
+====";
+
+#[test]
+fn recursive_descent_requires_termination_at_every_reached_lookup() -> Checked {
+    let dir = written("descent", DESCENT, "Holds\nCHECK_DEADLOCK FALSE")?;
+    let (status, row) = symbolic(&dir.0)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    for key in ["distinct", "generated", "depth"] {
+        assert_eq!(field(&row, key)?, &Json::from(2_u64), "{row:?}");
+    }
+    let bad = written("bad-descent", DESCENT, "Holds Bad\nCHECK_DEADLOCK FALSE")?;
+    let (status, row) = symbolic(&bad.0)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+    assert_eq!(field(&row, "depth")?, &Json::from(2_u64));
+    let looped = DESCENT.replace("|-> i=1", "|-> FALSE");
+    let cycle = written("cycle", &looped, "Holds\nCHECK_DEADLOCK FALSE")?;
+    let (status, row) = symbolic(&cycle.0)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        field(&row, "reason")?,
+        &Json::from("RECURSIVE operator Find does not end within the depth limit")
+    );
+    Ok(())
+}

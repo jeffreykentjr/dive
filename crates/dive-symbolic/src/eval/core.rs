@@ -379,10 +379,14 @@ pub(crate) fn named_recursion<T>(
     if !reason.starts_with("expression nesting exceeds") {
         return result;
     }
-    Err(Error::refusal(format!(
+    Err(Error::refusal(recursion_limit(cx, def)))
+}
+
+fn recursion_limit(cx: &Cx<'_>, def: DefId) -> String {
+    format!(
         "RECURSIVE operator {} does not end within the depth limit",
         cx.ir.def(def).name
-    )))
+    )
 }
 
 /// The operator an operator names, with the frame it encloses: a user
@@ -1748,8 +1752,24 @@ pub fn if_then_else(
     }
     let then = ops::narrowed(cx, &condition, |cx| eval::eval(cx, then, env, assigned))?;
     let otherwise = cx.manager.not(&condition)?;
-    let other = ops::narrowed(cx, &otherwise, |cx| eval::eval(cx, other, env, assigned))?;
-    ops::select(cx, &condition, &then, &other)
+    let alternative = ops::narrowed(cx, &otherwise, |cx| eval::eval(cx, other, env, assigned));
+    // A recursive descent can loop on a cyclic graph allowed by the
+    // layout but never reached. Give an unresolved call no scalar
+    // alternatives. Its entire guard remains a refusal if reached,
+    // even when a surrounding operation would discard the result.
+    let alternative = match alternative {
+        Err(Error::Refusal(reason))
+            if cx.model.deferring.is_some()
+                && matches!(then, Value::Atom(_))
+                && matches!(cx.ir.expr(other), Expr::Apply { callee: OpRef::Def(def), .. }
+                    if Some(*def) == env.unrolling && reason == recursion_limit(cx, *def)) =>
+        {
+            ops::partial(cx, &otherwise, &reason)?;
+            Atom::default().into()
+        }
+        result => result?,
+    };
+    ops::select(cx, &condition, &then, &alternative)
 }
 
 /// The enumeration of a set operation's result while `Init` is read.
