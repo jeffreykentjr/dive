@@ -421,7 +421,11 @@ The report says `encoding: "whole-values"`. This applies to fresh searches of
 operator overrides; the type invariant must be configured and be a conjunct
 of Init. If an equality in Init filters the records of this layout, the
 checker keeps the whole-values predicate format when it can build that layout.
-Otherwise the equality can run on a bit layout.
+A plain search can use the bit layout if it holds every assignment and the
+whole-values evaluator cannot read part of the model. Examples include
+arithmetic on record fields, a tuple pattern in a quantifier and
+`UNCHANGED x` for a single variable. A disjunction testing the completed
+initial state counts once even if several arms are true.
 
 ### Wide set domains
 

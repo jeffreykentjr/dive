@@ -412,3 +412,92 @@ Next == UNCHANGED r
     }
     Ok(())
 }
+
+/// Pinned TLC counts for a complete record layout with a second Init test
+/// and predicates beyond the whole-values grammar (#2113).
+#[test]
+fn record_search_uses_a_complete_bit_layout_for_ordinary_predicates() -> Checked {
+    let layout = r"r \in [a:{0,1}] /\ x \in {0,1}";
+    let initial = r"TypeOK /\ r=[a |-> 0] /\ x=0";
+    let keep = "UNCHANGED <<r,x>>";
+    let bare = r"UNCHANGED x /\ UNCHANGED r";
+    let interval = r"r \in [a:0..1] /\ x \in 0..1";
+    let pattern = r"\E <<p,q>> \in {<<0,1>>} : x'=p /\ r'=[a |-> q]";
+    let universal = r"\A <<p,q>> \in {<<0,1>>} : x=p";
+    let condition = r"TypeOK /\ IF x=0 THEN r=[a |-> 0] ELSE FALSE";
+    let local = r"TypeOK /\ LET Check == x=0 IN Check";
+    let case = r"TypeOK /\ CASE x=0 -> TRUE [] OTHER -> FALSE";
+    let duplicate = r"TypeOK /\ (r=[a |-> 0] \/ r=[a |-> 0]) /\ x=0";
+    for (domain, init, next, invariant, counts) in [
+        (layout, initial, bare, "x=0", [2_u64, 1, 1]),
+        (interval, initial, keep, "x=0", [2, 1, 1]),
+        (layout, initial, pattern, "x=0", [3, 2, 2]),
+        (layout, initial, keep, universal, [2, 1, 1]),
+        (layout, condition, keep, "x=0", [2, 1, 1]),
+        (layout, r"TypeOK /\ OK(0)", keep, "x=0", [4, 2, 1]),
+        (layout, local, keep, "x=0", [4, 2, 1]),
+        (layout, case, keep, "x=0", [4, 2, 1]),
+        (layout, duplicate, keep, "x=0", [2, 1, 1]),
+    ] {
+        let source = format!(
+            r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES r,x
+TypeOK == {domain}
+OK(a) == x=a
+Init == {init}
+Next == {next}
+Inv == {invariant}
+===="
+        );
+        let folder = Folder::new(
+            "record-finite",
+            &source,
+            &format!("{CFG}INVARIANT TypeOK Inv\n"),
+        )?;
+        for compat_tlc in [false, true] {
+            let mut request = folder.request(Strategy::Symbolic);
+            request.compat_tlc = compat_tlc;
+            let (status, row) = Folder::run(&request)?;
+            assert_eq!(status, Status::Success, "{source}: {row:?}");
+            for (key, count) in ["generated", "distinct", "depth"].into_iter().zip(counts) {
+                assert_eq!(row.get(key), Some(&Json::from(count)), "{source}: {row:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn arithmetic_on_a_whole_record_reports_the_first_bad_state() -> Checked {
+    let source = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES r,x
+TypeOK == r \in [a:{0,1}] /\ x \in {0,1}
+Init == TypeOK /\ r=[a |-> 0] /\ x=0
+Next == r'=[a |-> 1-r.a] /\ UNCHANGED <<x>>
+Inv == r.a + x = 0
+====";
+    let folder = Folder::new(
+        "record-arithmetic",
+        source,
+        &format!("{CFG}INVARIANT TypeOK Inv\n"),
+    )?;
+    for compat_tlc in [false, true] {
+        let mut request = folder.request(Strategy::Symbolic);
+        request.compat_tlc = compat_tlc;
+        let (status, row) = Folder::run(&request)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("depth"), Some(&Json::from(2_u64)), "{row:?}");
+        assert_eq!(
+            row.get("ending")
+                .and_then(|end| end.get("name"))
+                .and_then(Json::as_str),
+            Some("Inv"),
+            "{row:?}"
+        );
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        folder.replay()?;
+    }
+    Ok(())
+}
