@@ -123,9 +123,25 @@ fn a_violation_is_validated_and_written_to_the_trace_file() -> Checked {
         ]
     );
     assert!(stable.starts_with(
-        r#"{"verdict": "invariant-violation", "depth": 3, "ending": {"kind": "invariant", "name": "SomeOff"}, "trace": {"format": "dive-trace", "version": 1, "variables": ["mode"], "states": [{"values": {"mode": {"fcn": [[{"model": "a"}, "off"], [{"model": "b"}, "off"]]}}}, {"values": {"mode": {"fcn": [[{"model": "a"}, "on"], [{"model": "b"}, "off"]]}}}"#
+        r#"{"verdict": "invariant-violation", "depth": 3, "ending": {"kind": "invariant", "name": "SomeOff"}, "trace": {"format": "dive-trace", "version": 1, "variables": ["mode"], "states": [{"values": {"mode": {"fcn": [[{"model": "a"}, "off"], [{"model": "b"}, "off"]]}}}, {"values": {"mode": {"fcn": [[{"model": "a"}, "on"], [{"model": "b"}, "off"]]}}, "action": {"name": "#
     ));
 
+    let inline = serde_json::from_str::<serde_json::Value>(&stable)?["trace"].clone();
+    let states = inline["states"].as_array().ok_or("expected trace states")?;
+    assert_eq!(states.len(), 3);
+    for state in &states[1..] {
+        let label = &state["action"];
+        assert!(
+            label["name"].as_str().is_some_and(|name| !name.is_empty()),
+            "{label}"
+        );
+        assert!(
+            label["location"]
+                .as_str()
+                .is_some_and(|s| s.contains("module Machines")),
+            "{label}"
+        );
+    }
     let trace = folder.0.join("witness.json");
     request.trace = Some(trace.clone());
     let (status, row, stable) = run(&request)?;
@@ -140,6 +156,7 @@ fn a_violation_is_validated_and_written_to_the_trace_file() -> Checked {
         Some(&Json::from(trace.to_string_lossy().as_ref()))
     );
     let written = std::fs::read_to_string(&trace)?;
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&written)?, inline);
     assert!(written.starts_with(r#"{"format": "dive-trace", "version": 1, "variables": ["mode"]"#));
     assert!(written.ends_with("}\n"));
     Ok(())
