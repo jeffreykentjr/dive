@@ -57,6 +57,13 @@ search can prove enabledness using a target outside the reachable graph.
 It checks actual occurrences separately on the graph. If a necessary
 witness is missing from the finite layout, the check refuses.
 
+The scalar form `WF_x(G /\ x' = 1)` can read other variables in the
+source guard `G`. A step may change those variables too. A direct
+assignment can witness enabledness even for a target outside the finite
+layout. If a refinement mapping replaces `x` with a state expression,
+the search needs a witness for that expression. The same rules apply
+to `SF`.
+
 For example, take the EWD998 module and configuration from the
 [pinned ring model](../../conformance/reports/perf/2026-11-21-ewd998-fair-ring.json).
 Set `EWD998` to the `specifications/ewd998` directory and

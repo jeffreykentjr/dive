@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic fairness checking can read a scalar assignment that leaves other variables free.
+
 - Symbolic fairness checking can verify an abstract Boolean update mapped to a concrete state predicate.
 
 - Symbolic search can check a refinement property that combines initial, step and temporal conditions.

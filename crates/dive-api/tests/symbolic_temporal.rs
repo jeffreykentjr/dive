@@ -331,3 +331,75 @@ Limit == x = 0
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn scalar_fairness_reads_hidden_source_fields_and_ignores_free_targets() {
+    let directory = std::env::temp_dir().join(format!("dive-scalar-fair-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let request = CheckRequest::new(
+        directory.join("Concrete.tla"),
+        directory.join("Concrete.cfg"),
+        Strategy::Symbolic,
+    );
+    std::fs::write(
+        directory.join("Abstract.tla"),
+        r"---- MODULE Abstract ----
+EXTENDS Naturals
+VARIABLE v
+Mark == v = 0 /\ v' = 1
+Watch == (v = 0) /\ WF_v(Mark)
+====
+",
+    )
+    .unwrap();
+    std::fs::write(
+        directory.join("Concrete.cfg"),
+        "SPECIFICATION Spec\nINVARIANT TypeInvariant\nPROPERTY Claim\n",
+    )
+    .unwrap();
+    let hold = "UNCHANGED vars";
+    let both = r"x' = 1 - x /\ y' = 1 - y";
+    let fair = r" /\ WF_vars(Step)";
+    let bad = "liveness-violation";
+    for (init, width, step, fairness, claim, verdict) in [
+        // A hidden source field guards an assignment beyond the layout.
+        (1, 0, hold, "", "WF_x(SetX)", bad),
+        (0, 0, hold, "", "WF_x(SetX)", "success"),
+        // A change to a free field can accompany a real occurrence.
+        (1, 1, both, fair, "SF_x(SetX)", "success"),
+        (1, 1, r"UNCHANGED x /\ y' = 1 - y", fair, "SF_x(SetX)", bad),
+        (1, 0, hold, "", "A!Watch", bad),
+        (1, 1, hold, "", "B!Watch", bad),
+        (1, 0, hold, "", "B!Watch", "unsupported"),
+    ] {
+        let body = format!(
+            r"---- MODULE Concrete ----
+EXTENDS Naturals
+VARIABLES x, y
+vars == <<x, y>>
+Init == x = 0 /\ y = {init}
+Step == {step}
+Spec == Init /\ [][Step]_vars{fairness}
+SetX == y = 1 /\ x' = 1
+A == INSTANCE Abstract WITH v <- x
+B == INSTANCE Abstract WITH v <- IF x = 0 THEN 0 ELSE 1
+Claim == {claim}
+TypeInvariant == x \in 0..{width} /\ y \in 0..1
+====
+"
+        );
+        std::fs::write(directory.join("Concrete.tla"), body).unwrap();
+        let mut rows = Vec::new();
+        symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+        let row = rows.pop().unwrap();
+        assert_eq!(
+            row.get("verdict").and_then(Json::as_str),
+            Some(verdict),
+            "{body} {row:?}"
+        );
+        if verdict == bad {
+            assert_eq!(row.get("trace_validated"), Some(&Json::from(true)));
+        }
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
