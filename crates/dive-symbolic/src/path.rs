@@ -185,7 +185,11 @@ pub struct InferredPathDialect {
 
 impl InferredPathDialect {
     /// The dialect of the trial over `inferred`; `None` reads `Init`.
-    fn over(inferred: Option<Types>, sequences: Rc<RefCell<BTreeSet<String>>>, sparse: Rc<RefCell<BTreeSet<String>>>) -> Self {
+    fn over(
+        inferred: Option<Types>,
+        sequences: Rc<RefCell<BTreeSet<String>>>,
+        sparse: Rc<RefCell<BTreeSet<String>>>,
+    ) -> Self {
         Self {
             inferred,
             sequences,
@@ -246,24 +250,33 @@ impl Dialect for InferredPathDialect {
         let source = if let Some(inferred) = &self.inferred {
             inferred.clone()
         } else {
-        // An `Init` that is a conjunction of `x \in S` and `x \subseteq S`
-        // bounds every initial state as a type invariant does. Otherwise
-        // the layout is read from the values `Init` assigns.
-        let init = cx.model.doc.init;
-        match layout::infer_types(cx, init) {
-            Err(Error::Refusal(_)) => {
-                let sequences = self.sequences.borrow().clone();
-                infer::initial_layout_with_sequences(cx, &sequences)?
+            // An `Init` that is a conjunction of `x \in S` and `x \subseteq S`
+            // bounds every initial state as a type invariant does. Otherwise
+            // the layout is read from the values `Init` assigns.
+            let init = cx.model.doc.init;
+            match layout::infer_types(cx, init) {
+                Err(Error::Refusal(_)) => {
+                    let sequences = self.sequences.borrow().clone();
+                    infer::initial_layout_with_sequences(cx, &sequences)?
+                }
+                read => read?,
             }
-            read => read?,
-        }
         };
         let mut layout = Types::new();
         for (var, bound) in source {
-            let selected = cx.model.names.get(var.index()).is_some_and(|name| self.sparse.borrow().contains(name));
-            layout.insert(var, if selected {
-                crate::eval::sparse::layout(cx, &bound)?
-            } else { bound });
+            let selected = cx
+                .model
+                .names
+                .get(var.index())
+                .is_some_and(|name| self.sparse.borrow().contains(name));
+            layout.insert(
+                var,
+                if selected {
+                    crate::eval::sparse::layout(cx, &bound)?
+                } else {
+                    bound
+                },
+            );
         }
         Ok(Some(layout))
     }
@@ -1132,7 +1145,8 @@ pub(crate) fn bind_inferred(
     let sparse = Rc::new(RefCell::new(BTreeSet::new()));
     let count = || sequences.borrow().len() + sparse.borrow().len();
     loop {
-        let trial = InferredPathDialect::over(layout.clone(), Rc::clone(&sequences), Rc::clone(&sparse));
+        let trial =
+            InferredPathDialect::over(layout.clone(), Rc::clone(&sequences), Rc::clone(&sparse));
         let before = count();
         let result = bind_path(manager, input, None, Box::new(trial), limits);
         if !matches!(result, Err(Error::Refusal(_))) || count() == before {

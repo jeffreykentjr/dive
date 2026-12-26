@@ -8,9 +8,9 @@ use crate::error::{Error, require};
 use crate::model::Cx;
 use crate::ops;
 use crate::ordered::OrderedMap;
+use crate::property::infer::FIELD_LIMIT;
 use crate::pyrepr::Key;
 use crate::value::{Atom, SparseFunction, SparseSpace, Value};
-use crate::property::infer::FIELD_LIMIT;
 
 use super::structural;
 
@@ -113,18 +113,29 @@ const FULL: &str = "inferred map exceeds 256 indices or alternatives at an index
 /// add only specific keys and results that previous assignments escaped to.
 pub(crate) fn layout(cx: &mut Cx<'_>, source: &Value) -> Result<Value, Error> {
     let (domain, results): (Vec<Key>, _) = match source {
-        Value::FunctionSpace(space) => (crate::dialect::static_set(cx, &space.domain)?, &space.codomain),
+        Value::FunctionSpace(space) => (
+            crate::dialect::static_set(cx, &space.domain)?,
+            &space.codomain,
+        ),
         Value::SeqSpace(space) => {
             let domain = (1..=space.capacity)
-                .map(|i| i64::try_from(i).map(Key::Int).map_err(|_|Error::refusal(FULL)))
+                .map(|i| {
+                    i64::try_from(i)
+                        .map(Key::Int)
+                        .map_err(|_| Error::refusal(FULL))
+                })
                 .collect::<Result<_, _>>()?;
             (domain, &space.element)
         }
-        _ => return Err(Error::refusal("changing function domain in inferred layout")),
+        _ => {
+            return Err(Error::refusal(
+                "changing function domain in inferred layout",
+            ));
+        }
     };
-    require(domain.len()<=FIELD_LIMIT, FULL)?;
+    require(domain.len() <= FIELD_LIMIT, FULL)?;
     let values = crate::dialect::static_set(cx, results)?;
-    require(values.len()<FIELD_LIMIT,FULL)?;
+    require(values.len() < FIELD_LIMIT, FULL)?;
     let mut space = SparseSpace::default();
     for key in domain {
         require(key.as_integer().is_some(), NON_INTEGER)?;
@@ -139,37 +150,40 @@ pub(crate) fn layout(cx: &mut Cx<'_>, source: &Value) -> Result<Value, Error> {
 pub(crate) fn grow(space: &SparseSpace, escapes: &[Key]) -> Result<Value, Error> {
     let mut next = space.clone();
     for tag in escapes {
-        let Key::Tuple(pair)=tag else {
+        let Key::Tuple(pair) = tag else {
             return Err(Error::Bug("missing map index in layout growth".to_owned()));
         };
-        let [key,Key::Tuple(slot)]=pair.as_slice() else {
+        let [key, Key::Tuple(slot)] = pair.as_slice() else {
             return Err(Error::Bug("invalid map index in layout growth".to_owned()));
         };
-        let [item]=slot.as_slice() else {
+        let [item] = slot.as_slice() else {
             return Err(Error::Bug("missing map value in layout growth".to_owned()));
         };
         require(key.as_integer().is_some(), NON_INTEGER)?;
-        let alphabet = next.0.get_or_insert_with(key.clone(),Vec::new);
+        let alphabet = next.0.get_or_insert_with(key.clone(), Vec::new);
         if !alphabet.contains(item) {
             alphabet.push(item.clone());
         }
-        require(alphabet.len()<FIELD_LIMIT && next.0.len()<=FIELD_LIMIT,FULL)?;
+        require(
+            alphabet.len() < FIELD_LIMIT && next.0.len() <= FIELD_LIMIT,
+            FULL,
+        )?;
     }
     Ok(Value::SparseSpace(Rc::new(next)))
 }
 
 /// Each present code contributes its condition to exactly one value.
-pub(crate) fn slot(cx:&mut Cx<'_>, codes: Atom) -> Result<(Bdd,Value),Error>{
-    let mut values=Atom::default();
-    for (key,when) in codes.0 {
+pub(crate) fn slot(cx: &mut Cx<'_>, codes: Atom) -> Result<(Bdd, Value), Error> {
+    let mut values = Atom::default();
+    for (key, when) in codes.0 {
         match key {
             Key::Padding(_) => (),
             Key::Tuple(items) if items.is_empty() => (),
-            Key::Tuple(items) if items.len()==1 => {
-                values.0.insert(items[0].clone(),when);
+            Key::Tuple(items) if items.len() == 1 => {
+                values.0.insert(items[0].clone(), when);
             }
             _ => return Err(Error::Bug("invalid inferred map slot".to_owned())),
         }
     }
-    Ok((cx.manager.any(values.0.values())?,values.into()))
+    Ok((cx.manager.any(values.0.values())?, values.into()))
 }

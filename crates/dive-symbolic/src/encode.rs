@@ -115,7 +115,7 @@ fn visit(
                     _ => false,
                 };
                 if guard.is_some() && tuple {
-                    if crate::eval::records::indices(fields.0.keys()).is_some(){
+                    if crate::eval::records::indices(fields.0.keys()).is_some() {
                         crate::path::InferredPathDialect::tuple_assignment(cx, path);
                     } else {
                         crate::path::InferredPathDialect::sparse_assignment(cx, path);
@@ -155,7 +155,10 @@ fn visit(
         Value::Sequence(layout) => {
             let value = crate::eval::records::tuple_of(cx, value.clone())?;
             let attempt = structural::as_sequence(cx, &value);
-            if guard.is_some() && !matches!(&attempt,Ok(Some(_))) && matches!(value,Value::Function(_)|Value::Sparse(_)){
+            if guard.is_some()
+                && !matches!(&attempt, Ok(Some(_)))
+                && matches!(value, Value::Function(_) | Value::Sparse(_))
+            {
                 crate::path::InferredPathDialect::sparse_assignment(cx, path);
             }
             let Some(sequence) = attempt? else {

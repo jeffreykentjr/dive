@@ -172,13 +172,16 @@ impl Walk<'_> {
                 Ok(())
             }
             Value::SparseSpace(space) => {
-                require(self.permuted.is_empty(), "value-permutation symmetry with a sparse layout")?;
+                require(
+                    self.permuted.is_empty(),
+                    "value-permutation symmetry with a sparse layout",
+                )?;
                 for (key, choices) in &space.0 {
-                    let mut inner=path.clone();
+                    let mut inner = path.clone();
                     inner.push(key.clone());
-                    let mut codes=vec![Key::Tuple(Vec::new())];
+                    let mut codes = vec![Key::Tuple(Vec::new())];
                     codes.extend(choices.iter().map(|item| Key::Tuple(vec![item.clone()])));
-                    self.scalar(name,var,codes,&inner,inner_domain)?;
+                    self.scalar(name, var, codes, &inner, inner_domain)?;
                 }
                 Ok(())
             }
@@ -661,12 +664,14 @@ fn build(cx: &mut Cx<'_>, bound: &Value, path: &Path) -> Result<Value, Error> {
             Ok(members.into())
         }
         Value::SparseSpace(space) => {
-            let mut slots=crate::value::SparseFunction::default();
-            for key in space.0.keys(){
-                let mut inner=path.clone();
+            let mut slots = crate::value::SparseFunction::default();
+            for key in space.0.keys() {
+                let mut inner = path.clone();
                 inner.push(key.clone());
-                let codes=scalar(cx,&inner)?;
-                slots.0.insert(key.clone(),crate::eval::sparse::slot(cx,codes)?);
+                let codes = scalar(cx, &inner)?;
+                slots
+                    .0
+                    .insert(key.clone(), crate::eval::sparse::slot(cx, codes)?);
             }
             Ok(Value::Sparse(std::rc::Rc::new(slots)))
         }
