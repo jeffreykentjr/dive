@@ -42,7 +42,7 @@ fn literal(cx: &mut Cx<'_>, action: ExprId, env: &Env) -> Result<Bdd, Error> {
             items,
             ..
         } = &eval::node(cx.ir, action)?.expr
-        && let [first, _, ..] = items.as_slice()
+        && let [first, _, ..] = &items[..]
         && let Expr::StepAngle { action, sub } = eval::node(cx.ir, *first)?.expr
     {
         return walk(cx, action, env, Some(sub), Use::Pending);
