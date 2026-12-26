@@ -265,3 +265,58 @@ fn json(value: &serde_json::Value) -> Json {
         ),
     }
 }
+
+/// An empty Init admits no states even without a constraint. If a second
+/// disjunct still binds x, its initial state must be checked.
+#[test]
+fn empty_init_and_a_surviving_initial_disjunct() -> Checked {
+    let dir = folder("empty")?;
+    let source = r"---- MODULE Grid ----
+EXTENDS Integers
+VARIABLE x
+TypeOK == x \in 0..2
+Init == PRED
+Next == UNCHANGED x
+Bad == x # 1
+====";
+    let config = format!("{CONFIG}INVARIANT Bad\n");
+    for strategy in [
+        Strategy::Symbolic,
+        Strategy::compiled(1),
+        Strategy::symbolic_path(vec![0, 2], Some(1), PathReceipt::default()),
+    ] {
+        for init in [r"x = 0 /\ x = 1", r"x \in {}", r"\E i \in {} : x = i"] {
+            write(&dir.0, &source.replace("PRED", init), &config)?;
+            let (status, row) = symbolic(&dir.0, strategy.clone(), false)?;
+            assert_eq!(status, Status::Success, "{init}: {row:?}");
+            for key in ["generated", "distinct", "depth"] {
+                assert_eq!(row.get(key), Some(&Json::from(0_u64)), "{init}: {row:?}");
+            }
+        }
+        write(
+            &dir.0,
+            &source.replace("PRED", r"(x=0 /\ x=1) \/ x=1"),
+            &config,
+        )?;
+        let (status, row) = symbolic(&dir.0, strategy.clone(), false)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(
+            row.get("trace_validated"),
+            Some(&Json::from(true)),
+            "{row:?}"
+        );
+        write(
+            &dir.0,
+            &source.replace("PRED", r"x=1 \div 0 /\ x=1"),
+            &config,
+        )?;
+        let (status, row) = symbolic(&dir.0, strategy, false)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(
+            row.get("reason"),
+            Some(&Json::from("division by zero")),
+            "{row:?}"
+        );
+    }
+    Ok(())
+}

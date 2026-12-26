@@ -7,7 +7,7 @@
 //! generated counts TLC reports for those shapes and every refusal of the
 //! ported range (`engine.py` `branches`, `initial_choices`,
 //! `action_alternatives`, `encode`, `layout_escape`, `build_initial`, and
-//! the `empty Init` and witness-limit checks of `SourceModel.__init__`),
+//! the witness-limit checks of `SourceModel.__init__`),
 //! including the ones no exporter can reach, through a dialect that feeds
 //! the walk what the base evaluator never produces.
 
@@ -315,23 +315,12 @@ fn walk_refusals() -> Outcome<()> {
             "UNCHANGED of non-variable",
         ),
         (
-            paint(KEEP).replace(
-                "Init == x = A /\\ got = {}",
-                "Init == x = A /\\ x = B /\\ got = {}",
-            ),
-            "empty Init",
-        ),
-        (
             paint(r"(\E i \in Colors : x = i) \/ UNCHANGED <<x, got>>"),
             "choice without assignment in action guard",
         ),
         (
             paint(r"(x = A) \/ UNCHANGED <<x, got>>"),
             "choice without assignment in action guard",
-        ),
-        (
-            paint(KEEP).replace("Init == x = A", "Init == FALSE /\\ x = A"),
-            "empty Init",
         ),
     ];
     for (source, reason) in cases {
@@ -499,7 +488,17 @@ impl Dialect for Feeder {
     }
 }
 
-/// The refusal of binding a one-variable model with `dialect`.
+#[test]
+fn empty_initial_predicates_generate_no_states() -> Outcome<()> {
+    for init in [r"x = A /\ x = B", r"FALSE /\ x = A"] {
+        let source = paint(KEEP).replace("Init == x = A", &format!("Init == {init}"));
+        let doc = document(&source, &paint_constants())?;
+        assert_eq!(generated(&doc)?, 0, "{source}");
+    }
+    Ok(())
+}
+
+/// The refusal or initial count of a one-variable model with `dialect`.
 fn fed(dialect: Feeder) -> Outcome<String> {
     let source = r"---- MODULE Fed ----
 VARIABLE x
@@ -528,7 +527,7 @@ Next == UNCHANGED x
     match bind::source_model(&mut manager, &request, Box::new(dialect), &plan, &limits) {
         Err(Error::Refusal(reason)) => Ok(reason),
         Err(other) => Err(format!("expected a refusal, got {other:?}")),
-        Ok(_) => Err("expected a refusal, the model bound".to_owned()),
+        Ok(bound) => Ok(format!("generated {}", bound.model.initial_generated)),
     }
 }
 
@@ -546,7 +545,7 @@ fn initial_and_witness_limits() -> Outcome<()> {
     );
     assert_eq!(fed(feeder(1, 1, true, false))?, "nonconstant Init guard");
     assert_eq!(fed(feeder(1, 1, false, true))?, "nonground Init");
-    assert_eq!(fed(feeder(0, 1, false, false))?, "empty Init");
+    assert_eq!(fed(feeder(0, 1, false, false))?, "generated 0");
     assert_eq!(
         fed(feeder(1, 100_001, false, false))?,
         "transition exceeds 100000 expanded action witnesses"
