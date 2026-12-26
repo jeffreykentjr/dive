@@ -1589,3 +1589,21 @@ fn build(input: &SymbolicInput) -> R<System> {
         symmetry: input.symmetry.clone(),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Lower;
+    use serde_json::json;
+
+    #[test]
+    fn malformed_or_conflicting_configured_entries_are_refused() {
+        for entries in [
+            json!([true]),
+            json!([[0]]),
+            json!([[0, true, false]]),
+            json!([[0, true], [0, false]]),
+        ] {
+            assert!(Lower::datum(&json!({"fcn": entries})).is_err(), "{entries}");
+        }
+    }
+}

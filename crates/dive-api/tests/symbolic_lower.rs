@@ -190,7 +190,8 @@ Inv == x >= 0
         &format!("{CFG}CONSTANT K <- F\n"),
     )
     .unwrap_or_else(|detail| panic!("{detail}"));
-    assert!(system.init[0].choices.is_empty());
+    assert_eq!(system.init.len(), 1);
+    assert_eq!(system.init[0].choices, [] as [_; 0]);
     let branch = &system.actions[0].branches[0];
     assert_eq!(branch.choices.len(), 1);
     assert!(branch.faults.iter().any(|f| f.after == 0));
