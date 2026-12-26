@@ -70,7 +70,7 @@ fn case(
         return Err(Error::refusal(NO_ARM));
     };
     for (here, value) in taken.into_iter().rev() {
-        result = ops::select(cx, &here, &value, &result)?;
+        result = ops::select_branch(cx, &here, &value, &result)?;
     }
     Ok(result)
 }

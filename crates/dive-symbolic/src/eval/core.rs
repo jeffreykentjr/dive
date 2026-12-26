@@ -1766,7 +1766,7 @@ pub fn if_then_else(
     let then = ops::narrowed(cx, &condition, |cx| eval::eval(cx, then, env, assigned))?;
     let otherwise = cx.manager.not(&condition)?;
     let other = ops::narrowed(cx, &otherwise, |cx| eval::eval(cx, other, env, assigned))?;
-    ops::select(cx, &condition, &then, &other)
+    ops::select_branch(cx, &condition, &then, &other)
 }
 
 /// The enumeration of a set operation's result while `Init` is read.
