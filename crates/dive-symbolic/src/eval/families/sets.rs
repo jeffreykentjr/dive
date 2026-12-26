@@ -18,7 +18,7 @@ use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
-use crate::value::{Enumeration, Members, Value};
+use crate::value::{Atom, Enumeration, Members, Value};
 
 /// The value of `op` applied to `args`, if it is one of this family's.
 pub(super) fn builtin(
@@ -237,6 +237,38 @@ pub(crate) fn set_operand(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error>
     {
         return Ok(value);
     }
+    project_sets(cx, atom)
+}
+
+/// A temporary initialized to an untyped model value can later hold a
+/// set. Comparing it with a set is defined in both states. Taking its
+/// members is defined only after the assignment.
+fn has_model(atom: &Atom) -> bool {
+    atom.0.keys().any(|key| matches!(key, Key::Model(_)))
+        && atom
+            .0
+            .keys()
+            .all(|key| matches!(key, Key::Model(_) | Key::Subset(_) | Key::Padding(_)))
+}
+
+/// A binder domain or operand of a set operation. Record each source
+/// where the program tries to enumerate the placeholder itself.
+pub(crate) fn required_set(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error> {
+    if let Value::Atom(atom) = &value
+        && has_model(atom)
+        && atom.0.keys().any(|key| matches!(key, Key::Subset(_)))
+    {
+        for (key, when) in atom.0.iter() {
+            if matches!(key, Key::Model(_)) {
+                ops::partial(cx, when, "expected a finite set")?;
+            }
+        }
+        return project_sets(cx, atom);
+    }
+    set_operand(cx, value)
+}
+
+fn project_sets(cx: &mut Cx<'_>, atom: &Atom) -> Result<Value, Error> {
     let mut members: OrderedMap<Key, Bdd> = OrderedMap::new();
     for (key, taken) in atom.0.iter() {
         let Key::Subset(elements) = key else {
@@ -266,6 +298,10 @@ pub(crate) fn subset_operand(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Er
 /// with a set represented directly by its membership conditions.
 pub(crate) fn align_sets(cx: &mut Cx<'_>, a: Value, b: Value) -> Result<(Value, Value), Error> {
     match (&a, &b) {
+        // Keep a model value distinct from the empty set in both
+        // comparisons and selections. Only a ground set has one key.
+        (Value::Atom(atom), Value::Members(_)) if has_model(atom) => Ok((a, ops::element(cx, b)?)),
+        (Value::Members(_), Value::Atom(atom)) if has_model(atom) => Ok((ops::element(cx, a)?, b)),
         (Value::Atom(_), Value::Members(_)) => Ok((set_operand(cx, a)?, b)),
         (Value::Members(_), Value::Atom(_)) => Ok((a, set_operand(cx, b)?)),
         _ => Ok((a, b)),

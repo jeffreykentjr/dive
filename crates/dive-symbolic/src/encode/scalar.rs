@@ -24,14 +24,19 @@ pub(super) fn scalar_field(
     };
     let alphabet = leaf.choices.clone().unwrap_or_default();
     // A Boolean expression assigned to a field over `FALSE` and `TRUE`, or
-    // a set assigned to a field over sets.
+    // a whole set assigned to a scalar field. An inferred layout can
+    // first encounter the field holding an untyped model value.
     let scalar;
     let value = match value {
         Value::Bool(function) => {
             scalar = ops::boolean_atom(cx, function)?;
             &scalar
         }
-        Value::Members(_) if alphabet.iter().any(|key| matches!(key, Key::Subset(_))) => {
+        Value::Members(_)
+            if alphabet
+                .iter()
+                .any(|key| matches!(key, Key::Subset(_) | Key::Model(_))) =>
+        {
             scalar = set_alternatives(cx, value, &alphabet, guard)?;
             &scalar
         }

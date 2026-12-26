@@ -48,7 +48,7 @@ use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
 use crate::eval::comprehension::{Checkpoint, read_or_defer};
-use crate::eval::families::sets::{align_sets, set_operand, subset_operand};
+use crate::eval::families::sets::{align_sets, required_set, set_operand, subset_operand};
 use crate::eval::named_sets;
 use crate::input::Profile;
 use crate::model::{
@@ -2330,7 +2330,8 @@ pub fn builtin(
 
 /// Combine two sets pointwise, preserving their enumeration where needed.
 fn set_operation(cx: &mut Cx<'_>, op: BuiltinOp, a: Value, b: Value) -> Result<Value, Error> {
-    let (Value::Members(left), Value::Members(right)) = (set_operand(cx, a)?, set_operand(cx, b)?)
+    let (Value::Members(left), Value::Members(right)) =
+        (required_set(cx, a)?, required_set(cx, b)?)
     else {
         return Err(Error::refusal("set operation kind"));
     };

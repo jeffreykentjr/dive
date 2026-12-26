@@ -328,6 +328,11 @@ of the declared family wherever it is enabled. Constructing a new family
 with a state-dependent member, such as `{{x}}`, is refused with
 `set-valued element with state-dependent members`.
 
+An inferred field can start with an untyped model value and later hold
+members of a finite family of sets. A binder such as `\E i \in temp[p]`
+requires a set whenever that binder runs. The model value remains distinct
+from the empty set.
+
 `INIT` and `NEXT`, or a `SPECIFICATION` of the form `Init /\ [][Next]_vars`
 covering every variable, are accepted. A `CONSTRAINT` limits which states are
 expanded; invariants are still checked on every emitted state, so an excluded

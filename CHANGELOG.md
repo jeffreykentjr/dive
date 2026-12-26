@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic search can infer a set assignment to a temporary variable initialized with an untyped model value.
+
 - A symbolic or compiled search can read a variable ranging over a finite family of sets and assign a set computed from the current state.
 
 - `dive check` keeps a large named filter lazy when passed to a split action such as `Step(Big)`. Its action label can show the name of the set without listing its elements.

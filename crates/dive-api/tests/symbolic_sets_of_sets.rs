@@ -508,3 +508,40 @@ fn a_missing_set_cannot_alias_a_family_member() -> Checked {
     }
     Ok(())
 }
+
+/// A PlusCal temporary first holds a model value and then a set.
+const TEMPORARY: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+CONSTANT unset
+VARIABLES pc, temp
+Init == pc = 0 /\ temp = [i \in {1} |-> unset]
+Next == \/ pc = 0 /\ pc' = 1 /\ temp' = [temp EXCEPT ![1] = {1,2}]
+        \/ pc = 1 /\ temp[1] # {} /\ pc' = 1
+           /\ \E j \in temp[1] : temp' = [temp EXCEPT ![1] = @ \ {j}]
+        \/ pc = 1 /\ temp[1] = {} /\ pc' = 2 /\ UNCHANGED temp
+Safe == ((pc = 0) = (temp[1] = unset)) /\ (pc = 2 => temp[1] = {})
+Bad == pc # 2
+====";
+
+#[test]
+fn an_inferred_temporary_keeps_its_initial_value_distinct_from_the_empty_set() -> Checked {
+    let folder = Folder::new("temporary-set")?;
+    let cfg =
+        "CONSTANT unset = unset\nINIT Init\nNEXT Next\nINVARIANT Safe\nCHECK_DEADLOCK FALSE\n";
+    let (status, row) = folder.check_strategy(TEMPORARY, cfg, Strategy::Symbolic)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    for (key, count) in [("generated", 7_u64), ("distinct", 6), ("depth", 5)] {
+        assert_eq!(row.get(key), Some(&Json::from(count)), "{row:?}");
+    }
+    let bad = cfg.replace("Safe", "Safe Bad");
+    let (status, row) = folder.check_strategy(TEMPORARY, &bad, Strategy::Symbolic)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(ending(&row), "Bad");
+    assert_eq!(row.get("depth"), Some(&Json::from(5_u64)));
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    folder.replay()?;
+    let live = TEMPORARY.replace("pc = 1 /\\ temp[1] # {}", "pc # 2 /\\ temp[1] # {}");
+    let (status, row) = folder.check_strategy(&live, cfg, Strategy::Symbolic)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    Ok(())
+}
