@@ -20,7 +20,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use dive_bdd::ImagePart;
-use dive_ir::{DefId, ExprId, Ir, Slot, VarId};
+use dive_ir::{DefId, ExprId, Ir, OpRef, Slot, StdOp, VarId};
 use num_bigint::BigUint;
 
 use crate::bdd::{Bdd, Bit, Manager};
@@ -77,6 +77,9 @@ pub struct Env {
     /// The bindings `e'` must not read ([`Stale`]); absent when there are
     /// none, behind one pointer for the same reason.
     stale: Option<Rc<Stale>>,
+    /// A comparison argument has no TLA+ body or enclosing frame. Keep
+    /// it apart from the user closures, shared across copies of the frame.
+    comparisons: Option<Rc<OrderedMap<Slot, StdOp>>>,
     /// The `RECURSIVE` operator whose frame this is, or a scope inside one. There a branch no state takes is not read, which ends the
     /// recursion.
     pub unrolling: Option<DefId>,
@@ -143,7 +146,10 @@ impl Env {
     /// scope, in this frame or an enclosing one.
     #[must_use]
     pub fn no_locals(&self) -> bool {
-        self.locals.is_empty() && self.lazy.is_none() && self.scope.is_none()
+        self.locals.is_empty()
+            && self.lazy.is_none()
+            && self.scope.is_none()
+            && self.comparisons.is_none()
     }
 
     /// The frame that encloses this one.
@@ -180,6 +186,25 @@ impl Env {
     #[must_use]
     pub fn operator(&self, slot: Slot) -> Option<&Closure> {
         self.scope.as_deref()?.operators.get(&slot)
+    }
+
+    /// Resolves the operator at its use, including a parameter forwarded
+    /// from an enclosing frame.
+    pub(crate) fn comparison(&self, op: &OpRef) -> Option<StdOp> {
+        match op {
+            OpRef::Std(op) if crate::eval::numeric::comparison(*op) => Some(*op),
+            OpRef::Param(local) => self
+                .frame(local.up)?
+                .comparisons
+                .as_ref()?
+                .get(&local.slot)
+                .copied(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn bind_comparison(&mut self, slot: Slot, op: StdOp) {
+        Rc::make_mut(self.comparisons.get_or_insert_with(Rc::default)).insert(slot, op);
     }
 
     /// Records that the `LET` operator `def` is defined here, enclosing
