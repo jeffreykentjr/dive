@@ -79,7 +79,9 @@ fn function_target(
         }
         let precomputed = replacement.is_none()
             && (ir.is_precomputed_function(def)
-                || (definition.level == Level::Constant && !names_state(ir, def)));
+                || (path.is_empty()
+                    && definition.level == Level::Constant
+                    && !names_state(ir, def)));
         expr = definition.body;
         env = Env::default();
         precomputed
@@ -115,11 +117,7 @@ fn application(
         }
         // Init tests the indexed value once, even when the function body
         // contains several alternatives that hold for this argument.
-        let value = evaluated(cx, call, call.expr)?;
-        let holds = dialect::boolean(cx, &value)?;
-        let active = cx.manager.and(&call.guard, &holds)?;
-        emit(cx, active, call.assigned)?;
-        return Ok(true);
+        return test_application(cx, call, emit);
     }
     let Some((constructor, env, precomputed)) = function_target(cx, call, fcn)? else {
         return Ok(false);
@@ -142,7 +140,12 @@ fn application(
         values.push(evaluated(cx, call, item)?);
     }
     let members = matching_keys(cx, call, bounds, &env, &values)?;
-    if call.assigned.len() >= cx.model.names.len() || precomputed {
+    if precomputed {
+        // The selected entry is already a Boolean. Its calculation uses
+        // ordinary short-circuiting, not the action walk.
+        return test_application(cx, call, emit);
+    }
+    if call.assigned.len() >= cx.model.names.len() {
         yield_guard(cx, call, emit)?;
         return Ok(true);
     }
@@ -157,6 +160,19 @@ fn application(
         };
         cx.nested(|cx| dialect::branches(cx, &walked, emit))?;
     }
+    Ok(true)
+}
+
+/// A single read of an indexed Boolean in value position.
+fn test_application(
+    cx: &mut Cx<'_>,
+    call: &Call<'_>,
+    emit: &mut EmitBranch<'_>,
+) -> Result<bool, Error> {
+    let value = evaluated(cx, call, call.expr)?;
+    let holds = dialect::boolean(cx, &value)?;
+    let active = cx.manager.and(&call.guard, &holds)?;
+    emit(cx, active, call.assigned)?;
     Ok(true)
 }
 
