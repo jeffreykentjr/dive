@@ -1068,6 +1068,27 @@ impl Machine {
         }
     }
 
+    fn empty_record_choice(&self, code: &Code, set: P, value: Handle) -> Result<bool, Error> {
+        let Some(Node::RecSet(_, order)) = code.nodes.get(set as usize) else {
+            return Ok(false);
+        };
+        let view = self.heap.view(value);
+        if view.kind != crate::node::Kind::RecSet || view.data.len() / 2 != order.len() {
+            return Ok(false);
+        }
+        // Record fields are stored in value order. TLC asks each axis for
+        // emptiness in source order, after evaluating all field expressions.
+        for &field in order {
+            let axis = view.data[order.len() + field];
+            match self.heap.product_empty(axis)?.0 {
+                Some(true) => return Ok(true),
+                Some(false) => {}
+                None => break,
+            }
+        }
+        Ok(false)
+    }
+
     fn assign_in(
         &mut self,
         code: &Code,
@@ -1167,6 +1188,9 @@ impl Machine {
         }
         if !s.is_compound() {
             return Err(Error::eval("The right side of \\IN is not a set"));
+        }
+        if self.empty_record_choice(code, set, s)? {
+            return Ok(());
         }
         if !self.heap.is_finite(s) {
             return self.assign_sampled(code, var, s, acts, sink);
@@ -1293,6 +1317,9 @@ impl Machine {
         }
         if !s.is_compound() {
             return Err(Error::eval("The right side of \\IN is not a set"));
+        }
+        if self.empty_record_choice(code, set, s)? {
+            return Ok(());
         }
         if !self.heap.is_finite(s) {
             return self.assign_sampled(code, var, s, acts, sink);

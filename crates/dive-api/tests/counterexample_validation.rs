@@ -407,7 +407,12 @@ fn fixed_seeds_validate() -> Result<()> {
 
 #[test]
 fn core_empty_compound_initial_words_validate_or_refuse_mixed_compatibility() -> Result<()> {
-    for name in ["EmptyProductSkipsMixedInit", "EmptyRecordSkipsMixedInit"] {
+    for name in [
+        "EmptyProductSkipsMixedInit",
+        "EmptyRecordSkipsMixedInit",
+        "EmptyProductBeforeNonSet",
+        "EmptyRecordBeforeNonSet",
+    ] {
         let file = workspace_root().join(format!(
             "conformance/corpus/compound-domain-emptiness/specifications/{name}/{name}.tla"
         ));
@@ -423,7 +428,7 @@ fn core_empty_compound_initial_words_validate_or_refuse_mixed_compatibility() ->
                     ..CheckRequest::default()
                 })?
                 .to_json();
-                if compat_tlc {
+                if compat_tlc && name.ends_with("SkipsMixedInit") {
                     assert_eq!(report["verdict"], "unsupported");
                     assert!(report["message"].as_str().is_some_and(|message| {
                         message.contains("different shapes under --compat=tlc")
@@ -436,8 +441,14 @@ fn core_empty_compound_initial_words_validate_or_refuse_mixed_compatibility() ->
                 assert_eq!(report["statistics"]["distinct"], 1);
                 assert_eq!(report["statistics"]["generated"], 1);
                 assert_eq!(report["statistics"]["depth"], 1);
-                let model =
-                    SpecModel::load(&file, &file.with_extension("cfg"), &TraceOptions::default())?;
+                let model = SpecModel::load(
+                    &file,
+                    &file.with_extension("cfg"),
+                    &TraceOptions {
+                        compat_tlc,
+                        ..TraceOptions::default()
+                    },
+                )?;
                 let doc = TraceDoc::from_json(&report["counterexample"]["trace"])?;
                 assert_eq!(
                     model.try_validate(&doc)?.validation,

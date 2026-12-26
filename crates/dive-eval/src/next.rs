@@ -1675,6 +1675,43 @@ impl Gen<'_, '_, '_> {
         }
     }
 
+    /// Once an axis is empty there is no candidate. A later non-set need
+    /// not be enumerated, but all operand expressions must already have run.
+    fn empty_initial_axis(&self, rhs: ExprId, set: &dive_value::Set) -> Result<bool> {
+        use dive_value::SetKind;
+        if !self.init || !matches!(set.kind(), SetKind::Product | SetKind::RcdSet) {
+            return Ok(false);
+        }
+        let axes = set.components();
+        if axes.iter().all(|(_, v)| matches!(v, Value::Set(_))) {
+            return Ok(false);
+        }
+        let mut ordered = Vec::new();
+        match self.core.ir.expr(rhs) {
+            Expr::Cartesian(_) => ordered.extend(axes.iter().map(|(_, v)| v)),
+            Expr::RecordSet(_) => {
+                for name in self.core.field_atoms(rhs)? {
+                    let Some((_, axis)) = axes.iter().find(|(key, _)| key.as_ref() == Some(name))
+                    else {
+                        return Ok(false);
+                    };
+                    ordered.push(axis);
+                }
+            }
+            _ => return Ok(false),
+        }
+        for axis in ordered {
+            let Value::Set(s) = axis else { break };
+            if !matches!(s.kind(), SetKind::Raw | SetKind::Enum | SetKind::Interval) {
+                break;
+            }
+            if dive_value::tlc::is_empty(axis, self.core.ctx)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// `x' = e`, `x' \in S`, `x' \subseteq S` (`x = e`, ... in an initial
     /// predicate).
     fn assign(
@@ -1743,6 +1780,9 @@ impl Gen<'_, '_, '_> {
                             // an entire domain so its stop can interrupt Init
                             // and successor enumeration.
                             return self.bind_interval(var, lo, hi, acts);
+                        }
+                        if self.empty_initial_axis(rhs, s)? {
+                            return Ok(Flow::Continue);
                         }
                         if let Some(elements) = core.in_element_stream(s)? {
                             for value in elements.with_owner(rval) {

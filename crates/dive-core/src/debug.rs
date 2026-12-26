@@ -284,7 +284,7 @@ pub(crate) fn reachable(plan: &crate::plan::Plan) -> Vec<Instruction> {
                         | Node::Std(_, items)
                         | Node::SetEnum(items)
                         | Node::Lib { args: items, .. } => values.extend(items.iter().copied()),
-                        Node::Record(items) | Node::RecSet(items) => {
+                        Node::Record(items) | Node::RecSet(items, _) => {
                             values.extend(items.iter().map(|(_, p)| *p));
                         }
                         Node::Case(arms, other) => {

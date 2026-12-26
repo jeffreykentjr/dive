@@ -1494,7 +1494,7 @@ impl Machine {
                 v[0] = self.eval_component_value(v[0])?;
                 Ok(self.heap.symbolic(Kind::FcnSet, 0, &v))
             }
-            Node::RecSet(fields) => {
+            Node::RecSet(fields, _) => {
                 let mut v: Vec<Handle> = fields.iter().map(|f| f.0).collect();
                 for &(_, s) in fields {
                     v.push(self.eval(code, s)?);
