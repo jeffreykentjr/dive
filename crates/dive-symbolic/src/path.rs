@@ -1073,7 +1073,7 @@ fn inferred(
         let Bound { model, dialect } = &mut bound;
         let ir = Arc::clone(&model.doc.ir);
         let mut cx = Cx::new(&ir, manager, model, &**dialect, limits);
-        layout = Some(infer::grow_layout(&mut cx, &escaped)?);
+        layout = Some(infer::grow_path_layout(&mut cx, &escaped)?);
     }
     // The last trial stopped at a source outside its layout, in its layers
     // or its induction step; the give-up is reported at that stage, as

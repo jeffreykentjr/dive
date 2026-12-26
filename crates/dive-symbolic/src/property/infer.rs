@@ -34,8 +34,12 @@ pub const INIT_LIMIT: usize = crate::encode::INIT_LIMIT;
 /// The most alternatives a grown layout may give one field.
 pub const FIELD_LIMIT: usize = 256;
 
-/// The longest sequence a grown structural layout may hold.
+/// The longest sequence a grown structural layout may hold outside a path query.
 pub const SEQUENCE_CAPACITY: usize = 16;
+
+// Exact-depth paths stop at the requested bound. They can cover a longer
+// prefix of an unbounded queue without committing exhaustive search to it.
+const PATH_SEQUENCE_CAPACITY: usize = 32;
 
 /// The alternatives enabled assignments escape an inferred layout to, by
 /// variable name, each in the order first found. Under a record laid out
@@ -505,6 +509,14 @@ fn layout_domain(cx: &mut Cx<'_>) -> Result<Bdd, Error> {
 /// The refusal `inferred layout exceeds 256 alternatives at one field`, a
 /// key `repr` cannot write, or a stop.
 pub fn grow_layout(cx: &mut Cx<'_>, escapes: &Escapes) -> Result<Types, Error> {
+    grow_with_capacity(cx, escapes, SEQUENCE_CAPACITY)
+}
+
+pub(crate) fn grow_path_layout(cx: &mut Cx<'_>, escapes: &Escapes) -> Result<Types, Error> {
+    grow_with_capacity(cx, escapes, PATH_SEQUENCE_CAPACITY)
+}
+
+fn grow_with_capacity(cx: &mut Cx<'_>, escapes: &Escapes, capacity: usize) -> Result<Types, Error> {
     let types = cx.model.types.clone();
     let mut grown = Types::new();
     for (var, bound) in types.iter() {
@@ -516,7 +528,7 @@ pub fn grow_layout(cx: &mut Cx<'_>, escapes: &Escapes) -> Result<Types, Error> {
         let bound = match escapes.get(name) {
             Some(keys) => {
                 let keys = pyrepr::sorted(keys.iter().cloned())?;
-                grow(cx, bound, &keys)?
+                grow(cx, bound, &keys, capacity)?
             }
             None => bound.clone(),
         };
@@ -526,7 +538,7 @@ pub fn grow_layout(cx: &mut Cx<'_>, escapes: &Escapes) -> Result<Types, Error> {
 }
 
 /// One bound of [`grow_layout`].
-fn grow(cx: &mut Cx<'_>, bound: &Value, keys: &[Key]) -> Result<Value, Error> {
+fn grow(cx: &mut Cx<'_>, bound: &Value, keys: &[Key], capacity: usize) -> Result<Value, Error> {
     cx.nested(|cx| {
         if let Value::RecordSpace(space) = bound {
             require(
@@ -552,14 +564,14 @@ fn grow(cx: &mut Cx<'_>, bound: &Value, keys: &[Key]) -> Result<Value, Error> {
                 let grown = if mine.is_empty() {
                     inner.clone()
                 } else {
-                    grow(cx, inner, &pyrepr::sorted(mine)?)?
+                    grow(cx, inner, &pyrepr::sorted(mine)?, capacity)?
                 };
                 fields.push((field.clone(), grown));
             }
             return Ok(Value::RecordSpace(std::rc::Rc::new(RecordSpace(fields))));
         }
         if let Value::FunctionSpace(space) = bound {
-            let codomain = grow(cx, &space.codomain, keys)?;
+            let codomain = grow(cx, &space.codomain, keys, capacity)?;
             return Ok(Value::function_space(space.domain.clone(), codomain));
         }
         let truth = cx.manager.constant(true);
@@ -584,10 +596,11 @@ fn grow(cx: &mut Cx<'_>, bound: &Value, keys: &[Key]) -> Result<Value, Error> {
                 element.items.len() <= FIELD_LIMIT,
                 "inferred layout exceeds 256 alternatives at one field",
             )?;
-            require(
-                space.capacity <= SEQUENCE_CAPACITY,
-                "inferred sequence layout exceeds 16 elements",
-            )?;
+            if space.capacity > capacity {
+                return Err(Error::refusal(format!(
+                    "inferred sequence layout exceeds {capacity} elements"
+                )));
+            }
             return Ok(learned);
         }
         let extra = match bound {

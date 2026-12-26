@@ -673,8 +673,9 @@ of length L over E elements takes about L times the bits of one element
 instead of one alternative per whole sequence. `SubSeq`, `IsPrefix` and
 `SelectSeq` read these positions directly. A filter keeps the original
 order and repeated elements. Each trial can add one to the
-longest length; past 16 positions, or when trials run out, the check is
-refused by name. `Head`, `Tail`, `s[i]` and other partial operators are
+longest length. A path query can grow the layout to 32 positions.
+Exhaustive search retains the 16-position growth limit. Checks that need
+more positions or run out of trials refuse by name. `Head`, `Tail`, `s[i]` and other partial operators are
 refused only when a reached state takes the bad branch. In an action, the
 state is checked first, so its own invariant violation is still reported.
 
@@ -909,7 +910,7 @@ and `SIGHUP` stop a check the same way, with reason `interrupted`.
 | `SUBSET` binders | 12 possible members |
 | Property proofs | 12 members per `SUBSET` choice, 16,384 tuples per expression, 65,536 functions per Init choice |
 | Initial states | 100,000 Init witnesses expanded explicitly |
-| Inferred sequence growth | 16 positions |
+| Inferred sequence growth | 32 positions for path queries, 16 otherwise |
 | Sequence operators that enumerate whole tuples | 16,384 alternatives |
 
 Time and memory depend on the size of intermediate decision diagrams, not on
