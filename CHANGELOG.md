@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic checks accept local and anonymous `SelectSeq` tests, including tests passed through an operator parameter.
+
 - Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.
 - Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
 

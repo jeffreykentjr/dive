@@ -180,9 +180,11 @@ sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
 v]` or a member of `[1..n -> S]`, with `[i \in 1..0 |-> v] = <<>>`; a function
 on another domain compared with a tuple is refused as `mixed-type equality`.
 `Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o` and
-`SelectSeq` with a defined test operator, and `SequencesExt`'s `IsPrefix`,
-work on sequences the layout bounds, also when the sequence depends on the state; a test that reads the
-state is refused by name. `DOMAIN s` of a sequence is `1..Len(s)` in each
+`SelectSeq` with a user-defined test, and `SequencesExt`'s `IsPrefix`,
+work on sequences the layout bounds, including sequences that depend on the
+state. `SelectSeq(q, LAMBDA n : n /= k)` reads `k` where the test is defined,
+even through an operator parameter. A local `LET` operator can also serve
+as the test. A test whose result depends on the state is refused by name. `DOMAIN s` of a sequence is `1..Len(s)` in each
 state, `DOMAIN r` of a record is its field names, and `DOMAIN f` of a
 function is its fixed domain, so `ToSet(s) == {s[i] : i \in DOMAIN s}` is
 read; `DOMAIN` of a value that is not a function is refused by name. A binder

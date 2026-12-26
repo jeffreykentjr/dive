@@ -13,7 +13,7 @@
 //! Ported in step with `scripts/symbolic/engine.py` (`sequence` and the
 //! `SelectSeq` arm of `eval`).
 
-use dive_ir::{Arg, DefScope, OpRef, Slot, StdOp};
+use dive_ir::{Arg, OpRef, StdOp};
 use num_bigint::BigInt;
 
 use crate::bdd::Bdd;
@@ -408,15 +408,15 @@ fn on_positions(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Resul
 }
 
 /// `SelectSeq(s, Test)`: the elements of each sequence alternative for
-/// which the one-argument operator `Test` holds. `Test` must be a
-/// top-level operator, and it must hold or fail for each element whatever
-/// the state.
+/// which the one-argument operator `Test` holds. Its lexical environment
+/// is the caller's at definition time. It must hold or fail for each
+/// element whatever the state.
 ///
 /// # Errors
 ///
-/// A refusal of a test that is not a top-level operator of one argument,
-/// of a test whose value depends on the state, the sequence's and the
-/// test's refusals, and the size refusal; a stop.
+/// A refusal of a test that is not a user operator of one argument,
+/// of a state-dependent result, the sequence's and the test's refusals,
+/// or the size refusal. A resource stop propagates to the caller.
 pub fn select_seq(
     cx: &mut Cx<'_>,
     args: &[Arg],
@@ -426,7 +426,7 @@ pub fn select_seq(
     let [
         Arg::Expr { expr, .. },
         Arg::Op {
-            op: OpRef::Def(test),
+            op: test @ (OpRef::Def(_) | OpRef::Param(_)),
             ..
         },
     ] = args
@@ -437,33 +437,12 @@ pub fn select_seq(
     };
     let s = eval::eval(cx, *expr, env, assigned)?;
     let s = structural::whole(cx, &s)?;
-    require(
-        !cx.model.overrides.contains_key(test),
-        "operator or layout body replaced by a value",
-    )?;
-    let ir = cx.ir;
-    let Some(definition) = ir.defs().get(test.index()) else {
-        return Err(Error::Bug(format!(
-            "definition {} is outside the specification",
-            test.0
-        )));
-    };
-    require(
-        matches!(definition.scope, DefScope::TopLevel)
-            && definition.source.is_none()
-            && !definition.recursive
-            && definition.std.is_none()
-            && definition.params.len() == 1,
-        "SelectSeq test that is not a defined operator",
-    )?;
-    let body = definition.body;
     let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
     for (items, guard) in sequences(cx, &s, "SequencesSelectSeq")? {
         let mut kept = Vec::new();
         for item in items {
-            let mut frame = Env::default();
-            frame.locals.insert(Slot(0), ops::bound_value(cx, item)?);
-            let held = eval::eval(cx, body, &frame, assigned)?;
+            let item_value = ops::bound_value(cx, item)?;
+            let held = super::core::apply_values(cx, test, vec![item_value], env, assigned)?;
             let held = crate::dialect::boolean(cx, &held)?;
             if cx.manager.is_true(&held) {
                 kept.push(item.clone());
