@@ -364,10 +364,10 @@ struct Exported {
 /// The initial predicates and step formulas of the configured properties,
 /// each with the instance substitution it was found under written around it.
 struct Refined {
-    mixed: temporal::Mixed,
     ir: Ir,
     inits: Vec<dive_model::Named>,
     actions: Vec<dive_model::Named>,
+    mixed: temporal::Mixed,
 }
 
 /// TLC takes a property `Spec` of an instance apart and reads each part
@@ -925,10 +925,8 @@ fn bind(
         .transpose()?;
     let temporal = if m.implied_temporals.is_empty() {
         Vec::new()
-    } else if m.implied_inits.is_empty() {
-        temporal::plan(&exported.ir, &cfg, &binding)?
     } else {
-        refined.mixed.finish(&exported)?
+        refined.mixed.finish(&exported, &cfg, &binding)?
     };
     Ok(SymbolicInput {
         temporal,

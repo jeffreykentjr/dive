@@ -115,10 +115,13 @@ pub(super) fn mixed(m: &dive_model::Model, ir: &mut Ir) -> Result<Mixed, ExportE
     {
         return Err(unsupported("temporal refinement under instance fairness"));
     }
-    for (name, role) in names.iter().zip(&m.implied_temporals) {
-        let mut property = lower(m, name, &role.pred)?;
+    let claims = names
+        .iter()
+        .zip(m.implied_temporals.iter().map(|p| &p.pred));
+    mixed.plans = lower(m, claims)?;
+    for (property, role) in mixed.plans.iter_mut().zip(&m.implied_temporals) {
         let mut wrappers = std::collections::HashMap::<ExprId, ExprId>::new();
-        expressions(&mut property, |expr| {
+        expressions(property, |expr| {
             if let Some(written) = wrappers.get(expr) {
                 *expr = *written;
             } else if super::reaches_substitution(&m.ir, *expr) {
@@ -132,7 +135,6 @@ pub(super) fn mixed(m: &dive_model::Model, ir: &mut Ir) -> Result<Mixed, ExportE
             mixed.roots.push(*expr);
             Ok(())
         })?;
-        mixed.plans.push(property);
     }
     Ok(mixed)
 }
@@ -141,7 +143,12 @@ impl Mixed {
     pub(super) fn finish(
         mut self,
         exported: &super::Exported,
+        cfg: &dive_config::ModelConfig,
+        binding: &dive_model::BindOptions,
     ) -> Result<Vec<out::Property>, ExportError> {
+        if self.plans.is_empty() {
+            return plan(&exported.ir, cfg, binding);
+        }
         for property in &mut self.plans {
             expressions(property, |expr| {
                 *expr = exported.written.get(expr).copied().unwrap_or(*expr);
@@ -156,7 +163,7 @@ impl Mixed {
 }
 
 /// The plans of the configured temporal properties, bound over `ir`.
-pub(super) fn plan(
+fn plan(
     ir: &Arc<Ir>,
     cfg: &dive_config::ModelConfig,
     binding: &dive_model::BindOptions,
@@ -164,82 +171,87 @@ pub(super) fn plan(
     let m = dive_model::bind_reachable(ir.clone(), cfg, binding)
         .map_err(|e| rejected(format!("{e:?}")))?;
     let names = m.implied_temporal_action_names();
-    m.property_claims()
+    let claims = m
+        .property_claims()
         .iter()
         .filter(|property| names.contains(&property.name))
-        .map(|property| lower(&m, &property.name, &property.pred))
-        .collect()
+        .map(|property| (&property.name, &property.pred));
+    lower(&m, claims)
 }
 
-fn lower(
+fn lower<'a>(
     m: &dive_model::Model,
-    name: &str,
-    pred: &dive_model::Pred,
-) -> Result<out::Property, ExportError> {
+    claims: impl IntoIterator<Item = (&'a String, &'a dive_model::Pred)>,
+) -> Result<Vec<out::Property>, ExportError> {
     let limits = formula::Limits::default();
-    let plan = dive_liveness::plan::lower_violation(m, pred, limits)
-        .map_err(|e| unsupported(e.to_string()))?;
-    let split = formula::split(&plan.formula, limits).map_err(|e| unsupported(e.to_string()))?;
-    let atoms = plan
-        .atoms
-        .iter()
-        .map(|atom| {
-            Ok(out::Atom {
-                action: atom.kind == AtomKind::Action,
-                test: match atom.test {
-                    AtomTest::Predicate => out::Test::Predicate,
-                    AtomTest::Enabled { sub } => out::Test::Enabled(sub),
-                    AtomTest::NegatedEnabled { action } => out::Test::NegatedEnabled(action),
-                    AtomTest::Nonstuttering { sub } => out::Test::Nonstuttering(sub),
-                },
-                expr: atom.pred.expr,
-                slots: slots(&m.evaluator, &m.ir, &atom.pred.scope)?,
+    let mut found = Vec::new();
+    for (name, pred) in claims {
+        let plan = dive_liveness::plan::lower_violation(m, pred, limits)
+            .map_err(|e| unsupported(e.to_string()))?;
+        let split =
+            formula::split(&plan.formula, limits).map_err(|e| unsupported(e.to_string()))?;
+        let atoms = plan
+            .atoms
+            .iter()
+            .map(|atom| {
+                Ok(out::Atom {
+                    action: atom.kind == AtomKind::Action,
+                    test: match atom.test {
+                        AtomTest::Predicate => out::Test::Predicate,
+                        AtomTest::Enabled { sub } => out::Test::Enabled(sub),
+                        AtomTest::NegatedEnabled { action } => out::Test::NegatedEnabled(action),
+                        AtomTest::Nonstuttering { sub } => out::Test::Nonstuttering(sub),
+                    },
+                    expr: atom.pred.expr,
+                    slots: slots(&m.evaluator, &m.ir, &atom.pred.scope)?,
+                })
             })
-        })
-        .collect::<Result<Vec<_>, ExportError>>()?;
-    let components = split
-        .components
-        .iter()
-        .map(|c| {
-            Ok(out::Component {
-                nodes: c
-                    .tableau
-                    .nodes
-                    .iter()
-                    .map(|n| out::TableauNode {
-                        literals: n
-                            .literals
-                            .iter()
-                            .map(|l| (l.atom.index, l.positive))
-                            .collect(),
-                        successors: n.successors.clone(),
-                        fulfilled: n.fulfilled.clone(),
-                    })
-                    .collect(),
-                roots: c.tableau.roots.clone(),
-                promises: c.tableau.promise_count,
-                alternatives: c
-                    .alternatives
-                    .iter()
-                    .map(|a| {
-                        Ok(out::Alternative {
-                            always: conditions(&a.always)?,
-                            recurring: conditions(&a.recurring)?,
+            .collect::<Result<Vec<_>, ExportError>>()?;
+        let components = split
+            .components
+            .iter()
+            .map(|c| {
+                Ok(out::Component {
+                    nodes: c
+                        .tableau
+                        .nodes
+                        .iter()
+                        .map(|n| out::TableauNode {
+                            literals: n
+                                .literals
+                                .iter()
+                                .map(|l| (l.atom.index, l.positive))
+                                .collect(),
+                            successors: n.successors.clone(),
+                            fulfilled: n.fulfilled.clone(),
                         })
-                    })
-                    .collect::<Result<_, ExportError>>()?,
+                        .collect(),
+                    roots: c.tableau.roots.clone(),
+                    promises: c.tableau.promise_count,
+                    alternatives: c
+                        .alternatives
+                        .iter()
+                        .map(|a| {
+                            Ok(out::Alternative {
+                                always: conditions(&a.always)?,
+                                recurring: conditions(&a.recurring)?,
+                            })
+                        })
+                        .collect::<Result<_, ExportError>>()?,
+                })
             })
-        })
-        .collect::<Result<_, ExportError>>()?;
-    let pairs = split
-        .pairs
-        .iter()
-        .map(|(p, q)| Ok((condition(p)?, condition(q)?)))
-        .collect::<Result<_, ExportError>>()?;
-    Ok(out::Property {
-        name: name.to_owned(),
-        atoms,
-        components,
-        pairs,
-    })
+            .collect::<Result<_, ExportError>>()?;
+        let pairs = split
+            .pairs
+            .iter()
+            .map(|(p, q)| Ok((condition(p)?, condition(q)?)))
+            .collect::<Result<_, ExportError>>()?;
+        found.push(out::Property {
+            name: name.clone(),
+            atoms,
+            components,
+            pairs,
+        });
+    }
+    Ok(found)
 }

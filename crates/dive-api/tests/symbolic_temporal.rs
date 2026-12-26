@@ -183,11 +183,26 @@ fn a_refinement_claim_checks_its_initial_predicate_steps_and_temporal_conjuncts(
         "SPECIFICATION Spec\nPROPERTY Claim\n",
     )
     .unwrap();
-    for (first, step, last, verdict) in [
-        (0, "Step", 1, "success"),
-        (1, "Step", 1, "property-violation"),
-        (0, "UNCHANGED x", 1, "action-property-violation"),
-        (0, "Step", 2, "liveness-violation"),
+    std::fs::write(
+        directory.join("Abstract.tla"),
+        r"---- MODULE Abstract ----
+EXTENDS Naturals
+VARIABLE y
+Start == y = 0
+Move == y' = 1 - y
+Good == Start /\ [][Move]_y /\ <> (y = 0) /\ <> (y = 1)
+Bad == Start /\ [][Move]_y /\ <> (y = 2)
+====
+",
+    )
+    .unwrap();
+    for (first, step, last, property, verdict) in [
+        (0, "Step", 1, "Direct", "success"),
+        (1, "Step", 1, "Direct", "property-violation"),
+        (0, "UNCHANGED x", 1, "Direct", "action-property-violation"),
+        (0, "Step", 2, "Direct", "liveness-violation"),
+        (0, "Step", 1, "A!Good", "success"),
+        (0, "Step", 1, "A!Bad", "liveness-violation"),
     ] {
         let body = format!(
             r"---- MODULE Mixed ----
@@ -196,7 +211,9 @@ VARIABLE x
 Init == x = 0
 Step == x' = 1 - x
 Spec == Init /\ [][Step]_x /\ WF_x(Step)
-Claim == (x = {first}) /\ [][{step}]_x /\ (\A i \in 0..{last} : <> (x = i))
+Direct == (x = {first}) /\ [][{step}]_x /\ (\A i \in 0..{last} : <> (x = i))
+A == INSTANCE Abstract WITH y <- IF x = 0 THEN 0 ELSE 1
+Claim == {property}
 ====
 "
         );

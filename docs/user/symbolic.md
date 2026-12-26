@@ -45,7 +45,11 @@ invariant. The other strategies refuse action properties, and `auto` runs Core.
 A specification used as a property, `PROPERTY Abs!Spec` of an `INSTANCE` or a
 formula `Init /\ [][A]_v`, is checked the same way: its initial predicate on
 every initial state (`verdict: "property-violation"` with a one-state trace)
-and its steps as an action property.
+and its steps as an action property. If the specification also requires
+fairness or another temporal condition, the exhaustive `symbolic` search
+checks each of those conditions after the initial states and steps pass.
+It reports the configured property name once even when that property
+has several temporal conjuncts.
 
 Temporal properties, with `WF`, `SF` and `ENABLED`, are checked by the
 exhaustive `symbolic` search of one revision without symmetry, once it has

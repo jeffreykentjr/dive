@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic search can check a refinement property that combines initial, step and temporal conditions.
+
 - Symbolic search accepts a Boolean field of a literal record as an action guard, such as `[a |-> TRUE, b |-> 2].a`.
 
 - `--run-dir DIR` writes each counterexample of a symbolic strategy as a TLA+ module, TLC `-tool` output, ITF and the trace `dive validate-trace` reads.
