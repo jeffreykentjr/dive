@@ -166,7 +166,7 @@ fn check(
     // Without a named layout the bind reads TypeInvariant, or else the
     // first configured invariant that declares one.
     let mut manager = Manager::new(limits)?;
-    let mut bound = match lower::bind(
+    let mut bound = match lower::bind_checked(
         &mut manager,
         &input,
         request.type_invariant.as_deref(),

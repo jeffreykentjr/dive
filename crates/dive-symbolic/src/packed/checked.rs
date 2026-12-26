@@ -5,7 +5,7 @@
 //! predicate only applies when expanding a row.
 
 use super::lower::{self, WeightedProgram};
-use super::program::{Dag, Edge, Program};
+use super::program::{Action, Dag, Edge, Program};
 use super::{search, witness};
 use crate::bdd::Bit;
 use crate::error::Error;
@@ -33,6 +33,7 @@ pub(super) fn check(failures: &[Failure], row: u64) -> Result<(), Error> {
 
 #[derive(Debug, Default)]
 pub(super) struct Checks {
+    pub(super) permutations: Vec<Action>,
     pub(super) invariant: Vec<Failure>,
     pub(super) action: Vec<Failure>,
 }
@@ -105,6 +106,12 @@ impl CheckedProgram {
         property: usize,
         limits: &Limits,
     ) -> Result<Vec<u64>, Error> {
-        witness::witness(&self.weighted.program, depth, property, limits)
+        witness::with_permutations(
+            &self.weighted.program,
+            &self.checks.permutations,
+            depth,
+            property,
+            limits,
+        )
     }
 }

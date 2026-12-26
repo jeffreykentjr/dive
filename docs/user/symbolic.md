@@ -542,9 +542,11 @@ indexed by the state. From 33 bits, a model with proved index symmetry over two
 to six interchangeable lanes indexes it by the orbit; any other keeps the
 states it reaches in a hash set, which shares the bitset's half of
 `--max-memory` and stops with `compiled state bitset exceeds available memory`
-beyond it. Under `SYMMETRY` it takes only model values that index functions or sets
-directly; model values in scalar fields, records, or set members used as indexes
-are refused, and `--strategy symbolic` counts them. It needs complete `Init` and `Next` and supports configured invariants,
+beyond it. Under `SYMMETRY`, a model value can appear in a scalar field or
+inside a set used as a function key. When swapping index lanes cannot
+represent the symmetry, the checker verifies each generator and uses
+the smallest packed state among all its images as the orbit key. A
+counterexample keeps the actual states connected by each step. It needs complete `Init` and `Next` and supports configured invariants,
 deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
 is generated and has its invariants checked, and is neither counted as distinct
 nor expanded. No compiler or toolchain is used.

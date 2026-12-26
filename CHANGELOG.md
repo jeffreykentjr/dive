@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `--strategy compiled` counts symmetry orbits when model values appear inside set keys and scalar fields.
 - `--strategy compiled` checks partial operators such as `CHOOSE` when it reaches a state that evaluates them. An undefined expression in an unreachable state no longer prevents the search.
 - `--strategy compiled` accepts more than 512 action witnesses when they repeat at most 512 distinct guarded updates. Each enabled witness counts toward `generated`.
 - A module-scoped entry that also reaches an unused parameterized `INSTANCE` copy no longer refuses the model.
