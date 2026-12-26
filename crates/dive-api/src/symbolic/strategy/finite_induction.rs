@@ -7,9 +7,8 @@
 //!
 //! The check runs on its own thread with the evaluator's stack. The
 //! caller's thread waits for its row and watches the budget: at a deadline
-//! or an interrupt it reports the stop at once, as the Python supervisor
-//! kills its worker, and the abandoned thread stops at its next stage and
-//! never writes a file afterwards.
+//! or an interrupt it closes the publication gate and gives the worker
+//! a bounded interval to exit. The worker cannot write a file afterwards.
 //!
 //! Ported from `scripts/symbolic/finite_certificate.py`.
 
@@ -99,7 +98,7 @@ fn watched(
             .time_limit
             .and_then(|limit| Instant::now().checked_add(limit)),
     };
-    std::thread::Builder::new()
+    let worker = std::thread::Builder::new()
         .name("dive-finite-induction".to_owned())
         .stack_size(dive_eval::RECOMMENDED_STACK)
         .spawn(move || {
@@ -115,6 +114,7 @@ fn watched(
         match receiver.recv_timeout(POLL) {
             Ok(Message::Row(row)) => rows(&row),
             Ok(Message::Done(result)) => {
+                budget::retire(worker);
                 return result
                     .map(Outcome::Done)
                     .map_err(|error| watch.reason(error));
@@ -122,6 +122,7 @@ fn watched(
             Err(RecvTimeoutError::Timeout) => {
                 if let Err(stop) = watch.limits().check() {
                     gate.report();
+                    budget::retire(worker);
                     return Err(watch.reason(stop));
                 }
             }
@@ -313,7 +314,7 @@ impl<'a> Job<'a> {
 
     /// The bound question of the revision.
     fn load(&self) -> Result<FiniteQuestion, ExportError> {
-        FiniteQuestion::load_revision(self.revision)
+        FiniteQuestion::load_for_check(self.revision, self.request.budget.cancel.as_ref())
             .map(|question| question.with_cancel(self.control.hook()))
     }
 
@@ -1342,7 +1343,6 @@ mod tests {
         request.budget.time_limit = Some(Duration::from_secs(30));
         let mut rows = Vec::new();
         let outcome = super::watched(&request, &mut |row| rows.push(row.clone()), &gate);
-        let returned = Instant::now();
 
         let observed = observed_at
             .get()
@@ -1354,17 +1354,9 @@ mod tests {
             ))
         );
         assert!(rows.is_empty(), "{rows:?}");
-        // The thread must exit, and because Core stopped, not because it
-        // finished: the uncanceled search computes the successors of every
-        // x up to 89998. The deadline only keeps a hung thread from hanging
-        // the test; it is far longer than scheduling delay under load.
-        while Arc::strong_count(&gate) > 1 {
-            assert!(
-                returned.elapsed() < Duration::from_secs(20),
-                "the check's thread outlived the stop"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        // The worker has released the gate before returning to the
+        // caller. It exited on cancellation, before exploring all x.
+        assert_eq!(Arc::strong_count(&gate), 1);
         let furthest = furthest.load(Ordering::Relaxed);
         assert!(
             furthest < 89_998,
@@ -1415,9 +1407,6 @@ mod tests {
             row,
             serde_json::json!({"verdict": "stopped", "reason": "interrupted", "profile": "dive"})
         );
-        // The abandoned check stops at its next stage; give it the time to
-        // try to publish.
-        std::thread::sleep(Duration::from_millis(500));
         assert!(!folder.path("certificate.json").exists());
         Ok(())
     }

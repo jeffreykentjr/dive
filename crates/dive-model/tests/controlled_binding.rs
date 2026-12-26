@@ -77,6 +77,25 @@ Next == x' = x
 "#;
 
 #[test]
+fn reachable_binding_can_stop_during_constant_evaluation() {
+    let (ir, cfg) = inputs(STARTUP, "INIT Init\nNEXT Next\n");
+    for mut options in [BindOptions::dive(), BindOptions::tlc()] {
+        let control = Arc::new(Control::default());
+        options.host = Some(control.clone());
+        interrupted(
+            dive_model::bind_reachable_controlled(
+                ir.clone(),
+                &cfg,
+                &options,
+                Some(control.clone()),
+            )
+            .expect_err("startup after first print"),
+        );
+        assert!(control.checks.load(Ordering::Relaxed) >= 2);
+    }
+}
+
+#[test]
 fn interrupted_constant_and_configured_constant_preserve_output_without_refusal() {
     for base in [BindOptions::dive(), BindOptions::tlc()] {
         for configured in [false, true] {

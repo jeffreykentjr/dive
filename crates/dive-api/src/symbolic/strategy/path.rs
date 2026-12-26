@@ -212,6 +212,7 @@ fn export(request: &CheckRequest, revision: &Revision) -> Result<SymbolicInput, 
             action_properties: true,
             temporal: false,
         },
+        request.budget.cancel.as_ref(),
     )
     .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }

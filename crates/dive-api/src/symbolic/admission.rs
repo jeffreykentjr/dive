@@ -2,6 +2,49 @@
 
 use super::{Applies, ExportError, NamedExpr, Profile, internal, rejected, unsupported};
 use dive_ir::{DefId, ExprId, Ir};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+/// The supervisor's private stop flag. Only the supervisor reports why
+/// it fired, and it delivers no more rows after setting it.
+pub(super) type Cancel<'a> = Option<&'a Arc<AtomicBool>>;
+
+#[derive(Debug)]
+struct BindingControl(Arc<AtomicBool>);
+
+impl dive_eval::HostControl for BindingControl {
+    fn check(&self) -> Result<(), dive_eval::Interrupted> {
+        if self.0.load(Ordering::Relaxed) {
+            return Err(dive_eval::Interrupted::new(0));
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn bind_reachable(
+    ir: Arc<Ir>,
+    cfg: &dive_config::ModelConfig,
+    binding: &dive_model::BindOptions,
+    cancel: Cancel<'_>,
+) -> Result<dive_model::Model, ExportError> {
+    use dive_model::ControlledBindError;
+    let Some(flag) = cancel else {
+        return dive_model::bind_reachable(ir, cfg, binding)
+            .map_err(|failure| rejected(format!("{failure:?}")));
+    };
+    let control = Arc::new(BindingControl(Arc::clone(flag)));
+    dive_model::bind_reachable_controlled(ir, cfg, binding, Some(control)).map_err(|error| {
+        match error {
+            ControlledBindError::Binding(failure) => rejected(format!("{failure:?}")),
+            ControlledBindError::Interrupted { .. } if flag.load(Ordering::Relaxed) => {
+                super::limit("binding interrupted")
+            }
+            other => internal(format!("controlled binding: {other}")),
+        }
+    })
+}
 
 /// Whether `e` is a fairness condition: `WF_v(A)` or `SF_v(A)`, under
 /// conjunctions, universal quantifiers, labels, instance substitutions and
@@ -162,10 +205,9 @@ pub(super) fn bind_viewing(
     cfg: &dive_config::ModelConfig,
     binding: &dive_model::BindOptions,
     searches: bool,
+    cancel: Cancel<'_>,
 ) -> Result<(dive_model::Model, bool), ExportError> {
-    let bind = |cfg: &dive_config::ModelConfig| {
-        dive_model::bind_reachable(ir.clone(), cfg, binding).map_err(|e| rejected(format!("{e:?}")))
-    };
+    let bind = |cfg: &dive_config::ModelConfig| bind_reachable(ir.clone(), cfg, binding, cancel);
     let m = bind(cfg)?;
     let (Some(view), Some(bound)) = (&cfg.view, &m.view) else {
         return Ok((m, false));
@@ -304,4 +346,50 @@ pub(super) fn check_features(m: &dive_model::Model, temporal: bool) -> Result<()
         return Err(unsupported(reason.feature.clone()));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arc, AtomicBool, ExportError, Ordering, bind_reachable};
+
+    #[test]
+    fn supervised_binding_polls_without_forcing_unused_constants()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let source = r"---- MODULE Startup ----
+EXTENDS Naturals
+VARIABLE x
+Unused == {i \in 1..250 : i * i > 11}
+Used == {i \in 1..200 : i < 20}
+Init == x \in Used
+Next == x' = x
+====";
+        let sema = dive_sema::analyze_source("Startup.tla", source, &dive_sema::Options::default());
+        let ir = super::super::lower(&sema)?;
+        let cfg = dive_config::parse_with("INIT Init\nNEXT Next\n", dive_config::Options::dive())
+            .into_config()
+            .ok_or("invalid config")?;
+        for options in [
+            dive_model::BindOptions::dive(),
+            dive_model::BindOptions::tlc(),
+        ] {
+            let flag = Arc::new(AtomicBool::new(true));
+            let stopped = bind_reachable(ir.clone(), &cfg, &options, Some(&flag));
+            assert!(
+                matches!(stopped, Err(ExportError::Limit { message }) if message == "binding interrupted")
+            );
+            flag.store(false, Ordering::Relaxed);
+            let bound = bind_reachable(ir.clone(), &cfg, &options, Some(&flag))?;
+            let plain = bind_reachable(ir.clone(), &cfg, &options, None)?;
+            assert!(
+                plain
+                    .unevaluated_constants
+                    .iter()
+                    .any(|&id| plain.ir.def(id).name == "Unused")
+            );
+            assert_eq!(plain.unevaluated_constants, bound.unevaluated_constants);
+            assert_eq!(plain.output, bound.output);
+            assert_eq!(plain.actions.len(), bound.actions.len());
+        }
+        Ok(())
+    }
 }

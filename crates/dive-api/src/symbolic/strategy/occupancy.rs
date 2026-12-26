@@ -24,7 +24,7 @@ use dive_symbolic::{
 
 use super::super::budget;
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
-use super::super::{ExportError, export_revision, files, finite, validate};
+use super::super::{Applies, ExportError, files, finite, read_and_bind, validate};
 use super::symbolic::{os_error, python_path};
 
 /// The prefix of an exporter refusal, as `occupancy.py` labels its
@@ -98,13 +98,20 @@ fn first(request: &CheckRequest) -> Result<&Revision, Error> {
 /// status, without the envelope.
 fn check(request: &CheckRequest, watch: &budget::Watch) -> Result<(Row, Status), Error> {
     let revision = first(request)?;
-    let mut input = export_revision(revision, InputFormat::Safety, request.profile())
-        .map_err(|error: ExportError| Error::refusal(format!("{EXPORTER}{}", error.message())))?;
+    let mut input = read_and_bind(
+        revision,
+        InputFormat::Safety,
+        request.profile(),
+        Applies::default(),
+        request.budget.cancel.as_ref(),
+    )
+    .map_err(|error: ExportError| Error::refusal(format!("{EXPORTER}{}", error.message())))?;
     separate_from_sources(request, &input)?;
     // The population engine reads no `ASSUME`; Core decides them first.
     if !input.assumptions.is_empty() {
-        let failed = finite::failed_assumption(revision, request.profile())
-            .map_err(|error| Error::refusal(format!("{EXPORTER}{}", error.message())))?;
+        let failed =
+            finite::failed_assumption(revision, request.profile(), request.budget.cancel.as_ref())
+                .map_err(|error| Error::refusal(format!("{EXPORTER}{}", error.message())))?;
         if let Some(reason) = failed {
             let mut row = Row::new();
             row.insert("verdict", "assumption-failure")

@@ -3,12 +3,11 @@
 //! [`supervise`] is `check.py`'s supervisor. It runs the strategy on a
 //! thread of its own and watches the budget from the caller's thread: at
 //! the deadline, at an interrupt, or when the process has grown by more
-//! than `--max-memory` since the check began, it reports the stop at once,
-//! whatever the strategy is doing (binding, a Core search, a replay), as
-//! the supervisor kills its worker. Rows the strategy delivered before the
-//! stop stay delivered. The abandoned thread sees its cancel flag set and
-//! ends at its next poll; nothing it delivers afterwards reaches the
-//! caller.
+//! than `--max-memory` since the check began, it signals a stop at once,
+//! whether the strategy is binding a model, running Core or replaying a
+//! witness. Rows delivered before the stop stay delivered. The supervisor
+//! joins a cooperative worker and discards subsequent rows. A stalled
+//! worker cannot delay the caller indefinitely (see [`retire`]).
 //!
 //! [`limits`] gives a strategy its engine limits: the cancel hook, which
 //! fires at the deadline or when the supervisor stops, and the share of
@@ -40,6 +39,21 @@ pub(super) const TIME_LIMIT: &str = "time limit";
 
 /// How often the supervisor looks at the budget while a check runs.
 pub(super) const POLL: Duration = Duration::from_millis(5);
+
+/// Wait briefly for the worker to release its input, diagrams and other
+/// local data. The engine polls, but a blocked read or an external
+/// process need not respond to the stop flag. Never wait indefinitely
+/// for one of those, or change the reason already chosen by the caller.
+pub(super) fn retire(worker: std::thread::JoinHandle<()>) {
+    let started = Instant::now();
+    while !worker.is_finished() {
+        if started.elapsed() >= Duration::from_millis(50) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let _ = worker.join();
+}
 
 /// Bytes the native diagram manager spends on a decision node and its
 /// unique-table slot.
@@ -283,7 +297,7 @@ where
     let stop = Arc::new(AtomicBool::new(false));
     budget.cancel = Some(Arc::clone(&stop));
     let (sender, receiver) = mpsc::channel();
-    std::thread::Builder::new()
+    let worker = std::thread::Builder::new()
         .name("dive-symbolic-check".to_owned())
         .stack_size(RECOMMENDED_STACK)
         .spawn(move || {
@@ -300,6 +314,7 @@ where
         // is delivered, as the supervisor's kill ends the worker's output.
         if let Err(reason) = monitor.check() {
             stop.store(true, Ordering::Relaxed);
+            retire(worker);
             return Err(reason);
         }
         match message {
@@ -424,6 +439,10 @@ mod tests {
         {
             std::thread::sleep(Duration::from_millis(1));
         }
+        // Simulate cleanup after noticing cancellation. A worker that
+        // was simply detached would still hold its request on return.
+        std::thread::sleep(Duration::from_millis(10));
+        rows(&Row::default());
         Ok(Outcome::Done(Status::Success))
     }
 
@@ -446,8 +465,9 @@ mod tests {
             time_limit: Some(Duration::from_millis(30)),
             ..Budget::default()
         };
+        let checked = request(budget);
         let result = supervise(
-            &request(budget),
+            &checked,
             &mut |row| printed.extend(row.dumps()),
             rows_then_wait,
         );
@@ -455,6 +475,7 @@ mod tests {
             result,
             Err(Error::Stopped(StopReason::Budget("time limit".to_owned())))
         );
+        assert_eq!(Arc::strong_count(&checked.budget.fallback), 1);
         assert_eq!(printed, [r#"{"verdict": "partial"}"#]);
 
         let flag = Arc::new(AtomicBool::new(false));
@@ -463,8 +484,9 @@ mod tests {
             ..Budget::default()
         };
         let mut printed = Vec::new();
+        let checked = request(budget);
         let result = supervise(
-            &request(budget),
+            &checked,
             &mut |row| {
                 printed.extend(row.dumps());
                 flag.store(true, Ordering::Relaxed);
@@ -472,7 +494,22 @@ mod tests {
             rows_then_wait,
         );
         assert_eq!(result, Err(Error::Stopped(StopReason::Canceled)));
+        assert_eq!(Arc::strong_count(&checked.budget.fallback), 1);
         assert_eq!(printed, [r#"{"verdict": "partial"}"#]);
+    }
+
+    #[test]
+    fn a_stalled_worker_cannot_block_a_stop() -> Result<(), Box<dyn std::error::Error>> {
+        let (release, wait) = std::sync::mpsc::channel();
+        let (done, completion) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let resumed = wait.recv_timeout(Duration::from_secs(5)).is_ok();
+            let _ = done.send(resumed);
+        });
+        super::retire(worker);
+        release.send(())?;
+        assert!(completion.recv_timeout(Duration::from_secs(5))?);
+        Ok(())
     }
 
     #[test]

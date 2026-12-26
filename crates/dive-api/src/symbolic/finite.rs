@@ -77,7 +77,12 @@ fn lower(analysis: &dive_sema::Analysis) -> Result<Arc<Ir>, ExportError> {
     ))
 }
 
-fn load(ir: Arc<Ir>, text: &str, no_deadlock: bool) -> Result<Model, ExportError> {
+fn load(
+    ir: Arc<Ir>,
+    text: &str,
+    no_deadlock: bool,
+    cancel: super::admission::Cancel<'_>,
+) -> Result<Model, ExportError> {
     let cfg = dive_config::parse_with(text, dive_config::Options::dive())
         .into_config()
         .ok_or_else(|| rejected("invalid finite safety configuration"))?;
@@ -111,8 +116,7 @@ fn load(ir: Arc<Ir>, text: &str, no_deadlock: bool) -> Result<Model, ExportError
         no_deadlock,
         ..BindOptions::dive()
     };
-    let model = dive_model::bind_reachable(ir, &cfg, &options)
-        .map_err(|error| rejected(format!("{error:?}")))?;
+    let model = super::admission::bind_reachable(ir, &cfg, &options, cancel)?;
     if let Some(reason) = model.unsupported.first() {
         return Err(unsupported(reason.feature.clone()));
     }
@@ -174,6 +178,7 @@ fn assumption_failure(model: &Model) -> Option<String> {
 pub(super) fn failed_assumption(
     revision: &Revision,
     profile: dive_symbolic::Profile,
+    cancel: super::admission::Cancel<'_>,
 ) -> Result<Option<String>, ExportError> {
     let (module, config) = (&revision.module, &revision.config);
     let analysis = dive_sema::analyze_file(module, &super::search_options(revision))
@@ -183,8 +188,7 @@ pub(super) fn failed_assumption(
     let cfg = dive_config::parse_with(&text, reading)
         .into_config()
         .ok_or_else(|| rejected("invalid model configuration"))?;
-    let model = dive_model::bind_reachable(lower(&analysis)?, &cfg, &binding)
-        .map_err(|error| rejected(format!("{error:?}")))?;
+    let model = super::admission::bind_reachable(lower(&analysis)?, &cfg, &binding, cancel)?;
     Ok(assumption_failure(&model))
 }
 
@@ -1083,7 +1087,7 @@ impl FiniteQuestion {
     /// effectful or representation-sensitive operators, or a missing `INIT`,
     /// `NEXT` or `INVARIANT`. A false `ASSUME` is [`ExportError::Failed`].
     pub fn bind(analysis: &dive_sema::Analysis, config: &str) -> Result<Self, ExportError> {
-        let model = load(lower(analysis)?, config, false)?;
+        let model = load(lower(analysis)?, config, false, None)?;
         Ok(Self {
             model,
             cancel: None,
@@ -1107,12 +1111,19 @@ impl FiniteQuestion {
     ///
     /// As [`load`](Self::load).
     pub fn load_revision(revision: &Revision) -> Result<Self, ExportError> {
+        Self::load_for_check(revision, None)
+    }
+
+    pub(super) fn load_for_check(
+        revision: &Revision,
+        cancel: super::admission::Cancel<'_>,
+    ) -> Result<Self, ExportError> {
         let (module, config) = (&revision.module, &revision.config);
         let analysis = dive_sema::analyze_file(module, &super::search_options(revision))
             .map_err(|error| io(module, &error))?;
         let ir = lower(&analysis)?;
         let text = revision.config_text().map_err(|error| io(config, &error))?;
-        let model = load(ir, &text, revision.no_deadlock)?;
+        let model = load(ir, &text, revision.no_deadlock, cancel)?;
         Ok(Self {
             model,
             cancel: None,
