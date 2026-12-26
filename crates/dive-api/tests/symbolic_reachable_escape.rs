@@ -300,6 +300,98 @@ fn symmetry_keeps_the_refusal() -> Checked {
     Ok(())
 }
 
+fn primed_record(name: &str, next: &str, invariant: &str) -> std::io::Result<Folder> {
+    Folder::new(
+        name,
+        &format!(
+            r"---- MODULE Model ----
+VARIABLES r,x
+TypeOK == r \in [a:{{0,1}}] /\ x \in {{0,1}}
+Init == TypeOK /\ r=[a |-> 0] /\ x=0
+Next == {next}
+Inv == {invariant}
+===="
+        ),
+        &format!("{CFG}INVARIANT TypeOK Inv\n"),
+    )
+}
+
+#[test]
+fn primed_whole_value_reads_follow_the_current_branch() -> Checked {
+    for (name, step, generated, distinct) in [
+        (
+            "primed-changed",
+            r"x'=1 /\ x'#0 /\ UNCHANGED <<r>>",
+            3_u64,
+            2_u64,
+        ),
+        ("primed-unchanged", r"UNCHANGED <<r,x>> /\ x'#1", 2, 1),
+        ("primed-rejected", r"x'=1 /\ x'#1 /\ UNCHANGED <<r>>", 1, 1),
+        (
+            "primed-fork",
+            r"(x'=1 \/ x'=0) /\ x'#1 /\ UNCHANGED <<r>>",
+            2,
+            1,
+        ),
+    ] {
+        let folder = primed_record(name, step, r"x \in {0,1}")?;
+        for compat_tlc in [false, true] {
+            let mut request = folder.request(Strategy::Symbolic);
+            request.compat_tlc = compat_tlc;
+            let (status, row) = Folder::run(&request)?;
+            assert_eq!(status, Status::Success, "{name}: {row:?}");
+            assert_eq!(text(&row, "encoding"), "whole-values");
+            for (key, expected) in [
+                ("generated", generated),
+                ("distinct", distinct),
+                ("depth", distinct),
+            ] {
+                assert_eq!(row.get(key), Some(&Json::from(expected)), "{row:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn primed_fields_and_binder_domains_give_replayable_words() -> Checked {
+    for (name, step) in [
+        ("primed-field", r"r'=[a |-> 1] /\ r'.a # 0 /\ x'=r'.a"),
+        ("primed-domain", r"x'=1 /\ (\E i \in {x'} : r'=[a |-> i])"),
+    ] {
+        let folder = primed_record(name, step, "x=0")?;
+        for compat_tlc in [false, true] {
+            let mut request = folder.request(Strategy::Symbolic);
+            request.compat_tlc = compat_tlc;
+            let (status, row) = Folder::run(&request)?;
+            assert_eq!(status, Status::Violation, "{row:?}");
+            assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+            assert_eq!(row.get("depth"), Some(&Json::from(2_u64)));
+            folder.replay()?;
+            let file = std::fs::read_to_string(folder.file("word.json"))?;
+            let mut changed: serde_json::Value = serde_json::from_str(&file)?;
+            changed["states"][1]["values"]["x"] = serde_json::json!(0);
+            let source = Revision::new(folder.file("Model.tla"), folder.file("Model.cfg"));
+            assert!(symbolic::validate_trace(&source, &json(&changed), Replay::Default).is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn another_branch_cannot_supply_a_missing_primed_value() -> Checked {
+    let folder = primed_record(
+        "primed-missing",
+        r"(x'=0 \/ UNCHANGED <<r>>) /\ x'#0 /\ UNCHANGED <<r>>",
+        "x=0",
+    )?;
+    refused(
+        folder.check(Strategy::Symbolic)?,
+        "primed read before assignment: x",
+    );
+    Ok(())
+}
+
 /// A record layout the whole-values route takes, as it took the refused bind.
 const RECORD: &str = r#"---- MODULE Model ----
 VARIABLE r

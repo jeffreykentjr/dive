@@ -417,6 +417,12 @@ The report says `encoding: "whole-values"`. This applies to fresh searches of
 operator overrides; the type invariant must be configured and be a conjunct
 of Init.
 
+Within a branch of `Next`, a guard, assignment or bounded quantifier can
+read a primed variable after it has been assigned. For example,
+`x' = 1 /\ x' # 0 /\ r' = [a |-> x']` writes 1 to both `x` and the field
+`r.a`. An earlier `UNCHANGED <<x>>` supplies the current value of `x`.
+A read before assignment on its own branch is refused.
+
 ### Wide set domains
 
 ```sh
