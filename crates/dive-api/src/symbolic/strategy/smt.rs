@@ -134,6 +134,29 @@ impl Check<'_> {
         Ok(obligations.verdict(&reply.answers))
     }
 
+    /// A skipped invariant can invalidate a later witness even when that
+    /// witness satisfies the bounded query. Never publish that candidate.
+    fn replay(&self, row: &Row, trace: &Json) -> Result<bool, Error> {
+        use crate::trace::{Check as TraceCheck, Validation};
+
+        let replay = Replay::of(self.request.profile());
+        let failed =
+            |text: String| Error::Bug(format!("{}{}", validate::FAILED, validate::tail(&text)));
+        let value = validate::to_value(trace).map_err(failed)?;
+        let report =
+            validate::replay_report(self.revision, &value, replay, None).map_err(failed)?;
+        if let Validation::Invalid(failure) = &report.validation
+            && failure.check == TraceCheck::Invariant
+            && row
+                .get("skipped_invariants")
+                .is_some_and(|n| n != &Json::from(0_usize))
+        {
+            return Ok(false);
+        }
+        validate::accepted(&report).map_err(failed)?;
+        Ok(true)
+    }
+
     /// Reads the states of the counterexample at check `at`, replays them
     /// and reports them.
     fn counterexample(
@@ -186,14 +209,11 @@ impl Check<'_> {
             ending,
         };
         let trace = validate::candidate(self.revision, trace.to_json());
-        if let Err(report) =
-            validate::validate_trace(self.revision, &trace, Replay::of(self.request.profile()))
-        {
-            return Err(Error::Bug(format!(
-                "{}{}",
-                validate::FAILED,
-                validate::tail(&report)
-            )));
+        if !self.replay(&row, &trace)? {
+            return Ok(inconclusive(
+                row,
+                "independent replay found an earlier invariant failure outside the selected checks",
+            ));
         }
         row.insert("verdict", verdict);
         row.insert("depth", check.step + 1);

@@ -324,7 +324,7 @@ fn branch_filters_restrict_prefixes_but_deadlock_uses_the_original_relation() {
             .unwrap_or_else(|error| panic!("{error}"))
             .checks
     };
-    assert!(run(2, 2, 1).is_empty());
+    assert_eq!(run(2, 2, 1), []);
     let checks = run(1, 2, 2);
     assert_eq!(checks.len(), 1);
     assert_eq!(checks[0].question, Question::Deadlock);
@@ -342,8 +342,8 @@ fn invariant_filters_use_zero_based_depth_and_index() {
             .unwrap_or_else(|error| panic!("{error}"))
             .checks
     };
-    assert!(run((2, 0)).is_empty());
-    assert!(run((0, 1)).is_empty());
+    assert_eq!(run((2, 0)), []);
+    assert_eq!(run((0, 1)), []);
     let checks = run((2, 1));
     assert_eq!(checks.len(), 1);
     assert_eq!(checks[0].question, Question::Violation("Below".to_owned()));

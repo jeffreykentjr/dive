@@ -413,3 +413,65 @@ fn strategies_take_the_deadlock_flag() -> Checked {
     assert_eq!(status, 11, "{out}{err}");
     Ok(())
 }
+
+#[test]
+fn bounded_filters_describe_the_selected_prefixes_and_omitted_checks() -> Checked {
+    let folder = Directory::new("filters")?;
+    std::fs::write(
+        folder.0.join("Pick.tla"),
+        r"---- MODULE Pick ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == x' = x + 1
+Low == x < 1
+====
+",
+    )?;
+    std::fs::write(
+        folder.0.join("Pick.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT Low\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let run = |extra: &[&str]| {
+        let mut args = vec!["Pick.tla", "--strategy", "smt", "--path-bound", "2"];
+        args.extend(extra);
+        dive(&folder.0, &args)
+    };
+    let (code, out, err) = run(&[
+        "--transition-filter",
+        "0->0|1->0",
+        "--invariant-filter",
+        "0->state0",
+    ])?;
+    assert_eq!(code, 0, "{out}{err}");
+    let row: Value = serde_json::from_str(&out)?;
+    assert_eq!(row["verdict"], "bounded-safe");
+    assert_eq!(row["model_proved"], false);
+    assert_eq!(row["filtered"], true);
+    assert_eq!(row["initial_branches"], 1);
+    assert_eq!(row["next_branches"], 1);
+    assert_eq!(row["invariant_names"], json!(["Low"]));
+    assert_eq!(row["skipped_transitions"], 1);
+    assert_eq!(row["skipped_invariants"], 1);
+    assert_eq!(row["last_selected_step"], 1);
+    assert_eq!(row["transition_filter"], "0->0|1->0");
+    assert_eq!(row["invariant_filter"], "0->state0");
+
+    let (code, out, _) = run(&["--transition-filter", "0->00|00->0"])?;
+    assert_eq!(code, 3);
+    let row: Value = serde_json::from_str(&out)?;
+    assert_eq!(row["filtered"], true);
+    assert_eq!(
+        row["reason"],
+        "smt: transition filter excludes all initial branches"
+    );
+    for (key, bad) in [
+        ("--transition-filter", "["),
+        ("--invariant-filter", "a)|(?:b"),
+    ] {
+        let (code, _, err) = run(&[key, bad])?;
+        assert_eq!(code, 2);
+        assert!(err.contains(key), "{err}");
+    }
+    Ok(())
+}
