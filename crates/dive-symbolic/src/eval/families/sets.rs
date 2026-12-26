@@ -253,8 +253,8 @@ pub(crate) fn set_operand(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error>
     Ok(Members::new(members, Enumeration::Unique).into())
 }
 
-/// A set read by a subset comparison. A powerset can be enumerated
-/// here under the same bound as a finite binder.
+/// A set read by a subset comparison or a binary set operation. A
+/// powerset is enumerated under the same bound as a finite binder.
 pub(crate) fn subset_operand(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Error> {
     match value {
         Value::PowerSet(power) => ops::subset_choices(cx, &power.domain),

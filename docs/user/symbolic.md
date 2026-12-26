@@ -260,7 +260,9 @@ so is an `IF` between a set or function and a scalar.
 A quantifier or set builder may range over `SUBSET S` for a finite set of
 scalars `S`, even one that depends on the state, as in `\E S \in SUBSET
 who_is_on_bank[b]`: it walks every subset of the members `S` can have, each
-present where all its members are. A powerset of more than 12 possible
+present where all its members are. The same enumeration supports
+union, intersection and difference, for example `(SUBSET S) \ {{}}`
+for the nonempty subsets of `S`. A powerset of more than 12 possible
 members (4096 subsets), or of anything but a finite set of scalars, is
 refused by name.
 `\div` floors as `dive check` does, for a divisor of either sign; under
