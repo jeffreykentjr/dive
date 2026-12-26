@@ -10,7 +10,7 @@ use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::property::infer::FIELD_LIMIT;
 use crate::pyrepr::Key;
-use crate::value::{Atom, SparseFunction, SparseSpace, Value};
+use crate::value::{Atom, Members, SparseFunction, SparseSpace, Value};
 
 use super::structural;
 
@@ -50,6 +50,12 @@ pub(super) fn read(cx: &mut Cx<'_>, map: &SparseFunction, key: &Key) -> Result<V
     require(key.as_integer().is_some(), NON_INTEGER)?;
     let (missing, result) = match map.0.get(key) {
         Some((present, value)) => (cx.manager.not(present)?, value.clone()),
+        // An absent index still records a partial read. Match the
+        // position kind on the other branches so a guarded selection
+        // like x > 0 => x \in [i \in 1..x |-> {i}][x] can join them.
+        None if matches!(map.0.values().next(), Some((_, Value::Members(_)))) => {
+            (cx.manager.constant(true), Members::default().into())
+        }
         None => (cx.manager.constant(true), Atom::default().into()),
     };
     ops::partial(cx, &missing, "index outside finite function domain")?;
