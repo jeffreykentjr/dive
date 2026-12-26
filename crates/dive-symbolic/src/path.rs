@@ -1001,7 +1001,9 @@ pub fn check(
         let mut bound = match bind_path(manager, input, Some(&invariant.name), dialect, limits) {
             Ok(bound) => bound,
             Err(error) if error.is_unsupported() => {
-                refusal = Some(error);
+                // A later safety predicate may fail as a layout itself.
+                // Preserve the reason that the first candidate failed.
+                refusal.get_or_insert(error);
                 continue;
             }
             Err(error) => return Err(error),

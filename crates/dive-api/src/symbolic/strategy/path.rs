@@ -683,6 +683,44 @@ Partial == 1 \div x = 1
     }
 
     #[test]
+    fn symmetric_tuple_values_keep_all_labels_and_refuse_asymmetry() {
+        let folder = Folder::new("tuple-symmetry");
+        let source = r"---- MODULE PathControls ----
+EXTENDS Naturals, TLC
+CONSTANT P, First
+VARIABLES q, x
+Perms == Permutations(P)
+TypeOK == q \in P \X {1,2} /\ x \in 0..2
+Init == q \in P \X {1,2} /\ x = 0
+Next == \E a \in P : q' = <<a,3-q[2]>> /\ x<2 /\ x' = x+1
+Bad == x # 2
+Asym == q[1] # First
+====
+";
+        let cfg = "CONSTANTS P = {p1,p2,p3} First = p1\nINIT Init\nNEXT Next\nINVARIANT TypeOK\nSYMMETRY Perms\nCHECK_DEADLOCK FALSE\n";
+        folder.write(source, cfg);
+        let (status, row) = folder.query(vec![0, 1, 2], None);
+        assert_eq!(status, Status::Success, "{row:?}");
+        let Some(Json::Array(bounds)) = row.get("completed_bounds") else {
+            panic!("{row:?}");
+        };
+        let admitted: Vec<_> = bounds
+            .iter()
+            .map(|bound| int(bound.get("admitted_states")))
+            .collect();
+        assert_eq!(admitted, [6, 6, 6]);
+        folder.write(source, &format!("{cfg}INVARIANT Bad\n"));
+        let (status, row) = folder.query(vec![2], None);
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("path_depth"), Some(&Json::from(2_u64)));
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        folder.write(source, &format!("{cfg}INVARIANT Asym\n"));
+        let (status, row) = folder.query(vec![2], None);
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(reason(&row), "asymmetric Init, constraint or invariant");
+    }
+
+    #[test]
     fn refusals_before_binding_name_the_configuration() {
         let folder = Folder::new("refusals");
         // x = 2 is admitted and steps to 3, outside the layout and against
