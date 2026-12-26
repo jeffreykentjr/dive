@@ -1018,11 +1018,13 @@ fn compile_once(
         recfuns: HashMap::new(),
         primed_funs: std::collections::HashSet::new(),
         next_funs: std::collections::HashSet::new(),
+        late_actions: std::collections::HashSet::new(),
         open_funs: std::collections::HashSet::new(),
         reentered_funs: std::collections::HashSet::new(),
         fun_reads: HashMap::new(),
         recursive_action_predicate: false,
         instance_query_calls: false,
+        late_calls: false,
         composition: composition::State::Absent,
         frame: 0,
         frames: 0,
@@ -1096,6 +1098,11 @@ fn compile_once(
     {
         return Err(Error::unsupported(
             "recursive Boolean action predicates in a compiled plan with effects or unproved calls",
+        ));
+    }
+    if c.late_calls && c.effects.any {
+        return Err(Error::unsupported(
+            "a recursive definition capturing a value with calls in a plan with effects (M1 core)",
         ));
     }
     // An instance ENABLED query may read compiled calls only when no call
@@ -1242,6 +1249,9 @@ struct Compiler<'a> {
     /// is compiled), and plain variants whose compiled body reads primed
     /// variables. A call of one is never passed as a thunk.
     next_funs: std::collections::HashSet<u32>,
+    /// The lazy operands compiled functions use as actions: the function, and
+    /// the operand's index among a call's arguments.
+    late_actions: std::collections::HashSet<(u32, u32)>,
     /// The functions whose body is being compiled.
     open_funs: std::collections::HashSet<u32>,
     /// The open functions called from inside their own compilation, before
@@ -1256,6 +1266,9 @@ struct Compiler<'a> {
     /// Whether an `ENABLED` query in an instance reads a compiled call
     /// (`Node::Call`), whose body facts `Info` does not follow.
     instance_query_calls: bool,
+    /// A lazy capture calls a compiled function or runs a query: it can be
+    /// evaluated more than once, so the plan must have no effect.
+    late_calls: bool,
     /// Whether source-changing composition is present or being compiled.
     composition: composition::State,
     /// The runtime frame being compiled: a role's frame, a compiled
@@ -3096,6 +3109,7 @@ impl Compiler<'_> {
                     inner |= self.g_free(g, out, depth + 1, instance)?;
                 }
             }
+            GNode::LateAction { value, .. } => p(*value, out),
             GNode::Implies { lhs, rhs } => {
                 p(*lhs, out);
                 inner |= self.g_free(*rhs, out, depth + 1, instance)?;
@@ -4581,17 +4595,122 @@ impl Compiler<'_> {
     /// Compiles a lazy operand. It is evaluated inside a query too, so it
     /// must not share the caller's thunks of a step predicate's pair.
     fn late_operand(&mut self, f: impl FnOnce(&mut Self) -> Result<P, Error>) -> Result<P, Error> {
-        let step = std::mem::replace(&mut self.step, false);
-        let cache = std::mem::take(&mut self.def_cache);
-        let r = f(self);
-        self.step = step;
-        self.def_cache = cache;
-        let p = r?;
+        let p = self.beside_step(f)?;
         // Refuses an effect, which would be repeated.
         if self.info[p as usize].effect {
             return self.push(Node::Spec(p));
         }
         Ok(p)
+    }
+
+    /// Compiles what is not evaluated on a step predicate's pair.
+    fn beside_step<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let step = std::mem::replace(&mut self.step, false);
+        let cache = std::mem::take(&mut self.def_cache);
+        let r = f(self);
+        self.step = step;
+        self.def_cache = cache;
+        r
+    }
+
+    /// Compiles the lazy operand `value`, argument `arg` of a call of `fun`,
+    /// as an action too when `fun` uses it as one (`GNode::LateAction`).
+    /// Whether an unfinished function does is not known yet: then it may.
+    fn late_generator(
+        &mut self,
+        fun: u32,
+        arg: u32,
+        value: P,
+        f: impl FnOnce(&mut Self) -> Result<G, Error>,
+    ) -> Result<(), Error> {
+        let unfinished = self.lifts.iter().any(|l| l.fun == fun);
+        if !unfinished && !self.late_actions.contains(&(fun, arg)) {
+            return Ok(());
+        }
+        // An operand passed on: the search goes on in the caller's caller.
+        if let Some(&Node::Late { arg: passed, .. }) = self.code.nodes.get(value as usize) {
+            if let Some(l) = self.lifts.last()
+                && (l.fun, passed) != (fun, arg)
+            {
+                let caller = l.fun;
+                self.late_actions.insert((caller, passed));
+            }
+            return Ok(());
+        }
+        // An effect would be repeated; its value is refused.
+        if self.info[value as usize].effect || self.code.late_actions.contains_key(&value) {
+            return Ok(());
+        }
+        let g = self.beside_step(f)?;
+        if !matches!(self.code.gnodes.get(g as usize), Some(GNode::Guard(_))) {
+            self.code.late_actions.insert(value, g);
+        }
+        Ok(())
+    }
+
+    /// Whether `slot` of `env` belongs to a frame outside the innermost
+    /// lifted function, which reads it as a capture.
+    fn outside_lift(&self, env: usize, slot: usize) -> bool {
+        self.lifts.last().is_some_and(|l| env < l.floor)
+            || matches!(self.envs[env].slots.get(slot), Some(Sb::Enclosing { .. }))
+    }
+
+    /// Whether `env` is a lexical environment of the innermost lifted
+    /// function's definition.
+    fn encloses(&self, env: usize) -> bool {
+        let mut at = self.lifts.last().and_then(|l| l.parent);
+        while let Some(e) = at {
+            if e == env {
+                return true;
+            }
+            at = self.envs[e].parent;
+        }
+        false
+    }
+
+    /// The local `r` used as an action.
+    fn g_local(&mut self, r: LocalRef, env: usize) -> Result<G, Error> {
+        let fe = self.frame_env(env, r.up)?;
+        let slot = r.slot.index();
+        let binding = self.envs[fe].slots.get(slot).cloned();
+        let outside = self.outside_lift(fe, slot);
+        // An expression of an enclosing definition is inlined; one of its
+        // caller has no meaning here, but its capture has.
+        let inlined = match binding {
+            Some(Sb::Arg { env, .. } | Sb::LetVal { env, .. }) => !outside || self.encloses(env),
+            _ => false,
+        };
+        let late = !inlined
+            && (matches!(binding, Some(Sb::Late { .. }))
+                || (outside && self.late_capture(fe, slot)));
+        match binding {
+            Some(Sb::Arg {
+                expr, env: aenv, ..
+            }) if !late => {
+                self.stats.by_name += 1;
+                self.g(expr, aenv)
+            }
+            Some(Sb::LetVal { def, env: lenv, .. }) if !late => {
+                let body = self.ir.def(def).body;
+                self.g(body, lenv)
+            }
+            _ => {
+                let value = self.local(r, env, Mode::Plain)?;
+                if let Some(&Node::Late { arg, .. }) = self.code.nodes.get(value as usize)
+                    && let Some(l) = self.lifts.last()
+                {
+                    let fun = l.fun;
+                    self.late_actions.insert((fun, arg));
+                    // The operand can have several successors.
+                    self.branch();
+                    return Ok(self.gpush(GNode::LateAction { arg, value }));
+                }
+                self.guard(value)
+            }
+        }
     }
 
     /// A reference, inside a lifted function, to a local of an enclosing
@@ -4716,7 +4835,9 @@ impl Compiler<'_> {
                 } else {
                     self.local(r, parent, mode)?
                 };
-                if self.info[v as usize].calls {
+                if late {
+                    self.late_calls |= self.info[v as usize].calls;
+                } else if self.info[v as usize].calls {
                     return Err(Error::unsupported(
                         "a recursive definition capturing a value with unproved recursive calls (M1 core)",
                     ));
@@ -4727,6 +4848,11 @@ impl Compiler<'_> {
                     self.stats.speculative += 1;
                     self.push(Node::Spec(v))?
                 };
+                if late {
+                    #[allow(clippy::cast_possible_truncation, reason = "frame slots are u32")]
+                    let arg = ps.len() as u32;
+                    self.late_generator(fun, arg, v, |c| c.g_local(r, parent))?;
+                }
                 ps.push(v);
             }
         }
@@ -5920,6 +6046,13 @@ impl Compiler<'_> {
             Some(fun) => fun,
             None => self.fun(d, env, mode, late)?,
         };
+        for (i, a) in (0u32..).zip(args) {
+            if late.checked_shr(i).is_some_and(|bits| bits & 1 != 0)
+                && let Arg::Expr { expr, .. } = a
+            {
+                self.late_generator(fun, i, ps[i as usize], |c| c.g(*expr, env))?;
+            }
+        }
         self.fun_call(d, fun, ps, env)
     }
 
@@ -7055,22 +7188,7 @@ impl Compiler<'_> {
                 }
                 self.g_apply_op(&op, args, e, env, aenv)
             }
-            Expr::Local(r) => {
-                let fe = self.frame_env(env, r.up)?;
-                match self.envs[fe].slots.get(r.slot.index()).cloned() {
-                    Some(Sb::Arg {
-                        expr, env: aenv, ..
-                    }) => {
-                        self.stats.by_name += 1;
-                        self.g(expr, aenv)
-                    }
-                    Some(Sb::LetVal { def, env: lenv, .. }) => {
-                        let body = self.ir.def(def).body;
-                        self.g(body, lenv)
-                    }
-                    _ => self.guard_expr(e, env),
-                }
-            }
+            Expr::Local(r) => self.g_local(*r, env),
             _ => self.guard_expr(e, env),
         }
     }
@@ -7081,44 +7199,35 @@ impl Compiler<'_> {
         if self.lifts.is_empty() {
             return Ok(None);
         }
-        let floor = self.lifts.last().map_or(0, |l| l.floor);
         let (mut e, mut env) = (e, env);
-        // The first local outside the function being compiled: its capture
-        // stands for whatever it leads to there.
-        let mut captured = None;
         loop {
             match self.ir.node(e).expr {
                 Expr::Label { body, .. } | Expr::Selected(body) => e = body,
                 Expr::Local(r) => {
                     let fe = self.frame_env(env, r.up)?;
-                    let slot = self.envs[fe].slots.get(r.slot.index());
-                    if captured.is_none()
-                        && (fe < floor || matches!(slot, Some(Sb::Enclosing { .. })))
-                    {
-                        captured = Some((r, env));
-                    }
-                    let (mut at, mut slot) = (fe, r.slot.index());
-                    while let Some(&Sb::Enclosing { env, slot: s }) = self.envs[at].slots.get(slot)
-                    {
-                        (at, slot) = (env, s);
-                    }
-                    match self.envs[at].slots.get(slot) {
-                        Some(Sb::Late { .. }) => {
-                            let (r, env) = captured.unwrap_or((r, env));
-                            let p = self.local(r, env, Mode::Plain)?;
-                            return Ok(match self.code.nodes.get(p as usize) {
-                                Some(Node::Late { arg, .. }) => Some(*arg),
-                                _ => None,
-                            });
-                        }
+                    let slot = r.slot.index();
+                    // A capture stands for whatever the local leads to.
+                    let late = self.outside_lift(fe, slot) && self.late_capture(fe, slot);
+                    match self.envs[fe].slots.get(slot) {
+                        _ if late => {}
+                        Some(Sb::Late { .. }) => {}
                         Some(&Sb::Arg {
                             expr, env: aenv, ..
-                        }) => (e, env) = (expr, aenv),
+                        }) => {
+                            (e, env) = (expr, aenv);
+                            continue;
+                        }
                         Some(&Sb::LetVal { def, env: lenv, .. }) => {
                             (e, env) = (self.ir.def(def).body, lenv);
+                            continue;
                         }
                         _ => return Ok(None),
                     }
+                    let p = self.local(r, env, Mode::Plain)?;
+                    return Ok(match self.code.nodes.get(p as usize) {
+                        Some(Node::Late { arg, .. }) => Some(*arg),
+                        _ => None,
+                    });
                 }
                 _ => return Ok(None),
             }

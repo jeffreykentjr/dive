@@ -132,6 +132,70 @@ R(n, p) == IF n = 0 THEN Op(p) ELSE R(n - 1, p)",
         "R(2, x')"
     ),
     holds!(
+        "RecursiveTargetLet",
+        r"Op(p) == LET v == p
+             f[n \in 0..1] == IF n = 0 THEN ENABLED (v = 1 /\ x' = 1) ELSE f[n - 1]
+         IN  f[1]",
+        "Op(LET w == x' IN w)"
+    ),
+    // The captured operand runs a query of its own.
+    holds!(
+        "RecursiveActionQuery",
+        r"Op(p) == LET RECURSIVE L(_)
+             L(m) == IF m = 0 THEN ENABLED p ELSE L(m - 1)
+         IN  L(1)",
+        r"Op(x' = 1 /\ ENABLED (x' = 2))"
+    ),
+    // The operand is the query's action, and assigns.
+    holds!(
+        "RecursiveAction",
+        r"RECURSIVE R(_, _)
+R(n, p) == IF n = 0 THEN ENABLED p ELSE R(n - 1, p)",
+        "R(2, x' = 1)"
+    ),
+    fails!(
+        "RecursiveActionConflict",
+        r"RECURSIVE R(_, _)
+R(n, p) == IF n = 0 THEN ENABLED p ELSE R(n - 1, p)",
+        r"R(2, x' = 1 /\ y' = 0 /\ x' = 2)"
+    ),
+    holds!(
+        "RecursiveActionBox",
+        r"RECURSIVE R(_, _)
+R(n, p) == IF n = 0 THEN ENABLED [p]_x ELSE R(n - 1, p)",
+        r"R(2, (x' = 1 /\ y' = 0 /\ ENABLED (x' = 2 /\ y' = 1 /\ x' = 1)))"
+    ),
+    // The caller's frame holds `i` while the callee's items are pending.
+    holds!(
+        "RecursiveActionTwice",
+        r"RECURSIVE R(_, _)
+R(n, p) == IF n = 0 THEN \E k \in 1..2 : ENABLED (p /\ x' > k /\ p /\ k = 1) ELSE R(n - 1, p)",
+        r"R(2, \E i \in 0..2 : x' = i)"
+    ),
+    holds!(
+        "RecursiveActionPassedOn",
+        r"RECURSIVE R(_, _), S(_, _, _)
+R(n, p) == IF n = 0 THEN ENABLED (p /\ y' = 2) ELSE S(n - 1, x, p /\ x' > 0)
+S(n, a, q) == R(n, q)",
+        r"R(2, x' \in 0..2)"
+    ),
+    holds!(
+        "RecursiveActionFunction",
+        r"Op(p) == LET f[n \in 0..2] == IF n = 0 THEN ENABLED (p /\ x' > 1) ELSE f[n - 1]
+         IN  f[2]",
+        r"Op(x' \in 0..2)"
+    ),
+    holds!(
+        "RecursiveActionCapture",
+        r"Op(q) == LET v == q /\ y' = 0
+             RECURSIVE L(_)
+             L(m) == IF m = 0 THEN ENABLED (v /\ x' > 1) ELSE L(m - 1)
+         IN  L(1)
+RECURSIVE R(_, _)
+R(n, p) == IF n = 0 THEN Op(p /\ x' # 0) ELSE R(n - 1, p)",
+        r"R(2, x' \in 0..2)"
+    ),
+    holds!(
         "LetInQuery",
         r"Op(p) == LET v == p IN ENABLED (x' \in 0..2 /\ v = 2)",
         "Op([k |-> x'].k)"

@@ -11,7 +11,7 @@ use crate::int::{IntMode, IntOp};
 use crate::memo::{MAX_KEY, Memo};
 use crate::node::{Kind, View};
 use crate::opts::Opts;
-use crate::plan::{Arith, Bind, Cmp, Code, LibArg, Node, P, Quant, SetOp, StdFn, Update};
+use crate::plan::{Arith, Bind, Cmp, Code, G, LibArg, Node, P, Quant, SetOp, StdFn, Update};
 use crate::store::Store;
 
 /// The refusal for comparing a function, or a set of functions, over an
@@ -2192,10 +2192,14 @@ impl Machine {
 
     /// The call with lazy operands whose frame is current.
     fn activation(&self) -> Result<Activation, Error> {
+        self.activation_at(self.base)
+    }
+
+    fn activation_at(&self, base: usize) -> Result<Activation, Error> {
         self.activations
             .iter()
             .rev()
-            .find(|a| a.base == self.base)
+            .find(|a| a.base == base)
             .copied()
             .ok_or_else(|| Error::internal("a lazy operand outside its call"))
     }
@@ -2235,6 +2239,27 @@ impl Machine {
         Ok(v)
     }
 
+    /// The generator of the lazy operand `arg` of the call running in the
+    /// frame `base`, and the frame it runs in: that of the caller which wrote
+    /// the operand, when several calls passed it on. `None` when it only
+    /// tests.
+    pub(crate) fn late_action(
+        &self,
+        code: &Code,
+        mut base: usize,
+        mut arg: u32,
+    ) -> Result<Option<(usize, G)>, Error> {
+        loop {
+            let a = self.activation_at(base)?;
+            let p = Self::operand(code, a.call, arg)?;
+            base = a.caller;
+            match code.nodes.get(p as usize) {
+                Some(Node::Late { arg: next, .. }) => arg = *next,
+                _ => return Ok(code.late_actions.get(&p).map(|&g| (base, g))),
+            }
+        }
+    }
+
     /// The variable `x` when the lazy operand is `x'` itself, possibly
     /// passed on through several calls.
     pub(crate) fn late_variable(
@@ -2248,7 +2273,15 @@ impl Machine {
                 Ok(a) => a,
                 Err(e) => break Err(e),
             };
-            match Self::operand(code, a.call, arg).map(|p| code.nodes.get(p as usize)) {
+            let operand = Self::operand(code, a.call, arg).map(|mut p| {
+                loop {
+                    match code.nodes.get(p as usize) {
+                        Some(Node::Scope { body, .. } | Node::Memo { body, .. }) => p = *body,
+                        node => break node,
+                    }
+                }
+            });
+            match operand {
                 Ok(Some(Node::Primed(var))) => break Ok(Some(*var)),
                 Ok(Some(Node::Late { arg: next, .. })) => {
                     self.base = a.caller;

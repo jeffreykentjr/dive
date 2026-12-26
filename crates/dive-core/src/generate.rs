@@ -79,6 +79,9 @@ pub(crate) enum Item {
     /// `<<A>>_v`'s `CHANGED v`: `v = v'`, which must be false, and the
     /// `GNode::StepAngle` it comes from.
     Changed(P, G),
+    /// The items after it belong to the frame at this base: a lazy operand
+    /// used as an action has been generated in its caller's.
+    Frame(u32),
 }
 
 /// A node of the continuation stack.
@@ -298,10 +301,16 @@ impl Machine {
                 }
                 Item::Unch { g, from } => return self.unchanged(code, g, from, c.next, sink),
                 Item::Changed(same, g) => {
-                    let free = c.next == NONE && self.free_subscript(code, g)?;
+                    let free = self.last(c.next) && self.free_subscript(code, g)?;
                     if !free && !self.changed(code, same)? {
                         return Ok(());
                     }
+                }
+                Item::Frame(base) => {
+                    let old = std::mem::replace(&mut self.base, base as usize);
+                    let r = self.cont(code, c.next, sink);
+                    self.base = old;
+                    return r;
                 }
                 Item::Under { g, vals } => {
                     let binds = forall_binds(code, g)?;
@@ -336,32 +345,51 @@ impl Machine {
         }
     }
 
+    /// Whether no item is pending from `acts` on.
+    fn last(&self, mut acts: u32) -> bool {
+        while let Some(&ContNode {
+            item: Item::Frame(_),
+            next,
+        }) = self.conts.get(acts as usize)
+        {
+            acts = next;
+        }
+        acts == NONE
+    }
+
     /// Whether generator node `g` only tests: a guard, or a conjunction,
     /// `\A`, `IF`, `CASE`, `=>`, label test or `LET`/operator scope of such
     /// nodes. Its rule continues at most once, with the state unchanged, so
     /// [`Self::holds`] can run it without the continuation. Not under a
     /// debugger, which observes each step.
     fn plain(&self, code: &Code, g: G) -> bool {
-        if self.debugger.is_some() {
-            return false;
-        }
+        self.debugger.is_none() && self.plain_at(code, g, self.base)
+    }
+
+    /// [`Self::plain`] for a node of the frame at `base`.
+    fn plain_at(&self, code: &Code, g: G, base: usize) -> bool {
         match code.gnodes.get(g as usize) {
             Some(GNode::Guard(_) | GNode::LabelGuard(..)) => true,
             Some(GNode::Conj(items) | GNode::LabelArm(items, _)) => {
-                items.iter().all(|&(gi, _)| self.plain(code, gi))
+                items.iter().all(|&(gi, _)| self.plain_at(code, gi, base))
             }
             Some(
                 GNode::Forall { body, .. }
                 | GNode::Scope { body, .. }
                 | GNode::Implies { rhs: body, .. },
-            ) => self.plain(code, *body),
+            ) => self.plain_at(code, *body, base),
             Some(GNode::If { then, other, .. }) => {
-                self.plain(code, *then) && self.plain(code, *other)
+                self.plain_at(code, *then, base) && self.plain_at(code, *other, base)
             }
             Some(GNode::Case { arms, other }) => {
-                arms.iter().all(|&(_, gi)| self.plain(code, gi))
-                    && other.is_none_or(|o| self.plain(code, o))
+                arms.iter().all(|&(_, gi)| self.plain_at(code, gi, base))
+                    && other.is_none_or(|o| self.plain_at(code, o, base))
             }
+            Some(GNode::LateAction { arg, .. }) => match self.late_action(code, base, *arg) {
+                Ok(Some((base, g))) => self.plain_at(code, g, base),
+                Ok(None) => true,
+                Err(_) => false,
+            },
             _ => false,
         }
     }
@@ -376,6 +404,15 @@ impl Machine {
         }
         match code.gnodes.get(g as usize) {
             Some(GNode::Guard(p)) => self.eval_bool(code, *p),
+            Some(GNode::LateAction { arg, value }) => {
+                let Some((base, g)) = self.late_action(code, self.base, *arg)? else {
+                    return self.eval_bool(code, *value);
+                };
+                let old = std::mem::replace(&mut self.base, base);
+                let r = self.holds(code, g, sink);
+                self.base = old;
+                r
+            }
             Some(GNode::LabelGuard(p, test)) => {
                 if self.fuel == u64::MAX && self.debugger.is_none() && sink.exhaustive() {
                     self.label_matches(code, *p, *test)
@@ -538,6 +575,12 @@ impl Machine {
                     }
                 }
                 Item::Unch { g, from } => return self.unchanged(code, g, from, c.next, sink),
+                Item::Frame(base) => {
+                    let old = std::mem::replace(&mut self.base, base as usize);
+                    let r = self.fast(code, c.next, sink);
+                    self.base = old;
+                    return r;
+                }
                 Item::Changed(same, _) => {
                     if !self.changed(code, same)? {
                         return Ok(());
@@ -895,6 +938,23 @@ impl Machine {
                     .and_then(|var| arms.get(usize::from(var)))
                     .unwrap_or(other);
                 self.gen_node(code, *arm, acts, sink)
+            }
+            GNode::LateAction { arg, value } => {
+                let Some((base, g)) = self.late_action(code, self.base, *arg)? else {
+                    return if self.eval_bool(code, *value)? {
+                        self.cont(code, acts, sink)
+                    } else {
+                        Ok(())
+                    };
+                };
+                let mark = self.conts.len();
+                #[allow(clippy::cast_possible_truncation, reason = "frame slots are u32")]
+                let head = self.push_cont(Item::Frame(self.base as u32), acts);
+                let old = std::mem::replace(&mut self.base, base);
+                let r = self.gen_node(code, g, head, sink);
+                self.base = old;
+                self.conts.truncate(mark);
+                r
             }
             GNode::Assign { var, rhs } => {
                 let cur = self

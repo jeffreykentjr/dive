@@ -316,6 +316,8 @@ pub(crate) fn reachable(plan: &crate::plan::Plan) -> Vec<Instruction> {
                         }
                         Node::Call { fun, args } => {
                             values.extend(args.iter().copied());
+                            generators
+                                .extend(args.iter().filter_map(|p| plan.code.late_actions.get(p)));
                             if let Some(fun) = plan.code.funs.get(*fun as usize) {
                                 values.push(fun.body);
                             }
@@ -389,6 +391,7 @@ pub(crate) fn reachable(plan: &crate::plan::Plan) -> Vec<Instruction> {
                             generators.extend(arms.iter().copied());
                             generators.push(*other);
                         }
+                        GNode::LateAction { value, .. } => values.push(*value),
                         GNode::Implies { lhs, rhs } => {
                             values.push(*lhs);
                             generators.push(*rhs);

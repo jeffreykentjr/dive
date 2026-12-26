@@ -384,7 +384,9 @@ call, is `Maybe`. Folding keeps the expression's value.
   query it stands for its expression and reads the query's successor. The
   body evaluates it in the caller's frame, and keeps the value only for the
   query the call was made in. `p = e` assigns `x` when `p` is `x'` passed
-  through (`GNode::LateTarget`).
+  through (`GNode::LateTarget`). An argument that is the query's action, as in
+  `ENABLED p`, generates in the caller's frame, so that it can assign
+  variables (`GNode::LateAction`, `Code::late_actions`).
 - **Nested recursive definitions.** A recursive `LET` operator is
   lambda-lifted. Its references to enclosing locals become captures, passed by
   every call after the arguments and by the recursive calls inside it

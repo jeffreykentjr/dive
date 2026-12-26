@@ -6,6 +6,8 @@
 //! operator applications are inlined, with their arguments substituted,
 //! cached in thunk slots, or re-evaluated by name.
 
+use std::collections::HashMap;
+
 use crate::handle::Handle;
 
 /// A value node id.
@@ -508,6 +510,16 @@ pub enum GNode {
         /// The test.
         other: G,
     },
+    /// A lazy operand ([`Node::Late`]) used as an action: the caller's
+    /// expression generates in the caller's frame, so that it can assign
+    /// variables.
+    LateAction {
+        /// The operand's index among the call's arguments.
+        arg: u32,
+        /// The operand as a value: a guard when [`Code::late_actions`] has
+        /// no generator for it.
+        value: P,
+    },
     /// `x' \in S` where TLC's `elements()` of `S` may list an element more
     /// than once (a lazy union): `raw`
     /// reproduces TLC's multiplicity, and the run refuses when it differs
@@ -687,6 +699,9 @@ pub struct Code {
     pub funs: Vec<Fun>,
     /// Memo sites.
     pub sites: Vec<MemoSite>,
+    /// The generators of the lazy operands a callee uses as actions
+    /// ([`GNode::LateAction`]), by the operand's value node.
+    pub late_actions: HashMap<P, G>,
 }
 
 /// An initial predicate or next-state action.
