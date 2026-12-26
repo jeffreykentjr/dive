@@ -572,6 +572,35 @@ where
     Ok(())
 }
 
+/// Pairs with different integer first components are unequal in both
+/// profiles. The second components only need a common scalar kind within
+/// each group sharing a first component. Check every alternative, including
+/// the member being sought, before comparing whole keys by identity.
+pub(crate) fn comparable_elements(groups: &[&OrderedMap<Key, Bdd>]) -> Result<(), Error> {
+    let Err(error) = comparable(groups.iter().map(|group| group.keys())) else {
+        return Ok(());
+    };
+    let mut seconds = HashMap::new();
+    for key in groups.iter().flat_map(|group| group.keys()) {
+        let Key::Tuple(fields) = key else {
+            return Err(error);
+        };
+        let [Key::Int(first), second] = fields.as_slice() else {
+            return Err(error);
+        };
+        let kind = match second {
+            Key::Str(_) => Kind::Str,
+            Key::Bool(_) => Kind::Bool,
+            Key::Int(_) => Kind::Int,
+            _ => return Err(error),
+        };
+        if *seconds.entry(first).or_insert(kind) != kind {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
 /// The keys of `left`, then the new ones of `right`: the Python engine's
 /// `merged_keys`.
 ///
@@ -945,7 +974,7 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
             let (Value::Members(set), Value::Atom(atom)) = (space, value) else {
                 return Err(Error::refusal("membership kind"));
             };
-            comparable([atom.0.keys(), set.items.keys()])?;
+            comparable_elements(&[&atom.0, &set.items])?;
             // The Python engine reads each term through `boolean`, which
             // every dialect leaves alone on a Boolean expression.
             let absent = cx.manager.constant(false);

@@ -1137,7 +1137,7 @@ pub fn set_enum(
             out.insert(key.clone(), merged);
         }
     }
-    ops::comparable([out.keys()])?;
+    ops::comparable_elements(&[&out])?;
     Ok(Members::new(out, Enumeration::Reducible).into())
 }
 
@@ -2329,7 +2329,7 @@ pub fn builtin(
             let (Value::Members(left), Value::Members(right)) = (&a, &b) else {
                 return Err(Error::refusal("set operation kind"));
             };
-            ops::comparable([left.items.keys(), right.items.keys()])?;
+            ops::comparable_elements(&[&left.items, &right.items])?;
             let absent = cx.manager.constant(false);
             let mut items = OrderedMap::new();
             for key in ops::merged_keys(&left.items, &right.items) {
