@@ -426,7 +426,9 @@ invariant immediately with exit 12.
   In `Step(n) == x' = n \/ x' = n \/ Step(n + 1)` both copies count toward
   the generated states until a violation stops checking. Core follows this
   direct tail call up to the evaluation depth limit without nesting calls
-  on the host stack. If checking the remaining disjunct reaches the limit,
+  on the host stack. `dive validate-trace` checks the step against the
+  recursive predicate, even when the step uses an argument for the first time.
+  If checking the remaining disjunct reaches the limit,
   Core reports `unsupported` ([D-069](../tlc-differences.md#d-069-a-self-referential-substitution-that-never-stops)).
 - LET-bound recursive functions used through `f[arg]` keep their enclosing
   values across recursive and repeated calls, including `INSTANCE`
