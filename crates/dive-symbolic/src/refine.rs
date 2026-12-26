@@ -485,7 +485,11 @@ pub fn recheck(
     previous: Option<&Bound>,
     keep_layers: bool,
 ) -> Result<(Row, Option<Trace>), Error> {
-    let Some(previous) = previous else {
+    cx.model.doc.require_unconstrained_actions()?;
+    // Rejected emissions in an earlier search contribute to its counts
+    // even when both revisions agree on every accepted transition.
+    let Some(previous) = previous.filter(|prior| prior.model.doc.action_constraints.is_empty())
+    else {
         return if keep_layers {
             refined_layers(cx, None)
         } else {

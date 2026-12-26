@@ -107,6 +107,9 @@ fn full_group(declaration: &Symmetry) -> bool {
 )]
 fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), Error> {
     let doc = request.input;
+    if doc.symmetry.is_some() {
+        doc.require_unconstrained_actions()?;
+    }
     let env = Env::default();
     let unassigned = Assigned::new();
 
