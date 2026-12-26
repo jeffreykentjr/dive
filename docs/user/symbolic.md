@@ -347,9 +347,12 @@ dive check Receipts.tla --strategy symbolic --workers 4 --output json
 ```
 
 `--workers N` uses up to N threads for each bit-level forward image.
-Choose 1 through 8 (default 1). Whole-value searches and direct induction
-use one thread. With several threads the computed cache may grow to four
-times the size it has with one, so a large model holds more memory.
+Choose 1 through 8 (default 1). With several threads the computed cache
+may grow to four times the size it has with one, so a large model holds
+more memory. Whole-value searches, direct induction, predicate verification
+and property proofs run on one worker. When you ask for several, those
+checks report `"workers_used": 1`. A bit-level search can choose a different
+width for each image and omits the field.
 
 A completed search reports exact `distinct` and `generated` counts and the
 breadth-first `depth`, as Core does. `generated` counts every initial state
@@ -743,7 +746,7 @@ status table are interchangeable, compiled for an eligible packed layout of
 whole values when the bit layout refuses the model. The row's `strategy`
 field names the choice. `--workers` sets the worker count for compiled
 search or Core. If `auto` picks symbolic or occupancy, the search uses one
-thread.
+worker and reports `"workers_used": 1` when you asked for several.
 
 When no finite strategy admits the model, or the one it picked then refuses
 it or outgrows its decision-diagram node budget, `auto` prints
