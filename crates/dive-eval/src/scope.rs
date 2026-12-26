@@ -240,12 +240,66 @@ impl Evaluator {
         self.native_operator_value(&value, work)
     }
 
+    /// A standard integer comparison captured in a split operator slot.
+    /// Captured definitions and configured targets remain opaque.
+    ///
+    /// # Errors
+    /// A foreign scope or an invalid definition index.
+    pub fn split_comparison(
+        &self,
+        scope: &Scope,
+        local: LocalRef,
+    ) -> Result<Option<dive_ir::StdOp>> {
+        use dive_ir::StdOp;
+        self.validate_scope(scope)?;
+        let Some(Sv::Op(value)) = scope
+            .env
+            .frame_up(local.up)
+            .and_then(|frame| frame.slots.get(local.slot.index()))
+        else {
+            return Ok(None);
+        };
+        let mut work = usize::MAX;
+        self.unconfigured_native(value, &mut work, |op| {
+            matches!(
+                op,
+                StdOp::IntegersLt
+                    | StdOp::NaturalsLt
+                    | StdOp::IntegersGt
+                    | StdOp::NaturalsGt
+                    | StdOp::IntegersGeq
+                    | StdOp::NaturalsGeq
+                    | StdOp::IntegersLeq
+                    | StdOp::NaturalsLeq
+            )
+        })
+    }
+
     fn native_operator_value(
         &self,
         value: &crate::env::OpVal,
         work: &mut usize,
     ) -> Result<Option<dive_ir::StdOp>> {
         use dive_ir::StdOp;
+        self.unconfigured_native(value, work, |op| {
+            matches!(
+                op,
+                StdOp::IntegersPlus
+                    | StdOp::NaturalsPlus
+                    | StdOp::SequencesLen
+                    | StdOp::SequencesHead
+                    | StdOp::SequencesAppend
+                    | StdOp::FiniteSetsCardinality
+            )
+        })
+    }
+
+    fn unconfigured_native(
+        &self,
+        value: &crate::env::OpVal,
+        work: &mut usize,
+        allowed: fn(dive_ir::StdOp) -> bool,
+    ) -> Result<Option<dive_ir::StdOp>> {
         let native = match value {
             crate::env::OpVal::Std(op) => *op,
             crate::env::OpVal::Def {
@@ -270,15 +324,7 @@ impl Evaluator {
             }
             _ => return Ok(None),
         };
-        if !matches!(
-            native,
-            StdOp::IntegersPlus
-                | StdOp::NaturalsPlus
-                | StdOp::SequencesLen
-                | StdOp::SequencesHead
-                | StdOp::SequencesAppend
-                | StdOp::FiniteSetsCardinality
-        ) {
+        if !allowed(native) {
             return Ok(None);
         }
         // Native values, like user Def values, do not retain configured origin.

@@ -140,9 +140,9 @@ pub(crate) fn role(
     expr: ExprId,
     scope: &dive_eval::Scope,
 ) -> Result<Role, String> {
-    let substs = role_substs(model, &name, scope)?;
+    let mut substs = role_substs(model, &name, scope)?;
     let def = scope.def();
-    let slots = split_slots(model, scope, def, 0)?;
+    let slots = split_slots(model, scope, def, 0, &mut substs)?;
     // A `LET` operator or `LAMBDA` that splitting inlined runs in its own
     // frame inside the frames of its lexical parents; their split slots come
     // along, outermost first.
@@ -153,7 +153,7 @@ pub(crate) fn role(
         model.ir.def(inner).scope
     {
         up += 1;
-        outer.push((parent, split_slots(model, scope, parent, up)?));
+        outer.push((parent, split_slots(model, scope, parent, up, &mut substs)?));
         inner = parent;
     }
     outer.reverse();
@@ -174,6 +174,7 @@ fn split_slots(
     scope: &dive_eval::Scope,
     def: dive_ir::DefId,
     up: u32,
+    substs: &mut Vec<RoleSubst>,
 ) -> Result<Vec<(Slot, Value)>, String> {
     let n = model.ir.def(def).frame.len();
     let mut slots = Vec::new();
@@ -184,7 +185,23 @@ fn split_slots(
         if is_let_slot(model, def, slot) {
             continue;
         }
-        let view = model.evaluator.scope_slot(scope, LocalRef { up, slot });
+        let local = LocalRef { up, slot };
+        let view = model.evaluator.scope_slot(scope, local);
+        if matches!(view, SlotView::Other)
+            && model
+                .ir
+                .def(def)
+                .params
+                .get(i)
+                .is_some_and(|param| param.arity == 2)
+            && let Some(op) = model
+                .evaluator
+                .split_comparison(scope, local)
+                .map_err(|e| e.to_string())?
+        {
+            substs.push(RoleSubst::Comparison { def, slot, op });
+            continue;
+        }
         if let Some(v) = slot_value(model, view)? {
             slots.push((slot, v));
         }

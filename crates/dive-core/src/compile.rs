@@ -111,14 +111,22 @@ pub struct Role {
     /// first: each enclosing definition with the slots splitting bound in
     /// it. Empty for a top-level definition.
     pub outer: Vec<(DefId, Vec<(Slot, Value)>)>,
-    /// The `INSTANCE` substitutions active where splitting found the role
-    /// (it found it inside an instantiated definition).
+    /// Active `INSTANCE` substitutions and operator arguments bound by splitting.
     pub substs: Vec<RoleSubst>,
 }
 
-/// An `INSTANCE` substitution active at a split role.
+/// A substitution or operator argument active at a split role.
 #[derive(Clone, Debug)]
 pub enum RoleSubst {
+    /// An integer comparison passed to a binary parameter before splitting.
+    Comparison {
+        /// The enclosing definition that declares the parameter.
+        def: DefId,
+        /// The parameter's frame slot.
+        slot: Slot,
+        /// The unmodified standard comparison.
+        op: StdOp,
+    },
     /// An operator bound to an uncaptured top-level definition.
     Operator {
         /// The substituted declaration.
@@ -2903,6 +2911,31 @@ impl Compiler<'_> {
         Ok(())
     }
 
+    /// Restore operator actuals in their lexical frames. Standard
+    /// comparisons have no captured environment of their own.
+    fn bind_comparisons(
+        &mut self,
+        env: usize,
+        frame: DefId,
+        substs: &[RoleSubst],
+    ) -> Result<(), Error> {
+        for subst in substs {
+            if let RoleSubst::Comparison { def, slot, op } = subst
+                && *def == frame
+            {
+                let binding = self.envs[env]
+                    .slots
+                    .get_mut(slot.index())
+                    .ok_or_else(|| Error::internal("a split comparison outside its frame"))?;
+                *binding = Sb::OpArg {
+                    op: OpRef::Std(*op),
+                    env,
+                };
+            }
+        }
+        Ok(())
+    }
+
     /// Only split action parameters can use definition bodies in place
     /// of evaluated slots. Other bindings always get flat presets.
     fn bind_role_slots(
@@ -2970,6 +3003,7 @@ impl Compiler<'_> {
         {
             let env = self.new_env(def, parent);
             self.bind_role_slots(env, slots, split, &mut preset)?;
+            self.bind_comparisons(env, def, &r.substs)?;
             frames.push((env, def));
             parent = Some(env);
         }
@@ -2984,6 +3018,7 @@ impl Compiler<'_> {
         self.substs.clear();
         for rs in &r.substs {
             let entry = match rs {
+                RoleSubst::Comparison { .. } => continue,
                 RoleSubst::Operator { decl, def } => SubstEntry {
                     id: self.subst_id(),
                     decl: *decl,
