@@ -256,7 +256,43 @@ fn a_written_predicate_of_the_reached_states_verifies() -> Checked {
     Ok(())
 }
 
-/// The routes that read the bound effects as exact keep the bind's refusal.
+/// Inferring a single scalar alphabet cannot represent an integer
+/// together with FALSE. Only expansion of the excluded row emits FALSE.
+#[test]
+fn compiled_checks_the_source_of_an_unrepresentable_successor() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeOK == x \in 0..2
+Keep == x # 2
+Safe == x # 1
+Init == x \in {0, 2}
+Next == x' = IF x = 2 THEN FALSE ELSE 1 - x
+====";
+    let cfg = format!("{CFG}INVARIANT TypeOK\n");
+    let kept = format!("{cfg}CONSTRAINT Keep\n");
+    let ok = Folder::new("packed-excluded", module, &kept)?;
+    let (status, row) = ok.check(Strategy::compiled(1))?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    for (key, expected) in [("distinct", 2_u64), ("generated", 4), ("depth", 2)] {
+        assert_eq!(row.get(key), Some(&Json::from(expected)), "{row:?}");
+    }
+    let bad = Folder::new(
+        "packed-excluded-mutant",
+        module,
+        &format!("{kept}INVARIANT Safe\n"),
+    )?;
+    let (status, row) = bad.check(Strategy::compiled(1))?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(row.get("depth"), Some(&Json::from(2_u64)));
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    bad.replay()?;
+    let live = Folder::new("packed-included", module, &cfg)?;
+    refused(live.check(Strategy::compiled(1))?, REACHED);
+    Ok(())
+}
+
+/// Inference still answers a model when it can represent every successor.
 #[test]
 fn routes_that_read_effects_as_exact_keep_the_refusal() -> Checked {
     let folder = Folder::new("exact", UNREACHED, &format!("{CFG}INVARIANT Safe TypeOK\n"))?;

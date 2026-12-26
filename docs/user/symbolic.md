@@ -551,6 +551,11 @@ deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
 is generated and has its invariants checked, and is neither counted as distinct
 nor expanded. No compiler or toolchain is used.
 
+If an assignment can leave a declared layout, the search first tries to
+infer a layout that includes the destination. If this fails, it can still
+use the declared layout when no expanded state emits such an assignment.
+A reached escape stops the search before it uses the incomplete layer.
+
 A packed program holds up to 512 guarded updates. When more than 512 action
 witnesses expand to the same 512 or fewer guard and update pairs, the search
 checks each pair once per state and counts every enabled witness. The
