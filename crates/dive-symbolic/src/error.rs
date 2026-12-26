@@ -97,6 +97,14 @@ pub enum Error {
         /// Number of states in a path to the failing layer, including Init.
         depth: usize,
     },
+    /// The binder evaluated an assumption to false. A source checker can
+    /// confirm that same premise without parsing a refusal's text.
+    FalseAssumption {
+        /// Zero-based position in the bound assumptions.
+        index: usize,
+        /// The named or numbered refusal for an engine without sources.
+        reason: String,
+    },
     /// A refusal that binding answers by retrying with value-permutation
     /// symmetry: a scalar value or a group action cannot be represented by
     /// swapping simple indices.
@@ -141,6 +149,7 @@ impl Error {
             self,
             Self::Refusal(_)
                 | Self::ReachedPartial { .. }
+                | Self::FalseAssumption { .. }
                 | Self::NeedsValuePermutation(_)
                 | Self::LeavesLayout(_)
         )
@@ -168,7 +177,9 @@ impl Error {
     #[must_use]
     pub fn refusal_reason(&self) -> Option<String> {
         match self {
-            Self::Refusal(reason) | Self::ReachedPartial { reason, .. } => Some(reason.clone()),
+            Self::Refusal(reason)
+            | Self::ReachedPartial { reason, .. }
+            | Self::FalseAssumption { reason, .. } => Some(reason.clone()),
             Self::LeavesLayout(exit) => Some(exit.reason().to_owned()),
             _ => None,
         }
@@ -180,6 +191,7 @@ impl Error {
         match self {
             Self::Refusal(_)
             | Self::ReachedPartial { .. }
+            | Self::FalseAssumption { .. }
             | Self::NeedsValuePermutation(_)
             | Self::LeavesLayout(_) => Status::Unsupported,
             Self::Stopped(_) => Status::Stopped,
@@ -193,6 +205,7 @@ impl fmt::Display for Error {
         match self {
             Self::Refusal(reason)
             | Self::ReachedPartial { reason, .. }
+            | Self::FalseAssumption { reason, .. }
             | Self::NeedsValuePermutation(reason)
             | Self::Bug(reason) => f.write_str(reason),
             Self::LeavesLayout(exit) => f.write_str(exit.reason()),
