@@ -1024,6 +1024,16 @@ pub fn apply_value(cx: &mut Cx<'_>, function: Value, argument: &Value) -> Result
         }
         _ => return Err(Error::refusal("function application")),
     };
+    // A message with set fields is stored as a function on field names.
+    // A function on messages uses the same record keys as a set of them.
+    let record_index = if let Value::Function(fields) = argument
+        && function.0.keys().all(|key| matches!(key, Key::Record(_)))
+    {
+        super::records::record_element(cx, fields)?
+    } else {
+        None
+    };
+    let argument = record_index.as_ref().unwrap_or(argument);
     if let Some(value) = state_index(cx, &function, argument)? {
         return Ok(value);
     }
