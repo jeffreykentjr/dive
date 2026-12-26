@@ -18,6 +18,7 @@
 mod control;
 pub(crate) mod enabled;
 mod folds;
+mod graphs;
 mod instances;
 mod recursion;
 mod sets;
@@ -61,6 +62,7 @@ pub(super) fn std_op(
     assigned: &Assigned,
 ) -> Taken {
     folds::std_op(cx, op, args, env, assigned)
+        .or_else(|| graphs::std_op(cx, op, args, env, assigned))
         .or_else(|| sets::std_op(cx, op, args, env, assigned))
         .or_else(|| tlc::std_op(cx, op, args, env, assigned))
 }
