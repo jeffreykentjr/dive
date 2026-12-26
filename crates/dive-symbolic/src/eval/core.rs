@@ -1611,7 +1611,30 @@ pub fn junction(
             cx.manager.not(&result)?
         };
         let value = ops::narrowed(cx, &before, |cx| eval::eval(cx, item, env, assigned))?;
-        let value = dialect::boolean(cx, &value)?;
+        let value = match dialect::boolean(cx, &value) {
+            // A non-Boolean scalar in an expression fails exactly where
+            // this operand is read. An IF arm may comprise only such
+            // states, none of them reachable. Give it no scalar choices
+            // there, so selecting the other arm cannot introduce a
+            // spurious Boolean into an integer assignment.
+            Err(Error::Refusal(reason))
+                if !cx.action_formula
+                    && cx.model.deferring.is_some()
+                    && cx.context.is_some()
+                    && let Value::Atom(atom) = &value
+                    && !atom.0.is_empty()
+                    && atom.0.keys().all(|key| !matches!(key, Key::Bool(_))) =>
+            {
+                ops::partial(cx, &before, &reason)?;
+                if cx.manager.is_true(&before) {
+                    return Ok(Atom::default().into());
+                }
+                // Where the earlier items short-circuit, the result is
+                // already determined. All other rows carry the failure.
+                return Ok(Value::Bool(result));
+            }
+            read => read?,
+        };
         result = if conjunction {
             cx.manager.and(&result, &value)?
         } else {

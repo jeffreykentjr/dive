@@ -583,6 +583,52 @@ fn the_compiled_search_replays_a_violation_beside_an_unreached_fault() -> Checke
     folder.replay()
 }
 
+/// An excluded initial row still belongs to the layout, so inferring
+/// a smaller one cannot eliminate its ill-typed action operand (#2166).
+#[test]
+fn a_constraint_can_exclude_a_boolean_error_in_an_assignment() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES x, y, s
+TypeOK == x \in 0..2 /\ y \in 0..2 /\ s \in 0..1
+Keep == x # 2
+Init == x \in {0,2} /\ y = 0 /\ s = 0
+Next == /\ x' = IF x=0 THEN 1 ELSE 0
+        /\ s' = s /\ y' = IF x # 2 THEN (y + 1) % 3 ELSE y /\ s = 0
+Safe == y < 2
+====";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n";
+    let kept = format!("{cfg}CONSTRAINT Keep\n");
+    let folder = Folder::new("excluded-type-error", module, &kept)?;
+    let reached = Folder::new("reached-type-error", module, cfg)?;
+    let bad = Folder::new(
+        "excluded-error-mutant",
+        module,
+        &format!("{kept}INVARIANT Safe\n"),
+    )?;
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let (status, row) = folder.exact(strategy.clone())?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        for (key, count) in [("generated", 8_u64), ("distinct", 6), ("depth", 6)] {
+            assert_eq!(row.get(key), Some(&Json::from(count)), "{key}: {row:?}");
+        }
+        let (status, row) = reached.exact(strategy.clone())?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert!(
+            text(&row, "reason").ends_with("expected a Boolean expression"),
+            "{row:?}"
+        );
+        let (status, row) = bad.exact(strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("depth"), Some(&Json::from(3_u64)));
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        bad.replay()?;
+    }
+    folder.agrees_with_core(6)?;
+    reached.path_refuses(5, None, "expected a Boolean expression")?;
+    bad.agrees_with_core(4)
+}
+
 /// A direct induction checks every state of its candidate, the
 /// conjunction of the invariants: the state without a witness is in
 /// `TypeInvariant` and out of `OneOn`.
