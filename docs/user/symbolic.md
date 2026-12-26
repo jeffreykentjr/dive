@@ -670,7 +670,9 @@ assigns and grows the layout, one trial at a time, by the values a reachable
 step leaves it for. A variable or function cell that holds
 sequences is laid out as a length and one field per position, so a sequence
 of length L over E elements takes about L times the bits of one element
-instead of one alternative per whole sequence. Each trial can add one to the
+instead of one alternative per whole sequence. `SubSeq`, `IsPrefix` and
+`SelectSeq` read these positions directly. A filter keeps the original
+order and repeated elements. Each trial can add one to the
 longest length; past 16 positions, or when trials run out, the check is
 refused by name. `Head`, `Tail`, `s[i]` and other partial operators are
 refused only when a reached state takes the bad branch. In an action, the
@@ -907,6 +909,8 @@ and `SIGHUP` stop a check the same way, with reason `interrupted`.
 | `SUBSET` binders | 12 possible members |
 | Property proofs | 12 members per `SUBSET` choice, 16,384 tuples per expression, 65,536 functions per Init choice |
 | Initial states | 100,000 Init witnesses expanded explicitly |
+| Inferred sequence growth | 16 positions |
+| Sequence operators that enumerate whole tuples | 16,384 alternatives |
 
 Time and memory depend on the size of intermediate decision diagrams, not on
 the number of states.

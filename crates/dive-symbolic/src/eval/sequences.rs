@@ -29,6 +29,8 @@ use crate::value::{Atom, Value};
 
 use super::structural;
 
+mod positions;
+
 /// The most alternatives a sequence operator may produce.
 pub const SEQUENCE_LIMIT: usize = 16_384;
 
@@ -320,27 +322,9 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
                         if cx.manager.is_false(&both) {
                             continue;
                         }
-                        let (Key::Int(first), Key::Int(last)) = (first, last) else {
-                            return Err(Error::refusal(format!("integer operands for {name}")));
-                        };
-                        let slice = if first > last {
-                            Vec::new()
-                        } else {
-                            let within = usize::try_from(*first)
-                                .ok()
-                                .filter(|&index| index >= 1)
-                                .zip(
-                                    usize::try_from(*last)
-                                        .ok()
-                                        .filter(|&index| index <= items.len()),
-                                );
-                            let Some((start, end)) = within else {
-                                ops::partial(cx, &both, "SubSeq index outside the sequence")?;
-                                continue;
-                            };
-                            items[start - 1..end].to_vec()
-                        };
-                        join(cx, &mut out, Key::Tuple(slice), &both)?;
+                        if let Some(range) = slice(cx, name, items.len(), first, last, &both)? {
+                            join(cx, &mut out, Key::Tuple(items[range].to_vec()), &both)?;
+                        }
                     }
                 }
             }
@@ -350,6 +334,31 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
         }
     }
     Ok(Atom(out).into())
+}
+
+// Both representations use the same one-based, inclusive bounds. A reversed
+// range yields the empty tuple even when an endpoint is out of bounds.
+fn slice(
+    cx: &mut Cx<'_>,
+    name: &str,
+    length: usize,
+    first: &Key,
+    last: &Key,
+    guard: &Bdd,
+) -> Result<Option<std::ops::Range<usize>>, Error> {
+    let (Key::Int(first), Key::Int(last)) = (first, last) else {
+        return Err(Error::refusal(format!("integer operands for {name}")));
+    };
+    if first > last {
+        return Ok(Some(0..0));
+    }
+    let start = usize::try_from(*first).ok().and_then(|i| i.checked_sub(1));
+    let end = usize::try_from(*last).ok().filter(|&i| i <= length);
+    if let (Some(start), Some(end)) = (start, end) {
+        return Ok(Some(start..end));
+    }
+    ops::partial(cx, guard, "SubSeq index outside the sequence")?;
+    Ok(None)
 }
 
 /// `IsPrefix(s, t)` as `SequencesExt` defines it:
@@ -388,15 +397,20 @@ pub fn is_prefix(cx: &mut Cx<'_>, name: &str, args: &[Value]) -> Result<Value, E
     Ok(Value::Bool(cx.manager.and(&fits, &equal)?))
 }
 
-/// [`apply`] with a structural sequence operand: `Len`, `Head`, `Tail` and
-/// `Append` work on its positions, and the other operators on its tuple
-/// alternatives.
+/// [`apply`] with a structural sequence operand: `Len`, `Head`, `Tail`,
+/// `Append` and `SubSeq` work on positions.
 fn on_positions(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<Value, Error> {
     match (op, args) {
         (StdOp::SequencesLen, [Value::Sequence(s)]) => Ok(structural::len(s)),
         (StdOp::SequencesHead, [Value::Sequence(s)]) => structural::head(cx, s, name),
         (StdOp::SequencesTail, [Value::Sequence(s)]) => structural::tail(cx, s, name),
-        (StdOp::SequencesAppend, [Value::Sequence(s), e]) => structural::append(cx, s, e),
+        (StdOp::SequencesAppend, [Value::Sequence(s), e]) => {
+            let item = structural::whole(cx, e)?;
+            structural::append(cx, s, &item)
+        }
+        (StdOp::SequencesSubSeq, [Value::Sequence(s), from, to]) => {
+            positions::subseq(cx, name, s, from, to)
+        }
         _ => {
             let whole = args
                 .iter()
@@ -436,18 +450,25 @@ pub fn select_seq(
         ));
     };
     let s = eval::eval(cx, *expr, env, assigned)?;
-    let s = structural::whole(cx, &s)?;
+    let keep = |cx: &mut Cx<'_>, item: &Key| {
+        let item_value = ops::bound_value(cx, item)?;
+        let held = super::core::apply_values(cx, test, vec![item_value], env, assigned)?;
+        let held = crate::dialect::boolean(cx, &held)?;
+        if cx.manager.is_true(&held) {
+            return Ok(true);
+        }
+        require(cx.manager.is_false(&held), "state-dependent SelectSeq test")?;
+        Ok(false)
+    };
+    if let Value::Sequence(sequence) = &s {
+        return positions::filter(cx, sequence, keep);
+    }
     let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
     for (items, guard) in sequences(cx, &s, "SequencesSelectSeq")? {
         let mut kept = Vec::new();
         for item in items {
-            let item_value = ops::bound_value(cx, item)?;
-            let held = super::core::apply_values(cx, test, vec![item_value], env, assigned)?;
-            let held = crate::dialect::boolean(cx, &held)?;
-            if cx.manager.is_true(&held) {
+            if keep(cx, item)? {
                 kept.push(item.clone());
-            } else {
-                require(cx.manager.is_false(&held), "state-dependent SelectSeq test")?;
             }
         }
         join(cx, &mut out, Key::Tuple(kept), guard)?;
