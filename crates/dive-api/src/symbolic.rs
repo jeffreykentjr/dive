@@ -852,12 +852,11 @@ fn bind(
             dive_model::symmetry::Limits::default(),
         )
         .map_err(|e| rejected(format!("{e:?}")))?;
-    if symmetry
-        .as_ref()
-        .is_some_and(|p| !p.warnings.is_empty() && disabled_symmetry_warning(p).is_none())
-    {
-        return Err(unsupported("symmetry startup warning"));
-    }
+    let symmetry = match symmetry {
+        Some(p) if disabled_symmetry_warning(&p).is_some() => None,
+        Some(p) if !p.warnings.is_empty() => return Err(unsupported("symmetry startup warning")),
+        other => other,
+    };
     check_features(&m, applies.temporal)?;
     // An invariant that is the constant TRUE is a warning and nothing else;
     // every other diagnostic is still refused.
@@ -1070,7 +1069,9 @@ fn is_constant_invariant(message: &dive_model::Message) -> bool {
     )
 }
 
-/// A declaration that the checked model disables needs no reduction.
+/// A too-small declaration may disable reduction directly or, for a
+/// union of singleton sets, retain a group with no nonidentity maps.
+/// In either case every labeled state represents only itself.
 fn disabled_symmetry_warning(prepared: &dive_model::symmetry::Prepared) -> Option<&str> {
     match &prepared.warnings[..] {
         [
@@ -1078,7 +1079,13 @@ fn disabled_symmetry_warning(prepared: &dive_model::symmetry::Prepared) -> Optio
                 code: dive_model::Ec::TlcSymmetrySetTooSmall,
                 message,
             },
-        ] if prepared.reduction.is_none() => Some(message),
+        ] if prepared
+            .reduction
+            .as_ref()
+            .is_none_or(|r| r.maps().is_empty()) =>
+        {
+            Some(message)
+        }
         _ => None,
     }
 }
