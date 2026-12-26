@@ -275,7 +275,7 @@ VARIABLE x
 TypeOK == x \in 0..2
 Init == x = 0
 Next == x < 2 /\ x' = x + 1
-Safe == [i \in 1..2 |-> x] \in (0..2 \X 0..1)
+Safe == [i \in 1..2 |-> x] \in ((0..2) \X (0..1))
 ====",
     )?;
     std::fs::write(dir.0.join("Pairs.cfg"), format!("{CONFIG}INVARIANT Safe\n"))?;
@@ -296,6 +296,52 @@ Safe == [i \in 1..2 |-> x] \in (0..2 \X 0..1)
             field(&row, "ending")?.get("name"),
             Some(&Json::from("Safe"))
         );
+    }
+    Ok(())
+}
+
+/// TLC checks the first factor before finding the second is empty.
+/// The default answers non-membership for either empty product (D-062).
+#[test]
+fn empty_product_component_order_follows_the_profile() -> Checked {
+    let dir = folder("empty-axis")?;
+    let file = dir.0.join("Order.tla");
+    std::fs::write(
+        file.with_extension("cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\n",
+    )?;
+    for (axes, expected) in [
+        (r"BOOLEAN \X {}", Status::Unsupported),
+        (r"{} \X BOOLEAN", Status::Success),
+    ] {
+        std::fs::write(
+            &file,
+            format!(
+                r"---- MODULE Order ----
+EXTENDS Integers
+VARIABLE x
+Init == x = 0
+TypeInvariant == x \in 0..1
+Next == x' = 1-x
+Inv == [i \in 1..2 |-> x] \notin ({axes})
+===="
+            ),
+        )?;
+        for (compat, status) in [(false, Status::Success), (true, expected)] {
+            let mut request =
+                CheckRequest::new(file.clone(), file.with_extension("cfg"), Strategy::Symbolic);
+            request.compat_tlc = compat;
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+            assert_eq!(outcome, Outcome::Done(status), "{axes}: {rows:?}");
+            if status == Status::Unsupported {
+                let row = rows.last().ok_or("no row")?;
+                assert_eq!(
+                    field(row, "reason")?,
+                    &Json::from("incomparable finite values")
+                );
+            }
+        }
     }
     Ok(())
 }

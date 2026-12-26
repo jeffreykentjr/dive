@@ -2181,6 +2181,36 @@ fn pointwise_membership(
     }
 }
 
+/// A function on 1..n is a tuple when the candidates are tuples.
+/// In the TLC profile even an empty product may first compare a
+/// component against an earlier factor. Check those in order, or
+/// keep the ordinary refusal if the factors are no longer available.
+fn finite_membership(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    space: &Value,
+    expr: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    if let (Value::Function(_), Value::Members(set)) = (value, space)
+        && set
+            .items
+            .keys()
+            .all(|k| matches!(k, Key::Tuple(_) | Key::Padding(_)))
+    {
+        if set.tuple_required.is_some() && set.items.is_empty() {
+            if let Expr::Cartesian(factors) = &eval::node(cx.ir, expr)?.expr {
+                return product_membership(cx, value, expr, factors, env, assigned);
+            }
+        } else {
+            let tuple = super::records::tuple_of(cx, value.clone())?;
+            return ops::contains(cx, &tuple, space);
+        }
+    }
+    ops::contains(cx, value, space)
+}
+
 /// Whether `value` is a tuple of one component from each of `factors`, the
 /// operands of the product `set`.
 fn product_membership(
@@ -2301,7 +2331,7 @@ pub fn builtin(
             }
         }
         BuiltinOp::In | BuiltinOp::NotIn => {
-            let inside = ops::contains(cx, &a, &b)?;
+            let inside = finite_membership(cx, &a, &b, second, env, assigned)?;
             if op == BuiltinOp::In {
                 Ok(Value::Bool(inside))
             } else {
