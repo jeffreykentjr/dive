@@ -3,6 +3,7 @@
 //! `conformance/corpus/symbolic-choose-guard`, against Core.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dive_api::symbolic::{self, CheckRequest, Outcome, ProofKey, Row, Status, Strategy};
 use dive_symbolic::Json;
@@ -22,13 +23,19 @@ impl Drop for Directory {
 }
 
 fn written(next: &str) -> std::io::Result<Directory> {
-    let path = std::env::temp_dir().join(format!(
-        "dive-symbolic-choose-guard-{next}-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path)?;
-    let dir = Directory(path);
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let dir = loop {
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "dive-symbolic-choose-guard-{next}-{}-{id}",
+            std::process::id()
+        ));
+        match std::fs::create_dir(&path) {
+            Ok(()) => break Directory(path),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    };
     std::fs::write(dir.0.join("ChooseGuard.tla"), SPEC)?;
     std::fs::write(
         dir.0.join("ChooseGuard.cfg"),
@@ -72,6 +79,20 @@ fn number(report: &serde_json::Value, key: &str) -> Result<Json, String> {
         .as_u64()
         .map(Json::from)
         .ok_or_else(|| format!("no {key} in {report}"))
+}
+
+#[test]
+fn overlapping_checks_keep_separate_configurations() -> Checked {
+    let first = written("Always")?;
+    let second = written("Always")?;
+    assert_ne!(first.0, second.0);
+    let config = first.0.join("ChooseGuard.cfg");
+    let original = std::fs::read_to_string(&config)?;
+    std::fs::write(second.0.join("ChooseGuard.cfg"), "INVARIANT CanStep\n")?;
+    assert_eq!(std::fs::read_to_string(&config)?, original);
+    drop(second);
+    assert_eq!(std::fs::read_to_string(config)?, original);
+    Ok(())
 }
 
 #[test]
