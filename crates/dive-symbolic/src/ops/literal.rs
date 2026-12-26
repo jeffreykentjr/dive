@@ -42,10 +42,7 @@ pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Erro
                         let member = cx.nested(|cx| literal(cx, member))?;
                         items.insert(key(cx, &member)?, truth.clone());
                     }
-                    if items
-                        .keys()
-                        .any(|k| matches!(k,Key::Model(name) if super::model_type(name).is_some()))
-                    {
+                    if items.keys().any(super::typed_model) {
                         super::comparable([items.keys()])?;
                     }
                     Ok(Members {
@@ -64,6 +61,9 @@ pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Erro
                         let member = cx.nested(|cx| literal(cx, member))?;
                         out.insert(Key::Str(name.clone()), member);
                     }
+                    if out.keys().any(super::typed_model) {
+                        super::comparable([out.keys()])?;
+                    }
                     Ok(Function(out).into())
                 }
                 (Some((tag, J::Array(pairs))), None) if tag == "fcn" => {
@@ -80,6 +80,9 @@ pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Erro
                         let argument = key(cx, &argument)?;
                         let member = cx.nested(|cx| literal(cx, member))?;
                         out.insert(argument, member);
+                    }
+                    if out.keys().any(super::typed_model) {
+                        super::comparable([out.keys()])?;
                     }
                     Ok(Function(out).into())
                 }

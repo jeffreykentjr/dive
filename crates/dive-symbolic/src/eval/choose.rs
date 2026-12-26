@@ -212,10 +212,7 @@ pub fn choose(
             Ok(())
         },
     )?;
-    if candidates
-        .iter()
-        .any(|(k, _)| matches!(k, Key::Model(name) if ops::model_type(name).is_some()))
-    {
+    if candidates.iter().any(|(k, _)| ops::typed_model(k)) {
         ops::comparable([candidates.iter().map(|(k, _)| k)])?;
     }
     let mut met = Met::default();

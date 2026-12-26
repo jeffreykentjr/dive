@@ -380,12 +380,38 @@ enum Step {
     Position(usize, usize),
 }
 
-/// TLC gives a name such as A_1 the type A, using UTF-16 units.
+/// TLC gives a name such as `A_1` the type `A`, using UTF-16 units.
 /// Names ending at the underscore remain untyped.
 pub(crate) fn model_type(name: &str) -> Option<u16> {
     let mut units = name.encode_utf16();
     let first = units.next()?;
     (units.next() == Some(u16::from(b'_')) && units.next().is_some()).then_some(first)
+}
+
+/// A comparison at any level of a structured key can reach a typed value.
+pub(crate) fn typed_model(key: &Key) -> bool {
+    match key {
+        Key::Model(name) => model_type(name).is_some(),
+        Key::Tuple(items) | Key::Subset(items) => items.iter().any(typed_model),
+        Key::Record(items) => items.iter().any(|(_, value)| typed_model(value)),
+        _ => false,
+    }
+}
+
+/// Empty products have lost their component kinds. Even an empty product
+/// can reject an ill-typed candidate. A constructed set can hide one of
+/// these in a branch or an operand, so require a known comparison domain.
+fn membership_kinds(keys: &OrderedMap<Key, Bdd>, set: &Members) -> Result<(), Error> {
+    if (set.items.is_empty() || set.enumeration != Enumeration::Reducible)
+        && keys.keys().any(typed_model)
+    {
+        return Err(Error::refusal(
+            "typed model membership without a known element type",
+        ));
+    }
+    let mut comparison = Comparison::default();
+    comparison.admit(keys.keys())?;
+    comparison.admit(set.items.keys())
 }
 
 /// The typed kinds of a key.
@@ -785,7 +811,7 @@ pub fn subset(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error
     let (Value::Members(a), Value::Members(b)) = (left, right) else {
         return Err(Error::refusal("subset of non-set"));
     };
-    comparable([a.items.keys(), b.items.keys()])?;
+    membership_kinds(&a.items, b)?;
     let absent = cx.manager.constant(false);
     let mut inside = cx.manager.constant(true);
     for (key, when) in a.items.iter() {
@@ -898,7 +924,7 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
             let (Value::Members(set), Value::Atom(atom)) = (space, value) else {
                 return Err(Error::refusal("membership kind"));
             };
-            comparable([atom.0.keys(), set.items.keys()])?;
+            membership_kinds(&atom.0, set)?;
             // The Python engine reads each term through `boolean`, which
             // every dialect leaves alone on a Boolean expression.
             let absent = cx.manager.constant(false);

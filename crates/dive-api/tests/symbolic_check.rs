@@ -667,3 +667,71 @@ fn negative_cfg_integers_follow_the_profile() -> Checked {
     );
     Ok(())
 }
+
+/// Keep the type prefix in the state, the comparison and the replay.
+#[test]
+fn typed_model_values_compare_within_one_family() -> Checked {
+    use symbolic::{CheckRequest, Outcome, PathReceipt, Status, Strategy};
+
+    let folder = scratch("typed-values")?;
+    let module = folder.0.join("Typed.tla");
+    let config = folder.0.join("Typed.cfg");
+    std::fs::write(
+        &config,
+        "CONSTANTS P = {A_1,A_2} A = A_1 B = B_1 U = other\n\
+         INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let source = r"---- MODULE Typed ----
+CONSTANTS P, A, B, U
+VARIABLE x
+TypeInvariant == x \in P
+Init == x = A
+Next == \E s \in P: x' = s
+Inv == CONDITION
+====
+";
+    for (condition, expected) in [
+        (r"x # U /\ x \in P", Status::Success),
+        ("x = A", Status::Violation),
+        ("x # B", Status::Unsupported),
+        (r"x \notin {1}", Status::Unsupported),
+        (r"x \notin [a : {}]", Status::Unsupported),
+        (r"x \notin ({} \X {1})", Status::Unsupported),
+    ] {
+        std::fs::write(&module, source.replace("CONDITION", condition))?;
+        for profile in [false, true] {
+            for strategy in [
+                Strategy::Symbolic,
+                Strategy::compiled(1),
+                Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+            ] {
+                let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+                let mut request = CheckRequest::new(module.clone(), config.clone(), strategy);
+                request.compat_tlc = profile;
+                let mut rows = Vec::new();
+                let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+                let row = rows.pop().ok_or("no row")?;
+                assert_eq!(outcome, Outcome::Done(expected), "{condition}: {row:?}");
+                if expected == Status::Violation {
+                    assert_eq!(row.get("depth"), Some(&Json::from(2_u64)));
+                    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                } else if expected == Status::Unsupported {
+                    assert_eq!(
+                        row.get("reason").and_then(Json::as_str),
+                        Some(if condition.contains("{}") {
+                            "typed model membership without a known element type"
+                        } else {
+                            "typed model value compared outside its type"
+                        }),
+                        "{row:?}"
+                    );
+                } else if !bounded {
+                    for (key, value) in [("generated", 5_u64), ("distinct", 2), ("depth", 2)] {
+                        assert_eq!(row.get(key), Some(&Json::from(value)), "{row:?}");
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
