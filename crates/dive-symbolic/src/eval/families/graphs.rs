@@ -40,10 +40,9 @@ fn strongly_connected(
         && fields.len() == 2
         && let Some(node) = fields.iter().find(|f| f.name.as_ref() == "node")
         && let Some(edge) = fields.iter().find(|f| f.name.as_ref() == "edge")
-        && let Expr::Cartesian(items) = &eval::node(ir, edge.value)?.expr
     {
         let nodes = eval::eval(cx, node.value, env, assigned)?;
-        let edges = edge_product(cx, items, env, assigned)?;
+        let edges = edge_set(cx, edge.value, env, assigned)?;
         return connected(cx, &nodes, &edges);
     }
     let Value::Function(record) = eval::eval(cx, expr, env, assigned)? else {
@@ -56,6 +55,35 @@ fn strongly_connected(
             .ok_or_else(|| Error::refusal(format!("graph has no {name} field")))
     };
     connected(cx, field("node")?, field("edge")?)
+}
+
+/// A literal field or a product selected from a LET tuple. Evaluate
+/// the other tuple entries in the same lexical scope, including faults.
+fn edge_set(cx: &mut Cx<'_>, expr: ExprId, env: &Env, assigned: &Assigned) -> Result<Value, Error> {
+    let ir = cx.ir;
+    if let Expr::Cartesian(items) = &eval::node(ir, expr)?.expr {
+        return edge_product(cx, items, env, assigned);
+    }
+    if let Expr::FcnApply { fcn, arg } = &eval::node(ir, expr)?.expr
+        && let Expr::Local(local) = &eval::node(ir, *fcn)?.expr
+        && let Expr::Num(n) = &eval::node(ir, *arg)?.expr
+        && let Some(index) = n.parse::<usize>().ok().and_then(|i| i.checked_sub(1))
+        && let Some(frame) = env.frame(local.up)
+        && !frame.locals.contains_key(&local.slot)
+        && let Some(binding) = frame.lazy(local.slot)
+        && let Expr::Tuple(entries) = &eval::node(ir, binding.body)?.expr
+        && let Some(&selected) = entries.get(index)
+        && let Expr::Cartesian(items) = &eval::node(ir, selected)?.expr
+    {
+        core::read_stale(cx, frame.is_stale(local.slot))?;
+        for (i, &other) in entries.iter().enumerate() {
+            if i != index {
+                eval::eval(cx, other, &binding.env, assigned)?;
+            }
+        }
+        return edge_product(cx, items, &binding.env, assigned);
+    }
+    eval::eval(cx, expr, env, assigned)
 }
 
 /// An empty axis decides conversion. All operand expressions are still

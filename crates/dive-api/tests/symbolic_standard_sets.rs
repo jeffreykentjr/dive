@@ -86,10 +86,11 @@ fn directed_graph_products_match_pinned_tlc() -> Checked {
         "LazyNestedEmptyProduct",
         "LazyIntervalEmptyProduct",
         "LazyNonemptyProduct",
+        "LazyTupleIntervalEmptyProduct",
+        "LazyEmptyProductViolation",
     ];
     symbolic_golden::search_matches_tlc("graph-empty-product", GRAPHS)?;
-    symbolic_golden::paths_match_tlc("graph-empty-product", GRAPHS)?;
-    symbolic_golden::paths_match_tlc("graph-empty-product", &["LazyEmptyProductViolation"])
+    symbolic_golden::paths_match_tlc("graph-empty-product", GRAPHS)
 }
 
 #[test]

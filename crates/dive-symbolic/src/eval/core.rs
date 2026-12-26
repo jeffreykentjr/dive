@@ -201,7 +201,7 @@ pub fn stale(cx: &Cx<'_>, expr: ExprId, before: u64) -> bool {
 /// Inside `e'`, the refusal of a binding made outside it to a value of the
 /// current state; outside, a count of the read, so that a binding read from
 /// it is stale too.
-fn read_stale(cx: &mut Cx<'_>, stale: bool) -> Result<(), Error> {
+pub(super) fn read_stale(cx: &mut Cx<'_>, stale: bool) -> Result<(), Error> {
     if stale {
         require(!cx.model.priming, STALE_PRIME)?;
         cx.model.stale_reads = cx.model.stale_reads.wrapping_add(1);

@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use dive_ir::{Bound, DefId, DefScope, ExprId};
+use dive_ir::{Bound, DefId, DefScope, Expr, ExprId};
 
 use crate::bdd::Bdd;
 use crate::dialect::{self, Binder};
@@ -127,7 +127,11 @@ pub fn let_scope(
             _ => return Err(Error::refusal("non-value or recursive LET")),
         };
         // A set that membership reads point by point has no value to bind.
-        if core::by_member(cx, definition.body, Some(&local))? {
+        // A tuple carrying a Cartesian product must also keep the original
+        // expression for uses that consume the product without listing it.
+        let carries_product = matches!(ir.expr(definition.body), Expr::Tuple(entries)
+            if entries.iter().any(|&item| matches!(ir.expr(item), Expr::Cartesian(_))));
+        if carries_product || core::by_member(cx, definition.body, Some(&local))? {
             local.mark_stale(slot, core::stale(cx, definition.body, cx.model.stale_reads));
             let lazy = Lazy::new(definition.body, local.clone());
             local.bind_lazy(slot, lazy);
