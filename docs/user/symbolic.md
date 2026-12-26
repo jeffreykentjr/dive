@@ -312,6 +312,9 @@ of `G`. While a successor variable remains unassigned, a guard such as
 when a direct use of `G` reads a single Boolean. The same rule applies
 when `K[x]` applies a function supplied by the configuration.
 After all successor variables are assigned, the guard is one test.
+The transition form used for SMT keeps these alternatives separate.
+In `Init`, a direct replacement can supply several witnesses, but a
+lookup such as `K[1]` tests the selected value once.
 A function may be applied to an index that depends on the state, such as
 `load[boat]` or `who_is_on_bank[bank_of_boat]`. An index value outside the
 function's domain is a partial operator: it is refused with `index outside
