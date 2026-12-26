@@ -218,7 +218,9 @@ You can test `DOMAIN` and read results even when some integer keys are
 absent. For a stored log, an update such as
 `f' = f @@ ((Len(f)+1) :> v)` keeps the positions contiguous.
 For a top-level variable with an inferred layout, the checker can also
-store a map with gaps. Starting with `f = <<>>`, for example, a step
+store a map with gaps. The domain can first change several steps
+after initialization, for example when a counter enables a write.
+Starting with `f = <<>>`, for example, a step
 `f' = f @@ (4 :> <<>>)` leaves only key 4 present, and its result is the
 empty tuple. A later assignment `f' = (2 :> 7)` removes key 4. The
 layout holds at most 256 integer keys with up to 255 scalar results
