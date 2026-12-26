@@ -6,6 +6,7 @@ are in git history.
 ## Unreleased
 
 - A symbolic message set can declare a field as `SUBSET Voters` without listing every possible quorum.
+- Symbolic checks can use a message with a set field as the index of an `EXCEPT` update.
 - Symbolic checks can look up a function by a message record with set fields such as votes.
 - When a symbolic message includes a changing set such as the current votes, it keeps the members present when sent.
 - Symbolic checks can send, collect and filter messages whose fields include a set chosen from a finite family of quorums.

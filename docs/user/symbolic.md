@@ -173,7 +173,9 @@ message keeps the exact set at the time of sending. For example,
 of voters. Each set field can have up to 4,096 choices and the full set
 can have up to 16,384 candidate records. A function over a finite set of
 messages can be read as `weights[[src |-> v, votes |-> q]]` even when the
-sender and votes depend on the state. A function field inside a message
+sender and votes depend on the state. An update such as
+`[weights EXCEPT ![message] = @ + 1]` changes the entry with that exact
+sender and set of votes. A function field inside a message
 can still give a named refusal. A sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
 v]` or a member of `[1..n -> S]`, with `[i \in 1..0 |-> v] = <<>>`; a function
 on another domain compared with a tuple is refused as `mixed-type equality`.
