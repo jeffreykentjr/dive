@@ -354,6 +354,17 @@ TypeOK == /\ f \in {bound} /\ tick \in 0..2
                             assert_eq!(field(&row, key)?, &Json::from(3_u64), "{row:?}");
                         }
                     }
+                } else if !bounded && (initial == "<<1>>" || (!nested && update == "<<1>>")) {
+                    // Inference can now read the tuple's domain. TLC
+                    // rejects it in the initial state or on the first step.
+                    let depth = if initial == "<<1>>" { 1_u64 } else { 2 };
+                    assert_eq!(status, Status::Violation, "{module} {row:?}");
+                    assert_eq!(field(&row, "depth")?, &Json::from(depth));
+                    assert_eq!(
+                        field(&row, "ending")?.get("name"),
+                        Some(&Json::from("TypeOK"))
+                    );
+                    assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
                 } else {
                     assert_eq!(status, Status::Unsupported, "{module} {row:?}");
                     assert_eq!(
