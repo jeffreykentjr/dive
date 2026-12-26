@@ -63,7 +63,9 @@ impl CheckedProgram {
     /// and the predicates for partial operators.
     ///
     /// # Errors
-    /// The same layout and size limits as [`lower::lower_weighted`].
+    /// As [`lower::lower_weighted`], also accepting a layout with declared
+    /// variables but no state bits when there is no symmetry. Only the
+    /// empty bit vector can be admitted and each guard is constant.
     /// The decision node limit includes the extra predicates.
     ///
     /// ```

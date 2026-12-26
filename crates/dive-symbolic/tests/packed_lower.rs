@@ -344,6 +344,44 @@ fn weighted_lowering_still_checks_distinct_actions_before_nodes() -> Outcome<()>
 }
 
 #[test]
+fn only_checked_search_admits_the_unique_empty_vector() -> Outcome<()> {
+    use dive_symbolic::packed::{checked::CheckedProgram, search};
+    let model = fixture_model("refuse-no-bits")?;
+    let limits = Limits::default();
+    let mut manager = Manager::new(&limits).map_err(text)?;
+    let mut bound = bind(&mut manager, &model)??;
+    let ir = Arc::clone(&bound.model.doc.ir);
+    let mut cx = Cx::new(
+        &ir,
+        &mut manager,
+        &mut bound.model,
+        &*bound.dialect,
+        &limits,
+    );
+    let refusal = lower::lower_weighted(&mut cx)
+        .err()
+        .ok_or("weighted generator")?;
+    assert_eq!(refusal.to_string(), model["refusal"]);
+    let checked = CheckedProgram::lower(&mut cx).map_err(text)?;
+    assert_eq!(checked.bits(), []);
+    assert_eq!(checked.membership_bits(), 1);
+    assert_eq!(checked.bitset_bytes(), 8);
+    for workers in [1, 4] {
+        let search::Outcome::Success(counts) =
+            checked.search_within(workers, 1, &limits).map_err(text)?
+        else {
+            return Err("unexpected failure on the empty set".into());
+        };
+        assert_eq!((counts.generated, counts.distinct, counts.depth), (2, 1, 1));
+    }
+    // No assumptions about symmetry with an empty lane.
+    cx.model.roles = vec![Vec::new()];
+    let refused = CheckedProgram::lower(&mut cx).err().ok_or("empty role")?;
+    assert_eq!(refused.to_string(), model["refusal"]);
+    Ok(())
+}
+
+#[test]
 fn every_model_lowers_as_the_python_generator_does() -> Outcome<()> {
     let models = models()?;
     assert_eq!(models.len(), 25);

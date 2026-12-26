@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Compiled search supports a layout with no state bits, such as a variable that can only hold the empty set, when no symmetry is configured.
 - Symbolic searches can skip comparisons between unlike literal elements when an empty factor leaves no initial tuple or record to enumerate.
 - The symbolic strategies read a guard that applies a function defined at the top level, such as `CanServe[e, c]`, and count a lookup in a function computed at start-up as one test.
 - Symbolic, compiled and bounded checks could report success after assigning a nonempty tuple, a nonempty record or a number to a function with an empty domain. They now check each such assignment.

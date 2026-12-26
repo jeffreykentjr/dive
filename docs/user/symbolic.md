@@ -169,8 +169,7 @@ The default profile recognizes an empty Cartesian product or record
 set in `Init` when its factors are set literals and one is empty.
 For example, `x \in ({1, TRUE} \X {})` assigns no values to `x`, while
 `SUBSET ({1, TRUE} \X {})` contains the empty set. Every member expression
-must still evaluate. The compiled strategy needs at least one state bit,
-so it can refuse a layout whose only value is the empty set.
+must still evaluate.
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
@@ -597,6 +596,11 @@ are refused, and `--strategy symbolic` counts them. It needs complete `Init` and
 deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
 is generated and has its invariants checked, and is neither counted as distinct
 nor expanded. No compiler or toolchain is used.
+
+Without symmetry, a layout can use zero state bits. For example,
+a variable bounded by `x \subseteq {}` can only be the empty set.
+The compiled search still checks every assignment, counts repeated
+witnesses and checks the initial state for violations and deadlock.
 
 A packed program holds up to 512 guarded updates. When more than 512 action
 witnesses expand to the same 512 or fewer guard and update pairs, the search

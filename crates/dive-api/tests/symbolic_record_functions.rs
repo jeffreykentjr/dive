@@ -367,3 +367,50 @@ TypeOK == /\ f \in {bound} /\ tick \in 0..2
     }
     Ok(())
 }
+
+/// No counter to supply extra bits. Two initial witnesses and two
+/// transitions are still counted, while an invalid assignment must stop.
+#[test]
+fn checked_singleton_layout_keeps_witnesses_and_rejects_foreign_values() -> Checked {
+    let dir = folder("only-empty-function")?;
+    std::fs::write(
+        dir.0.join("M.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK\n",
+    )?;
+    for (initial, update, valid) in [
+        ("Nil", "<<>>", true),
+        ("<<1>>", "Nil", false),
+        ("Nil", "[a |-> 0]", false),
+    ] {
+        std::fs::write(
+            dir.0.join("M.tla"),
+            format!(
+                r"---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Nil == [i \in {{}} |-> 0]
+TypeOK == x \in [{{}} -> {{0}}]
+Init == x = {initial} \/ x = {initial}
+Next == x' = {update} \/ UNCHANGED x
+====
+"
+            ),
+        )?;
+        for workers in [1, 4] {
+            let (status, row) = symbolic(&dir.0, Strategy::compiled(workers))?;
+            if valid {
+                assert_eq!(status, Status::Success, "{row:?}");
+                for (key, expected) in [("generated", 4_u64), ("distinct", 1), ("depth", 1)] {
+                    assert_eq!(field(&row, key)?, &Json::from(expected), "{row:?}");
+                }
+            } else {
+                assert_eq!(status, Status::Unsupported, "{row:?}");
+                assert_eq!(
+                    field(&row, "reason")?,
+                    &Json::from("function domain mismatch")
+                );
+            }
+        }
+    }
+    Ok(())
+}
