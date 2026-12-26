@@ -480,6 +480,44 @@ fn d062(
     .then(|| "expected divergence D-062: the invariant holds".to_owned())
 }
 
+/// D-062 empty products whose projection fails on the initial state.
+/// The registry requires a generated count for whole searches. Only the
+/// bounded strategy omits it, and neither side may carry a trace here.
+fn projected_path(
+    strategy: SymbolicStrategy,
+    model: &str,
+    golden: &OracleResult,
+    result: &OracleResult,
+    diffs: &[FieldDiff],
+) -> Option<String> {
+    (strategy == SymbolicStrategy::Path
+        && matches!(
+            model,
+            "specifications/AppendMember/AppendMember.cfg"
+                | "specifications/BaseValidIntervals/BaseValidIntervals.cfg"
+                | "specifications/ReceiverAfterProjection/ReceiverAfterProjection.cfg"
+        )
+        && golden.verdict == Verdict::EvaluationError
+        && golden.exit_code == Some(75)
+        && golden.error_class.as_deref() == Some("TLC_FINGERPRINT_EXCEPTION")
+        && golden.counts.states_generated == Some(1)
+        && golden.counts.distinct_states == Some(1)
+        && golden.counts.states_left_on_queue == Some(1)
+        && golden.counts.depth == Some(1)
+        && golden.violated_property.is_none()
+        && golden.trace.is_none()
+        && result.verdict == Verdict::Success
+        && result.exit_code == Some(0)
+        && result.error_class.as_deref() == Some("TLC_SUCCESS")
+        && result.counts == Counts::default()
+        && result.violated_property.is_none()
+        && result.trace.is_none()
+        && diffs
+            .iter()
+            .all(|diff| matches!(diff.field.as_str(), "verdict" | "error_class" | "exit_code")))
+    .then(|| "expected divergence D-062: projected empty product on the path".to_owned())
+}
+
 /// Only the missing counts of a bounded path prevent the ordinary
 /// registered difference from applying here. Never accept a reported
 /// count, property or error trace through this route.
@@ -675,6 +713,7 @@ impl Implementation for SymbolicImplementation {
         }
         d062(model, golden, result, diffs)
             .or_else(|| literal_path(self.strategy, model, golden, result, diffs))
+            .or_else(|| projected_path(self.strategy, model, golden, result, diffs))
             .or_else(|| d030(golden, result, diffs))
             .or_else(|| d067(model, golden, result, diffs))
             .or_else(|| d070(model, golden, result, diffs))
@@ -1059,6 +1098,72 @@ mod tests {
             },
             strategy: SymbolicStrategy::Path,
         }
+    }
+
+    #[test]
+    fn projected_products_require_the_registered_initial_error_and_no_trace() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../conformance/golden/tlc-2026.10.06.014338");
+        let context = CompareContext {
+            workers: 1,
+            counts_comparable: true,
+        };
+        for (corpus, name) in [
+            ("product-receivers", "AppendMember"),
+            ("product-receivers", "BaseValidIntervals"),
+            ("set-conversion-demand", "ReceiverAfterProjection"),
+        ] {
+            let path = format!("specifications/{name}/{name}.cfg");
+            let file = root.join(corpus).join(format!("{path}.json"));
+            let golden = crate::golden::read_model_golden(&file)?.result;
+            assert_eq!(path_bound(&golden), ERROR_BOUND);
+            let good = asked(
+                SymbolicStrategy::Path,
+                Some(&golden),
+                &json!({"verdict":"bounded-safe"}),
+            )
+            .ok_or_else(|| crate::error::Error::Config("missing path row".to_owned()))?;
+            let mut adapter = path_adapter();
+            let mut diffs = diff_results(&golden, &good, context);
+            adapter.mask(&good, &mut diffs);
+            assert_ne!(diffs, []);
+            assert!(
+                adapter.excuse(&path, &golden, &good, &diffs).is_some(),
+                "{diffs:?}"
+            );
+            assert!(
+                adapter
+                    .excuse("sibling.cfg", &golden, &good, &diffs)
+                    .is_none()
+            );
+            let mut failed = golden.clone();
+            failed.exit_code = Some(76);
+            assert!(adapter.excuse(&path, &failed, &good, &diffs).is_none());
+            failed = golden.clone();
+            failed.counts.depth = Some(2);
+            assert!(adapter.excuse(&path, &failed, &good, &diffs).is_none());
+            let mut bad = good.clone();
+            bad.counts.states_generated = Some(3);
+            assert!(adapter.excuse(&path, &golden, &bad, &diffs).is_none());
+            bad = good.clone();
+            bad.violated_property = Some("Bad".to_owned());
+            assert!(adapter.excuse(&path, &golden, &bad, &diffs).is_none());
+            bad = good.clone();
+            bad.trace = refuted("Bad", 1, 12).trace;
+            assert!(adapter.excuse(&path, &golden, &bad, &diffs).is_none());
+            for strategy in [
+                SymbolicStrategy::Symbolic,
+                SymbolicStrategy::Compiled,
+                SymbolicStrategy::Auto,
+            ] {
+                assert!(projected_path(strategy, &path, &golden, &good, &diffs).is_none());
+            }
+            for profile in [Profile::Tlc, Profile::TlcWithOverrides(Vec::new())] {
+                adapter.dive.profile = profile;
+                assert!(adapter.excuse(&path, &golden, &good, &diffs).is_none());
+            }
+        }
+        Ok(())
     }
 
     #[test]
