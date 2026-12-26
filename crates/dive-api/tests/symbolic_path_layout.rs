@@ -522,7 +522,7 @@ fn a_function_of_a_symbolic_sequence_agrees_with_core() -> Checked {
 fn functions_used_as_bounded_logs_grow_and_shrink() -> Checked {
     let folder = Folder::new("function-log")?;
     let template = r"---- MODULE Model ----
-EXTENDS Integers, Sequences
+EXTENDS Integers, Sequences, TLC
 VARIABLE f
 Init == f = INITIAL
 Next == ACTION
@@ -531,6 +531,14 @@ Inv == PROPERTY_TEST
 ";
     let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
     for (initial, step, good, bad, count, violated) in [
+        (
+            r"<<>>",
+            r"Len(f)<3 /\ f' = f @@ ((Len(f)+1) :> [id |-> Len(f)+1])",
+            r"\A j \in DOMAIN f : f[j].id=j",
+            r"\A j \in DOMAIN f : f[j].id<3",
+            4_u64,
+            4_u64,
+        ),
         (
             r"[i \in 1..1 |-> <<>>]",
             r"Len(f) < 3 /\ f' = Append(f, <<>>)",
@@ -598,5 +606,37 @@ Inv == PROPERTY_TEST
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+fn a_moving_key_keeps_left_precedence_and_reports_a_missing_read() -> Checked {
+    let folder = Folder::new("moving-key")?;
+    let module = r"---- MODULE Model ----
+EXTENDS Integers, TLC, FiniteSets
+VARIABLE i
+Init == i=0
+Next == i<2 /\ i'=i+1
+A == i :> (10+i)
+B == (i+1) :> (20+i)
+P == A @@ B
+Q == (0 :> 99) @@ P
+R == P @@ (0 :> 99)
+Safe == /\ DOMAIN P={i,i+1}
+        /\ P[i]=10+i /\ P[i+1]=20+i
+        /\ Q[0]=99 /\ R[0]=(IF i=0 THEN 10 ELSE 99)
+        /\ (i=0 => P[0]=10)
+Bad == R[0]=10
+Missing == P[0]=10
+====
+";
+    let cfg = |inv: &str| format!("INIT Init\nNEXT Next\nINVARIANT {inv}\nCHECK_DEADLOCK FALSE\n");
+    let (status, row) = folder.check(module, &cfg("Safe"), 2)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "bounded-safe");
+    agrees_on_violation(&folder, module, &cfg("Bad"), 2)?;
+    let (status, row) = folder.check(module, &cfg("Missing"), 2)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "index outside finite function domain");
     Ok(())
 }

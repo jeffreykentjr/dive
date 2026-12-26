@@ -78,6 +78,11 @@ fn entries(cx: &mut Cx<'_>, value: &Value) -> Result<SparseFunction, Error> {
     let Value::Members(domain) = structural::domain(cx, &sequence)? else {
         return Err(Error::Bug("a sequence without a domain".to_owned()));
     };
+    if domain.items.len() > sequence.slots.len() {
+        return Err(Error::Bug(
+            "sequence domain exceeds its positions".to_owned(),
+        ));
+    }
     for ((key, when), item) in domain.items.iter().zip(&sequence.slots) {
         out.0.insert(key.clone(), (when.clone(), item.clone()));
     }
