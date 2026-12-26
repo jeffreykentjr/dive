@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic checks can evaluate `SortSeq` with a comparison operator that depends on the state. A failing comparison is checked only where the sort calls it.
 - Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.
 - Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
 

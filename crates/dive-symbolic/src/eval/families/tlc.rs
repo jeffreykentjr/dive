@@ -1,11 +1,11 @@
-//! The operators of the `TLC` module: `:>`, `@@`, `Assert`, `Print` and
+//! The operators of the `TLC` module: `:>`, `@@`, `SortSeq`, `Assert`, `Print` and
 //! `PrintT`.
 //!
 //! The symbolic strategies print nothing. A printed or asserted message is
 //! still evaluated, component by component for a tuple, so that what TLC
 //! would stop on is not passed over.
 
-use dive_ir::{Arg, Expr, ExprId, StdOp};
+use dive_ir::{Arg, Expr, ExprId, OpRef, StdOp};
 
 use super::Taken;
 use crate::bdd::Bdd;
@@ -32,6 +32,11 @@ pub(super) fn std_op(
     env: &Env,
     assigned: &Assigned,
 ) -> Taken {
+    if op == StdOp::TlcSortSeq
+        && let [Arg::Expr { expr, .. }, Arg::Op { op, .. }] = args
+    {
+        return Some(sort(cx, *expr, op, env, assigned));
+    }
     let exprs: Option<Vec<ExprId>> = args
         .iter()
         .map(|arg| match arg {
@@ -249,4 +254,59 @@ fn record(cx: &mut Cx<'_>, function: &OrderedMap<Key, Value>) -> Result<Option<V
         .into_iter()
         .map(|(fields, when)| (Key::Record(fields), when));
     Ok(Some(items.collect::<Atom>().into()))
+}
+
+/// Insert each element into the sorted prefix. A comparison is demanded
+/// only where its position exists and the element has moved past all
+/// later positions in that prefix. Equal elements keep their input order
+/// when the predicate is a strict ordering.
+fn sort(
+    cx: &mut Cx<'_>,
+    expr: ExprId,
+    less: &OpRef,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    let input = eval::eval(cx, expr, env, assigned)?;
+    let input = eval::records::tuple_of(cx, input)?;
+    let Some(sequence) = structural::as_sequence(cx, &input)? else {
+        return Err(Error::refusal("sequence operand for SortSeq"));
+    };
+    let Value::Members(positions) = structural::domain(cx, &sequence)? else {
+        return Err(Error::Bug("a sequence domain is not a set".to_owned()));
+    };
+    let mut sorted = (*sequence).clone();
+    require(
+        positions.items.len() <= sorted.slots.len(),
+        "SortSeq length exceeds its sequence",
+    )?;
+    for (end, present) in positions.items.values().enumerate().skip(1) {
+        let mut active = present.clone();
+        for index in (1..=end).rev() {
+            if cx.manager.is_false(&active) {
+                break;
+            }
+            let left = sorted.slots[index - 1].clone();
+            let right = sorted.slots[index].clone();
+            let earlier = ops::narrowed(cx, &active, |cx| {
+                let args = vec![right.clone(), left.clone()];
+                let answer = match less {
+                    OpRef::Std(op) => eval::numeric::numeric(cx, *op, &args)?,
+                    _ => eval::core::apply_values(cx, less, args, env, assigned)?,
+                };
+                dialect::boolean(cx, &answer)
+            })?;
+            active = cx.manager.and(&active, &earlier)?;
+            if cx.manager.is_false(&active) {
+                break;
+            }
+            sorted.slots[index - 1] = ops::select(cx, &active, &right, &left)?;
+            sorted.slots[index] = ops::select(cx, &active, &left, &right)?;
+        }
+    }
+    if matches!(input, Value::Sequence(_)) {
+        Ok(sorted.into())
+    } else {
+        Ok(structural::to_atom(cx, &sorted)?.into())
+    }
 }

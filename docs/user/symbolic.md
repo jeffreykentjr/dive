@@ -170,6 +170,12 @@ by name.
 Intervals whose ends depend on the state, such as `0..n`, may appear in
 invariants, Init and actions.
 
+For a bounded sequence, `SortSeq(s, Less)` inserts each element into
+the sorted prefix. The comparison can read the state or close over a
+local value. For example, `SortSeq(<<x, 0, 2>>, LAMBDA a, b : a < b)`
+equals `<<0, x, 2>>` for `x` in `0..2`. A strict comparison preserves
+the input order of equal elements.
+
 Supported state values are integers, strings, model values, records and
 tuples over them, subsets and functions with a fixed finite domain. A record
 can also hold functions and sets, as in `[slots : [0..3 -> V], readers :
