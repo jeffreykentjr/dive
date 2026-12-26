@@ -3765,6 +3765,9 @@ impl Compiler<'_> {
                     return Err(Error::unsupported("a record with a repeated field"));
                 }
                 if is_set {
+                    if !self.init_mode {
+                        return self.push(Node::RecSet(out.into(), Box::default()));
+                    }
                     let mut order = Vec::with_capacity(fields.len());
                     for field in fields {
                         let name = self.string(&field.name)?;

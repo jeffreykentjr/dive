@@ -1786,7 +1786,12 @@ impl Gen<'_, '_, '_> {
                             // and successor enumeration.
                             return self.bind_interval(var, lo, hi, acts);
                         }
-                        if self.init && self.empty_initial_axis(rhs, &rval, 0)? == Some(true) {
+                        // Independent Init replay must check the source
+                        // order before enumerating a normalized record.
+                        if self.init
+                            && core.host.cache_domain() != 0
+                            && self.empty_initial_axis(rhs, &rval, 0)? == Some(true)
+                        {
                             return Ok(Flow::Continue);
                         }
                         if let Some(elements) = core.in_element_stream(s)? {

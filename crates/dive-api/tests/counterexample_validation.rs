@@ -473,6 +473,87 @@ fn core_empty_compound_initial_words_validate_or_refuse_mixed_compatibility() ->
 }
 
 #[test]
+fn initial_axis_order_preserves_operand_errors() -> Result<()> {
+    let folder = std::env::temp_dir().join(format!("dive-init-axis-order-{}", std::process::id()));
+    std::fs::create_dir_all(&folder)?;
+    let file = folder.join("Order.tla");
+    let cfg = folder.join("Order.cfg");
+    std::fs::write(
+        &cfg,
+        "INIT Init\nNEXT Next\nINVARIANT Bad\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    for (axis, exit) in [
+        ("[z : {}, a : 7]", 12),
+        ("[z : 7, a : {}]", 75),
+        (r"7 \X {}", 75),
+        (r"{} \X {1 \div 0}", 75),
+        (r"[a : {}, b : {1 \div 0}]", 75),
+        (r"({} \X 7) \X {1}", 12),
+        (r"[a : {}, b : 7] \X {1}", 12),
+        (r"[a : {1}, b : {}, c : 7]", 12),
+    ] {
+        let source = format!(
+            r"---- MODULE Order ----
+EXTENDS Naturals
+VARIABLE x
+Init == (x \in ({axis})) \/ (x=0)
+Next == UNCHANGED x
+Bad == x # x
+====
+"
+        );
+        std::fs::write(&file, source)?;
+        for compat_tlc in [false, true] {
+            let request = CheckRequest {
+                file: file.clone(),
+                config: Some(cfg.clone()),
+                compat_tlc,
+                workers: Some(1),
+                seed: Some(0),
+                fp: Some(0),
+                ..CheckRequest::default()
+            };
+            for switches in ["", "-fold"] {
+                let result = dive_api::check_file_core_opts(&request, switches)?;
+                let doc = result.to_json();
+                assert_eq!(
+                    result.exit_code_for(dive_api::ExitConvention::Tlc),
+                    exit,
+                    "{axis}: {doc}"
+                );
+                if exit == 75 {
+                    assert_eq!(doc["verdict"], "evaluation-error");
+                    let reason = doc["message"].as_str().ok_or("error message")?;
+                    let expected = if axis.contains(r"\div") {
+                        "second argument"
+                    } else {
+                        "isEmpty"
+                    };
+                    assert!(reason.contains(expected), "{axis}: {reason}");
+                } else {
+                    let model = SpecModel::load(
+                        &file,
+                        &cfg,
+                        &TraceOptions {
+                            compat_tlc,
+                            ..TraceOptions::default()
+                        },
+                    )?;
+                    let word = TraceDoc::from_json(&doc["counterexample"]["trace"])?;
+                    assert_eq!(
+                        model.try_validate(&word)?.validation,
+                        Validation::Valid,
+                        "{axis}"
+                    );
+                }
+            }
+        }
+    }
+    std::fs::remove_dir_all(folder)?;
+    Ok(())
+}
+
+#[test]
 fn every_fixture_counterexample_validates_when_requested() -> Result<()> {
     if std::env::var("DIVE_CX_VALIDATION").as_deref() != Ok("all") {
         return Ok(());

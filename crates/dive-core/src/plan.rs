@@ -246,7 +246,7 @@ pub enum Node {
     /// `[D -> R]`
     FcnSet(P, P),
     /// `[f : S, ...]`, field names sorted, with the indices in source order
-    /// for the emptiness test before enumeration.
+    /// for the emptiness test before initial enumeration. Other uses omit them.
     RecSet(Box<[(Handle, P)]>, Box<[usize]>),
     /// `{x \in S : P}`
     Filter {
