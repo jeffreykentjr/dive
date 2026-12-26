@@ -6,8 +6,7 @@
 //! `CanSend(i, k) == <<i, k>> \in nbrs /\ (i = root \/ prnt[i] # NoPrnt)`.
 //!
 //! A disjunction read as a value, in a set filter or a function body, is
-//! one Boolean, and an overlap after every variable is assigned is still
-//! refused by name.
+//! one Boolean. A guard after the final assignment is also one test.
 
 use std::path::{Path, PathBuf};
 
@@ -155,19 +154,32 @@ fn a_disjunction_read_as_a_value_counts_once_as_core_does() -> Checked {
     Ok(())
 }
 
-/// Once every variable is assigned, overlapping arms stay refused by name.
+/// After the last assignment, two true arms still give one successor.
 #[test]
-fn an_overlap_after_every_assignment_is_refused() -> Checked {
+fn a_guard_after_every_assignment_is_one_test() -> Checked {
     let dir = folder("assigned")?;
-    write(&dir.0, "\\E i \\in P : Step(i) /\\ Ok(i)")?;
+    write(&dir.0, r"\E i \in P : Step(i) /\ Ok(i)")?;
     let core = core(&dir.0)?;
     assert_eq!(core["verdict"], "success", "{core}");
     let (status, row) = symbolic(&dir.0)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    // Pinned TLC at one worker on this exact ordering.
+    for (key, expected) in [("distinct", 12_u64), ("generated", 21), ("depth", 7)] {
+        assert_eq!(field(&row, key)?, &Json::from(expected), "{key}: {row:?}");
+        assert_eq!(number(&core, key)?, Json::from(expected), "{key}: {core}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_completed_step_short_circuits_the_remaining_guard() -> Checked {
+    let dir = folder("short-circuit")?;
+    write(&dir.0, r"UNCHANGED <<x, f>> /\ (TRUE \/ 1 \div 0 = 1)")?;
+    agrees(&dir.0, "short circuit")?;
+    write(&dir.0, r"UNCHANGED <<x, f>> /\ (FALSE \/ 1 \div 0 = 1)")?;
+    let (status, row) = symbolic(&dir.0)?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(
-        field(&row, "reason")?,
-        &Json::from("unsupported action guard: overlapping boolean alternatives")
-    );
+    assert_eq!(field(&row, "reason")?, &Json::from("division by zero"));
     Ok(())
 }
 

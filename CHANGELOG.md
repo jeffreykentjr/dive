@@ -5,6 +5,8 @@ are in git history.
 
 ## Unreleased
 
+- Symbolic and compiled searches test a Boolean guard once after the last assignment in `Next`. They could refuse a disjunction when both arms held.
+
 - A Boolean operator argument or `LET` value in a symbolic action can short-circuit before a recursive call, even during binding.
 
 - Symbolic and compiled searches count each true alternative of a constant disjunction or bounded existential in `Init` until the last variable is assigned. They test an indexed replacement such as `K[1]` once in `Init`.
