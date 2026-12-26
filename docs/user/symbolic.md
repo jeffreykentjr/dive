@@ -1,12 +1,16 @@
 # Symbolic checking
 
-`dive check --strategy NAME` checks a finite safety model with a finite
-representation instead of Core's explicit breadth-first search. It reads the
-same `.tla` and `.cfg` files through dive's binder, runs in the `dive`
-process, and works the same from `cargo install dive-cli`, the Linux and
-macOS release archives, and the Rust API. There is nothing else to install.
+`dive check --strategy NAME` selects a search or proof method for the
+same `.tla` and `.cfg` files as Core. The finite strategies run inside
+`dive` and need no separate worker. The SMT strategy calls an external
+solver. See [installation](install.md) and the [Rust API](rust-api.md#run-a-symbolic-search).
 
-Use it when a model has many combinations of a few finite fields. A symbolic
+The symbolic strategy represents sets of states with decision diagrams.
+The compiled strategy visits individual packed states. Finite induction
+enumerates concrete states when building a certificate and checks the
+proof obligations when verifying one.
+
+Try symbolic search when a model has many combinations of a few finite fields. A symbolic
 search can count reachable states far beyond what Core can store, and an
 induction proof can establish safety for domains whose reachable set no
 search could enumerate. Every counterexample is replayed by dive's

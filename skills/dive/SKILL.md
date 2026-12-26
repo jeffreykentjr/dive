@@ -41,13 +41,31 @@ To keep an existing TLC command line, call the adapter with the same arguments:
 tlc -workers 4 -config Spec.cfg Spec.tla
 ```
 
+## Check a large finite model
+
+With dive 0.3, try an exhaustive symbolic search when the reachable states
+combine many small finite fields. The same binary also checks paths up to
+a bound.
+
+```sh
+dive check Spec.tla --strategy symbolic --output json
+dive check Spec.tla --strategy symbolic-path --path-bound 10 --output json
+```
+
+Read the result before claiming safety. Exit 0 with `bounded-safe` and
+`model_proved: false` covers only the requested bounds. A successful
+exhaustive search reports counts. A direct induction check with
+`--strategy symbolic --prove-inductive` reports `proof` instead.
+Keep an inconclusive proof or a named refusal distinct from a violation.
+Use `--strategy smt` with a separate solver for unbounded integer obligations.
+
 ## Exit codes
 
 `dive check` uses TLC's process statuses by default:
 
 | Exit | Meaning |
 | ---: | --- |
-| 0 | No error found on the complete state space |
+| 0 | Successful check within the requested scope, including bounded safety |
 | 10 | Assumption failed |
 | 11 | Deadlock |
 | 12 | Invariant violated |
@@ -55,7 +73,7 @@ tlc -workers 4 -config Spec.cfg Spec.tla
 | 75, 76, 255 | Evaluation or model error, with TLC's status for that error (76 while evaluating an invariant, 255 for errors such as division by zero) |
 | 150 / 151 | Specification / configuration rejected |
 | 2 | Usage error |
-| 3 | Unsupported feature or resource limit |
+| 3 | Unsupported feature, inconclusive proof or resource limit |
 | 4 | Internal error |
 | 5 | Stopped by a time, memory, state or depth budget; no verdict |
 

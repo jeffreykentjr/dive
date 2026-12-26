@@ -98,4 +98,20 @@ in, so most specifications need no library path or separate download.
 Local modules and explicit search paths take precedence over the bundled
 ones. [Modules](modules.md) describes operator support.
 
+## Check a finite model
+
+The 0.3 CLI includes the finite checking strategies in the same binary.
+For a model with a finite type invariant, put `Spec.tla` and `Spec.cfg` in the
+current directory and run
+
+```sh
+dive check Spec.tla --strategy symbolic --output json
+```
+
+This runs an exhaustive search in the installed process. A successful
+search reports `distinct`, `generated` and `depth`. If the engine refuses a
+feature, the JSON gives a reason and the command exits with status 3.
+The [strategy guide](symbolic.md) also covers bounded searches, induction
+and the external solver needed for `--strategy smt`.
+
 Next, check a first model in [getting started](getting-started.md).
