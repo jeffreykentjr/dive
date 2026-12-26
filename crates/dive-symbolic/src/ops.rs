@@ -37,7 +37,7 @@ use std::collections::HashMap;
 use crate::bdd::{Bdd, Bit};
 use crate::dialect;
 use crate::error::{Error, require};
-use crate::eval::{records, structural};
+use crate::eval::{records, sparse, structural};
 use crate::input::Profile;
 use crate::model::{Cx, Deferred};
 use crate::ordered::OrderedMap;
@@ -929,6 +929,27 @@ fn choose(
 /// A refusal of values of different kinds, of functions with different
 /// domains, and of function spaces and powersets.
 pub fn select(cx: &mut Cx<'_>, cond: &Bdd, then: &Value, other: &Value) -> Result<Value, Error> {
+    match (then, other) {
+        (Value::Sparse(_), _) | (_, Value::Sparse(_)) => {
+            return sparse::select(cx, cond, then, other);
+        }
+        (Value::Function(a), Value::Function(b))
+            if !same_keys(&a.0, &b.0)
+                && a.0
+                    .keys()
+                    .chain(b.0.keys())
+                    .all(|key| key.as_integer().is_some()) =>
+        {
+            return sparse::select(cx, cond, then, other);
+        }
+        (Value::Function(map), Value::Sequence(_) | Value::Atom(_))
+        | (Value::Sequence(_) | Value::Atom(_), Value::Function(map))
+            if map.0.keys().all(|key| key.as_integer().is_some()) =>
+        {
+            return sparse::select(cx, cond, then, other);
+        }
+        _ => {}
+    }
     if matches!(then, Value::Sequence(_)) || matches!(other, Value::Sequence(_)) {
         let a = structural::as_sequence(cx, then)?;
         let b = structural::as_sequence(cx, other)?;
