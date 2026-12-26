@@ -811,6 +811,21 @@ struct BoundInput {
     assumptions: Option<Box<dive_model::Model>>,
 }
 
+/// Preserve the labels and declaration order of the bound assumptions.
+fn assumptions(ir: &Ir, model: &dive_model::Model) -> Vec<NamedExpr> {
+    model
+        .assumptions
+        .iter()
+        .map(|id| {
+            let def = ir.def(*id);
+            NamedExpr {
+                name: def.name.clone(),
+                expr: def.body,
+            }
+        })
+        .collect()
+}
+
 fn bind(
     ir: &Arc<Ir>,
     config: &str,
@@ -876,17 +891,7 @@ fn bind(
     )?;
     let invariants = named(&m, &exported, &m.invariants)?;
     let (read, invariants) = view_obligation(ir.clone(), invariants, viewed)?;
-    let assumptions = m
-        .assumptions
-        .iter()
-        .map(|id| {
-            let def = ir.def(*id);
-            NamedExpr {
-                name: def.name.clone(),
-                expr: def.body,
-            }
-        })
-        .collect();
+    let assumptions = assumptions(&ir, &m);
     let constraints = predicates(&m, &exported, &m.constraints)?;
     let symmetry = symmetry.and_then(|p| p.reduction).map(|r| Symmetry {
         atoms: r
