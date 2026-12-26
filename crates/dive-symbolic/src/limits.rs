@@ -199,6 +199,9 @@ impl Limits {
     }
 
     pub(crate) fn discard_bounds(&self) {
+        if let Some(progress) = &self.search_progress {
+            progress.clear();
+        }
         if let Some(progress) = &self.path_progress {
             progress.clear();
         }

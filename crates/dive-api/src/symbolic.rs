@@ -112,7 +112,7 @@ mod temporal;
 mod usage;
 mod validate;
 
-pub use check::{check, check_input};
+pub use check::{check, check_input, check_with_progress};
 pub use exit::ExitStatus;
 pub use obligations::source_obligations;
 #[doc(hidden)]
