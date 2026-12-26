@@ -6,6 +6,7 @@
 
 pub mod checked;
 pub mod lower;
+mod mask;
 pub mod program;
 pub mod rank;
 pub mod search;
