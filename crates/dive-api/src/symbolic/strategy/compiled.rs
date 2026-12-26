@@ -25,10 +25,10 @@ use dive_symbolic::bdd::Manager;
 use dive_symbolic::dialect;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::model::{Cx, Point};
+use dive_symbolic::packed::checked::CheckedProgram;
 use dive_symbolic::packed::lower;
-use dive_symbolic::packed::program::Program;
-use dive_symbolic::packed::search::{self, Failed, Outcome as Found, Violation};
-use dive_symbolic::packed::witness;
+use dive_symbolic::packed::search::{Failed, Outcome as Found, Violation};
+
 use dive_symbolic::path::INFERRED_LAYOUT;
 use dive_symbolic::report::Ending;
 use dive_symbolic::witness::Trace;
@@ -163,6 +163,30 @@ fn check(
     )
     .map_err(|error| Error::refusal(format!("{FRONTEND}{}", error.message())))?;
     limits.check()?;
+    let result = check_source(request, revision, workers, watch, &source);
+    if let Err(error) = &result
+        && let Some(super::Diagnostic { mut row, trace }) =
+            super::confirmation(request, revision, &source, error, watch)?
+    {
+        let staged = if let Some(trace) = trace {
+            row.insert("witness_strategy", "core");
+            stage_trace(request.trace.as_deref(), &mut row, trace)?
+        } else {
+            None
+        };
+        return Ok((row, Status::Violation, staged));
+    }
+    result
+}
+
+fn check_source(
+    request: &CheckRequest,
+    revision: &Revision,
+    workers: u8,
+    watch: &Watch,
+    source: &super::super::BoundInput,
+) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
+    let limits = watch.limits();
     let input = &source.input;
     // Without a named layout the bind reads TypeInvariant, or else the
     // first configured invariant that declares one.
@@ -174,7 +198,7 @@ fn check(
         limits,
     ) {
         Err(refusal) if refusal.is_unsupported() => {
-            if let Some(row) = super::assumption(&source, &refusal) {
+            if let Some(row) = super::assumption(source, &refusal) {
                 limits.check()?;
                 return Ok((row, Status::Violation, None));
             }
@@ -184,7 +208,7 @@ fn check(
     };
     let ir = Arc::clone(&bound.model.doc.ir);
     let mut cx = Cx::new(&ir, &mut manager, &mut bound.model, &*bound.dialect, limits);
-    let program = lower::lower(&mut cx)?;
+    let program = CheckedProgram::lower(&mut cx)?;
 
     search_bound(request, revision, workers, watch, &mut cx, &program)
 }
@@ -210,12 +234,20 @@ fn inferred(
     if !named {
         return Err(refusal);
     }
+    // Once an inferred layout binds, keep a refusal from the reached
+    // rows, including the name of an operator that failed there.
+    let mut search_refused = false;
     let answered = over_layouts(input, watch.limits(), |cx| {
-        let program = lower::lower(cx)?;
-        search_bound(request, revision, workers, watch, cx, &program)
+        let program = CheckedProgram::lower(cx)?;
+        let result = search_bound(request, revision, workers, watch, cx, &program);
+        search_refused = result.as_ref().is_err_and(Error::is_unsupported);
+        result
     });
     match answered {
-        Err(error) if error.is_unsupported() => Err(refusal),
+        // The layout bound successfully. Keep the reached layer for
+        // independent confirmation of this failure in the source model.
+        Err(error @ Error::ReachedPartial { .. }) => Err(error),
+        Err(error) if error.is_unsupported() && !search_refused => Err(refusal),
         done => done.map(|(mut row, status, trace)| {
             row.insert("layout", INFERRED_LAYOUT);
             (row, status, trace)
@@ -231,11 +263,11 @@ pub(super) fn search_bound(
     workers: u8,
     watch: &Watch,
     cx: &mut Cx<'_>,
-    program: &Program,
+    program: &CheckedProgram,
 ) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
-    watch.bitset(search::bitset_bytes(program))?;
+    watch.bitset(program.bitset_bytes())?;
     let searched = Instant::now();
-    let found = search::search_within(program, workers, watch.sparse_rows(), cx.limits)?;
+    let found = program.search_within(workers, watch.sparse_rows(), cx.limits)?;
     let search_seconds = searched.elapsed().as_secs_f64();
     let (mut row, status, staged) = match found {
         Found::Success(_) => {
@@ -310,8 +342,8 @@ pub(super) fn search_bound(
     };
     // No compiler runs: the program is searched as soon as it is lowered.
     row.insert("workers_requested", u64::from(workers))
-        .insert("state_bits", u64::from(program.width()))
-        .insert("membership_bits", program.membership_bits)
+        .insert("state_bits", program.bits().len())
+        .insert("membership_bits", program.membership_bits())
         .insert("compile_seconds", rounded(0.0))
         .insert("search_seconds", rounded(search_seconds));
     Ok((row, status, staged))
@@ -328,12 +360,12 @@ fn layer(depth: Option<u64>) -> Result<usize, Error> {
 /// the bound model.
 fn compiled_witness(
     cx: &mut Cx<'_>,
-    program: &Program,
+    program: &CheckedProgram,
     depth: u64,
     property: usize,
 ) -> Result<Trace, Error> {
     let layer = layer(Some(depth))?;
-    let rows = witness::witness(program, layer, property, cx.limits)?;
+    let rows = program.witness(layer, property, cx.limits)?;
     let states = decode_rows(cx, program, &rows, layer)?;
     let name = cx
         .model
@@ -351,7 +383,7 @@ fn compiled_witness(
 /// The values of each packed row, which must be `depth` rows.
 fn decode_rows(
     cx: &mut Cx<'_>,
-    program: &Program,
+    program: &CheckedProgram,
     rows: &[u64],
     depth: usize,
 ) -> Result<Vec<dive_symbolic::witness::StateValues>, Error> {
@@ -361,7 +393,7 @@ fn decode_rows(
     let mut states = Vec::with_capacity(rows.len());
     for &row in rows {
         let mut point: Point = vec![false; width];
-        for (position, bit) in program.bits.iter().enumerate() {
+        for (position, bit) in program.bits().iter().enumerate() {
             let slot = usize::try_from(bit.0)
                 .ok()
                 .and_then(|index| point.get_mut(index))
@@ -441,7 +473,8 @@ mod tests {
 
     use super::super::super::request::{CheckRequest, Outcome, Replay, Revision, Status, Strategy};
     use super::super::super::{budget, check, core_search, validate};
-    use super::{NOT_VALIDATED, OTHER_LAYER, finding, on_engine_stack, same_layer, search};
+    use super::{NOT_VALIDATED, OTHER_LAYER, finding, on_engine_stack, same_layer};
+    use dive_symbolic::packed::search;
 
     type Checked = Result<(), Box<dyn std::error::Error>>;
 
@@ -623,6 +656,38 @@ Mixed == \/ /\ \A id \in IDs : got[id] = {}
     }
 
     #[test]
+    fn repeated_actions_count_before_constraints_and_replay_in_order() -> Checked {
+        let source = r"---- MODULE Repeats ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..2
+Init == x = 0
+Next == (\E i \in 1..513 : x = 0 /\ x' = 1) \/ x' = 2 \/ UNCHANGED x
+Zero == x = 0
+====
+";
+        let model = Model::new("repeats", "Repeats", source)?;
+        let base = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\n";
+        for (extra, expected) in [
+            ("", [1, 3, 520, 2, 0]),
+            ("CONSTRAINT Zero\n", [1, 1, 516, 1, 0]),
+        ] {
+            model.configure(&format!("{base}{extra}"))?;
+            let (status, row) = model.check(1)?;
+            assert_eq!(status, Status::Success, "{row}");
+            assert_eq!(counts(&row), numbers(&expected));
+        }
+        model.configure(&format!("{base}CONSTRAINT Zero\nINVARIANT Zero\n"))?;
+        let (status, row) = model.check(1)?;
+        assert_eq!(status, Status::Violation, "{row}");
+        assert_eq!(row["ending"]["name"], "Zero");
+        assert_eq!(row["trace_validated"], true);
+        assert_eq!(row["witness_strategy"], "compiled");
+        assert_eq!(row["trace"]["states"][1]["values"]["x"], 1);
+        Ok(())
+    }
+
+    #[test]
     fn a_compiled_witness_is_published_and_replays() -> Checked {
         let model = Model::new("receipts-witness", "Receipts", RECEIPTS)?;
         model.configure(&format!("{RECEIPTS_BASE}NEXT Next\nINVARIANT Empty\n"))?;
@@ -695,12 +760,39 @@ Mixed == \/ /\ \A id \in IDs : got[id] = {}
     fn cancellation_after_staging_preserves_the_trace_destination() -> Checked {
         let model = Model::new("receipts-staged-stop", "Receipts", RECEIPTS)?;
         model.configure(&format!("{RECEIPTS_BASE}NEXT DeadEnd\n"))?;
+        check_staged_cancellation(&model)
+    }
+
+    #[test]
+    fn cancellation_after_confirming_a_partial_preserves_the_trace_destination() -> Checked {
+        let model = Model::new(
+            "error-staged-stop",
+            "Late",
+            r"---- MODULE Late ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x=0
+Next == x'=1-x
+Safe == 1 \div (1-x) = 1
+====
+",
+        )?;
+        model.configure("INIT Init\nNEXT Next\nINVARIANT TypeInvariant Safe\n")?;
+        let (status, row) = model.check(1)?;
+        assert_eq!(status, Status::Violation);
+        assert_eq!(row["verdict"], "evaluation-error");
+        assert_eq!(row["tlc_exit_status"], 76);
+        check_staged_cancellation(&model)
+    }
+
+    fn check_staged_cancellation(model: &Model) -> Checked {
         let mut inline = None;
         let outcome = check(&model.request(1), &mut |row| {
             inline = row.get("trace").cloned();
         })?;
         assert_eq!(outcome, Outcome::Done(Status::Violation));
-        let raw = pyjson::dumps(&inline.ok_or("the deadlock has no inline word")?)? + "\n";
+        let raw = pyjson::dumps(&inline.ok_or("the failure has no inline word")?)? + "\n";
 
         for (name, previous) in [
             ("absent.json", None),

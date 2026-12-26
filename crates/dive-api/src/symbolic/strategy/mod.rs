@@ -59,10 +59,13 @@ fn assumption(
     Some(row)
 }
 
-/// Only a partial operator met in a reached layer can ask Core to confirm
-/// the failure. Keep the original refusal unless the source model shows
-/// an evaluation error at that layer, independently replayed where TLC
-/// provides a trace. Never infer an outcome from an operator's message.
+/// A confirmed error with any independently validated word. The
+/// strategy controls publication because compiled traces are staged.
+struct Diagnostic {
+    row: dive_symbolic::Row,
+    trace: Option<dive_symbolic::Json>,
+}
+
 fn diagnosis(
     request: &super::CheckRequest,
     revision: &super::Revision,
@@ -70,11 +73,31 @@ fn diagnosis(
     error: &dive_symbolic::Error,
     watch: &super::budget::Watch,
 ) -> Result<Option<dive_symbolic::Row>, dive_symbolic::Error> {
-    use dive_symbolic::{Error, Mode, Row};
-
     if let Some(row) = assumption(bound, error) {
         return Ok(Some(row));
     }
+    let Some(Diagnostic { mut row, trace }) = confirmation(request, revision, bound, error, watch)?
+    else {
+        return Ok(None);
+    };
+    if let Some(trace) = trace {
+        property::publish(request, &mut row, trace)?;
+    }
+    Ok(Some(row))
+}
+
+/// Only a partial operator met in a reached layer can ask Core to confirm
+/// the failure. Keep the original refusal unless the source model shows
+/// an evaluation error at that layer, independently replayed where TLC
+/// provides a trace. Never infer an outcome from an operator's message.
+fn confirmation(
+    request: &super::CheckRequest,
+    revision: &super::Revision,
+    bound: &super::BoundInput,
+    error: &dive_symbolic::Error,
+    watch: &super::budget::Watch,
+) -> Result<Option<Diagnostic>, dive_symbolic::Error> {
+    use dive_symbolic::{Error, Mode, Row};
     let Error::ReachedPartial { reason, depth } = error else {
         return Ok(None);
     };
@@ -130,9 +153,12 @@ fn diagnosis(
             row.insert(name, value);
         }
     }
-    if let Some(trace) = report["counterexample"].get("trace") {
-        row.insert("ending", super::validate::from_value(&trace["ending"]));
-        property::publish(request, &mut row, super::validate::from_value(trace))?;
-    }
-    Ok(Some(row))
+    let trace = report["counterexample"]
+        .get("trace")
+        .filter(|word| !word.is_null())
+        .map(|trace| {
+            row.insert("ending", super::validate::from_value(&trace["ending"]));
+            super::validate::from_value(trace)
+        });
+    Ok(Some(Diagnostic { row, trace }))
 }

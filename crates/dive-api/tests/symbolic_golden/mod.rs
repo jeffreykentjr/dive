@@ -166,3 +166,54 @@ pub fn inline(
     std::fs::remove_dir_all(&folder)?;
     Ok((core, status, row))
 }
+
+/// An evaluation error with a word, including the layer and search counts
+/// of the pinned diagnostic.
+pub fn reached_error_matches_tlc(corpus: &str, name: &str) -> Checked {
+    profile_error(corpus, name, &[false, true])
+}
+
+/// The pinned diagnostic under the default profile. The nominal TLC
+/// profile cannot confirm this error and keeps its named refusal.
+pub fn default_error_matches_tlc(corpus: &str, name: &str) -> Checked {
+    profile_error(corpus, name, &[false])?;
+    for strategy in [Strategy::Symbolic, paths(), Strategy::compiled(1)] {
+        let (status, row) = check(corpus, name, strategy, true)?;
+        assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+    }
+    Ok(())
+}
+
+fn profile_error(corpus: &str, name: &str, profiles: &[bool]) -> Checked {
+    let expected = golden(corpus, name)?;
+    assert_eq!(expected["verdict"], "evaluation-error", "{name}");
+    for &compat_tlc in profiles {
+        for strategy in [Strategy::Symbolic, paths(), Strategy::compiled(1)] {
+            let (status, row) = check(corpus, name, strategy, compat_tlc)?;
+            evaluation(
+                status,
+                &row,
+                expected["exit_code"].as_u64().ok_or("exit")?,
+                true,
+            );
+            assert_eq!(
+                row.get("error_class").and_then(Json::as_str),
+                expected["error_class"].as_str(),
+                "{name}: {row:?}"
+            );
+            assert_eq!(number(&row, "tlc_code"), expected["verdict_code"].as_u64());
+            for (our, their) in [
+                ("generated", "states_generated"),
+                ("distinct", "distinct_states"),
+                ("depth", "depth"),
+            ] {
+                assert_eq!(
+                    number(&row, our),
+                    expected["counts"][their].as_u64(),
+                    "{name} {our}: {row:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

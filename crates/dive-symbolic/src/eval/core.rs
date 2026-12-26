@@ -1169,6 +1169,19 @@ pub fn set_enum(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
+    let out = literal_items(cx, items, env, assigned)?;
+    ops::comparable_elements(&[&out])?;
+    Ok(Members::new(out, Enumeration::Reducible).into())
+}
+
+/// Evaluate every member before a consumer checks comparability. A
+/// cardinality operator can check only the members present in each state.
+pub(super) fn literal_items(
+    cx: &mut Cx<'_>,
+    items: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<OrderedMap<Key, Bdd>, Error> {
     let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
     for &item in items {
         let Value::Atom(atom) = literal_item(cx, item, env, assigned)? else {
@@ -1182,8 +1195,7 @@ pub fn set_enum(
             out.insert(key.clone(), merged);
         }
     }
-    ops::comparable_elements(&[&out])?;
-    Ok(Members::new(out, Enumeration::Reducible).into())
+    Ok(out)
 }
 
 /// `@` inside an `EXCEPT` update (`ExceptAt`): the `@` of the frame that

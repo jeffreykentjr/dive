@@ -7,6 +7,9 @@ are in git history.
 
 - A direct membership test can match a typed model value in a set literal before a later element of another type. The symbolic strategies still check every element for evaluation errors.
 - The symbolic strategies can compare typed model values such as `A_1` and `A_2`. A comparison across types is refused by name.
+- Symbolic, path and compiled checks can report a confirmed evaluation error when counting two incomparable literal elements in an invariant.
+- Symbolic and compiled searches can report a confirmed error reached on an inferred layout, including an out-of-bounds function or sequence read.
+- Compiled search reports a confirmed evaluation error with its TLC exit status. A canceled check leaves the trace destination untouched.
 - Symbolic checks can use sets of pairs such as `{<<1, TRUE>>, <<2, 3>>}` when different first components decide inequality.
 - Symbolic and bounded path checks can report a reached comparison between incompatible scalar kinds. A skipped comparison or membership in an empty set no longer forces a refusal.
 - Symbolic and bounded path searches report a confirmed evaluation error with its TLC exit status and a replayed trace when available. Unconfirmed failures keep their named refusal.
@@ -30,6 +33,8 @@ are in git history.
 - Symbolic checks can finish recursive predicates whose base case uses short-circuit disjunction, conjunction or implication.
 - Symbolic search accepts local Boolean action guards and counts the branches of a `LET` or an operator argument where it is used.
 
+- `--strategy compiled` checks partial operators such as `CHOOSE` when it reaches a state that evaluates them. An undefined expression in an unreachable state no longer prevents the search.
+- `--strategy compiled` accepts more than 512 action witnesses when they repeat at most 512 distinct guarded updates. Each enabled witness counts toward `generated`.
 - A module-scoped entry that also reaches an unused parameterized `INSTANCE` copy no longer refuses the model.
 - `--strategy smt` checks the kind of a value tested for membership in a record set or Cartesian product even when the set is empty. It could report success where TLC reports an evaluation error.
 - A module-scoped value on a definition is kept when a substitution such as `K <- Op` also targets it.
