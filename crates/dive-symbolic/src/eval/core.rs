@@ -840,10 +840,13 @@ pub fn fcn_cons(
         let value = if cx.manager.is_true(&guard) {
             eval::eval(cx, body, scope, assigned)?
         } else {
-            require(matches!(key, Key::Int(_)), "symbolic function domain")?;
+            // A difference can retain keys from its right operand with
+            // a false guard, including a spare code of a state field.
+            // They are never bound, so they impose no key type.
             if cx.manager.is_false(&guard) {
                 return Ok(());
             }
+            require(matches!(key, Key::Int(_)), "symbolic function domain")?;
             let value = ops::narrowed(cx, &guard, |cx| eval::eval(cx, body, scope, assigned))?;
             conditional.insert(key.clone(), guard);
             value
