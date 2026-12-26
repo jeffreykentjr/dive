@@ -2853,6 +2853,7 @@ impl Evaluator {
             core: self.core.clone(),
             s0: StateRef::Vals(state),
             fairness: sub.is_some(),
+            outer: Some(scope.env.clone()),
         };
         let successor = crate::NamedState::empty(&self.core);
         Ok(en.enabled(action, &acts, &env, successor)?.is_some())
@@ -2876,6 +2877,7 @@ impl Core {
             core: self.clone(),
             s0: st.s0.clone(),
             fairness: false,
+            outer: Some(env.clone()),
         };
         let found = en.enabled(a, &None, &env1, s1)?;
         Ok(Ev::V(Value::Bool(found.is_some())))
@@ -2907,6 +2909,63 @@ struct Enab {
     /// TLC's error is the WF/SF-specific one dive does not reproduce. A
     /// literal `ENABLED` evaluated as an expression is not.
     fairness: bool,
+    /// Where the `ENABLED` is, before its branch, for
+    /// [`captures_substitution`]. `None` when no variable can be free.
+    outer: Option<Env>,
+}
+
+/// Whether `env` binds an argument or a `LET` value that reads or assigns a
+/// variable through an instance substitution made before the `ENABLED` about
+/// to be decided. TLC applies the substitution to such a value's primed
+/// variables but not to the rest of the action's, so with `v <- x` one may
+/// assign `x` while the other reads `v`, and an unassigned name proves
+/// nothing.
+fn captures_substitution(ir: &dive_ir::Ir, env: &Env) -> bool {
+    let visible = |d: &crate::env::Dyn| {
+        d.subst
+            .as_ref()
+            .is_some_and(|link| link.depth > d.cut.unwrap_or(0))
+    };
+    if env.dynamic.subst.is_none() {
+        return false;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut frames = vec![&env.frame];
+    while let Some(frame) = frames.pop() {
+        if !seen.insert(Arc::as_ptr(frame)) {
+            continue;
+        }
+        frames.extend(&frame.parent);
+        for slot in &frame.slots {
+            match slot {
+                Sv::Thunk(t) if ir.node(t.expr).level != dive_ir::Level::Constant => {
+                    if visible(&t.env.dynamic) {
+                        return true;
+                    }
+                    frames.push(&t.env.frame);
+                }
+                Sv::Op(op) => {
+                    if let OpVal::Def {
+                        parent, dynamic, ..
+                    } = &**op
+                    {
+                        if visible(dynamic.as_ref().unwrap_or(&env.dynamic)) {
+                            return true;
+                        }
+                        frames.extend(parent);
+                    }
+                }
+                Sv::Fcn(f) => {
+                    if visible(&f.env.dynamic) {
+                        return true;
+                    }
+                    frames.push(&f.env.frame);
+                }
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 impl Enab {
@@ -2952,7 +3011,9 @@ impl Enab {
                 let v1 = self.core.eval_v(&mut item.env.clone(), &st0, item.expr)?;
                 if item.next.is_none()
                     && self.core.opts.free_primes == crate::FreePrimes::Decide
+                    && let Some(outer) = &self.outer
                     && self.free_component(&item.env, &s1, item.expr, 0)?
+                    && !captures_substitution(&self.core.ir, outer)
                 {
                     // A primed value different from the current one exists for
                     // a free component, so the subscript can change.
@@ -2977,15 +3038,26 @@ impl Enab {
     }
 
     /// Whether `name` is a state variable the partial successor leaves
-    /// without a value.
+    /// without a value. It may be a variable of an instantiated module, which
+    /// the search assigns under its own name.
     fn free(&self, s1: &EnabledState, name: &str) -> bool {
-        let ir = &self.core.ir;
-        s1.get(name).is_none() && ir.vars().iter().any(|d| *ir.decl(*d).name == *name)
+        s1.get(name).is_none()
+            && self
+                .core
+                .ir
+                .decls()
+                .iter()
+                .any(|d| d.variable && *d.name == *name)
     }
 
     /// Whether `e` is a variable `s1` leaves free, or a tuple with such a
     /// component, by the walk of `dive_ir::subscript` (#1895), which Core's
     /// compiler shares. Any other shape is not decided here.
+    ///
+    /// The walk looks for the names the subscript's primed value reads. A
+    /// substitution made outside the `ENABLED` does not apply to them: with
+    /// `v <- x`, the action's `v' = 0` assigns `v`, and `x` stays unassigned
+    /// without being free.
     fn free_component(&self, env: &Env, s1: &EnabledState, e: ExprId, depth: u32) -> Result<bool> {
         use dive_ir::subscript::{MAX_DEPTH, Step, step};
         if depth > MAX_DEPTH {
@@ -3017,11 +3089,23 @@ impl Enab {
             // A definition, an operator applied to arguments (bound to its
             // parameters), a LET value, an argument or a substitution:
             // followed as the ENABLED search follows them.
-            Step::Reference => match self.core.op_target(env, &self.st(s1), e)? {
-                OpTarget::Body(env1, body) => self.free_component(&env1, s1, body, depth + 1),
-                OpTarget::Thunk(t) => self.free_component(&t.env, s1, t.expr, depth + 1),
-                OpTarget::Value(_) => Ok(false),
-            },
+            // A substituted variable is looked up as its primed value is.
+            Step::Reference => {
+                if let Expr::SubstRef { decl, .. } = &ir.node(e).expr
+                    && ir.decl(*decl).variable
+                {
+                    return match env.dynamic.lookup_cut(*decl, true) {
+                        Some(Sv::Thunk(t)) => self.free_component(&t.env, s1, t.expr, depth + 1),
+                        Some(_) => Ok(false),
+                        None => Ok(s1.get(&ir.decl(*decl).name).is_none()),
+                    };
+                }
+                match self.core.op_target(env, &self.st(s1), e)? {
+                    OpTarget::Body(env1, body) => self.free_component(&env1, s1, body, depth + 1),
+                    OpTarget::Thunk(t) => self.free_component(&t.env, s1, t.expr, depth + 1),
+                    OpTarget::Value(_) => Ok(false),
+                }
+            }
             Step::Opaque => Ok(false),
         }
     }

@@ -1550,7 +1550,10 @@ applied to arguments, `LET` values, `LET` operators, `INSTANCE`
 substitutions and labels (`vars`, `Id(h)`, `Sub(1)` with
 `Sub(a) == <<h, a>>`, `LET v == h IN v`, `I!Y`), at most 64 steps deep: a
 primed value different from the current one exists, so `v` changes and the
-answer is TRUE. One walk, `dive_ir::subscript::step` with its `MAX_DEPTH`,
+answer is TRUE. A variable of an instantiated module is looked up by its own
+name: `ENABLED` binds its primed variables, so with `v <- x` the action's
+`v' = 0` assigns `v`, and `v` is free only when the action leaves `v'`
+unassigned (#2504). One walk, `dive_ir::subscript::step` with its `MAX_DEPTH`,
 decides which constructs are followed. dive-eval's ENABLED search
 (`dive_eval::next::Enab`, `FreePrimes::Decide`), used by the liveness
 checker and the trace validator, resolves references in its environment.

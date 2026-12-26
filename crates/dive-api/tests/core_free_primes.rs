@@ -503,3 +503,37 @@ fn a_substitution_with_a_primed_right_hand_side_is_a_level_error() {
         assert!(diagnostics.iter().any(|g| g["sany_code"] == 4245), "{d}");
     }
 }
+
+/// Fairness in a module whose variable an `INSTANCE` renames, as an
+/// assumption and as a property (#2504). The goldens of the
+/// `instance-renamed-fairness` corpus are TLC's.
+#[test]
+fn renamed_instance_fairness_matches_tlc() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/instance-renamed-fairness/specifications/RenamedFairness");
+    let file = dir.join("RenamedFairness.tla");
+    for (config, verdict) in [
+        ("Weak", "liveness-violation"),
+        ("Strong", "liveness-violation"),
+        ("Pair", "liveness-violation"),
+        ("Violated", "liveness-violation"),
+        ("Holds", "success"),
+    ] {
+        for compat_tlc in [false, true] {
+            for workers in [1, 4] {
+                let report = check_file(&CheckRequest {
+                    config: Some(dir.join(format!("{config}.cfg"))),
+                    file: file.clone(),
+                    compat_tlc,
+                    workers: Some(workers),
+                    ..CheckRequest::default()
+                })
+                .expect("check runs")
+                .to_json();
+                assert_eq!(report["verdict"], verdict, "{config}: {report}");
+                assert_eq!(report["statistics"]["generated"], 2, "{config}");
+                assert_eq!(report["statistics"]["distinct"], 1, "{config}");
+            }
+        }
+    }
+}

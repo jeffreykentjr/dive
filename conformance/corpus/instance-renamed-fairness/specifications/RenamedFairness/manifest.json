@@ -1,0 +1,54 @@
+{
+  "sources": [
+    "https://github.com/jeffreykentjr/dive/issues/2504"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/RenamedFairness/Abs.tla",
+      "features": [],
+      "models": []
+    },
+    {
+      "path": "specifications/RenamedFairness/RenamedFairness.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/RenamedFairness/Weak.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        },
+        {
+          "path": "specifications/RenamedFairness/Strong.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        },
+        {
+          "path": "specifications/RenamedFairness/Pair.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        },
+        {
+          "path": "specifications/RenamedFairness/Holds.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        },
+        {
+          "path": "specifications/RenamedFairness/Violated.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        }
+      ]
+    }
+  ]
+}

@@ -884,9 +884,16 @@ impl Evaluator {
         for &d in defs {
             if let DefScope::LetValue { slot, .. } = core.ir.def(d).scope {
                 let body = core.ir.def(d).body;
+                let mut captured = env.clone();
+                // TLC reads a temporal formula's `LET` value where it is
+                // used, so an `ENABLED` around that use hides the
+                // substitutions of the primed variables in it.
+                if !cachable && captured.dynamic.subst.is_some() && captured.dynamic.cut.is_none() {
+                    captured.dynamic.branch();
+                }
                 env.bind(
                     slot.index(),
-                    Sv::Thunk(Thunk::new(body, env.clone(), cachable)),
+                    Sv::Thunk(Thunk::new(body, captured, cachable)),
                 );
             }
         }

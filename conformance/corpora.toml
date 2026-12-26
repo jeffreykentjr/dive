@@ -1162,3 +1162,10 @@ id = "symbolic-operator-frames"
 path = "conformance/corpus/symbolic-operator-frames"
 license = "MIT"
 layout = "examples-manifest"
+
+# Fairness in an INSTANCE that renames the variable of its subscript (#2504).
+[[corpus]]
+id = "instance-renamed-fairness"
+path = "conformance/corpus/instance-renamed-fairness"
+license = "MIT"
+layout = "examples-manifest"
