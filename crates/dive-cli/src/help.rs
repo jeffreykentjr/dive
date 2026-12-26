@@ -45,6 +45,8 @@ Finite strategies:\n\
     --strategy smt               check bounded paths or induction with an SMT solver\n\
     --path-bound N               smt bound in Next steps (or --prove-inductive)\n\
     --solver PATH                Z3-compatible solver for smt (default: sail on PATH)\n\
+    --init NAME --next NAME      initial and next-state predicates, in place of the\n\
+    configuration's (both, to replace a SPECIFICATION)\n\
     --type-invariant NAME        select the finite layout invariant\n\
     --property-proof NAME        prove a named invariant with symbolic\n\
     --prove-inductive            discharge induction obligations for the configured invariants\n\
@@ -64,6 +66,7 @@ Finite strategies:\n\
 Core options:\n\
     --strategy bounded-path --path-bound K  check paths through K explicit Next transitions\n\
     --config FILE.cfg       configuration (default FILE.cfg beside the source)\n\
+    --init NAME --next NAME predicates in place of the configuration's INIT and NEXT\n\
     --compat tlc|dive       TLC-compatible or default profile (or DIVE_COMPAT)\n\
     --workers N|auto        worker count; --sequential forces sequential search\n\
     --seed N --fp N         replay seed and fingerprint polynomial\n\
