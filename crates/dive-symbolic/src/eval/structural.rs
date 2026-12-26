@@ -109,6 +109,18 @@ pub fn scalar(cx: &mut Cx<'_>, value: &Value) -> Result<Rc<Atom>, Error> {
 ///
 /// A stop.
 pub fn as_sequence(cx: &mut Cx<'_>, value: &Value) -> Result<Option<Rc<Sequence>>, Error> {
+    as_sequence_where(cx, value, None)
+}
+
+/// A sequence assignment only needs tuple alternatives where the action
+/// fires. For example, a snapshot read may return a sentinel on the
+/// branch where the writer leaves its sequence unchanged. Keep every
+/// tuple guard so the encoder still checks totality under the action.
+pub(crate) fn as_sequence_where(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    action: Option<&Bdd>,
+) -> Result<Option<Rc<Sequence>>, Error> {
     match value {
         Value::Sequence(sequence) => Ok(Some(Rc::clone(sequence))),
         Value::Atom(atom) => {
@@ -119,6 +131,17 @@ pub fn as_sequence(cx: &mut Cx<'_>, value: &Value) -> Result<Option<Rc<Sequence>
                     continue;
                 }
                 let Key::Tuple(items) = key else {
+                    if let Some(action) = action {
+                        let emitted = cx.manager.and(action, guard)?;
+                        if cx.manager.is_false(&emitted) {
+                            continue;
+                        }
+                        let legal = crate::branches::legal_codes(cx)?;
+                        let live = cx.manager.and(&emitted, &legal)?;
+                        if cx.manager.is_false(&live) {
+                            continue;
+                        }
+                    }
                     return Ok(None);
                 };
                 add(cx, &mut len, length_key(items.len())?, guard)?;

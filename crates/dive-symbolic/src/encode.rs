@@ -128,7 +128,7 @@ fn visit(
             set_field(cx, layout, members, path, guard, out)
         }
         Value::Sequence(layout) => {
-            let Some(sequence) = structural::as_sequence(cx, value)? else {
+            let Some(sequence) = structural::as_sequence_where(cx, value, guard)? else {
                 return Err(Error::refusal("scalar assignment outside finite layout"));
             };
             sequence_field(cx, layout, &sequence, path, guard, out)
