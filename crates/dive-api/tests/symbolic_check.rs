@@ -349,7 +349,7 @@ fn an_accepted_command_reaches_the_engine() -> Checked {
                 format!(
                     "{{\"verdict\": \"unsupported\", \"reason\": \"Dive frontend: \
                      semantic analysis: {}:1:1: error[DIVE-S0004]: no `---- MODULE` header \
-                     found\", \"profile\": \"dive\"}}\n",
+                     found\", \"format\": \"dive-symbolic-terminal-report-v1\", \"profile\": \"dive\"}}\n",
                     folder.0.join("M.tla").display()
                 ),
                 String::new()
