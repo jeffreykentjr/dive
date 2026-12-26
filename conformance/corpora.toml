@@ -749,6 +749,13 @@ path = "conformance/corpus/symbolic-lazy-arguments"
 license = "MIT"
 layout = "examples-manifest"
 
+# Primed arguments and LET values read inside ENABLED (#2503).
+[[corpus]]
+id = "symbolic-enabled-arguments"
+path = "conformance/corpus/symbolic-enabled-arguments"
+license = "MIT"
+layout = "examples-manifest"
+
 # Invariant evaluation errors over function-, sequence- and record-valued
 # states, and a set-valued state that stays refused, pinned from TLC (#1769).
 [[corpus]]

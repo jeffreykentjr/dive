@@ -20,6 +20,7 @@
 //! | [`comprehension`] | `Let` `SetFilter` `SetMap` |
 //! | [`pair_exclusion`] | the pair-exclusion shortcut of `Quant` |
 //! | [`domain`] | `Builtin` `Domain`, through [`core`] |
+//! | [`queries`] | which bindings `ENABLED` reads again, for [`core`] and [`comprehension`] |
 //! | [`structural`] | sequences of a structural layout, through [`sequences`] and [`core`] |
 //! | [`choose`] | `Quant` of kind `Choose`, through [`core`] |
 //!
@@ -39,6 +40,7 @@ pub(crate) mod families;
 pub mod named_sets;
 pub mod numeric;
 pub mod pair_exclusion;
+pub mod queries;
 pub mod records;
 pub mod sequences;
 pub mod structural;

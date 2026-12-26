@@ -49,6 +49,7 @@ use crate::error::{Error, require};
 use crate::eval;
 use crate::eval::comprehension::{Checkpoint, read_or_defer};
 use crate::eval::named_sets;
+use crate::eval::queries::reads_successor;
 use crate::input::Profile;
 use crate::model::{
     Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
@@ -174,6 +175,9 @@ pub fn prime(
     result
 }
 
+/// What the refusal of a primed variable read before its assignment says.
+pub const FREE_PRIME: &str = "primed state read before assignment";
+
 /// The refusal of `e'` reading an operator argument, `LET` value or `@`
 /// bound outside it to a value of the current state.
 pub const STALE_PRIME: &str = "prime of an operator argument or LET value bound outside it";
@@ -232,13 +236,14 @@ pub fn local(
         .frame(local.up)
         .ok_or_else(|| Error::refusal("captured local"))?;
     read_stale(cx, frame.is_stale(local.slot))?;
-    if let Some(value) = frame.locals.get(&local.slot) {
-        return Ok(value.clone());
+    if let Some(lazy) = frame.deferred(local.slot, cx.model.query) {
+        return force(cx, &lazy, assigned);
     }
-    let Some(lazy) = frame.lazy(local.slot) else {
-        return Err(Error::refusal("unbound local"));
-    };
-    force(cx, &lazy, assigned)
+    frame
+        .locals
+        .get(&local.slot)
+        .cloned()
+        .ok_or_else(|| Error::refusal("unbound local"))
 }
 
 /// A lazy `LET` value read under the current context, or its earlier
@@ -551,6 +556,10 @@ fn call_frame(
                         frame.mark_stale(Slot(slot), stale(cx, *expr, before));
                         match value {
                             Some(value) => {
+                                if reads_successor(cx, *expr, env) {
+                                    let source = Lazy::new(*expr, env.clone());
+                                    frame.bind_source(Slot(slot), source, cx.model.query);
+                                }
                                 frame.locals.insert(Slot(slot), value);
                             }
                             // TLC reads an argument where the body uses it.

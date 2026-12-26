@@ -201,7 +201,7 @@ pub(super) fn primed_choice(
     let [left, right] = args else {
         return Ok(false);
     };
-    let Some((var, true)) = variable(cx, *left)? else {
+    let Some((var, true)) = variable(cx, *left, call.env)? else {
         return Ok(false);
     };
     if call.assigned.contains_key(&var) {

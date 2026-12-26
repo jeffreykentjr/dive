@@ -53,7 +53,7 @@ pub(super) fn unchanged(
     let mut result = call.assigned.clone();
     let mut guard = call.guard.clone();
     for item in items {
-        let Some((var, false)) = variable(cx, item)? else {
+        let Some((var, false)) = variable(cx, item, call.env)? else {
             return Err(Error::refusal("UNCHANGED of non-variable"));
         };
         let current = cx.model.state.get(&var).cloned().ok_or_else(|| {

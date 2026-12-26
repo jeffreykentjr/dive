@@ -69,6 +69,10 @@ pub struct Env {
     /// What `@` stands for inside an `EXCEPT` update ([`At`]), behind one
     /// pointer so that an environment stays small.
     pub at: Option<Rc<At>>,
+    /// The expressions of the bindings whose values hold only outside a
+    /// deeper `ENABLED` ([`Source`]); absent when there are none, behind one
+    /// pointer for the same reason as `at`.
+    sources: Option<Rc<OrderedMap<Slot, Source>>>,
     /// `LET` values read where they are used, by slot: a definition whose
     /// eager reading met a partial operator ([`Lazy`]). Boxed behind one
     /// pointer, so that the environments the walks keep on the stack stay
@@ -113,6 +117,17 @@ pub struct Scope {
     /// definitions, bound variables and `@`. A call of one encloses its
     /// frame in that snapshot, so its names are read lexically.
     pub closures: OrderedMap<DefId, Rc<Env>>,
+}
+
+/// The expression of an operator argument or `LET` value that reads the
+/// successor, kept beside the value read when it was bound
+/// ([`crate::eval::queries`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Source {
+    /// The expression and the scope it stands in.
+    lazy: Rc<Lazy>,
+    /// The [`Model::query`] the value was read at.
+    query: u32,
 }
 
 /// An operator as a value: a user definition with the frame it was created
@@ -228,6 +243,43 @@ impl Env {
     /// Binds `slot` to a lazy `LET` value.
     pub fn bind_lazy(&mut self, slot: Slot, lazy: Lazy) {
         Rc::make_mut(self.lazy.get_or_insert_with(Rc::default)).insert(slot, Rc::new(lazy));
+    }
+
+    /// Keeps the expression of the value in `slot`, read at `query`, for the
+    /// uses inside a deeper `ENABLED`.
+    pub fn bind_source(&mut self, slot: Slot, lazy: Lazy, query: u32) {
+        let lazy = Rc::new(lazy);
+        Rc::make_mut(self.sources.get_or_insert_with(Rc::default))
+            .insert(slot, Source { lazy, query });
+    }
+
+    /// Whether `slot` holds a value that reads the successor.
+    #[must_use]
+    pub fn has_source(&self, slot: Slot) -> bool {
+        self.sources
+            .as_ref()
+            .is_some_and(|sources| sources.contains_key(&slot))
+    }
+
+    /// The expression of `slot` where it has no value yet.
+    #[must_use]
+    pub fn unread(&self, slot: Slot) -> Option<&Lazy> {
+        if self.locals.contains_key(&slot) {
+            return None;
+        }
+        self.lazy.as_ref()?.get(&slot).map(Rc::as_ref)
+    }
+
+    /// The expression a use of `slot` at `query` reads: that of a lazy
+    /// binding, or of one whose value was read outside this `ENABLED`.
+    /// `None` where the value stands.
+    #[must_use]
+    pub fn deferred(&self, slot: Slot, query: u32) -> Option<Rc<Lazy>> {
+        if self.locals.contains_key(&slot) {
+            let source = self.sources.as_ref()?.get(&slot)?;
+            return (source.query < query).then(|| Rc::clone(&source.lazy));
+        }
+        self.lazy(slot)
     }
 
     /// Whether `slot` holds a value of the current state bound outside
@@ -428,6 +480,13 @@ pub struct Model {
     /// Whether `e'` is being read: every state read is of the successor, as
     /// far as the conjuncts to its left have assigned it.
     pub priming: bool,
+    /// How many `ENABLED` enclose the expression being read.
+    pub query: u32,
+    /// Whether the specification contains `ENABLED`.
+    pub has_queries: bool,
+    /// Whether the value of a binding is being read before its use
+    /// ([`crate::eval::comprehension::read_or_defer`]).
+    pub reading_ahead: bool,
     /// How many reads of a stale binding ([`Env::is_stale`]) have been made:
     /// a binding whose reading moved it holds a current-state value too.
     pub stale_reads: u64,
@@ -545,6 +604,11 @@ impl Model {
             .iter()
             .map(|&decl| doc.ir.decl(decl).name.clone())
             .collect();
+        let has_queries = doc
+            .ir
+            .nodes()
+            .iter()
+            .any(|node| matches!(node.expr, dive_ir::Expr::Enabled(_)));
         Self {
             doc,
             width: 0,
@@ -557,6 +621,9 @@ impl Model {
             reading_init: true,
             enumerating: false,
             priming: false,
+            query: 0,
+            has_queries,
+            reading_ahead: false,
             stale_reads: 0,
             updates: 0,
             choose_guard: None,

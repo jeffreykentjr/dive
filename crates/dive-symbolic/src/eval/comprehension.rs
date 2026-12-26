@@ -12,6 +12,7 @@ use dive_ir::{Bound, DefId, DefScope, ExprId};
 use crate::bdd::Bdd;
 use crate::dialect::{self, Binder};
 use crate::error::Error;
+use crate::eval::queries::reads_successor;
 use crate::eval::{self, core, records};
 use crate::model::{Assigned, Cx, Env, Lazy, PartialLog};
 use crate::ops;
@@ -62,7 +63,9 @@ impl Checkpoint {
 
 /// `body` read once, eagerly, for a binding TLC reads where it is used: a
 /// `LET` value or an operator argument. `None` when the reading met a
-/// partial operator or bound a Boolean in action position, so the binding must be [`Lazy`].
+/// partial operator, bound a Boolean in action position or, in a
+/// specification with `ENABLED`, read a primed variable not yet assigned, so
+/// the binding must be [`Lazy`].
 ///
 /// # Errors
 ///
@@ -78,9 +81,22 @@ pub fn read_or_defer(
     // can unroll recursion past its base case before a comparison gets the
     // value. A Boolean in an action still keeps its expression below.
     let action = std::mem::take(&mut cx.action_formula);
+    let ahead = std::mem::replace(&mut cx.model.reading_ahead, true);
     let value = eval::eval(cx, body, env, assigned);
+    cx.model.reading_ahead = ahead;
     cx.action_formula = action;
     if checkpoint.rewind_if_partial(cx, &value) {
+        return Ok(None);
+    }
+    // The use may be inside an `ENABLED` that assigns the variable. The
+    // outermost reading ahead is the one deferred, so that a chain of calls
+    // is not read twice at each link.
+    if !ahead
+        && let Err(error) = &value
+        && error.is_unsupported()
+        && error.to_string().contains(core::FREE_PRIME)
+        && reads_successor(cx, body, env)
+    {
         return Ok(None);
     }
     // A Boolean argument or LET in an action can generate several
@@ -152,6 +168,10 @@ pub fn let_scope(
         // reading is refused inside `e'` (`core::stale`).
         local.mark_stale(slot, core::stale(cx, definition.body, before));
         if let Some(value) = value {
+            if reads_successor(cx, definition.body, &local) {
+                let source = Lazy::new(definition.body, local.clone());
+                local.bind_source(slot, source, cx.model.query);
+            }
             local.locals.insert(slot, value);
         } else {
             let lazy = Lazy::new(definition.body, local.clone());
