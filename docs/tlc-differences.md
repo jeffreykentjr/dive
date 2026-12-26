@@ -2852,3 +2852,13 @@ error, because a `SPECIFICATION` has no statement for the other predicate to
 keep. Where that `SPECIFICATION` assumes fairness and the configuration has a
 `PROPERTY`, dive refuses the run as `unsupported`: the property would be
 checked without the fairness. TLC has no such options.
+
+## D-074 Initial function guard errors
+
+For `f == [i \in 0..1 |-> 1 \div i = 1]`, the initial predicate
+`f[1] /\ x = 1` can fail because building the function evaluates its
+entry at zero. Both tools stop with exit 75 before generating a state.
+TLC classifies this error as `TLC_FINGERPRINT_EXCEPTION` (2147).
+Core in both profiles reports `TLC_NESTED_EXPRESSION` (2103) with
+`tlc.verified` false and the division error in the message. When `x` is
+the only variable, `x = 1 /\ f[1]` evaluates only the selected entry.

@@ -14,6 +14,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 | Name (dive option) | TLC behavior (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
+| Initial function guard errors (D-074) | Diagnostic replay gives 2147 | Core reports 2103 with exit 75 and the original division error | The same under `--compat=tlc` | changing | default (standing owner ruling) | `indexed-init-guard` (`PartialInit/Before`, `PartialInit/Direct`, `PartialInit/Finite`, `PartialInit/EagerUnion`) |
 | `EXCEPT` at a model value (D-070) | An untyped model value as key of a tuple, a record or a function on an interval `a..b` stops with an error | Core and symbolic checking leave the value unchanged because the key is outside the domain | Symbolic checking reports `unsupported` under `--compat=tlc`, also for a function whose domain is consecutive integers written another way. Core errors on a tuple, accepts the record and can refuse a shifted interval | changing | default (ADR 0172) | `except-model-key`; `crates/dive-api/tests/core_except_model_key.rs`; `crates/dive-api/tests/symbolic_except_model_key.rs`; D-070 |
 | A constant both substituted and a target (D-071) | With `H <- B` and `B <- [M] E` on zero-arity `B`, precomputing `H` stores the body of `B` over the module-scoped entry, so `B` no longer means `E`; with a literal body it stops with an evaluation error | `H` has the body of `B` and `B` means `E`, as for operators with parameters | None; `--compat=tlc` does the same, a documented gap | permanent | default (standing correct-by-default ruling) | `substitution-precedence` `ChainedConstant/ChainedConstant.cfg`; D-071 |
 | Non-terminating self-referential substitution (D-069) | `Op <- B`, where `B` uses `Op` without ever stopping, overflows the Java stack (`This was a Java StackOverflowError`, exit 255, or 75 when an invariant, `Init`, a `CONSTRAINT` or `VIEW` reaches it) | Refuses at the recursion depth limit (`unsupported`, exit 3), as for a non-terminating `RECURSIVE` operator | `--compat=tlc` does the same; a documented gap | refusing | default (a resource limit) | `a_self_referential_substitution_is_a_recursive_operator` in `crates/dive-api/tests/core_self_substitution.rs`; D-069 |
@@ -2134,3 +2135,14 @@ settles by size or at an earlier position. Corpus: `symbolic-lowering`
 `ShortExists`; tests: `scripts/symbolic/lowering-differential.py` lists each
 such model. See
 [the user explanation](tlc-differences.md#d-072-smt-reports-no-verdict-where-an-evaluation-may-fail).
+
+## D-074 Initial function guard errors
+
+For `Before.cfg`, `Direct.cfg`, `Finite.cfg` and `EagerUnion.cfg` in
+`indexed-init-guard/specifications/PartialInit`, both profiles
+report division by zero during initial state generation. TLC's diagnostic
+pass reports `TLC_FINGERPRINT_EXCEPTION` (2147). Core reports
+`TLC_NESTED_EXPRESSION` (2103) and leaves `tlc.verified` false. The only
+registered difference is that class pair. The exit code is 75, with zero
+states generated and depth zero. See `conformance/expected-divergences.toml`
+and `crates/dive-api/tests/replaced_guard.rs`.

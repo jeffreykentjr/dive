@@ -98,3 +98,62 @@ fn a_replaced_disjunction_stays_a_test_where_it_cannot_branch() {
         }
     }
 }
+
+/// A partial function fails at index zero. An ordinary read of index one
+/// succeeds, but a direct guard before the assignment builds both entries.
+#[test]
+fn initial_guard_checks_the_function_before_selecting_an_entry() {
+    let folder = file("IndexedInit")
+        .parent()
+        .expect("model folder")
+        .with_file_name("PartialInit");
+    for (name, fails) in [
+        ("Before", true),
+        ("Direct", true),
+        ("Finite", true),
+        ("Infinite", false),
+        ("LazyUnion", false),
+        ("EagerUnion", true),
+        ("After", false),
+        ("Test", false),
+    ] {
+        for compat_tlc in [false, true] {
+            let report = check_file(&CheckRequest {
+                config: Some(folder.join(format!("{name}.cfg"))),
+                file: folder.join("PartialInit.tla"),
+                compat_tlc,
+                ..CheckRequest::default()
+            })
+            .expect("check");
+            let doc = report.to_json();
+            let exit = report.exit_code_for(dive_api::ExitConvention::Tlc);
+            if fails {
+                assert_eq!(doc["verdict"], "evaluation-error", "{name}: {doc}");
+                assert_eq!(exit, 75, "{name}: {doc}");
+                // D-074 pins both diagnostic classes. The cause, verdict,
+                // exit and counts must agree in both profiles.
+                let golden = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../conformance/golden/tlc-2026.10.06.014338/indexed-init-guard")
+                    .join(format!("specifications/PartialInit/{name}.cfg.json"));
+                let oracle: serde_json::Value =
+                    serde_json::from_slice(&std::fs::read(golden).expect("golden")).expect("JSON");
+                let result = &oracle["result"];
+                assert_eq!(result["error_class"], "TLC_FINGERPRINT_EXCEPTION");
+                assert_eq!(result["verdict_code"], 2147);
+                assert_eq!(doc["tlc"]["name"], "TLC_NESTED_EXPRESSION", "{doc}");
+                assert_eq!(doc["tlc"]["code"], 2103);
+                assert_eq!(doc["tlc"]["verified"], false);
+                assert!(doc["message"].as_str().expect("cause").contains("2179"));
+                for field in ["generated", "distinct", "depth"] {
+                    assert_eq!(doc["statistics"][field], 0, "{name}: {doc}");
+                }
+            } else {
+                assert_eq!(doc["verdict"], "success", "{name}: {doc}");
+                assert_eq!(exit, 0, "{name}: {doc}");
+                assert_eq!(doc["statistics"]["generated"], 2, "{name}: {doc}");
+                assert_eq!(doc["statistics"]["distinct"], 1, "{name}: {doc}");
+                assert_eq!(doc["statistics"]["depth"], 1, "{name}: {doc}");
+            }
+        }
+    }
+}
