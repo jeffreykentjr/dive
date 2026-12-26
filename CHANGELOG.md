@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- A direct membership test can match a typed model value in a set literal before a later element of another type. The symbolic strategies still check every element for evaluation errors.
 - The symbolic strategies can compare typed model values such as `A_1` and `A_2`. A comparison across types is refused by name.
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.
 - Core counts each true alternative of a guard replaced by `K <- G` while variables remain unassigned. For a function lookup such as `K[1]`, only `Next` counts the alternatives.

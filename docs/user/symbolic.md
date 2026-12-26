@@ -173,7 +173,9 @@ invariants, Init and actions.
 A model value such as `A_1` has type `A`. It can be compared with `A_2` or
 an untyped model value such as `none`. Comparing it with `B_1`, a string
 or an integer is refused by name. Membership of a typed model value in a
-literal set such as `{A_1, A_2}` works. A constructed set can hide the kind
+literal set such as `{A_1, A_2}` checks the elements in order. For example,
+`<<A_1>> \in {<<A_1>>, <<1>>}` matches the first tuple. All the elements
+must still be defined. A constructed set can hide the kind
 of its members, for example when a Cartesian product is empty. Such a test
 can be refused even when the answer is false.
 

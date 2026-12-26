@@ -754,3 +754,67 @@ Inv == CONDITION
     );
     Ok(())
 }
+
+/// The mixed tuple literal in the pinned literal-set-history corpus.
+/// Comparing stops on a match, but evaluating the elements does not.
+#[test]
+fn typed_literal_checks_construction_before_testing_the_prefix() -> Checked {
+    use symbolic::{CheckRequest, Outcome, PathReceipt, Status, Strategy};
+
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../../conformance/corpus/literal-set-history-primary/specifications/TypedHoleUncovered",
+    );
+    let source = std::fs::read_to_string(dir.join("TypedHoleUncovered.tla"))?;
+    let cfg = dir.join("TypedHoleUncovered.cfg");
+    let folder = scratch("mixed-model")?;
+    let module = folder.0.join("TypedHoleUncovered.tla");
+    for (from, to, expected) in [
+        ("", "", Status::Success),
+        (r"\in", r"\notin", Status::Violation),
+        ("<<1>>", r"<<1 \div (x-x)>>", Status::Unsupported),
+        ("<<A_x>>, <<1>>", "<<1>>, <<A_x>>", Status::Unsupported),
+    ] {
+        std::fs::write(&module, source.replace(from, to))?;
+        for profile in [false, true] {
+            for strategy in [
+                Strategy::Symbolic,
+                Strategy::compiled(1),
+                Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+            ] {
+                let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+                let mut request = CheckRequest::new(module.clone(), cfg.clone(), strategy);
+                request.compat_tlc = profile;
+                let mut rows = Vec::new();
+                let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+                let row = rows.pop().ok_or("no row")?;
+                assert_eq!(outcome, Outcome::Done(expected), "{to}: {row:?}");
+                if expected == Status::Success && !bounded {
+                    for key in ["generated", "distinct", "depth"] {
+                        assert_eq!(row.get(key), Some(&Json::from(3_u64)), "{row:?}");
+                    }
+                }
+                if expected == Status::Violation {
+                    assert_eq!(row.get("depth"), Some(&Json::from(2_u64)), "{row:?}");
+                    assert_eq!(
+                        row.get("trace_validated"),
+                        Some(&Json::Bool(true)),
+                        "{row:?}"
+                    );
+                }
+                if expected == Status::Unsupported && bounded {
+                    let detail = if to.contains("div") {
+                        "division by zero"
+                    } else {
+                        "typed model value compared outside its type"
+                    };
+                    assert_eq!(
+                        row.get("reason").and_then(Json::as_str),
+                        Some(detail),
+                        "{row:?}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
