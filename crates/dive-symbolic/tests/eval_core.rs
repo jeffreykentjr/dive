@@ -822,7 +822,7 @@ fn state_reads_follow_the_phase() -> Outcome<()> {
 }
 
 #[test]
-fn a_varying_function_domain_must_be_an_initial_interval() -> Outcome<()> {
+fn only_initial_intervals_of_positions_are_sequences() -> Outcome<()> {
     with_defs("Table == [p \\in x |-> 1]", |cx| {
         cx.model.reading_init = false;
         let bit = cx.manager.current(Bit(0)).map_err(text)?;
@@ -842,16 +842,29 @@ fn a_varying_function_domain_must_be_an_initial_interval() -> Outcome<()> {
         );
         assert_eq!(table.slots, vec![atom(cx, &[Key::Int(1)]); 2]);
 
-        // Reject both a missing index and an index absent in just one state.
+        // Keep both a permanently missing index and one absent in just one state.
         for domain in [
             [(Key::Int(1), truth.clone()), (Key::Int(3), bit.clone())],
-            [(Key::Int(1), bit), (Key::Int(2), truth)],
+            [(Key::Int(1), bit.clone()), (Key::Int(2), truth)],
         ] {
-            cx.model
-                .state
-                .insert(VarId(0), Members::new(domain, Enumeration::Unproved).into());
-            assert_eq!(refusal(value(cx, "Table"))?, "symbolic function domain");
+            cx.model.state.insert(
+                VarId(0),
+                Members::new(domain.clone(), Enumeration::Unproved).into(),
+            );
+            let Value::Sparse(map) = value(cx, "Table").map_err(text)? else {
+                return Err("expected sparse positions".to_owned());
+            };
+            assert_eq!(map.0.len(), domain.len());
+            for (index, present) in domain {
+                assert_eq!(
+                    map.0.get(&index),
+                    Some(&(present, atom(cx, &[Key::Int(1)])))
+                );
+            }
         }
+        let other = Members::new([(Key::Bool(true), bit)], Enumeration::Unproved);
+        cx.model.state.insert(VarId(0), other.into());
+        assert_eq!(refusal(value(cx, "Table"))?, "symbolic function domain");
         Ok(())
     })
 }

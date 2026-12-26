@@ -167,13 +167,15 @@ Safe == DOMAIN F = 1..x /\ (x = 0 \/ F[x] = 1)
 Bad == Len(F) < 3
 Live == x = 0 \/ [i \in 1..x |-> 1 \div (x-i)][x] = 1
 Hole == 2 \in DOMAIN [i \in IF x=0 THEN {1,3} ELSE {1,2,3} |-> i]
+Flag == TRUE \in DOMAIN [i \in IF x=0 THEN {TRUE} ELSE BOOLEAN |-> 1]
 ====
 ";
     for (invariant, expected) in [
         ("Safe", Status::Success),
         ("Bad", Status::Violation),
         ("Live", Status::Unsupported),
-        ("Hole", Status::Unsupported),
+        ("Hole", Status::Violation),
+        ("Flag", Status::Unsupported),
     ] {
         let cfg =
             format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {invariant}\nCHECK_DEADLOCK FALSE\n");
@@ -189,6 +191,10 @@ Hole == 2 \in DOMAIN [i \in IF x=0 THEN {1,3} ELSE {1,2,3} |-> i]
             "Bad" => {
                 assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
                 assert_eq!(field(&row, "depth")?, &Json::from(4_u64));
+            }
+            "Hole" => {
+                assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+                assert_eq!(field(&row, "depth")?, &Json::from(1_u64));
             }
             "Live" => assert_eq!(field(&row, "reason")?, &Json::from("division by zero")),
             _ => assert_eq!(
