@@ -1969,7 +1969,7 @@ pub fn by_member(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Er
 /// `Int` with one bound name (`{n \in Nat : P}`), or a difference whose left
 /// operand is one of these or `Nat` or `Int` (`Nat \ {0}`), alone or as such a
 /// codomain; `Seq(S)`; a union or a set of records with such a part; and a
-/// name for any of these ([`named_sets`]); a product with such a factor
+/// powerset of such a set; a name for any of these ([`named_sets`]); a product with such a factor
 /// (`Nat \X Nat`). Bare `Nat` and `Int` are decided
 /// by [`integer_membership`].
 fn pointwise_set(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Error> {
@@ -1986,6 +1986,13 @@ fn pointwise_set(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Er
             }
             Ok(false)
         }
+        Expr::Builtin {
+            op: BuiltinOp::PowerSet,
+            args,
+        } => match &**args {
+            [base] => by_member(cx, *base, env),
+            _ => Ok(false),
+        },
         Expr::RecordSet(fields) => {
             for field in &**fields {
                 if by_member(cx, field.value, env)? {
@@ -2182,6 +2189,15 @@ fn pointwise_membership(
         } if pointwise_set(cx, set, Some(env))? => {
             union_membership(cx, value, set, args, env, assigned)
         }
+        Expr::Builtin {
+            op: BuiltinOp::PowerSet,
+            args,
+        } if pointwise_set(cx, set, Some(env))? => {
+            // S is in SUBSET T exactly when every element of S is in T.
+            // Construct T's operands even when S is empty.
+            let base = args[0];
+            cx.nested(|cx| subset_by_member(cx, value, base, env, assigned))
+        }
         Expr::RecordSet(fields) if pointwise_set(cx, set, Some(env))? => {
             evaluate_operands(cx, set, env, assigned)?;
             named_sets::record_membership(cx, value, fields, &mut |cx, item, part| {
@@ -2222,7 +2238,7 @@ fn subset_by_member(
     set: ExprId,
     env: &Env,
     assigned: &Assigned,
-) -> Result<Value, Error> {
+) -> Result<Bdd, Error> {
     let Value::Members(members) = value else {
         return Err(Error::refusal("subset of non-set"));
     };
@@ -2240,7 +2256,7 @@ fn subset_by_member(
         let term = cx.manager.or(&outside, &term)?;
         inside = cx.manager.and(&inside, &term)?;
     }
-    Ok(Value::Bool(inside))
+    Ok(inside)
 }
 
 /// `BOOLEAN`, `=`, `/=`, `\in`, `\notin`, `\subseteq`, `\cup`, `\cap`, `\`,
@@ -2314,7 +2330,7 @@ pub fn builtin(
         }));
     }
     if op == BuiltinOp::Subseteq && by_member(cx, second, Some(env))? {
-        return subset_by_member(cx, &a, second, env, assigned);
+        return subset_by_member(cx, &a, second, env, assigned).map(Value::Bool);
     }
     let b = read(cx, second)?;
     match op {
