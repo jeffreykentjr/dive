@@ -367,8 +367,12 @@ absent. For a stored log, an update such as
 For a top-level variable with an inferred layout, the checker can also
 store a map with gaps. Starting with `f = <<>>`, for example, a step
 `f' = f @@ (4 :> <<>>)` leaves only key 4 present, and its result is the
-empty tuple. A later assignment `f' = (2 :> 7)` removes key 4. The
-layout holds at most 256 integer keys with up to 255 scalar results
+empty tuple. A later assignment `f' = (2 :> 7)` removes key 4. A
+conditional can replace the whole domain. For example,
+`f' = IF reset THEN <<>> ELSE f @@ (i :> v)` removes every key on reset.
+An `EXCEPT` clause such as `![i] = @ + 1` only updates an existing key.
+If `i` is absent, the result keeps the same domain and the checker skips
+that clause's replacement expression. The layout holds at most 256 integer keys with up to 255 scalar results
 per key, subject to the usual inference limits. Noninteger keys in a
 changing domain still give a named refusal.
 
