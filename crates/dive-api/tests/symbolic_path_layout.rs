@@ -841,6 +841,117 @@ Missing == P[0]=10
 }
 
 #[test]
+fn except_on_a_changing_domain_updates_only_existing_keys() -> Checked {
+    let folder = Folder::new("map-except")?;
+    let template = r"---- MODULE Model ----
+EXTENDS Integers, TLC, FiniteSets
+VARIABLES f,i
+Init == i=0 /\ f = <<>>
+Next == i<3 /\ i'=i+1 /\ f' = STEP
+Inv == PROP
+====
+";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    for (step, safe, bad) in [
+        (
+            r"[f EXCEPT ![2*(i-1)].v = @+1] @@ ((2*i) :> [v |-> i+1])",
+            r"i<3 \/ f[2].v=3",
+            r"i<2 \/ f[0].v=1",
+        ),
+        (
+            r"[f EXCEPT ![2*i] = 1 \div 0] @@ ((2*i) :> i+1)",
+            r"Cardinality(DOMAIN f)=i",
+            r"i<3 \/ f[4]=1",
+        ),
+        (
+            r"[f EXCEPT ![0] = @+1, ![0] = @+1] @@ ((2*i) :> i+1)",
+            r"i=0 \/ f[0]=2*i-1",
+            r"i<2 \/ f[0]=2",
+        ),
+    ] {
+        let module = template.replace("STEP", step);
+        let (status, row) = folder.check(&module.replace("PROP", safe), cfg, 3)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(text(&row, "verdict"), "bounded-safe");
+        let mut request = CheckRequest::new(
+            folder.file("Model.tla"),
+            folder.file("Model.cfg"),
+            Strategy::Symbolic,
+        );
+        request.proof_key = symbolic::ProofKey::None;
+        let (status, row) = folder.run(request)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        for key in ["generated", "distinct", "depth"] {
+            assert_eq!(row.get(key), Some(&Json::from(4_u64)), "{row:?}");
+        }
+        agrees_on_violation(&folder, &module.replace("PROP", bad), cfg, 3)?;
+    }
+    let fault = template
+        .replace(
+            "STEP",
+            r"[f EXCEPT ![2*(i-1)] = 1 \div 0] @@ ((2*i) :> i+1)",
+        )
+        .replace("PROP", r"i \in 0..3");
+    let (status, row) = folder.check(&fault, cfg, 3)?;
+    crate::symbolic_golden::evaluation(status, &row, 255, true);
+    assert_eq!(text(&row, "reason"), "division by zero");
+    assert_eq!(row.get("depth"), Some(&Json::from(2_u64)));
+    folder.replay()?;
+    Ok(())
+}
+
+#[test]
+fn a_conditional_assignment_replaces_the_map_domain() -> Checked {
+    let folder = Folder::new("conditional-map")?;
+    let template = r"---- MODULE Model ----
+EXTENDS Integers, TLC
+VARIABLES f,i
+Init == i=0 /\ f = <<>>
+Next == i<3 /\ i'=i+1 /\ f' = UPDATE
+Inv == PROP
+====
+";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    for (step, safe, bad) in [
+        (
+            r"IF i=1 THEN <<>> ELSE f @@ ((2*i) :> i+10)",
+            r"DOMAIN f=CASE i=1 -> {0} [] i=3 -> {4} [] OTHER -> {}",
+            r"i<3 \/ 4 \notin DOMAIN f",
+        ),
+        (
+            r"IF i=0 THEN (4 :> <<>>) ELSE (2 :> 7)",
+            r"i<2 \/ DOMAIN f={2}",
+            r"i<2 \/ DOMAIN f={4}",
+        ),
+    ] {
+        let module = template.replace("UPDATE", step);
+        let (status, row) = folder.check(&module.replace("PROP", safe), cfg, 3)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(text(&row, "verdict"), "bounded-safe");
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let mut request =
+                CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+            request.proof_key = symbolic::ProofKey::None;
+            let (status, row) = folder.run(request)?;
+            assert_eq!(status, Status::Success, "{row:?}");
+            for key in ["generated", "distinct", "depth"] {
+                assert_eq!(row.get(key), Some(&Json::from(4_u64)), "{row:?}");
+            }
+        }
+        agrees_on_violation(&folder, &module.replace("PROP", bad), cfg, 3)?;
+    }
+    let missing = template
+        .replace("UPDATE", "IF i=1 THEN <<>> ELSE f @@ ((2*i) :> i+10)")
+        .replace("PROP", r"i<2 \/ f[0]=10");
+    let (status, row) = folder.check(&missing, cfg, 3)?;
+    crate::symbolic_golden::evaluation(status, &row, 76, true);
+    assert_eq!(text(&row, "reason"), "index outside finite function domain");
+    assert_eq!(row.get("depth"), Some(&Json::from(3_u64)));
+    folder.replay()?;
+    Ok(())
+}
+
+#[test]
 fn optional_integer_slots_preserve_empty_values_and_remove_absent_keys() -> Checked {
     let folder = Folder::new("optional-map")?;
     let template = r"---- MODULE Model ----

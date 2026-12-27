@@ -71,7 +71,7 @@ fn case(
     };
     for (here, value) in taken.into_iter().rev() {
         let (value, earlier) = super::sets::align_sets(cx, value, result)?;
-        result = ops::select(cx, &here, &value, &earlier)?;
+        result = ops::select_branch(cx, &here, &value, &earlier)?;
     }
     Ok(result)
 }

@@ -150,6 +150,8 @@ are in git history.
 - Symbolic checks accept local and anonymous `SelectSeq` tests, including tests passed through an operator parameter.
 
 - A symbolic update such as `[k \in DOMAIN f \ {id} |-> f[k]]` can remove an integer key and preserve the indices that remain.
+- An `EXCEPT` update on a symbolic map with changing integer keys now skips the replacement expression for absent keys.
+- A symbolic check can choose between two integer maps with different keys, including a reset to the empty map.
 - Symbolic checks can infer storage for an integer map with gaps, preserving absent keys as the domain changes.
 - Symbolic checks can read functions built with `:>` and `@@` when an integer key depends on the state, including a log that grows one entry at a time.
 - Symbolic checks support functions on `1..n` when `n` varies with the state, including maps that grow by one position per step.

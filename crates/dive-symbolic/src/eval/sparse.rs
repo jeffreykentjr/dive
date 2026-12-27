@@ -73,7 +73,7 @@ pub(crate) fn entries(cx: &mut Cx<'_>, value: &Value) -> Result<SparseFunction, 
     }
     let Some(sequence) = structural::as_sequence(cx, value)? else {
         return Err(Error::refusal(
-            "@@ requires integer functions for a varying domain",
+            "a varying domain requires functions on integers",
         ));
     };
     let Value::Members(domain) = structural::domain(cx, &sequence)? else {
@@ -93,8 +93,32 @@ pub(crate) fn entries(cx: &mut Cx<'_>, value: &Value) -> Result<SparseFunction, 
 /// The domain is the union. At a common candidate the left result
 /// takes precedence precisely where its key is present.
 pub(super) fn combine(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Value, Error> {
-    let mut out = entries(cx, left)?;
-    for (key, (also, item)) in entries(cx, right)?.0 {
+    let left = entries(cx, left)?;
+    let right = entries(cx, right)?;
+    merge(cx, left, right)
+}
+
+/// Select each domain first. A key present on both sides can now
+/// belong to at most one side in any given state.
+pub(crate) fn select(cx: &mut Cx<'_>, cond: &Bdd, yes: &Value, no: &Value) -> Result<Value, Error> {
+    let mask = |cx: &mut Cx<'_>, value: &Value, guard: &Bdd| -> Result<SparseFunction, Error> {
+        let mut chosen = SparseFunction::default();
+        for (key, (present, item)) in entries(cx, value)?.0 {
+            let holds = cx.manager.and(guard, &present)?;
+            if !cx.manager.is_false(&holds) {
+                chosen.0.insert(key, (holds, item));
+            }
+        }
+        Ok(chosen)
+    };
+    let left = mask(cx, yes, cond)?;
+    let other = cx.manager.not(cond)?;
+    let right = mask(cx, no, &other)?;
+    merge(cx, left, right)
+}
+
+fn merge(cx: &mut Cx<'_>, mut out: SparseFunction, right: SparseFunction) -> Result<Value, Error> {
+    for (key, (also, item)) in right.0 {
         if let Some((present, old)) = out.0.get_mut(&key) {
             if !cx.manager.is_true(present) {
                 *old = cx.nested(|cx| ops::select(cx, present, old, &item))?;
