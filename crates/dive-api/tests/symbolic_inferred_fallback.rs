@@ -147,6 +147,29 @@ fn property_proofs_ignore_spare_codes_and_check_empty_sequences() -> Checked {
     Ok(())
 }
 
+#[test]
+fn a_property_proof_names_fields_that_still_exceed_inferred_bounds() -> Checked {
+    let body = "VARIABLE f\nInit == f = [i \\in {1, 2} |-> 0]\n\
+                Next == f' = [f EXCEPT ![1] = @ + 1]\n\
+                TypeOK == f \\in [{1, 2} -> Nat]\nSafe == f[2] = 0";
+    for named in [false, true] {
+        let (status, row) = run("escaping", body, "Safe", |request| {
+            request.type_invariant = named.then(|| "TypeOK".to_owned());
+            request.mode = symbolic::Mode::PropertyProof {
+                property: "Safe".to_owned(),
+            };
+        })?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(
+            text(&row, "reason"),
+            Some("cannot certify inferred finite layout: enabled assignment leaves bounds for f"),
+            "{row:?}"
+        );
+        assert!(row.get("proof").is_none(), "{row:?}");
+    }
+    Ok(())
+}
+
 /// The corpus `compiled-inferred-layout`: the verdicts and counts are its
 /// TLC goldens. Each layout grows past `Init`, so a search that ignored an
 /// assignment leaving the layout would report the violation as a success and
@@ -174,6 +197,48 @@ fn the_compiled_search_infers_and_grows_the_layout() -> Checked {
         assert_eq!(text(&row, "verdict"), Some(verdict), "{name}: {row:?}");
         assert_eq!(text(&row, "layout"), Some("inferred"), "{name}: {row:?}");
     }
+    Ok(())
+}
+
+/// Each position starts at zero and later stores a message. The layout
+/// can store both, but a comparison still needs a defined answer.
+const INBOX: &str = r"VARIABLES head, step
+Init == step=0 /\ head=[r \in {1,2} |-> 0]
+Next == /\ step<2
+        /\ head'=[head EXCEPT ![step+1] = [v |-> step+1]]
+        /\ step'=step+1
+Safe == step \in 0..2
+Bad == step<2
+Inspect == \A i \in 1..step : head[i].v=i
+Compare == head[1]=0";
+
+#[test]
+fn a_message_can_replace_an_integer_in_inferred_storage() -> Checked {
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        for (name, expected) in [("Safe", Status::Success), ("Bad", Status::Violation)] {
+            let prop = format!("{name}\nCHECK_DEADLOCK FALSE");
+            let (status, row) = run("inbox", INBOX, &prop, |request| {
+                request.strategy = strategy.clone();
+            })?;
+            assert_eq!(status, expected, "{row:?}");
+            if status == Status::Violation {
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+            } else {
+                for key in ["generated", "distinct", "depth"] {
+                    assert_eq!(count(&row, key).as_deref(), Some("3"), "{row:?}");
+                }
+            }
+        }
+    }
+    let path = |request: &mut CheckRequest| {
+        request.strategy = Strategy::symbolic_path(vec![2], None, symbolic::PathReceipt::default());
+    };
+    let (status, row) = run("inbox-field", INBOX, "Inspect\nCHECK_DEADLOCK FALSE", path)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), Some("bounded-safe"));
+    let (status, row) = run("inbox-kind", INBOX, "Compare\nCHECK_DEADLOCK FALSE", path)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), Some("incomparable finite values"));
     Ok(())
 }
 

@@ -227,12 +227,20 @@ fn formulas(
     // invariants', ahead of them, and checked against the same states.
     let defers = cx.dialect.defers_partials();
     cx.model.deferring = defers.then_some(Deferred::Invariants);
-    let mut terms = Vec::with_capacity(doc.constraints.len());
+    let mut remaining = cx.manager.constant(true);
     for &constraint in &doc.constraints {
-        let value = eval::eval(cx, constraint, env, unassigned)?;
-        terms.push(dialect::boolean(cx, &value)?);
+        if cx.manager.is_false(&remaining) {
+            break;
+        }
+        // TLC stops at the first constraint a state fails.
+        let holds = ops::narrowed(cx, &remaining, |cx| {
+            let value = eval::eval(cx, constraint, env, unassigned)?;
+            dialect::boolean(cx, &value)
+        })?;
+        remaining = cx.manager.and(&remaining, &holds)?;
     }
-    cx.model.constraint = cx.manager.conjunction(&terms)?;
+    cx.model.constraint = remaining;
+    cx.model.constraint_partials = cx.model.invariant_partials.clone();
     for invariant in &doc.invariants {
         let view = invariant.name == VIEW_OBLIGATION;
         if view {
@@ -376,15 +384,27 @@ pub fn source_model(
     plan: &Plan,
     limits: &Limits,
 ) -> Result<Bound, Error> {
+    let model = build_model(manager, request, &*dialect, *plan, limits)?;
+    Ok(Bound { model, dialect })
+}
+
+/// Borrow the dialect so a caller can inspect its progress after a refusal.
+pub(crate) fn build_model(
+    manager: &mut Manager,
+    request: &Request<'_>,
+    dialect: &dyn Dialect,
+    plan: Plan,
+    limits: &Limits,
+) -> Result<Model, Error> {
     let doc = request.input;
     require(
         doc.format == InputFormat::Safety,
         "incompatible bound IR exporter",
     )?;
     let mut model = Model::new(doc.clone(), manager);
-    let mut cx = Cx::new(&doc.ir, manager, &mut model, &*dialect, limits);
-    construct(&mut cx, request, *plan)?;
-    Ok(Bound { model, dialect })
+    let mut cx = Cx::new(&doc.ir, manager, &mut model, dialect, limits);
+    construct(&mut cx, request, plan)?;
+    Ok(model)
 }
 
 /// Binds `request` as a source model, and again under value-permutation

@@ -86,6 +86,20 @@ pub fn record(
     Ok(Atom(items).into())
 }
 
+/// A wide field need only enumerate combinations that are possible
+/// under the guard of the expression reading it. Keep the original
+/// conditions for every remaining combination.
+fn field_choice(cx: &mut Cx<'_>, condition: &Bdd, context: Option<&Bdd>) -> Result<bool, Error> {
+    if cx.manager.is_false(condition) {
+        return Ok(false);
+    }
+    let Some(guard) = context else {
+        return Ok(true);
+    };
+    let both = cx.manager.and(condition, guard)?;
+    Ok(!cx.manager.is_false(&both))
+}
+
 /// One key per distinct set value. Each branch fixes both presence
 /// and absence, so a proper subset never names the same choice. Splitting
 /// only the alternatives that can hold also handles correlated fields.
@@ -99,6 +113,11 @@ fn set_field(cx: &mut Cx<'_>, set: &Members) -> Result<Value, Error> {
     });
     let keys = pyrepr::sorted(live)?;
     ops::comparable([keys.iter()])?;
+    // Below this width even the whole powerset fits the alternative limit.
+    let context = cx
+        .context
+        .clone()
+        .filter(|_| keys.len() > ops::SUBSET_ALPHABET);
     let mut choices = vec![(Vec::new(), cx.manager.constant(true))];
     for key in keys {
         let present = set
@@ -116,10 +135,10 @@ fn set_field(cx: &mut Cx<'_>, set: &Members) -> Result<Value, Error> {
         for (mut elements, when) in choices {
             let excluded = cx.manager.and(&when, &absent)?;
             let included = cx.manager.and(&when, present)?;
-            if !cx.manager.is_false(&excluded) {
+            if field_choice(cx, &excluded, context.as_ref())? {
                 next.push((elements.clone(), excluded));
             }
-            if !cx.manager.is_false(&included) {
+            if field_choice(cx, &included, context.as_ref())? {
                 elements.push(key.clone());
                 next.push((elements, included));
             }
@@ -138,12 +157,15 @@ fn set_field(cx: &mut Cx<'_>, set: &Members) -> Result<Value, Error> {
     .into())
 }
 
-/// A record containing a set, read as a single member of a
+/// A record containing a set or positional function, read as one member of a
 /// family of messages. Keep each field's condition on the record so a
 /// choice of sender cannot change which set that sender contributed.
 pub(crate) fn record_element(cx: &mut Cx<'_>, function: &Function) -> Result<Option<Value>, Error> {
     if cx.model.doc.symmetry.is_some()
-        || !function.0.values().any(|v| matches!(v, Value::Members(_)))
+        || !function
+            .0
+            .values()
+            .any(|v| matches!(v, Value::Members(_) | Value::Function(_)))
     {
         return Ok(None);
     }
@@ -154,6 +176,12 @@ pub(crate) fn record_element(cx: &mut Cx<'_>, function: &Function) -> Result<Opt
         };
         let item = match value {
             Value::Members(set) => set_field(cx, set)?,
+            Value::Function(function) => {
+                let Some(tuples) = function_tuple(cx, function)? else {
+                    return Ok(None);
+                };
+                tuples.into()
+            }
             Value::Bool(flag) => ops::boolean_atom(cx, flag)?,
             Value::Atom(_) => value.clone(),
             _ => return Ok(None),
@@ -227,11 +255,12 @@ pub(crate) fn record_choices(cx: &mut Cx<'_>, space: &Value) -> Result<Option<Va
     let Value::RecordSpace(record) = space else {
         return Ok(None);
     };
-    if !record
-        .0
-        .iter()
-        .all(|(_, value)| matches!(value, Value::Members(_) | Value::PowerSet(_)))
-    {
+    if !record.0.iter().all(|(_, value)| {
+        matches!(
+            value,
+            Value::Members(_) | Value::PowerSet(_) | Value::FunctionSpace(_)
+        )
+    }) {
         return Ok(None);
     }
     let mut names = Vec::with_capacity(record.0.len());
@@ -243,6 +272,12 @@ pub(crate) fn record_choices(cx: &mut Cx<'_>, space: &Value) -> Result<Option<Va
         names.push(name.clone());
         values.push(match field {
             Value::PowerSet(power) => ops::subset_choices(cx, &power.domain)?,
+            Value::FunctionSpace(function) => {
+                let Some(tuples) = function_tuples(cx, function)? else {
+                    return Ok(None);
+                };
+                tuples.into()
+            }
             other => other.clone(),
         });
     }
@@ -323,6 +358,17 @@ pub fn record_select(
     Ok(Atom(result).into())
 }
 
+/// Use the same message keys in a tuple or an append as in a set.
+/// Other functions keep their representation for the positional checks.
+pub(super) fn message_item(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error> {
+    if let Value::Function(fields) = &value
+        && let Some(record) = record_element(cx, fields)?
+    {
+        return Ok(record);
+    }
+    Ok(value)
+}
+
 /// `<<e, ...>>` (`Tuple`): a scalar with one alternative per combination
 /// of the components' alternatives. A Boolean component is a
 /// Boolean-valued scalar, as in a set.
@@ -344,7 +390,8 @@ pub fn tuple(
     )?;
     let mut values = Vec::with_capacity(items.len());
     for &item in items {
-        let mut value = eval::eval(cx, item, env, assigned)?;
+        let value = eval::eval(cx, item, env, assigned)?;
+        let mut value = message_item(cx, value)?;
         if let Value::Bool(function) = &value {
             value = ops::boolean_atom(cx, function)?;
         }
@@ -516,6 +563,31 @@ pub fn component(cx: &mut Cx<'_>, tuples: &Atom, index: &Key) -> Result<Value, E
         result.insert(chosen.clone(), joined);
     }
     Ok(Atom(result).into())
+}
+
+/// A message key stores a positional function as one tuple. Restore
+/// its domain and members to check it against a function field without
+/// enumerating the field's entire function space.
+pub(crate) fn field_membership(
+    cx: &mut Cx<'_>,
+    member: &Value,
+    field: &Value,
+) -> Result<Bdd, Error> {
+    if let (Value::Atom(atom), Value::FunctionSpace(_)) = (member, field) {
+        let mut alternatives = atom.0.iter();
+        if let (Some((Key::Tuple(items), guard)), None) = (alternatives.next(), alternatives.next())
+            && cx.manager.is_true(guard)
+        {
+            let mut function = Function::default();
+            for (index, key) in items.iter().enumerate() {
+                let position = i64::try_from(index + 1)
+                    .map_err(|_| Error::Bug("a tuple longer than the integer range".to_owned()))?;
+                function.0.insert(Key::Int(position), ops::atom(cx, key)?);
+            }
+            return ops::contains(cx, &function.into(), field);
+        }
+    }
+    ops::contains(cx, member, field)
 }
 
 /// The length `n` of a domain whose keys are exactly the integers `1..n`

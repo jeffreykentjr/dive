@@ -107,6 +107,15 @@ pub fn unchanged(
 ///
 /// A stop.
 pub fn violation(cx: &mut Cx<'_>, sources: &Bdd) -> Result<Option<(Ending, Bdd)>, Error> {
+    violation_at(cx, sources, None)
+}
+
+/// Limit the failing steps to a sampled target when one is given.
+pub(crate) fn violation_at(
+    cx: &mut Cx<'_>,
+    sources: &Bdd,
+    target: Option<&Bdd>,
+) -> Result<Option<(Ending, Bdd)>, Error> {
     if cx.model.step_violations.is_empty() {
         return Ok(None);
     }
@@ -123,6 +132,9 @@ pub fn violation(cx: &mut Cx<'_>, sources: &Bdd) -> Result<Option<(Ending, Bdd)>
         for (guard, parts) in actions(cx, index)? {
             let emitted = search::image(cx, sources, &guard, &parts)?;
             reached = cx.manager.or(&reached, &emitted)?;
+        }
+        if let Some(target) = target {
+            reached = cx.manager.and(&reached, target)?;
         }
         if !cx.manager.is_false(&reached) {
             return Ok(Some((Ending::Property { name }, reached)));

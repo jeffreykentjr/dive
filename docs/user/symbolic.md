@@ -219,6 +219,11 @@ For example, `x \in ({1, TRUE} \X {})` assigns no values to `x`, while
 `SUBSET ({1, TRUE} \X {})` contains the empty set. Every member expression
 must still evaluate.
 
+An inferred slot can start with an integer such as `0` and later hold a
+message record. Storing both does not make the values comparable. An
+explicit comparison between the integer and a message can still give a
+named refusal.
+
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
 The layout then holds every value the bound gives for any values of those
@@ -251,19 +256,33 @@ can also hold functions and sets, as in `[slots : [0..3 -> V], readers :
 `[f \in {"readers", "slots"} |-> ...]` with the same values. A set filter such as
 `{m \in [src : V, voters : SUBSET V] : votes \subseteq m.voters}` retains
 the messages containing all votes observed so far. Quantifiers can range
-over the same record set. A message set can hold records such as
+over the same record set. A message set or a sequence can hold records such as
 `[src |-> v, votes |-> q]`. When votes change between steps, a sent
 message keeps the exact set at the time of sending. For example,
 `msgs \subseteq [src : Voters, votes : SUBSET Voters]` allows any subset
 of voters. Each set field can have up to 4,096 choices and the full set
-can have up to 16,384 candidate records. A function over a finite set of
+can have up to 16,384 candidate records. For a wide field, the checker can
+exclude choices ruled out by the enclosing guard. For example, under
+`Cardinality(votes) <= 2`, a group of 13 voters gives at most 92 sets
+of votes instead of all 8,192 subsets.
+A function over a finite set of
 messages can be read as `weights[[src |-> v, votes |-> q]]` even when the
 sender and votes depend on the state. An update such as
 `[weights EXCEPT ![message] = @ + 1]` changes the entry with that exact
-sender and set of votes. A function field inside a message
-can still give a named refusal. A sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
+sender and set of votes. Messages in a set can also carry a table
+on `1..n` with scalar values, as in `msgs \subseteq [table : [1..2 -> 0..2]]`.
+A table on another domain can still give a named refusal.
+A sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
 v]` or a member of `[1..n -> S]`, with `[i \in 1..0 |-> v] = <<>>`; a function
 on another domain compared with a tuple is refused as `mixed-type equality`.
+In the default profile, `Append("", v)` is `<<v>>`, `DOMAIN ""` is empty,
+and `<<>> \in STRING` is TRUE. In `s \o t` an empty tuple or string can
+leave the other sequence unchanged, as in `<<>> \o "a" = "a"`. Reading
+individual characters is outside this rule. A state-dependent string
+that may be nonempty together with a nonempty tuple can still trigger a
+symbolic refusal, even if Core reports a concatenation error. See
+[TLC differences](../tlc-differences.md) for the compatibility profile.
+
 
 The `SequencesExt` operators `SelectInSeq(s, P)` and `SelectLastInSeq(s, P)`
 return the first and last positions where `P` holds. Positions start at 1.
@@ -627,7 +646,7 @@ first fields. In `Cardinality({<<x, TRUE>>, <<1, 3>>}) = 2`, only `x = 1`
 requires comparing the incompatible second fields. The TLC profile
 can still refuse these mixed sets.
 
-For a single pure search, Core checks the original model up to the
+For a pure search, Core checks the original model up to the
 failing layer and its outgoing steps. A confirmed failure gives
 `evaluation-error` with `error_class`, `tlc_code` and `tlc_exit_status`.
 A failure in an initial invariant can have no trace. Every reported trace
@@ -862,8 +881,11 @@ constraint, symmetry and actions unchanged, the new invariants are checked on
 the reachable set already computed and the row says `reused: true`. When only
 actions change, unaffected breadth-first layers are reused and
 `reused_layer_images` counts them; shortest counterexamples are preserved.
-Any other change starts a fresh search. A refusal, error or stop ends the
-session.
+Any other change starts a fresh search. If an edit reaches a partial
+operator, Core checks the failing layer against the edited files. A
+confirmed error ends the session. The first counterexample keeps the
+`--trace` file and later validated traces appear in their own rows.
+A refusal or stop also ends the session.
 
 With `Empty.cfg` adding `INVARIANT Empty` to `Receipts.cfg`, the second row
 above reports `reused: true` and a two-state counterexample to `Empty`.
@@ -892,8 +914,9 @@ symmetry reduction. Compare with TLC after removing `SYMMETRY`
 
 When a type invariant uses `Nat`, `Int` or `Seq(S)`, the proof can infer a
 finite layout from the initial values and updates. A sequence may start at
-`<<>>`. If the values keep growing beyond the inferred bounds, the proof
-refuses.
+`<<>>`. If assignments keep leaving the inferred bounds, the refusal names
+the variables that still need a wider layout. This can also happen on a
+finite model that needs more growth steps than the proof tries.
 
 A counterexample from a property proof is validated against the proved
 invariant alone. `dive validate-trace` on its `--trace` file with the full
@@ -1076,6 +1099,34 @@ answered a bound, the terminal row keeps those answers in
 completed answers for steps one and two. Retrying a larger layout
 discards the previous attempt's answers. A partial run never proves
 the model or issues a path receipt for the unfinished query.
+
+To sample one path, add `--simulate` to a single path bound.
+
+```sh
+dive check Counter.tla --strategy symbolic-path --path-bound 20 --simulate --seed 42
+```
+
+Omit `--seed` to draw one. Reuse the reported signed 64-bit `seed` with the
+same build, inputs and options to replay the path. The sampler picks one
+initial state and one successor at each step, including revisits. It
+randomly prefers one value for each bit and takes the other when the
+preferred choice has no solution. States can have unequal probabilities.
+
+As in TLC, the sampler also checks a state that a `CONSTRAINT` or
+`ACTION_CONSTRAINT` excludes. It never continues from that state. If
+nothing fails there, it picks again from the admitted states. A path can
+stop before the bound if no admitted step remains. As elsewhere in
+`dive check`, a state whose every successor is excluded is not a deadlock.
+If a constraint has no value at a state the path could enter, such as a
+division by zero, the sampler refuses the request, even if it picked another
+state. A violation it finds in the picked state is still reported.
+
+A run without a violation reports `simulated` and includes its validated
+`example_trace` unless you save it with `--example-trace FILE`. A violation
+on the chosen path returns a validated counterexample. Both report
+`path_depth` and `model_proved: false`. Sampling proves no bound and cannot
+be combined with induction or path receipts. If no initial state is admitted
+the sampler refuses the request.
 
 To save an execution even when every checked state is safe, use
 `--example-trace FILE` with a path bound. For example,
@@ -1262,8 +1313,36 @@ search deterministically and have no state limit.
 
 A named induction check proves that a candidate inductive invariant, a source
 operator, holds initially, is preserved by every action, and implies one
-property, over a finite layout given as another source operator. Call it from
-Rust with `dive_api::symbolic::source_obligations`:
+property, over a finite layout given as another source operator.
+
+```sh
+dive check ProofTrial.tla --strategy symbolic --prove-inductive \
+    --type-invariant Layout --candidate IndAuto --property Safety
+```
+
+The [MongoDB proof recipe](../developer/symbolic-preview.md#check-the-mongodb-proof-with-dive)
+prepares this example from the published I3DP model.
+
+Name three state predicates without parameters. The checker uses the
+configured initial states and actions. The selected property need not
+appear in the configuration. A proof returns `inductive-safety` with
+`property_proved: true` for that property alone.
+
+When a proof fails, `induction-inconclusive` (exit 3) identifies the
+failed predicate and the obligation. An initial state can fail the
+candidate (`initiation`) or the property itself (`initial-safety`).
+A candidate state that violates the property fails `implication`.
+For `consecution` the row includes both states and the action that
+leaves the candidate or breaks the property. The action index counts
+from one in the top-level disjunction of `Next`.
+
+The checker sets `witness_validated` after replaying the premise against
+the concrete specification. A candidate state can be unreachable, so
+these states describe a failed proof. Use a reachability check to look
+for an execution from `Init`. Named induction refuses `--trace`.
+
+For a reusable obligation cache, call
+`dive_api::symbolic::source_obligations` from Rust:
 
 ```rust,ignore
 use dive_api::symbolic::{self, ObligationRequest, Revision};

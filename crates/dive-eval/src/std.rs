@@ -682,6 +682,11 @@ impl Core {
             }
             StdOp::SequencesAppend => {
                 let (s, x) = (v(0)?, v(1)?);
+                if self.opts.comparisons == crate::options::Comparisons::Tla
+                    && matches!(s, Value::Str(text) if text.as_str().is_empty())
+                {
+                    return Ok(Value::tuple(vec![x.clone()]));
+                }
                 match self.to_tuple(s) {
                     Some(t) => {
                         let mut out = t.to_vec();
@@ -693,6 +698,20 @@ impl Core {
             }
             StdOp::SequencesConcat => {
                 let (a, b) = (v(0)?, v(1)?);
+                if self.opts.comparisons == crate::options::Comparisons::Tla {
+                    for (string, tuple) in [(a, b), (b, a)] {
+                        if let Value::Str(text) = string
+                            && let Some(items) = self.to_tuple(tuple)
+                        {
+                            if items.is_empty() {
+                                return Ok(string.clone());
+                            }
+                            if text.as_str().is_empty() {
+                                return Ok(self.tuple_value(tuple));
+                            }
+                        }
+                    }
+                }
                 if let Value::Str(x) = a {
                     let Value::Str(y) = b else {
                         return Err(self.evaluating_error("t \\o s", "string", b));

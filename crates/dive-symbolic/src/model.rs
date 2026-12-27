@@ -585,6 +585,8 @@ pub struct Model {
     /// operator's failing alternative, by refusal: each reached state is
     /// checked against them before its invariants are.
     pub invariant_partials: OrderedMap<String, Bdd>,
+    /// Those of [`Model::invariant_partials`] that a constraint reaches.
+    pub constraint_partials: OrderedMap<String, Bdd>,
     /// [`Model::invariant_partials`] without those of a `VIEW`, when the
     /// model has one to check: TLC evaluates it only on the states it
     /// fingerprints, so not on one a constraint excludes.
@@ -688,6 +690,7 @@ impl Model {
             deferring: None,
             action_partials: OrderedMap::new(),
             invariant_partials: OrderedMap::new(),
+            constraint_partials: OrderedMap::new(),
             unviewed_partials: None,
             partials_met: 0,
             record_layout: false,
@@ -724,6 +727,21 @@ impl Model {
         states: &Bdd,
     ) -> Result<(), Error> {
         refuse_met(manager, states, &self.invariant_partials)
+    }
+
+    /// Refuses the first recorded constraint partial operator that fails in
+    /// one of `states`: for a walk, which checks the invariants of only the
+    /// states it samples, while TLC reads the constraints of every one.
+    ///
+    /// # Errors
+    ///
+    /// The partial operator's refusal; a stop.
+    pub fn check_constraint_partials(
+        &self,
+        manager: &mut Manager,
+        states: &Bdd,
+    ) -> Result<(), Error> {
+        refuse_met(manager, states, &self.constraint_partials)
     }
 
     /// [`Model::check_invariant_partials`] on `states`, leaving the `VIEW`'s

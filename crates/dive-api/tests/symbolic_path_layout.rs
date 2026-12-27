@@ -615,7 +615,7 @@ Safe == IF x = 4 THEN 1 % (x - x) = 0 ELSE TRUE
 ";
 
 #[test]
-fn a_refusal_retains_only_the_admitted_states_ready_for_expansion() -> Checked {
+fn a_recheck_confirms_the_same_error_as_a_fresh_search() -> Checked {
     let folder = Folder::new("progress-constraint")?;
     std::fs::write(folder.file("Model.tla"), LAYER_PROGRESS)?;
     std::fs::write(
@@ -636,8 +636,34 @@ fn a_refusal_retains_only_the_admitted_states_ready_for_expansion() -> Checked {
     );
     folder.replay()?;
 
-    // Core can now confirm this single-revision error. A multi-revision
-    // check keeps the named refusal and the last completed sample.
+    request.revisions.push(Revision::new(
+        folder.file("Model.tla"),
+        folder.file("Model.cfg"),
+    ));
+    let (status, row) = folder.run(request)?;
+    crate::symbolic_golden::evaluation(status, &row, 76, true);
+    assert_eq!(text(&row, "error_class"), "TLC_INVARIANT_EVALUATION_FAILED");
+    assert_eq!(text(&row, "reason"), "modulus must be a positive integer");
+    assert_eq!(row.get("depth"), Some(&Json::from(5_usize)));
+    folder.replay()
+}
+
+#[test]
+fn an_unconfirmed_recheck_keeps_the_last_completed_sample() -> Checked {
+    let folder = Folder::new("progress-unverified")?;
+    // Core sees the earlier invariant violation first, so the failing
+    // modulus in Safe cannot be reported as the outcome.
+    let spec = LAYER_PROGRESS.replace("Safe ==", "First == x # 4\nSafe ==");
+    std::fs::write(folder.file("Model.tla"), spec)?;
+    std::fs::write(
+        folder.file("Model.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK First Safe\nCONSTRAINT Keep\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let mut request = CheckRequest::new(
+        folder.file("Model.tla"),
+        folder.file("Model.cfg"),
+        Strategy::Symbolic,
+    );
     request.revisions.push(Revision::new(
         folder.file("Model.tla"),
         folder.file("Model.cfg"),

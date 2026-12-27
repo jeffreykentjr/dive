@@ -13,6 +13,11 @@ are in git history.
 - `--strategy symbolic` reports a temporal property that is a tautology, such as `([]<>P) => TRUE`, before it checks an `ASSUME` or an initial state, with exit 77. It reported a false `ASSUME` or a violated initial invariant first. With `--compat=tlc` it also reports the temporal formulas TLC refuses at start-up.
 
 - `--strategy symbolic-path` checks symmetric models with a configured finite layout and replays violations with the original process names.
+- Symbolic `--recheck` reports confirmed evaluation errors for the edited model and preserves the first counterexample file.
+- Core and the symbolic strategies treat `""` and `<<>>` as the same empty sequence in `Append`, `DOMAIN`, concatenation and direct `STRING` membership.
+- The symbolic strategies read a guard that applies a function defined at the top level, such as `CanServe[e, c]`, and count a lookup in a function computed at start-up as one test.
+- Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.
+- Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
 
 - Symbolic checks can read an action guard when the field initially has just one possible Boolean value.
 
@@ -46,6 +51,8 @@ are in git history.
 - Use `--output human` with a named symbolic strategy to read the result and validated behavior in the terminal.
 
 - Symbolic traces identify matching actions and their bound arguments on concrete steps.
+- Use `dive check --strategy symbolic-path --path-bound N --simulate` to sample one validated path. Replay it with `--seed` and the reported number.
+- Symbolic checks evaluate each `CONSTRAINT` only on states that satisfy the ones before it, as TLC does. `CONSTRAINT x # 0` followed by a constraint that divides by `x` was refused.
 
 - `dive check --strategy symbolic-path --example-trace FILE` saves a validated execution even when the bounded check succeeds.
 
@@ -58,15 +65,21 @@ are in git history.
 - A single `--strategy symbolic` safety check with `SYMMETRY` can search one state per class for four to six interchangeable indices with one or two bits each. Counterexamples retain the original labels.
 - Symbolic searches can infer a layout from a complete assignment even when a later test in `Init` rules out every initial state.
 - Bounded symbolic paths check incompatible Cartesian product components only where the selected profile needs their comparison.
+- Symbolic induction accepts `--candidate` and `--property`. A failed proof can show the independently checked state or action step that breaks the obligation.
+- Inferred symbolic layouts can store a message record in a slot that starts with an integer such as `0`.
 
 - Symbolic searches can test a function on `1..n` for membership in a finite set of tuples, including a Cartesian product.
 - Symbolic searches can take the union, intersection or difference of a finite powerset and another set of sets.
 - Symbolic search can infer a set assignment to a temporary variable initialized with an untyped model value.
 
 - Symbolic filters and quantifiers can range over records with fields such as `voters : SUBSET Voters`.
+- A guard such as `Cardinality(votes) <= 2` can keep a symbolic message within the limit on set choices even for a large group of voters.
+
 - A symbolic message set can declare a field as `SUBSET Voters` without listing every possible quorum.
 - Symbolic checks can use a message with a set field as the index of an `EXCEPT` update.
 - Symbolic checks can look up a function by a message record with set fields such as votes.
+- Symbolic tuples and `Append` can store messages that carry sets, including a record of the votes observed so far.
+- Symbolic message sets accept positional function fields such as `table : [1..2 -> 0..2]`.
 - When a symbolic message includes a changing set such as the current votes, it keeps the members present when sent.
 - A symbolic action can test all pairs of sent messages, as in `\A m, n \in msgs : m.src = n.src => m.votes = n.votes`, for 24 or more possible messages. It stopped at 100,000 expanded action witnesses, and `--strategy auto` spent that work before it ran Core.
 - Symbolic checks can send, collect and filter messages whose fields include a set chosen from a finite family of quorums.
@@ -83,6 +96,7 @@ are in git history.
 - `dive check` reports warning 2279 for `SYMMETRY` with liveness and explains why the check uses the full state space.
 - `dive check` keeps warnings about constant invariants when an `ASSUME` is false or fails during evaluation.
 - A symbolic search checks the configured values of `VIEW` components. It could report division by zero in a definition that the configuration had replaced.
+- Constant-invariant warnings precede the liveness warning in both text and JSON, even if an assumption stops the check.
 - `dive check` keeps a large named filter lazy when passed to a split action such as `Step(Big)`. Its action label can show the name of the set without listing its elements.
 - The symbolic strategies use values assigned to definitions from an `INSTANCE` even when their original bodies read substituted variables.
 
@@ -117,6 +131,7 @@ are in git history.
 - Compiled search supports a layout with no state bits, such as a variable that can only hold the empty set, when no symmetry is configured.
 - Symbolic searches can skip comparisons between unlike literal elements when an empty factor leaves no initial tuple or record to enumerate.
 - Whole-value symbolic searches can read a primed variable already assigned on the current action branch.
+- When a property proof cannot read the declared bounds and its inferred bounds keep growing, the refusal names the variables that still exceed their bounds.
 - Property proofs check membership in `Nat` and `Int` even when the variable has a single possible value. They also accept the empty sequence as an initial value.
 - Core and independent replay now recognize an empty initial choice before a later non-set in a product or record domain.
 

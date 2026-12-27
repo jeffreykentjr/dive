@@ -4,6 +4,7 @@
 pub(super) mod auto;
 pub(super) mod compiled;
 pub(super) mod finite_induction;
+pub(super) mod induction;
 pub(super) mod occupancy;
 pub(super) mod path;
 pub(super) mod property;
@@ -65,6 +66,7 @@ fn diagnosis(
     bound: &super::BoundInput,
     error: &dive_symbolic::Error,
     watch: &super::budget::Watch,
+    first: bool,
 ) -> Result<Option<dive_symbolic::Row>, dive_symbolic::Error> {
     if let Some(row) = assumption(bound, error) {
         return Ok(Some(row));
@@ -74,7 +76,12 @@ fn diagnosis(
         return Ok(None);
     };
     if let Some(trace) = trace {
-        property::publish(request, &mut row, trace)?;
+        // Only the first counterexample owns the session's trace file.
+        if first {
+            property::publish(request, &mut row, trace)?;
+        } else {
+            row.validated(None, trace);
+        }
     }
     Ok(Some(row))
 }
@@ -101,7 +108,7 @@ fn confirmation(
             .invariants
             .iter()
             .any(|inv| inv.name == super::VIEW_OBLIGATION)
-        || request.revisions.len() != 1
+        || (request.revisions.len() != 1 && !matches!(request.strategy, super::Strategy::Symbolic))
         || request.mode != Mode::Search
         || request.verify_predicate.is_some()
         || request.refine_domains

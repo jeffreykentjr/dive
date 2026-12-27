@@ -215,6 +215,9 @@ pub fn choose(
     if candidates.iter().any(|(k, _)| ops::typed_model(k)) {
         ops::comparable([candidates.iter().map(|(k, _)| k)])?;
     }
+    let of_sets = candidates
+        .iter()
+        .any(|(key, _)| matches!(key, Key::Subset(_)));
     let mut met = Met::default();
     candidates.sort_by(|(left, _), (right, _)| compare(left, right, &mut met));
     require(!met.kinds, KINDS)?;
@@ -247,5 +250,10 @@ pub fn choose(
     // Under the evaluation context too, as every partial operator: a
     // choice in a `LET` definition that can fail is read at each use.
     crate::ops::partial(cx, &none, NO_WITNESS)?;
+    // In a dead context nothing may be chosen. That leaves no value rather
+    // than the empty set, which an integer or tuple operator would refuse.
+    if result.is_empty() && !of_sets {
+        return Ok(Atom(result).into());
+    }
     crate::eval::families::sets::set_operand(cx, Atom(result).into())
 }

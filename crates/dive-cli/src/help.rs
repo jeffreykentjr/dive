@@ -56,9 +56,11 @@ Finite strategies:\n\
     --const-init NAME            check every value NAME allows the unassigned constants\n\
     --property-proof NAME        prove a named invariant with symbolic\n\
     --prove-inductive            discharge induction obligations for the configured invariants\n\
+    --candidate NAME --property NAME   check a named candidate with --type-invariant\n\
     --write-predicate FILE | --verify-predicate FILE\n\
     --recheck MODULE CFG         check another revision with symbolic (repeatable)\n\
     --refine-domains             learn set members for the symbolic layout\n\
+    --simulate [--seed N]        sample one symbolic path without proving a bound\n\
     --example-trace FILE         save a validated symbolic-path example or counterexample\n\
     --trace FILE                 write a validated counterexample\n\
     --run-dir DIR                write each counterexample as violation.tla,\n\
