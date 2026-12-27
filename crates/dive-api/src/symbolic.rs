@@ -393,6 +393,7 @@ struct Refined {
     ir: Ir,
     inits: Vec<dive_model::Named>,
     actions: Vec<dive_model::Named>,
+    mixed: temporal::Mixed,
 }
 
 /// TLC takes a property `Spec` of an instance apart and reads each part
@@ -416,7 +417,13 @@ fn refined(m: &dive_model::Model) -> Result<Refined, ExportError> {
     };
     let inits = wrap(&m.implied_inits)?;
     let actions = wrap(&m.implied_actions)?;
-    Ok(Refined { ir, inits, actions })
+    let mixed = temporal::mixed(m, &mut ir)?;
+    Ok(Refined {
+        ir,
+        inits,
+        actions,
+        mixed,
+    })
 }
 
 /// The expression of a role, evaluated in the exported specification.
@@ -811,6 +818,7 @@ fn exported(
     let fixed = overrides
         .map(|o| o.keys().copied().collect())
         .unwrap_or_default();
+    roots.extend_from_slice(&refined.mixed.roots);
     // The engines find the next-state relation inside the `SPECIFICATION`
     // too, so its body is written out with the roles.
     let bodies: Vec<DefId> = cfg
@@ -864,6 +872,50 @@ struct BoundInput {
     input: SymbolicInput,
     assumptions: Option<Box<dive_model::Model>>,
     effectful: bool,
+    print_only: bool,
+}
+
+/// Diagnostics may discard printed lines under D-066. Restrict this to
+/// directly bound modules with no other host operation. Check operator
+/// arguments too, including those in inactive branches.
+fn only_print_effects(ir: &Ir, cfg: &dive_config::ModelConfig) -> bool {
+    use dive_ir::{Expr, OpRef, StdOp, StdSupport};
+
+    if cfg
+        .constants
+        .iter()
+        .any(|entry| matches!(entry, dive_config::ConstantEntry::Substitution { .. }))
+        || dive_model::reads_java_time(ir, cfg)
+    {
+        return false;
+    }
+    let native = ir.nodes().iter().flat_map(|node| {
+        // Nullary operators may be read as a definition, without a call.
+        let nullary = match node.expr {
+            Expr::Def(id) => ir.def(id).std,
+            _ => None,
+        };
+        let calls = node
+            .expr
+            .op_refs()
+            .into_iter()
+            .filter_map(|reference| match reference {
+                OpRef::Std(op) => Some(*op),
+                OpRef::Def(id) => ir.def(*id).std,
+                _ => None,
+            });
+        nullary.into_iter().chain(calls)
+    });
+    let mut prints = false;
+    for op in native {
+        if matches!(op, StdOp::TlcPrint | StdOp::TlcPrintT) {
+            prints = true;
+        } else if op.impure() || matches!(op.support(), StdSupport::Io | StdSupport::Introspection)
+        {
+            return false;
+        }
+    }
+    prints
 }
 
 /// Preserve the labels and declaration order of the bound assumptions.
@@ -931,9 +983,8 @@ fn bind(
     if applies.temporal {
         startup::before_assumptions(&m)?;
     }
-    // TLC's liveness under a `VIEW` is not the engine's, and temporal
-    // properties beside a property's initial predicate are not checked yet.
-    let temporal = applies.temporal && cfg.view.is_none() && m.implied_inits.is_empty();
+    // TLC's liveness under a `VIEW` is not the engine's.
+    let temporal = applies.temporal && cfg.view.is_none();
     safety_only(ir, &m, orbits, applies.action_properties, temporal)?;
     if m.init.is_empty() {
         return Err(unsupported("no initial predicate"));
@@ -976,7 +1027,9 @@ fn bind(
     let temporal = if m.implied_temporals.is_empty() {
         Vec::new()
     } else {
-        temporal::plan(&exported.ir, &cfg, &binding, cancel)?
+        refined
+            .mixed
+            .finish(&m, &exported, &cfg, &binding, cancel)?
     };
     let input = SymbolicInput {
         temporal,
@@ -999,11 +1052,13 @@ fn bind(
         symmetry,
     };
     let effectful = dive_runtime::admission::effectful(&m);
+    let print_only = effectful && input.assumptions.is_empty() && only_print_effects(&m.ir, &cfg);
     let assumptions = (!input.assumptions.is_empty()).then(|| Box::new(m));
     Ok(BoundInput {
         input,
         assumptions,
         effectful,
+        print_only,
     })
 }
 

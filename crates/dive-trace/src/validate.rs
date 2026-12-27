@@ -355,6 +355,7 @@ impl<'a> Run<'a> {
             register_used: AtomicBool::new(false),
             startup: AtomicBool::new(false),
             next_error: AtomicBool::new(false),
+            silent_assertion: AtomicBool::new(false),
             effect: Mutex::new(None),
             private: false,
             run_config: Mutex::new(None),
@@ -2345,6 +2346,9 @@ pub(crate) struct TraceHost {
     pub(crate) startup: AtomicBool,
     /// The narrow Next lane refuses output effects even during fresh startup.
     pub(crate) next_error: AtomicBool,
+    /// D-066 permits silent Print values during an ordered assertion replay,
+    /// after binding. Next error admission and source checks still apply.
+    pub(crate) silent_assertion: AtomicBool,
     effect: Mutex<Option<String>>,
     private: bool,
     pub(crate) run_config: Mutex<Option<dive_eval::RunConfig>>,
@@ -2488,6 +2492,7 @@ impl TraceHost {
             register_used: AtomicBool::new(false),
             startup: AtomicBool::new(true),
             next_error: AtomicBool::new(false),
+            silent_assertion: AtomicBool::new(false),
             effect: Mutex::new(None),
             private: true,
             run_config: Mutex::new(None),
@@ -2619,7 +2624,8 @@ impl Host for TraceHost {
     }
 
     fn print_output(&self, _text: &str) -> Result<bool, HostError> {
-        if self.next_error.load(Ordering::Relaxed) {
+        if self.next_error.load(Ordering::Relaxed) && !self.silent_assertion.load(Ordering::Relaxed)
+        {
             self.refuse_effect("Print/PrintT in Next error reconstruction".into())?;
         }
         // Reconstruct Print's value semantics without invoking any sink or

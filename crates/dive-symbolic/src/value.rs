@@ -109,6 +109,16 @@ impl Eq for Members {}
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Function(pub OrderedMap<Key, Value>);
 
+/// A finite function with an integer domain that depends on the state.
+/// Each key maps to its presence condition and the result when present.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SparseFunction(pub OrderedMap<Key, (Bdd, Value)>);
+
+/// An inferred map layout. Each integer key has its own finite
+/// alphabet, with absence implicit in addition to those results.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SparseSpace(pub OrderedMap<Key, Vec<Key>>);
+
 /// `[domain -> codomain]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FunctionSpace {
@@ -174,6 +184,10 @@ pub enum Value {
     Members(Rc<Members>),
     /// A function.
     Function(Rc<Function>),
+    /// A function whose integer keys can be absent.
+    Sparse(Rc<SparseFunction>),
+    /// The layout of a map with optional entries.
+    SparseSpace(Rc<SparseSpace>),
     /// A set of functions.
     FunctionSpace(Rc<FunctionSpace>),
     /// A powerset.
@@ -269,6 +283,8 @@ impl Value {
             (Self::Bool(left), Self::Bool(right)) => left == right,
             (Self::Atom(left), Self::Atom(right)) => Rc::ptr_eq(left, right),
             (Self::Members(left), Self::Members(right)) => Rc::ptr_eq(left, right),
+            (Self::SparseSpace(left), Self::SparseSpace(right)) => Rc::ptr_eq(left, right),
+            (Self::Sparse(left), Self::Sparse(right)) => Rc::ptr_eq(left, right),
             (Self::Function(left), Self::Function(right)) => Rc::ptr_eq(left, right),
             (Self::FunctionSpace(left), Self::FunctionSpace(right)) => Rc::ptr_eq(left, right),
             (Self::PowerSet(left), Self::PowerSet(right)) => Rc::ptr_eq(left, right),

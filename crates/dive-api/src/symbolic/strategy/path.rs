@@ -124,6 +124,7 @@ fn solve(
     };
     let answer = explore(request, input, query, watch);
     if request.simulation_seed.is_none()
+        && request.max_error.is_none()
         && let Err(error) = &answer
         && let Some(mut row) = super::diagnosis(request, revision, bound, error, watch, true)?
     {
@@ -132,7 +133,7 @@ fn solve(
         return Ok((row, Status::Violation));
     }
     let answer = answer?;
-    let mut row = answer.result.clone();
+    let mut row = result_row(request, &answer);
     if let Some(expect) = &expect {
         if answer.trace.is_some() || !engine::same_receipt(expect, &binding, &answer.result) {
             return Err(Error::refusal(engine::RECEIPT_DIFFERS));
@@ -150,15 +151,15 @@ fn solve(
     // Stage every requested file before replacing any existing output.
     let mut outputs = Vec::new();
     if let Some(candidate) = candidate {
-        let mut trace = validate::candidate(revision, candidate);
-        if let Err(report) =
-            validate::generated(revision, &mut trace, Replay::of(request.profile()))
-        {
-            return Err(Error::Bug(format!(
-                "{}{}",
-                validate::FAILED,
-                validate::tail(&report)
-            )));
+        let trace = validated(request, revision, candidate)?;
+        if request.max_error.is_some() {
+            let mut traces = vec![trace.clone()];
+            for extra in &answer.additional {
+                watch.limits().check()?;
+                traces.push(validated(request, revision, extra.to_json())?);
+            }
+            row.insert("counterexample_count", traces.len())
+                .insert("counterexamples", Json::Array(traces));
         }
         let output = if answer.trace.is_some() {
             request.trace.as_ref().or(request.example_trace.as_ref())
@@ -215,6 +216,31 @@ fn solve(
     Ok((row, status))
 }
 
+fn result_row(request: &CheckRequest, answer: &engine::Answer) -> Row {
+    let mut row = answer.result.clone();
+    if let Some(limit) = request.max_error {
+        row.insert("max_error", u64::from(limit))
+            .insert("counterexample_count", 0_u64)
+            .insert("counterexamples", Json::Array(Vec::new()));
+        if let Some(view) = &request.view {
+            row.insert("view", view.as_str());
+        }
+    }
+    row
+}
+
+fn validated(request: &CheckRequest, revision: &Revision, candidate: Json) -> Result<Json, Error> {
+    let mut trace = validate::candidate(revision, candidate);
+    if let Err(report) = validate::generated(revision, &mut trace, Replay::of(request.profile())) {
+        return Err(Error::Bug(format!(
+            "{}{}",
+            validate::FAILED,
+            validate::tail(&report)
+        )));
+    }
+    Ok(trace)
+}
+
 fn explore(
     request: &CheckRequest,
     input: &dive_symbolic::SymbolicInput,
@@ -223,7 +249,19 @@ fn explore(
 ) -> Result<engine::Answer, Error> {
     let mut manager = Manager::new(watch.limits())?;
     let started = Instant::now();
-    if let Some(seed) = request.simulation_seed {
+    if let Some(limit) = request.max_error {
+        engine::enumerate(
+            &mut manager,
+            input,
+            query,
+            watch.limits(),
+            &mut || started.elapsed().as_secs_f64(),
+            engine::Enumeration {
+                limit,
+                view: request.view.as_deref(),
+            },
+        )
+    } else if let Some(seed) = request.simulation_seed {
         engine::simulate(
             &mut manager,
             input,

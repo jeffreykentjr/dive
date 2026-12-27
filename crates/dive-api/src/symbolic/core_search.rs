@@ -152,6 +152,7 @@ pub(super) fn reached_error(
     profile: Profile,
     cancel: Option<Arc<AtomicBool>>,
     layer: usize,
+    print_only: bool,
 ) -> Result<Option<Value>, Error> {
     // An action can already have emitted a successor before it fails.
     // Limit the diagnostic to this layer and its emissions.
@@ -160,7 +161,11 @@ pub(super) fn reached_error(
         revision,
         profile,
         CoreBudget::Core,
-        FileMode::Ordinary,
+        if print_only {
+            FileMode::SilentAssertion
+        } else {
+            FileMode::Ordinary
+        },
         SearchLimits {
             depth: Some(ceiling),
             cancel,
@@ -179,7 +184,12 @@ pub(super) fn reached_error(
     if matches!(verdict, "stopped" | "resource-limit") {
         return Err(Error::Stopped(StopReason::Budget(verdict.to_owned())));
     }
-    if verdict != "evaluation-error" || checked.report["tlc"]["verified"] != true {
+    let tlc = &checked.report["tlc"];
+    let assertion = verdict == "assertion-failure"
+        && tlc["code"] == 2132
+        && tlc["exit_status"] == 14
+        && trace.is_some();
+    if tlc["verified"] != true || (!assertion && (print_only || verdict != "evaluation-error")) {
         return Ok(None);
     }
     match trace {

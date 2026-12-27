@@ -169,6 +169,22 @@ fn read(
             }
             Ok(Json::object([("fcn", Json::Array(pairs))]))
         }
+        Value::Sparse(map) => {
+            let mut pairs = Vec::new();
+            for key in map.0.keys() {
+                let mut inner = path.clone();
+                inner.push(key.clone());
+                let Key::Tuple(slot) = code_key(model, point, &inner)? else {
+                    return Err(Error::refusal(INVALID_SCALAR));
+                };
+                match slot.as_slice() {
+                    [] => (),
+                    [item] => pairs.push(Json::Array(vec![scalar(key)?, scalar(item)?])),
+                    _ => return Err(Error::refusal(INVALID_SCALAR)),
+                }
+            }
+            Ok(Json::object([("fcn", Json::Array(pairs))]))
+        }
         Value::Members(members) => {
             let mut items = Vec::new();
             for key in members.items.keys() {
@@ -365,14 +381,7 @@ fn backtrack(
             (&actions, &rejected)
         };
         for (guard, parts) in first.iter().chain(last) {
-            let mut pred = cube.clone();
-            for part in parts.iter().rev() {
-                let back: Vec<(Var, Var)> =
-                    part.rename.iter().map(|&(next, now)| (now, next)).collect();
-                let primed = cx.manager.rename(&pred, &back)?;
-                let next: Vec<Var> = part.rename.iter().map(|&(next, _)| next).collect();
-                pred = cx.manager.and_exists(&primed, &part.relation, &next)?;
-            }
+            let pred = predecessors(cx, &cube, parts)?;
             let enabled = cx.manager.and(&admitted, guard)?;
             target = cx.manager.and(&enabled, &pred)?;
             if !cx.manager.is_false(&target) {
@@ -383,4 +392,21 @@ fn backtrack(
     }
     path.reverse();
     Ok(path)
+}
+
+/// Sources whose updates under one action lead to at least one of
+/// `target`. The caller intersects this with the action guard.
+pub(crate) fn predecessors(
+    cx: &mut Cx<'_>,
+    target: &Bdd,
+    parts: &crate::model::Parts,
+) -> Result<Bdd, Error> {
+    let mut pred = target.clone();
+    for part in parts.iter().rev() {
+        let back: Vec<(Var, Var)> = part.rename.iter().map(|&(next, now)| (now, next)).collect();
+        let primed = cx.manager.rename(&pred, &back)?;
+        let next: Vec<Var> = part.rename.iter().map(|&(next, _)| next).collect();
+        pred = cx.manager.and_exists(&primed, &part.relation, &next)?;
+    }
+    Ok(pred)
 }

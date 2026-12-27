@@ -16,6 +16,8 @@
 
 use std::cell::{Cell, RefCell};
 
+mod projected;
+
 use dive_ir::{ExprId, Slot};
 
 use crate::bdd::{Bdd, Bit};
@@ -658,7 +660,12 @@ pub fn check(cx: &mut Cx<'_>, property: &Property) -> Result<Option<Lasso>, Erro
     let atoms = property
         .atoms
         .iter()
-        .map(|a| ops::narrowed(cx, &states, |cx| atom(cx, a, &states, &edges)))
+        .map(|a| {
+            if let Some(truth) = projected::read(cx, a, &states, &edges)? {
+                return Ok(truth);
+            }
+            ops::narrowed(cx, &states, |cx| atom(cx, a, &states, &edges))
+        })
         .collect::<Result<Vec<_>, _>>()?;
     for component in &property.components {
         let mut label = Vec::with_capacity(component.nodes.len());
@@ -973,8 +980,11 @@ pub(crate) fn step(
             ending,
         }));
     }
+    // One refinement property can have several temporal conjuncts.
+    let mut listed = std::collections::BTreeSet::new();
     let names = properties
         .iter()
+        .filter(|property| listed.insert(&property.name))
         .map(|property| Json::from(property.name.as_str()))
         .collect();
     row.insert("temporal_properties", Json::Array(names));
