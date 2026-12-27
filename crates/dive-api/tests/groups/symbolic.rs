@@ -178,6 +178,8 @@ mod symbolic_proof_oracles;
 mod symbolic_property_others;
 #[path = "../symbolic_property_replay.rs"]
 mod symbolic_property_replay;
+#[path = "../symbolic_property_walked_exists.rs"]
+mod symbolic_property_walked_exists;
 #[path = "../symbolic_quantified_guard.rs"]
 mod symbolic_quantified_guard;
 #[path = "../symbolic_quantifier_decided.rs"]

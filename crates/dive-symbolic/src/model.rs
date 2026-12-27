@@ -1004,8 +1004,8 @@ pub struct Cx<'a> {
     /// where its bad alternatives meet it ([`crate::ops::partial`]).
     pub context: Option<Bdd>,
     /// Whether the formula being evaluated is in action position, where
-    /// TLC's `getNextStates` explores every disjunct: its disjunctions then
-    /// do not narrow [`Cx::context`] ([`crate::branches::formula`]).
+    /// TLC's `getNextStates` explores every disjunct and every element of an
+    /// `\E`: neither then narrows [`Cx::context`] ([`crate::branches::formula`]).
     pub action_formula: bool,
 }
 
