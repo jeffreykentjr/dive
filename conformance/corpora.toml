@@ -893,10 +893,24 @@ path = "conformance/corpus/symbolic-choose-compound"
 license = "MIT"
 layout = "examples-manifest"
 
+# A CHOOSE without a witness that an earlier disjunct keeps from being read.
+[[corpus]]
+id = "symbolic-choose-dead"
+path = "conformance/corpus/symbolic-choose-dead"
+license = "MIT"
+layout = "examples-manifest"
+
 # An EXCEPT update calls a LET operator written under another update (#1934).
 [[corpus]]
 id = "except-lexical-at"
 path = "conformance/corpus/except-lexical-at"
+license = "MIT"
+layout = "examples-manifest"
+
+# States and steps a constraint excludes, for `--simulate` (#2453).
+[[corpus]]
+id = "symbolic-simulate-constraint"
+path = "conformance/corpus/symbolic-simulate-constraint"
 license = "MIT"
 layout = "examples-manifest"
 

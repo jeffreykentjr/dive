@@ -18,6 +18,16 @@ pub(in super::super) struct Proof {
 impl Family for Proof {
     fn take(&mut self, argument: &mut Argument<'_, '_>, flags: &mut Flags) -> Result<bool, String> {
         match argument.key {
+            "--candidate" | "--property" => {
+                let slot = if argument.key == "--candidate" {
+                    &mut flags.candidate
+                } else {
+                    &mut flags.property
+                };
+                if slot.replace(argument.value()?.to_owned()).is_some() {
+                    return Err(format!("{} given twice", argument.key));
+                }
+            }
             "--property-proof" => flags.property_proof = Some(argument.value()?.to_owned()),
             "--type-invariant" => {
                 let name = argument.value()?;
@@ -58,6 +68,7 @@ impl Family for Proof {
             None => Mode::Search,
         };
         request.type_invariant = self.type_invariant;
+        request.induction_names = flags.candidate.clone().zip(flags.property.clone());
         request.refine_domains = flags.refine_domains;
         request.write_predicate = self.write_predicate;
         request.verify_predicate = self.verify_predicate;

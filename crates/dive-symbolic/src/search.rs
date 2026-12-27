@@ -117,6 +117,16 @@ pub fn first_violation(cx: &mut Cx<'_>, states: &Bdd) -> Result<Option<(Ending, 
     Ok(scan(cx, states, true, None)?.into_iter().next())
 }
 
+/// Check a single exact breadth-first layer. The depth lets the source
+/// evaluator confirm a partial operator on this revision's own frontier.
+pub(crate) fn first_at_layer(
+    cx: &mut Cx<'_>,
+    states: &Bdd,
+    depth: usize,
+) -> Result<Option<(Ending, Bdd)>, Error> {
+    Ok(scan(cx, states, true, Some(depth))?.into_iter().next())
+}
+
 /// The body of `violations`, a generator in Python: the admission checks
 /// run first, then each violation as it is asked for.
 fn scan(
@@ -464,7 +474,7 @@ fn layer_violation(
     depth: usize,
     frontier: &Bdd,
 ) -> Result<Option<(Ending, Bdd)>, Error> {
-    let violated = scan(cx, frontier, true, Some(depth))?.into_iter().next();
+    let violated = first_at_layer(cx, frontier, depth)?;
     if depth == 1
         && !matches!(violated, Some((Ending::Invariant { .. }, _)))
         && let Some(found) = broken_initially(cx, frontier)?

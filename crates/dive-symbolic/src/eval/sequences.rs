@@ -121,6 +121,102 @@ pub fn membership<'a>(
     Ok(inside)
 }
 
+/// The empty tuple is a string without having to represent characters.
+/// Other tuples need a character value model and remain unsupported.
+pub(super) fn string_member(cx: &mut Cx<'_>, value: &Value) -> Result<Bdd, Error> {
+    let value = super::records::tuple_of(cx, value.clone())?;
+    let mut inside = cx.manager.constant(false);
+    for (key, guard) in scalars(cx, &value, "STRING membership")? {
+        match key {
+            Key::Str(_) => {}
+            Key::Tuple(items) if items.is_empty() => {
+                if cx.model.doc.profile == Profile::Tlc {
+                    ops::partial(cx, &guard, "tuple in STRING")?;
+                    continue;
+                }
+            }
+            _ => return Err(Error::refusal("STRING membership of a non-string value")),
+        }
+        inside = cx.manager.or(&inside, &guard)?;
+    }
+    Ok(inside)
+}
+
+/// Append reads the empty string as the empty sequence in the default profile.
+fn append(cx: &mut Cx<'_>, s: &Value, e: &Value, name: &str) -> Result<Value, Error> {
+    let mut out = OrderedMap::new();
+    let elements = scalars(cx, e, name)?;
+    let Value::Atom(atom) = s else {
+        return Err(Error::refusal(format!("sequence operand for {name}")));
+    };
+    for (key, guard) in atom.0.iter() {
+        if key.is_padding() || cx.manager.is_false(guard) {
+            continue;
+        }
+        let items = match key {
+            Key::Tuple(items) => items.as_slice(),
+            Key::Str(text) if text.is_empty() => {
+                if cx.model.doc.profile == Profile::Tlc {
+                    ops::partial(cx, guard, "Append of a string")?;
+                    continue;
+                }
+                &[]
+            }
+            _ => return Err(Error::refusal(format!("sequence operand for {name}"))),
+        };
+        for (element, condition) in &elements {
+            let both = cx.manager.and(guard, condition)?;
+            if cx.manager.is_false(&both) {
+                continue;
+            }
+            let mut longer = items.to_vec();
+            longer.push(element.clone());
+            join(cx, &mut out, Key::Tuple(longer), &both)?;
+        }
+    }
+    Ok(Atom(out).into())
+}
+
+/// An empty operand is an identity only when the other is a sequence.
+fn concat(cx: &mut Cx<'_>, left: &Value, right: &Value, name: &str) -> Result<Value, Error> {
+    let (Value::Atom(left), Value::Atom(right)) = (left, right) else {
+        return Err(Error::refusal(format!("sequence operand for {name}")));
+    };
+    let mut out = OrderedMap::new();
+    for (a, guard) in left.0.iter() {
+        for (b, condition) in right.0.iter() {
+            if a.is_padding() || b.is_padding() {
+                continue;
+            }
+            let both = cx.manager.and(guard, condition)?;
+            if cx.manager.is_false(&both) {
+                continue;
+            }
+            let key = match (a, b) {
+                (Key::Str(x), Key::Str(_)) if x.is_empty() => b.clone(),
+                (Key::Str(_), Key::Str(y)) if y.is_empty() => a.clone(),
+                (Key::Tuple(x), Key::Tuple(y)) => Key::Tuple(x.iter().chain(y).cloned().collect()),
+                (Key::Tuple(items), Key::Str(text)) | (Key::Str(text), Key::Tuple(items))
+                    if items.is_empty() || text.is_empty() =>
+                {
+                    if cx.model.doc.profile == Profile::Tlc {
+                        ops::partial(cx, &both, "mixed string and tuple concatenation")?;
+                        continue;
+                    }
+                    if items.is_empty() {
+                        Key::Str(text.clone())
+                    } else {
+                        Key::Tuple(items.clone())
+                    }
+                }
+                _ => return Err(Error::refusal(format!("sequence operand for {name}"))),
+            };
+            join(cx, &mut out, key, &both)?;
+        }
+    }
+    Ok(Atom(out).into())
+}
+
 /// The live, non-padding alternatives of a sequence operand.
 pub(super) fn sequences<'a>(
     cx: &Cx<'_>,
@@ -241,6 +337,22 @@ fn set_to_seq(cx: &mut Cx<'_>, set: &Value) -> Result<Value, Error> {
     Ok(Atom(out).into())
 }
 
+/// Turn positional functions into tuples and appended messages into
+/// their record keys before choosing a sequence representation.
+fn sequence_args(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Vec<Value>, Error> {
+    // A function on `1..n` is the tuple of its values.
+    let mut read = Vec::with_capacity(args.len());
+    for (index, arg) in args.iter().enumerate() {
+        let value = super::records::tuple_of(cx, arg.clone())?;
+        read.push(if op == StdOp::SequencesAppend && index == 1 {
+            super::records::message_item(cx, value)?
+        } else {
+            value
+        });
+    }
+    Ok(read)
+}
+
 /// `Len`, `Head`, `Tail`, `Append`, `\o` and `SubSeq` on evaluated
 /// operands, a function on `1..n` read as its tuples
 /// ([`records::tuple_of`](super::records::tuple_of)).
@@ -251,11 +363,7 @@ fn set_to_seq(cx: &mut Cx<'_>, set: &Value) -> Result<Value, Error> {
 /// empty sequence, of `SubSeq` outside a live sequence, and of more than
 /// [`SEQUENCE_LIMIT`] alternatives; a stop.
 pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<Value, Error> {
-    // A function on `1..n` is the tuple of its values.
-    let mut read = Vec::with_capacity(args.len());
-    for arg in args {
-        read.push(super::records::tuple_of(cx, arg.clone())?);
-    }
+    let read = sequence_args(cx, op, args)?;
     let args = read.as_slice();
     if args.iter().any(|arg| matches!(arg, Value::Sequence(_))) {
         return on_positions(cx, op, name, args);
@@ -283,33 +391,8 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
                 join(cx, &mut out, key, guard)?;
             }
         }
-        (StdOp::SequencesAppend, [s, e]) => {
-            let elements = scalars(cx, e, name)?;
-            for (items, guard) in sequences(cx, s, name)? {
-                for (element, condition) in &elements {
-                    let both = cx.manager.and(guard, condition)?;
-                    if cx.manager.is_false(&both) {
-                        continue;
-                    }
-                    let mut longer = items.to_vec();
-                    longer.push(element.clone());
-                    join(cx, &mut out, Key::Tuple(longer), &both)?;
-                }
-            }
-        }
-        (StdOp::SequencesConcat, [s, t]) => {
-            let right = sequences(cx, t, name)?;
-            for (left, guard) in sequences(cx, s, name)? {
-                for (tail, condition) in &right {
-                    let both = cx.manager.and(guard, condition)?;
-                    if cx.manager.is_false(&both) {
-                        continue;
-                    }
-                    let joined = left.iter().chain(tail.iter()).cloned().collect();
-                    join(cx, &mut out, Key::Tuple(joined), &both)?;
-                }
-            }
-        }
+        (StdOp::SequencesAppend, [s, e]) => return append(cx, s, e, name),
+        (StdOp::SequencesConcat, [s, t]) => return concat(cx, s, t, name),
         (StdOp::SequencesSubSeq, [s, lower, upper]) => {
             let (from, to) = (scalars(cx, lower, name)?, scalars(cx, upper, name)?);
             for (items, guard) in sequences(cx, s, name)? {

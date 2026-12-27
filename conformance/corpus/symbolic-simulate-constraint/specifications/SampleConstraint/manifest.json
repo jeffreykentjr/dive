@@ -1,0 +1,104 @@
+{
+  "sources": [
+    "docs/user/symbolic.md"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "symbolic"
+  ],
+  "modules": [
+    {
+      "path": "specifications/SampleConstraint/SampleConstraint.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SampleConstraint/State.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/SampleConstraint/Start.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/SampleConstraint/Action.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/SampleConstraint/Step.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/SampleConstraint/Past.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/SampleConstraint/Edge.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/SampleConstraint/ActionEdge.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/SampleConstraint/Fork.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/SampleConstraint/Partial.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/SampleConstraint/SkippedState.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/SampleConstraint/SkippedAction.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/SampleConstraint/Rejected.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/SampleConstraint/Guarded.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/SampleConstraint/Excluded.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}

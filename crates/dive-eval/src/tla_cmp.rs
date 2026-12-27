@@ -587,6 +587,7 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
         return Ok(tlc::member(elem, set, core.ctx)?);
     };
     match s.kind() {
+        SetKind::Strings if matches!(elem, Value::Fcn(f) if f.is_empty()) => Ok(true),
         SetKind::FcnSet | SetKind::RcdSet | SetKind::Product | SetKind::Seq => {
             if matches!(elem, Value::Model(_)) {
                 return Ok(tlc::member(elem, set, core.ctx)?);

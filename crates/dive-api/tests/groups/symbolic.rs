@@ -44,6 +44,8 @@ mod symbolic_check;
 mod symbolic_choose;
 #[path = "../symbolic_choose_compound.rs"]
 mod symbolic_choose_compound;
+#[path = "../symbolic_choose_dead.rs"]
+mod symbolic_choose_dead;
 #[path = "../symbolic_choose_guard.rs"]
 mod symbolic_choose_guard;
 #[path = "../symbolic_closures.rs"]
@@ -214,6 +216,8 @@ mod symbolic_set_map;
 mod symbolic_set_to_seq;
 #[path = "../symbolic_sets_of_sets.rs"]
 mod symbolic_sets_of_sets;
+#[path = "../symbolic_simulate_constraint.rs"]
+mod symbolic_simulate_constraint;
 #[path = "../symbolic_smt.rs"]
 mod symbolic_smt;
 #[path = "../symbolic_standard_sets.rs"]

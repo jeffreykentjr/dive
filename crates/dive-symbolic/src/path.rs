@@ -22,6 +22,8 @@
 //! Ported from `scripts/symbolic/bounded_path.py` (`PathModel`, `image`,
 //! `induction_step`, `solve`, and the pure part of `check`).
 
+mod simulation;
+
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -1175,6 +1177,64 @@ pub fn check_with_example(
     clock: &mut dyn FnMut() -> f64,
     capture: bool,
 ) -> Result<Answer, Error> {
+    execute(
+        manager,
+        input,
+        query,
+        limits,
+        clock,
+        Mode::Check { capture },
+    )
+}
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Check { capture: bool },
+    Simulate(i64),
+}
+
+/// Samples a single path through the BDD relation. A sampled behavior or
+/// counterexample must be independently validated. No bound is proved.
+/// The same seed repeats the walk for a fixed model, layout and build.
+///
+/// # Errors
+///
+/// As [`check`], also for multiple bounds, induction or an empty initial set.
+///
+/// ```no_run
+/// # fn run(input: &dive_symbolic::SymbolicInput, query: &dive_symbolic::path::Query<'_>)
+/// # -> Result<(), dive_symbolic::Error> {
+/// let limits = dive_symbolic::Limits::default();
+/// let mut manager = dive_symbolic::bdd::Manager::new(&limits)?;
+/// let answer = dive_symbolic::path::simulate(
+///     &mut manager, input, query, &limits, &mut || 0.0, 123)?;
+/// # let _ = answer;
+/// # Ok(())
+/// # }
+/// ```
+pub fn simulate(
+    manager: &mut Manager,
+    input: &SymbolicInput,
+    query: &Query<'_>,
+    limits: &Limits,
+    clock: &mut dyn FnMut() -> f64,
+    seed: i64,
+) -> Result<Answer, Error> {
+    require(
+        query.bounds.len() == 1 && query.k_induction.is_none(),
+        "symbolic simulation requires one bound without induction",
+    )?;
+    execute(manager, input, query, limits, clock, Mode::Simulate(seed))
+}
+
+fn execute(
+    manager: &mut Manager,
+    input: &SymbolicInput,
+    query: &Query<'_>,
+    limits: &Limits,
+    clock: &mut dyn FnMut() -> f64,
+    mode: Mode,
+) -> Result<Answer, Error> {
     limits.discard_bounds();
     admit(input)?;
     if let Some(type_invariant) = query.type_invariant {
@@ -1194,20 +1254,20 @@ pub fn check_with_example(
                         .any(|inv| inv.name == type_invariant) =>
             {
                 fresh(manager, &mut 1, limits)?;
-                return match inferred(manager, input, query, limits, clock, capture) {
+                return match inferred(manager, input, query, limits, clock, mode) {
                     Err(error) if error.is_unsupported() => Err(refusal),
                     done => done.map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned())),
                 };
             }
             Err(error) => return Err(error),
         };
-        match answer(manager, &mut bound, query, limits, clock, started, capture) {
+        match answer(manager, &mut bound, query, limits, clock, started, mode) {
             // A reached step leaves the named layout, which may break the
             // invariant that declares it: the inferred layout decides (#2024).
             Err(TrialError::Other(Error::LeavesLayout(_))) if input.symmetry.is_none() => {
                 drop(bound);
                 fresh(manager, &mut 1, limits)?;
-                return inferred(manager, input, query, limits, clock, capture)
+                return inferred(manager, input, query, limits, clock, mode)
                     .map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned()));
             }
             done => {
@@ -1237,7 +1297,7 @@ pub fn check_with_example(
             }
             Err(error) => return Err(error),
         };
-        match answer(manager, &mut bound, query, limits, clock, started, capture) {
+        match answer(manager, &mut bound, query, limits, clock, started, mode) {
             // After a partial operator in induction the base layers have
             // completed. The inferred layout must check them again and
             // establish its own induction step.
@@ -1257,7 +1317,7 @@ pub fn check_with_example(
         return Err(refusal.unwrap_or_else(|| Error::refusal(SYMMETRY)));
     }
     fresh(manager, &mut binds, limits)?;
-    inferred(manager, input, query, limits, clock, capture)
+    inferred(manager, input, query, limits, clock, mode)
         .map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned()))
 }
 
@@ -1289,7 +1349,7 @@ fn inferred(
     query: &Query<'_>,
     limits: &Limits,
     clock: &mut dyn FnMut() -> f64,
-    capture: bool,
+    mode: Mode,
 ) -> Result<Answer, Error> {
     let mut layout = None;
     let mut escaped = infer::Escapes::new();
@@ -1315,7 +1375,7 @@ fn inferred(
             query.k_induction.is_none(),
             limits,
         )?;
-        match answer(manager, &mut bound, query, limits, clock, started, capture) {
+        match answer(manager, &mut bound, query, limits, clock, started, mode) {
             Err(TrialError::Other(Error::LeavesLayout(_))) => limits.discard_bounds(),
             done => return done.map_err(Error::from),
         }
@@ -1403,7 +1463,7 @@ fn answer(
     limits: &Limits,
     clock: &mut dyn FnMut() -> f64,
     started: f64,
-    capture: bool,
+    mode: Mode,
 ) -> Result<Answer, TrialError> {
     let ir = Arc::clone(&bound.model.doc.ir);
     let mut cx = Cx::new(&ir, manager, &mut bound.model, &*bound.dialect, limits);
@@ -1412,8 +1472,12 @@ fn answer(
     let relation_actions = search::actions(&mut cx)?.len();
     let built = clock();
     let mut example = None;
-    let (result, trace, depth_seconds) =
-        layers(&mut cx, query, clock, capture.then_some(&mut example))?;
+    let (result, trace, depth_seconds) = match mode {
+        Mode::Check { capture } => layers(&mut cx, query, clock, capture.then_some(&mut example))?,
+        Mode::Simulate(seed) => {
+            simulation::walk(&mut cx, seed, query.bounds[0], clock, &mut example)?
+        }
+    };
     let finished = clock();
     Ok(Answer {
         result,

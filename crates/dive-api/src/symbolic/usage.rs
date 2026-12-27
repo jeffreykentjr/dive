@@ -70,6 +70,10 @@ pub struct Flags {
     pub refine_domains: bool,
     /// `--prove-inductive`.
     pub prove_inductive: bool,
+    /// Inductive candidate operator selected with `--candidate`.
+    pub candidate: Option<String>,
+    /// Safety invariant selected with `--property`.
+    pub property: Option<String>,
     /// The ablation switch `--order-by-path`.
     pub order_by_path: bool,
     /// The ablation switch `--single-partition`.
@@ -94,6 +98,10 @@ pub struct Flags {
     pub trace: bool,
     /// Whether `--example-trace` was given.
     pub example_trace: bool,
+    /// Whether to sample one path (`--simulate`).
+    pub simulate: bool,
+    /// The requested simulation seed (`--seed`).
+    pub simulation_seed: Option<i64>,
     /// `--solver`.
     pub solver: bool,
     /// A transition or invariant filter.
@@ -116,12 +124,16 @@ impl From<&CheckRequest> for Flags {
             const_init: request.const_init.is_some(),
             refine_domains: request.refine_domains,
             prove_inductive: request.mode == Mode::ProveInductive,
+            candidate: request.induction_names.as_ref().map(|pair| pair.0.clone()),
+            property: request.induction_names.as_ref().map(|pair| pair.1.clone()),
             order_by_path: request.ablation.order_by_path,
             single_partition: request.ablation.single_partition,
             write_predicate: request.write_predicate.is_some(),
             verify_predicate: request.verify_predicate.is_some(),
             trace: request.trace.is_some(),
             example_trace: request.example_trace.is_some(),
+            simulate: request.simulation_seed.is_some(),
+            simulation_seed: request.simulation_seed,
             ..Self::default()
         };
         match &request.strategy {
@@ -236,12 +248,47 @@ pub fn usage(flags: &Flags) -> Result<(), UsageError> {
     {
         return refuse("--workers expects an integer from 1 to 8");
     }
+    if flags.simulation_seed.is_some() && !flags.simulate {
+        return refuse("--seed requires --simulate for a symbolic strategy");
+    }
+    if flags.simulate {
+        if strategy != StrategyKind::SymbolicPath || flags.path_bounds.len() != 1 {
+            return refuse("--simulate requires --strategy symbolic-path and one --path-bound");
+        }
+        if flags.k_induction.is_some() || flags.write_path_receipt || flags.verify_path_receipt {
+            return refuse("--simulate cannot be combined with induction or path receipts");
+        }
+    }
     if flags.example_trace {
         if strategy != StrategyKind::SymbolicPath {
             return refuse("--example-trace requires --strategy symbolic-path");
         }
         if flags.trace {
             return refuse("--example-trace cannot be combined with --trace");
+        }
+    }
+    if flags.candidate.is_some() || flags.property.is_some() {
+        if strategy != StrategyKind::Symbolic
+            || !flags.prove_inductive
+            || !flags.type_invariant
+            || flags.candidate.as_deref().is_none_or(str::is_empty)
+            || flags.property.as_deref().is_none_or(str::is_empty)
+        {
+            return refuse(
+                "named induction requires --strategy symbolic --prove-inductive --type-invariant NAME --candidate NAME --property NAME",
+            );
+        }
+        if flags.trace
+            || flags.recheck
+            || flags.const_init
+            || flags.refine_domains
+            || predicate
+            || ablation
+            || flags.property_proof.is_some()
+        {
+            return refuse(
+                "named induction checks one safety obligation without reachability options or trace export",
+            );
         }
     }
     if flags.property_proof.is_some() && strategy != StrategyKind::Symbolic {

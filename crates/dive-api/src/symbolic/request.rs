@@ -350,6 +350,9 @@ pub struct CheckRequest {
     /// The configured invariant that declares the finite layout
     /// (`--type-invariant`).
     pub type_invariant: Option<String>,
+    /// Optional inductive candidate and safety property for a named
+    /// induction check. Requires a finite layout and `Mode::ProveInductive`.
+    pub induction_names: Option<(String, String)>,
     /// The operator that bounds the constants the configuration leaves
     /// unassigned (`--const-init`): one check covers every assignment it and
     /// the `ASSUME`s admit. `symbolic` and `auto` only.
@@ -369,6 +372,9 @@ pub struct CheckRequest {
     /// Save a validated behavior or counterexample from a symbolic path
     /// search (`--example-trace`). Mutually exclusive with `trace`.
     pub example_trace: Option<PathBuf>,
+    /// Sample one symbolic path with this seed, validating the sampled word.
+    /// Requires exactly one bound and excludes induction and receipts.
+    pub simulation_seed: Option<i64>,
     /// The resource budget.
     pub budget: Budget,
     /// The local proof key.
@@ -378,6 +384,21 @@ pub struct CheckRequest {
 }
 
 impl CheckRequest {
+    /// Sample a symbolic path. With no seed, draw one now so the request
+    /// itself can be replayed. Returns the chosen seed.
+    ///
+    /// ```no_run
+    /// # fn choose(request: &mut dive_api::symbolic::CheckRequest) {
+    /// let seed = request.simulate_path(Some(-1));
+    /// assert_eq!(request.simulation_seed, Some(seed));
+    /// # }
+    /// ```
+    pub fn simulate_path(&mut self, seed: Option<i64>) -> i64 {
+        let seed = seed.unwrap_or_else(dive_stdlib::random::fresh_seed);
+        self.simulation_seed = Some(seed);
+        seed
+    }
+
     /// A fresh exhaustive check of `module` under `config`.
     #[must_use]
     pub fn new(module: PathBuf, config: PathBuf, strategy: Strategy) -> Self {
@@ -388,6 +409,7 @@ impl CheckRequest {
             mode: Mode::Search,
             compat_tlc: false,
             type_invariant: None,
+            induction_names: None,
             const_init: None,
             refine_domains: false,
             write_predicate: None,
@@ -395,6 +417,7 @@ impl CheckRequest {
             trace: None,
             run_dir: None,
             example_trace: None,
+            simulation_seed: None,
             budget: Budget::default(),
             proof_key: ProofKey::default(),
             ablation: Ablation::default(),

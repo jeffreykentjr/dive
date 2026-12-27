@@ -344,6 +344,31 @@ fn a_field_of_more_than_100000_functions_is_refused() -> Checked {
         .refuses_on_path("Init exceeds 100000 expanded witnesses")
 }
 
+/// A table with positions 1 and 2 travels with its message. Reading it
+/// through the set binder preserves both its domain and its two entries.
+const TABLE_MESSAGES: &str = r"---- MODULE Model ----
+EXTENDS Naturals, FiniteSets
+VARIABLES x, msgs
+Message(k) == [table |-> [i \in 1..2 |-> IF i=1 THEN k ELSE 2-k]]
+Messages == [table : [1..2 -> 0..2]]
+Init == x=0 /\ msgs={}
+Next == x<2 /\ x'=x+1 /\ msgs'=msgs \cup {Message(x)}
+TypeOK == x \in 0..2 /\ msgs \subseteq Messages
+Safe == /\ Cardinality(msgs)=x
+        /\ \A r \in msgs : r \in Messages /\ r.table[1] + r.table[2] = 2
+Bad == \A r \in msgs : r.table[1]=0
+====
+";
+
+#[test]
+fn messages_with_positional_functions_preserve_their_table_entries() -> Checked {
+    for prop in ["Safe", "Bad"] {
+        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {prop}\nCHECK_DEADLOCK FALSE\n");
+        Folder::new("table-message", TABLE_MESSAGES, &cfg)?.agrees_with_core(2)?;
+    }
+    Ok(())
+}
+
 /// The growing set of votes changes the filter and a quantified domain.
 const QUORUM_FILTER: &str = r"---- MODULE Model ----
 EXTENDS Naturals, FiniteSets
@@ -606,6 +631,83 @@ fn message_checks(name: &str, safe: &str, bad: &str) -> Checked {
             for key in ["generated", "distinct", "depth"] {
                 assert_eq!(row.get(key), Some(&Json::from(3_u64)), "{row:?}");
             }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn guards_bound_the_set_values_in_a_message() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Naturals, FiniteSets
+VARIABLE votes
+Init == votes={}
+Next == /\ Cardinality(votes)<2
+        /\ votes'=IF votes={} THEN {1} ELSE {1,2}
+TypeOK == votes \subseteq 1..13
+Safe == Cardinality(votes)<=2 => \A m \in {[voters |-> votes]} : m.voters=votes
+Bad == LET Msg == [voters |-> votes]
+       IN /\ Cardinality(votes)<=1 => \A m \in {Msg} : m.voters=votes
+          /\ Cardinality(votes)=2 => \A m \in {Msg} : m.voters={}
+Fault == Cardinality(votes)<=2 => \A m \in {[voters |-> votes]} : 2 \in m.voters => 1 \div 0=0
+Wide == Cardinality({[voters |-> votes]})=1
+====
+";
+    let guarded = |prop: &str| {
+        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {prop}\nCHECK_DEADLOCK FALSE\n");
+        Folder::new("guarded-quorum", module, &cfg)
+    };
+    for (prop, expected) in [("Safe", Status::Success), ("Bad", Status::Violation)] {
+        let folder = guarded(prop)?;
+        folder.agrees_with_core(2)?;
+        let mut request = CheckRequest::new(
+            folder.file("Model.tla"),
+            folder.file("Model.cfg"),
+            Strategy::compiled(1),
+        );
+        request.proof_key = ProofKey::None;
+        request.type_invariant = Some("TypeOK".to_owned());
+        let (status, row) = folder.run(request)?;
+        assert_eq!(status, expected, "{row:?}");
+        if status == Status::Violation {
+            assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+            folder.replay()?;
+        } else {
+            for key in ["generated", "distinct", "depth"] {
+                assert_eq!(row.get(key), Some(&Json::from(3_u64)), "{row:?}");
+            }
+        }
+    }
+    // All thirteen voters really are possible in the initial layer.
+    // A narrow inferred layout cannot avoid this field limit.
+    let broad = module.replace("Init == votes={}", r"Init == votes \in SUBSET (1..13)");
+    for (prop, source) in [
+        ("Wide", module),
+        ("Fault", module),
+        ("Wide", broad.as_str()),
+    ] {
+        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {prop}\nCHECK_DEADLOCK FALSE\n");
+        let folder = Folder::new("quorum-limit", source, &cfg)?;
+        let mut request = CheckRequest::new(
+            folder.file("Model.tla"),
+            folder.path_cfg(),
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        );
+        request.type_invariant = Some("TypeOK".to_owned());
+        let (status, row) = folder.run(request)?;
+        if source == broad {
+            assert_eq!(status, Status::Unsupported, "{row:?}");
+            assert_eq!(text(&row, "reason"), "set field exceeds 4096 alternatives");
+        } else if prop == "Fault" {
+            crate::symbolic_golden::evaluation(status, &row, 76, true);
+            assert_eq!(text(&row, "reason"), "division by zero");
+            assert_eq!(row.get("depth"), Some(&Json::from(3_u64)));
+            folder.replay()?;
+        } else {
+            assert_eq!(status, Status::Success, "{row:?}");
+            assert_eq!(text(&row, "verdict"), "bounded-safe");
+            assert_eq!(text(&row, "layout"), "inferred");
+            assert_eq!(row.get("state_bits"), Some(&Json::from(2_u64)));
         }
     }
     Ok(())
