@@ -39,6 +39,7 @@ use crate::error::Result;
 use crate::implementation::{ImplResult, Implementation, ModelRequest};
 use crate::process::ProcessOutcome;
 use crate::sany::SanyResult;
+use crate::tlc::codes::verdict_for_code;
 use crate::tlc::result::{Counts, OracleResult, Trace, TraceEnding, Verdict};
 use crate::trace_check::TraceCheck;
 use serde_json::Value;
@@ -159,11 +160,18 @@ fn paired(strategy: SymbolicStrategy, verdict: &str, golden: Option<&OracleResul
 }
 
 /// Do not discard a contradictory observation or turn a malformed
-/// count into a missing count when reading a successful path.
-fn conflicting_path_fields(row: &Value) -> bool {
-    ["trace", "violated_property", "ending", "trace_file"]
-        .iter()
-        .any(|field| !row[field].is_null())
+/// count into a missing count when reading a successful row.
+fn conflicting_success_fields(row: &Value) -> bool {
+    [
+        "trace",
+        "violated_property",
+        "ending",
+        "trace_file",
+        "tlc_code",
+        "tlc_exit_status",
+    ]
+    .iter()
+    .any(|field| !row[field].is_null())
         || (!row["error_class"].is_null() && row["error_class"] != "TLC_SUCCESS")
         || ["distinct", "generated", "depth"]
             .iter()
@@ -198,6 +206,107 @@ fn broken_property(result: &mut OracleResult, verdict: &str, row: &Value) {
     result.error_class = Some(class.to_owned());
 }
 
+/// A temporal property false on the row's word: an infinite one, or a finite
+/// prefix no extension of which satisfies it. The row's ending and the names in
+/// its word are the claim; the validator decides whether that word violates
+/// exactly those properties. A prefix names its one property in its ending.
+fn liveness_violation(result: &mut OracleResult, row: &Value) {
+    let back_to = row["ending"]["back_to"].as_u64();
+    let ending = match (row["ending"]["kind"].as_str(), back_to) {
+        (Some("stuttering"), _) => TraceEnding::Stuttering,
+        // TLC numbers states from one, the word from zero.
+        (Some("lasso"), Some(back_to)) => TraceEnding::Lasso {
+            back_to: Some(back_to.saturating_add(1)),
+        },
+        (Some("bad-prefix"), None) => TraceEnding::Finite,
+        _ => {
+            result.note = Some("liveness-violation row without a temporal ending".to_owned());
+            return;
+        }
+    };
+    let names: Vec<String> = match &row["trace"]["properties"] {
+        Value::Null if ending == TraceEnding::Finite => {
+            let name = row["ending"]["name"].as_str();
+            name.map(str::to_owned).into_iter().collect()
+        }
+        // One name that is no string leaves the claim unnamed.
+        names => names
+            .as_array()
+            .and_then(|names| {
+                names
+                    .iter()
+                    .map(|n| n.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    };
+    result.verdict = Verdict::LivenessViolation;
+    result.error_class = Some("TLC_TEMPORAL_PROPERTY_VIOLATED".to_owned());
+    result.violated_property =
+        (!names.is_empty()).then(|| crate::trace_check::property_names(&names));
+    result.trace = finite_trace(row).map(|trace| Trace { ending, ..trace });
+    result.counts = Counts {
+        distinct_states: row["distinct"].as_u64(),
+        states_generated: row["generated"].as_u64(),
+        states_left_on_queue: None,
+        depth: row["depth"].as_u64(),
+    };
+}
+
+/// The oracle result of a `liveness-violation` row.
+pub(crate) fn liveness_result(row: &Value, exit_code: Option<i32>) -> OracleResult {
+    let mut result = bare(Verdict::Unclassified, exit_code, String::new());
+    liveness_violation(&mut result, row);
+    result
+}
+
+/// An evaluation error or a failed `Assert` that the search reached, with the
+/// code, class and counts the row reports. The code decides the verdict as it
+/// does in a golden: TLC's `GENERAL` is `other-error`. A code of another kind
+/// contradicts the row, and so does a missing one. Where TLC ends in the same
+/// kind of error, its code and exit status must be the row's.
+fn reached_error(
+    result: &mut OracleResult,
+    verdict: &str,
+    row: &Value,
+    golden: Option<&OracleResult>,
+) {
+    result.verdict_code = row["tlc_code"].as_i64().and_then(|v| i32::try_from(v).ok());
+    let kind = result.verdict_code.and_then(verdict_for_code);
+    result.verdict = match (verdict, kind) {
+        ("assertion-failure", Some(Verdict::AssertionFailure)) => Verdict::AssertionFailure,
+        ("evaluation-error", Some(Verdict::EvaluationError)) => Verdict::EvaluationError,
+        ("evaluation-error", Some(Verdict::OtherError)) => Verdict::OtherError,
+        _ => {
+            let code = result.verdict_code;
+            result.note = Some(format!("verdict `{verdict}` contradicts TLC code {code:?}"));
+            Verdict::Unclassified
+        }
+    };
+    result.exit_status = row["tlc_exit_status"]
+        .as_i64()
+        .and_then(|v| i32::try_from(v).ok())
+        .and_then(crate::tlc::codes::exit_status_name)
+        .map(str::to_owned);
+    if let Some(golden) = golden.filter(|golden| golden.verdict == result.verdict)
+        && (golden.verdict_code != result.verdict_code || golden.exit_status != result.exit_status)
+    {
+        result.verdict = Verdict::Unclassified;
+        result.note = Some(format!(
+            "TLC ends with code {:?} and {:?}, the row with {:?} and {:?}",
+            golden.verdict_code, golden.exit_status, result.verdict_code, result.exit_status
+        ));
+    }
+    result.error_class = row["error_class"].as_str().map(str::to_owned);
+    result.trace = finite_trace(row);
+    result.counts = Counts {
+        distinct_states: row["distinct"].as_u64(),
+        states_generated: row["generated"].as_u64(),
+        states_left_on_queue: row["left_on_queue"].as_u64(),
+        depth: row["depth"].as_u64(),
+    };
+}
+
 /// Maps a strategy's row into the oracle vocabulary. Use the reported
 /// evaluation error class and derive violation classes from the ending.
 fn row_result(
@@ -222,8 +331,8 @@ fn row_result(
                 strategy.name()
             ));
         }
-        "bounded-safe" if conflicting_path_fields(row) => {
-            result.note = Some("inconsistent fields in bounded-safe row".to_owned());
+        "success" | "bounded-safe" if conflicting_success_fields(row) => {
+            result.note = Some(format!("inconsistent fields in {verdict} row"));
         }
         "success" | "bounded-safe" | "executions-too-short" => {
             result.verdict = Verdict::Success;
@@ -257,22 +366,9 @@ fn row_result(
         "action-property-violation" | "property-violation" => {
             broken_property(&mut result, verdict, row);
         }
-        "evaluation-error" => {
-            result.verdict = Verdict::EvaluationError;
-            result.verdict_code = row["tlc_code"].as_i64().and_then(|v| i32::try_from(v).ok());
-            result.exit_status = row["tlc_exit_status"]
-                .as_i64()
-                .and_then(|v| i32::try_from(v).ok())
-                .and_then(crate::tlc::codes::exit_status_name)
-                .map(str::to_owned);
-            result.error_class = row["error_class"].as_str().map(str::to_owned);
-            result.trace = finite_trace(row);
-            result.counts = Counts {
-                distinct_states: row["distinct"].as_u64(),
-                states_generated: row["generated"].as_u64(),
-                states_left_on_queue: row["left_on_queue"].as_u64(),
-                depth: row["depth"].as_u64(),
-            };
+        "liveness-violation" => liveness_violation(&mut result, row),
+        "evaluation-error" | "assertion-failure" => {
+            reached_error(&mut result, verdict, row, golden);
         }
         "assumption-failure" => {
             let reason = reason();
@@ -699,13 +795,11 @@ impl Implementation for SymbolicImplementation {
         req: &ModelRequest<'_>,
         golden: &OracleResult,
     ) -> Result<ImplResult<OracleResult>> {
-        if self.strategy != SymbolicStrategy::Path {
-            return self.check_model(req);
-        }
         if req.model.mode != crate::corpus::ModelMode::Exhaustive {
             return Ok(refused("not graded: not an exhaustive model"));
         }
-        self.answer(req, Some(path_bound(golden)), Some(golden))
+        let path = self.strategy == SymbolicStrategy::Path;
+        self.answer(req, path.then(|| path_bound(golden)), Some(golden))
     }
 
     fn mask(&self, result: &OracleResult, diffs: &mut Vec<FieldDiff>) {
@@ -826,6 +920,58 @@ mod tests {
         assert_eq!(verdict(Path, "bounded-safe"), Some(Verdict::Success));
         for wrong in ["success", "executions-too-short"] {
             assert_eq!(verdict(Path, wrong), Some(Verdict::Unclassified));
+        }
+    }
+
+    #[test]
+    fn a_success_row_that_names_a_failure_is_no_success() {
+        use SymbolicStrategy::{Compiled, Path, Symbolic};
+        for (strategy, word) in [
+            (Symbolic, "success"),
+            (Compiled, "success"),
+            (Path, "bounded-safe"),
+        ] {
+            let verdict = |field: &str, value: Value| {
+                let mut row = json!({"verdict": word, "distinct": 3});
+                row[field] = value;
+                asked(strategy, None, &row).map(|r| r.verdict)
+            };
+            let kept = verdict("error_class", json!("TLC_SUCCESS"));
+            assert_eq!(kept, Some(Verdict::Success), "{word}");
+            for (field, value) in [
+                ("violated_property", json!("Safe")),
+                ("error_class", json!("TLC_DEADLOCK_REACHED")),
+                ("tlc_code", json!(2114)),
+                ("tlc_exit_status", json!(11)),
+                ("trace", json!({"states": [0]})),
+                ("ending", json!({"kind": "deadlock"})),
+                ("distinct", json!("3")),
+            ] {
+                let found = verdict(field, value);
+                assert_eq!(found, Some(Verdict::Unclassified), "{word} {field}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_reached_error_must_have_tlcs_code_and_exit_status() {
+        let row = json!({"verdict": "evaluation-error", "tlc_code": 2111, "tlc_exit_status": 76,
+            "error_class": "TLC_INVARIANT_EVALUATION_FAILED", "trace": {"states": [0, 1]}});
+        let golden = result(&row);
+        for strategy in [SymbolicStrategy::Symbolic, SymbolicStrategy::Path] {
+            let verdict = |row: &Value| asked(strategy, golden.as_ref(), row).map(|r| r.verdict);
+            assert_eq!(verdict(&row), Some(Verdict::EvaluationError));
+            for (field, value) in [
+                ("tlc_code", Value::Null),
+                ("tlc_code", json!(2179)),
+                ("tlc_exit_status", Value::Null),
+                ("tlc_exit_status", json!(75)),
+            ] {
+                let mut wrong = row.clone();
+                wrong[field] = value.clone();
+                let found = verdict(&wrong);
+                assert_eq!(found, Some(Verdict::Unclassified), "{field} {value}");
+            }
         }
     }
 
@@ -1036,6 +1182,260 @@ mod tests {
             "AInit",
             0,
         );
+    }
+
+    /// The differences left between `golden` and a row the engine would print,
+    /// and whether the harness validated the row's word, as the pipeline
+    /// combines them.
+    #[allow(clippy::expect_used, reason = "test fixtures")]
+    fn graded(
+        corpus: &str,
+        name: &str,
+        row: &Value,
+        exit: i32,
+    ) -> (Vec<String>, crate::trace_check::TraceCheck) {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let golden = crate::golden::read_model_golden(&root.join(format!(
+            "conformance/golden/tlc-2026.10.06.014338/{corpus}/specifications/{name}/{name}.cfg.json"
+        )))
+        .expect("golden")
+        .result;
+        let dir = root.join(format!("conformance/corpus/{corpus}/specifications/{name}"));
+        let spec = SpecModel::load(
+            &dir.join(format!("{name}.tla")),
+            &dir.join(format!("{name}.cfg")),
+            &TraceOptions::default(),
+        )
+        .expect("model");
+        let mut found = result(row).expect("a result");
+        found.exit_code = Some(exit);
+        let context = CompareContext {
+            workers: 1,
+            counts_comparable: true,
+        };
+        let mut diffs = diff_results(&golden, &found, context);
+        let check = validate_counterexample(&spec, &found, &golden);
+        crate::compare::apply_word_attribution(&mut diffs, &golden, &found, &check);
+        mask(SymbolicStrategy::Symbolic, &found, &mut diffs);
+        (diffs.into_iter().map(|d| d.field).collect(), check)
+    }
+
+    fn changed(row: &Value, pointer: &str, value: Value) -> Value {
+        let mut row = row.clone();
+        if let Some(field) = row.pointer_mut(pointer) {
+            *field = value;
+        }
+        row
+    }
+
+    /// `x` counts 0, 1, 2, 3 and returns to 1, so `<>(x = 4)` is false.
+    fn lasso_row() -> Value {
+        let states: Vec<Value> = (0..4).map(|x| json!({"values": {"x": x}})).collect();
+        let ending = json!({"kind": "lasso", "back_to": 1});
+        json!({"verdict": "liveness-violation", "generated": 6, "distinct": 4, "depth": 4,
+            "ending": ending, "trace": {"format": "dive-trace", "version": 1,
+                "variables": ["x"], "states": states, "ending": ending,
+                "properties": ["Escapes"]}})
+    }
+
+    #[test]
+    fn a_liveness_violation_needs_tlcs_counts_exit_and_a_valid_word() {
+        let judge = |row: &Value, exit| graded("symbolic-temporal", "ConstrainedLasso", row, exit);
+        let row = lasso_row();
+        let (diffs, check) = judge(&row, 13);
+        assert_eq!((diffs, check.validated), (Vec::new(), true), "{check:?}");
+        for (pointer, value, field) in [
+            ("/generated", json!(7), "counts.states_generated"),
+            ("/distinct", json!(5), "counts.distinct_states"),
+            ("/depth", json!(3), "counts.depth"),
+            ("/generated", Value::Null, "counts.states_generated"),
+        ] {
+            assert_eq!(judge(&changed(&row, pointer, value), 13).0, [field]);
+        }
+        assert_eq!(judge(&row, 12).0, ["exit_code"]);
+        // The word is false on `Escapes` alone, and only if it is a word.
+        for (pointer, value) in [
+            ("/trace/properties", json!(["Returns"])),
+            ("/trace/properties", json!(["Escapes", "Returns"])),
+            ("/trace/properties", json!([])),
+            ("/trace/states/2/values/x", json!(3)),
+            ("/trace/ending", json!({"kind": "stuttering"})),
+            ("/ending", json!({"kind": "stuttering"})),
+        ] {
+            let (_, check) = judge(&changed(&row, pointer, value.clone()), 13);
+            assert!(!check.validated, "{pointer} {value}");
+        }
+        let finite = changed(&row, "/ending", json!({"kind": "invariant"}));
+        assert_eq!(
+            result(&finite).map(|r| r.verdict),
+            Some(Verdict::Unclassified)
+        );
+    }
+
+    #[test]
+    fn a_liveness_violation_names_every_property_false_on_its_word() {
+        let state = |first| json!({"values": {"done": {"fcn": [[1, first], [2, false]]}}});
+        let ending = json!({"kind": "stuttering"});
+        let row = json!({"verdict": "liveness-violation", "generated": 5, "distinct": 4,
+            "depth": 3, "ending": ending, "trace": {"format": "dive-trace", "version": 1,
+                "variables": ["done"], "states": [state(false), state(true)],
+                "ending": ending, "properties": ["Second", "Every", "Follows"]}});
+        let judge = |row: &Value| graded("symbolic-temporal", "UnfairProcs", row, 13);
+        let (diffs, check) = judge(&row);
+        assert_eq!((diffs, check.validated), (Vec::new(), true), "{check:?}");
+        let some = changed(&row, "/trace/properties", json!(["Second", "Every"]));
+        let (diffs, check) = judge(&some);
+        assert!(!check.validated);
+        assert_eq!(diffs, ["violated_property"]);
+    }
+
+    #[test]
+    fn a_failed_assert_needs_tlcs_counts_exit_and_a_valid_word() {
+        let state = |n: i32| json!({"values": {"f": {"record": {"a": n, "b": 0}}, "x": n}});
+        let ending = json!({"kind": "error", "ec": "TLC_VALUE_ASSERT_FAILED", "endpoint": {
+            "stage": "next-ordered-terminal", "deciding": 2132, "reported": 2132,
+            "source": {"module": "TlcAssertFails", "start": 250, "end": 272, "instance": null}}});
+        let row = json!({"verdict": "assertion-failure", "reason": "Assert evaluated to FALSE",
+            "tlc_code": 2132, "tlc_exit_status": 14, "error_class": "TLC_VALUE_ASSERT_FAILED",
+            "generated": 2, "distinct": 2, "depth": 2, "left_on_queue": 0, "ending": ending,
+            "trace": {"format": "dive-trace", "version": 1, "variables": ["x", "f"],
+                "states": [state(0), state(1)], "ending": ending}});
+        let judge = |row: &Value, exit| graded("symbolic-tlc-module", "TlcAssertFails", row, exit);
+        let (diffs, check) = judge(&row, 14);
+        assert_eq!((diffs, check.validated), (Vec::new(), true), "{check:?}");
+        for (pointer, value, field) in [
+            ("/generated", json!(3), "counts.states_generated"),
+            ("/distinct", json!(1), "counts.distinct_states"),
+            ("/depth", json!(1), "counts.depth"),
+        ] {
+            assert_eq!(judge(&changed(&row, pointer, value), 14).0, [field]);
+        }
+        assert_eq!(judge(&row, 12).0, ["exit_code"]);
+        let class = changed(&row, "/error_class", json!("TLC_NESTED_EXPRESSION"));
+        assert!(judge(&class, 14).0.contains(&"error_class".to_owned()));
+        for (pointer, value) in [
+            ("/trace/states/1/values/x", json!(2)),
+            (
+                "/trace/ending",
+                json!({"kind": "invariant", "name": "Small"}),
+            ),
+        ] {
+            assert!(!judge(&changed(&row, pointer, value), 14).1.validated);
+        }
+    }
+
+    /// ADR 0126: names are right for the word that has them. This word is
+    /// false on `Q` alone, although TLC's own word is false on `P`.
+    #[test]
+    fn liveness_names_follow_the_reported_word() {
+        let row = |x: i32, names: Value| {
+            let ending = json!({"kind": "stuttering"});
+            json!({"verdict": "liveness-violation", "generated": 5, "distinct": 3, "depth": 2,
+                "ending": ending, "trace": {"format": "dive-trace", "version": 1,
+                    "variables": ["x"], "ending": ending, "properties": names,
+                    "states": [{"values": {"x": 0}}, {"values": {"x": x}}]}})
+        };
+        let judge = |row: &Value| graded("word-relative-liveness", "Mutual", row, 13);
+        for (x, name) in [(1, "Q"), (2, "P")] {
+            let (diffs, check) = judge(&row(x, json!([name])));
+            assert_eq!((diffs, check.validated), (Vec::new(), true), "{check:?}");
+        }
+        for (x, names) in [
+            (1, json!(["P"])),
+            (2, json!(["Q"])),
+            (1, json!(["P", "Q"])),
+            (2, json!(["P", 7])),
+            (2, Value::Null),
+        ] {
+            let (_, check) = judge(&row(x, names.clone()));
+            assert!(!check.validated, "{x} {names}");
+        }
+    }
+
+    /// `[](x = 1 => [](x = 1))` is false once `x` has been 1 and then 2.
+    fn prefix_row(states: &[i32], name: &str) -> Value {
+        let states: Vec<Value> = states.iter().map(|x| json!({"values": {"x": x}})).collect();
+        let ending = json!({"kind": "bad-prefix", "name": name});
+        json!({"verdict": "liveness-violation", "generated": 4, "distinct": 4, "depth": 4,
+            "ending": ending, "trace": {"format": "dive-trace", "version": 7,
+                "variables": ["x"], "states": states, "ending": ending}})
+    }
+
+    #[test]
+    fn a_finite_refutation_needs_a_prefix_that_refutes_its_property() {
+        let judge =
+            |row: &Value, exit| graded("temporal-finite-prefix", "TfpSafetyBounded", row, exit);
+        let row = prefix_row(&[0, 1, 2], "P");
+        let (diffs, check) = judge(&row, 12);
+        assert_eq!((diffs, check.validated), (Vec::new(), true), "{check:?}");
+        for exit in [0, 11, 13] {
+            assert_eq!(judge(&row, exit).0, ["exit_code"]);
+        }
+        // Too short to refute `P`, no behavior, or no such property.
+        for (states, name) in [
+            (&[0][..], "P"),
+            (&[0, 1][..], "P"),
+            (&[0, 2, 3][..], "P"),
+            (&[1, 2, 3][..], "P"),
+            (&[][..], "P"),
+            (&[0, 1, 2][..], "Q"),
+        ] {
+            let (_, check) = judge(&prefix_row(states, name), 12);
+            assert!(!check.validated, "{states:?} {name}");
+        }
+        for (pointer, value) in [
+            ("/ending/name", json!("Q")),
+            ("/ending/name", Value::Null),
+            ("/ending", json!({"kind": "stuttering"})),
+            ("/ending", json!({"kind": "lasso", "back_to": 2})),
+            ("/trace/ending", json!({"kind": "stuttering"})),
+            ("/trace/version", json!(1)),
+            ("/trace", Value::Null),
+        ] {
+            let (_, check) = judge(&changed(&row, pointer, value.clone()), 12);
+            assert!(!check.validated, "{pointer} {value}");
+        }
+        for pointer in ["/generated", "/distinct", "/depth"] {
+            let (diffs, _) = judge(&changed(&row, pointer, json!(9)), 12);
+            assert_eq!(diffs.len(), 1, "{pointer} {diffs:?}");
+        }
+        let success = changed(&row, "/verdict", json!("success"));
+        assert!(judge(&success, 12).0.contains(&"verdict".to_owned()));
+    }
+
+    /// `<>(x = 4)` needs an infinite word: some extension of any prefix
+    /// satisfies it.
+    #[test]
+    fn a_prefix_never_refutes_an_eventuality() {
+        for states in [&[0][..], &[0, 1, 2, 3][..]] {
+            let row = prefix_row(states, "Escapes");
+            let (_, check) = graded("symbolic-temporal", "ConstrainedLasso", &row, 12);
+            assert!(!check.validated, "{states:?}");
+        }
+    }
+
+    #[test]
+    fn a_success_row_with_a_counterexample_is_no_success() {
+        for field in ["trace", "ending"] {
+            let row = json!({"verdict": "success", field: {"kind": "stuttering"}});
+            assert_eq!(result(&row).map(|r| r.verdict), Some(Verdict::Unclassified));
+        }
+    }
+
+    #[test]
+    fn a_reached_error_has_the_verdict_of_its_code() {
+        for (word, code, expected) in [
+            ("evaluation-error", 1000, Verdict::OtherError),
+            ("evaluation-error", 2179, Verdict::EvaluationError),
+            ("evaluation-error", 2132, Verdict::Unclassified),
+            ("evaluation-error", 2116, Verdict::Unclassified),
+            ("assertion-failure", 2132, Verdict::AssertionFailure),
+            ("assertion-failure", 1000, Verdict::Unclassified),
+        ] {
+            let row = json!({"verdict": word, "tlc_code": code});
+            let found = result(&row).map(|r| r.verdict);
+            assert_eq!(found, Some(expected), "{word} {code}");
+        }
     }
 
     #[test]

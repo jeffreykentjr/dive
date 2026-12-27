@@ -68,6 +68,7 @@ mod ordinary_final;
 mod simulation;
 mod symbolic;
 pub use simulation::{StudyParams, StudyRun};
+pub(crate) use symbolic::liveness_result;
 pub use symbolic::{SymbolicImplementation, SymbolicStrategy};
 mod temporal_bounds;
 

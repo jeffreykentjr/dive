@@ -100,6 +100,7 @@ expect = "violation"
 corpus = "apalache-probes"
 module = "specs/Lasso.tla"
 name = "holds"
+mask = "INIT and NEXT allow stuttering, so <>(x = 2) is false: pinned TLC exits 13 with a stuttering counterexample; Apalache follows Next only"
 kind = "temporal"
 length = 8
 temporal = ["ReachesTwo"]
