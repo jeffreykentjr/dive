@@ -14,6 +14,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 | Name (dive option) | TLC behavior (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
+| A walked `\A` that a defined element makes FALSE (D-083) | While a variable is still to be assigned, reads the first element of `S`, then the others from last to first, and stops with an evaluation error at an element without a value even when another makes `\A` FALSE | Core reports TLC's error; the symbolic strategies take the guard as FALSE and answer | None | changing | default (standing owner ruling) | `symbolic-quantifier-decided`; `crates/dive-api/tests/symbolic_quantifier_decided.rs` |
 | `--property-proof` with `SYMMETRY` (D-075) | Checking one representative per symmetry class can hide an asymmetric invariant violation | The proof and its search for the first failure use the unreduced states | Same under `--compat=tlc` where supported | changing | default (standing correct-by-default ruling) | `symbolic-proof-symmetry`, `crates/dive-api/tests/symbolic_property_others.rs`, [D-075](tlc-differences.md#d-075-property-proofs-check-unreduced-states) |
 | Initial function guard errors (D-074) | Diagnostic replay gives 2147 | Core reports 2103 with exit 75 and the original division error | The same under `--compat=tlc` | changing | default (standing owner ruling) | `indexed-init-guard` (`PartialInit/Before`, `PartialInit/Direct`, `PartialInit/Finite`, `PartialInit/EagerUnion`) |
 | A level read through an operator argument (D-086) | A definition that reads `TLCGet("level")` only through an operator argument is evaluated once, at level 1, and keeps that value | The definition is evaluated where it is used, at the level of the state | Same under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `level-operator-argument`; `crates/dive-api/tests/symbolic_substitution.rs`; [D-086](tlc-differences.md#d-086-a-level-read-through-an-operator-argument) |
@@ -2235,6 +2236,39 @@ has no entry for them. The harness writes no golden for a set that `Init` or
 error's class. Tests in `crates/dive-api/src/symbolic/strategy/smt.rs` cover the
 replay of deadlocks over such steps. See
 [the user explanation](tlc-differences.md#d-077-smt-decides-formulas-over-infinite-sets).
+
+## D-083 A walked universal guard that one element makes FALSE
+
+`\A m \in S : P(m)` is FALSE when `P` is FALSE at one element, whatever it
+stands for at an element where it has no value. While a variable is still to
+be assigned, TLC walks such a guard as a conjunction. It reads the first
+element of `S`, then the others from last to first, and stops with an error if
+it meets an element without a value before the FALSE one. Core reports TLC's
+error. In both profiles `--strategy symbolic`, `compiled` and `symbolic-path`,
+and `auto` where it selects one of them, read the elements from first to last.
+They take the guard as FALSE when they meet the FALSE element first, and
+answer for the rest of the model, with success when nothing else fails. The
+verdict, exit status, error class, counts and depth can then differ from TLC's.
+
+A violation or deadlock found after such a guard is reported only when
+independent replay confirms it. Replay reads the elements in TLC's order. When
+it stops at one without a value, an explicit strategy refuses and names the
+error, and `auto` runs Core. Tests:
+`crates/dive-api/tests/symbolic_replay_no_value.rs`.
+
+The entry covers only a walked `\A`, in an action or in `Init`, that an element
+with a value makes FALSE. When no element with a value decides the quantifier,
+or one without a value comes before the FALSE one, the symbolic strategies
+report TLC's error or refuse. A walked `\E` gives a step for each element,
+so TLC and dive read them all. Once every variable is assigned, and in
+invariants, TLC reads both quantifiers from first to last, as dive does.
+
+Corpus: `symbolic-quantifier-decided`, whose goldens hold TLC's results.
+`Forall` and `Middle` differ; the other models are controls. Core agrees with
+TLC on all of them. `conformance/expected-divergences.toml` registers the two
+in both profiles. Tests:
+`crates/dive-api/tests/symbolic_quantifier_decided.rs`. See
+[the user explanation](tlc-differences.md#d-083-a-walked-universal-guard-that-one-element-makes-false).
 
 ## D-074 Initial function guard errors
 
