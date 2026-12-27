@@ -54,7 +54,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:0e2c407b3475dfc61662c7e2d64544e1e785cb5d170f1297efd4a1203fe50156",
+    "corpus_commit": "sha256:62ce6996847fda0d4ae4e53cbaff1186c23c084d3d657a5c592db9d1c3e52e40",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -72,9 +72,9 @@
       "UnequalTuples.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "new corpus for a symbolic refusal fix",
+    "reason": "five models of functions on 1..n against tuple literals join the corpus",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-23T15:15:52Z",
-    "elapsed_ms": 198
+    "generated_at": "2026-12-27T15:20:34Z",
+    "elapsed_ms": 222
   }
 }

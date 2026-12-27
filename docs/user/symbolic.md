@@ -373,6 +373,11 @@ a finite set of tuples. For example, `[i \in 1..2 |-> x] \in (S \X S)`
 tests whether both components belong to `S`. If a factor is empty in the
 current state, the product is empty there. With `--compat=tlc` the checker
 can still encounter a comparison error in an earlier factor.
+Such a function can also be an element of a set literal, as in
+`{[i \in 1..n |-> x]} \subseteq {<<0, 0>>, <<1, 1>>}`, and its values can
+themselves be functions on `1..m`, as in
+`[i \in 1..2 |-> [j \in 1..2 |-> x]] = <<<<0, 0>>, <<0, 0>>>>`.
+Under `SYMMETRY` these forms are still refused by name.
 `Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o`, `SelectSeq` and
 `SequencesExt`'s `IsPrefix` and `Contains` work on bounded sequences,
 including sequences that change with the state.

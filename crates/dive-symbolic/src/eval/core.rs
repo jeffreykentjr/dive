@@ -1196,6 +1196,8 @@ fn literal_item(
     assigned: &Assigned,
 ) -> Result<Value, Error> {
     let member = eval::eval(cx, item, env, assigned)?;
+    // A function on `1..n` is the tuple of its values.
+    let member = super::records::tuple_element(cx, member)?;
     let mut member = super::structural::whole(cx, &member)?;
     if let Value::Bool(function) = &member {
         member = ops::boolean_atom(cx, function)?;
@@ -1391,6 +1393,15 @@ fn literal_membership(
         Members::new(items, Enumeration::Reducible)
     } else {
         return Ok(None);
+    };
+    let tuple;
+    let value = if matches!(value, Value::Function(_))
+        && members.items.keys().any(|key| matches!(key, Key::Tuple(_)))
+    {
+        tuple = super::records::tuple_element(cx, value.clone())?;
+        &tuple
+    } else {
+        value
     };
     if let Err(error) = ops::comparable_elements(&[&members.items]) {
         if ops::literal_covers(cx, value, &members)? {
@@ -2674,7 +2685,7 @@ fn finite_membership(
                 return product_membership(cx, value, expr, factors, env, assigned);
             }
         } else {
-            let tuple = super::records::tuple_of(cx, value.clone())?;
+            let tuple = super::records::tuple_element(cx, value.clone())?;
             if let Value::Atom(atom) = &tuple
                 && let Expr::Cartesian(axes) = &eval::node(cx.ir, expr)?.expr
                 && let Err(Error::Refusal(reason)) =

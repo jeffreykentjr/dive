@@ -5,7 +5,14 @@ use crate::symbolic_golden;
 use symbolic_golden::Checked;
 
 const CORPUS: &str = "symbolic-tuple-equality";
-const BOUNDED: &[&str] = &["UnequalTuples"];
+const BOUNDED: &[&str] = &[
+    "UnequalTuples",
+    "FunctionTupleLiteral",
+    "FunctionTupleLiteralBroken",
+    "FunctionTupleElementBroken",
+    "FunctionTupleNestedBroken",
+    "FunctionTupleEmpty",
+];
 
 #[test]
 fn exhaustive_search_matches_tlc() -> Checked {

@@ -180,7 +180,7 @@ AtInLet == [[p \in {1} |-> 1] EXCEPT ![1] = LET h(y) == @ IN h(2)][1] = 1
 Recursive == LET RECURSIVE r(_)
                  r(y) == r(y)
              IN TRUE
-First == LET a == {[p \in {1} |-> 1]}
+First == LET a == {[p \in {0} |-> 1]}
              g(y) == y
          IN TRUE
 ";

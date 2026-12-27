@@ -27,7 +27,7 @@ use crate::model::Cx;
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
-use crate::value::{Atom, Enumeration, Members, Sequence, Value};
+use crate::value::{Atom, Enumeration, Function, Members, Sequence, Value};
 
 use super::sequences::SEQUENCE_LIMIT;
 
@@ -325,6 +325,38 @@ pub fn same(cx: &mut Cx<'_>, left: &Sequence, right: &Sequence) -> Result<Bdd, E
             both = cx.manager.and(&both, &term)?;
         }
         equal = cx.manager.or(&equal, &both)?;
+    }
+    Ok(equal)
+}
+
+/// `left = right` for a function on `1..n`: the length is `n` and every
+/// position equal.
+///
+/// # Errors
+///
+/// The refusals of comparing positions, or a stop.
+pub(super) fn same_function(
+    cx: &mut Cx<'_>,
+    left: &Sequence,
+    right: &Function,
+) -> Result<Bdd, Error> {
+    let length = right.0.len();
+    let Some(when) = left.len.0.get(&length_key(length)?) else {
+        return Ok(cx.manager.constant(false));
+    };
+    let mut equal = when.clone();
+    for index in 0..length {
+        if cx.manager.is_false(&equal) {
+            break;
+        }
+        let a = slot(left, index)?.clone();
+        let b = right
+            .0
+            .get(&length_key(index + 1)?)
+            .ok_or_else(|| Error::Bug("a function on 1..n lost an index".to_owned()))?
+            .clone();
+        let term = cx.nested(|cx| dialect::same(cx, &a, &b))?;
+        equal = cx.manager.and(&equal, &term)?;
     }
     Ok(equal)
 }
