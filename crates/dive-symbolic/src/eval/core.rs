@@ -944,9 +944,11 @@ pub fn quant(
     // meets a partial operator is the walk repeated, each body then read in
     // TLC's order where the earlier bindings have not decided. Partial-free
     // walks keep their contexts, and so the readings of lazy values. Where
-    // that order is not known here, the eager reading stands.
+    // that order is not known here, the eager reading stands. It also stands
+    // for `\E` in action position: TLC walks the body at every binding, as it
+    // walks every disjunct, whether or not one has decided.
     let checkpoint = Checkpoint::new(cx);
-    let mut ordered = true;
+    let mut ordered = forall || !cx.action_formula;
     let walked = quant_walk(cx, forall, &binder, body, env, assigned, &mut ordered);
     let result = if ordered && checkpoint.rewind_if_partial(cx, &walked) {
         stopping_walk(cx, forall, &binder, body, env, assigned)?
@@ -1982,6 +1984,16 @@ pub fn junction(
     Ok(Value::Bool(result))
 }
 
+/// `expr` as TLC evaluates it where a value is needed, also inside an action:
+/// a disjunction or `\E` there stops at the first operand that decides it.
+#[inline(never)]
+fn as_value(cx: &mut Cx<'_>, expr: ExprId, env: &Env, assigned: &Assigned) -> Result<Value, Error> {
+    let action = std::mem::take(&mut cx.action_formula);
+    let value = eval::eval(cx, expr, env, assigned);
+    cx.action_formula = action;
+    value
+}
+
 /// `~e` (`Not`).
 ///
 /// # Errors
@@ -1993,7 +2005,7 @@ pub fn not(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let value = eval::eval(cx, operand, env, assigned)?;
+    let value = as_value(cx, operand, env, assigned)?;
     let value = dialect::boolean(cx, &value)?;
     Ok(Value::Bool(cx.manager.not(&value)?))
 }
@@ -2010,7 +2022,7 @@ pub fn implies(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let premise = eval::eval(cx, premise, env, assigned)?;
+    let premise = as_value(cx, premise, env, assigned)?;
     let premise = dialect::boolean(cx, &premise)?;
     let holds = premise.clone();
     let premise = cx.manager.not(&premise)?;
@@ -2038,9 +2050,9 @@ pub fn equiv(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let left = eval::eval(cx, left, env, assigned)?;
+    let left = as_value(cx, left, env, assigned)?;
     let left = dialect::boolean(cx, &left)?;
-    let right = eval::eval(cx, right, env, assigned)?;
+    let right = as_value(cx, right, env, assigned)?;
     let right = dialect::boolean(cx, &right)?;
     Ok(Value::Bool(cx.manager.equiv(&left, &right)?))
 }
@@ -2083,7 +2095,7 @@ pub fn if_then_else(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let condition = eval::eval(cx, cond, env, assigned)?;
+    let condition = as_value(cx, cond, env, assigned)?;
     let condition = dialect::boolean(cx, &condition)?;
     if cx.manager.is_true(&condition) {
         return eval::eval(cx, then, env, assigned);

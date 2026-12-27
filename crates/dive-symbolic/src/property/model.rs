@@ -380,10 +380,7 @@ impl Property {
 
     /// One witness that assigns nothing, guarded by the formula's value.
     fn guard(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Result<bool, Error> {
-        let value = branches::formula(cx, call)?;
-        let holds = dialect::boolean(cx, &value)?;
-        let active = cx.manager.and(&call.guard, &holds)?;
-        emit(cx, active, call.assigned)?;
+        branches::yield_guard(cx, call, emit)?;
         Ok(true)
     }
 

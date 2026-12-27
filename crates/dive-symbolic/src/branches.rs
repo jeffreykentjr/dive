@@ -645,7 +645,15 @@ pub fn formula(cx: &mut Cx<'_>, call: &Call<'_>) -> Result<Value, Error> {
 }
 
 /// One witness that assigns nothing, guarded by the formula's value.
-fn yield_guard(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Result<(), Error> {
+///
+/// # Errors
+///
+/// The evaluator's refusals, a stop, or `emit`'s error.
+pub(crate) fn yield_guard(
+    cx: &mut Cx<'_>,
+    call: &Call<'_>,
+    emit: &mut EmitBranch<'_>,
+) -> Result<(), Error> {
     // Once the branch has assigned every variable, a pending guard is a value.
     // In particular, TRUE \/ e no longer reaches a partial second arm.
     let value =
