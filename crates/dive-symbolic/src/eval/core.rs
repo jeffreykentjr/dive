@@ -1292,6 +1292,115 @@ pub(super) fn literal_items(
     Ok(out)
 }
 
+/// A literal term without a call or partial operation.
+pub(super) fn immediate(cx: &Cx<'_>, item: ExprId) -> Result<bool, Error> {
+    Ok(matches!(
+        eval::node(cx.ir, item)?.expr,
+        Expr::Bool(_) | Expr::Str(_) | Expr::Num(_) | Expr::Var { primed: false, .. }
+    ))
+}
+
+/// Only immediate values may be read again without the memoized
+/// evaluation of a call or of a nested LET definition.
+pub(super) fn simple_literal(
+    cx: &mut Cx<'_>,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Option<Members>, Error> {
+    if cx.model.doc.profile == Profile::Default
+        && cx.model.deferring == Some(crate::model::Deferred::Invariants)
+        && let Expr::SetEnum(items) = &eval::node(cx.ir, set)?.expr
+        && items.len() >= 2
+    {
+        for &item in items {
+            if !immediate(cx, item)? {
+                return Ok(None);
+            }
+        }
+        let items = cx.nested(|cx| literal_items(cx, items, env, assigned))?;
+        return Ok(Some(Members::new(items, Enumeration::Reducible)));
+    }
+    Ok(None)
+}
+
+/// Read a proved finite product size under the same stale-binding
+/// check as a normal local read. All other consumers read the value.
+pub(super) fn local_product(
+    cx: &mut Cx<'_>,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Option<super::comprehension::ProductSize>, Error> {
+    if cx.model.deferring == Some(crate::model::Deferred::Invariants)
+        && let Expr::Local(local) = &eval::node(cx.ir, set)?.expr
+        && let Some(frame) = env.frame(local.up)
+        && !frame.locals.contains_key(&local.slot)
+        && let Some(binding) = frame.lazy(local.slot)
+        && matches!(eval::node(cx.ir, binding.body)?.expr, Expr::Cartesian(_))
+    {
+        read_stale(cx, frame.is_stale(local.slot))?;
+        return cx.nested(|cx| {
+            super::comprehension::product_size(cx, binding.body, &binding.env, assigned)
+        });
+    }
+    Ok(None)
+}
+
+/// Recover a local literal in its binding frame, without comparing its
+/// members until the consumer needs to distinguish them.
+pub(super) fn local_literal(
+    cx: &mut Cx<'_>,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Option<Members>, Error> {
+    if let Expr::Local(local) = &eval::node(cx.ir, set)?.expr
+        && let Some(frame) = env.frame(local.up)
+        && !frame.locals.contains_key(&local.slot)
+        && let Some(binding) = frame.lazy(local.slot)
+        && matches!(eval::node(cx.ir, binding.body)?.expr, Expr::SetEnum(_))
+    {
+        read_stale(cx, frame.is_stale(local.slot))?;
+        return simple_literal(cx, binding.body, &binding.env, assigned);
+    }
+    Ok(None)
+}
+
+/// A direct literal may contain the value itself even when comparison
+/// between two different elements is undecided (D-062).
+fn literal_membership(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Option<Bdd>, Error> {
+    if let Some(result) = typed_literal(cx, value, set, env, assigned)? {
+        return Ok(Some(result));
+    }
+    let members = if let Some(members) = local_literal(cx, set, env, assigned)? {
+        members
+    } else if cx.model.doc.profile == Profile::Default
+        && let Expr::SetEnum(items) = &eval::node(cx.ir, set)?.expr
+        && items.len() >= 2
+    {
+        let items = cx.nested(|cx| literal_items(cx, items, env, assigned))?;
+        Members::new(items, Enumeration::Reducible)
+    } else {
+        return Ok(None);
+    };
+    if let Err(error) = ops::comparable_elements(&[&members.items]) {
+        if ops::literal_covers(cx, value, &members)? {
+            return Ok(Some(cx.manager.constant(true)));
+        }
+        return Err(error);
+    }
+    let space = members.into();
+    let result = ops::contains(cx, value, &space);
+    ops::source_comparison(cx, result, value, &space, true).map(Some)
+}
+
 /// `@` inside an `EXCEPT` update (`ExceptAt`): the `@` of the frame that
 /// binds one, this one inside an update or, for a `LET` operator or
 /// `LAMBDA` written inside one, the frame of that update. A frame entered
@@ -1777,6 +1886,39 @@ fn skip_recursive_operand(cx: &mut Cx<'_>, env: &Env, needed: &Bdd) -> Result<bo
         && (cx.manager.is_false(needed) || decided(cx, env, needed)? == Some(false)))
 }
 
+/// Inferred layouts can contain no value for a guarded read yet. For
+/// instance, in `i=0 \/ f[i-1]` the first trial can have an empty map
+/// and just the value zero for i. Only spare codes need the right arm.
+/// Keep the ordinary read, including all its partial-operator guards,
+/// and prove that no legal state needs a result before ignoring a refusal.
+fn guarded_operand(
+    cx: &mut Cx<'_>,
+    needed: &Bdd,
+    item: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    let read = ops::narrowed(cx, needed, |cx| eval::eval(cx, item, env, assigned));
+    let missing = match &read {
+        Ok(Value::Atom(atom)) => !atom.0.keys().any(|key| matches!(key, Key::Bool(_))),
+        Err(Error::Refusal(_)) => true,
+        _ => false,
+    };
+    if missing && !cx.action_formula && cx.model.deferring.is_some() && !cx.manager.is_true(needed)
+    {
+        let live = match cx.context.clone() {
+            Some(guard) => cx.manager.and(&guard, needed)?,
+            None => needed.clone(),
+        };
+        let legal = legal_codes(cx)?;
+        let demanded = cx.manager.and(&live, &legal)?;
+        if cx.manager.is_false(&demanded) {
+            return Ok(Value::Bool(cx.manager.constant(false)));
+        }
+    }
+    read
+}
+
 /// A conjunction or disjunction list (`Junction`). A recursive expression
 /// only unfolds operands still needed in the current context.
 ///
@@ -1806,7 +1948,7 @@ pub fn junction(
         if (conjunction || !cx.action_formula) && skip_recursive_operand(cx, env, &before)? {
             break;
         }
-        let value = ops::narrowed(cx, &before, |cx| eval::eval(cx, item, env, assigned))?;
+        let value = guarded_operand(cx, &before, item, env, assigned)?;
         let value = match dialect::boolean(cx, &value) {
             // A non-Boolean scalar in an expression fails exactly where
             // this operand is read. An IF arm may comprise only such
@@ -1875,7 +2017,7 @@ pub fn implies(
     if skip_recursive_operand(cx, env, &holds)? {
         return Ok(Value::Bool(premise));
     }
-    let conclusion = ops::narrowed(cx, &holds, |cx| eval::eval(cx, conclusion, env, assigned))?;
+    let conclusion = guarded_operand(cx, &holds, conclusion, env, assigned)?;
     let conclusion = dialect::boolean(cx, &conclusion)?;
     Ok(Value::Bool(cx.manager.or(&premise, &conclusion)?))
 }
@@ -2204,13 +2346,28 @@ pub fn by_member(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Er
     Ok(integer_set(cx, set)?.is_some() || pointwise_set(cx, set, env)?)
 }
 
+/// A powerset whose base is tested by membership. Keep finite powersets
+/// on the usual route so their enumeration and selection are unchanged.
+fn powerset_base(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<Option<ExprId>, Error> {
+    if let Expr::Builtin {
+        op: BuiltinOp::PowerSet,
+        args,
+    } = &eval::node(cx.ir, set)?.expr
+        && let [base] = &**args
+        && by_member(cx, *base, env)?
+    {
+        return Ok(Some(*base));
+    }
+    Ok(None)
+}
+
 /// Whether membership in `set` is decided point by point, without
 /// evaluating it: a function set whose codomain is `Nat`, `Int` or such a
 /// set again (`[S -> Nat]`, `[S -> [T -> Int]]`), or a filter over `Nat` or
 /// `Int` with one bound name (`{n \in Nat : P}`), or a difference whose left
 /// operand is one of these or `Nat` or `Int` (`Nat \ {0}`), alone or as such a
 /// codomain; `Seq(S)`; a union or a set of records with such a part; and a
-/// name for any of these ([`named_sets`]); a product with such a factor
+/// powerset of such a set. This also covers names ([`named_sets`]) and products
 /// (`Nat \X Nat`). Bare `Nat` and `Int` are decided
 /// by [`infinite_membership`].
 fn pointwise_set(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Error> {
@@ -2227,6 +2384,10 @@ fn pointwise_set(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Er
             }
             Ok(false)
         }
+        Expr::Builtin {
+            op: BuiltinOp::PowerSet,
+            ..
+        } => Ok(powerset_base(cx, set, env)?.is_some()),
         Expr::RecordSet(fields) => {
             for field in &**fields {
                 if by_member(cx, field.value, env)? {
@@ -2339,6 +2500,28 @@ fn changing_domain_member(
     })
 }
 
+/// Sequence membership checks the range operands even for the empty tuple.
+fn sequence_membership(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    range: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    // `Seq(Nat)` and the like stay point by point; a finite `S` is
+    // evaluated once.
+    let space = if by_member(cx, range, Some(env))? {
+        evaluate_operands(cx, range, env, assigned)?;
+        None
+    } else {
+        Some(eval::eval(cx, range, env, assigned)?)
+    };
+    super::sequences::membership(cx, value, None, &mut |cx, _, item| match &space {
+        None => cx.nested(|cx| pointwise_membership(cx, item, range, env, assigned)),
+        Some(space) => cx.nested(|cx| ops::contains(cx, item, space)),
+    })
+}
+
 /// Whether `value` is in `set`, decided point by point and never by
 /// enumerating `Nat` or `Int`. A function is in `[S -> T]` when its domain
 /// equals `S` and each of its values is in `T`; an integer is in `{n \in
@@ -2365,19 +2548,12 @@ fn pointwise_membership(
     if let Some(signed) = integer_set(cx, set)? {
         return integer_present(cx, value, signed);
     }
+    // The subset test also evaluates the base's operands for an empty value.
+    if let Some(base) = powerset_base(cx, set, Some(env))? {
+        return cx.nested(|cx| subset_by_member(cx, value, base, env, assigned));
+    }
     if let Some(range) = seq_range(cx, set)? {
-        // `Seq(Nat)` and the like stay point by point; a finite `S` is
-        // evaluated once.
-        let space = if by_member(cx, range, Some(env))? {
-            evaluate_operands(cx, range, env, assigned)?;
-            None
-        } else {
-            Some(eval::eval(cx, range, env, assigned)?)
-        };
-        return super::sequences::membership(cx, value, None, &mut |cx, _, item| match &space {
-            None => cx.nested(|cx| pointwise_membership(cx, item, range, env, assigned)),
-            Some(space) => cx.nested(|cx| ops::contains(cx, item, space)),
-        });
+        return sequence_membership(cx, value, range, env, assigned);
     }
     match &eval::node(cx.ir, set)?.expr {
         Expr::FcnSet { domain, range } => {
@@ -2563,7 +2739,7 @@ fn subset_by_member(
     set: ExprId,
     env: &Env,
     assigned: &Assigned,
-) -> Result<Value, Error> {
+) -> Result<Bdd, Error> {
     let Value::Members(members) = value else {
         return Err(Error::refusal("subset of non-set"));
     };
@@ -2581,7 +2757,7 @@ fn subset_by_member(
         let term = cx.manager.or(&outside, &term)?;
         inside = cx.manager.and(&inside, &term)?;
     }
-    Ok(Value::Bool(inside))
+    Ok(inside)
 }
 
 /// Nonempty domains and ranges can both be recovered from a function
@@ -2675,7 +2851,7 @@ pub fn builtin(
         let inside = if pointwise_set(cx, second, Some(env))? {
             Some(pointwise_membership(cx, &a, second, env, assigned)?)
         } else {
-            typed_literal(cx, &a, second, env, assigned)?
+            literal_membership(cx, &a, second, env, assigned)?
         };
         if let Some(inside) = inside {
             return Ok(Value::Bool(if op == BuiltinOp::NotIn {
@@ -2687,7 +2863,7 @@ pub fn builtin(
     }
     if op == BuiltinOp::Subseteq && by_member(cx, second, Some(env))? {
         let a = subset_operand(cx, &a)?;
-        return subset_by_member(cx, &a, second, env, assigned);
+        return subset_by_member(cx, &a, second, env, assigned).map(Value::Bool);
     }
     let b = read(cx, second)?;
     match op {

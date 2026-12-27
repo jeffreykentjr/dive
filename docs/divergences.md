@@ -2179,6 +2179,34 @@ settles by size or at an earlier position. Corpus: `symbolic-lowering`
 such model. See
 [the user explanation](tlc-differences.md#d-072-smt-reports-no-verdict-where-an-evaluation-may-fail).
 
+## D-077 SMT decides formulas over infinite sets
+
+TLC and Core stop with an evaluation error (exit 75, or 76 in an invariant
+after the initial states) when `Init`, `Next` or a predicate makes them
+enumerate `Nat` or `Int`; Core refuses some such constraints by name (exit 3).
+In the default profile, `--strategy smt` states the formula to the solver and
+enumerates nothing, so it can answer where they stop. On such a model the
+verdict, exit status, error class, violated property and trace can differ from
+TLC's, and so can the depth, which is the length of the counterexample. The
+strategy reports no state counts. Under `--compat=tlc` it refuses every model.
+Models that TLC checks without this error are outside the entry.
+
+A violation or deadlock is reported only with a trace that independent replay
+accepts. Where replay cannot decide the trace, the answer is `inconclusive`
+(exit 3). `bounded-safe` covers behaviors of at most `--path-bound` steps, and
+its row has `model_proved: false`.
+
+Corpus: `symbolic-smt-unbounded`, whose goldens hold TLC's error for all three
+models. `NatBounded` is `bounded-safe`, `NatViolation` is an
+`invariant-violation` at depth 2 and `NatUndecided` is `inconclusive`.
+`scripts/symbolic/smt-differential.py` pins TLC's error and each SMT answer.
+Core gives TLC's error on these models, so `conformance/expected-divergences.toml`
+has no entry for them. The harness writes no golden for a set that `Init` or
+`Next` cannot enumerate, because the messages TLC prints there do not name the
+error's class. Tests in `crates/dive-api/src/symbolic/strategy/smt.rs` cover the
+replay of deadlocks over such steps. See
+[the user explanation](tlc-differences.md#d-077-smt-decides-formulas-over-infinite-sets).
+
 ## D-074 Initial function guard errors
 
 For `Before.cfg`, `Direct.cfg`, `Finite.cfg` and `EagerUnion.cfg` in

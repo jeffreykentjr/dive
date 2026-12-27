@@ -191,6 +191,65 @@ fn check_induction_partial(name: &str, exit: Option<u64>, reason: &str, module: 
 }
 
 #[test]
+fn an_unused_boolean_operand_on_spare_codes_does_not_drop_action_witnesses() -> Checked {
+    let folder = Folder::new("spare-operand")?;
+    let module = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES x,i
+TypeInvariant == x \in 0..2 /\ i \in 0..2
+Init == x=0 /\ i=0
+Next == i<2 /\ (TRUE \/ TRUE) /\ i'=i+1 /\ x'=x
+Safe == x \in 0..2 \/ 2
+Implies == x \notin 0..2 => 2
+And == ~(x \notin 0..2 /\ 2)
+Bad == i<2
+Live == i<2 \/ x=1 \/ 2
+====
+";
+    std::fs::write(folder.file("Model.tla"), module)?;
+    for (inv, expected) in [
+        ("Safe Implies And", Status::Success),
+        ("Safe Implies And Bad", Status::Violation),
+        ("Live", Status::Unsupported),
+    ] {
+        let cfg =
+            format!("INIT Init\nNEXT Next\nINVARIANT TypeInvariant {inv}\nCHECK_DEADLOCK FALSE\n");
+        std::fs::write(folder.file("Model.cfg"), cfg)?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ] {
+            let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+            let mut request =
+                CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+            request.proof_key = symbolic::ProofKey::None;
+            let (status, row) = folder.run(request)?;
+            assert_eq!(status, expected, "{inv} {row:?}");
+            if status == Status::Unsupported {
+                assert_eq!(text(&row, "reason"), "expected a Boolean expression");
+            } else if status == Status::Violation {
+                let (key, at) = if bounded {
+                    ("path_depth", 2_u64)
+                } else {
+                    ("depth", 3_u64)
+                };
+                assert_eq!(row.get(key), Some(&Json::from(at)));
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                folder.replay()?;
+            } else if bounded {
+                assert_eq!(text(&row, "verdict"), "bounded-safe");
+            } else {
+                for (key, count) in [("generated", 5_u64), ("distinct", 3), ("depth", 3)] {
+                    assert_eq!(row.get(key), Some(&Json::from(count)), "{row:?}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_layout_grown_from_init_values_answers_the_bound() -> Checked {
     let folder = Folder::new("values")?;
     // Core reaches x = 3 after three steps with N = 5.
@@ -309,6 +368,59 @@ fn agrees_on_violation(folder: &Folder, module: &str, cfg: &str, bound: u32) -> 
     assert_eq!(depth(&row), i64::try_from(length - 1).ok(), "{row:?}");
     assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
     folder.replay()
+}
+
+#[test]
+fn only_assign_sequence_alternatives_under_the_snapshot_guard() -> Checked {
+    let folder = Folder::new("snapshot-guard")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\nCONSTANT Nil = Nil\n";
+    let template = r"---- MODULE Model ----
+EXTENDS Integers, Sequences
+CONSTANT Nil
+VARIABLES f,i
+Init == i=0 /\ f = [j \in {1} |-> <<>>]
+V == IF i=0 THEN Nil ELSE <<i>>
+Next == i<2 /\ i'=i+1 /\ (STEP)
+Inv == PROP
+====
+";
+    for step in [
+        "IF V=Nil THEN UNCHANGED f ELSE f'=[f EXCEPT ![1]=V]",
+        r"(V=Nil /\ UNCHANGED f) \/ (V#Nil /\ f'=[f EXCEPT ![1]=V])",
+        r"IF i=0 THEN UNCHANGED f ELSE f'=[j \in {1} |-> V]",
+    ] {
+        let model = template.replace("STEP", step);
+        let safe = model.replace("PROP", r"i<2 \/ f[1]= <<1>>");
+        let (status, row) = folder.check(&safe, cfg, 2)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(text(&row, "verdict"), "bounded-safe");
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let mut request =
+                CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+            request.proof_key = symbolic::ProofKey::None;
+            let (status, row) = folder.run(request)?;
+            assert_eq!(status, Status::Success, "{row:?}");
+            for key in ["generated", "distinct", "depth"] {
+                assert_eq!(row.get(key), Some(&Json::from(3_u64)), "{row:?}");
+            }
+        }
+        agrees_on_violation(
+            &folder,
+            &model.replace("PROP", r"i<2 \/ f[1]= <<2>>"),
+            cfg,
+            2,
+        )?;
+    }
+    let live = template
+        .replace("STEP", "f'=[f EXCEPT ![1]=V]")
+        .replace("PROP", "Len(f[1])<2");
+    let (status, row) = folder.check(&live, cfg, 2)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        text(&row, "reason"),
+        "scalar assignment outside finite layout"
+    );
+    Ok(())
 }
 
 const PATHS: &str = r#"---- MODULE Model ----
@@ -1251,5 +1363,65 @@ Size == Cardinality(DOMAIN f)<=2
     )?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(text(&row, "reason"), "division by zero");
+    Ok(())
+}
+
+#[test]
+fn optional_map_entries_hold_the_sequence_at_the_time_of_the_write() -> Checked {
+    let folder = Folder::new("sequence-map-entry")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    let template = r"---- MODULE Model ----
+EXTENDS Integers, TLC, Sequences, FiniteSets
+VARIABLES q,f,i
+Init == i=0 /\ f = <<>> /\ q= <<>>
+Next == i<3 /\ i'=i+1 /\ q'=Append(q,i) /\ f'=STEP
+Inv == PROP
+====
+";
+    for (step, safe, bad) in [
+        (
+            "f @@ ((2*i) :> q)",
+            r"i<3 \/ f[4]= <<0,1>>",
+            r"i<3 \/ f[4]= <<0,2>>",
+        ),
+        (
+            "f @@ (2 :> q)",
+            r"i=0 \/ f[2]= <<>>",
+            r"i<3 \/ f[2]= <<0,1>>",
+        ),
+        (
+            "(2 :> q) @@ f",
+            r"i<3 \/ f[2]= <<0,1>>",
+            r"i<3 \/ f[2]= <<>>",
+        ),
+    ] {
+        let model = template.replace("STEP", step);
+        let (status, row) = folder.check(&model.replace("PROP", safe), cfg, 3)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(text(&row, "verdict"), "bounded-safe");
+        let mut request = CheckRequest::new(
+            folder.file("Model.tla"),
+            folder.file("Model.cfg"),
+            Strategy::Symbolic,
+        );
+        request.proof_key = symbolic::ProofKey::None;
+        let (status, row) = folder.run(request)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        for key in ["generated", "distinct", "depth"] {
+            assert_eq!(row.get(key), Some(&Json::from(4_u64)), "{row:?}");
+        }
+        agrees_on_violation(&folder, &model.replace("PROP", bad), cfg, 3)?;
+    }
+    let absent = template
+        .replace("STEP", "f @@ ((2*i) :> q)")
+        .replace("PROP", r"i=0 \/ Len(f[1])=0");
+    let (status, row) = folder.check(&absent, cfg, 3)?;
+    crate::symbolic_golden::evaluation(status, &row, 76, true);
+    assert_eq!(text(&row, "reason"), "index outside finite function domain");
+    assert_eq!(row.get("tlc_code"), Some(&Json::from(2111_u64)));
+    for key in ["generated", "distinct", "depth"] {
+        assert_eq!(row.get(key), Some(&Json::from(2_u64)), "{row:?}");
+    }
+    folder.replay()?;
     Ok(())
 }

@@ -136,7 +136,7 @@ impl Check<'_> {
 
     /// A skipped invariant can invalidate a later witness even when that
     /// witness satisfies the bounded query. Never publish that candidate.
-    fn replay(&self, row: &Row, trace: &mut Json) -> Result<bool, Error> {
+    fn replay(&self, row: &Row, trace: &mut Json) -> Result<Option<String>, Error> {
         use crate::trace::{Check as TraceCheck, Validation};
 
         let replay = Replay::of(self.request.profile());
@@ -145,16 +145,22 @@ impl Check<'_> {
         let value = validate::to_value(trace).map_err(failed)?;
         let report = validate::replay_report(self.revision, &value, replay, None, Some(trace))
             .map_err(failed)?;
+        if let Some(reason) = undecided(&report) {
+            return Ok(Some(reason));
+        }
         if let Validation::Invalid(failure) = &report.validation
             && failure.check == TraceCheck::Invariant
             && row
                 .get("skipped_invariants")
                 .is_some_and(|n| n != &Json::from(0_usize))
         {
-            return Ok(false);
+            return Ok(Some(
+                "independent replay found an earlier invariant failure outside the selected checks"
+                    .to_owned(),
+            ));
         }
         validate::accepted(&report).map_err(failed)?;
-        Ok(true)
+        Ok(None)
     }
 
     /// Reads the states of the counterexample at check `at`, replays them
@@ -209,11 +215,8 @@ impl Check<'_> {
             ending,
         };
         let mut trace = validate::candidate(self.revision, trace.to_json());
-        if !self.replay(&row, &mut trace)? {
-            return Ok(inconclusive(
-                row,
-                "independent replay found an earlier invariant failure outside the selected checks",
-            ));
+        if let Some(reason) = self.replay(&row, &mut trace)? {
+            return Ok(inconclusive(row, &reason));
         }
         row.insert("verdict", verdict);
         row.insert("depth", check.step + 1);
@@ -227,6 +230,51 @@ impl Check<'_> {
             }
         }
         Ok((row, Status::Violation))
+    }
+}
+
+/// Why replay neither confirms nor contradicts a counterexample. The solver
+/// decides over infinite sets that the independent checker cannot enumerate,
+/// and it asks about a state's invariants before its constraints, so the last
+/// state may be one where a constraint has no value. A false transition or a
+/// false claim gives no reason here and remains an internal error.
+fn undecided(report: &crate::trace::Report) -> Option<String> {
+    use crate::trace::{Check as TraceCheck, Validation};
+
+    let says = |text: &str| match &report.validation {
+        Validation::Invalid(failure) => failure.detail.contains(text),
+        Validation::Unsupported(reason) => {
+            reason.contains(text) || report.notes.iter().any(|note| note.contains(text))
+        }
+        _ => false,
+    };
+    if says("non-enumerable quantifier bound") {
+        return Some(
+            "independent trace replay cannot decide this non-enumerable quantifier bound"
+                .to_owned(),
+        );
+    }
+    if says("is not enumerable") {
+        return Some(
+            "the solver found a counterexample, and independent trace replay cannot enumerate \
+             the infinite set it depends on"
+                .to_owned(),
+        );
+    }
+    match &report.validation {
+        Validation::Unsupported(reason) => Some(format!(
+            "independent trace replay cannot decide the solver's counterexample: {reason}"
+        )),
+        Validation::Invalid(failure)
+            if failure.check == TraceCheck::Constraint
+                && failure.detail.starts_with("evaluating ") =>
+        {
+            Some(format!(
+                "a constraint cannot be evaluated in a state of the solver's counterexample: {}",
+                failure.detail
+            ))
+        }
+        _ => None,
     }
 }
 
@@ -304,8 +352,12 @@ mod tests {
 )]
 mod as_written_tests {
     use dive_smt::Question;
+    use dive_symbolic::Json;
+    use dive_symbolic::report::Ending;
+    use dive_symbolic::witness::Trace;
 
-    use super::super::super::{Profile, Revision, smt_input};
+    use super::super::super::request::Replay;
+    use super::super::super::{Profile, Revision, smt_input, validate};
 
     /// Whether the questions for a model include a fault. `definitions` are
     /// added to a module with one variable and `lines` to its configuration.
@@ -333,6 +385,97 @@ mod as_written_tests {
             .checks
             .iter()
             .any(|check| check.question == Question::Fault))
+    }
+
+    /// What replay leaves undecided of the word `states` of a model with one
+    /// variable, claimed to end as `ending` says.
+    fn undecided(
+        number: usize,
+        definitions: &str,
+        lines: &str,
+        states: &[i64],
+        ending: &Ending,
+    ) -> std::io::Result<Option<String>> {
+        let folder = std::env::temp_dir().join(format!(
+            "dive-smt-undecided-{}-{number}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&folder)?;
+        let module = folder.join("Case.tla");
+        let config = folder.join("Case.cfg");
+        std::fs::write(
+            &module,
+            format!(
+                "---- MODULE Case ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\n\
+                 {definitions}\n====\n"
+            ),
+        )?;
+        std::fs::write(&config, format!("INIT Init\nNEXT Next\n{lines}\n"))?;
+        let trace = Trace {
+            states: states
+                .iter()
+                .map(|&x| [("x".to_owned(), Json::from(x))].into_iter().collect())
+                .collect(),
+            variables: vec!["x".to_owned()],
+            ending: ending.clone(),
+        };
+        let report = validate::to_value(&trace.to_json()).and_then(|value| {
+            let revision = Revision::new(&module, &config);
+            validate::replay_report(&revision, &value, Replay::Default, None, None)
+        });
+        std::fs::remove_dir_all(folder)?;
+        let report = report.unwrap_or_else(|error| panic!("{error}"));
+        assert!(validate::accepted(&report).is_err(), "{definitions}");
+        Ok(super::undecided(&report))
+    }
+
+    #[test]
+    fn a_deadlock_over_an_infinite_set_is_left_undecided() -> std::io::Result<()> {
+        for (number, next) in [
+            r"x' \in Nat /\ x' <= x - 1",
+            r"x' \in Nat /\ x > 0",
+            r"x' \in Int /\ x' * x' < 0",
+            r"(x' \in Nat /\ x' <= x - 1) \/ (x > 5 /\ x' = 0)",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let next = format!("Next == {next}");
+            let reason = undecided(number, &next, "", &[0], &Ending::Deadlock)?;
+            assert!(
+                reason.is_some_and(|text| text.contains("cannot enumerate the infinite set")),
+                "{next}"
+            );
+        }
+        // A successor exists: a wrong claim, whatever the solver said.
+        let next = "Next == x' = x + 1";
+        assert_eq!(undecided(4, next, "", &[0], &Ending::Deadlock)?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn only_a_constraint_without_a_value_is_left_undecided() -> std::io::Result<()> {
+        let small = Ending::Invariant {
+            name: "Small".to_owned(),
+        };
+        let lines = "INVARIANT Small\nCONSTRAINT Con\nCHECK_DEADLOCK FALSE";
+        let model = |con: &str| format!("Next == x' = x + 1\nSmall == x < 2\nCon == {con}");
+        let fails = model(r"10 \div (2 - x) > 0");
+        let reason = undecided(10, &fails, lines, &[0, 1, 2], &small)?;
+        assert!(
+            reason.is_some_and(|text| text.starts_with("a constraint cannot be evaluated")),
+            "{fails}"
+        );
+        // A constraint that is false on the way and a step Next does not take
+        // are wrong counterexamples.
+        for (number, con, states) in [(11, "x < 1", [0, 1, 2]), (12, "TRUE", [0, 1, 3])] {
+            assert_eq!(
+                undecided(number, &model(con), lines, &states, &small)?,
+                None,
+                "{con}"
+            );
+        }
+        Ok(())
     }
 
     #[test]

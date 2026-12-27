@@ -23,7 +23,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
 use dive_ir::{Arg, Expr, ExprId, OpRef, StdKind, StdOp, StdSupport};
-use dive_value::{Atom, Int, IntMode, Set, SetKind, Value, print, tlc};
+use dive_value::{Atom, DeferredKind, Int, IntMode, Set, SetKind, Value, print, tlc};
 
 use crate::core::{Core, is_enumerable, java_class};
 use crate::env::{Env, Ev, OpVal, St, control};
@@ -1312,9 +1312,24 @@ impl Core {
             };
         };
         // An unbuilt literal (ADR 0172 rule 1) is finite whatever its
-        // identity, as in Core.
-        if crate::tla_cmp::unbuilt_elements(s).is_some() {
+        // identity, and so under every reading of it, as in Core.
+        if crate::tla_cmp::unbuilt_raw(s).is_some() {
             return Ok(true);
+        }
+        // The operands decide without an element: a union is finite where
+        // both are, an intersection where either is and a difference where
+        // the first is. Other lazy sets are refused below.
+        match crate::lazy::set_op(s) {
+            Some((DeferredKind::Cup, a, b)) => {
+                return Ok(self.is_finite_set(a)? && self.is_finite_set(b)?);
+            }
+            Some((DeferredKind::Cap, a, b))
+                if self.is_finite_set(a)? || self.is_finite_set(b)? =>
+            {
+                return Ok(true);
+            }
+            Some((DeferredKind::Diff, a, _)) if self.is_finite_set(a)? => return Ok(true),
+            _ => {}
         }
         let comps = self.finiteness_components(s)?;
         let finite_empty = |x: &Value| -> Result<(bool, bool)> {
@@ -1349,7 +1364,7 @@ impl Core {
                     return Ok(false);
                 }
                 let Value::Set(rs) = r else { return Ok(false) };
-                rs.size(self.ctx)? == 1
+                self.counted(rs, rs.size(self.ctx))? == 1
             }
             SetKind::RcdSet | SetKind::Product => {
                 let mut all = true;
@@ -1373,6 +1388,42 @@ impl Core {
         })
     }
 
+    /// An answer that had to compare the elements of `set`. TLC may never
+    /// compare those of a lazy set operation, in `set` or in a set it is built
+    /// from, so its comparison error is a refusal here. An open equality stays
+    /// one: the judgment is then run under each reading (ADR 0172).
+    fn counted<T>(&self, set: &Set, answer: dive_value::Result<T>) -> Result<T> {
+        match answer.map_err(EvalError::from) {
+            Err(error)
+                if error.is_eval()
+                    && !crate::eq3::is_open(&error)
+                    && self.holds_lazy_operation(set)? =>
+            {
+                Err(EvalError::unsupported(
+                    "IsFiniteSet of a lazily evaluated set",
+                ))
+            }
+            answer => answer,
+        }
+    }
+
+    /// Whether `set` is a lazy set operation or is built from one, as
+    /// `SUBSET (A \cap B)` is.
+    fn holds_lazy_operation(&self, set: &Set) -> Result<bool> {
+        self.loop_work()?;
+        if crate::lazy::set_op(set).is_some() {
+            return Ok(true);
+        }
+        for (_, part) in self.finiteness_components(set)? {
+            if let Value::Set(part) = &part
+                && self.holds_lazy_operation(part)?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Compound `Value.isEmpty` demand made by `IsFiniteSet`, after a true
     /// finiteness answer. Product axes retain source order, while record fields
     /// follow encounter tokens even under canonical storage. Stop at the first
@@ -1382,6 +1433,22 @@ impl Core {
     fn finiteness_empty(&self, value: &Value) -> Result<bool> {
         self.loop_work()?;
         if let Value::Set(set) = value {
+            // An unbuilt literal has an element, so asking whether it is
+            // empty must not ask for its identity.
+            if crate::tla_cmp::unbuilt_raw(set).is_some() {
+                return Ok(false);
+            }
+            match crate::lazy::set_op(set) {
+                Some((DeferredKind::Cup, a, b)) => {
+                    return Ok(self.finiteness_empty(a)? && self.finiteness_empty(b)?);
+                }
+                Some((DeferredKind::Cap | DeferredKind::Diff, a, _))
+                    if self.finiteness_empty(a)? =>
+                {
+                    return Ok(true);
+                }
+                _ => {}
+            }
             if let Some(factors) = set.as_product() {
                 for factor in factors {
                     if self.finiteness_empty(factor)? {
@@ -1402,7 +1469,11 @@ impl Core {
                 return Ok(!self.finiteness_empty(domain)? && self.finiteness_empty(range)?);
             }
         }
-        Ok(tlc::is_empty(value, self.ctx)?)
+        let empty = tlc::is_empty(value, self.ctx);
+        match value {
+            Value::Set(set) => self.counted(set, empty),
+            _ => Ok(empty?),
+        }
     }
 
     /// `SetOfRcdsValue` method order is `UniqueString.compareTo`, independent of

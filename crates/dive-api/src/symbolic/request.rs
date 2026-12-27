@@ -262,6 +262,8 @@ pub struct Budget {
     pub(super) search_progress: Option<dive_symbolic::search::Progress>,
     /// Shared only by the supervisor and its single path worker.
     pub(super) path_progress: Option<dive_symbolic::path::Progress>,
+    /// Replaced for every call to the supervisor, even on a cloned request.
+    pub(super) trace_stage: super::files::TraceStage,
 }
 
 /// Where a strategy holds a [`Held`] finding for the supervisor.

@@ -2915,6 +2915,23 @@ passes TLC and reports `inconclusive` here. So does a comparison such as
 `{1} = {"a", "b"}`, which TLC settles by size. Check it with the default
 strategy.
 
+## D-077 SMT decides formulas over infinite sets
+
+TLC lists the members of a set to choose from it, so it stops with exit 75 at
+`x' \in Nat /\ x' <= x`. So does `dive check` with its default strategy.
+`dive check --strategy smt` leaves the choice to a solver and can answer. From
+`x = 0`, this step keeps `x` at zero, and a check of `x = 0` with
+`--path-bound 10` reports `bounded-safe`: no behavior of at most ten steps
+violates it. With `x' <= x + 1` instead, the invariant `x < 2` fails after two
+steps, and the reported trace has passed independent replay.
+
+Some deadlocks stay undecided. At `x = 0` the step `x' \in Nat /\ x' < x` has no
+successor, but replay would have to list `Nat` to confirm it. The answer is
+`inconclusive`, with exit 3. A choice written as `\E n \in Nat : n < x /\ x' = n`
+can be [replayed](user/traces.md#integer-quantifiers) and is reported as a
+deadlock. The strategy refuses `--compat=tlc`. To compare such a model with TLC,
+replace `Nat` by a finite range.
+
 ## D-073 `--init` and `--next` replace a `SPECIFICATION`
 
 `--init` and `--next` name the initial and next-state predicates on the command

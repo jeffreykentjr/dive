@@ -17,7 +17,6 @@
 //!
 //! Ported from `scripts/symbolic/compiled.py`.
 
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -57,7 +56,7 @@ const OTHER_LAYER: &str =
 pub(in crate::symbolic) struct Completion {
     row: Row,
     status: Status,
-    trace: Option<files::StagedWrite>,
+    trace: Option<files::TraceStage>,
     module: String,
     config: String,
     seconds: f64,
@@ -148,7 +147,7 @@ fn check(
     revision: &Revision,
     workers: u8,
     watch: &Watch,
-) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
+) -> Result<(Row, Status, Option<files::TraceStage>), Error> {
     let limits = watch.limits();
     let source = read_and_bind(
         revision,
@@ -172,7 +171,7 @@ fn check(
     {
         let staged = if let Some(trace) = trace {
             row.insert("witness_strategy", "core");
-            stage_trace(request.trace.as_deref(), &mut row, trace)?
+            stage_trace(request, &mut row, trace)?
         } else {
             None
         };
@@ -187,7 +186,7 @@ fn check_source(
     workers: u8,
     watch: &Watch,
     source: &super::super::BoundInput,
-) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
+) -> Result<(Row, Status, Option<files::TraceStage>), Error> {
     let limits = watch.limits();
     let input = &source.input;
     // Without a named layout the bind reads TypeInvariant, or else the
@@ -237,7 +236,7 @@ fn inferred(
     watch: &Watch,
     input: &SymbolicInput,
     refusal: Error,
-) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
+) -> Result<(Row, Status, Option<files::TraceStage>), Error> {
     let named = request.type_invariant.as_ref().is_none_or(|name| {
         input
             .invariants
@@ -277,7 +276,7 @@ pub(super) fn search_bound(
     watch: &Watch,
     cx: &mut Cx<'_>,
     program: &CheckedProgram,
-) -> Result<(Row, Status, Option<files::StagedWrite>), Error> {
+) -> Result<(Row, Status, Option<files::TraceStage>), Error> {
     watch.bitset(program.bitset_bytes())?;
     let searched = Instant::now();
     let found = program.search_within(workers, watch.sparse_rows(), cx.limits)?;
@@ -345,7 +344,7 @@ pub(super) fn search_bound(
                 (row, trace, "core")
             };
             cx.limits.check()?;
-            let staged = stage_trace(request.trace.as_deref(), &mut row, trace)?;
+            let staged = stage_trace(request, &mut row, trace)?;
             row.insert("witness_strategy", strategy)
                 .insert("witness_seconds", rounded(started.elapsed().as_secs_f64()));
             (row, Status::Violation, staged)
@@ -441,14 +440,21 @@ fn finding(verdict: &str, ending: &Json, states: usize, replayed: bool) -> Resul
 /// Records the validated word and stages the requested file as `json.dumps(trace)`
 /// followed by a newline.
 fn stage_trace(
-    path: Option<&Path>,
+    request: &CheckRequest,
     row: &mut Row,
     trace: Json,
-) -> Result<Option<files::StagedWrite>, Error> {
+) -> Result<Option<files::TraceStage>, Error> {
+    let path = request.trace.as_deref();
     let staged = if let Some(path) = path {
         let mut raw = pyjson::dumps(&trace)?;
         raw.push('\n');
-        Some(files::stage_write(path, raw.as_bytes()).map_err(|error| trace_io(&error))?)
+        Some(
+            request
+                .budget
+                .trace_stage
+                .write(path, raw.as_bytes())
+                .map_err(|error| trace_io(&error))?,
+        )
     } else {
         None
     };

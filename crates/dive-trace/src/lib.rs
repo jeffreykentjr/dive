@@ -93,6 +93,7 @@ pub mod format;
 pub mod induction;
 mod initial;
 mod initial_temporal;
+mod integer;
 mod invariant_error;
 pub mod mutate;
 mod next_error;

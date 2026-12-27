@@ -29,8 +29,19 @@ class Reading(unittest.TestCase):
         self.assertEqual(MODULE.observed("", 4), (None, 4, None))
 
     def test_every_corpus_model_has_an_induction_answer(self) -> None:
-        corpus = MODULE.ROOT / "conformance/corpus" / MODULE.CORPUS / "specifications"
-        self.assertEqual(sorted(path.name for path in corpus.iterdir()), sorted(MODULE.INDUCTION))
+        self.assertEqual(sorted(MODULE.models(MODULE.ROOT)), sorted(MODULE.INDUCTION))
+
+    def test_the_infinite_set_answers_need_the_error_tlc_gives_there(self) -> None:
+        corpora = MODULE.models(MODULE.ROOT)
+        names = [name for name, corpus in corpora.items() if corpus == MODULE.UNBOUNDED]
+        self.assertEqual(sorted(names), sorted(MODULE.D077))
+        for name in names:
+            golden = MODULE.golden_of(MODULE.ROOT, name, MODULE.UNBOUNDED)
+            self.assertEqual(MODULE.unbounded(name, golden), MODULE.D077[name])
+            for field, other in [("verdict", "success"), ("error_class", "GENERAL?"), ("exit_code", 0)]:
+                changed = {"result": {**golden["result"], field: other}}
+                with self.assertRaises(SystemExit):
+                    MODULE.unbounded(name, changed)
 
 
 if __name__ == "__main__":
