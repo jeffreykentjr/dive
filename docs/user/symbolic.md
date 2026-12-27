@@ -95,7 +95,11 @@ Temporal properties, with `WF`, `SF` and `ENABLED`, are checked by the
 exhaustive `symbolic` search of one revision without symmetry, once it has
 found no invariant, action-property or deadlock violation. A violation is
 `verdict: "liveness-violation"`, exit 13, with a validated trace that ends in
-a lasso or in stuttering and names every property its word violates. A
+a lasso or in stuttering and names every property its word violates. When the
+only property is already violated by a finite prefix and the specification has
+no fairness, the trace is that prefix (`ending.kind: "bad-prefix"`), the exit
+code is 12 as in TLC, and the counts are those of the search up to that depth.
+A deadlock or invariant violation anywhere in the model is reported first. A
 successful row lists the checked names in `temporal_properties`. The other
 strategies, `symbolic-path` among them, refuse temporal properties, and `auto`
 runs Core. The search keeps every layer and repeats images until it reaches a

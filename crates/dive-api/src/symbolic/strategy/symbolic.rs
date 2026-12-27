@@ -21,9 +21,10 @@ use std::time::Instant;
 
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::report::Ending;
+use dive_symbolic::temporal::Refuted;
 use dive_symbolic::{
-    Error, Finding, Flow, InputFormat, Json, Mode, Options, Row, Session, StopReason, formats,
-    pyjson, pyrepr,
+    Error, Finding, Flow, InputFormat, Json, Mode, Options, Row, Session, Step, StopReason,
+    formats, pyjson, pyrepr,
 };
 
 use super::super::budget;
@@ -86,7 +87,7 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
         let started = Instant::now();
         let module = printed(index, &revision.module);
         let config = printed(index, &revision.config);
-        let bound = match bound(request, revision) {
+        let mut bound = match bound(request, revision) {
             Ok(input) => input,
             Err(error) => {
                 let ended = startup::row(&error);
@@ -121,7 +122,6 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
                 return Ok(Outcome::Done(error.status()));
             }
         };
-        let input = &bound.input;
         let mut options = options.clone();
         watch
             .limits()
@@ -131,8 +131,7 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
             options.verify_predicate =
                 Some(read_predicate(path).map_err(|error| settle(&watch, error))?);
         }
-        let step = engine
-            .step(input, &options)
+        let step = attempt(&mut engine, request, revision, &mut bound, &options)
             .map_err(|error| settle(&watch, error));
         if let Err(error) = &step
             && let Some(mut row) =
@@ -357,6 +356,39 @@ fn undecided(ending: &Ending, report: &Report) -> Option<String> {
          decide it: {}",
         validate::tail(reason)
     ))
+}
+
+/// One step of `engine` over `bound`. The validator may not see that a finite
+/// prefix refutes the property. Then the violation needs its lasso, as on
+/// Core, and a fresh session looks for it.
+fn attempt(
+    engine: &mut Session,
+    request: &CheckRequest,
+    revision: &Revision,
+    bound: &mut super::super::BoundInput,
+    options: &Options,
+) -> Result<Step, Error> {
+    let step = engine.step(&bound.input, options)?;
+    let Some(finding) = &step.finding else {
+        return Ok(step);
+    };
+    if !matches!(finding.trace.ending, Ending::BadPrefix { .. })
+        || refutes(request, revision, finding)
+    {
+        return Ok(step);
+    }
+    for property in &mut bound.input.temporal {
+        property.refuted = Refuted::Never;
+    }
+    *engine = Session::new(engine.limits().clone());
+    engine.step(&bound.input, options)
+}
+
+/// Whether the validator proves that the finite prefix of `finding` refutes
+/// its property.
+fn refutes(request: &CheckRequest, revision: &Revision, finding: &Finding) -> bool {
+    let mut trace = validate::candidate(revision, finding.trace.to_json());
+    validate::generated(revision, &mut trace, Replay::of(request.profile())).is_ok()
 }
 
 /// Adds to a lasso's `properties` the one the validator's `report` says the

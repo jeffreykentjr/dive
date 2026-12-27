@@ -1991,8 +1991,27 @@ fn accepts_everything(tableau: &Tableau, node: usize) -> bool {
 
 /// Whether a run at `node` of `tableau` has completed the violation: its
 /// literals read only the current state, which the product has checked, and
-/// every following node accepts every continuation.
-fn completes_violation(tableau: &Tableau, node: usize) -> bool {
+/// every following node accepts every continuation. A finite path to such a
+/// node refutes the property when no cycle condition remains (D-055).
+///
+/// ```
+/// use dive_liveness::analyze::completes_violation;
+/// use dive_liveness::formula::{Tableau, TableauNode};
+/// let node = |successors| TableauNode {
+///     literals: Vec::new(),
+///     successors,
+///     fulfilled: vec![true],
+/// };
+/// let tableau = Tableau {
+///     nodes: vec![node(vec![0, 1]), node(vec![2]), node(vec![2])],
+///     roots: vec![0],
+///     promise_count: 1,
+/// };
+/// assert!(!completes_violation(&tableau, 0));
+/// assert!(completes_violation(&tableau, 1));
+/// ```
+#[must_use]
+pub fn completes_violation(tableau: &Tableau, node: usize) -> bool {
     let n = &tableau.nodes[node];
     !n.successors.is_empty()
         && n.literals.iter().all(|l| l.atom.kind == AtomKind::State)
@@ -2029,13 +2048,25 @@ pub fn only_temporal_claim(model: &Model) -> Option<&dive_model::Named> {
     temporal.next().is_none().then_some(claim)
 }
 
+/// Whether `model` configures exactly one property and no behavior fairness:
+/// the models on which a finite prefix can end the temporal check (D-055).
+///
+/// ```
+/// # fn ask(model: &dive_model::Model) {
+/// if dive_liveness::analyze::one_unfair_claim(model) {
+///     // A finite path may already refute the property.
+/// }
+/// # }
+/// ```
+#[must_use]
+pub fn one_unfair_claim(model: &Model) -> bool {
+    model.property_claims().len() == 1 && model.temporals.is_empty()
+}
+
 /// Whether the only configured property of `plans` can end in a finite bad
 /// prefix (see [`bad_prefix_groups`]), with no behavior fairness.
 fn bad_prefix_possible(model: &Model, plans: &[PreparedProperty]) -> bool {
-    model.property_claims().len() == 1
-        && model.temporals.is_empty()
-        && plans.len() == 1
-        && bad_prefix_groups(&plans[0]).next().is_some()
+    one_unfair_claim(model) && plans.len() == 1 && bad_prefix_groups(&plans[0]).next().is_some()
 }
 
 /// The shortest finite path of the committed boundary `captured` whose product

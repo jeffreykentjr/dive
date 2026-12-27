@@ -43,7 +43,9 @@ pub fn verify(cx: &mut Cx<'_>, states: &Bdd) -> Result<Option<String>, Error> {
                 name
             }
             Ending::Deadlock => "deadlock".to_owned(),
-            Ending::Lasso { .. } | Ending::Stuttering { .. } => "temporal".to_owned(),
+            Ending::Lasso { .. } | Ending::Stuttering { .. } | Ending::BadPrefix { .. } => {
+                "temporal".to_owned()
+            }
         }));
     }
     let constraint = cx.model.constraint.clone();

@@ -2375,15 +2375,21 @@ no behavior can extend to satisfy `P`. TLC prints `Temporal property P was
 violated` with the finite trace `x = 0, 1, 2, 0` and exits 12, after 4
 generated and 3 distinct states. dive reports the 3-state `bad-prefix` word
 `x = 0, 1, 2`, exit 12, with the same counts. Before it stops, dive expands
-every state at the depth of the word's last state, as TLC does, so a
-deadlock, `Next` error, `Assert` or invariant violation found there is
-reported instead, as without the property. Because dive looks for the word
-on a schedule (every level up to 4096 states, then each time the count
-doubles), on a model larger than 4096 states its stop can come at a later
-level than TLC's, with larger counts, and a deadlock, `Next` error, `Assert`
-or invariant violation found in between is reported in place of the
-property. `dive validate-trace` checks that no extension of the word satisfies
-the property before dive reports it.
+every state at the depth of the word's last state, so a deadlock, `Next`
+error, `Assert` or invariant violation found there is reported instead, as
+without the property. TLC can stop partway through that depth, so dive's
+counts can be larger than TLC's on a model of any size. Because dive looks
+for the word on a schedule (every level up to 4096 states, then each time
+the count doubles), on a model larger than 4096 states its stop can come at
+a later level than TLC's, and a deadlock, `Next` error, `Assert` or
+invariant violation found in between is reported in place of the property.
+`dive validate-trace` checks that no extension of the word satisfies the
+property before dive reports it. `--strategy symbolic` finds the word at any
+size, but checks the whole model for deadlocks, invariant violations and
+violated `[][A]_v` properties first and reports one of those in place of the
+property, even when it is deeper. It keeps the lasso, with exit 13, for a
+property it splits into parts, such as `x = 0 /\ [](x = 1 => [](x = 1)) /\
+<>(x = 5)`.
 
 This applies when the configured property is the only one and there is no
 fairness. With another property alongside, even an invariant or an action

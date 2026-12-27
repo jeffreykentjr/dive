@@ -630,3 +630,160 @@ fn a_violation_beside_a_replaced_definition_is_refused_by_name() {
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+/// A row of the search over an inferred layout, with its TLC exit status.
+fn finite(module: &Path, config: &Path) -> (Row, u8) {
+    let mut rows: Vec<Row> = Vec::new();
+    let mut exit = ExitStatus::default();
+    let request = CheckRequest::new(module.into(), config.into(), Strategy::Symbolic);
+    let outcome = symbolic::check(&request, &mut |row| {
+        exit.observe(row);
+        rows.push(row.clone());
+    })
+    .unwrap();
+    let row = rows.pop().expect("a row");
+    let Outcome::Done(status) = outcome else {
+        panic!("{outcome:?} {row:?}");
+    };
+    (row, exit.code(status, ExitConvention::Tlc))
+}
+
+fn number(row: &Row, key: &str) -> Option<u64> {
+    u64::try_from(row.get(key)?.as_int()?).ok()
+}
+
+fn kind(row: &Row) -> Option<&str> {
+    row.get("ending")?.get("kind")?.as_str()
+}
+
+/// The goldens of `temporal-finite-prefix`: a violation that a finite prefix
+/// completes ends there with exit 12, and any other keeps its lasso and 13.
+/// The prefix is dive's shortest one, so its length can be below TLC's
+/// (D-055).
+#[test]
+fn a_finite_refutation_ends_the_check_as_in_tlc() {
+    for (model, length) in [
+        ("TfpConstFalse", Some(1)),
+        ("TfpConstFalseInits", Some(1)),
+        ("TfpConstFalseStutter", Some(1)),
+        ("TfpBoxExistsBox", Some(1)),
+        ("TfpBoxExistsEv", Some(1)),
+        ("TfpNotEvTrue", Some(1)),
+        ("TfpSafetyBounded", Some(3)),
+        ("TfpSafetyTableau", Some(3)),
+        ("TfpEvFalse", None),
+        ("TfpEvAlwaysFalse", None),
+        ("TfpInfOftenFalse", None),
+        ("TfpPrunedFalse", None),
+    ] {
+        let directory = repository(&format!(
+            "conformance/corpus/temporal-finite-prefix/specifications/{model}"
+        ));
+        let golden = std::fs::read_to_string(repository(&format!(
+            "conformance/golden/tlc-2026.10.06.014338/temporal-finite-prefix/specifications/{model}/{model}.cfg.json"
+        )))
+        .unwrap();
+        let golden = serde_json::from_str::<serde_json::Value>(&golden).unwrap();
+        let expected = &golden["result"];
+        let (row, exit) = finite(
+            &directory.join(format!("{model}.tla")),
+            &directory.join(format!("{model}.cfg")),
+        );
+        assert_eq!(
+            row.get("verdict").and_then(Json::as_str),
+            expected["verdict"].as_str(),
+            "{model}: {row:?}"
+        );
+        assert_eq!(
+            Some(u64::from(exit)),
+            expected["exit_code"].as_u64(),
+            "{model}: {row:?}"
+        );
+        assert_eq!(
+            row.get("trace_validated"),
+            Some(&Json::from(true)),
+            "{model}: {row:?}"
+        );
+        for (field, name) in [
+            ("distinct", "distinct_states"),
+            ("generated", "states_generated"),
+            ("depth", "depth"),
+        ] {
+            assert_eq!(
+                number(&row, field),
+                expected["counts"][name].as_u64(),
+                "{model} {field}: {row:?}"
+            );
+        }
+        let Some(length) = length else {
+            assert_ne!(kind(&row), Some("bad-prefix"), "{model}: {row:?}");
+            continue;
+        };
+        assert_eq!(kind(&row), Some("bad-prefix"), "{model}: {row:?}");
+        assert_eq!(
+            row.get("ending").and_then(|e| e.get("name")),
+            Some(&Json::from("P")),
+            "{model}: {row:?}"
+        );
+        let Some(Json::Array(states)) = row.get("trace").and_then(|t| t.get("states")) else {
+            panic!("{model}: no states in {row:?}");
+        };
+        assert_eq!(states.len(), length, "{model}: {row:?}");
+    }
+}
+
+/// Fairness, a second property and an earlier safety error keep the ordinary
+/// result, as on Core and in TLC.
+#[test]
+fn only_one_unfair_property_ends_at_a_finite_refutation() {
+    let directory =
+        std::env::temp_dir().join(format!("dive-symbolic-finite-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let (module, config) = (directory.join("M.tla"), directory.join("M.cfg"));
+    let cycle = "x' = (x + 1) % 3";
+    let safety = "SPECIFICATION Spec\nPROPERTY P\n";
+    for (next, fair, cfg, expected) in [
+        (cycle, "", safety, ("liveness-violation", 12)),
+        (cycle, " /\\ WF_x(Next)", safety, ("liveness-violation", 13)),
+        (
+            cycle,
+            "",
+            "SPECIFICATION Spec\nPROPERTY P Often\n",
+            ("liveness-violation", 13),
+        ),
+        (
+            cycle,
+            "",
+            "SPECIFICATION Spec\nPROPERTY Bound P\n",
+            ("liveness-violation", 13),
+        ),
+        ("x < 2 /\\ x' = x + 1", "", safety, ("deadlock", 11)),
+        (
+            "x' = (x + 1) % 30",
+            "",
+            "SPECIFICATION Spec\nINVARIANT Low\nPROPERTY P\n",
+            ("invariant-violation", 12),
+        ),
+    ] {
+        std::fs::write(
+            &module,
+            format!(
+                "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == {next}\nSpec == Init /\\ [][Next]_x{fair}\nP == [](x = 1 => [](x = 1))\nOften == []<>(x = 1)\nBound == [](x < 40)\nLow == x < 3\n====\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(&config, cfg).unwrap();
+        let (row, exit) = finite(&module, &config);
+        assert_eq!(
+            (row.get("verdict").and_then(Json::as_str), exit),
+            (Some(expected.0), expected.1),
+            "{next}{fair} {cfg}: {row:?}"
+        );
+        assert_eq!(
+            kind(&row) == Some("bad-prefix"),
+            expected == ("liveness-violation", 12),
+            "{row:?}"
+        );
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}

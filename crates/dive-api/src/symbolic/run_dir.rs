@@ -255,7 +255,7 @@ fn ending_text(ending: Option<&Ending>) -> String {
         Some(Ending::Invariant(name)) => format!("Invariant {name} is violated."),
         Some(Ending::Property(name)) => format!("Action property {name} is violated."),
         Some(Ending::Deadlock) => "Deadlock reached.".to_owned(),
-        Some(Ending::Lasso { .. } | Ending::Stuttering) => {
+        Some(Ending::Lasso { .. } | Ending::Stuttering | Ending::BadPrefix(_)) => {
             "Temporal properties were violated.".to_owned()
         }
         _ => "The specification is violated.".to_owned(),

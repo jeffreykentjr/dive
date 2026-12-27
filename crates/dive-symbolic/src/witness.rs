@@ -101,6 +101,12 @@ impl Trace {
                 Json::Array(vec![Json::from(property.as_str())]),
             );
         }
+        if let (Ending::BadPrefix { .. }, Json::Object(members)) = (&self.ending, &mut document) {
+            members.insert(
+                "version".to_owned(),
+                Json::from(u64::from(formats::BAD_PREFIX_TRACE_VERSION)),
+            );
+        }
         document
     }
 }

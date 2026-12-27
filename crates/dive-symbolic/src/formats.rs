@@ -55,6 +55,8 @@ pub const REPLAY: &str = "dive-symbolic-replay-v1";
 pub const TRACE: &str = "dive-trace";
 /// The version of [`TRACE`].
 pub const TRACE_VERSION: u32 = 1;
+/// The version of [`TRACE`] with a finite refutation of a temporal property.
+pub const BAD_PREFIX_TRACE_VERSION: u32 = 7;
 
 /// The covered sources this crate's [`IMPLEMENTATION`] is bound to: the
 /// [`SOURCE_DIGEST`](crate::SOURCE_DIGEST) of each crate, computed at build

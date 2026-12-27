@@ -257,13 +257,20 @@ pub(super) const FORGED: &str = "ForgedCandidate";
 
 /// Under test, the candidate of a module named [`FORGED`] loses its last
 /// state, so its ending no longer holds and the validator rejects it.
-/// `ForgedLater` loses a state only on the second, longer path.
+/// `ForgedLater` loses a state only on the second, longer path, and
+/// `ForgedPrefix` only when its ending is a finite refutation.
 #[cfg(test)]
 pub(super) fn candidate(revision: &Revision, mut trace: Json) -> Json {
     let name = revision.module.file_stem();
+    let prefix = trace
+        .get("ending")
+        .and_then(|ending| ending.get("kind"))
+        .and_then(Json::as_str)
+        == Some("bad-prefix");
     if let Json::Object(members) = &mut trace
         && let Some(Json::Array(states)) = members.get_mut(&"states".to_owned())
         && (name == Some(FORGED.as_ref())
+            || (name == Some("ForgedPrefix".as_ref()) && prefix)
             || (name == Some("ForgedLater".as_ref()) && states.len() > 3))
     {
         states.pop();
@@ -399,6 +406,48 @@ Safe == x # 2
             assert_eq!(status, Status::Error, "{row:?}");
             let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
             assert!(reason.starts_with(FAILED), "{row:?}");
+        }
+    }
+
+    /// A finite refutation the validator does not accept is not reported: the
+    /// check goes on to the lasso, as on Core (D-055).
+    #[test]
+    fn an_unproved_finite_refutation_gives_way_to_a_lasso() {
+        for (name, kind) in [("HonestPrefix", "bad-prefix"), ("ForgedPrefix", "lasso")] {
+            let folder =
+                std::env::temp_dir().join(format!("dive-prefix-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::create_dir_all(&folder).expect("a test directory");
+            let module = folder.join(format!("{name}.tla"));
+            let config = folder.join(format!("{name}.cfg"));
+            std::fs::write(
+                &module,
+                format!(
+                    "---- MODULE {name} ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == x' = (x + 1) % 3\nSpec == Init /\\ [][Next]_x\nTypeOK == x \\in 0..2\nP == [](x = 1 => [](x = 1))\n====\n"
+                ),
+            )
+            .expect("the module");
+            std::fs::write(
+                &config,
+                "SPECIFICATION Spec\nINVARIANT TypeOK\nPROPERTY P\n",
+            )
+            .expect("the configuration");
+            let request = CheckRequest::new(module, config, Strategy::Symbolic);
+            let mut rows = Vec::new();
+            let outcome = check(&request, &mut |row| rows.push(row.clone()));
+            let _ = std::fs::remove_dir_all(&folder);
+            assert!(
+                matches!(outcome, Ok(Outcome::Done(Status::Violation))),
+                "{rows:?}"
+            );
+            assert_eq!(rows.len(), 1, "{rows:?}");
+            let ending = rows[0].get("ending").and_then(|e| e.get("kind"));
+            assert_eq!(ending, Some(&Json::from(kind)), "{rows:?}");
+            assert_eq!(
+                rows[0].get("trace_validated"),
+                Some(&Json::Bool(true)),
+                "{rows:?}"
+            );
         }
     }
 
