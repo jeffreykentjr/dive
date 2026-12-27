@@ -399,6 +399,11 @@ pub fn step(
                     .insert("learned_members", learned.len())
                     .insert("initial_hint_members", 0_u64)
                     .reserve("seconds");
+                if let Some(progress) = &session.limits.search_progress
+                    && let Some(sample) = progress.latest()
+                {
+                    row.insert("progress", sample);
+                }
                 return Ok(Step {
                     row,
                     finding: None,
@@ -648,8 +653,14 @@ fn refined_reachability(cx: &mut Cx<'_>) -> Result<(Row, Option<Trace>), Error> 
         cx.resumed = true;
     }
     let mut forward = Some(Forward::default());
+    let mut last = None;
     while !cx.manager.is_false(&frontier) {
-        match layer(cx, forward.as_mut(), &reached, &frontier, &violating) {
+        let states = Layer {
+            depth: depth + 1,
+            reached: &reached,
+            frontier: &frontier,
+        };
+        match layer(cx, forward.as_mut(), &states, &violating, &mut last) {
             Ok(Some((closed, open))) => {
                 reached = closed;
                 frontier = open;
@@ -673,6 +684,13 @@ fn refined_reachability(cx: &mut Cx<'_>) -> Result<(Row, Option<Trace>), Error> 
                         depth,
                         layout: cx.model.layout.clone(),
                     });
+                } else if error.is_unsupported()
+                    && let Some(progress) = &cx.limits.search_progress
+                    && let Some((depth, admitted)) = last
+                {
+                    // As in the layered search, a refusal counts its last
+                    // layer; a stop has no budget left for that.
+                    progress.sample(cx, depth, &admitted)?;
                 }
                 return Err(error);
             }
@@ -711,19 +729,33 @@ fn admit(cx: &mut Cx<'_>, emitted: &Bdd, violating: &Bdd) -> Result<Option<Bdd>,
     Ok(Some(cx.manager.and(emitted, &cx.model.constraint)?))
 }
 
+/// The states a refined pass is about to expand.
+struct Layer<'a> {
+    /// The one-based layer of `frontier`.
+    depth: usize,
+    reached: &'a Bdd,
+    frontier: &'a Bdd,
+}
+
 /// Intersection distributes over union. Check and constrain one image
 /// per layer using the same schedule as exhaustive search. Without a
 /// schedule, filter each action separately before taking the union.
 fn layer(
     cx: &mut Cx<'_>,
     forward: Option<&mut Forward>,
-    reached: &Bdd,
-    frontier: &Bdd,
+    states: &Layer<'_>,
     violating: &Bdd,
+    last: &mut Option<(usize, Bdd)>,
 ) -> Result<Option<(Bdd, Bdd)>, Error> {
+    let Layer {
+        depth,
+        reached,
+        frontier,
+    } = *states;
     if search::first_violation(cx, frontier)?.is_some() {
         return Ok(None);
     }
+    search::observe_progress(cx, depth, reached, last)?;
     let successors = if let Some(plan) = forward {
         let emitted = plan.image(cx, frontier)?;
         let Some(admitted) = admit(cx, &emitted, violating)? else {

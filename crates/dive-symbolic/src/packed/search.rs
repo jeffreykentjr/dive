@@ -690,6 +690,9 @@ fn search_inner(
     let stop = AtomicBool::new(false);
     while !current.is_empty() {
         depth += 1;
+        if let Some(progress) = &limits.search_progress {
+            progress.packed_layer(depth, distinct);
+        }
         let checks = RowChecks { depth, ..checks };
         wave = if current.len() > PARALLEL_ROWS && workers > 1 {
             let (width, wave) = parallel(program, checks, &seen, &current, spare, workers, limits)?;
