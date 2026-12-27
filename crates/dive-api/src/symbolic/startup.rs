@@ -1,4 +1,5 @@
-//! Errors in the temporal properties that end a check before its search.
+//! Errors in the temporal properties that end a check before its search, and
+//! those on the initial states that come before what a search finds.
 //!
 //! TLC converts and normalizes the temporal properties before it evaluates
 //! any `ASSUME` or initial state. A property it finds to be a tautology
@@ -6,10 +7,14 @@
 //! and 2214), which only the TLC profile reports (D-048). The rule is Core's,
 //! read on the source model, so every route reports the same error first.
 
+use dive_eval::{EvalError, Interrupted};
+use dive_liveness::initial::{self, InitialEvent};
 use dive_model::{BindError, Ec, ErrorKind, Model};
 use dive_runtime::CheckOptions;
+use dive_symbolic::Error;
 
-use super::{ExportError, Row};
+use super::budget::Watch;
+use super::{BoundInput, ExportError, Row};
 
 /// The error that ends the check of `m` before its first `ASSUME`.
 pub(super) fn before_assumptions(m: &Model) -> Result<(), ExportError> {
@@ -79,4 +84,72 @@ pub(super) fn row(error: &ExportError) -> Option<Row> {
         )
         .insert("error_class", *name);
     Some(row)
+}
+
+/// The evaluation error with which TLC ends the check of `bound` ahead of a
+/// violation its search found, when a temporal property's state predicate has
+/// no value on an initial state. `None` when the violation comes first, and
+/// when the initial states or a predicate cannot be evaluated here: the
+/// violation is then reported as it is.
+///
+/// Any strategy that checks temporal properties calls this for a finding with
+/// `initial_temporal` false, before it validates or delivers the finding, and
+/// delivers the returned row in its place with
+/// [`Status::Violation`](dive_symbolic::Status). The walk uses the source
+/// model in `bound` and nothing from the strategy's engine. It belongs to this
+/// crate because `dive-symbolic` does not depend on the evaluator.
+///
+/// # Errors
+///
+/// A stop.
+pub(super) fn before_finding(bound: &BoundInput, watch: &Watch) -> Result<Option<Row>, Error> {
+    let Some(model) = bound.source.as_deref().filter(|_| !bound.effectful) else {
+        return Ok(None);
+    };
+    let limits = crate::temporal::core_file_configuration().limits.formula;
+    let mut poll = || {
+        watch
+            .limits()
+            .check()
+            .map_err(|_| EvalError::interrupted(Interrupted::new(0)))
+    };
+    let event = initial::first_event(model, limits, &mut poll);
+    watch.limits().check()?;
+    let Ok(InitialEvent::Error(found)) = event else {
+        return Ok(None);
+    };
+    let code = match (found.repeated, found.initial_state) {
+        (true, _) => 2103,
+        (false, true) => 2102,
+        (false, false) => 1000,
+    };
+    // TLC exits with the status of the error it met on the state.
+    let exit = if code == 2102 {
+        found.error.ec().code()
+    } else {
+        code
+    };
+    let mut row = Row::new();
+    row.insert("verdict", "evaluation-error")
+        .insert(
+            "reason",
+            format!(
+                "a temporal property fails to evaluate on an initial state: {}",
+                found.error.message()
+            ),
+        )
+        .insert("tlc_code", u64::from(code))
+        .insert(
+            "tlc_exit_status",
+            u64::from(dive_runtime::tlc_exit_status(exit)),
+        )
+        .insert("error_class", dive_runtime::class::ec_name(code))
+        .insert("depth", 1_u64);
+    // TLC's counts are of its second enumeration when that one fails.
+    if !found.repeated {
+        row.insert("distinct", found.distinct)
+            .insert("generated", found.generated)
+            .insert("left_on_queue", found.distinct);
+    }
+    Ok(Some(row))
 }

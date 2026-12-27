@@ -186,6 +186,9 @@ impl Mixed {
         binding: &dive_model::BindOptions,
         cancel: super::admission::Cancel<'_>,
     ) -> Result<Vec<out::Property>, ExportError> {
+        if m.implied_temporals.is_empty() {
+            return Ok(Vec::new());
+        }
         if self.plans.is_empty() {
             return plan(&exported.ir, cfg, binding, cancel);
         }

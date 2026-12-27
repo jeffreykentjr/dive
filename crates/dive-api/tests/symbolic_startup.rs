@@ -1,10 +1,13 @@
 //! TLC normalizes the temporal properties before it evaluates an `ASSUME` or
 //! an initial state, so a tautology (2253, exit 77) is reported before either
-//! fails. In the TLC profile, so is a formula TLC cannot handle (D-048). The
-//! exit codes are the pinned TLC's.
+//! fails. In the TLC profile, so is a formula TLC cannot handle (D-048). It
+//! evaluates the state predicates of the properties on the initial states
+//! before it reports anything but the violation of an earlier initial state.
+//! The exit codes are the pinned TLC's.
 
 #![allow(clippy::unwrap_used, reason = "test setup and assertions")]
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dive_api::ExitConvention::{Native, Tlc};
@@ -21,6 +24,40 @@ struct Ended {
 
 /// Checks `property` over `x' = 1 - x` from `x = 0`, beside `premise`.
 fn check(property: &str, premise: &str, invariant: &str, compat_tlc: bool) -> Ended {
+    check_text(
+        &format!(
+            "---- MODULE Startup ----\nEXTENDS Naturals\nVARIABLE x\n{premise}\n\
+             Init == x = 0\nNext == x' = 1 - x\nSpec == Init /\\ [][Next]_x /\\ WF_x(Next)\n\
+             Bad == IF x = 0 THEN 1 \\div 0 = 0 ELSE TRUE\nInv == {invariant}\n\
+             P == {property}\n====\n"
+        ),
+        compat_tlc,
+    )
+}
+
+/// Checks `property` from the initial states 0, 1 and 2 in that order, each
+/// of which only `next` leaves. `B(n)` is undefined in the state `n`.
+fn check_initial(property: &str, next: &str, invariant: &str, compat_tlc: bool) -> Ended {
+    check_text(
+        &format!(
+            "---- MODULE Startup ----\nEXTENDS Naturals\nVARIABLE x\n\
+             Init == x \\in {{0, 1, 2}}\nNext == {next}\nSpec == Init /\\ [][Next]_x\n\
+             B(n) == x = n => 1 \\div (x - n) = 0\nInv == {invariant}\n\
+             P == {property}\n====\n"
+        ),
+        compat_tlc,
+    )
+}
+
+fn check_text(text: &str, compat_tlc: bool) -> Ended {
+    check_model(
+        text,
+        "SPECIFICATION Spec\nINVARIANT Inv\nPROPERTY P\n",
+        compat_tlc,
+    )
+}
+
+fn check_model(text: &str, configuration: &str, compat_tlc: bool) -> Ended {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let folder = std::env::temp_dir().join(format!(
         "dive-symbolic-startup-{}-{}",
@@ -30,17 +67,14 @@ fn check(property: &str, premise: &str, invariant: &str, compat_tlc: bool) -> En
     std::fs::create_dir_all(&folder).unwrap();
     let module = folder.join("Startup.tla");
     let config = folder.join("Startup.cfg");
-    std::fs::write(
-        &module,
-        format!(
-            "---- MODULE Startup ----\nEXTENDS Naturals\nVARIABLE x\n{premise}\n\
-             Init == x = 0\nNext == x' = 1 - x\nSpec == Init /\\ [][Next]_x /\\ WF_x(Next)\n\
-             Bad == IF x = 0 THEN 1 \\div 0 = 0 ELSE TRUE\nInv == {invariant}\n\
-             P == {property}\n====\n"
-        ),
-    )
-    .unwrap();
-    std::fs::write(&config, "SPECIFICATION Spec\nINVARIANT Inv\nPROPERTY P\n").unwrap();
+    std::fs::write(&module, text).unwrap();
+    std::fs::write(&config, configuration).unwrap();
+    let ended = check_files(module, config, compat_tlc);
+    std::fs::remove_dir_all(&folder).unwrap();
+    ended
+}
+
+fn check_files(module: PathBuf, config: PathBuf, compat_tlc: bool) -> Ended {
     let mut request = CheckRequest::new(module, config, Strategy::Symbolic);
     request.compat_tlc = compat_tlc;
     let mut exit = ExitStatus::default();
@@ -50,7 +84,6 @@ fn check(property: &str, premise: &str, invariant: &str, compat_tlc: bool) -> En
         rows.push(serde_json::from_str(&row.dumps().unwrap()).unwrap());
     })
     .unwrap();
-    std::fs::remove_dir_all(&folder).unwrap();
     let Outcome::Done(status) = outcome else {
         unreachable!("{outcome:?}")
     };
@@ -118,4 +151,308 @@ fn other_properties_leave_the_order_as_it_was() {
             );
         }
     }
+}
+
+/// The models of the corpus where a temporal property fails to evaluate on an
+/// initial state, beside a violation of another kind.
+#[test]
+fn an_undefined_property_on_an_initial_state_ends_the_check_as_in_tlc() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
+    for model in [
+        "ConsDead",
+        "ConsInv",
+        "ConsOnly",
+        "DeadOther",
+        "Inst",
+        "InvLater",
+        "InvOther",
+        "InvSame",
+        "LeadsTo",
+        "LiveViol",
+        "OpArgs",
+        "WfImplies",
+    ] {
+        let golden = std::fs::read(root.join(format!(
+            "golden/tlc-2026.10.06.014338/temporal-init-error-order/specifications/{model}/{model}.cfg.json"
+        )))
+        .unwrap();
+        let golden = &serde_json::from_slice::<serde_json::Value>(&golden).unwrap()["result"];
+        let folder = root.join(format!(
+            "corpus/temporal-init-error-order/specifications/{model}"
+        ));
+        for compat in [false, true] {
+            let ended = check_files(
+                folder.join(format!("{model}.tla")),
+                folder.join(format!("{model}.cfg")),
+                compat,
+            );
+            let at = format!("{model} {compat}: {}", ended.row);
+            assert_eq!(
+                Some(u64::from(ended.tlc)),
+                golden["exit_code"].as_u64(),
+                "{at}"
+            );
+            if ended.tlc == 255 {
+                assert_eq!(ended.native, 13, "{at}");
+                assert_eq!(ended.row["verdict"], "evaluation-error", "{at}");
+                assert_eq!(ended.row["error_class"], golden["error_class"], "{at}");
+                let counts = &golden["counts"];
+                assert_eq!(ended.row["distinct"], counts["distinct_states"], "{at}");
+                assert_eq!(ended.row["generated"], counts["states_generated"], "{at}");
+            }
+        }
+    }
+}
+
+/// A predicate that TLC does not reach leaves the violation as it was.
+#[test]
+fn only_a_predicate_that_is_evaluated_comes_first() {
+    const DEAD: &str = "FALSE /\\ x' = x";
+    for (property, next, invariant, exit) in [
+        // Every initial state is asked before the first one is expanded.
+        ("<>B(2)", DEAD, "TRUE", 255),
+        ("<>B(2)", "x' = x", "x # 0", 12),
+        ("<>B(0)", "x' = x", "x # 1", 255),
+        ("<>B(3)", DEAD, "TRUE", 11),
+        // The violation needs both disjuncts false.
+        ("<>(x = 1) \\/ <>B(1)", DEAD, "TRUE", 11),
+        // B(1) is not reached, and B(2) is undefined only after the violation.
+        ("<>(x = 1) \\/ <>(B(1) /\\ B(2))", "x' = x", "x # 1", 12),
+        ("<>(x = 1) \\/ <>(B(1) /\\ B(2))", "x' = x", "x # 2", 255),
+        ("(x = 1) ~> B(1)", DEAD, "TRUE", 255),
+        ("(x = 1) ~> B(0)", DEAD, "TRUE", 11),
+        // These are asked when a state is expanded, after its deadlock.
+        ("[]<>B(1)", DEAD, "TRUE", 11),
+        ("<>[]B(1)", DEAD, "TRUE", 11),
+        ("[]<>B(0)", "x' = x", "x # 1", 12),
+        // A predicate with a value that is not a Boolean.
+        ("<>(IF x = 1 THEN x ELSE TRUE)", DEAD, "TRUE", 255),
+        ("<>(x = 1 => x)", DEAD, "TRUE", 255),
+        // A formula with ENABLED is evaluated as a whole.
+        ("<>(ENABLED Next /\\ B(1))", DEAD, "TRUE", 11),
+        ("<>(ENABLED Next /\\ B(1))", "x' = x", "x # 2", 255),
+        (
+            "<>(x = 1 => ENABLED (x' = 1 \\div (x - x)))",
+            "x' = x",
+            "x # 0",
+            12,
+        ),
+        // Errors on two states that TLC queues.
+        ("<>(1 \\div (x - x) = 0)", DEAD, "TRUE", 75),
+        ("<>(1 \\div (x - x) = 0)", "x' = x", "x # 1", 75),
+        ("<>(1 \\div (x - x) = 0)", "x' = x", "x # 0", 255),
+    ] {
+        for compat in [false, true] {
+            let ended = check_initial(property, next, invariant, compat);
+            assert_eq!(
+                ended.tlc, exit,
+                "{property} {next} {invariant} {compat}: {}",
+                ended.row
+            );
+        }
+    }
+}
+
+/// Checks `property` from `x = 0`, a deadlock, where `U` is undefined.
+fn check_undefined(property: &str, compat_tlc: bool) -> Ended {
+    check_text(
+        &format!(
+            "---- MODULE Startup ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\n\
+             Next == FALSE /\\ x' = x\nSpec == Init /\\ [][Next]_x\n\
+             U == 1 \\div x = 1\nNB == IF x = 0 THEN 3 ELSE TRUE\nInv == TRUE\n\
+             P == {property}\n====\n"
+        ),
+        compat_tlc,
+    )
+}
+
+/// The exits are the pinned TLC's.
+#[test]
+fn an_error_met_in_every_order_of_the_predicates_comes_first() {
+    for (property, exit) in [
+        ("<>U", 255),
+        ("<><>U", 255),
+        ("<>U => [](x = 0)", 255),
+        ("[](x = 0) => U", 255),
+        ("((x = 0) ~> U) \\/ <>(x = 5)", 255),
+        // Another predicate of the node is false.
+        ("<>U \\/ x = 0", 11),
+        ("<>U => <>(x = 0)", 11),
+        ("((x = 0) ~> U) \\/ <>(x = 0)", 11),
+        (
+            "\\E i \\in {0, 5} : <>(x = i) \\/ ((U ~> (x = 5)) \\/ ((x = 0) <=> NB))",
+            11,
+        ),
+        ("\\E i \\in {0, 1} : <>(x = i => <>(x = 0 => U))", 11),
+        // A property that is constantly false leaves TLC no formula to read.
+        ("<>U /\\ ~(TRUE \\/ <>U)", 11),
+        // Nested `[]` and `<>` are one and a constant is dropped, so `U` is
+        // asked on cycles only.
+        ("[]<>U", 11),
+        ("[]<><>U", 11),
+        ("[][]<>U", 11),
+        ("<>[][]U", 11),
+        ("<><>[]U", 11),
+        ("[]<><>U \\/ <>(x = 5)", 11),
+        ("<>[]~<>U", 11),
+        ("[]~[]~<>U", 11),
+        ("[]<>~[]U", 11),
+        ("~(TRUE ~> U)", 11),
+        ("~(TRUE ~> (U \\/ ENABLED Next))", 11),
+        ("[]<>(x = 1) \\/ <>[](x = 0) \\/ (x = 0 ~> U)", 255),
+    ] {
+        for compat in [false, true] {
+            let ended = check_undefined(property, compat);
+            assert_eq!(ended.tlc, exit, "{property} {compat}: {}", ended.row);
+        }
+    }
+}
+
+/// TLC evaluates `U` before the predicate that is false, and exits 255. Its
+/// order is not followed, so the deadlock is reported.
+#[test]
+fn an_error_met_in_some_orders_leaves_the_violation() {
+    for property in [
+        "<>(x = 0) \\/ U",
+        "[](x = 5) => U",
+        "~(x = 0) \\/ ((<>U \\/ <>(x = 0)) /\\ [](x # 5))",
+    ] {
+        for compat in [false, true] {
+            let ended = check_undefined(property, compat);
+            assert_eq!(ended.tlc, 11, "{property} {compat}: {}", ended.row);
+        }
+    }
+}
+
+/// Reading each operator of a chain twice would take 2^64 steps.
+#[test]
+fn long_chains_of_temporal_operators_are_read_once() {
+    let always = "[]".repeat(64);
+    let eventually = "<>".repeat(64);
+    for (property, exit) in [
+        (format!("{eventually}U"), 255),
+        (format!("[]{eventually}U"), 11),
+        (format!("{always}(x = 5) => U"), 11),
+    ] {
+        let ended = check_undefined(&property, false);
+        assert_eq!(ended.tlc, exit, "{property}: {}", ended.row);
+    }
+}
+
+/// TLC checks the invariant on `x = 1`, which the constraint excludes, and
+/// asks the property only on the states it queued before.
+#[test]
+fn an_excluded_initial_state_can_end_the_enumeration() {
+    for (undefined, exit) in [(0, 255), (1, 12), (2, 12)] {
+        for compat in [false, true] {
+            let ended = check_model(
+                &format!(
+                    "---- MODULE Startup ----\nEXTENDS Naturals\nVARIABLE x\n\
+                     Init == x \\in {{0, 1, 2}}\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n\
+                     Inv == x # 1\n\
+                     P == <>(x = {undefined} => 1 \\div (x - {undefined}) = 0)\n====\n"
+                ),
+                "SPECIFICATION Spec\nCONSTRAINT Inv\nINVARIANT Inv\nPROPERTY P\n",
+                compat,
+            );
+            assert_eq!(ended.tlc, exit, "{undefined} {compat}: {}", ended.row);
+        }
+    }
+}
+
+/// TLC orders strings by where they first appear in the module, here `"zeta"`
+/// first, and stops at the violation there. Among numbers the error is first.
+#[test]
+fn an_order_of_names_that_decides_leaves_the_violation() {
+    let model = |domain: &str, read: &str| {
+        format!(
+            "---- MODULE Startup ----\nEXTENDS Naturals\nVARIABLE x\n\
+             N(v) == {read}\nS == {domain}\nInit == \\E v \\in S : x = N(v)\n\
+             Next == x' = x\nSpec == Init /\\ [][Next]_x\nInv == x # 2\n\
+             P == <>(1 \\div x = 1)\n====\n"
+        )
+    };
+    let configuration = "SPECIFICATION Spec\nINVARIANT Inv\nPROPERTY P\n";
+    for (text, exit) in [
+        (
+            model(
+                "{\"alpha\", \"zeta\"}",
+                "CASE v = \"zeta\" -> 2 [] OTHER -> 0",
+            ),
+            12,
+        ),
+        (model("{2, 0}", "v"), 255),
+    ] {
+        for compat in [false, true] {
+            let ended = check_model(&text, configuration, compat);
+            assert_eq!(ended.tlc, exit, "{text} {compat}: {}", ended.row);
+        }
+    }
+}
+
+/// `Inv` prints, so the initial states cannot be walked again, and symbolic
+/// checking cannot read the properties. The violation stays as it was.
+#[test]
+fn a_property_that_cannot_be_evaluated_leaves_the_violation() {
+    for property in [
+        "<>(ToString(x) # \"7\")",
+        "<>(TLCEval(x) = x)",
+        "<>(Cardinality(SUBSET {x}) > 0)",
+        "<>(1 \\div x = 1)",
+    ] {
+        for compat in [false, true] {
+            let ended = check_text(
+                &format!(
+                    "---- MODULE Startup ----\nEXTENDS Naturals, FiniteSets, TLC\nVARIABLE x\n\
+                     Init == x \\in 0..15\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n\
+                     Inv == PrintT(\"i\") /\\ x # 0\nP == {property}\n====\n"
+                ),
+                compat,
+            );
+            assert_eq!(ended.tlc, 12, "{property} {compat}: {}", ended.row);
+        }
+    }
+}
+
+/// Properties that a finite prefix refutes, and ones that nothing refutes,
+/// beside a predicate that is undefined on the initial state `x = 0`. The
+/// exits are the pinned TLC's.
+#[test]
+fn an_undefined_property_ends_a_search_that_cannot_read_it() {
+    const BAD: &str = "[](x = 1 => [](x = 1))";
+    let check = |premise: &str, property: &str, compat: bool| {
+        check_text(
+            &format!(
+                "---- MODULE Startup ----\nEXTENDS Naturals\nVARIABLE x\n{premise}\nInit == x = 0\n\
+                 Next == x' = (x + 1) % 3\nSpec == Init /\\ [][Next]_x\nInv == x \\in 0..3\n\
+                 U == 1 \\div x = 1\nNB == IF x = 0 THEN 3 ELSE TRUE\n\
+                 E == ENABLED (x < 3 /\\ (x + 1)' = 4)\nP == {property}\n====\n"
+            ),
+            compat,
+        )
+    };
+    for (property, exit) in [
+        (format!("{BAD} /\\ <>U"), 255),
+        (format!("{BAD} /\\ <>NB"), 255),
+        (format!("{BAD} /\\ <>(x = 0 /\\ U)"), 255),
+        (format!("{BAD} /\\ U"), 75),
+        (format!("{BAD} /\\ (x = 0 \\/ U)"), 12),
+        ("<>U".to_owned(), 255),
+        ("[](x # 5) /\\ <>U".to_owned(), 255),
+        // `ENABLED` reads `x'` before a value is assigned.
+        (format!("{BAD} /\\ <>E"), 151),
+    ] {
+        for compat in [false, true] {
+            let ended = check("", &property, compat);
+            assert_eq!(ended.tlc, exit, "{property} {compat}: {}", ended.row);
+        }
+    }
+    // TLC meets `U` in a later state, or drops it.
+    for property in ["(x = 1 => <>U)", "[]<>U", "~(TRUE \\/ <>U)"] {
+        let ended = check("", &format!("{BAD} /\\ {property}"), false);
+        assert_eq!(ended.tlc, 3, "{property}: {}", ended.row);
+    }
+    // The assumption ends TLC's check with exit 10, and Core does not decide it.
+    let ended = check("ASSUME {1, \"a\"} = {}", "<>U", false);
+    assert_eq!(ended.tlc, 3, "{}", ended.row);
 }

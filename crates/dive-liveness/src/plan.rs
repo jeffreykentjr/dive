@@ -53,6 +53,12 @@ pub(crate) enum AtomError {
     NonBoolean(EvalError),
 }
 impl AtomError {
+    pub(crate) fn class(&self) -> ErrorClass {
+        match self {
+            Self::Core(error) | Self::NonBoolean(error) => error.class(),
+        }
+    }
+
     pub(crate) fn into_error(self) -> EvalError {
         match self {
             Self::Core(error) | Self::NonBoolean(error) => error,

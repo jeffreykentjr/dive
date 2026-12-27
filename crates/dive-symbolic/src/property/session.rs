@@ -464,7 +464,11 @@ pub fn step(
                     let first = !std::mem::replace(violated, true);
                     return Ok(Step {
                         row,
-                        finding: Some(Finding { trace, first }),
+                        finding: Some(Finding {
+                            trace,
+                            first,
+                            initial_temporal: true,
+                        }),
                         induction: None,
                         predicate: None,
                         flow: Flow::Stop(Status::Violation),
@@ -547,6 +551,7 @@ fn finding(trace: Option<Trace>, violated: &mut bool) -> Option<Finding> {
     trace.map(|trace| Finding {
         trace,
         first: !std::mem::replace(violated, true),
+        initial_temporal: true,
     })
 }
 

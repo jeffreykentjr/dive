@@ -96,6 +96,22 @@ do errors on several initial states; the harness writes no golden for those
 runs, and `crates/dive-api/tests/initial_temporal_error.rs` covers them. Run the corpus with
 `--corpus temporal-init-error-order --tier all` in both profiles.
 
+## Two faults, one in a temporal property
+
+`temporal-fault-order` holds five models in which a temporal property divides
+by zero and the model has a second fault
+([D-076](divergences.md#d-076-two-faults-one-in-a-temporal-property)). Pinned
+TLC reports the division by zero in each, with exit 255. The second fault is a
+deadlock in `FaultDeadlock`, an invariant that fails two steps later in
+`FaultInvariant`, an invariant that fails on an initial state in
+`FaultInitialInvariant`, a second temporal property in `FaultProperty`, and a
+false `ASSUME` in `FaultAssumption`, which symbolic checking refuses.
+Run the corpus with `--corpus temporal-fault-order --tier all` in both
+profiles, with `--impl dive:core` and `--impl dive:symbolic`. The harness
+counts one symbolic row as a disagreement: `FaultInitialInvariant`, where
+symbolic checking reports TLC's error without the state TLC prints.
+`crates/dive-api/tests/temporal_fault_order.rs` checks its exit code.
+
 ## Next errors before temporal row completion
 
 `next-error-temporal` pins four GenError models (record, tuple, general function

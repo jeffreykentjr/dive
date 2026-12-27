@@ -106,7 +106,7 @@ pub use randomness::transformed_randomness;
 pub use reach::TLC_CDOT;
 pub use symmetry::{SymmetryLiveness, SymmetryLivenessResolution};
 pub use temporal_parts::{
-    INITIAL_STATE_LIMIT, InitialParts, InitialTemporalError, InitialTemporalOrder,
+    INITIAL_STATE_LIMIT, InitialParts, InitialQueue, InitialTemporalError, InitialTemporalOrder,
 };
 
 /// Immutable inputs for reconstructing a model's startup runtime.

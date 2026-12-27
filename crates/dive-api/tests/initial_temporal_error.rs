@@ -45,8 +45,7 @@ fn the_initial_error_precedes_deadlock_liveness_and_later_violations() -> TestRe
     reported(&["NoViol", "ErrFirst", "DeadOther", "LiveViol"])
 }
 
-/// An initial state a `CONSTRAINT` excludes is neither counted nor checked,
-/// as in TLC, and the error on a kept one is reported with TLC's counts.
+/// An initial state a `CONSTRAINT` excludes is not counted, as in TLC, and the error on a kept one is reported with TLC's counts.
 #[test]
 fn constraint_excluded_initial_states_are_skipped() -> TestResult {
     reported(&["ConsDead", "ConsInv", "ConsOnly"])
@@ -126,6 +125,37 @@ fn errors_on_several_initial_states_are_refused() -> TestResult {
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+/// TLC checks the invariants on an initial state that a `CONSTRAINT` excludes,
+/// and stops there: `x = 2`, where `Live` is undefined, is not enumerated.
+#[test]
+fn an_excluded_initial_state_that_violates_an_invariant_ends_init() -> TestResult {
+    let dir = std::env::temp_dir().join(format!("dive-excluded-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let file = dir.join("Excluded.tla");
+    std::fs::write(
+        &file,
+        "---- MODULE Excluded ----\nEXTENDS Naturals\nVARIABLE x\nInit == x \\in {0, 1, 2}\n\
+         Next == x' = x\nCon == x # 1\nInv == x # 1\n\
+         Live == <>(x = 2 => 1 \\div (x - 2) = 0)\nSpec == Init /\\ [][Next]_x\n====\n",
+    )?;
+    std::fs::write(
+        file.with_extension("cfg"),
+        "SPECIFICATION Spec\nCONSTRAINT Con\nINVARIANT Inv\nPROPERTY Live\n",
+    )?;
+    for tlc in [false, true] {
+        let actual = dive_api::check_file(&CheckRequest {
+            file: file.clone(),
+            compat_tlc: tlc,
+            workers: Some(1),
+            ..CheckRequest::default()
+        })?
+        .to_json_with_exit_convention(ExitConvention::Tlc);
+        assert_eq!(actual["exit_code"], 12, "{actual}");
+    }
+    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
 

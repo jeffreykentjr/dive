@@ -53,7 +53,12 @@ reproduce TLC:
 - Temporal checking uses dive's own schedule and validated counterexamples;
   TLC's `-lncheck off` and `-lncheck final` behavior is not reproduced.
 - A property such as `~(\A i \in {} : []TRUE)` is checked, where TLC stops at
-  start-up with error 2214 and exit 255.
+  start-up with error 2214 and exit 255
+  ([D-048](#d-048-temporal-formulas-tlc-refuses-at-start-up)).
+- A model with a temporal property that has no value in some state, and also a
+  deadlock, a violation or a failed `ASSUME`, can end with that other fault
+  where TLC reports the evaluation error
+  ([D-076](#d-076-two-faults-one-in-a-temporal-property)).
 - A safety-only temporal property ends with a validated finite prefix, exit
   12, as in TLC, but at dive's own stop, so the trace length can differ. On a
   model larger than 4096 states the stop can come at a later level than
@@ -1863,6 +1868,11 @@ both tools: `=>` and `~` of temporal formulas, `[][A]_v`, `[]<><<A>>_v` and
 `<>[][A]_v` are checked, and `<>A` or `[]A` of a bare action, `[]<<A>>_v`,
 `<>[A]_v` and `<<A>>_v ~> P` are rejected when the module is analyzed.
 
+TLC also refuses `~(\A i \in {} : []TRUE)` with 2214. This is a limit of TLC:
+nothing is in `{}`, so the `\A` is true, its negation is false, and every
+behavior violates the property. dive reports that violation in both profiles.
+TLC does the same for the equivalent `\E i \in {} : []TRUE`.
+
 ## D-050: One value per LET-bound draw
 
 ```tla
@@ -3019,6 +3029,43 @@ TLC classifies this error as `TLC_FINGERPRINT_EXCEPTION` (2147).
 Core in both profiles reports `TLC_NESTED_EXPRESSION` (2103) with
 `tlc.verified` false and the division error in the message. When `x` is
 the only variable, `x = 1 /\ f[1]` evaluates only the selected entry.
+
+## D-076: Two faults, one in a temporal property
+
+```tla
+Init == x = 0
+Next == x < 1 /\ x' = x + 1
+P == []<>(x = 0 => 1 \div x = 0)
+```
+
+This model has two faults. `P` divides by zero in the state `x = 0`, and the
+state `x = 1` is a deadlock. TLC evaluates `P` on `x = 0` before it reaches
+`x = 1`, so it reports the division by zero and exits 255. dive reports the
+deadlock, exits 11 and prints the two states that lead to it. After you fix
+the one your tool reports, the next run reports the other.
+
+The same happens with a violated invariant or a second violated property in
+place of the deadlock. It happens in `dive check` and `--strategy symbolic`,
+with or without `--compat=tlc`. `dive check` also reports a failed `ASSUME`
+before an error in a constant part of a property, such as `1 \div 0 = 0`,
+which TLC evaluates first.
+
+Symbolic checking gives TLC's error when a property has no value on an initial
+state, as in `<>(1 \div x = 1)` from `x = 0`, for up to 65,536 initial states
+in a model without effects. When several faults are present at start-up, it may
+report another one than TLC: with `P == <>(x = 0) \/ 1 \div x = 1` and a
+deadlock at `x = 0`, TLC reports the division by zero and dive the deadlock.
+When `Init` reads strings, model values or records, dive reports a violated
+initial state first. Core gives TLC's error for a property of the form `<>S`,
+or refuses when an invariant also fails on an initial state. For other forms it
+may report that invariant.
+
+dive reports another fault in place of TLC's error only when that fault is
+real. The trace of a deadlock or violation replays from the specification, and
+`dive validate-trace` confirms it. A failed `ASSUME` has no trace: evaluate the
+assumption to confirm it. This difference is never a reason for dive to report
+success. A model whose only fault is the undefined property ends with the error
+or is refused by name.
 
 ## D-079: A function built inside a cached argument
 

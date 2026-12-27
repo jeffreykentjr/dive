@@ -177,6 +177,13 @@ pub struct Finding {
     /// Whether this is the session's first finding. Only the first one is
     /// published to the caller's trace file; later ones stay in their rows.
     pub first: bool,
+    /// Whether the temporal properties are known to have a value on every
+    /// initial state where TLC evaluates them before it reports this finding.
+    /// When not, an evaluation error of one may come first, and the caller
+    /// must look for it before it reports the finding. `false` is always
+    /// safe, and is right for an engine that does not evaluate the properties
+    /// on all initial states; `true` is right without temporal properties.
+    pub initial_temporal: bool,
 }
 
 /// Whether the session takes another revision.
@@ -386,9 +393,10 @@ impl Session {
             done => done?,
         };
         row.insert("layout", path::INFERRED_LAYOUT);
-        let finding = trace.map(|trace| Finding {
+        let finding = trace.map(|(trace, initial_temporal)| Finding {
             trace,
             first: !std::mem::replace(&mut self.violated, true),
+            initial_temporal,
         });
         Ok(Step {
             row,
@@ -637,7 +645,7 @@ impl Session {
                 } else {
                     None
                 };
-                (row, trace, predicate)
+                (row, trace.map(|trace| (trace, true)), predicate)
             }
             Current::Bits(bound) => {
                 let mut cx = Cx::new(
@@ -670,10 +678,7 @@ impl Session {
                     // revision's hints. `refine::step` takes it off the row.
                     row.insert("domain_members", refine::domain_members(&mut cx)?);
                 }
-                let mut trace = trace;
-                if trace.is_none() && !input.temporal.is_empty() {
-                    trace = temporal::step(&mut cx, &input.temporal, &mut row)?;
-                }
+                let trace = temporal::finish(&mut cx, &input.temporal, &mut row, trace)?;
                 let closed = cx
                     .model
                     .complete
@@ -692,9 +697,10 @@ impl Session {
         if let Some(name) = &self.layout_name {
             row.insert("layout", format!("invariant:{name}"));
         }
-        let finding = trace.map(|trace| Finding {
+        let finding = trace.map(|(trace, initial_temporal)| Finding {
             trace,
             first: !std::mem::replace(&mut self.violated, true),
+            initial_temporal,
         });
         let flow = if options.refine_domains && finding.is_some() {
             Flow::Stop(Status::Violation)

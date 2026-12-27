@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use dive_eval::{ErrorClass, EvalError};
+use dive_eval::{ConstBinding, ErrorClass, EvalError, SlotView};
 use dive_value::Value;
 
 use crate::Model;
@@ -231,17 +231,8 @@ impl Model {
         if self.temporals.is_empty() && self.implied_temporals.is_empty() {
             return Ok(InitialTemporalOrder::Clear);
         }
-        for action in &self.init_actions {
-            if self
-                .ir
-                .node(action.expr())
-                .effects
-                .intersects(dive_ir::Effects::IMPURE)
-                || self.evaluator.action_shares_side_effects(action)
-                || action.scope().has_substitutions()
-            {
-                return Ok(InitialTemporalOrder::Unknown);
-            }
+        if !init_is_walked(self) {
+            return Ok(InitialTemporalOrder::Unknown);
         }
         for property in self.temporals.iter().chain(&self.implied_temporals) {
             let pred = &property.pred;
@@ -256,7 +247,7 @@ impl Model {
             Ok(phase) => phase,
             Err(order) => return Ok(order),
         };
-        let InitPhase {
+        let InitialQueue {
             queued,
             violated,
             generated,
@@ -298,6 +289,32 @@ impl Model {
             }
         }
         Ok(InitialTemporalOrder::Clear)
+    }
+
+    /// The initial states TLC queues before it evaluates a temporal
+    /// property's state predicates on any of them, in its order: Init's
+    /// states inside the constraints up to and including the first, inside
+    /// them or not, that violates an invariant or implied initial predicate.
+    ///
+    /// `None` when Init has effects or fails, a constraint or invariant does
+    /// not evaluate to a Boolean, or Init has more than
+    /// [`INITIAL_STATE_LIMIT`] states. `None` also when a state violates an
+    /// invariant and Init reads names (strings, model values, record fields):
+    /// the names' order decides which states come before the violation, and
+    /// TLC's is not known (D-010). `poll` runs once per state and may
+    /// interrupt.
+    ///
+    /// # Errors
+    /// An interruption, or `poll`'s error.
+    pub fn initial_queue(
+        &self,
+        poll: &mut dyn FnMut() -> Result<(), EvalError>,
+    ) -> Result<Option<InitialQueue>, EvalError> {
+        if !init_is_walked(self) {
+            return Ok(None);
+        }
+        let queue = init_phase(self, poll)?.ok();
+        Ok(queue.filter(|queue| !queue.violated || !init_reads_names(self)))
     }
 
     /// What the state-level parts of the temporal properties do on `state`,
@@ -355,14 +372,126 @@ pub struct InitialParts {
     pub unclassified: bool,
 }
 
-/// What TLC's Init phase leaves: the queued initial states in order, whether
-/// the last violates an invariant or implied initial predicate, and the
-/// counts.
-struct InitPhase {
-    queued: Vec<Arc<[Option<Value>]>>,
-    violated: bool,
-    generated: usize,
-    distinct: usize,
+/// What TLC's enumeration of Init leaves ([`Model::initial_queue`]).
+#[derive(Debug)]
+pub struct InitialQueue {
+    /// The queued initial states in order.
+    pub queued: Vec<Arc<[Option<Value>]>>,
+    /// Whether the enumeration ended at a state, queued or not, that violates
+    /// an invariant or implied initial predicate.
+    pub violated: bool,
+    /// Initial states generated.
+    pub generated: usize,
+    /// Distinct initial states.
+    pub distinct: usize,
+}
+
+/// Whether Init can be enumerated again here: it has no effects and no
+/// substituted scope.
+fn init_is_walked(model: &Model) -> bool {
+    model.init_actions.iter().all(|action| {
+        !(model
+            .ir
+            .node(action.expr())
+            .effects
+            .intersects(dive_ir::Effects::IMPURE)
+            || model.evaluator.action_shares_side_effects(action)
+            || action.scope().has_substitutions())
+    })
+}
+
+/// Whether the initial predicates may read a name: a string, a model value or
+/// a record field. An operator outside the arithmetic, set and sequence
+/// modules, an instance substitution and a constant that is not a number, a
+/// Boolean or an interval count as names.
+fn init_reads_names(model: &Model) -> bool {
+    use dive_ir::{Expr, OpRef};
+
+    let plain = |value: &Value| match value {
+        Value::Bool(_) | Value::Int(_) | Value::BigInt(_) => true,
+        Value::Set(set) => set.as_interval().is_some(),
+        _ => false,
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    // The scope is that of the predicate itself, and not of a definition.
+    let mut pending: Vec<_> = model
+        .init
+        .iter()
+        .map(|init| (init.pred.expr, Some(init.pred.scope.clone())))
+        .collect();
+    while let Some((id, scope)) = pending.pop() {
+        let expr = model.ir.expr(id);
+        let mut definitions = Vec::new();
+        let mut constants = Vec::new();
+        match expr {
+            Expr::Str(_)
+            | Expr::Record(_)
+            | Expr::RecordSet(_)
+            | Expr::Subst { .. }
+            | Expr::SubstRef { .. } => return true,
+            Expr::Def(definition) => definitions.push(*definition),
+            Expr::Let { defs, .. } => definitions.extend(defs.iter().copied()),
+            Expr::Const(constant) => constants.push(*constant),
+            Expr::Local(local) => {
+                if let Some(scope) = &scope {
+                    match model.evaluator.scope_slot(scope, *local) {
+                        SlotView::Unset => {}
+                        SlotView::Value(value) if plain(&value) => {}
+                        SlotView::Lazy(argument, scope) => pending.push((argument, Some(scope))),
+                        _ => return true,
+                    }
+                }
+            }
+            _ => {}
+        }
+        for operator in expr.op_refs() {
+            match operator {
+                OpRef::Def(definition) => definitions.push(*definition),
+                OpRef::Const(constant) => constants.push(*constant),
+                OpRef::Std(op) if !counts(*op) => return true,
+                OpRef::Subst(_) => return true,
+                _ => {}
+            }
+        }
+        for constant in constants {
+            match model.evaluator.constant_binding(constant) {
+                Some(ConstBinding::Value(value)) if plain(&value) => {}
+                Some(ConstBinding::Def(definition)) => definitions.push(definition),
+                _ => return true,
+            }
+        }
+        for definition in definitions {
+            let definition = model.evaluator.redirected(definition);
+            if !seen.insert(definition) {
+                continue;
+            }
+            if let Some(value) = model.evaluator.value_override(definition) {
+                if !plain(&value) {
+                    return true;
+                }
+                continue;
+            }
+            match model.ir.def(definition).std {
+                Some(op) if !counts(op) => return true,
+                Some(_) => {}
+                None => pending.push((model.ir.def(definition).body, None)),
+            }
+        }
+        pending.extend(
+            expr.children()
+                .into_iter()
+                .map(|child| (child, scope.clone())),
+        );
+    }
+    false
+}
+
+/// Whether `op` makes no name of its own.
+fn counts(op: dive_ir::StdOp) -> bool {
+    matches!(
+        op.module(),
+        "Naturals" | "Integers" | "Sequences" | "FiniteSets"
+    )
 }
 
 /// TLC's Init phase ([`Model::first_initial_temporal_error`]), or the answer
@@ -371,7 +500,7 @@ struct InitPhase {
 fn init_phase(
     model: &Model,
     poll: &mut dyn FnMut() -> Result<(), EvalError>,
-) -> Result<Result<InitPhase, InitialTemporalOrder>, EvalError> {
+) -> Result<Result<InitialQueue, InitialTemporalOrder>, EvalError> {
     use dive_eval::next::Flow;
     #[allow(
         clippy::mutable_key_type,
@@ -390,16 +519,22 @@ fn init_phase(
             return Ok(Some(Flow::Continue));
         }
         let st = dive_eval::St::state(state.clone());
+        let mut kept = true;
         for constraint in &model.constraints {
             let pred = &constraint.pred;
             match evaluated(model.evaluator.eval_scoped(&pred.scope, pred.expr, &st))? {
                 Some(Value::Bool(true)) => {}
-                // TLC neither keeps nor checks the state.
-                Some(Value::Bool(false)) => return Ok(Some(Flow::Continue)),
+                // TLC checks the state's invariants and does not queue it.
+                Some(Value::Bool(false)) => {
+                    kept = false;
+                    break;
+                }
                 _ => return Ok(None),
             }
         }
-        queued.push(state);
+        if kept {
+            queued.push(state);
+        }
         for named in model.invariants.iter().chain(&model.implied_inits) {
             let pred = &named.pred;
             match evaluated(model.evaluator.eval_scoped(&pred.scope, pred.expr, &st))? {
@@ -451,7 +586,7 @@ fn init_phase(
     if unknown {
         return Ok(Err(InitialTemporalOrder::Unknown));
     }
-    Ok(Ok(InitPhase {
+    Ok(Ok(InitialQueue {
         distinct: queued.len(),
         queued,
         violated,

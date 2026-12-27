@@ -1705,3 +1705,107 @@ error_class_pair = { expected = "TLC_MODULE_DIVISION_BY_ZERO", actual = "TLC_SUC
 fields = ["verdict", "trace.length", "trace.ending"]
 justification = "Nominal compat gap (ADR 0153): D-083 under --compat=tlc. The symbolic strategies take the walked guard as FALSE from the element 1, where it has a value; TLC reads the element 3 first and stops dividing by zero. Counts and depth agree."
 link = "docs/tlc-differences.md#d-083-a-walked-universal-guard-that-one-element-makes-false"
+
+# D-076: the model has two faults, one of them a temporal property with no value
+# in a state. TLC reports that error and dive the other fault: a deadlock or
+# violation whose trace the validator confirms, or a failed ASSUME, which has
+# no trace. Never a success, a refusal, an internal error or an unconfirmed fault.
+[[divergence]]
+id = "d076-fault-deadlock"
+pattern = "specifications/FaultDeadlock/FaultDeadlock.cfg"
+profile = "dive"
+expected_verdict = "deadlock"
+exit_code_pair = { expected = 255, actual = 11 }
+fields = ["verdict", "error_class", "trace.length"]
+justification = "D-076: TLC evaluates P's operand on x = 0 when it expands that state and reports the division by zero. dive reports the deadlock at x = 1, with the two states that lead to it. Independent trace validation still applies."
+link = "docs/divergences.md#d-076-two-faults-one-in-a-temporal-property"
+
+[[divergence]]
+id = "d076-fault-deadlock-tlc"
+pattern = "specifications/FaultDeadlock/FaultDeadlock.cfg"
+profile = "tlc"
+expected_verdict = "deadlock"
+exit_code_pair = { expected = 255, actual = 11 }
+fields = ["verdict", "error_class", "trace.length"]
+justification = "D-076, a compat gap (ADR 0153): TLC evaluates P's operand on x = 0 when it expands that state and reports the division by zero. dive reports the deadlock at x = 1, with the two states that lead to it. Independent trace validation still applies."
+link = "docs/tlc-differences.md#d-076-two-faults-one-in-a-temporal-property"
+
+[[divergence]]
+id = "d076-fault-invariant"
+pattern = "specifications/FaultInvariant/FaultInvariant.cfg"
+profile = "dive"
+expected_verdict = "safety-violation"
+exit_code_pair = { expected = 255, actual = 12 }
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_generated", "counts.depth", "trace.length"]
+justification = "D-076: TLC evaluates P's operand on x = 0 when it expands that state and reports the division by zero. dive reports the violation of Inv at x = 2, with the three states that lead to it. Independent trace validation still applies."
+link = "docs/divergences.md#d-076-two-faults-one-in-a-temporal-property"
+
+[[divergence]]
+id = "d076-fault-invariant-tlc"
+pattern = "specifications/FaultInvariant/FaultInvariant.cfg"
+profile = "tlc"
+expected_verdict = "safety-violation"
+exit_code_pair = { expected = 255, actual = 12 }
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_generated", "counts.depth", "trace.length"]
+justification = "D-076, a compat gap (ADR 0153): TLC evaluates P's operand on x = 0 when it expands that state and reports the division by zero. dive reports the violation of Inv at x = 2, with the three states that lead to it. Independent trace validation still applies."
+link = "docs/tlc-differences.md#d-076-two-faults-one-in-a-temporal-property"
+
+[[divergence]]
+id = "d076-fault-initial-invariant"
+pattern = "specifications/FaultInitialInvariant/FaultInitialInvariant.cfg"
+profile = "dive"
+expected_verdict = "safety-violation"
+exit_code_pair = { expected = 255, actual = 12 }
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_generated", "counts.depth"]
+justification = "D-076: P divides by zero on the initial state x = 0, and Inv fails on the initial state x = 1. TLC reports the division by zero. Core reports the violation of Inv. Independent trace validation still applies."
+link = "docs/divergences.md#d-076-two-faults-one-in-a-temporal-property"
+
+[[divergence]]
+id = "d076-fault-initial-invariant-tlc"
+pattern = "specifications/FaultInitialInvariant/FaultInitialInvariant.cfg"
+profile = "tlc"
+expected_verdict = "safety-violation"
+exit_code_pair = { expected = 255, actual = 12 }
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_generated", "counts.depth"]
+justification = "D-076, a compat gap (ADR 0153): P divides by zero on the initial state x = 0, and Inv fails on the initial state x = 1. TLC reports the division by zero. Core reports the violation of Inv. Independent trace validation still applies."
+link = "docs/tlc-differences.md#d-076-two-faults-one-in-a-temporal-property"
+
+[[divergence]]
+id = "d076-fault-property"
+pattern = "specifications/FaultProperty/FaultProperty.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 255, actual = 13 }
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_generated", "counts.depth", "trace.ending"]
+justification = "D-076: P divides by zero on x = 1, which TLC reports. dive reports that V is false on the behavior that stays at x = 0. Independent trace validation still applies."
+link = "docs/divergences.md#d-076-two-faults-one-in-a-temporal-property"
+
+[[divergence]]
+id = "d076-fault-property-tlc"
+pattern = "specifications/FaultProperty/FaultProperty.cfg"
+profile = "tlc"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 255, actual = 13 }
+fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_generated", "counts.depth", "trace.ending"]
+justification = "D-076, a compat gap (ADR 0153): P divides by zero on x = 1, which TLC reports. dive reports that V is false on the behavior that stays at x = 0. Independent trace validation still applies."
+link = "docs/tlc-differences.md#d-076-two-faults-one-in-a-temporal-property"
+
+[[divergence]]
+id = "d076-fault-assumption"
+pattern = "specifications/FaultAssumption/FaultAssumption.cfg"
+profile = "dive"
+expected_verdict = "assumption-failure"
+exit_code_pair = { expected = 255, actual = 10 }
+fields = ["verdict", "error_class"]
+justification = "D-076: TLC evaluates the constant part 1 \\div 0 = 0 of P at start-up and reports the division by zero. Core evaluates the ASSUME first and reports that 1 = 2 is false. The failure has no trace; TLC reports it too when P is removed."
+link = "docs/divergences.md#d-076-two-faults-one-in-a-temporal-property"
+
+[[divergence]]
+id = "d076-fault-assumption-tlc"
+pattern = "specifications/FaultAssumption/FaultAssumption.cfg"
+profile = "tlc"
+expected_verdict = "assumption-failure"
+exit_code_pair = { expected = 255, actual = 10 }
+fields = ["verdict", "error_class"]
+justification = "D-076, a compat gap (ADR 0153): TLC evaluates the constant part 1 \\div 0 = 0 of P at start-up and reports the division by zero. Core evaluates the ASSUME first and reports that 1 = 2 is false. The failure has no trace; TLC reports it too when P is removed."
+link = "docs/tlc-differences.md#d-076-two-faults-one-in-a-temporal-property"

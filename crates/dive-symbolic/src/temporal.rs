@@ -1141,6 +1141,69 @@ fn extract(
     })
 }
 
+/// Whether every state predicate in the initial tableau nodes of `properties`
+/// can be read, and has a value, on every initial state. TLC then meets no
+/// error in one before it reports a violation.
+fn initially_defined(cx: &mut Cx<'_>, properties: &[Property]) -> Result<bool, Error> {
+    let initial = cx.manager.and(&cx.model.initial, &cx.model.constraint)?;
+    for property in properties {
+        let mut read = vec![false; property.atoms.len()];
+        for component in &property.components {
+            for node in component.roots.iter().map(|root| &component.nodes[*root]) {
+                for &(index, _) in &node.literals {
+                    let atom = &property.atoms[index];
+                    if !atom.action
+                        && !std::mem::replace(&mut read[index], true)
+                        && !has_value(cx, atom, &initial)?
+                    {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Whether the state atom `read` can be read, and has a value, on all of
+/// `states`.
+fn has_value(cx: &mut Cx<'_>, read: &Atom, states: &Bdd) -> Result<bool, Error> {
+    match ops::narrowed(cx, states, |cx| atom(cx, read, states, &[])) {
+        Ok(_) => Ok(true),
+        Err(error) if error.is_unsupported() => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Finishes a search of `cx` that ended with `row` and `trace`: without a
+/// violation it checks `properties`, and with one it says whether they are
+/// known to have a value on the initial states ([`initially_defined`]).
+///
+/// The flag is for [`Finding::initial_temporal`](crate::session::Finding).
+/// It needs the initial states of `cx` as a set. An engine without one sets
+/// the field to `false` and does not call this.
+///
+/// # Errors
+///
+/// As [`check`].
+pub(crate) fn finish(
+    cx: &mut Cx<'_>,
+    properties: &[Property],
+    row: &mut Row,
+    mut trace: Option<Trace>,
+) -> Result<Option<(Trace, bool)>, Error> {
+    if trace.is_none() && !properties.is_empty() {
+        trace = step(cx, properties, row)?;
+    }
+    let Some(trace) = trace else {
+        return Ok(None);
+    };
+    let deferring = cx.model.deferring.take();
+    let defined = initially_defined(cx, properties);
+    cx.model.deferring = deferring;
+    Ok(Some((trace, defined?)))
+}
+
 /// Searches the closed search of `cx` for a behavior that violates one of
 /// `properties`, in their order: `row` then reports it, and the trace is its
 /// candidate. A row without one names the properties that hold.
@@ -1148,11 +1211,7 @@ fn extract(
 /// # Errors
 ///
 /// As [`check`].
-pub(crate) fn step(
-    cx: &mut Cx<'_>,
-    properties: &[Property],
-    row: &mut Row,
-) -> Result<Option<Trace>, Error> {
+fn step(cx: &mut Cx<'_>, properties: &[Property], row: &mut Row) -> Result<Option<Trace>, Error> {
     for property in properties {
         let graph = graph(cx, property)?;
         if let Some(prefix) = refuting(cx, property, &graph)? {

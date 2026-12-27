@@ -101,14 +101,12 @@ pub fn search(
     input: &SymbolicInput,
     image_threads: usize,
     limits: &Limits,
-) -> Result<(Row, Option<Trace>), Error> {
+) -> Result<(Row, Option<(Trace, bool)>), Error> {
     trials(input, limits, true, |cx| {
         cx.image_threads = image_threads;
-        let (mut row, mut trace) = search::step(cx)?;
-        if trace.is_none() && !input.temporal.is_empty() {
-            trace = temporal::step(cx, &input.temporal, &mut row)?;
-        }
-        Ok((row, trace))
+        let (mut row, trace) = search::step(cx)?;
+        let found = temporal::finish(cx, &input.temporal, &mut row, trace)?;
+        Ok((row, found))
     })
 }
 
