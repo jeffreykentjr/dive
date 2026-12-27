@@ -61,7 +61,7 @@ pub(crate) fn number(row: &Row, key: &str) -> Option<u64> {
 }
 
 /// The exhaustive search gives TLC's verdict, counts and depth in both
-/// profiles. A violation here is at depth 3.
+/// profiles. A violation is at the depth of TLC's trace.
 pub fn search_matches_tlc(corpus: &str, names: &[&str]) -> Checked {
     for name in names {
         let expected = golden(corpus, name)?;
@@ -70,7 +70,9 @@ pub fn search_matches_tlc(corpus: &str, names: &[&str]) -> Checked {
             if expected["verdict"] == "safety-violation" {
                 assert_eq!(status, Status::Violation, "{name}: {row:?}");
                 assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
-                assert_eq!(number(&row, "depth"), Some(3), "{name}: {row:?}");
+                let length = expected["trace"]["length"].as_u64();
+                assert!(length.is_some(), "{name}: no trace in the golden");
+                assert_eq!(number(&row, "depth"), length, "{name}: {row:?}");
                 continue;
             }
             assert_eq!(expected["verdict"], "success", "{name}");
@@ -98,7 +100,11 @@ pub fn paths_match_tlc(corpus: &str, names: &[&str]) -> Checked {
         let (status, row) = check(corpus, name, paths(), false)?;
         if expected["verdict"] == "safety-violation" {
             assert_eq!(status, Status::Violation, "{name}: {row:?}");
-            assert_eq!(number(&row, "path_depth"), Some(2), "{name}: {row:?}");
+            let steps = expected["trace"]["length"]
+                .as_u64()
+                .map(|states| states - 1);
+            assert!(steps.is_some(), "{name}: no trace in the golden");
+            assert_eq!(number(&row, "path_depth"), steps, "{name}: {row:?}");
         } else {
             assert_eq!(status, Status::Success, "{name}: {row:?}");
         }

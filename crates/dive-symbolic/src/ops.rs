@@ -879,6 +879,9 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
             if let Some(tuples) = records::function_tuple(cx, function)? {
                 return dialect::same(cx, &Value::Atom(atom.clone()), &tuples.into());
             }
+            if let Some(equal) = records::same_tuple(cx, function, atom)? {
+                return Ok(equal);
+            }
         }
         _ => {}
     }

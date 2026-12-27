@@ -702,6 +702,61 @@ pub fn tuple_of(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error> {
     })
 }
 
+/// `value` as [`tuple_of`] reads it, with functions on `1..n` among its
+/// values read as tuples first, so that it can be an element of a set.
+///
+/// # Errors
+///
+/// Those of [`function_tuple`].
+pub(crate) fn tuple_element(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error> {
+    let Value::Function(function) = &value else {
+        return Ok(value);
+    };
+    if indices(function.0.keys()).is_none()
+        || !function
+            .0
+            .values()
+            .any(|member| matches!(member, Value::Function(_)))
+    {
+        return tuple_of(cx, value);
+    }
+    let mut members = OrderedMap::new();
+    for (key, member) in function.0.iter() {
+        let member = cx.nested(|cx| tuple_element(cx, member.clone()))?;
+        members.insert(key.clone(), member);
+    }
+    Ok(match function_tuple(cx, &Function(members))? {
+        Some(tuples) => tuples.into(),
+        None => value,
+    })
+}
+
+/// Whether `function` equals the tuple `atom` holds, compared position by
+/// position because some of its values are functions themselves. `None` when
+/// none is, when the function is not on `1..n`, or when an alternative of
+/// `atom` is not a tuple.
+///
+/// # Errors
+///
+/// The refusals of comparing positions, or a stop.
+pub(crate) fn same_tuple(
+    cx: &mut Cx<'_>,
+    function: &Function,
+    atom: &std::rc::Rc<Atom>,
+) -> Result<Option<Bdd>, Error> {
+    let nested = function
+        .0
+        .values()
+        .any(|member| matches!(member, Value::Function(_)));
+    if !nested || cx.model.doc.symmetry.is_some() || indices(function.0.keys()).is_none() {
+        return Ok(None);
+    }
+    let Some(tuples) = super::structural::as_sequence(cx, &Value::Atom(atom.clone()))? else {
+        return Ok(None);
+    };
+    super::structural::same_function(cx, &tuples, function).map(Some)
+}
+
 /// `[1..n -> S]` as the set of tuples of members of `S`, which are the
 /// same TLA+ values: `None` unless the domain is exactly `1..n` under every
 /// state, the codomain is a finite set and no symmetry is configured. A

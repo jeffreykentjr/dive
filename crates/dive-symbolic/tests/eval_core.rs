@@ -495,14 +495,14 @@ fn arguments_are_evaluated_left_to_right_before_the_body() -> Outcome<()> {
     let defs = r#"
 Three(a, b, c) == {c, "body"}
 Call == Three("a", "b", "c")
-Refused == Three("a", {[p \in {1} |-> "b"]}, "c")
-Choose == Three((CHOOSE k : TRUE), {[p \in {1} |-> "b"]}, "c")
+Refused == Three("a", {[p \in {0} |-> "b"]}, "c")
+Choose == Three((CHOOSE k : TRUE), {[p \in {0} |-> "b"]}, "c")
 "#;
     assert_eq!(order(defs, "Call")?, (seen(&["a", "b", "c", "body"]), None));
     // The first argument to refuse decides; the ones after it are not read.
     assert_eq!(
         order(defs, "Refused")?,
-        (seen(&["a", "1", "b"]), Some("set of nonscalars".to_owned()))
+        (seen(&["a", "0", "b"]), Some("set of nonscalars".to_owned()))
     );
     // An unbounded CHOOSE is refused before any argument after it is read.
     assert_eq!(
@@ -714,7 +714,7 @@ fn values_outside_the_fragment_are_refused() -> Outcome<()> {
 Application == {1}[1]
 Index == [p \in {1} |-> TRUE][2]
 Symbolic == [p \in {1} |-> TRUE][[q \in {1} |-> 1]]
-Nonscalars == {[p \in {1} |-> 1]}
+Nonscalars == {[p \in {0} |-> 1]}
 Through == [[p \in {1} |-> 1] EXCEPT ![1][2] = 2]
 Unary == UNION {1}
 NotAFunction == DOMAIN 1
