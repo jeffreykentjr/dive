@@ -384,6 +384,13 @@ fn progress_line(
             ("admitted_states", "admitted states"),
             ("nodes", "nodes"),
         ] {
+            let label = if key == "admitted_states"
+                && sample.get("unit") == Some(&dive_symbolic::Json::from("classes"))
+            {
+                "admitted classes"
+            } else {
+                label
+            };
             if let Some(number) = sample.get(key).and_then(dive_symbolic::Json::as_int) {
                 let _ = write!(line, "  {label} {number}");
             }
@@ -424,6 +431,15 @@ mod tests {
         assert_eq!(
             super::progress_line(tick, Some(&sample), Some(1024)),
             "symbolic  30s  depth 5  admitted states 13  nodes 24  resident 1024 bytes"
+        );
+        let classes = Json::object([
+            ("depth", Json::from(5_usize)),
+            ("admitted_states", Json::from(13_usize)),
+            ("unit", Json::from("classes")),
+        ]);
+        assert_eq!(
+            super::progress_line(tick, Some(&classes), None),
+            "symbolic  30s  depth 5  admitted classes 13"
         );
         let path = Json::object([
             ("path_depth", Json::from(0_usize)),

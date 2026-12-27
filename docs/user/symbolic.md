@@ -732,8 +732,10 @@ layers, with or without `--refine-domains`, the terminal row includes
 `progress`. A stopped compiled search includes it too, without `nodes`. The sample gives the
 one-based `depth`, the number of `admitted_states` reached through
 that layer and the number of decision `nodes` held. It counts state
-assignments after the constraint. A reduced search counts one representative
-per class. The first expansion supplies a sample. The supervisor requests another each second.
+assignments after the constraint. Under `SYMMETRY`, `unit` says what the
+number counts: `classes`, as the final `distinct` does, for a reduced or
+compiled search, and `states` otherwise, which can exceed the final
+`distinct`. The first expansion supplies a sample. The supervisor requests another each second.
 A refusal updates the sample through the last layer ready to expand.
 A stop can leave an earlier sample. Retrying a layout or starting another
 revision clears the sample. These numbers describe a partial search.

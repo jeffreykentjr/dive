@@ -375,6 +375,23 @@ type Reduce<'a> = dyn Fn(&mut Manager, Bdd) -> Result<Bdd, Error> + 'a;
 #[derive(Clone, Debug, Default)]
 pub struct Progress(Arc<Samples>);
 
+/// What a sample counts under symmetry, where the final `distinct` counts one
+/// state for each class.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Unit {
+    States,
+    Classes,
+}
+
+impl Unit {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::States => "states",
+            Self::Classes => "classes",
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct Samples {
     requested: AtomicBool,
@@ -415,23 +432,39 @@ impl Progress {
         }
     }
 
-    /// The compiled search has no decision nodes to count.
-    pub(crate) fn packed_layer(&self, depth: u64, admitted: u64) {
+    /// The compiled search has no decision nodes to count. `unit` is what
+    /// `admitted` counts, given under symmetry.
+    pub(crate) fn packed_layer(&self, depth: u64, admitted: u64, unit: Option<Unit>) {
         if self.0.requested.swap(false, Ordering::Relaxed) || depth == 1 {
             let mut row = Row::new();
             row.insert("depth", depth)
                 .insert("admitted_states", admitted);
+            if let Some(unit) = unit {
+                row.insert("unit", unit.name());
+            }
             *self.slot() = Some(row.to_json());
         }
     }
 
-    pub(crate) fn sample(&self, cx: &Cx<'_>, depth: usize, admitted: &Bdd) -> Result<(), Error> {
+    /// Counts `admitted`, the states a search reached: one of each class when
+    /// it is `reduced`.
+    pub(crate) fn sample(
+        &self,
+        cx: &Cx<'_>,
+        depth: usize,
+        admitted: &Bdd,
+        reduced: bool,
+    ) -> Result<(), Error> {
         let bits: Vec<_> = cx.model.variables().collect();
         let states = cx.manager.sat_count(admitted, &bits)?;
         let mut row = Row::new();
         row.insert("depth", depth)
             .insert("admitted_states", states)
             .insert("nodes", cx.manager.stats().nodes);
+        if cx.model.symmetry {
+            let unit = if reduced { Unit::Classes } else { Unit::States };
+            row.insert("unit", unit.name());
+        }
         *self.slot() = Some(row.to_json());
         Ok(())
     }
@@ -472,7 +505,7 @@ fn walk(
         {
             // On a refusal, update even between supervisor polls. A stop
             // has no budget left for counting, so it uses the last sample.
-            progress.sample(cx, depth, &admitted)?;
+            progress.sample(cx, depth, &admitted, reduce.is_some())?;
         }
     }
     result
@@ -498,11 +531,12 @@ pub(crate) fn observe_progress(
     cx: &Cx<'_>,
     depth: usize,
     admitted: &Bdd,
+    reduced: bool,
     last: &mut Option<(usize, Bdd)>,
 ) -> Result<(), Error> {
     if let Some(progress) = &cx.limits.search_progress {
         if progress.0.requested.swap(false, Ordering::Relaxed) || last.is_none() {
-            progress.sample(cx, depth, admitted)?;
+            progress.sample(cx, depth, admitted, reduced)?;
         }
         *last = Some((depth, admitted.clone()));
     }
@@ -551,7 +585,7 @@ fn walk_layers(
         let mut source_nodes = cx.manager.dag_size(&sources)?;
         let admitted_nodes = cx.manager.dag_size(&admitted)?;
         if stop_at.is_none() {
-            observe_progress(cx, admitted_depth, &admitted, last)?;
+            observe_progress(cx, admitted_depth, &admitted, reduce.is_some(), last)?;
         }
         if admitted_nodes < source_nodes {
             sources = admitted;
