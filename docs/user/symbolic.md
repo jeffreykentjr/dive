@@ -722,7 +722,8 @@ against the specification. The location and parameter display are
 informational.
 
 If a bit-level search stops or refuses after it starts expanding
-layers, the terminal row includes `progress`. The sample gives the
+layers, with or without `--refine-domains`, the terminal row includes
+`progress`. A stopped compiled search includes it too, without `nodes`. The sample gives the
 one-based `depth`, the number of `admitted_states` reached through
 that layer and the number of decision `nodes` held. It counts state
 assignments after the constraint. A reduced search counts one representative
@@ -735,7 +736,8 @@ They do not establish a result.
 During a long symbolic check the command prints elapsed time to standard
 error every 30 seconds. It includes resident memory in bytes where the
 system reports it. A bit-level forward search adds its latest sampled
-depth, admitted states and decision nodes. A bounded path search shows
+depth, admitted states and decision nodes, and a compiled search its depth
+and admitted states. A bounded path search shows
 path depth and nodes. The progress lines leave standard output available
 for results.
 

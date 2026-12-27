@@ -780,18 +780,21 @@ fn an_unconfirmed_recheck_keeps_the_last_completed_sample() -> Checked {
         folder.file("Model.tla"),
         folder.file("Model.cfg"),
     ));
-    let (status, row) = folder.run(request)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(text(&row, "reason"), "modulus must be a positive integer");
-    let sample = row
-        .get("progress")
-        .ok_or_else(|| format!("no progress: {row:?}"))?;
-    // Layer five fails during the invariant scan. Seven was generated
-    // at layer two and never admitted.
-    assert_eq!(sample.get("depth"), Some(&Json::from(4_usize)));
-    assert_eq!(sample.get("admitted_states"), Some(&Json::from(4_usize)));
-    assert!(sample.get("nodes").and_then(Json::as_int).is_some());
-    assert!(row.get("distinct").is_none());
+    for refine_domains in [false, true] {
+        request.refine_domains = refine_domains;
+        let (status, row) = folder.run(request.clone())?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(text(&row, "reason"), "modulus must be a positive integer");
+        let sample = row
+            .get("progress")
+            .ok_or_else(|| format!("no progress: {row:?}"))?;
+        // Layer five fails during the invariant scan. Seven was generated
+        // at layer two and never admitted.
+        assert_eq!(sample.get("depth"), Some(&Json::from(4_usize)));
+        assert_eq!(sample.get("admitted_states"), Some(&Json::from(4_usize)));
+        assert!(sample.get("nodes").and_then(Json::as_int).is_some());
+        assert!(row.get("distinct").is_none());
+    }
     Ok(())
 }
 

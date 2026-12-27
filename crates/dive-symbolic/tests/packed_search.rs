@@ -587,3 +587,37 @@ fn worker_counts_outside_one_to_eight_are_clamped() -> Outcome<()> {
     assert_eq!((none.workers_used, many.workers_used), (1, 8));
     Ok(())
 }
+
+#[test]
+fn a_search_shares_its_depth_and_admitted_states() -> Outcome<()> {
+    let program = Program {
+        bits: Vec::new(),
+        word: 64,
+        fixed: 0,
+        roles: 0,
+        lane: 0,
+        check_deadlock: false,
+        constraint: None,
+        escape: None,
+        initial_generated: 2,
+        initials: vec![0, 1],
+        actions: Vec::new(),
+        properties: Vec::new(),
+        ranks: None,
+        membership_bits: 1,
+        decision_nodes: 0,
+    };
+    let progress = dive_symbolic::search::Progress::default();
+    let limits = Limits::default().with_search_progress(progress.clone());
+    search(&program, 1, &limits).map_err(text)?;
+    let sample = progress.latest().ok_or("no sample")?;
+    for (key, value) in [("depth", 1), ("admitted_states", 2)] {
+        assert_eq!(
+            sample.get(key).and_then(dive_symbolic::Json::as_int),
+            Some(&value.into()),
+            "{key}"
+        );
+    }
+    assert!(sample.get("nodes").is_none());
+    Ok(())
+}

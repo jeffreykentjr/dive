@@ -388,7 +388,7 @@ impl Progress {
     }
 
     /// The depth, admitted state assignments and decision nodes of the
-    /// last sample. No BDD handle leaves the search thread.
+    /// last sample; the compiled search gives no nodes. No BDD handle leaves the search thread.
     #[must_use]
     pub fn latest(&self) -> Option<Json> {
         self.slot().clone()
@@ -415,7 +415,17 @@ impl Progress {
         }
     }
 
-    fn sample(&self, cx: &Cx<'_>, depth: usize, admitted: &Bdd) -> Result<(), Error> {
+    /// The compiled search has no decision nodes to count.
+    pub(crate) fn packed_layer(&self, depth: u64, admitted: u64) {
+        if self.0.requested.swap(false, Ordering::Relaxed) || depth == 1 {
+            let mut row = Row::new();
+            row.insert("depth", depth)
+                .insert("admitted_states", admitted);
+            *self.slot() = Some(row.to_json());
+        }
+    }
+
+    pub(crate) fn sample(&self, cx: &Cx<'_>, depth: usize, admitted: &Bdd) -> Result<(), Error> {
         let bits: Vec<_> = cx.model.variables().collect();
         let states = cx.manager.sat_count(admitted, &bits)?;
         let mut row = Row::new();
@@ -484,7 +494,7 @@ fn layer_violation(
     Ok(violated)
 }
 
-fn observe_progress(
+pub(crate) fn observe_progress(
     cx: &Cx<'_>,
     depth: usize,
     admitted: &Bdd,

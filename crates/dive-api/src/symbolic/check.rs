@@ -190,9 +190,10 @@ fn run_check(
         if progress.is_some() {
             request.budget.search_progress = Some(dive_symbolic::search::Progress::default());
         }
-    } else if request.strategy == Strategy::Symbolic
-        && request.mode == Mode::Search
-        && !request.refine_domains
+    } else if matches!(
+        request.strategy,
+        Strategy::Symbolic | Strategy::Compiled { .. }
+    ) && request.mode == Mode::Search
         && request.verify_predicate.is_none()
     {
         request.budget.search_progress = Some(dive_symbolic::search::Progress::default());
@@ -217,7 +218,7 @@ fn run_check(
             }
         }
         if matches!(error.status(), Status::Stopped | Status::Unsupported)
-            && request.strategy == Strategy::Symbolic
+            && !matches!(request.strategy, Strategy::SymbolicPath { .. })
             && let Some(progress) = &request.budget.search_progress
             && let Some(sample) = progress.latest()
         {
