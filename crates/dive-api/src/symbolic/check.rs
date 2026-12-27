@@ -470,6 +470,138 @@ mod tests {
     use super::{CheckRequest, Error, Row, Strategy, describe};
     use crate::symbolic::PathReceipt;
 
+    /// Starts with one process set, so with one class of `n` states, and
+    /// reaches every subset.
+    const SET: &str = r"---- MODULE Set ----
+EXTENDS TLC
+CONSTANT P
+VARIABLE on
+TypeOK == on \in [P -> BOOLEAN]
+Init == \E p \in P : on = [q \in P |-> q = p]
+Next == \E p \in P : on' = [on EXCEPT ![p] = ~on[p]]
+Perms == Permutations(P)
+====
+";
+
+    /// The first sample of a search, and its final count.
+    fn sampled(
+        name: &str,
+        processes: &str,
+        symmetry: &str,
+        strategy: Strategy,
+        refine: bool,
+    ) -> Result<(Row, Row), Box<dyn std::error::Error>> {
+        let folder =
+            std::env::temp_dir().join(format!("dive-progress-unit-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder)?;
+        let (module, config) = (folder.join("Set.tla"), folder.join("Set.cfg"));
+        std::fs::write(&module, SET)?;
+        std::fs::write(
+            &config,
+            format!(
+                "CONSTANT P = {{{processes}}}\nINIT Init\nNEXT Next\nINVARIANT TypeOK\n{symmetry}"
+            ),
+        )?;
+        let mut request = CheckRequest::new(module, config, strategy);
+        request.refine_domains = refine;
+        let progress = dive_symbolic::search::Progress::default();
+        request.budget.search_progress = Some(progress.clone());
+        let mut rows = Vec::new();
+        let mut keep = |row: &Row| rows.push(row.clone());
+        let finished = super::budget::supervise(&request, &mut keep, None, super::dispatch)?;
+        if let super::Finished::Compiled(completion) = finished {
+            completion.deliver(&mut keep);
+        }
+        std::fs::remove_dir_all(&folder)?;
+        let last = rows.pop().ok_or("no row")?;
+        let mut sample = Row::new();
+        for key in ["depth", "admitted_states", "unit"] {
+            let latest = progress.latest().ok_or("no sample")?;
+            if let Some(value) = latest.get(key) {
+                sample.insert(key, value.clone());
+            }
+        }
+        Ok((sample, last))
+    }
+
+    #[test]
+    fn a_progress_sample_names_what_it_counts_under_symmetry()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let symmetric = "SYMMETRY Perms\n";
+        let compiled = || Strategy::Compiled { workers: 1 };
+        // The first layer has one class, of as many states as processes.
+        for (name, processes, symmetry, strategy, refine, first, unit, distinct) in [
+            (
+                "plain",
+                "a, b, c",
+                "",
+                Strategy::Symbolic,
+                false,
+                3_u64,
+                None,
+                8_u64,
+            ),
+            (
+                "whole",
+                "a, b, c",
+                symmetric,
+                Strategy::Symbolic,
+                false,
+                3,
+                Some("states"),
+                4,
+            ),
+            (
+                "refined",
+                "a, b, c",
+                symmetric,
+                Strategy::Symbolic,
+                true,
+                3,
+                Some("states"),
+                4,
+            ),
+            (
+                "reduced",
+                "a, b, c, d",
+                symmetric,
+                Strategy::Symbolic,
+                false,
+                1,
+                Some("classes"),
+                5,
+            ),
+            (
+                "compiled",
+                "a, b, c",
+                symmetric,
+                compiled(),
+                false,
+                1,
+                Some("classes"),
+                4,
+            ),
+            ("packed", "a, b, c", "", compiled(), false, 3, None, 8),
+        ] {
+            let (sample, row) = sampled(name, processes, symmetry, strategy, refine)?;
+            assert_eq!(
+                row.get("distinct"),
+                Some(&distinct.into()),
+                "{name}: {row:?}"
+            );
+            assert_eq!(
+                sample.get("unit"),
+                unit.map(super::Json::from).as_ref(),
+                "{name}"
+            );
+            // A slow run may have been sampled again in a later layer.
+            if sample.get("depth") == Some(&1_u64.into()) {
+                assert_eq!(sample.get("admitted_states"), Some(&first.into()), "{name}");
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn query_versions_and_source_fields_are_stable() -> Result<(), Error> {
         for (strategy, result) in [

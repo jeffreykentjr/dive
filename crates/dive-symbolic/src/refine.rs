@@ -692,7 +692,7 @@ fn refined_reachability(cx: &mut Cx<'_>) -> Result<(Row, Option<Trace>), Error> 
                 {
                     // As in the layered search, a refusal counts its last
                     // layer; a stop has no budget left for that.
-                    progress.sample(cx, depth, &admitted)?;
+                    progress.sample(cx, depth, &admitted, false)?;
                 }
                 return Err(error);
             }
@@ -757,7 +757,7 @@ fn layer(
     if search::first_violation(cx, frontier)?.is_some() {
         return Ok(None);
     }
-    search::observe_progress(cx, depth, reached, last)?;
+    search::observe_progress(cx, depth, reached, false, last)?;
     let successors = if let Some(plan) = forward {
         let emitted = plan.image(cx, frontier)?;
         let Some(admitted) = admit(cx, &emitted, violating)? else {

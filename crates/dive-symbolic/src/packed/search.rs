@@ -687,11 +687,14 @@ fn search_inner(
     let mut spare = Vec::new();
     let mut depth = 0_u64;
     let mut used = 1_usize;
+    // Rows are kept by orbit.
+    let unit = (program.roles > 1 || !checks.permutations.is_empty())
+        .then_some(crate::search::Unit::Classes);
     let stop = AtomicBool::new(false);
     while !current.is_empty() {
         depth += 1;
         if let Some(progress) = &limits.search_progress {
-            progress.packed_layer(depth, distinct);
+            progress.packed_layer(depth, distinct, unit);
         }
         let checks = RowChecks { depth, ..checks };
         wave = if current.len() > PARALLEL_ROWS && workers > 1 {
