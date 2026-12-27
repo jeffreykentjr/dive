@@ -26,7 +26,8 @@ fn int(option: &str, value: &str) -> Result<i64, String> {
     clippy::too_many_lines,
     reason = "the common options and the strategy they make"
 )]
-fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention), String> {
+fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention, bool), String> {
+    let mut human = false;
     let mut flags = Flags::default();
     let mut convention = ExitConvention::Tlc;
     let mut module = None;
@@ -68,7 +69,13 @@ fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention), String> {
                 }
                 flags.workers = Some(workers);
             }
-            "--output" if argument.value()? == "json" => {}
+            "--output" => {
+                human = match argument.value()? {
+                    "json" => false,
+                    "human" => true,
+                    _ => return Err("--output expects json or human".to_owned()),
+                };
+            }
             "--compat" => compat = Some(argument.value()?.to_owned()),
             "--exit-codes" => {
                 convention = match argument.value()? {
@@ -154,7 +161,7 @@ fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention), String> {
     request.compat_tlc = compat_tlc(compat.as_deref(), environment.as_deref())?;
     families.apply(&flags, &mut request);
     request.budget.image_threads = image_threads;
-    Ok((request, convention))
+    Ok((request, convention, human))
 }
 
 /// Core's report of the first revision whose module SANY rejects, as
@@ -228,8 +235,17 @@ fn compat_tlc(flag: Option<&str>, environment: Option<&str>) -> Result<bool, Str
 fn print(out: &mut impl std::io::Write, row: &Row) {
     let line = row
         .dumps()
-        .or_else(|error| Row::terminal(&error).dumps())
-        .unwrap_or_else(|_| r#"{"verdict": "error"}"#.to_owned());
+        .or_else(|error| {
+            Row::terminal(&error)
+                .insert("format", symbolic::TERMINAL_REPORT)
+                .dumps()
+        })
+        .unwrap_or_else(|_| {
+            format!(
+                r#"{{"verdict": "error", "format": "{}"}}"#,
+                symbolic::TERMINAL_REPORT
+            )
+        });
     let _ = writeln!(out, "{line}");
     let _ = out.flush();
 }
@@ -255,7 +271,7 @@ pub(super) fn run(
     {
         return auto::ordinary(core, out, err);
     }
-    let (request, convention) = match parse(args) {
+    let (request, convention, human) = match parse(args) {
         Ok(parsed) => parsed,
         Err(reason) => return super::simulation_usage_error(err, &reason),
     };
@@ -295,15 +311,26 @@ pub(super) fn run(
     // One table for every strategy: the exit code is Core's for the same
     // outcome (ADR 0173).
     let mut exit = symbolic::ExitStatus::default();
-    let checked = symbolic::check(&request, &mut |row| {
-        exit.observe(row);
-        // A family's members report their start-up warnings in its row.
-        if let Some(symbolic::Json::Array(found)) = row.get("warnings") {
-            let found = found.iter().filter_map(symbolic::Json::as_str);
-            warnings.extend(found.map(str::to_owned));
-        }
-        print(out, row);
-    });
+    let checked = symbolic::check_with_progress(
+        &request,
+        &mut |row| {
+            exit.observe(row);
+            // A family's members report their start-up warnings in its row.
+            if let Some(symbolic::Json::Array(found)) = row.get("warnings") {
+                let found = found.iter().filter_map(symbolic::Json::as_str);
+                warnings.extend(found.map(str::to_owned));
+            }
+            if human {
+                let _ = write!(out, "{}", symbolic::render_human(row));
+                let _ = out.flush();
+            } else {
+                print(out, row);
+            }
+        },
+        &mut |line| {
+            let _ = writeln!(err, "{line}");
+        },
+    );
     match checked {
         Err(error) => super::simulation_usage_error(err, error.message()),
         Ok(Outcome::Done(status)) => {

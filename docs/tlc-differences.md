@@ -1913,7 +1913,12 @@ and leaves functions on the other sets we tried, such as `{1, 3}`, unchanged.
 | Mode | Behavior |
 |---|---|
 | **Default** | Core and symbolic checking leave the value unchanged. |
-| `--compat=tlc` | Symbolic checking reports `unsupported` for a tuple, a record, or a function on an empty domain or on consecutive integers. TLC accepts some such domains written as sets, such as `{0, 1}`. Core accepts the record and reports an evaluation error for the tuple and the function on `1..2`. For `2..3`, Core reports `unsupported` when independent replay cannot confirm the error. |
+| `--compat=tlc` | Symbolic checking reports `unsupported` for a tuple, a record, or a function on an empty domain or on consecutive integers. TLC accepts some such domains written as sets, such as `{0, 1}`. Core and trace replay leave the record unchanged. Core reports an evaluation error for the tuple and the function on `1..2`. For `2..3`, Core reports `unsupported` when independent replay cannot confirm the error. |
+
+A typed model value such as `T_a` used in `[[a |-> 0] EXCEPT ![m1] = 2]`
+with `CONSTANT m1 = T_a` causes an evaluation error in TLC and in Core's
+default profile. With `--compat=tlc`, Core reports `unsupported` for the
+membership test of a typed model value among strings.
 
 ## D-071: A constant that is both substituted and a target
 
@@ -1971,7 +1976,7 @@ non-string argument".
 
 | Mode | Behavior |
 |---|---|
-| **Default** | The record is unchanged, in Core and in symbolic checking. |
+| **Default** | Core, symbolic checking and trace replay leave the record unchanged. |
 | `--compat=tlc` | Core and symbolic checking report `unsupported`. |
 
 A key that TLA+ does not decide, such as `1`, `TRUE` or `<<"a">>`, is an error
@@ -2833,6 +2838,30 @@ Proofs, path queries, occupancy search and checks of several revisions admit
 only a view that cannot fail: state variables and literals, in tuples, records
 and definitions without parameters. With
 `--compat=tlc` the symbolic strategies refuse a configuration that has `VIEW`.
+
+## D-075 Property proofs check unreduced states
+
+A `SYMMETRY` declaration tells TLC that permuting the named values preserves
+the model's behavior and its invariants. When that promise is false, TLC can
+skip a state that violates an invariant.
+
+For example, start two counters at zero and increment either one up to 2.
+Forbid the pair `(0, 1)` but allow `(1, 0)`. The
+[example](../conformance/corpus/symbolic-proof-symmetry/specifications/Asymmetric/Asymmetric.tla)
+uses `CHOOSE` to single out one counter. With `SYMMETRY Sym`, the pinned TLC
+reports success after six distinct states. Removing that line reveals a
+violation of `IA` at depth 2.
+
+`--strategy symbolic --property-proof IA` checks the invariant on the full
+model and lists `SYMMETRY` in `not_applied`. When a second invariant or
+deadlock might fail first, that search also keeps both counter orders. In
+this example the proof reports the violation at depth 2 with or without
+the declaration. Ordinary symbolic search refuses the asymmetric invariant
+under `SYMMETRY`.
+
+The proof also runs without reduction under `--compat=tlc` where supported.
+That profile refuses this example's `CHOOSE` over model names. To compare a
+property proof with TLC, remove the `SYMMETRY` line from TLC's configuration.
 
 ## D-072 SMT reports no verdict where an evaluation may fail
 

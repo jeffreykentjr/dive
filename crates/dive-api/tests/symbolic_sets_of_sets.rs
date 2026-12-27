@@ -3,6 +3,7 @@
 //! member set that depends on the state is refused by name.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dive_api::symbolic::{
     self, CheckRequest, Json, Outcome, PathReceipt, Replay, Revision, Row, Status, Strategy,
@@ -14,11 +15,19 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> std::io::Result<Self> {
-        let path =
-            std::env::temp_dir().join(format!("dive-sets-of-sets-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path)?;
-        Ok(Self(path))
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "dive-sets-of-sets-{name}-{}-{id}",
+                std::process::id()
+            ));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        }
     }
 
     fn file(&self, name: &str) -> PathBuf {
@@ -33,14 +42,24 @@ impl Folder {
         cfg: &str,
         bound: u32,
     ) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        self.check_strategy(
+            module,
+            cfg,
+            Strategy::symbolic_path(vec![bound], None, PathReceipt::default()),
+        )
+    }
+
+    fn check_strategy(
+        &self,
+        module: &str,
+        cfg: &str,
+        strategy: Strategy,
+    ) -> Result<(Status, Row), Box<dyn std::error::Error>> {
         std::fs::write(self.file("Model.tla"), module)?;
         std::fs::write(self.file("Model.cfg"), cfg)?;
         let _ = std::fs::remove_file(self.file("word.json"));
-        let mut request = CheckRequest::new(
-            self.file("Model.tla"),
-            self.file("Model.cfg"),
-            Strategy::symbolic_path(vec![bound], None, PathReceipt::default()),
-        );
+        let mut request =
+            CheckRequest::new(self.file("Model.tla"), self.file("Model.cfg"), strategy);
         request.trace = Some(self.file("word.json"));
         let mut rows = Vec::new();
         let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
@@ -182,6 +201,22 @@ Listed == {1, 2, n + 10} \notin Offers /\ {1} \notin Offers /\ Items \notin Offe
 
 const MAPPED_CFG: &str = "CONSTANT Items <- ItemsVal\nINIT Init\nNEXT Next\n";
 
+/// Two checks can use the same model and worker count concurrently.
+#[test]
+fn two_copies_of_a_model_keep_distinct_inputs() -> Checked {
+    let first = Folder::new("SetKeyMembers")?;
+    std::fs::write(first.file("Model.cfg"), "INVARIANT Safe")?;
+    let second = Folder::new("SetKeyMembers")?;
+    assert_ne!(first.0, second.0);
+    std::fs::write(second.file("Model.cfg"), "INVARIANT Low")?;
+    drop(second);
+    assert_eq!(
+        std::fs::read_to_string(first.file("Model.cfg"))?,
+        "INVARIANT Safe"
+    );
+    Ok(())
+}
+
 #[test]
 fn sets_of_sets_agree_with_core() -> Checked {
     let folder = Folder::new("agree")?;
@@ -297,19 +332,61 @@ fn symmetry_over_set_keys_counts_orbits() -> Checked {
     Ok(())
 }
 
-/// Index bits cannot rename a model value inside a set member, so the packed
-/// search, which reduces by swapping them, refuses.
+/// Checked programs also count orbits that need permutations of model
+/// values inside an index key, a scalar, or both. Pinned TLC counts.
 #[test]
-fn compiled_refuses_symmetry_over_set_keys() -> Checked {
-    for model in [
-        corpus!("SetKeyMembers"),
-        corpus!("SetKeyDomain"),
-        corpus!("SetKeyLanes"),
+fn compiled_counts_symmetry_over_set_keys() -> Checked {
+    for (model, distinct, generated, depth) in [
+        (corpus!("SetKeyMembers"), 4, 13, 4),
+        (corpus!("SetKeyDomain"), 4, 13, 4),
+        (corpus!("SetKeyLanes"), 104, 937, 10),
+        (corpus!("SetKeyLanesInvariant"), 16, 97, 7),
+        (corpus!("EmptyEffectWitnesses"), 6, 34, 1),
+        (corpus!("ExceptAtVariable"), 18, 99, 1),
+        (corpus!("SetUnionMember"), 2, 5, 2),
     ] {
-        let (status, row) = row_of(model, Strategy::compiled(1))?;
-        assert_eq!(status, Status::Unsupported, "{}: {row:?}", model.0);
-        assert_eq!(text(&row, "reason"), "permuted atoms inside an index key");
+        for workers in [1, 4] {
+            let (status, row) = row_of(model, Strategy::compiled(workers))?;
+            assert_eq!(status, Status::Success, "{}: {row:?}", model.0);
+            for (key, expected) in [
+                ("distinct", distinct),
+                ("generated", generated),
+                ("depth", depth),
+            ] {
+                assert_eq!(
+                    count(&row, key),
+                    Some(expected),
+                    "{} {key}: {row:?}",
+                    model.0
+                );
+            }
+        }
     }
+    Ok(())
+}
+
+#[test]
+fn compiled_replays_an_orbit_witness_and_refuses_asymmetric_inputs() -> Checked {
+    let (name, module, cfg) = corpus!("SetKeyMembers");
+    let bad = module.replace("====", "Safe == x # T\n====");
+    let config = cfg.replace("INVARIANT TypeOK", "INVARIANT TypeOK Safe");
+    let (status, row) = row_of((name, &bad, &config), Strategy::compiled(1))?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(count(&row, "depth"), Some(4), "{row:?}");
+    assert_eq!(text(&row, "witness_strategy"), "compiled");
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+
+    let skew = module
+        .replace("CONSTANT S", "CONSTANT S, K")
+        .replace("x = {}", "x = {{K}}");
+    let config = format!("{cfg}\nCONSTANT K = a\n");
+    let (status, row) = row_of((name, &skew, &config), Strategy::compiled(1))?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        text(&row, "reason"),
+        "asymmetric Init, constraint or invariant",
+        "{row:?}"
+    );
     Ok(())
 }
 
@@ -360,5 +437,223 @@ Next == \E <<v>> \in {0, 1} : x' = [a |-> v]
         text(&row, "reason"),
         "tuple binder arity differs from domain element"
     );
+    Ok(())
+}
+
+const FAMILY_CFG: &str = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nCHECK_DEADLOCK FALSE\n";
+const FAMILY: &str = r"---- MODULE Model ----
+EXTENDS Integers, FiniteSets
+VARIABLE x
+T == {{},{1},{2},{1,2}}
+Init == x \in T
+TypeInvariant == x \in T
+Next == (COND) /\ UNCHANGED x
+====";
+
+const COPY: &str = r"---- MODULE Model ----
+EXTENDS Integers, FiniteSets
+VARIABLES x,y
+T == {{},{1},{2},{1,2}}
+Init == x = {} /\ y = {}
+TypeInvariant == x \in T /\ y \subseteq {1,2}
+Next == x' = EXPR /\ y' \in T
+Bad == Cardinality(x) < 2
+====";
+
+/// The pinned one-worker TLC counts, including the initial choices.
+fn family_counts(
+    folder: &Folder,
+    module: &str,
+    generated: u64,
+    distinct: u64,
+    depth: u64,
+) -> Checked {
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let (status, row) = folder.check_strategy(module, FAMILY_CFG, strategy)?;
+        assert_eq!(status, Status::Success, "{module}\n{row:?}");
+        for (key, count) in [
+            ("generated", generated),
+            ("distinct", distinct),
+            ("depth", depth),
+        ] {
+            assert_eq!(row.get(key), Some(&Json::from(count)), "{module}\n{row:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_variable_from_a_finite_family_is_a_set() -> Checked {
+    let folder = Folder::new("family")?;
+    for (guard, generated) in [
+        ("x # {2,1}", 7),
+        (r"x \cup {1} # {1,2}", 6),
+        ("Cardinality(x) < 2", 7),
+        (r"x \in SUBSET {1,2}", 8),
+        (r"SUBSET x \subseteq T", 8),
+        (r"\E e \in x : e = 1", 6),
+        (r"x \subseteq {1,2}", 8),
+        (r"1 \in x", 6),
+        (r"2 \notin x", 6),
+        (r"x \cap {1,2} = x", 8),
+        (r"x \ {2} # {}", 6),
+    ] {
+        family_counts(&folder, &FAMILY.replace("COND", guard), generated, 4, 1)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_set_computed_from_the_state_can_be_a_family_member() -> Checked {
+    let folder = Folder::new("family-copy")?;
+    for (value, generated, distinct, depth) in [
+        ("y", 65, 16, 3),
+        (r"y \cup {1}", 37, 9, 3),
+        (r"x \ {1}", 17, 4, 2),
+        (r"x \cup y", 65, 16, 3),
+    ] {
+        family_counts(
+            &folder,
+            &COPY.replace("EXPR", value),
+            generated,
+            distinct,
+            depth,
+        )?;
+    }
+    for strategy in [
+        Strategy::Symbolic,
+        Strategy::compiled(1),
+        Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+    ] {
+        let (status, row) = folder.check_strategy(
+            &COPY.replace("EXPR", "y"),
+            &format!("{FAMILY_CFG}INVARIANT Bad\n"),
+            strategy,
+        )?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(
+            row.get("trace_validated"),
+            Some(&Json::Bool(true)),
+            "{row:?}"
+        );
+        assert_eq!(ending(&row), "Bad");
+        folder.replay()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_missing_set_cannot_alias_a_family_member() -> Checked {
+    let folder = Folder::new("family-outside")?;
+    let module = COPY
+        .replace("EXPR", "y")
+        .replace("x \\in T", "x \\in {{},{1},{2}}");
+    for (strategy, expected) in [
+        (Strategy::Symbolic, Status::Violation),
+        (Strategy::compiled(1), Status::Unsupported),
+        (
+            Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+            Status::Violation,
+        ),
+    ] {
+        let (status, row) = folder.check_strategy(&module, FAMILY_CFG, strategy)?;
+        assert_eq!(status, expected, "{row:?}");
+        if status == Status::Unsupported {
+            assert!(
+                text(&row, "reason").contains("outside finite layout"),
+                "{row:?}"
+            );
+        } else {
+            assert_eq!(ending(&row), "TypeInvariant");
+            assert_eq!(
+                row.get("trace_validated"),
+                Some(&Json::Bool(true)),
+                "{row:?}"
+            );
+            folder.replay()?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn powersets_combine_with_finite_families() -> Checked {
+    let folder = Folder::new("powerset-operation")?;
+    for (cond, generated) in [
+        (r"Cardinality((SUBSET x) \ {{}}) = 1", 6),
+        (r"Cardinality((SUBSET x) \cup {{1}}) = 2", 6),
+        (r"Cardinality({{1},{2}} \cap (SUBSET x)) = 1", 6),
+        (r"Cardinality(T \ (SUBSET x)) = 3", 5),
+    ] {
+        family_counts(&folder, &FAMILY.replace("COND", cond), generated, 4, 1)?;
+    }
+    let module = FAMILY.replace("COND", "TRUE").replace(
+        "====",
+        r"Bad == {1} \notin ((SUBSET x) \ {{}})
+====",
+    );
+    for strategy in [
+        Strategy::Symbolic,
+        Strategy::compiled(1),
+        Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+    ] {
+        let (status, row) =
+            folder.check_strategy(&module, &format!("{FAMILY_CFG}INVARIANT Bad\n"), strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(ending(&row), "Bad");
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        folder.replay()?;
+    }
+    Ok(())
+}
+
+/// A PlusCal temporary first holds a model value and then a set.
+const TEMPORARY: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+CONSTANT unset
+VARIABLES pc, temp
+Init == pc = 0 /\ temp = [i \in {1} |-> unset]
+Next == \/ pc = 0 /\ pc' = 1 /\ temp' = [temp EXCEPT ![1] = {1,2}]
+        \/ pc = 1 /\ temp[1] # {} /\ pc' = 1
+           /\ \E j \in temp[1] : temp' = [temp EXCEPT ![1] = @ \ {j}]
+        \/ pc = 1 /\ temp[1] = {} /\ pc' = 2 /\ UNCHANGED temp
+Safe == ((pc = 0) = (temp[1] = unset)) /\ (pc = 2 => temp[1] = {})
+Bad == pc # 2
+====";
+
+#[test]
+fn an_inferred_temporary_keeps_its_initial_value_distinct_from_the_empty_set() -> Checked {
+    let folder = Folder::new("temporary-set")?;
+    let cfg =
+        "CONSTANT unset = unset\nINIT Init\nNEXT Next\nINVARIANT Safe\nCHECK_DEADLOCK FALSE\n";
+    let (status, row) = folder.check_strategy(TEMPORARY, cfg, Strategy::Symbolic)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    for (key, count) in [("generated", 7_u64), ("distinct", 6), ("depth", 5)] {
+        assert_eq!(row.get(key), Some(&Json::from(count)), "{row:?}");
+    }
+    let bad = cfg.replace("Safe", "Safe Bad");
+    let (status, row) = folder.check_strategy(TEMPORARY, &bad, Strategy::Symbolic)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(ending(&row), "Bad");
+    assert_eq!(row.get("depth"), Some(&Json::from(5_u64)));
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    folder.replay()?;
+    let live = TEMPORARY.replace("pc = 1 /\\ temp[1] # {}", "pc # 2 /\\ temp[1] # {}");
+    let (status, row) = folder.check_strategy(&live, cfg, Strategy::Symbolic)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    let (status, row) = folder.check(&live, cfg, 2)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "binder over a non-atomic set");
+    // Once the layout holds both alternatives, putting the model value
+    // back before enumeration must still fail at that source.
+    let (prefix, _) = TEMPORARY.split_once("Safe ==").ok_or("missing invariant")?;
+    let later = format!(
+        r"{prefix}        \/ pc = 2 /\ pc' = 1 /\ temp' = [temp EXCEPT ![1] = unset]
+Safe == pc \in 0..2
+===="
+    );
+    let (status, row) = folder.check(&later, cfg, 7)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "expected a finite set");
     Ok(())
 }

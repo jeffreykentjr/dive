@@ -203,6 +203,14 @@ impl Row {
         Self::default()
     }
 
+    /// Explain why a multi-worker request still ran a serial strategy.
+    /// Adaptive images and packed layers have their own scheduling.
+    pub(crate) fn serial_workers(&mut self, requested: usize) {
+        if requested > 1 {
+            self.insert("workers_used", 1_u64);
+        }
+    }
+
     /// Assigns `key`. A new key goes to the end; a present key keeps its
     /// position.
     pub fn insert(&mut self, key: &str, value: impl Into<Json>) -> &mut Self {

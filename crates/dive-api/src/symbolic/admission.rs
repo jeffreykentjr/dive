@@ -2,6 +2,53 @@
 
 use super::{Applies, ExportError, NamedExpr, Profile, internal, rejected, unsupported};
 use dive_ir::{DefId, ExprId, Ir};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+/// The supervisor's private stop flag. Only the supervisor reports why
+/// it fired, and it delivers no more rows after setting it.
+pub(super) type Cancel<'a> = Option<&'a Arc<AtomicBool>>;
+
+#[derive(Debug)]
+struct BindingControl(Arc<AtomicBool>);
+
+impl dive_eval::HostControl for BindingControl {
+    fn check(&self) -> Result<(), dive_eval::Interrupted> {
+        if self.0.load(Ordering::Relaxed) {
+            return Err(dive_eval::Interrupted::new(0));
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn bind_reachable(
+    ir: Arc<Ir>,
+    cfg: &dive_config::ModelConfig,
+    binding: &dive_model::BindOptions,
+    cancel: Cancel<'_>,
+) -> Result<dive_model::Model, ExportError> {
+    use dive_model::ControlledBindError;
+    let Some(flag) = cancel else {
+        return dive_model::bind_reachable(ir, cfg, binding)
+            .map_err(|failure| binding_failed(&failure));
+    };
+    let control = Arc::new(BindingControl(Arc::clone(flag)));
+    dive_model::bind_reachable_controlled(ir, cfg, binding, Some(control)).map_err(|error| {
+        match error {
+            ControlledBindError::Binding(failure) => binding_failed(&failure),
+            ControlledBindError::Interrupted { .. } if flag.load(Ordering::Relaxed) => {
+                super::limit("binding interrupted")
+            }
+            other => internal(format!("controlled binding: {other}")),
+        }
+    })
+}
+
+fn binding_failed(failure: &dive_model::Failure) -> ExportError {
+    super::startup::while_binding(failure).unwrap_or_else(|| rejected(format!("{failure:?}")))
+}
 
 /// Whether `e` is a fairness condition: `WF_v(A)` or `SF_v(A)`, under
 /// conjunctions, universal quantifiers, labels, instance substitutions and
@@ -162,10 +209,9 @@ pub(super) fn bind_viewing(
     cfg: &dive_config::ModelConfig,
     binding: &dive_model::BindOptions,
     searches: bool,
+    cancel: Cancel<'_>,
 ) -> Result<(dive_model::Model, bool), ExportError> {
-    let bind = |cfg: &dive_config::ModelConfig| {
-        dive_model::bind_reachable(ir.clone(), cfg, binding).map_err(|e| rejected(format!("{e:?}")))
-    };
+    let bind = |cfg: &dive_config::ModelConfig| bind_reachable(ir.clone(), cfg, binding, cancel);
     let m = bind(cfg)?;
     let (Some(view), Some(bound)) = (&cfg.view, &m.view) else {
         return Ok((m, false));
@@ -192,6 +238,7 @@ pub(super) fn bind_viewing(
 /// When `viewed`, turns the last invariant, the view as bound, into the
 /// obligation that evaluates it.
 pub(super) fn view_obligation(
+    m: &dive_model::Model,
     ir: std::sync::Arc<Ir>,
     mut invariants: Vec<NamedExpr>,
     viewed: bool,
@@ -199,14 +246,20 @@ pub(super) fn view_obligation(
     if !viewed {
         return Ok((ir, invariants));
     }
-    let view = invariants.pop().ok_or_else(|| internal("view"))?;
+    let view = invariants
+        .pop()
+        .ok_or_else(|| internal("missing bound VIEW expression"))?;
     // The engines compare tuples of scalars only, so each component is
     // evaluated on its own.
     let mut items = Vec::new();
-    components(&ir, view.expr, 0, &mut items);
+    components(m, &ir, view.expr, 0, &mut items);
+    // Specialization may have eliminated the last partial expression.
+    if items.is_empty() {
+        return Ok((ir, invariants));
+    }
     let (ir, expr) = ir
         .with_self_equalities(&items)
-        .ok_or_else(|| internal("view"))?;
+        .ok_or_else(|| internal("cannot construct the VIEW definedness check"))?;
     invariants.push(NamedExpr {
         name: VIEW_OBLIGATION.into(),
         expr,
@@ -216,26 +269,37 @@ pub(super) fn view_obligation(
 
 /// The expressions that evaluating `e` evaluates, through tuples, records and
 /// definitions without parameters, leaving out variables and literals.
-fn components(ir: &Ir, e: ExprId, depth: usize, out: &mut Vec<ExprId>) {
+fn components(m: &dive_model::Model, ir: &Ir, e: ExprId, depth: usize, out: &mut Vec<ExprId>) {
     use dive_ir::{Expr, OpRef};
     match ir.expr(e) {
         Expr::Var { primed: false, .. } | Expr::Bool(_) | Expr::Num(_) | Expr::Str(_) => {}
         Expr::Tuple(items) => {
             for &item in items {
-                components(ir, item, depth + 1, out);
+                components(m, ir, item, depth + 1, out);
             }
         }
         Expr::Record(fields) => {
             for field in fields {
-                components(ir, field.value, depth + 1, out);
+                components(m, ir, field.value, depth + 1, out);
             }
         }
         Expr::Def(d)
         | Expr::Apply {
             callee: OpRef::Def(d),
             ..
-        } if depth < 64 && ir.def(*d).std.is_none() && ir.def(*d).params.is_empty() => {
-            components(ir, ir.def(*d).body, depth + 1, out);
+        } if ir.def(*d).params.is_empty() => {
+            // The exported IR already contains the redirected body in
+            // the original slot. Value assignments live in the evaluator
+            // instead, and their original bodies must never be visited.
+            let target = m.evaluator.redirected(*d);
+            if !m.evaluator.is_value_override(target) {
+                let def = ir.def(*d);
+                if depth < 64 && def.std.is_none() {
+                    components(m, ir, def.body, depth + 1, out);
+                } else {
+                    out.push(e);
+                }
+            }
         }
         _ => out.push(e),
     }
@@ -304,4 +368,50 @@ pub(super) fn check_features(m: &dive_model::Model, temporal: bool) -> Result<()
         return Err(unsupported(reason.feature.clone()));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arc, AtomicBool, ExportError, Ordering, bind_reachable};
+
+    #[test]
+    fn supervised_binding_polls_without_forcing_unused_constants()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let source = r"---- MODULE Startup ----
+EXTENDS Naturals
+VARIABLE x
+Unused == {i \in 1..250 : i * i > 11}
+Used == {i \in 1..200 : i < 20}
+Init == x \in Used
+Next == x' = x
+====";
+        let sema = dive_sema::analyze_source("Startup.tla", source, &dive_sema::Options::default());
+        let ir = super::super::lower(&sema)?;
+        let cfg = dive_config::parse_with("INIT Init\nNEXT Next\n", dive_config::Options::dive())
+            .into_config()
+            .ok_or("invalid config")?;
+        for options in [
+            dive_model::BindOptions::dive(),
+            dive_model::BindOptions::tlc(),
+        ] {
+            let flag = Arc::new(AtomicBool::new(true));
+            let stopped = bind_reachable(ir.clone(), &cfg, &options, Some(&flag));
+            assert!(
+                matches!(stopped, Err(ExportError::Limit { message }) if message == "binding interrupted")
+            );
+            flag.store(false, Ordering::Relaxed);
+            let bound = bind_reachable(ir.clone(), &cfg, &options, Some(&flag))?;
+            let plain = bind_reachable(ir.clone(), &cfg, &options, None)?;
+            assert!(
+                plain
+                    .unevaluated_constants
+                    .iter()
+                    .any(|&id| plain.ir.def(id).name == "Unused")
+            );
+            assert_eq!(plain.unevaluated_constants, bound.unevaluated_constants);
+            assert_eq!(plain.output, bound.output);
+            assert_eq!(plain.actions.len(), bound.actions.len());
+        }
+        Ok(())
+    }
 }

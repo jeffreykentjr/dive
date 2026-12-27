@@ -253,10 +253,50 @@ fn a_written_predicate_of_the_reached_states_verifies() -> Checked {
     let (status, row) = Folder::run(&verifying)?;
     assert_eq!(status, Status::Success, "{row:?}");
     assert_eq!(text(&row, "proof"), "inductive-safety", "{row:?}");
+    verifying.budget.image_threads = 4;
+    let (status, row) = Folder::run(&verifying)?;
+    assert_eq!(row.get("workers_used"), Some(&Json::from(1_u64)));
+    assert_eq!(status, Status::Success, "{row:?}");
     Ok(())
 }
 
-/// The routes that read the bound effects as exact keep the bind's refusal.
+/// Inferring a single scalar alphabet cannot represent an integer
+/// together with FALSE. Only expansion of the excluded row emits FALSE.
+#[test]
+fn compiled_checks_the_source_of_an_unrepresentable_successor() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+TypeOK == x \in 0..2
+Keep == x # 2
+Safe == x # 1
+Init == x \in {0, 2}
+Next == x' = IF x = 2 THEN FALSE ELSE 1 - x
+====";
+    let cfg = format!("{CFG}INVARIANT TypeOK\n");
+    let kept = format!("{cfg}CONSTRAINT Keep\n");
+    let ok = Folder::new("packed-excluded", module, &kept)?;
+    let (status, row) = ok.check(Strategy::compiled(1))?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    for (key, expected) in [("distinct", 2_u64), ("generated", 4), ("depth", 2)] {
+        assert_eq!(row.get(key), Some(&Json::from(expected)), "{row:?}");
+    }
+    let bad = Folder::new(
+        "packed-excluded-mutant",
+        module,
+        &format!("{kept}INVARIANT Safe\n"),
+    )?;
+    let (status, row) = bad.check(Strategy::compiled(1))?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(row.get("depth"), Some(&Json::from(2_u64)));
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    bad.replay()?;
+    let live = Folder::new("packed-included", module, &cfg)?;
+    refused(live.check(Strategy::compiled(1))?, REACHED);
+    Ok(())
+}
+
+/// Inference still answers a model when it can represent every successor.
 #[test]
 fn routes_that_read_effects_as_exact_keep_the_refusal() -> Checked {
     let folder = Folder::new("exact", UNREACHED, &format!("{CFG}INVARIANT Safe TypeOK\n"))?;
@@ -275,6 +315,10 @@ fn routes_that_read_effects_as_exact_keep_the_refusal() -> Checked {
     let (status, row) = Folder::run(&proof)?;
     assert_eq!(status, Status::Success, "{row:?}");
     assert_eq!(text(&row, "layout"), "inferred", "{row:?}");
+    proof.budget.image_threads = 4;
+    let (status, row) = Folder::run(&proof)?;
+    assert_eq!(row.get("workers_used"), Some(&Json::from(1_u64)));
+    assert_eq!(status, Status::Success, "{row:?}");
     Ok(())
 }
 
@@ -325,6 +369,54 @@ fn a_record_layout_keeps_the_whole_values_route() -> Checked {
     for key in ["distinct", "generated", "depth"] {
         assert_eq!(bits.get(key), row.get(key), "{key}: {bits:?}");
     }
+    Ok(())
+}
+
+#[test]
+fn serial_routes_report_one_worker_when_more_are_requested() -> Checked {
+    let cfg = format!("{CFG}INVARIANT TypeOK\n");
+    let records = Folder::new("serial", RECORD, &cfg)?;
+    let bits = Folder::new("adaptive", UNREACHED, &format!("{cfg}INVARIANT Safe\n"))?;
+    for width in [1, 4] {
+        let expected = (width > 1).then(|| Json::from(1_u64));
+        let mut request = records.request(Strategy::Symbolic);
+        request.budget.image_threads = width;
+        let (status, row) = Folder::run(&request)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(text(&row, "encoding"), "whole-values");
+        assert_eq!(row.get("workers_used"), expected.as_ref());
+
+        let mut request = bits.request(Strategy::Symbolic);
+        request.budget.image_threads = width;
+        let (status, row) = Folder::run(&request)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert!(row.get("workers_used").is_none(), "{row:?}");
+        request.mode = Mode::ProveInductive;
+        let (status, row) = Folder::run(&request)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(row.get("workers_used"), expected.as_ref());
+    }
+    let mutant = RECORD.replace("====", "Safe == r.s # \"b\"\n====");
+    let violation = Folder::new("serial-failure", &mutant, &format!("{cfg}INVARIANT Safe\n"))?;
+    let mut request = violation.request(Strategy::Symbolic);
+    request.budget.image_threads = 4;
+    let (status, row) = Folder::run(&request)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(text(&row, "encoding"), "whole-values");
+    assert_eq!(row.get("workers_used"), Some(&Json::from(1_u64)));
+    violation.replay()
+}
+
+#[test]
+fn automatic_symbolic_search_is_serial() -> Checked {
+    let source = UNREACHED.replace("x # 2", "x < 2");
+    let folder = Folder::new("serial-auto", &source, &format!("{CFG}INVARIANT TypeOK\n"))?;
+    let mut request = folder.request(Strategy::auto(4));
+    request.trace = None;
+    let (status, row) = Folder::run(&request)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "strategy"), "symbolic");
+    assert_eq!(row.get("workers_used"), Some(&Json::from(1_u64)));
     Ok(())
 }
 
@@ -410,5 +502,79 @@ Next == UNCHANGED r
             mutant.replay()?;
         }
     }
+    Ok(())
+}
+
+#[test]
+fn a_singleton_boolean_guards_a_broadcast_outside_the_declared_type() -> Checked {
+    let source = include_str!(
+        "../../../conformance/corpus/symbolic-except/specifications/EarlyBroadcast/EarlyBroadcast.tla"
+    ).replace("EarlyBroadcast", "Model");
+    let cfg = include_str!(
+        "../../../conformance/corpus/symbolic-except/specifications/EarlyBroadcast/EarlyBroadcast.cfg"
+    );
+    let folder = Folder::new("early-broadcast", &source, cfg)?;
+    for strategy in [
+        Strategy::Symbolic,
+        Strategy::symbolic_path(vec![1], None, PathReceipt::default()),
+    ] {
+        let (status, row) = folder.check(strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("depth"), Some(&Json::from(2_u64)));
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        assert_eq!(
+            row.get("ending")
+                .and_then(|end| end.get("name"))
+                .and_then(Json::as_str),
+            Some("TypeInv")
+        );
+        folder.replay()?;
+    }
+    // With the guard closed, the assignment is unreachable.
+    let closed = source.replace("{TRUE}", "{FALSE}");
+    let folder = Folder::new("closed-broadcast", &closed, cfg)?;
+    folder.agrees()?;
+    Ok(())
+}
+
+#[test]
+fn different_set_sizes_decide_an_offer_even_with_unrelated_elements() -> Checked {
+    let source = include_str!(
+        "../../../conformance/corpus/compiled-inferred-layout/specifications/MixedOffer/MixedOffer.tla"
+    ).replace("MixedOffer", "Model");
+    let cfg = include_str!(
+        "../../../conformance/corpus/compiled-inferred-layout/specifications/MixedOffer/MixedOffer.cfg"
+    );
+    let folder = Folder::new("mixed-offer", &source, cfg)?;
+    for strategy in [
+        Strategy::Symbolic,
+        Strategy::symbolic_path(vec![1], None, PathReceipt::default()),
+    ] {
+        let (status, row) = folder.check(strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("depth"), Some(&Json::from(2_u64)));
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        assert_eq!(
+            row.get("ending")
+                .and_then(|end| end.get("name"))
+                .and_then(Json::as_str),
+            Some("TypeOK")
+        );
+        folder.replay()?;
+    }
+    let valid = Folder::new("empty-offer", &source.replace("{{}}", "{}"), cfg)?;
+    valid.agrees()?;
+    // A singleton containing the empty set cannot be compared with
+    // a singleton containing a string. Both have the same cardinality.
+    let singleton = source.replace(r#"{"a", "b"}"#, r#"{"a"}"#);
+    let invalid = Folder::new("invalid-offer", &singleton, cfg)?;
+    refused(
+        invalid.check(Strategy::symbolic_path(
+            vec![1],
+            None,
+            PathReceipt::default(),
+        ))?,
+        "incomparable finite values",
+    );
     Ok(())
 }

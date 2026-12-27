@@ -49,9 +49,9 @@ fn check(
         .revisions
         .first()
         .ok_or_else(|| Error::Bug("a check without a revision".to_owned()))?;
-    let input = smt_input(revision, request.profile()).map_err(|error: ExportError| {
-        Error::refusal(format!("Dive frontend: {}", error.message()))
-    })?;
+    let input = smt_input(revision, request.profile(), request.budget.cancel.as_ref()).map_err(
+        |error: ExportError| Error::refusal(format!("Dive frontend: {}", error.message())),
+    )?;
     let system = dive_symbolic::lower::lower(&input)
         .map_err(|unsupported| Error::refusal(format!("smt: {}", unsupported.detail)))?;
     let check = Check {
@@ -181,10 +181,12 @@ impl Check<'_> {
             variables,
             ending,
         };
-        let trace = validate::candidate(self.revision, trace.to_json());
-        if let Err(report) =
-            validate::validate_trace(self.revision, &trace, Replay::of(self.request.profile()))
-        {
+        let mut trace = validate::candidate(self.revision, trace.to_json());
+        if let Err(report) = validate::generated(
+            self.revision,
+            &mut trace,
+            Replay::of(self.request.profile()),
+        ) {
             return Err(Error::Bug(format!(
                 "{}{}",
                 validate::FAILED,
@@ -294,12 +296,12 @@ mod as_written_tests {
         std::fs::write(
             &module,
             format!(
-                "---- MODULE Case ----\nEXTENDS Integers, FiniteSets\nVARIABLE x\n\
+                "---- MODULE Case ----\nEXTENDS Integers, FiniteSets, Sequences\nVARIABLE x\n\
                  {definitions}\nInit == x = 0\nNext == x' = x\n====\n"
             ),
         )?;
         std::fs::write(&config, format!("INIT Init\nNEXT Next\n{lines}\n"))?;
-        let input = smt_input(&Revision::new(&module, &config), Profile::Default)
+        let input = smt_input(&Revision::new(&module, &config), Profile::Default, None)
             .unwrap_or_else(|error| panic!("{}", error.message()));
         std::fs::remove_dir_all(folder)?;
         let system = dive_symbolic::lower::lower(&input)
@@ -339,7 +341,7 @@ Inv == <<"a">> \in {<<{}>>, <<"a">>}
         revision.predicates.next = Some("Step".to_owned());
         revision.no_deadlock = true;
         revision.module_paths.push(modules);
-        let input = smt_input(&revision, Profile::Default)
+        let input = smt_input(&revision, Profile::Default, None)
             .unwrap_or_else(|error| panic!("{}", error.message()));
         std::fs::remove_dir_all(folder)?;
         assert!(!input.check_deadlock);
@@ -352,6 +354,28 @@ Inv == <<"a">> \in {<<{}>>, <<"a">>}
                 .iter()
                 .any(|q| q.question == Question::Fault)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn smt_keeps_closed_arithmetic_and_sequence_substitutions() -> std::io::Result<()> {
+        for (number, (body, value)) in [
+            ("D == 2^3", "8"),
+            (r"D == <<1>> \o <<2>>", "<<1,2>>"),
+            (
+                "RECURSIVE R(_)\nR(n) == IF n=0 THEN 1 ELSE n+R(n-1)\nD == R(2)",
+                "4",
+            ),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let definitions = format!("CONSTANT C\n{body}\nInv == C = {value} /\\ x >= 0");
+            assert!(
+                !faults(100 + number, &definitions, "CONSTANT C <- D\nINVARIANT Inv")?,
+                "{body}"
+            );
+        }
         Ok(())
     }
 

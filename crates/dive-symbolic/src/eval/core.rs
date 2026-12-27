@@ -17,7 +17,7 @@
 //!
 //! | Python | Refusal |
 //! |---|---|
-//! | `int(x)` of a numeral that is not decimal (`\hFF`) | `number literal outside decimal digits: <text>` |
+//! | `int(x)` of a base-prefixed numeral (`\hFF`) | none, IR lowering supplies its exact decimal digits |
 //! | an operator passed as an argument (`a["Expr"]`) | `operator argument` |
 //! | a primed variable read before it is assigned | `primed state read before assignment: <name>` |
 //! | a state variable the layout does not hold | `state read outside the layout: <name>` |
@@ -48,7 +48,9 @@ use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
 use crate::eval::comprehension::{Checkpoint, read_or_defer};
+use crate::eval::families::sets::{align_sets, set_operand, subset_operand};
 use crate::eval::named_sets;
+use crate::eval::queries::reads_successor;
 use crate::input::Profile;
 use crate::model::{
     Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
@@ -69,8 +71,7 @@ pub const BINDING_LIMIT: u128 = 100_000;
 /// A refusal of a numeral that is not decimal and of an integer outside the
 /// profile's range ([`ops::integer`]).
 pub fn num(cx: &mut Cx<'_>, text: &str) -> Result<Value, Error> {
-    // Python's `int(x)`: the lowering keeps `\b`, `\o` and `\h` numerals as
-    // written, and `int` rejects them.
+    // Reject malformed numerals in a supplied IR document.
     let value = if !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()) {
         num_bigint::BigInt::parse_bytes(text.as_bytes(), 10)
     } else {
@@ -174,6 +175,9 @@ pub fn prime(
     result
 }
 
+/// What the refusal of a primed variable read before its assignment says.
+pub const FREE_PRIME: &str = "primed state read before assignment";
+
 /// The refusal of `e'` reading an operator argument, `LET` value or `@`
 /// bound outside it to a value of the current state.
 pub const STALE_PRIME: &str = "prime of an operator argument or LET value bound outside it";
@@ -201,7 +205,7 @@ pub fn stale(cx: &Cx<'_>, expr: ExprId, before: u64) -> bool {
 /// Inside `e'`, the refusal of a binding made outside it to a value of the
 /// current state; outside, a count of the read, so that a binding read from
 /// it is stale too.
-fn read_stale(cx: &mut Cx<'_>, stale: bool) -> Result<(), Error> {
+pub(super) fn read_stale(cx: &mut Cx<'_>, stale: bool) -> Result<(), Error> {
     if stale {
         require(!cx.model.priming, STALE_PRIME)?;
         cx.model.stale_reads = cx.model.stale_reads.wrapping_add(1);
@@ -232,13 +236,14 @@ pub fn local(
         .frame(local.up)
         .ok_or_else(|| Error::refusal("captured local"))?;
     read_stale(cx, frame.is_stale(local.slot))?;
-    if let Some(value) = frame.locals.get(&local.slot) {
-        return Ok(value.clone());
+    if let Some(lazy) = frame.deferred(local.slot, cx.model.query) {
+        return force(cx, &lazy, assigned);
     }
-    let Some(lazy) = frame.lazy(local.slot) else {
-        return Err(Error::refusal("unbound local"));
-    };
-    force(cx, &lazy, assigned)
+    frame
+        .locals
+        .get(&local.slot)
+        .cloned()
+        .ok_or_else(|| Error::refusal("unbound local"))
 }
 
 /// A lazy `LET` value read under the current context, or its earlier
@@ -336,6 +341,9 @@ pub fn apply(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
+    if let Some(comparison) = env.comparison(op) {
+        return super::numeric::apply_std(cx, comparison, args, env, assigned);
+    }
     let (bound, through) = callee(cx, op, env)?;
     // A configured value replaces the definition, also where it is applied
     // by name: the root module's `Nat` beside an `INSTANCE` copy of it.
@@ -379,10 +387,14 @@ pub(crate) fn named_recursion<T>(
     if !reason.starts_with("expression nesting exceeds") {
         return result;
     }
-    Err(Error::refusal(format!(
+    Err(Error::refusal(recursion_limit(cx, def)))
+}
+
+fn recursion_limit(cx: &Cx<'_>, def: DefId) -> String {
+    format!(
         "RECURSIVE operator {} does not end within the depth limit",
         cx.ir.def(def).name
-    )))
+    )
 }
 
 /// The operator an operator names, with the frame it encloses: a user
@@ -551,23 +563,26 @@ fn call_frame(
                         frame.mark_stale(Slot(slot), stale(cx, *expr, before));
                         match value {
                             Some(value) => {
+                                if reads_successor(cx, *expr, env) {
+                                    let source = Lazy::new(*expr, env.clone());
+                                    frame.bind_source(Slot(slot), source, cx.model.query);
+                                }
                                 frame.locals.insert(Slot(slot), value);
                             }
                             // TLC reads an argument where the body uses it.
                             None => frame.bind_lazy(Slot(slot), Lazy::new(*expr, env.clone())),
                         }
                     }
-                    // A user definition, a `LAMBDA` or a parameter passed on is
-                    // bound with the frame it encloses; any other operator argument
-                    // is refused.
-                    Arg::Op {
-                        op: op @ (OpRef::Def(_) | OpRef::Param(_)),
-                        ..
-                    } => {
-                        let (bound, _) = callee(cx, op, env)?;
-                        operators.insert(Slot(slot), bound);
+                    Arg::Op { op, .. } => {
+                        if let Some(comparison) = env.comparison(op) {
+                            frame.bind_comparison(Slot(slot), comparison);
+                        } else if matches!(op, OpRef::Def(_) | OpRef::Param(_)) {
+                            let (bound, _) = callee(cx, op, env)?;
+                            operators.insert(Slot(slot), bound);
+                        } else {
+                            return Err(Error::refusal("operator argument"));
+                        }
                     }
-                    Arg::Op { .. } => return Err(Error::refusal("operator argument")),
                 }
             }
             Ok(())
@@ -1119,6 +1134,19 @@ pub fn set_enum(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
+    let set = literal_members(cx, items, env, assigned)?;
+    ops::comparable_elements(&[&set.items])?;
+    Ok(set.into())
+}
+
+/// Evaluate every expression of a literal before comparing its members.
+/// A graph product with an empty factor needs no such comparisons.
+pub(super) fn literal_members(
+    cx: &mut Cx<'_>,
+    items: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Members, Error> {
     let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
     for &item in items {
         let mut member = eval::eval(cx, item, env, assigned)?;
@@ -1137,8 +1165,7 @@ pub fn set_enum(
             out.insert(key.clone(), merged);
         }
     }
-    ops::comparable([out.keys()])?;
-    Ok(Members::new(out, Enumeration::Reducible).into())
+    Ok(Members::new(out, Enumeration::Reducible))
 }
 
 /// `@` inside an `EXCEPT` update (`ExceptAt`): the `@` of the frame that
@@ -1622,7 +1649,30 @@ pub fn junction(
             break;
         }
         let value = ops::narrowed(cx, &before, |cx| eval::eval(cx, item, env, assigned))?;
-        let value = dialect::boolean(cx, &value)?;
+        let value = match dialect::boolean(cx, &value) {
+            // A non-Boolean scalar in an expression fails exactly where
+            // this operand is read. An IF arm may comprise only such
+            // states, none of them reachable. Give it no scalar choices
+            // there, so selecting the other arm cannot introduce a
+            // spurious Boolean into an integer assignment.
+            Err(Error::Refusal(reason))
+                if !cx.action_formula
+                    && cx.model.deferring.is_some()
+                    && cx.context.is_some()
+                    && let Value::Atom(atom) = &value
+                    && !atom.0.is_empty()
+                    && atom.0.keys().all(|key| !matches!(key, Key::Bool(_))) =>
+            {
+                ops::partial(cx, &before, &reason)?;
+                if cx.manager.is_true(&before) {
+                    return Ok(Atom::default().into());
+                }
+                // Where the earlier items short-circuit, the result is
+                // already determined. All other rows carry the failure.
+                return Ok(Value::Bool(result));
+            }
+            read => read?,
+        };
         result = if conjunction {
             cx.manager.and(&result, &value)?
         } else {
@@ -1748,7 +1798,29 @@ pub fn if_then_else(
     }
     let then = ops::narrowed(cx, &condition, |cx| eval::eval(cx, then, env, assigned))?;
     let otherwise = cx.manager.not(&condition)?;
-    let other = ops::narrowed(cx, &otherwise, |cx| eval::eval(cx, other, env, assigned))?;
+    let other = ops::narrowed(cx, &otherwise, |cx| {
+        let result = eval::eval(cx, other, env, assigned);
+        // A recursive descent can loop on a graph allowed by the layout
+        // but never reached. Give an unresolved call no scalar alternatives.
+        // Its entire guard remains a refusal if reached, even when the
+        // surrounding operation would discard the result.
+        if let Err(Error::Refusal(reason)) = &result
+            && cx.model.deferring.is_some()
+            && matches!(then, Value::Atom(_))
+            && let Expr::Apply {
+                callee: OpRef::Def(def),
+                ..
+            } = cx.ir.expr(other)
+            && Some(*def) == env.unrolling
+            && *reason == recursion_limit(cx, *def)
+        {
+            let reached = cx.manager.constant(true);
+            ops::partial(cx, &reached, reason)?;
+            return Ok(Atom::default().into());
+        }
+        result
+    })?;
+    let (then, other) = align_sets(cx, then, other)?;
     ops::select(cx, &condition, &then, &other)
 }
 
@@ -2195,6 +2267,79 @@ fn pointwise_membership(
     }
 }
 
+/// A function on 1..n is a tuple when the candidates are tuples.
+/// In the TLC profile even an empty product may first compare a
+/// component against an earlier factor. Check those in order, or
+/// keep the ordinary refusal if the factors are no longer available.
+fn finite_membership(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    space: &Value,
+    expr: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    if let (Value::Function(_), Value::Members(set)) = (value, space)
+        && set
+            .items
+            .keys()
+            .all(|k| matches!(k, Key::Tuple(_) | Key::Padding(_)))
+    {
+        if set.tuple_required.is_some() && set.items.is_empty() {
+            if let Expr::Cartesian(factors) = &eval::node(cx.ir, expr)?.expr {
+                return product_membership(cx, value, expr, factors, env, assigned);
+            }
+        } else {
+            let tuple = super::records::tuple_of(cx, value.clone())?;
+            if let Value::Atom(atom) = &tuple
+                && let Expr::Cartesian(axes) = &eval::node(cx.ir, expr)?.expr
+                && let Err(Error::Refusal(reason)) =
+                    ops::comparable([atom.0.keys(), set.items.keys()])
+            {
+                if set.tuple_required.is_some() {
+                    return ordered_components(cx, &tuple, axes, env, assigned);
+                }
+                // In the default profile an empty product has no members,
+                // even if comparing a component would be unspecified.
+                let present = cx.manager.any(set.items.values())?;
+                ops::partial(cx, &present, &reason)?;
+                return Ok(cx.manager.constant(false));
+            }
+            return ops::contains(cx, &tuple, space);
+        }
+    }
+    ops::contains(cx, value, space)
+}
+
+/// TLC compares each component only after the earlier ones matched.
+/// The product itself has already been constructed, so even a skipped
+/// axis has incurred its construction checks.
+fn ordered_components(
+    cx: &mut Cx<'_>,
+    tuple: &Value,
+    operands: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    let factors = operands
+        .iter()
+        .map(|&axis| eval::eval(cx, axis, env, assigned))
+        .collect::<Result<Vec<_>, _>>()?;
+    super::sequences::membership(cx, tuple, Some(factors.len()), &mut |cx, index, item| {
+        let axis = factors
+            .get(index)
+            .ok_or_else(|| Error::Bug("a component past the product".to_owned()))?;
+        if let (Value::Atom(atom), Value::Members(set)) = (item, axis)
+            && let Err(Error::Refusal(reason)) = ops::comparable([atom.0.keys(), set.items.keys()])
+        {
+            let bad = cx.manager.constant(true);
+            ops::partial(cx, &bad, &reason)?;
+            return Ok(cx.manager.constant(false));
+        }
+        ops::contains(cx, item, axis)
+    })
+}
+
 /// Whether `value` is a tuple of one component from each of `factors`, the
 /// operands of the product `set`.
 fn product_membership(
@@ -2243,6 +2388,31 @@ fn subset_by_member(
     Ok(Value::Bool(inside))
 }
 
+/// Nonempty domains and ranges can both be recovered from a function
+/// set. Every member has the given domain, and each range element occurs
+/// in a constant function. Neither inference is valid in general for an
+/// empty operand, so require nonemptiness in every valuation.
+fn equal_values(cx: &mut Cx<'_>, a: &Value, b: &Value) -> Result<Bdd, Error> {
+    let (Value::FunctionSpace(left), Value::FunctionSpace(right)) = (a, b) else {
+        return dialect::same(cx, a, b);
+    };
+    for set in [&left.domain, &left.codomain, &right.domain, &right.codomain] {
+        let Value::Members(members) = set else {
+            return Err(Error::refusal(
+                "function set equality needs explicit member sets",
+            ));
+        };
+        let present = cx.manager.any(members.items.values())?;
+        require(
+            cx.manager.is_true(&present),
+            "function set equality needs nonempty domains and ranges",
+        )?;
+    }
+    let domains = dialect::same(cx, &left.domain, &right.domain)?;
+    let ranges = dialect::same(cx, &left.codomain, &right.codomain)?;
+    cx.manager.and(&domains, &ranges)
+}
+
 /// `BOOLEAN`, `=`, `/=`, `\in`, `\notin`, `\subseteq`, `\cup`, `\cap`, `\`,
 /// `SUBSET` and `DOMAIN` (`Builtin`). The first operand is evaluated before the
 /// arity of the operator is checked, the second after. Membership in `Nat`
@@ -2289,7 +2459,7 @@ pub fn builtin(
     };
     let a = read(cx, first)?;
     if op == BuiltinOp::PowerSet {
-        return Ok(Value::powerset(a));
+        return Ok(Value::powerset(set_operand(cx, a)?));
     }
     if op == BuiltinOp::Domain && rest.is_empty() {
         return super::domain::domain(cx, &a);
@@ -2314,12 +2484,15 @@ pub fn builtin(
         }));
     }
     if op == BuiltinOp::Subseteq && by_member(cx, second, Some(env))? {
+        let a = subset_operand(cx, &a)?;
         return subset_by_member(cx, &a, second, env, assigned);
     }
     let b = read(cx, second)?;
     match op {
         BuiltinOp::Eq | BuiltinOp::Neq => {
-            let equal = dialect::same(cx, &a, &b)?;
+            let (a, b) = align_sets(cx, a, b)?;
+            let result = equal_values(cx, &a, &b);
+            let equal = ops::source_comparison(cx, result, &a, &b, false)?;
             if op == BuiltinOp::Eq {
                 Ok(Value::Bool(equal))
             } else {
@@ -2327,41 +2500,57 @@ pub fn builtin(
             }
         }
         BuiltinOp::In | BuiltinOp::NotIn => {
-            let inside = ops::contains(cx, &a, &b)?;
+            let b = set_operand(cx, b)?;
+            let a = if matches!(b, Value::PowerSet(_)) {
+                set_operand(cx, a)?
+            } else {
+                a
+            };
+            let result = finite_membership(cx, &a, &b, second, env, assigned);
+            let inside = ops::source_comparison(cx, result, &a, &b, true)?;
             if op == BuiltinOp::In {
                 Ok(Value::Bool(inside))
             } else {
                 Ok(Value::Bool(cx.manager.not(&inside)?))
             }
         }
-        BuiltinOp::Subseteq => Ok(Value::Bool(ops::subset(cx, &a, &b)?)),
-        BuiltinOp::Cup | BuiltinOp::Cap | BuiltinOp::SetMinus => {
-            let (Value::Members(left), Value::Members(right)) = (&a, &b) else {
-                return Err(Error::refusal("set operation kind"));
-            };
-            ops::comparable([left.items.keys(), right.items.keys()])?;
-            let absent = cx.manager.constant(false);
-            let mut items = OrderedMap::new();
-            for key in ops::merged_keys(&left.items, &right.items) {
-                let u = left.items.get(key).unwrap_or(&absent);
-                let v = right.items.get(key).unwrap_or(&absent);
-                let when = match op {
-                    BuiltinOp::Cup => cx.manager.or(u, v)?,
-                    BuiltinOp::Cap => cx.manager.and(u, v)?,
-                    _ => {
-                        let outside = cx.manager.not(v)?;
-                        cx.manager.and(u, &outside)?
-                    }
-                };
-                items.insert(key.clone(), when);
-            }
-            let enumeration = if cx.model.reading_init || cx.model.enumerating {
-                set_enumeration(cx, op, left, right)?
-            } else {
-                Enumeration::Unproved
-            };
-            Ok(Members::new(items, enumeration).into())
+        BuiltinOp::Subseteq => {
+            let a = subset_operand(cx, &a)?;
+            let b = subset_operand(cx, &b)?;
+            Ok(Value::Bool(ops::subset(cx, &a, &b)?))
         }
+        BuiltinOp::Cup | BuiltinOp::Cap | BuiltinOp::SetMinus => set_operation(cx, op, &a, &b),
         _ => Err(Error::refusal(format!("IR builtin {}", builtin_name(op)))),
     }
+}
+
+/// Combine two sets pointwise, preserving their enumeration where needed.
+fn set_operation(cx: &mut Cx<'_>, op: BuiltinOp, a: &Value, b: &Value) -> Result<Value, Error> {
+    let (Value::Members(left), Value::Members(right)) =
+        (subset_operand(cx, a)?, subset_operand(cx, b)?)
+    else {
+        return Err(Error::refusal("set operation kind"));
+    };
+    ops::check_members(cx, &left, &right, false)?;
+    let absent = cx.manager.constant(false);
+    let mut items = OrderedMap::new();
+    for key in ops::merged_keys(&left.items, &right.items) {
+        let u = left.items.get(key).unwrap_or(&absent);
+        let v = right.items.get(key).unwrap_or(&absent);
+        let when = match op {
+            BuiltinOp::Cup => cx.manager.or(u, v)?,
+            BuiltinOp::Cap => cx.manager.and(u, v)?,
+            _ => {
+                let outside = cx.manager.not(v)?;
+                cx.manager.and(u, &outside)?
+            }
+        };
+        items.insert(key.clone(), when);
+    }
+    let enumeration = if cx.model.reading_init || cx.model.enumerating {
+        set_enumeration(cx, op, &left, &right)?
+    } else {
+        Enumeration::Unproved
+    };
+    Ok(Members::new(items, enumeration).into())
 }

@@ -46,7 +46,10 @@ pub fn enabled(
         assigned: &empty,
         action_conjunct: false,
     };
-    dialect::branches(cx, &call, &mut |cx, mut guard, values| {
+    // Bindings that read the successor are read again in here
+    // ([`crate::eval::queries`]).
+    cx.model.query += 1;
+    let walked = dialect::branches(cx, &call, &mut |cx, mut guard, values| {
         if let Some(sub) = sub {
             let same = step_box::unchanged(cx, sub, env, values)?;
             let changed = cx.manager.not(&same)?;
@@ -54,6 +57,8 @@ pub fn enabled(
         }
         out = cx.manager.or(&out, &guard)?;
         Ok(())
-    })?;
+    });
+    cx.model.query -= 1;
+    walked?;
     Ok(out)
 }

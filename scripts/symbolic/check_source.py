@@ -264,8 +264,12 @@ Next == \E unused \in Color : current' = prior /\ prior' = current
         ring.write_text(original)
         # The declared bounds are a storage proposal, never an implicit constraint.
         ring.write_text(ring.read_text().replace("current' = prior", "current' = {prior}"))
-        (refused,) = run(ring, config, "--type-invariant", "Bounds", code=2)
-        assert refused["verdict"] == "unsupported" and "scalar assignment" in refused["reason"]
+        (escaped,) = run(ring, config, "--type-invariant", "Bounds", code=1)
+        ordinary = explicit(ring, config)
+        assert escaped["verdict"] == ordinary["verdict"] == "invariant-violation"
+        assert escaped["ending"] == {"kind": "invariant", "name": "Bounds"}
+        assert ordinary["property"] == "Bounds" and escaped["trace_validated"]
+        assert escaped["depth"] == ordinary["statistics"]["depth"] == 2
         # Declared types cannot constrain an otherwise unbound initial variable.
         ring.write_text(
             original.replace("current = First", r"current = IF current \in Color THEN First ELSE current")

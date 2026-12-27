@@ -22,7 +22,8 @@ use dive_symbolic::{Error, Profile, StopReason};
 
 use super::request::{Replay, Revision};
 use super::validate;
-use crate::{BudgetSetting, CheckRequest, ExitConvention, Store, check_file};
+use crate::check::{FileMode, check_file_in};
+use crate::{BudgetSetting, CheckRequest, ExitConvention, Store};
 
 /// Core's report of one exact search, as `dive check --exit-codes native
 /// --output json` prints it, and the status it exits with.
@@ -48,6 +49,8 @@ pub(super) struct Finding {
 pub(super) struct SearchLimits {
     /// Time remaining in the caller, when it has a deadline.
     pub(super) time: Option<Duration>,
+    /// Maximum discovery depth when confirming a particular layer.
+    pub(super) depth: Option<u64>,
     /// The caller's cooperative stop flag.
     pub(super) cancel: Option<Arc<AtomicBool>>,
     /// Test observer that can anchor a stop to the actual Core search.
@@ -78,6 +81,7 @@ pub(super) fn search(revision: &Revision, profile: Profile) -> Result<CoreReport
         revision,
         profile,
         CoreBudget::Lifted,
+        FileMode::Ordinary,
         SearchLimits::default(),
     )
 }
@@ -88,6 +92,7 @@ fn search_within(
     revision: &Revision,
     profile: Profile,
     budget: CoreBudget,
+    mode: FileMode,
     limits: SearchLimits,
 ) -> Result<CoreReport, Error> {
     fn core_limit<T>(budget: CoreBudget) -> BudgetSetting<T> {
@@ -109,6 +114,7 @@ fn search_within(
         fp: Some(0),
         workers: Some(1),
         cancel: limits.cancel,
+        max_depth: limits.depth,
         #[cfg(test)]
         debugger: limits.observer,
         time_limit: limits
@@ -117,7 +123,14 @@ fn search_within(
         max_memory: core_limit(budget),
         ..CheckRequest::default()
     };
-    let report = check_file(&request).map_err(|error| Error::refusal(error.to_string()))?;
+    let report = check_file_in(
+        &request,
+        None,
+        mode,
+        None,
+        dive_explore::storage::InitialStates::All,
+    )
+    .map_err(|error| Error::refusal(error.to_string()))?;
     if request
         .cancel
         .as_ref()
@@ -129,6 +142,54 @@ fn search_within(
         status: report.exit_code_for(ExitConvention::Native),
         report: report.to_json_with_exit_convention(ExitConvention::Native),
     })
+}
+
+/// Check whether Core's first failure is an evaluation error at the layer
+/// that met the partial operator. A different failure or no trace leaves
+/// the refusal intact. Initial invariant errors have no trace in TLC.
+pub(super) fn reached_error(
+    revision: &Revision,
+    profile: Profile,
+    cancel: Option<Arc<AtomicBool>>,
+    layer: usize,
+) -> Result<Option<Value>, Error> {
+    // An action can already have emitted a successor before it fails.
+    // Limit the diagnostic to this layer and its emissions.
+    let terminal = u64::try_from(layer).unwrap_or(u64::MAX);
+    let checked = search_within(
+        revision,
+        profile,
+        CoreBudget::Core,
+        FileMode::Ordinary,
+        SearchLimits {
+            depth: Some(terminal.saturating_add(1)),
+            cancel,
+            ..SearchLimits::default()
+        },
+    )?;
+    let (verdict, trace) = counterexample(&checked.report);
+    if matches!(verdict, "stopped" | "resource-limit") {
+        return Err(Error::Stopped(StopReason::Budget(verdict.to_owned())));
+    }
+    if verdict != "evaluation-error" || checked.report["tlc"]["verified"] != true {
+        return Ok(None);
+    }
+    match trace {
+        Some(word) => {
+            // An action constraint is checked at the source layer, but
+            // its trace includes the emitted successor, even on a loop.
+            let emitted = word["ending"]["endpoint"]["site"] == "action-constraint";
+            if depth(word) != layer.checked_add(usize::from(emitted)) {
+                return Ok(None);
+            }
+            if validate::replay_value(revision, word, Replay::of(profile)).is_err() {
+                return Ok(None);
+            }
+        }
+        None if layer == 1 && checked.report["tlc"]["exit_status"] == 75 => {}
+        _ => return Ok(None),
+    }
+    Ok(Some(checked.report))
 }
 
 /// The verdict and trace Core reports.
@@ -167,6 +228,7 @@ pub(super) fn core_witness(
         revision,
         profile,
         CoreBudget::Lifted,
+        FileMode::Ordinary,
         SearchLimits {
             cancel,
             ..SearchLimits::default()
@@ -224,6 +286,7 @@ pub(super) fn first_failure(
         revision,
         profile,
         CoreBudget::Lifted,
+        FileMode::PropertyProof,
         SearchLimits {
             cancel,
             ..SearchLimits::default()
@@ -269,7 +332,13 @@ pub(super) fn reachable_failure(
 ) -> Result<Finding, Error> {
     // Finite induction refuses the TLC profile, so its failure is always
     // searched and replayed in the default one.
-    let checked = search_within(revision, Profile::Default, CoreBudget::Core, limits);
+    let checked = search_within(
+        revision,
+        Profile::Default,
+        CoreBudget::Core,
+        FileMode::Ordinary,
+        limits,
+    );
     checkpoint()?;
     let checked = checked?;
     let (verdict, trace) = counterexample(&checked.report);

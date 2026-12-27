@@ -3,12 +3,11 @@
 //! [`supervise`] is `check.py`'s supervisor. It runs the strategy on a
 //! thread of its own and watches the budget from the caller's thread: at
 //! the deadline, at an interrupt, or when the process has grown by more
-//! than `--max-memory` since the check began, it reports the stop at once,
-//! whatever the strategy is doing (binding, a Core search, a replay), as
-//! the supervisor kills its worker. Rows the strategy delivered before the
-//! stop stay delivered. The abandoned thread sees its cancel flag set and
-//! ends at its next poll; nothing it delivers afterwards reaches the
-//! caller.
+//! than `--max-memory` since the check began, it signals a stop at once,
+//! whether the strategy is binding a model, running Core or replaying a
+//! witness. Rows delivered before the stop stay delivered. The supervisor
+//! joins a cooperative worker and discards subsequent rows. A stalled
+//! worker cannot delay the caller indefinitely (see [`retire`]).
 //!
 //! [`limits`] gives a strategy its engine limits: the cancel hook, which
 //! fires at the deadline or when the supervisor stops, and the share of
@@ -40,6 +39,21 @@ pub(super) const TIME_LIMIT: &str = "time limit";
 
 /// How often the supervisor looks at the budget while a check runs.
 pub(super) const POLL: Duration = Duration::from_millis(5);
+
+/// Wait briefly for the worker to release its input, diagrams and other
+/// local data. The engine polls, but a blocked read or an external
+/// process need not respond to the stop flag. Never wait indefinitely
+/// for one of those, or change the reason already chosen by the caller.
+pub(super) fn retire(worker: std::thread::JoinHandle<()>) {
+    let started = Instant::now();
+    while !worker.is_finished() {
+        if started.elapsed() >= Duration::from_millis(50) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let _ = worker.join();
+}
 
 /// Bytes the native diagram manager spends on a decision node and its
 /// unique-table slot.
@@ -128,6 +142,12 @@ pub(super) fn limits(budget: &Budget) -> Result<Watch, Error> {
     let timed_out = Arc::new(AtomicBool::new(false));
     let max_memory = bounded(budget.max_memory.or_else(default_memory));
     let mut limits = Limits::default();
+    if let Some(progress) = &budget.search_progress {
+        limits = limits.with_search_progress(progress.clone());
+    }
+    if let Some(progress) = &budget.path_progress {
+        limits = limits.with_path_progress(progress.clone());
+    }
     if let Some(bytes) = max_memory {
         let share = bytes / 2;
         let nodes = usize::try_from(share / NODE_BYTES).unwrap_or(usize::MAX);
@@ -244,9 +264,10 @@ pub(super) fn default_memory() -> Option<u64> {
 pub(super) fn supervise<T: Send + 'static>(
     request: &CheckRequest,
     rows: &mut dyn FnMut(&Row),
+    report: Option<&mut dyn FnMut(&str)>,
     run: impl FnOnce(&CheckRequest, &mut dyn FnMut(&Row)) -> Result<T, Error> + Send + 'static,
 ) -> Result<T, Error> {
-    supervise_job(request.budget.clone(), rows, || {
+    supervise_job(request.budget.clone(), rows, report, || {
         let mut request = request.clone();
         Ok(move |budget, rows: &mut dyn FnMut(&Row)| {
             request.budget = budget;
@@ -260,6 +281,7 @@ pub(super) fn supervise<T: Send + 'static>(
 pub(super) fn supervise_job<T: Send + 'static, F>(
     mut budget: Budget,
     rows: &mut dyn FnMut(&Row),
+    mut report: Option<&mut dyn FnMut(&str)>,
     prepare: impl FnOnce() -> Result<F, Error>,
 ) -> Result<T, Error>
 where
@@ -282,8 +304,11 @@ where
     let run = run?;
     let stop = Arc::new(AtomicBool::new(false));
     budget.cancel = Some(Arc::clone(&stop));
+    let progress = budget.search_progress.clone();
+    let mut sampled = started;
+    let mut reported = Duration::ZERO;
     let (sender, receiver) = mpsc::channel();
-    std::thread::Builder::new()
+    let worker = std::thread::Builder::new()
         .name("dive-symbolic-check".to_owned())
         .stack_size(RECOMMENDED_STACK)
         .spawn(move || {
@@ -300,7 +325,28 @@ where
         // is delivered, as the supervisor's kill ends the worker's output.
         if let Err(reason) = monitor.check() {
             stop.store(true, Ordering::Relaxed);
+            retire(worker);
             return Err(reason);
+        }
+        if let Some(progress) = &progress
+            && sampled.elapsed() >= Duration::from_secs(1)
+        {
+            progress.request();
+            sampled = Instant::now();
+        }
+        if let Some(report) = report.as_mut() {
+            let elapsed = started.elapsed();
+            if due(elapsed, reported) {
+                reported = elapsed;
+                let layer = progress
+                    .as_ref()
+                    .and_then(dive_symbolic::search::Progress::latest);
+                report(&progress_line(
+                    elapsed,
+                    layer.as_ref(),
+                    dive_runtime::budget::resident_bytes(),
+                ));
+            }
         }
         match message {
             Ok(Message::Row(row)) => rows(&row),
@@ -313,6 +359,35 @@ where
     }
 }
 
+fn due(elapsed: Duration, reported: Duration) -> bool {
+    elapsed.saturating_sub(reported) >= Duration::from_secs(30)
+}
+
+fn progress_line(
+    elapsed: Duration,
+    sample: Option<&dive_symbolic::Json>,
+    resident: Option<u64>,
+) -> String {
+    use std::fmt::Write as _;
+    let mut line = format!("symbolic  {}s", elapsed.as_secs());
+    if let Some(sample) = sample {
+        for (key, label) in [
+            ("depth", "depth"),
+            ("path_depth", "path depth"),
+            ("admitted_states", "admitted states"),
+            ("nodes", "nodes"),
+        ] {
+            if let Some(number) = sample.get(key).and_then(dive_symbolic::Json::as_int) {
+                let _ = write!(line, "  {label} {number}");
+            }
+        }
+    }
+    if let Some(bytes) = resident {
+        let _ = write!(line, "  resident {bytes} bytes");
+    }
+    line
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -323,6 +398,35 @@ mod tests {
 
     use super::super::request::{Budget, CheckRequest, Outcome, Status, Strategy};
     use super::{limits, supervise};
+
+    #[test]
+    fn progress_uses_the_elapsed_interval_and_only_observed_metrics() {
+        use dive_symbolic::Json;
+        let zero = Duration::ZERO;
+        let tick = Duration::from_secs(30);
+        assert!(!super::due(Duration::from_millis(29_999), zero));
+        assert!(super::due(tick, zero));
+        assert!(!super::due(tick, tick));
+        assert!(super::due(tick * 2, tick));
+        assert_eq!(super::progress_line(tick, None, None), "symbolic  30s");
+        let sample = Json::object([
+            ("depth", Json::from(5_usize)),
+            ("admitted_states", Json::from(13_usize)),
+            ("nodes", Json::from(24_usize)),
+        ]);
+        assert_eq!(
+            super::progress_line(tick, Some(&sample), Some(1024)),
+            "symbolic  30s  depth 5  admitted states 13  nodes 24  resident 1024 bytes"
+        );
+        let path = Json::object([
+            ("path_depth", Json::from(0_usize)),
+            ("nodes", Json::from(4_usize)),
+        ]);
+        assert_eq!(
+            super::progress_line(tick, Some(&path), None),
+            "symbolic  30s  path depth 0  nodes 4"
+        );
+    }
 
     fn stop(watch: &super::Watch) -> Option<String> {
         let error = watch.limits().check().err()?;
@@ -424,6 +528,10 @@ mod tests {
         {
             std::thread::sleep(Duration::from_millis(1));
         }
+        // Simulate cleanup after noticing cancellation. A worker that
+        // was simply detached would still hold its request on return.
+        std::thread::sleep(Duration::from_millis(10));
+        rows(&Row::default());
         Ok(Outcome::Done(Status::Success))
     }
 
@@ -446,15 +554,18 @@ mod tests {
             time_limit: Some(Duration::from_millis(30)),
             ..Budget::default()
         };
+        let checked = request(budget);
         let result = supervise(
-            &request(budget),
+            &checked,
             &mut |row| printed.extend(row.dumps()),
+            None,
             rows_then_wait,
         );
         assert_eq!(
             result,
             Err(Error::Stopped(StopReason::Budget("time limit".to_owned())))
         );
+        assert_eq!(Arc::strong_count(&checked.budget.fallback), 1);
         assert_eq!(printed, [r#"{"verdict": "partial"}"#]);
 
         let flag = Arc::new(AtomicBool::new(false));
@@ -463,16 +574,33 @@ mod tests {
             ..Budget::default()
         };
         let mut printed = Vec::new();
+        let checked = request(budget);
         let result = supervise(
-            &request(budget),
+            &checked,
             &mut |row| {
                 printed.extend(row.dumps());
                 flag.store(true, Ordering::Relaxed);
             },
+            None,
             rows_then_wait,
         );
         assert_eq!(result, Err(Error::Stopped(StopReason::Canceled)));
+        assert_eq!(Arc::strong_count(&checked.budget.fallback), 1);
         assert_eq!(printed, [r#"{"verdict": "partial"}"#]);
+    }
+
+    #[test]
+    fn a_stalled_worker_cannot_block_a_stop() -> Result<(), Box<dyn std::error::Error>> {
+        let (release, wait) = std::sync::mpsc::channel();
+        let (done, completion) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let resumed = wait.recv_timeout(Duration::from_secs(5)).is_ok();
+            let _ = done.send(resumed);
+        });
+        super::retire(worker);
+        release.send(())?;
+        assert!(completion.recv_timeout(Duration::from_secs(5))?);
+        Ok(())
     }
 
     #[test]
@@ -481,7 +609,7 @@ mod tests {
             time_limit: Some(Duration::ZERO),
             ..Budget::default()
         };
-        let result = supervise(&request(budget), &mut |_| {}, never);
+        let result = supervise(&request(budget), &mut |_| {}, None, never);
         assert_eq!(
             result,
             Err(Error::Stopped(StopReason::Budget("time limit".to_owned())))
@@ -491,7 +619,7 @@ mod tests {
             time_limit: Some(Duration::ZERO),
             ..Budget::default()
         };
-        let result = supervise(&request(budget), &mut |_| {}, never);
+        let result = supervise(&request(budget), &mut |_| {}, None, never);
         assert_eq!(result, Err(Error::Stopped(StopReason::Canceled)));
     }
 
@@ -507,6 +635,7 @@ mod tests {
         let result = supervise(
             &request(budget),
             &mut |row| printed.extend(row.dumps()),
+            None,
             finished,
         );
         assert_eq!(result, Ok(Outcome::Done(Status::Success)));
@@ -528,7 +657,12 @@ mod tests {
         let mut checked = CheckRequest::new("M.tla".into(), "M.cfg".into(), strategy);
         checked.budget.max_memory = max_memory;
         let mut printed = Vec::new();
-        let _ = supervise(&checked, &mut |row| printed.extend(row.dumps()), memory);
+        let _ = supervise(
+            &checked,
+            &mut |row| printed.extend(row.dumps()),
+            None,
+            memory,
+        );
         printed
     }
 

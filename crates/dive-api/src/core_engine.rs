@@ -140,9 +140,9 @@ pub(crate) fn role(
     expr: ExprId,
     scope: &dive_eval::Scope,
 ) -> Result<Role, String> {
-    let substs = role_substs(model, &name, scope)?;
+    let mut substs = role_substs(model, &name, scope)?;
     let def = scope.def();
-    let slots = split_slots(model, scope, def, 0)?;
+    let slots = split_slots(model, scope, def, 0, &mut substs)?;
     // A `LET` operator or `LAMBDA` that splitting inlined runs in its own
     // frame inside the frames of its lexical parents; their split slots come
     // along, outermost first.
@@ -153,7 +153,7 @@ pub(crate) fn role(
         model.ir.def(inner).scope
     {
         up += 1;
-        outer.push((parent, split_slots(model, scope, parent, up)?));
+        outer.push((parent, split_slots(model, scope, parent, up, &mut substs)?));
         inner = parent;
     }
     outer.reverse();
@@ -174,6 +174,7 @@ fn split_slots(
     scope: &dive_eval::Scope,
     def: dive_ir::DefId,
     up: u32,
+    substs: &mut Vec<RoleSubst>,
 ) -> Result<Vec<(Slot, Value)>, String> {
     let n = model.ir.def(def).frame.len();
     let mut slots = Vec::new();
@@ -184,7 +185,23 @@ fn split_slots(
         if is_let_slot(model, def, slot) {
             continue;
         }
-        let view = model.evaluator.scope_slot(scope, LocalRef { up, slot });
+        let local = LocalRef { up, slot };
+        let view = model.evaluator.scope_slot(scope, local);
+        if matches!(view, SlotView::Other)
+            && model
+                .ir
+                .def(def)
+                .params
+                .get(i)
+                .is_some_and(|param| param.arity == 2)
+            && let Some(op) = model
+                .evaluator
+                .split_comparison(scope, local)
+                .map_err(|e| e.to_string())?
+        {
+            substs.push(RoleSubst::Comparison { def, slot, op });
+            continue;
+        }
         if let Some(v) = slot_value(model, view)? {
             slots.push((slot, v));
         }
@@ -1078,6 +1095,16 @@ fn prepare_observed(
     // From `Init` on the live counters are not provided: reading one is
     // refused rather than answered with a count the core does not keep.
     dive_runtime::run::search_counters(&host);
+    // The binder's warnings, such as a constant-level invariant's. They are
+    // not diagnostics that keep a run off the shortcuts below.
+    let warnings = model
+        .output
+        .iter()
+        .filter_map(|m| match m {
+            dive_model::Message::Warning { code, message } => Some((code.code(), message.clone())),
+            dive_model::Message::Print(_) => None,
+        })
+        .collect();
     if let Some(v) = assumed {
         // Output printed while evaluating the ASSUMEs has an order the core
         // does not reproduce, so the core does not report it.
@@ -1091,7 +1118,9 @@ fn prepare_observed(
         } else {
             v
         };
-        return Err(early(result(v, options, ir)));
+        let mut failure = result(v, options, ir);
+        failure.warnings = warnings;
+        return Err(early(failure));
     }
     // What the binder printed at start-up (constant definitions, then the
     // ASSUMEs) comes first.
@@ -1104,16 +1133,6 @@ fn prepare_observed(
         })
         .collect();
     startup.extend(model.take_output());
-    // The binder's warnings, such as a constant-level invariant's. They are
-    // not diagnostics that keep a run off the shortcuts below.
-    let warnings = model
-        .output
-        .iter()
-        .filter_map(|m| match m {
-            dive_model::Message::Warning { code, message } => Some((code.code(), message.clone())),
-            dive_model::Message::Print(_) => None,
-        })
-        .collect();
     let (store, mut plan, compile_time) = compiled.map_err(Early::Result)?;
     if let Some(observer) = debugger {
         if let Some(map) = &plan.code.source_map
@@ -1204,7 +1223,12 @@ fn compile_plan(
     let compiled = if debugger.is_some() {
         dive_core::compile::compile_debug(&h, Arc::clone(&store), core_opts)
     } else {
-        dive_core::compile(&h, Arc::clone(&store), core_opts)
+        dive_core::compile::compile_with_split_filter_parameters(
+            &h,
+            Arc::clone(&store),
+            core_opts,
+            |v| model.evaluator.split_filter_parameters(v),
+        )
     };
     match compiled {
         Ok(plan) => Ok((store, plan, compile_started.elapsed())),

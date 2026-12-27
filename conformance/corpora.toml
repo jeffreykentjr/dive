@@ -129,6 +129,13 @@ path = "conformance/corpus/symbolic-symmetry"
 license = "MIT"
 layout = "examples-manifest"
 
+# An asymmetric invariant with and without symmetry reduction.
+[[corpus]]
+id = "symbolic-proof-symmetry"
+path = "conformance/corpus/symbolic-proof-symmetry"
+license = "MIT"
+layout = "examples-manifest"
+
 # Inductive steps run by TLC from every state satisfying the candidate, the
 # independent answer for symbolic induction proofs.
 [[corpus]]
@@ -749,6 +756,13 @@ path = "conformance/corpus/symbolic-lazy-arguments"
 license = "MIT"
 layout = "examples-manifest"
 
+# Primed arguments and LET values read inside ENABLED (#2503).
+[[corpus]]
+id = "symbolic-enabled-arguments"
+path = "conformance/corpus/symbolic-enabled-arguments"
+license = "MIT"
+layout = "examples-manifest"
+
 # Invariant evaluation errors over function-, sequence- and record-valued
 # states, and a set-valued state that stays refused, pinned from TLC (#1769).
 [[corpus]]
@@ -926,6 +940,13 @@ path = "conformance/corpus/symbolic-action"
 license = "MIT"
 layout = "examples-manifest"
 
+# Reading action constraints in order and only on eligible steps.
+[[corpus]]
+id = "symbolic-action-partials"
+path = "conformance/corpus/symbolic-action-partials"
+license = "MIT"
+layout = "examples-manifest"
+
 # Membership in `Seq(S)` in the symbolic strategies (#1978).
 [[corpus]]
 id = "symbolic-seq-membership"
@@ -976,10 +997,24 @@ path = "conformance/corpus/symbolic-smt"
 license = "MIT"
 layout = "examples-manifest"
 
+# Reached evaluation errors and a skipped guard in finite searches.
+[[corpus]]
+id = "symbolic-reached-errors"
+path = "conformance/corpus/symbolic-reached-errors"
+license = "MIT"
+layout = "examples-manifest"
+
 # A record chosen as one value, stored in a function of records.
 [[corpus]]
 id = "symbolic-record-store"
 path = "conformance/corpus/symbolic-record-store"
+license = "MIT"
+layout = "examples-manifest"
+
+# A record transition and its faulty edit, for whole-value proof reuse.
+[[corpus]]
+id = "symbolic-whole-proof"
+path = "conformance/corpus/symbolic-whole-proof"
 license = "MIT"
 layout = "examples-manifest"
 
@@ -1128,6 +1163,13 @@ path = "conformance/corpus/scoped-value-target"
 license = "MIT"
 layout = "examples-manifest"
 
+# Source-language binary, octal and hexadecimal numerals (#2391).
+[[corpus]]
+id = "source-numerals"
+path = "conformance/corpus/source-numerals"
+license = "MIT"
+layout = "examples-manifest"
+
 # Action guards selected by label or position (#2265).
 [[corpus]]
 id = "symbolic-selectors"
@@ -1153,5 +1195,12 @@ layout = "examples-manifest"
 [[corpus]]
 id = "symbolic-operator-frames"
 path = "conformance/corpus/symbolic-operator-frames"
+license = "MIT"
+layout = "examples-manifest"
+
+# Fairness in an INSTANCE that renames the variable of its subscript (#2504).
+[[corpus]]
+id = "instance-renamed-fairness"
+path = "conformance/corpus/instance-renamed-fairness"
 license = "MIT"
 layout = "examples-manifest"

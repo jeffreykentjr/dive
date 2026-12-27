@@ -58,16 +58,32 @@ pub fn validate_trace(revision: &Revision, trace: &Json, replay: Replay) -> Resu
     replay_value(revision, &to_value(trace)?, replay)
 }
 
+/// A generated candidate. Only these may acquire labels. Validation
+/// of an existing document must never replace its own claims.
+pub(super) fn generated(
+    revision: &Revision,
+    trace: &mut Json,
+    replay: Replay,
+) -> Result<(), String> {
+    replay_checks(revision, &to_value(trace)?, replay, None, Some(trace))
+}
+
 /// [`validate_trace`] against `invariant` alone, for the counterexample of
 /// a proof of that one invariant: other configured invariants may fail earlier
 /// on the same behavior.
 pub(super) fn validate_property_trace(
     revision: &Revision,
-    trace: &Json,
+    trace: &mut Json,
     replay: Replay,
     invariant: &str,
 ) -> Result<(), String> {
-    replay_checks(revision, &to_value(trace)?, replay, Some(invariant))
+    replay_checks(
+        revision,
+        &to_value(trace)?,
+        replay,
+        Some(invariant),
+        Some(trace),
+    )
 }
 
 /// [`validate_trace`] for a trace Core produced.
@@ -76,7 +92,7 @@ pub(super) fn replay_value(
     trace: &Value,
     replay: Replay,
 ) -> Result<(), String> {
-    replay_checks(revision, trace, replay, None)
+    replay_checks(revision, trace, replay, None, None)
 }
 
 /// Replays against every configured check, or with `only` as the sole
@@ -86,6 +102,7 @@ fn replay_checks(
     trace: &Value,
     replay: Replay,
     only: Option<&str>,
+    generated: Option<&mut Json>,
 ) -> Result<(), String> {
     let options = TraceOptions {
         compat_tlc: replay.profile() == Profile::Tlc,
@@ -100,7 +117,7 @@ fn replay_checks(
         predicates: revision.predicates.clone(),
         ..TraceOptions::default()
     };
-    let document = TraceDoc::from_json(trace)?;
+    let mut document = TraceDoc::from_json(trace)?;
     // The cfg is read in the replay's profile, as the route bound it.
     let (module, config) = (&revision.module, &revision.config);
     let model = match only {
@@ -108,6 +125,12 @@ fn replay_checks(
         None => SpecModel::load(module, config, &options),
     }
     .map_err(|error| error.to_string())?;
+    if let Some(candidate) = generated {
+        // Use the same split predicates and labels as Core. The word may
+        // admit more than one decomposition. Prefer declaration order.
+        crate::trace::on_big_stack(|| label_steps(&model, &mut document, candidate))
+            .map_err(|e| e.to_string())?;
+    }
     let report = model
         .try_validate(&document)
         .map_err(|error| error.to_string())?;
@@ -115,6 +138,92 @@ fn replay_checks(
         Ok(())
     } else {
         Err(format!("{}\n", report_json(&report)))
+    }
+}
+
+/// Identify split actions from the concrete states. Leave the step
+/// unlabeled when no pure split predicate independently holds. A failed
+/// attempt to label a step never makes an invalid transition valid.
+fn label_steps(spec: &SpecModel, doc: &mut TraceDoc, candidate: &mut Json) {
+    use dive_eval::St;
+    use dive_ir::Effects;
+
+    let model = spec.model();
+    if model.actions.is_empty() || doc.states.len() < 2 {
+        return;
+    }
+    let Json::Object(fields) = candidate else {
+        return;
+    };
+    let Some(Json::Array(states)) = fields.get_mut(&"states".to_owned()) else {
+        return;
+    };
+    let Ok(trace) = dive_trace::Trace::decode(model, doc) else {
+        return;
+    };
+    let ev = &model.evaluator;
+    let unsafe_effects = Effects::IMPURE | Effects::LIVE_TLCGET | Effects::TEMPORAL;
+    let actions: Vec<_> = model
+        .actions
+        .iter()
+        .filter(|action| {
+            !model
+                .ir
+                .node(action.expr())
+                .effects
+                .intersects(unsafe_effects)
+                && !ev.impure_after_startup_in(action.expr(), &action.scope())
+        })
+        .collect();
+    for ((pair, label), state) in trace
+        .states
+        .windows(2)
+        .zip(doc.labels.iter_mut().skip(1))
+        .zip(states.iter_mut().skip(1))
+    {
+        let Json::Object(fields) = state else {
+            continue;
+        };
+        if label.is_some() || pair.iter().any(|state| state.iter().any(Option::is_none)) {
+            continue;
+        }
+        let step = St::action(pair[0].clone(), pair[1].clone());
+        let Some(action) = actions.iter().find(|action| {
+            matches!(
+                ev.eval_action(action, &step),
+                Ok(dive_value::Value::Bool(true))
+            )
+        }) else {
+            continue;
+        };
+        let name = crate::core_engine::action_name(model, action)
+            .unwrap_or_else(|| action.label().to_owned());
+        let location = action.label().to_owned();
+        let mut info = Json::object([
+            ("name", Json::from(name.as_str())),
+            ("location", Json::from(location.as_str())),
+        ]);
+        if !action.params().is_empty()
+            && let Json::Object(map) = &mut info
+        {
+            let ctx = ev.options().ctx;
+            let params = action
+                .params()
+                .iter()
+                .map(|(key, value)| {
+                    dive_trace::value_json::to_json(value, ctx)
+                        .map(|value| (key.clone(), from_value(&value)))
+                })
+                .collect::<Result<Vec<_>, _>>();
+            if let Ok(params) = params {
+                map.insert("parameters".to_owned(), Json::object(params));
+            }
+        }
+        fields.insert("action".to_owned(), info);
+        *label = Some(dive_trace::Label {
+            name,
+            location: Some(location),
+        });
     }
 }
 

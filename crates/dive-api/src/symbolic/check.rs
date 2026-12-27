@@ -5,19 +5,54 @@
 //! are in [`usage`](super::usage).
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use super::VIEW_OBLIGATION;
-use dive_symbolic::StopReason;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::{
     Constant, Error, Flow, InputFormat, Json, Options, Profile, Row, Session, SymbolicInput,
 };
+use dive_symbolic::{StopReason, formats};
 use serde_json::Value;
 
 use super::request::{
     Budget, CheckOptions, CheckRequest, Fallback, Mode, Outcome, Status, Strategy, UsageError,
 };
 use super::{Flags, budget, constants, files, strategy, usage};
+
+/// Version the public row after the strategy and supervisor have finished
+/// assembling it. A stop can happen before a strategy even sees the request.
+fn version(row: &mut Row, result_format: &str) {
+    if row.get("format").is_none() {
+        let format = match row.get("verdict").and_then(Json::as_str) {
+            Some("unsupported" | "stopped" | "error") => formats::TERMINAL_REPORT,
+            _ => result_format,
+        };
+        row.insert("format", format);
+    }
+}
+
+fn describe(row: &mut Row, request: &CheckRequest, seconds: f64) {
+    if row.get("format").is_some() {
+        return;
+    }
+    let format = match request.strategy {
+        Strategy::SymbolicPath { .. } => formats::PATH_REPORT,
+        Strategy::Smt { .. } => formats::SMT_REPORT,
+        _ => formats::REPORT,
+    };
+    version(row, format);
+    if matches!(
+        request.strategy,
+        Strategy::SymbolicPath { .. } | Strategy::Smt { .. }
+    ) && let Some(revision) = request.revisions.first()
+    {
+        use strategy::symbolic::python_path;
+        row.insert("module", python_path(&revision.module))
+            .insert("config", python_path(&revision.config))
+            .seconds(seconds);
+    }
+}
 
 /// Runs a symbolic check.
 ///
@@ -53,6 +88,38 @@ use super::{Flags, budget, constants, files, strategy, usage};
 /// accept together, or when a file it writes is another file it writes or
 /// one it reads. No row is delivered.
 pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outcome, UsageError> {
+    run_check(request, rows, None)
+}
+
+/// Runs [`check`] with a separate progress stream. On the caller's thread,
+/// `progress` receives one line without its newline every thirty seconds.
+/// The line can include the last sampled layer and resident memory. It
+/// never carries a verdict and is separate from the result rows.
+///
+/// ~~~
+/// use dive_api::symbolic::{self, CheckRequest, Strategy};
+/// let request = CheckRequest::new("Model.tla".into(), "Model.cfg".into(), Strategy::Symbolic);
+/// let outcome = symbolic::check_with_progress(&request, &mut |_| {}, &mut |line| {
+///     eprintln!("{line}");
+/// })?;
+/// # Ok::<(), symbolic::UsageError>(())
+/// ~~~
+///
+/// # Errors
+/// As [`check`].
+pub fn check_with_progress(
+    request: &CheckRequest,
+    rows: &mut dyn FnMut(&Row),
+    progress: &mut dyn FnMut(&str),
+) -> Result<Outcome, UsageError> {
+    run_check(request, rows, Some(progress))
+}
+
+fn run_check(
+    request: &CheckRequest,
+    rows: &mut dyn FnMut(&Row),
+    progress: Option<&mut dyn FnMut(&str)>,
+) -> Result<Outcome, UsageError> {
     request.validate()?;
     files::separate_paths(request)?;
     // Predicates that cannot stand in for the configured ones are a usage
@@ -78,16 +145,21 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
         .map_err(UsageError::new)?;
     // Every row names the profile, as Core's report does in
     // `options.profile`.
+    let started = Instant::now();
     let profile = request.profile().as_str();
     let not_applied = not_applied(request);
     let outer = rows;
     let rows = &mut |row: &Row| {
         let mut row = row.clone();
+        describe(&mut row, request, started.elapsed().as_secs_f64());
         row.insert("profile", profile);
         hide_view_obligation(&mut row);
         if !not_applied.is_empty() {
-            let names = not_applied.iter().map(|name| Json::from(*name));
-            row.insert("not_applied", Json::Array(names.collect()));
+            let mut names: Vec<_> = not_applied.iter().map(|name| Json::from(*name)).collect();
+            if let Some(Json::Array(extra)) = row.get("not_applied") {
+                names.extend(extra.iter().cloned());
+            }
+            row.insert("not_applied", Json::Array(names));
         }
         if let Some(run_dir) = &mut run_dir {
             run_dir.record(request, &mut row);
@@ -109,15 +181,45 @@ pub fn check(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outco
     let fallback = Fallback::default();
     let mut request = request.clone();
     request.budget.fallback = Arc::clone(&fallback);
-    let result = budget::supervise(&request, rows, dispatch).map(|finished| match finished {
-        Finished::Ordinary(outcome) => outcome,
-        Finished::Compiled(completion) => completion.deliver(rows),
-    });
+    if matches!(request.strategy, Strategy::SymbolicPath { .. }) {
+        request.budget.path_progress = Some(dive_symbolic::path::Progress::default());
+        if progress.is_some() {
+            request.budget.search_progress = Some(dive_symbolic::search::Progress::default());
+        }
+    } else if request.strategy == Strategy::Symbolic
+        && request.mode == Mode::Search
+        && !request.refine_domains
+        && request.verify_predicate.is_none()
+    {
+        request.budget.search_progress = Some(dive_symbolic::search::Progress::default());
+    }
+    let result =
+        budget::supervise(&request, rows, progress, dispatch).map(|finished| match finished {
+            Finished::Ordinary(outcome) => outcome,
+            Finished::Compiled(completion) => completion.deliver(rows),
+        });
     Ok(result.unwrap_or_else(|error| {
         if let Some(status) = report_held(&fallback, &error, rows) {
             return Outcome::Done(status);
         }
-        rows(&Row::terminal(&error));
+        let mut row = Row::terminal(&error);
+        if matches!(error.status(), Status::Stopped | Status::Unsupported)
+            && let Some(progress) = &request.budget.path_progress
+        {
+            let completed = progress.completed();
+            if !completed.is_empty() {
+                row.insert("completed_bounds", Json::Array(completed))
+                    .insert("model_proved", false);
+            }
+        }
+        if matches!(error.status(), Status::Stopped | Status::Unsupported)
+            && request.strategy == Strategy::Symbolic
+            && let Some(progress) = &request.budget.search_progress
+            && let Some(sample) = progress.latest()
+        {
+            row.insert("progress", sample);
+        }
+        rows(&row);
         Outcome::Done(error.status())
     }))
 }
@@ -228,17 +330,20 @@ fn dispatch(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Finish
 /// ```
 #[must_use]
 pub fn check_input(input: &SymbolicInput, options: &CheckOptions) -> (Status, Row) {
-    budget::supervise_job(options.budget.clone(), &mut |_| {}, || {
-        let input = on_engine_stack(|| {
-            validate_input(input)?;
-            Ok::<_, Error>(input.clone())
-        })??;
-        let options = options.clone();
-        Ok(move |budget, _rows: &mut dyn FnMut(&Row)| {
-            on_engine_stack(|| in_memory(&input, &options, &budget))?
+    let (status, mut row) =
+        budget::supervise_job(options.budget.clone(), &mut |_| {}, None, || {
+            let input = on_engine_stack(|| {
+                validate_input(input)?;
+                Ok::<_, Error>(input.clone())
+            })??;
+            let options = options.clone();
+            Ok(move |budget, _rows: &mut dyn FnMut(&Row)| {
+                on_engine_stack(|| in_memory(&input, &options, &budget))?
+            })
         })
-    })
-    .unwrap_or_else(|error| (error.status(), Row::terminal(&error)))
+        .unwrap_or_else(|error| (error.status(), Row::terminal(&error)));
+    version(&mut row, formats::REPORT);
+    (status, row)
 }
 
 fn in_memory(
@@ -349,5 +454,40 @@ fn bounded_nesting(value: &Value, remaining: usize) -> bool {
             remaining > 0 && items.values().all(|v| bounded_nesting(v, remaining - 1))
         }
         _ => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CheckRequest, Error, Row, Strategy, describe};
+    use crate::symbolic::PathReceipt;
+
+    #[test]
+    fn query_versions_and_source_fields_are_stable() -> Result<(), Error> {
+        for (strategy, result) in [
+            (
+                Strategy::symbolic_path(vec![1], None, PathReceipt::default()),
+                "dive-symbolic-path-report-v1",
+            ),
+            (Strategy::smt(Some(1), None), "dive-smt-report-v1"),
+        ] {
+            let request = CheckRequest::new("M.tla".into(), "M.cfg".into(), strategy);
+            let mut row = Row::new();
+            row.insert("verdict", "bounded-safe");
+            describe(&mut row, &request, 0.125);
+            assert_eq!(
+                row.dumps()?,
+                format!(
+                    r#"{{"verdict": "bounded-safe", "format": "{result}", "module": "M.tla", "config": "M.cfg", "seconds": 0.125}}"#
+                )
+            );
+            let mut refusal = Row::terminal(&Error::refusal("no layout"));
+            describe(&mut refusal, &request, 0.125);
+            assert_eq!(
+                refusal.dumps()?,
+                r#"{"verdict": "unsupported", "reason": "no layout", "format": "dive-symbolic-terminal-report-v1", "module": "M.tla", "config": "M.cfg", "seconds": 0.125}"#
+            );
+        }
+        Ok(())
     }
 }

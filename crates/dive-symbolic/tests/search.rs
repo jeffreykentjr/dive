@@ -678,6 +678,58 @@ fn growth_reports_the_emitted_members_in_order() -> Result<(), Error> {
     Ok(())
 }
 
+/// Compare the union tree with direct set intersections on four rows.
+/// Vary the frontier and constraint independently. Replacing the leaves
+/// in place tests that an earlier tree is never used for new sources.
+#[test]
+fn overlapping_growth_sources_report_exactly_the_admitted_hits() -> Result<(), Error> {
+    let limits = Limits::default();
+    let mut manager = Manager::new(&limits)?;
+    let rows = (0..4)
+        .map(|i| manager.cube(&[(Bit(0), i & 1 != 0), (Bit(1), i & 2 != 0)]))
+        .collect::<Result<Vec<_>, _>>()?;
+    let sets = (0..16usize)
+        .map(|bits| {
+            manager.any(
+                rows.iter()
+                    .enumerate()
+                    .filter_map(|(i, row)| (bits & (1 << i) != 0).then_some(row)),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut model = Model::new(document(false), &manager);
+    model.width = 2;
+    let ir = Arc::clone(&model.doc.ir);
+    let mut cx = Cx::new(&ir, &mut manager, &mut model, &Base, &limits);
+    let member = |index: usize| Coord {
+        path: vec![Key::Model("messages".to_owned())],
+        key: Key::Model(format!("m{index}")),
+    };
+    for leaves in [[1, 2, 6, 2, 4, 3, 0], [9, 8, 8, 3, 1, 0, 12]] {
+        for (i, &source) in leaves.iter().enumerate() {
+            cx.model.missing.insert(member(i), sets[source].clone());
+        }
+        for (allowed, constraint) in sets.iter().enumerate() {
+            cx.model.constraint = constraint.clone();
+            for (states, frontier) in sets.iter().enumerate() {
+                let expected = leaves
+                    .iter()
+                    .enumerate()
+                    .filter(|&(_, &source)| states & allowed & source != 0)
+                    .map(|(i, _)| member(i))
+                    .collect::<Vec<_>>();
+                let result = search::first_violation(&mut cx, frontier);
+                if expected.is_empty() {
+                    assert_eq!(result?, None);
+                } else {
+                    assert_eq!(result, Err(Error::Grow(expected)));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `require(admitted & self.invalid_sources == self.b.false, ...)`, for a
 /// source kept as a separate term.
 #[test]

@@ -5,16 +5,14 @@
 //! of #1659 stop Core with an evaluation error only in a state it reaches.
 //! The symbolic engine records the current states in which a constraint, an
 //! invariant or an action reaches one, projected onto the current state,
-//! and refuses by name when the states a route reasons about meet them:
+//! and names the operator when the states a route reasons about meet it:
 //! the reached layers of a search or a path, a recheck's reused layers, a
 //! k-induction frontier, a direct induction's candidate or a property
 //! proof's closure.
-//! A failure TLC never reaches does not refuse the model. A refusal says
-//! only that such a state hits the operator; Core's evaluation error is
-//! never reported as a verdict. The compiled search keeps no diagrams of
-//! the reached states, so it refuses a model with a recorded partial
-//! operator and `auto` takes the diagram search. The Python engine
-//! (`scripts/symbolic/engine.py`) reads them the same way.
+//! A failure TLC never reaches does not refuse the model. A single search
+//! or path check can report the error after exact confirmation on Core.
+//! The compiled search checks each generated row and each expansion.
+//! Automatic selection keeps the diagram search for these models.
 
 use std::path::PathBuf;
 
@@ -126,11 +124,15 @@ impl Folder {
         Ok(())
     }
 
-    /// The symbolic search refuses `reason`, and `auto` hands the model to
-    /// Core with it, which reports the evaluation error.
-    fn search_refuses(&self, reason: &str) -> Checked {
+    /// The exact search reports a confirmed error or names the refusal.
+    /// Auto always hands the model back to Core.
+    fn search_partial(&self, reason: &str, exit: Option<u64>) -> Checked {
         let (status, row) = self.exact(Strategy::Symbolic)?;
-        assert_eq!(status, Status::Unsupported, "{row:?}");
+        if let Some(exit) = exit {
+            crate::symbolic_golden::evaluation(status, &row, exit, true);
+        } else {
+            assert_eq!(status, Status::Unsupported, "{row:?}");
+        }
         assert_eq!(text(&row, "reason"), reason, "{row:?}");
         let request = self.request(Strategy::auto(1), Mode::Search);
         let outcome = symbolic::check(&request, &mut |_| {})?;
@@ -312,7 +314,7 @@ const CLEAR: &str = r"Clear == busy /\ busy' = FALSE /\ on' = [i \in 1..3 |-> FA
 fn a_reached_state_without_a_witness_is_refused() -> Checked {
     let folder = Folder::new("smokers-reached", &smokers(CLEAR), CFG)?;
     folder.refuses(5, NO_WITNESS)?;
-    folder.search_refuses(NO_WITNESS)?;
+    folder.search_partial(NO_WITNESS, None)?;
     // Reached only in the last layer: Core evaluates the choice there.
     folder.path_refuses(2, None, NO_WITNESS)?;
     // Paths of one step reach no such state.
@@ -338,6 +340,214 @@ Next == /\ x' \in {0, 1}
 #[test]
 fn a_choice_failing_for_one_alternative_of_a_reached_state_is_refused() -> Checked {
     Folder::new("primed", PRIMED, CFG)?.refuses(3, NO_WITNESS)
+}
+
+/// The corpus pins the original errors, including the one Core cannot
+/// verify. A checked word is replayed again from the published file.
+#[test]
+fn confirmed_reached_failures_match_the_pinned_tlc_codes() -> Checked {
+    let spec = "symbolic-reached-errors/specifications/ReachedError";
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
+    let corpus = root.join("corpus").join(spec);
+    let golden = root.join("golden/tlc-2026.10.06.014338").join(spec);
+    let dir = Folder::new("confirmed", "", "")?;
+    let module = corpus.join("ReachedError.tla");
+    for name in ["Initial", "Later", "Lookup", "Choice", "BadStep", "Mixed"] {
+        let cfg = corpus.join(format!("{name}.cfg"));
+        let source = Revision::new(module.clone(), cfg.clone());
+        let oracle: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(golden.join(format!("{name}.cfg.json")))?)?;
+        let expected = &oracle["result"];
+        assert_eq!(expected["verdict"], "evaluation-error");
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+        ] {
+            for compat_tlc in [false, true] {
+                let mut request = CheckRequest::new(module.clone(), cfg.clone(), strategy.clone());
+                request.compat_tlc = compat_tlc;
+                let (status, row) = dir.run(request)?;
+                if name == "Initial" {
+                    assert_eq!(expected["verdict_code"], 2147);
+                    assert_eq!(status, Status::Unsupported, "{row:?}");
+                    assert_eq!(text(&row, "reason"), "index outside finite function domain");
+                    continue;
+                }
+                crate::symbolic_golden::evaluation(
+                    status,
+                    &row,
+                    expected["exit_code"].as_u64().ok_or("exit code")?,
+                    true,
+                );
+                assert_eq!(text(&row, "error_class"), expected["error_class"]);
+                assert_eq!(row.get("tlc_code"), Some(&json(&expected["verdict_code"])));
+                let word = json(&serde_json::from_slice(&std::fs::read(
+                    dir.file("word.json"),
+                )?)?);
+                symbolic::validate_trace(
+                    &source,
+                    &word,
+                    if compat_tlc {
+                        Replay::Tlc
+                    } else {
+                        Replay::Default
+                    },
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The selected predicate is undefined only when there is an actual
+/// comparison to make. A guarded expression and an empty filter can avoid
+/// it entirely.
+#[test]
+fn incompatible_scalars_fail_only_when_compared() -> Checked {
+    for (name, predicate, expected) in [
+        ("boolean", r"x=0 \/ x=TRUE", Status::Violation),
+        ("reversed", r"x=0 \/ TRUE=x", Status::Violation),
+        ("string", r#"x=0 \/ x # "s""#, Status::Violation),
+        (
+            "live-filter",
+            r#"x \notin {v \in {"s"} : x=1}"#,
+            Status::Violation,
+        ),
+        (
+            "empty-filter",
+            r#"x \notin {v \in {"s"} : FALSE}"#,
+            Status::Success,
+        ),
+        ("disabled", r"x<2 \/ x=TRUE", Status::Success),
+        (
+            "conditional",
+            r#"x \notin (IF x>1 THEN {"s"} ELSE {})"#,
+            Status::Success,
+        ),
+        ("initial", "x = TRUE", Status::Unsupported),
+        (
+            "heterogeneous",
+            r#"x=0 \/ x \in {1,"s"}"#,
+            Status::Unsupported,
+        ),
+    ] {
+        let module = modulus(TOGGLE).replace("6 % (2 - x) # 5", predicate);
+        let folder = Folder::new(name, &module, &format!("{CFG}INVARIANT Safe\n"))?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ] {
+            for compat_tlc in [false, true] {
+                let mut request = folder.request(strategy.clone(), Mode::Search);
+                request.compat_tlc = compat_tlc;
+                let (status, row) = folder.run(request)?;
+                assert_eq!(status, expected, "{name} {compat_tlc}: {row:?}");
+                match expected {
+                    Status::Violation => {
+                        crate::symbolic_golden::evaluation(status, &row, 76, true);
+                        assert_eq!(text(&row, "error_class"), "TLC_INVARIANT_EVALUATION_FAILED");
+                        let word = json(&serde_json::from_slice(&std::fs::read(
+                            folder.file("word.json"),
+                        )?)?);
+                        symbolic::validate_trace(
+                            &Revision::new(folder.file("Model.tla"), folder.file("Model.cfg")),
+                            &word,
+                            if compat_tlc {
+                                Replay::Tlc
+                            } else {
+                                Replay::Default
+                            },
+                        )?;
+                    }
+                    Status::Unsupported => {
+                        let reason = if name == "initial" {
+                            "mixed-type equality"
+                        } else {
+                            "incomparable finite values"
+                        };
+                        assert_eq!(text(&row, "reason"), reason, "{name}: {row:?}");
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The unused fourth code is impossible in every legal state. Only the
+/// active alternative can make equality or membership fail.
+#[test]
+fn an_inactive_spare_is_not_a_scalar_alternative() -> Checked {
+    for maximum in [2, 4] {
+        for (name, predicate, expected) in [
+            (
+                "boolean",
+                r"IF x=0 THEN TRUE ELSE x # TRUE",
+                Status::Violation,
+            ),
+            (
+                "empty",
+                r"x=0 \/ x \notin {v \in BOOLEAN : FALSE}",
+                Status::Success,
+            ),
+            (
+                "selected",
+                r#"x=0 \/ (IF x=1 THEN "bad" ELSE "ok") # TRUE"#,
+                Status::Violation,
+            ),
+            (
+                "false",
+                r"x=0 \/ x \in {v \in BOOLEAN : FALSE}",
+                Status::Violation,
+            ),
+        ] {
+            let module = modulus(TOGGLE)
+                .replace("0..3", &format!("0..{maximum}"))
+                .replace("6 % (2 - x) # 5", predicate);
+            let folder = Folder::new(
+                &format!("spare-{maximum}-{name}"),
+                &module,
+                &format!("{CFG}INVARIANT Safe\n"),
+            )?;
+            for strategy in [
+                Strategy::Symbolic,
+                Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+            ] {
+                let (status, row) = folder.exact(strategy)?;
+                assert_eq!(status, expected, "{name}: {row:?}");
+                if name == "false" {
+                    assert_eq!(text(&row, "verdict"), "invariant-violation");
+                    folder.replay()?;
+                } else if expected == Status::Violation {
+                    crate::symbolic_golden::evaluation(status, &row, 76, true);
+                    folder.replay()?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_action_constraint_error_includes_the_emitted_state() -> Checked {
+    for (name, next) in [("loop", "x' = x"), ("advance", "x' = 1")] {
+        let module = modulus(next).replace("6 % (2 - x) # 5", r"1 \div x > 0");
+        let folder = Folder::new(name, &module, &format!("{CFG}ACTION_CONSTRAINT Safe\n"))?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ] {
+            let (status, row) = folder.exact(strategy)?;
+            crate::symbolic_golden::evaluation(status, &row, 255, true);
+            let word: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(folder.file("word.json"))?)?;
+            assert_eq!(word["ending"]["endpoint"]["site"], "action-constraint");
+            assert_eq!(word["states"].as_array().map(Vec::len), Some(2));
+            folder.replay()?;
+        }
+    }
+    Ok(())
 }
 
 /// `Safe` divides by zero at `x = 2`. With `CYCLE` the path stays at
@@ -374,7 +584,7 @@ fn an_invariant_partial_operator_in_unreached_states_agrees_with_core() -> Check
 }
 
 #[test]
-fn an_invariant_violation_beside_a_reached_partial_operator_is_refused() -> Checked {
+fn an_invariant_error_is_reported_only_when_it_comes_first() -> Checked {
     for (name, cfg) in [
         (
             "small-first",
@@ -388,8 +598,18 @@ fn an_invariant_violation_beside_a_reached_partial_operator_is_refused() -> Chec
         let folder = Folder::new(name, &modulus(CLIMB), &cfg)?;
         let core = folder.core()?;
         assert_ne!(core["verdict"], "success", "{core}");
-        folder.path_refuses(4, None, MODULUS)?;
-        folder.search_refuses(MODULUS)?;
+        if name == "safe-first" {
+            assert_eq!(core["verdict"], "evaluation-error", "{core}");
+            let (status, row) = folder.path(4, None)?;
+            crate::symbolic_golden::evaluation(status, &row, 76, true);
+            assert_eq!(text(&row, "reason"), MODULUS);
+            folder.replay()?;
+            folder.search_partial(MODULUS, Some(76))?;
+        } else {
+            assert_eq!(core["verdict"], "invariant-violation", "{core}");
+            folder.path_refuses(4, None, MODULUS)?;
+            folder.search_partial(MODULUS, None)?;
+        }
     }
     Ok(())
 }
@@ -506,10 +726,10 @@ fn a_deadlock_before_a_failing_invariant_agrees_with_core() -> Checked {
     folder.replay()
 }
 
-/// The compiled search keeps no diagrams of the reached states to check a
-/// recorded partial operator against, so it refuses one by name.
+/// Generated rows are checked for invariant failures even when they
+/// cannot be expanded. Action failures only apply to admitted rows.
 #[test]
-fn the_compiled_search_refuses_a_recorded_partial_operator() -> Checked {
+fn the_compiled_search_checks_partial_operators_on_reached_rows() -> Checked {
     for (name, module, cfg) in [
         ("compiled-smokers", smokers(""), CFG.to_owned()),
         (
@@ -517,17 +737,154 @@ fn the_compiled_search_refuses_a_recorded_partial_operator() -> Checked {
             modulus(TOGGLE),
             format!("{CFG}INVARIANT Safe\n"),
         ),
+        (
+            "compiled-excluded",
+            smokers(CLEAR),
+            format!("{CFG}CONSTRAINT OneOn\n"),
+        ),
+    ] {
+        let folder = Folder::new(name, &module, &cfg)?;
+        let core = folder.core()?;
+        assert_eq!(core["verdict"], "success", "{core}");
+        for workers in [1, 4] {
+            let (status, row) = folder.exact(Strategy::compiled(workers))?;
+            assert_eq!(status, Status::Success, "{name}: {row:?}");
+            for key in ["distinct", "generated", "depth"] {
+                assert_eq!(row.get(key), Some(&number(&core, key)?), "{key}: {core}");
+            }
+        }
+    }
+    for (name, module, cfg, reason) in [
+        ("compiled-clear", smokers(CLEAR), CFG.to_owned(), NO_WITNESS),
+        (
+            "compiled-primed",
+            PRIMED.to_owned(),
+            CFG.to_owned(),
+            NO_WITNESS,
+        ),
+        (
+            "compiled-reached",
+            modulus(CLIMB),
+            format!("{CFG}INVARIANT Safe\n"),
+            MODULUS,
+        ),
+        (
+            "compiled-rejected",
+            modulus(CLIMB),
+            format!("{CFG}INVARIANT Safe\nCONSTRAINT Small\n"),
+            MODULUS,
+        ),
     ] {
         let folder = Folder::new(name, &module, &cfg)?;
         let (status, row) = folder.exact(Strategy::compiled(1))?;
-        assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
-        assert!(
-            text(&row, "reason")
-                .starts_with("compiled search with a partial operator that can fail: "),
-            "{name}: {row:?}"
+        if name == "compiled-reached" {
+            crate::symbolic_golden::evaluation(status, &row, 76, true);
+            folder.replay()?;
+        } else {
+            assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+        }
+        assert_eq!(
+            text(&row, "reason"),
+            format!("compiled search with a partial operator that can fail: {reason}"),
+            "{name}"
         );
     }
     Ok(())
+}
+
+#[test]
+fn compiled_faults_keep_their_layer_and_endpoint() -> Checked {
+    for (name, guard, rule, exit, trace) in [
+        ("first", r"1 \div x > 0", "", 75, false),
+        ("admitted", r"1 \div (2-x) >= 0", "", 76, true),
+        (
+            "excluded",
+            r"1 \div (2-x) >= 0",
+            "CONSTRAINT Small",
+            255,
+            true,
+        ),
+    ] {
+        let module = modulus(CLIMB).replace("6 % (2 - x) # 5", guard);
+        let folder = Folder::new(
+            &format!("compiled-fault-{name}"),
+            &module,
+            &format!("{CFG}INVARIANT Safe\n{rule}\n"),
+        )?;
+        for workers in [1, 4] {
+            let (status, row) = folder.exact(Strategy::compiled(workers))?;
+            crate::symbolic_golden::evaluation(status, &row, exit, trace);
+            if trace {
+                assert_eq!(text(&row, "witness_strategy"), "core");
+                folder.replay()?;
+            } else {
+                assert!(!folder.file("word.json").exists());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_compiled_search_replays_a_violation_beside_an_unreached_fault() -> Checked {
+    let folder = Folder::new(
+        "compiled-not-three",
+        &smokers(""),
+        &format!("{CFG}INVARIANT NotThree\n"),
+    )?;
+    let core = folder.core()?;
+    let (status, row) = folder.exact(Strategy::compiled(1))?;
+    assert_eq!(core["verdict"], "invariant-violation", "{core}");
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(row.get("depth"), Some(&number(&core, "depth")?), "{core}");
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    folder.replay()
+}
+
+/// An excluded initial row still belongs to the layout, so inferring
+/// a smaller one cannot eliminate its ill-typed action operand (#2166).
+#[test]
+fn a_constraint_can_exclude_a_boolean_error_in_an_assignment() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES x, y, s
+TypeOK == x \in 0..2 /\ y \in 0..2 /\ s \in 0..1
+Keep == x # 2
+Init == x \in {0,2} /\ y = 0 /\ s = 0
+Next == /\ x' = IF x=0 THEN 1 ELSE 0
+        /\ s' = s /\ y' = IF x # 2 THEN (y + 1) % 3 ELSE y /\ s = 0
+Safe == y < 2
+====";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n";
+    let kept = format!("{cfg}CONSTRAINT Keep\n");
+    let folder = Folder::new("excluded-type-error", module, &kept)?;
+    let reached = Folder::new("reached-type-error", module, cfg)?;
+    let bad = Folder::new(
+        "excluded-error-mutant",
+        module,
+        &format!("{kept}INVARIANT Safe\n"),
+    )?;
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let (status, row) = folder.exact(strategy.clone())?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        for (key, count) in [("generated", 8_u64), ("distinct", 6), ("depth", 6)] {
+            assert_eq!(row.get(key), Some(&Json::from(count)), "{key}: {row:?}");
+        }
+        let (status, row) = reached.exact(strategy.clone())?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert!(
+            text(&row, "reason").ends_with("expected a Boolean expression"),
+            "{row:?}"
+        );
+        let (status, row) = bad.exact(strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("depth"), Some(&Json::from(3_u64)));
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+        bad.replay()?;
+    }
+    folder.agrees_with_core(6)?;
+    reached.path_refuses(5, None, "expected a Boolean expression")?;
+    bad.agrees_with_core(4)
 }
 
 /// A direct induction checks every state of its candidate, the
@@ -673,10 +1030,9 @@ fn searched(
 }
 
 /// Core reads the invariants of a successor the constraint excludes, so
-/// a partial operator failing there stops it; every symbolic search
-/// refuses by the operator's name.
+/// a partial operator failing there must stop the symbolic search too.
 #[test]
-fn a_constraint_excluded_successor_that_meets_a_partial_operator_is_refused() -> Checked {
+fn a_constraint_excluded_successor_that_meets_a_partial_operator_stops_search() -> Checked {
     for (name, next, safe, reason) in [
         ("excluded-modulus", AROUND, r"6 % (2 - x) # 5", MODULUS),
         (
@@ -692,15 +1048,27 @@ fn a_constraint_excluded_successor_that_meets_a_partial_operator_is_refused() ->
         assert_eq!(core["verdict"], "evaluation-error", "{name}: {core}");
         for refine in [false, true] {
             let (outcome, rows) = searched(&[&folder], refine)?;
-            assert_eq!(
-                outcome,
-                Outcome::Done(Status::Unsupported),
-                "{name} {refine}: {rows:?}"
-            );
             let row = rows.last().ok_or("no row")?;
+            if name == "excluded-div" && !refine {
+                assert_eq!(outcome, Outcome::Done(Status::Violation));
+                crate::symbolic_golden::evaluation(Status::Violation, row, 255, true);
+            } else {
+                assert_eq!(
+                    outcome,
+                    Outcome::Done(Status::Unsupported),
+                    "{name} {refine}: {rows:?}"
+                );
+            }
             assert_eq!(text(row, "reason"), reason, "{name} {refine}: {row:?}");
         }
-        folder.path_refuses(3, None, reason)?;
+        if name == "excluded-div" {
+            let (status, row) = folder.path(3, None)?;
+            crate::symbolic_golden::evaluation(status, &row, 255, true);
+            assert_eq!(text(&row, "reason"), reason);
+            folder.replay()?;
+        } else {
+            folder.path_refuses(3, None, reason)?;
+        }
     }
     Ok(())
 }
@@ -861,7 +1229,7 @@ fn every_search_refuses_a_reached_constraint_partial_operator() -> Checked {
         &typed_constrained_modulus("x' = x"),
         TYPED_CONSTRAINED,
     )?;
-    reached.search_refuses(MODULUS)?;
+    reached.search_partial(MODULUS, None)?;
     let unreached = Folder::new(
         "constraint-search-unreached",
         &typed_constrained_modulus("x' = 1 - x"),
@@ -957,4 +1325,39 @@ fn a_lazy_let_predicate_keeps_its_failure_in_a_property_proof() -> Checked {
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(text(&row, "reason"), NO_WITNESS, "{row:?}");
     Ok(())
+}
+
+/// The declared layout admits x = 2, but the toggle never reaches it.
+/// The ELSE arm reads an integer as a conjunct only when x = 2 (#2166).
+#[test]
+fn a_boolean_error_in_an_unreached_assignment_arm_does_not_stop_search() -> Checked {
+    let module = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES x, y, s
+TypeOK == x \in 0..2 /\ y \in 0..2 /\ s \in 0..1
+Init == x = 0 /\ y = 0 /\ s = 0
+Next == /\ x' = 1 - x
+        /\ s' = s /\ y' = IF x # 2 THEN (y + 1) % 3 ELSE y /\ s = 0
+Safe == y < 2
+====";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n";
+    let folder = Folder::new("unreached-if", module, cfg)?;
+    let (status, row) = folder.exact(Strategy::Symbolic)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    for (key, count) in [("generated", 7_u64), ("distinct", 6), ("depth", 6)] {
+        assert_eq!(row.get(key), Some(&Json::from(count)), "{key}: {row:?}");
+    }
+
+    let reached = Folder::new("reached-if", &module.replace("x # 2", "x # 1"), cfg)?;
+    let (status, row) = reached.exact(Strategy::Symbolic)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "expected a Boolean expression");
+    assert_eq!(reached.core()?["verdict"], "evaluation-error");
+
+    let bad = Folder::new("violated-if", module, &format!("{cfg}INVARIANT Safe\n"))?;
+    let (status, row) = bad.exact(Strategy::Symbolic)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(row.get("depth"), Some(&Json::from(3_u64)));
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    bad.replay()
 }

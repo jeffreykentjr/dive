@@ -14,6 +14,9 @@
 //! fresh path of `check`, `depth`, `failure`, `success`). Slice K6a fills
 //! the search and its counts; witness decoding is slice K6b's.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
 use crate::bdd::{Bdd, Manager};
 use crate::dialect;
 use crate::error::{Coord, Error, LayoutExit};
@@ -25,6 +28,8 @@ use crate::report::{Count, Ending, Row};
 use crate::schedule;
 use crate::step_box;
 use crate::witness::Trace;
+
+mod quotient;
 
 /// Which set a layer expanded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -99,7 +104,7 @@ pub fn actions(cx: &mut Cx<'_>) -> Result<Vec<(Bdd, Parts)>, Error> {
 /// field, the refusal `reachable source emits an assignment outside finite
 /// layout`, or a stop.
 pub fn violations(cx: &mut Cx<'_>, states: &Bdd) -> Result<Vec<(Ending, Bdd)>, Error> {
-    scan(cx, states, false)
+    scan(cx, states, false, None)
 }
 
 /// The first of [`violations`], computing no further: Python's
@@ -109,26 +114,36 @@ pub fn violations(cx: &mut Cx<'_>, states: &Bdd) -> Result<Vec<(Ending, Bdd)>, E
 ///
 /// As [`violations`].
 pub fn first_violation(cx: &mut Cx<'_>, states: &Bdd) -> Result<Option<(Ending, Bdd)>, Error> {
-    Ok(scan(cx, states, true)?.into_iter().next())
+    Ok(scan(cx, states, true, None)?.into_iter().next())
 }
 
 /// The body of `violations`, a generator in Python: the admission checks
 /// run first, then each violation as it is asked for.
-fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>, Error> {
+fn scan(
+    cx: &mut Cx<'_>,
+    states: &Bdd,
+    first: bool,
+    layer: Option<usize>,
+) -> Result<Vec<(Ending, Bdd)>, Error> {
     let constraint = cx.model.constraint.clone();
     let admitted = cx.manager.and(states, &constraint)?;
+    let at_layer = |error: Error| match layer {
+        Some(depth) => error.at_layer(depth),
+        None => error,
+    };
     let missing = emitted_members(cx, &admitted)?;
     if !missing.is_empty() {
         return Err(Error::Grow(missing));
     }
-    if cx.model.leaves_layout(cx.manager, &admitted)? {
+    if crate::path::leaves_layout(cx, &admitted)? {
         return Err(Error::LeavesLayout(LayoutExit::Reached));
     }
 
     // TLC reads the invariants of a state as it adds it, and fails on a
     // partial operator there before any of them is judged.
     cx.model
-        .check_state_partials(cx.manager, states, &admitted)?;
+        .check_state_partials(cx.manager, states, &admitted)
+        .map_err(at_layer)?;
     let mut found = Vec::new();
     for (name, property) in &cx.model.properties {
         let bad = cx.manager.not(property)?;
@@ -143,7 +158,9 @@ fn scan(cx: &mut Cx<'_>, states: &Bdd, first: bool) -> Result<Vec<(Ending, Bdd)>
     // An invariant violation of these states is found before their actions
     // are evaluated; the actions come before a deadlock.
     if found.is_empty() {
-        cx.model.check_action_partials(cx.manager, &admitted)?;
+        cx.model
+            .check_action_partials(cx.manager, &admitted)
+            .map_err(at_layer)?;
     }
     if cx.model.doc.check_deadlock {
         // A state whose every step an `ACTION_CONSTRAINT` rejects has
@@ -207,22 +224,25 @@ fn emitted_members(cx: &mut Cx<'_>, admitted: &Bdd) -> Result<Vec<Coord>, Error>
     }
     let unions = &cx.model.missing_unions;
     let mut emitted = Vec::new();
-    // Nodes of the tree still to test, as level and index, leftmost last.
+    // Each child's source set is contained in the parent union. Test
+    // both children on their parent's hit. That gives exactly admitted
+    // AND child, even when siblings overlap.
+    // Leftmost last keeps the original order of the missing members.
     let mut pending = Vec::new();
     if let Some(top) = unions.len().checked_sub(1) {
-        pending.push((top, 0));
+        pending.push((top, 0, admitted.clone()));
     }
-    while let Some((level, index)) = pending.pop() {
+    while let Some((level, index, candidates)) = pending.pop() {
         let Some(union) = unions.get(level).and_then(|nodes| nodes.get(index)) else {
             continue;
         };
-        let hit = cx.manager.and(admitted, union)?;
+        let hit = cx.manager.and(&candidates, union)?;
         if cx.manager.is_false(&hit) {
             continue;
         }
         if let Some(below) = level.checked_sub(1) {
-            pending.push((below, 2 * index + 1));
-            pending.push((below, 2 * index));
+            pending.push((below, 2 * index + 1, hit.clone()));
+            pending.push((below, 2 * index, hit));
         } else if let Some((coord, _)) = cx.model.missing.get_index(index) {
             emitted.push(coord.clone());
         }
@@ -249,15 +269,16 @@ pub fn image(cx: &mut Cx<'_>, states: &Bdd, guard: &Bdd, parts: &Parts) -> Resul
 }
 
 /// The depth TLC reports for these layers: their number, less one when the
-/// last holds only excluded emissions, and at least 1.
+/// last holds only excluded emissions. The depth is zero for an empty
+/// initial predicate and one if the constraint excludes all initial states.
 ///
 /// # Errors
 ///
-/// A stop, or [`Error::Bug`] for no layers (`Init` is never empty).
+/// A stop.
 pub fn depth(cx: &mut Cx<'_>, layers: &[Bdd]) -> Result<usize, Error> {
-    let last = layers
-        .last()
-        .ok_or_else(|| Error::Bug("a search without layers".to_owned()))?;
+    let Some(last) = layers.last() else {
+        return Ok(0);
+    };
     let admitted = cx.manager.and(last, &cx.model.constraint)?;
     let excluded = usize::from(cx.manager.is_false(&admitted));
     Ok((layers.len() - excluded).max(1))
@@ -277,7 +298,14 @@ pub fn layered(
     observe: &mut dyn FnMut(&Manager, &Expansion<'_>) -> Result<(), Error>,
 ) -> Result<Outcome, Error> {
     cx.model.complete = None;
-    match walk(cx, &mut schedule::Forward::default(), observe, None, None)? {
+    match walk(
+        cx,
+        &mut schedule::Forward::default(),
+        observe,
+        None,
+        None,
+        None,
+    )? {
         Walk::Violation {
             layers,
             target,
@@ -320,32 +348,171 @@ fn retained(layers: Option<Vec<Bdd>>) -> Result<Vec<Bdd>, Error> {
     layers.ok_or_else(|| Error::Bug("a retained search without its layers".to_owned()))
 }
 
+/// Maps a set of labeled states to class representatives. A reduced
+/// walk never retains its layers for reuse or witness reconstruction.
+type Reduce<'a> = dyn Fn(&mut Manager, Bdd) -> Result<Bdd, Error> + 'a;
+
+/// The latest sampled layer of a forward search, shared with its supervisor.
+/// Each sample contains exact assignment counts for one layout. It makes
+/// no claim about layers the worker has yet to check.
+///
+/// ~~~
+/// use dive_symbolic::search::Progress;
+/// let progress = Progress::default();
+/// progress.request();
+/// assert!(progress.latest().is_none());
+/// ~~~
+#[derive(Clone, Debug, Default)]
+pub struct Progress(Arc<Samples>);
+
+#[derive(Debug, Default)]
+struct Samples {
+    requested: AtomicBool,
+    latest: Mutex<Option<Json>>,
+}
+
+impl Progress {
+    /// Ask the worker to count the next layer it expands.
+    pub fn request(&self) {
+        self.0.requested.store(true, Ordering::Relaxed);
+    }
+
+    /// The depth, admitted state assignments and decision nodes of the
+    /// last sample. No BDD handle leaves the search thread.
+    #[must_use]
+    pub fn latest(&self) -> Option<Json> {
+        self.slot().clone()
+    }
+
+    /// Forget a previous revision or a layout the search has discarded.
+    pub fn clear(&self) {
+        *self.slot() = None;
+    }
+
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<Json>> {
+        self.0
+            .latest
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(crate) fn path_layer(&self, depth: u32, manager: &Manager) {
+        if self.0.requested.swap(false, Ordering::Relaxed) || depth == 0 {
+            let mut row = Row::new();
+            row.insert("path_depth", u64::from(depth))
+                .insert("nodes", manager.stats().nodes);
+            *self.slot() = Some(row.to_json());
+        }
+    }
+
+    fn sample(&self, cx: &Cx<'_>, depth: usize, admitted: &Bdd) -> Result<(), Error> {
+        let bits: Vec<_> = cx.model.variables().collect();
+        let states = cx.manager.sat_count(admitted, &bits)?;
+        let mut row = Row::new();
+        row.insert("depth", depth)
+            .insert("admitted_states", states)
+            .insert("nodes", cx.manager.stats().nodes);
+        *self.slot() = Some(row.to_json());
+        Ok(())
+    }
+}
+
 fn walk(
     cx: &mut Cx<'_>,
     forward: &mut schedule::Forward,
     observe: &mut dyn FnMut(&Manager, &Expansion<'_>) -> Result<(), Error>,
     history_budget: Option<usize>,
     stop_at: Option<usize>,
+    reduce: Option<&Reduce<'_>>,
+) -> Result<Walk, Error> {
+    // Reconstructing a witness must not roll the progress report back.
+    let mut last = None;
+    let result = walk_layers(
+        cx,
+        forward,
+        observe,
+        history_budget,
+        stop_at,
+        reduce,
+        &mut last,
+    );
+    if let Some(progress) = &cx.limits.search_progress
+        && let Err(error) = &result
+    {
+        if matches!(
+            error,
+            Error::LeavesLayout(_)
+                | Error::Grow(_)
+                | Error::NeedsValuePermutation(_)
+                | Error::ChangedRelation
+        ) {
+            progress.clear();
+        } else if error.is_unsupported()
+            && let Some((depth, admitted)) = last
+        {
+            // On a refusal, update even between supervisor polls. A stop
+            // has no budget left for counting, so it uses the last sample.
+            progress.sample(cx, depth, &admitted)?;
+        }
+    }
+    result
+}
+
+/// At depth one an initial property comes after invariants, before deadlock.
+fn layer_violation(
+    cx: &mut Cx<'_>,
+    depth: usize,
+    frontier: &Bdd,
+) -> Result<Option<(Ending, Bdd)>, Error> {
+    let violated = scan(cx, frontier, true, Some(depth))?.into_iter().next();
+    if depth == 1
+        && !matches!(violated, Some((Ending::Invariant { .. }, _)))
+        && let Some(found) = broken_initially(cx, frontier)?
+    {
+        return Ok(Some(found));
+    }
+    Ok(violated)
+}
+
+fn observe_progress(
+    cx: &Cx<'_>,
+    depth: usize,
+    admitted: &Bdd,
+    last: &mut Option<(usize, Bdd)>,
+) -> Result<(), Error> {
+    if let Some(progress) = &cx.limits.search_progress {
+        if progress.0.requested.swap(false, Ordering::Relaxed) || last.is_none() {
+            progress.sample(cx, depth, admitted)?;
+        }
+        *last = Some((depth, admitted.clone()));
+    }
+    Ok(())
+}
+
+fn walk_layers(
+    cx: &mut Cx<'_>,
+    forward: &mut schedule::Forward,
+    observe: &mut dyn FnMut(&Manager, &Expansion<'_>) -> Result<(), Error>,
+    history_budget: Option<usize>,
+    stop_at: Option<usize>,
+    reduce: Option<&Reduce<'_>>,
+    last: &mut Option<(usize, Bdd)>,
 ) -> Result<Walk, Error> {
     let constraint = cx.model.constraint.clone();
     let mut reached = cx.model.initial.clone();
+    if let Some(reduce) = reduce {
+        reached = reduce(cx.manager, reached)?;
+    }
     let mut frontier = reached.clone();
-    let mut layers = Some(Vec::new());
+    let mut layers = reduce.is_none().then(Vec::new);
     let mut depth = 0;
-    let mut admitted_depth = 1;
+    let mut admitted_depth = 0;
     while !cx.manager.is_false(&frontier) {
         depth += 1;
         if let Some(retained) = &mut layers {
             retained.push(frontier.clone());
         }
-        let mut violated = first_violation(cx, &frontier)?;
-        if depth == 1
-            && !matches!(violated, Some((Ending::Invariant { .. }, _)))
-            && let Some(found) = broken_initially(cx, &frontier)?
-        {
-            violated = Some(found);
-        }
-        if let Some((ending, bad)) = violated {
+        if let Some((ending, bad)) = layer_violation(cx, depth, &frontier)? {
             let target = cx.manager.and(&frontier, &bad)?;
             return Ok(Walk::Violation {
                 layers,
@@ -363,6 +530,9 @@ fn walk(
         let mut source = Source::Frontier;
         let mut source_nodes = cx.manager.dag_size(&sources)?;
         let admitted_nodes = cx.manager.dag_size(&admitted)?;
+        if stop_at.is_none() {
+            observe_progress(cx, admitted_depth, &admitted, last)?;
+        }
         if admitted_nodes < source_nodes {
             sources = admitted;
             source = Source::Reached;
@@ -378,7 +548,9 @@ fn walk(
                 source_nodes,
             },
         )?;
-        if let Some((ending, target, beyond)) = rejected_violation(cx, &sources, &reached)? {
+        if let Some((ending, target, beyond)) =
+            rejected_violation(cx, &sources, &reached, depth + 1)?
+        {
             if let Some(retained) = &mut layers {
                 retained.push(beyond);
             }
@@ -390,7 +562,10 @@ fn walk(
             });
         }
         let expanded = cx.manager.and(&frontier, &constraint)?;
-        let successors = forward.image(cx, &sources)?;
+        let mut successors = forward.image(cx, &sources)?;
+        if let Some(reduce) = reduce {
+            successors = reduce(cx.manager, successors)?;
+        }
         let unseen = cx.manager.not(&reached)?;
         frontier = cx.manager.and(&successors, &unseen)?;
         reached = cx.manager.or(&reached, &frontier)?;
@@ -479,6 +654,7 @@ fn rejected_violation(
     cx: &mut Cx<'_>,
     sources: &Bdd,
     reached: &Bdd,
+    depth: usize,
 ) -> Result<Option<(Ending, Bdd, Bdd)>, Error> {
     let Some(beyond) = rejected_successors(cx, sources)? else {
         return Ok(None);
@@ -486,7 +662,9 @@ fn rejected_violation(
     // A state already reached has passed.
     let unseen = cx.manager.not(reached)?;
     let beyond = cx.manager.and(&beyond, &unseen)?;
-    cx.model.check_unviewed_partials(cx.manager, &beyond)?;
+    cx.model
+        .check_unviewed_partials(cx.manager, &beyond)
+        .map_err(|error| error.at_layer(depth))?;
     for (name, property) in &cx.model.properties {
         if name == VIEW_OBLIGATION {
             continue;
@@ -569,7 +747,7 @@ pub fn success(
 ///
 /// A violation scan's error, a stop, or the witness reconstruction's error.
 pub fn step(cx: &mut Cx<'_>) -> Result<(Row, Option<Trace>), Error> {
-    step_observed(cx, &mut |_, _| Ok(()))
+    quotient::step(cx)
 }
 
 /// [`step`], with `observe` seeing each expansion as [`layered`] does.
@@ -590,7 +768,7 @@ pub fn step_observed(
     } else {
         None
     };
-    match walk(cx, &mut forward, observe, history_budget, None)? {
+    match walk(cx, &mut forward, observe, history_budget, None, None)? {
         Walk::Violation {
             layers,
             depth,
@@ -640,7 +818,7 @@ fn replay_layers(
     ending: &Ending,
 ) -> Result<Vec<Bdd>, Error> {
     cx.manager.collect_garbage();
-    match walk(cx, forward, &mut |_, _| Ok(()), None, Some(depth))? {
+    match walk(cx, forward, &mut |_, _| Ok(()), None, Some(depth), None)? {
         Walk::Violation {
             layers,
             depth: replayed,
@@ -732,7 +910,14 @@ mod tests {
             depth,
             target,
             ending,
-        } = walk(&mut cx, &mut forward, &mut |_, _| Ok(()), Some(0), None)?
+        } = walk(
+            &mut cx,
+            &mut forward,
+            &mut |_, _| Ok(()),
+            Some(0),
+            None,
+            None,
+        )?
         else {
             return Err("expected a finding after releasing the first layer".into());
         };

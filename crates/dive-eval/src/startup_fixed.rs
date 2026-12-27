@@ -20,6 +20,27 @@ use dive_value::Value;
 use crate::env::{Env, Sv};
 use crate::{ConstBinding, Evaluator, Scope};
 
+impl crate::core::Core {
+    /// Whether some configured redirect evaluates a body whose IR effects
+    /// are impure. The IR's flags propagate through syntactic references
+    /// only, so a node that reaches such a redirect can look pure.
+    pub(crate) fn impure_redirect(&self) -> bool {
+        let impure = |t: DefId| {
+            self.ir
+                .defs()
+                .get(self.redirect(t).index())
+                .is_none_or(|d| {
+                    d.effects.intersects(Effects::IMPURE) || d.std.is_some_and(StdOp::impure)
+                })
+        };
+        self.redirects.iter().any(|(&s, &t)| s != t && impure(t))
+            || self.consts.iter().flatten().any(|b| match b {
+                ConstBinding::Def(t) => impure(*t),
+                ConstBinding::Value(_) => false,
+            })
+    }
+}
+
 impl Evaluator {
     /// Whether start-up fixed the value of `def` for the whole run: it was
     /// precomputed to an eager value, or the configuration assigns it a
@@ -93,22 +114,8 @@ impl Evaluator {
         }
     }
 
-    /// Whether some configured redirect evaluates a body whose IR effects
-    /// are impure. The IR's flags propagate through syntactic references
-    /// only, so a node that reaches such a redirect can look pure.
     pub(crate) fn impure_redirect(&self) -> bool {
-        let ir = self.ir();
-        let core = &self.core;
-        let impure = |t: DefId| {
-            ir.defs().get(core.redirect(t).index()).is_none_or(|d| {
-                d.effects.intersects(Effects::IMPURE) || d.std.is_some_and(StdOp::impure)
-            })
-        };
-        core.redirects.iter().any(|(&s, &t)| s != t && impure(t))
-            || core.consts.iter().flatten().any(|b| match b {
-                ConstBinding::Def(t) => impure(*t),
-                ConstBinding::Value(_) => false,
-            })
+        self.core.impure_redirect()
     }
 
     /// Project known plain scalar assignments through INSTANCE and operator
@@ -185,7 +192,7 @@ impl Evaluator {
     /// ```
     #[must_use]
     pub fn impure_after_startup(&self, expr: ExprId) -> bool {
-        self.startup_walk(expr, Ctx::Unknown)
+        self.startup_walk(expr, Ctx::Unknown, false)
     }
 
     /// [`Self::impure_after_startup`] for `expr` evaluated in `scope`: a
@@ -204,17 +211,38 @@ impl Evaluator {
     /// ```
     #[must_use]
     pub fn impure_after_startup_in(&self, expr: ExprId, scope: &Scope) -> bool {
-        self.validate_scope(scope).is_err() || self.startup_walk(expr, Ctx::Env(scope.env.clone()))
+        self.validate_scope(scope).is_err()
+            || self.startup_walk(expr, Ctx::Env(scope.env.clone()), false)
+    }
+
+    /// Like [`Self::impure_after_startup`], also refusing checker queries
+    /// such as `TLCGet("level")`. A recorded state has no live search host
+    /// from which to recover these values.
+    ///
+    /// ```
+    /// # fn example(ev: &dive_eval::Evaluator, id: dive_ir::DefId) {
+    /// let needs_host = ev.impure_on_trace(id);
+    /// # let _ = needs_host;
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn impure_on_trace(&self, id: DefId) -> bool {
+        self.ir().defs().get(id.index()).is_none_or(|def| {
+            !def.params.is_empty() || self.startup_walk(def.body, Ctx::Def(id), true)
+        })
     }
 
     #[allow(
         clippy::too_many_lines,
         reason = "one worklist walk; its cases share the reach closure and the work list"
     )]
-    fn startup_walk(&self, expr: ExprId, root: Ctx) -> bool {
+    fn startup_walk(&self, expr: ExprId, root: Ctx, trace: bool) -> bool {
         let ir = self.ir();
         let core = &self.core;
-        let trust = !self.impure_redirect();
+        // A literal level query is pure during a search. For a trace,
+        // walk even statically pure nodes and withhold the literal-key
+        // exemption in `opref_impure`.
+        let trust = !trace && !self.impure_redirect();
         let impure = |e: ExprId| {
             !trust
                 || ir
@@ -268,10 +296,10 @@ impl Evaluator {
                 }
                 // A zero-arity `LET` body runs in the frame around it, which
                 // the walk does not track.
-                let owner = if matches!(def.scope, DefScope::LetValue { .. }) {
-                    Ctx::Unknown
-                } else {
-                    Ctx::Def(d)
+                let owner = match def.scope {
+                    DefScope::LetValue { parent, .. } if trace => Ctx::Def(parent),
+                    DefScope::LetValue { .. } => Ctx::Unknown,
+                    _ => Ctx::Def(d),
                 };
                 work.push((def.body, owner));
             }
@@ -358,6 +386,20 @@ impl Evaluator {
                     work.extend(values.iter().map(|&v| (v, Ctx::Unknown)));
                     continue;
                 }
+                // A named trace expression starts in its own frame, so
+                // follow an exact LET slot to its thunk and check the RHS.
+                Expr::Local(r)
+                    if trace
+                        && r.up == 0
+                        && let Ctx::Def(d) = owner
+                        && let Some(SlotKind::LetValue(id)) =
+                            ir.def(d).frame.get(r.slot.index()).map(|s| &s.kind) =>
+                {
+                    if reach(*id, false, &mut work) {
+                        return true;
+                    }
+                    continue;
+                }
                 Expr::Local(_) => return true,
                 // The substituted expressions are children; an operator
                 // substitution is passed on like an operator argument.
@@ -388,7 +430,7 @@ impl Evaluator {
                             .is_none_or(|&d| reach(d, as_arg, work)),
                         op => opref_impure(op, key, work, &mut |d, work| reach(d, as_arg, work)),
                     };
-                    if src(callee, key, false, &mut work) {
+                    if src(callee, if trace { None } else { key }, false, &mut work) {
                         return true;
                     }
                     for a in args {
@@ -483,7 +525,7 @@ fn opref_impure(
 /// components of a lazy set (`SUBSET S`, `[S -> T]`, `S \X T`, records,
 /// `Seq(S)`), or in function keys and values. The walk reads stored
 /// structure only and never invokes a deferred provider.
-fn no_deferred_set(value: &Value) -> bool {
+pub(crate) fn no_deferred_set(value: &Value) -> bool {
     let mut work = vec![value.clone()];
     while let Some(value) = work.pop() {
         match value {

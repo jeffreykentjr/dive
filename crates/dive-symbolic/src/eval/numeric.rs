@@ -355,6 +355,22 @@ fn binary(op: StdOp, profile: Profile) -> Option<Binary> {
     })
 }
 
+/// The standard integer comparisons. As operators passed to a parameter
+/// they still read two operands and return one Boolean.
+pub(crate) fn comparison(op: StdOp) -> bool {
+    matches!(
+        op,
+        StdOp::NaturalsLeq
+            | StdOp::NaturalsGeq
+            | StdOp::NaturalsLt
+            | StdOp::NaturalsGt
+            | StdOp::IntegersLeq
+            | StdOp::IntegersGeq
+            | StdOp::IntegersLt
+            | StdOp::IntegersGt
+    )
+}
+
 /// `op` on evaluated operands: the Python engine's `numeric`.
 ///
 /// `Cardinality(S)` is the scalar of each possible member count with the
@@ -618,7 +634,8 @@ fn interval(cx: &mut Cx<'_>, x: i128, y: i128) -> Result<Value, Error> {
 /// `Cardinality(S)`: each possible count with its condition, counts that
 /// cannot occur left out.
 fn cardinality(cx: &mut Cx<'_>, members: &Value) -> Result<Value, Error> {
-    let Value::Members(members) = members else {
+    let Value::Members(members) = crate::eval::families::sets::set_operand(cx, members.clone())?
+    else {
         return Err(Error::refusal("Cardinality requires a finite set"));
     };
     let falsity = cx.manager.constant(false);
@@ -656,7 +673,8 @@ fn cardinality(cx: &mut Cx<'_>, members: &Value) -> Result<Value, Error> {
 ///
 /// A refusal of a value that is not a finite set.
 pub fn cardinality_bound(cx: &mut Cx<'_>, members: &Value, bound: i64) -> Result<Bdd, Error> {
-    let Value::Members(members) = members else {
+    let Value::Members(members) = crate::eval::families::sets::set_operand(cx, members.clone())?
+    else {
         return Err(Error::refusal("Cardinality requires a finite set"));
     };
     let Ok(bound) = usize::try_from(bound) else {

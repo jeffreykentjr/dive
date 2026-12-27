@@ -385,7 +385,7 @@ impl Evaluator {
         self.admit_split(split)?;
         let env = scope.env.clone();
         let mut x = Expander {
-            core: &self.core,
+            evaluator: self,
             split,
             out: Vec::new(),
             stack: Vec::new(),
@@ -2204,7 +2204,7 @@ impl Core {
 
     /// A zero-arity definition TLC's lookup finds as an `OpDefNode`: its body
     /// in a fresh frame (`None` when the lookup gives a value instead).
-    fn def_follow(&self, env: &Env, d: DefId) -> Option<(Env, ExprId)> {
+    pub(crate) fn def_follow(&self, env: &Env, d: DefId) -> Option<(Env, ExprId)> {
         let r = self.redirect(d);
         // A start-up value is what the lookup gives (`def_target`).
         if r == d && self.startup[d.index()].get().is_some() {
@@ -2478,7 +2478,7 @@ impl Core {
 // Splitting the next-state relation (`Tool.getActions`)
 // -----------------------------------------------------------------------------
 
-/// The most times the splitting inlines one definition inside itself.
+/// The most nested calls of a definition on the splitter's Rust stack.
 const MAX_SELF_INLINES: usize = 256;
 
 /// Why a subtree could not be split.
@@ -2500,23 +2500,66 @@ impl From<EvalError> for Split1 {
     }
 }
 
+type Parameters = Vec<(String, Value)>;
+
 struct Expander<'a> {
-    core: &'a Arc<Core>,
+    evaluator: &'a Evaluator,
     split: &'a Split,
     out: Vec<Action>,
     /// The definitions inlined around the current node, with their
     /// parameters' values.
-    stack: Vec<(DefId, Vec<(String, Value)>)>,
+    stack: Vec<(DefId, Parameters)>,
     first_id: usize,
     remaining: usize,
 }
 
+/// Return the terminal disjuncts in source order only if the very
+/// last disjunct is this direct recursive call. Binary and bulleted
+/// disjunctions can nest. No other child may start another expansion.
+fn linear_prefix(
+    ev: &Evaluator,
+    body: &ActionTree,
+    expr: ExprId,
+    def: DefId,
+) -> Option<Vec<(ExprId, ActionName)>> {
+    // Do not let the split depth decide how often an effectful call
+    // runs. A local operator can also capture a lazy argument.
+    let op = ev.ir().def(def);
+    if op.scope != DefScope::TopLevel
+        || op.params.is_empty()
+        || op.params.iter().any(|param| param.arity != 0)
+        || op
+            .effects
+            .intersects(dive_ir::Effects::IMPURE | dive_ir::Effects::OPEN)
+        || ev.impure_redirect()
+    {
+        return None;
+    }
+    let mut leaves = Vec::new();
+    let mut pending = vec![body];
+    while let Some(node) = pending.pop() {
+        match node {
+            ActionTree::Disj { children, .. } => pending.extend(children.iter().rev()),
+            ActionTree::Leaf { expr, name } => leaves.push((*expr, *name)),
+            ActionTree::Inline {
+                expr: tail,
+                def: target,
+                ..
+            } if *tail == expr && *target == def && pending.is_empty() && !leaves.is_empty() => {
+                return Some(leaves);
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
 impl Expander<'_> {
     fn startup_name(&self, set: &dive_value::Set) -> Option<&str> {
-        self.core
-            .startup
+        let core = &self.evaluator.core;
+        core.startup
             .iter()
-            .zip(self.core.ir.defs())
+            .zip(core.ir.defs())
             .find_map(|(cell, def)| {
                 (!def.name.is_empty() && matches!(cell.get(), Some(Value::Set(s)) if s.ptr_eq(set)))
                     .then_some(def.name.as_str())
@@ -2527,8 +2570,9 @@ impl Expander<'_> {
     /// Pick the first name for the same set in IR order. An anonymous
     /// filter still has a source location.
     fn label_value(&self, value: &Value) -> String {
+        let core = &self.evaluator.core;
         if let Value::Set(set) = value
-            && set.exceeds_startup_enumeration(self.core.ctx)
+            && set.exceeds_startup_enumeration(core.ctx)
         {
             if let Some(name) = self.startup_name(set) {
                 return name.to_owned();
@@ -2536,12 +2580,12 @@ impl Expander<'_> {
             if let Some(provider) = set.as_deferred() {
                 let any: &dyn std::any::Any = provider.as_ref();
                 if let Some(filter) = any.downcast_ref::<crate::lazy::Filter>() {
-                    return format!("set at {}", self.core.loc(filter.node));
+                    return format!("set at {}", core.loc(filter.node));
                 }
             }
             return "deferred set".into();
         }
-        dive_value::print::to_tlc_string_lenient(value, self.core.ctx)
+        dive_value::print::to_tlc_string_lenient(value, core.ctx)
     }
 
     fn push(
@@ -2565,16 +2609,17 @@ impl Expander<'_> {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
+        let core = &self.evaluator.core;
         let values: Vec<String> = params.iter().map(|(_, v)| self.label_value(v)).collect();
         let id = self.first_id + self.out.len();
         self.out.push(Action {
-            owner: self.core.ir.clone(),
-            names: self.core.names.clone(),
-            context: Arc::downgrade(self.core),
+            owner: core.ir.clone(),
+            names: core.names.clone(),
+            context: Arc::downgrade(core),
             expr,
             env: env.clone(),
             name,
-            label: label(&self.core.ir, name, &values, expr),
+            label: label(&core.ir, name, &values, expr),
             params,
             lazy_call: None,
             id,
@@ -2583,7 +2628,7 @@ impl Expander<'_> {
     }
 
     fn expand(&mut self, t: &ActionTree, env: &Env) -> std::result::Result<(), Split1> {
-        let core = self.core;
+        let core = &self.evaluator.core;
         let st = St {
             s0: StateRef::Empty,
             s1: StateRef::Empty,
@@ -2697,6 +2742,89 @@ impl Expander<'_> {
         }
     }
 
+    /// Bind constant arguments in the caller's environment as for getActionsAppl.
+    fn inline_env(
+        &self,
+        def: DefId,
+        args: &[Arg],
+        env: &Env,
+    ) -> std::result::Result<(Env, Parameters), Split1> {
+        let core = &self.evaluator.core;
+        let st = St {
+            s0: StateRef::Empty,
+            s1: StateRef::Empty,
+            control: control::CLEAR,
+        };
+        let d = core.ir.def(def);
+        // `eval(args[i], con, TLCState.Empty)`: values, not lazy values.
+        let mut vals = Vec::with_capacity(args.len());
+        for a in args {
+            vals.push(match a {
+                Arg::Expr { expr, .. } => Sv::from(core.eval(&mut env.clone(), &st, *expr)?),
+                Arg::Op { op, .. } => Sv::op(core.op_value(env, op)?),
+            });
+        }
+        let parent = match d.scope {
+            DefScope::Local { .. } | DefScope::Inline { .. } => Some(
+                env.frame_at_depth(d.depth.saturating_sub(1))
+                    .cloned()
+                    .ok_or_else(|| Split1::Fatal(EvalError::bug("no enclosing frame")))?,
+            ),
+            DefScope::LetValue { .. } | DefScope::TopLevel => None,
+        };
+        let mut env1 = match d.scope {
+            // A zero-arity `LET` value is evaluated in its parent's frame.
+            DefScope::LetValue { .. } => env.clone(),
+            _ => Env::new(def, d.depth, d.frame.len(), parent, env.dynamic.clone()),
+        };
+        let mut params = Vec::new();
+        for (i, sv) in vals.into_iter().enumerate() {
+            if let (Sv::Val(v), Some(p)) = (&sv, d.params.get(i)) {
+                params.push((p.name.clone(), v.clone()));
+            }
+            env1.bind(i, sv);
+        }
+        Ok((env1, params))
+    }
+
+    /// One direct self call after one or more terminal leaves. The
+    /// caller's frame suffices at every step. Stay within the evaluator's
+    /// depth budget and leave the full remaining call as the last action.
+    fn linear_calls(
+        &mut self,
+        expr: ExprId,
+        def: DefId,
+        args: &[Arg],
+        env: &Env,
+        prefix: &[(ExprId, ActionName)],
+        depth: usize,
+    ) -> std::result::Result<(), Split1> {
+        let limit = self.evaluator.core.opts.max_depth as usize;
+        let mut caller = env.clone();
+        let base = self.stack.len();
+        let result = (|| {
+            for _ in depth..limit {
+                if self.remaining <= prefix.len() {
+                    break;
+                }
+                let (next, params) = match self.inline_env(def, args, &caller) {
+                    Ok(bound) => bound,
+                    Err(Split1::Throw(_)) => break,
+                    Err(fatal) => return Err(fatal),
+                };
+                self.stack.truncate(base);
+                self.stack.push((def, params));
+                for &(leaf, name) in prefix {
+                    self.push(leaf, &next, name)?;
+                }
+                caller = next;
+            }
+            self.push(expr, &caller, ActionName::Def(def))
+        })();
+        self.stack.truncate(base);
+        result
+    }
+
     /// `getActionsAppl` for a user definition: inlined with its constant
     /// arguments evaluated, or one action named after it.
     fn inline(
@@ -2706,63 +2834,35 @@ impl Expander<'_> {
         constant_args: bool,
         env: &Env,
     ) -> std::result::Result<(), Split1> {
-        let core = self.core;
+        let core = &self.evaluator.core;
         let name = ActionName::Def(def);
         if !constant_args {
             return self.push(expr, env, name);
-        }
-        // An operator that reaches itself through a disjunct or `\E` splits
-        // without end; TLC overflows its stack there. Chains of distinct
-        // definitions are not limited.
-        if self.stack.iter().filter(|(outer, _)| *outer == def).count() >= MAX_SELF_INLINES {
-            return Err(Split1::Fatal(EvalError::resource_limit(
-                "next-state action expansion limit",
-            )));
         }
         let Some(body) = self.split.defs.get(&def) else {
             return Err(Split1::Fatal(EvalError::bug(
                 "inlined definition without a tree",
             )));
         };
-        let args: Vec<Arg> = match &core.ir.node(expr).expr {
-            Expr::Apply { args, .. } => args.to_vec(),
-            _ => Vec::new(),
+        let args = match &core.ir.node(expr).expr {
+            Expr::Apply { args, .. } => args.as_ref(),
+            _ => &[],
         };
-        let st = St {
-            s0: StateRef::Empty,
-            s1: StateRef::Empty,
-            control: control::CLEAR,
-        };
+        let depth = self.stack.iter().filter(|(outer, _)| *outer == def).count();
+        if depth > 0
+            && env.dynamic.subst.is_none()
+            && let Some(prefix) = linear_prefix(self.evaluator, body, expr, def)
+        {
+            return self.linear_calls(expr, def, args, env, &prefix, depth);
+        }
+        if depth >= MAX_SELF_INLINES {
+            return Err(Split1::Fatal(EvalError::resource_limit(
+                "next-state action expansion limit",
+            )));
+        }
         let attempt = (|| -> std::result::Result<(), Split1> {
             let d = core.ir.def(def);
-            // `eval(args[i], con, TLCState.Empty)`: values, not lazy values.
-            let mut vals = Vec::with_capacity(args.len());
-            for a in &args {
-                vals.push(match a {
-                    Arg::Expr { expr, .. } => Sv::from(core.eval(&mut env.clone(), &st, *expr)?),
-                    Arg::Op { op, .. } => Sv::op(core.op_value(env, op)?),
-                });
-            }
-            let parent = match d.scope {
-                DefScope::Local { .. } | DefScope::Inline { .. } => Some(
-                    env.frame_at_depth(d.depth.saturating_sub(1))
-                        .cloned()
-                        .ok_or_else(|| Split1::Fatal(EvalError::bug("no enclosing frame")))?,
-                ),
-                DefScope::LetValue { .. } | DefScope::TopLevel => None,
-            };
-            let mut env1 = match d.scope {
-                // A zero-arity `LET` value is evaluated in its parent's frame.
-                DefScope::LetValue { .. } => env.clone(),
-                _ => Env::new(def, d.depth, d.frame.len(), parent, env.dynamic.clone()),
-            };
-            let mut params = Vec::new();
-            for (i, sv) in vals.into_iter().enumerate() {
-                if let (Sv::Val(v), Some(p)) = (&sv, d.params.get(i)) {
-                    params.push((p.name.clone(), v.clone()));
-                }
-                env1.bind(i, sv);
-            }
+            let (env1, params) = self.inline_env(def, args, env)?;
             // Keep the call only when compiling it reproduces precisely the
             // one split leaf. The binder includes redirect effects in the
             // IR, so even an indirect print or draw bars reevaluation.
@@ -2853,6 +2953,7 @@ impl Evaluator {
             core: self.core.clone(),
             s0: StateRef::Vals(state),
             fairness: sub.is_some(),
+            outer: Some(scope.env.clone()),
         };
         let successor = crate::NamedState::empty(&self.core);
         Ok(en.enabled(action, &acts, &env, successor)?.is_some())
@@ -2876,6 +2977,7 @@ impl Core {
             core: self.clone(),
             s0: st.s0.clone(),
             fairness: false,
+            outer: Some(env.clone()),
         };
         let found = en.enabled(a, &None, &env1, s1)?;
         Ok(Ev::V(Value::Bool(found.is_some())))
@@ -2907,6 +3009,63 @@ struct Enab {
     /// TLC's error is the WF/SF-specific one dive does not reproduce. A
     /// literal `ENABLED` evaluated as an expression is not.
     fairness: bool,
+    /// Where the `ENABLED` is, before its branch, for
+    /// [`captures_substitution`]. `None` when no variable can be free.
+    outer: Option<Env>,
+}
+
+/// Whether `env` binds an argument or a `LET` value that reads or assigns a
+/// variable through an instance substitution made before the `ENABLED` about
+/// to be decided. TLC applies the substitution to such a value's primed
+/// variables but not to the rest of the action's, so with `v <- x` one may
+/// assign `x` while the other reads `v`, and an unassigned name proves
+/// nothing.
+fn captures_substitution(ir: &dive_ir::Ir, env: &Env) -> bool {
+    let visible = |d: &crate::env::Dyn| {
+        d.subst
+            .as_ref()
+            .is_some_and(|link| link.depth > d.cut.unwrap_or(0))
+    };
+    if env.dynamic.subst.is_none() {
+        return false;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut frames = vec![&env.frame];
+    while let Some(frame) = frames.pop() {
+        if !seen.insert(Arc::as_ptr(frame)) {
+            continue;
+        }
+        frames.extend(&frame.parent);
+        for slot in &frame.slots {
+            match slot {
+                Sv::Thunk(t) if ir.node(t.expr).level != dive_ir::Level::Constant => {
+                    if visible(&t.env.dynamic) {
+                        return true;
+                    }
+                    frames.push(&t.env.frame);
+                }
+                Sv::Op(op) => {
+                    if let OpVal::Def {
+                        parent, dynamic, ..
+                    } = &**op
+                    {
+                        if visible(dynamic.as_ref().unwrap_or(&env.dynamic)) {
+                            return true;
+                        }
+                        frames.extend(parent);
+                    }
+                }
+                Sv::Fcn(f) => {
+                    if visible(&f.env.dynamic) {
+                        return true;
+                    }
+                    frames.push(&f.env.frame);
+                }
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 impl Enab {
@@ -2952,7 +3111,9 @@ impl Enab {
                 let v1 = self.core.eval_v(&mut item.env.clone(), &st0, item.expr)?;
                 if item.next.is_none()
                     && self.core.opts.free_primes == crate::FreePrimes::Decide
+                    && let Some(outer) = &self.outer
                     && self.free_component(&item.env, &s1, item.expr, 0)?
+                    && !captures_substitution(&self.core.ir, outer)
                 {
                     // A primed value different from the current one exists for
                     // a free component, so the subscript can change.
@@ -2977,15 +3138,26 @@ impl Enab {
     }
 
     /// Whether `name` is a state variable the partial successor leaves
-    /// without a value.
+    /// without a value. It may be a variable of an instantiated module, which
+    /// the search assigns under its own name.
     fn free(&self, s1: &EnabledState, name: &str) -> bool {
-        let ir = &self.core.ir;
-        s1.get(name).is_none() && ir.vars().iter().any(|d| *ir.decl(*d).name == *name)
+        s1.get(name).is_none()
+            && self
+                .core
+                .ir
+                .decls()
+                .iter()
+                .any(|d| d.variable && *d.name == *name)
     }
 
     /// Whether `e` is a variable `s1` leaves free, or a tuple with such a
     /// component, by the walk of `dive_ir::subscript` (#1895), which Core's
     /// compiler shares. Any other shape is not decided here.
+    ///
+    /// The walk looks for the names the subscript's primed value reads. A
+    /// substitution made outside the `ENABLED` does not apply to them: with
+    /// `v <- x`, the action's `v' = 0` assigns `v`, and `x` stays unassigned
+    /// without being free.
     fn free_component(&self, env: &Env, s1: &EnabledState, e: ExprId, depth: u32) -> Result<bool> {
         use dive_ir::subscript::{MAX_DEPTH, Step, step};
         if depth > MAX_DEPTH {
@@ -3017,11 +3189,23 @@ impl Enab {
             // A definition, an operator applied to arguments (bound to its
             // parameters), a LET value, an argument or a substitution:
             // followed as the ENABLED search follows them.
-            Step::Reference => match self.core.op_target(env, &self.st(s1), e)? {
-                OpTarget::Body(env1, body) => self.free_component(&env1, s1, body, depth + 1),
-                OpTarget::Thunk(t) => self.free_component(&t.env, s1, t.expr, depth + 1),
-                OpTarget::Value(_) => Ok(false),
-            },
+            // A substituted variable is looked up as its primed value is.
+            Step::Reference => {
+                if let Expr::SubstRef { decl, .. } = &ir.node(e).expr
+                    && ir.decl(*decl).variable
+                {
+                    return match env.dynamic.lookup_cut(*decl, true) {
+                        Some(Sv::Thunk(t)) => self.free_component(&t.env, s1, t.expr, depth + 1),
+                        Some(_) => Ok(false),
+                        None => Ok(s1.get(&ir.decl(*decl).name).is_none()),
+                    };
+                }
+                match self.core.op_target(env, &self.st(s1), e)? {
+                    OpTarget::Body(env1, body) => self.free_component(&env1, s1, body, depth + 1),
+                    OpTarget::Thunk(t) => self.free_component(&t.env, s1, t.expr, depth + 1),
+                    OpTarget::Value(_) => Ok(false),
+                }
+            }
             Step::Opaque => Ok(false),
         }
     }

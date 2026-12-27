@@ -28,14 +28,23 @@ impl Folder {
 
     /// Writes `Wrap.tla` and `Wrap.cfg` and checks the length-five bound.
     fn check(&self, module: &str, cfg: &str) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+        self.strategy(
+            module,
+            cfg,
+            Strategy::symbolic_path(vec![5], None, PathReceipt::default()),
+        )
+    }
+
+    fn strategy(
+        &self,
+        module: &str,
+        cfg: &str,
+        strategy: Strategy,
+    ) -> Result<(Status, Row), Box<dyn std::error::Error>> {
         std::fs::write(self.file("Wrap.tla"), module)?;
         std::fs::write(self.file("Wrap.cfg"), cfg)?;
         let _ = std::fs::remove_file(self.file("word.json"));
-        let mut request = CheckRequest::new(
-            self.file("Wrap.tla"),
-            self.file("Wrap.cfg"),
-            Strategy::symbolic_path(vec![5], None, PathReceipt::default()),
-        );
+        let mut request = CheckRequest::new(self.file("Wrap.tla"), self.file("Wrap.cfg"), strategy);
         request.type_invariant = Some("TypeOK".to_owned());
         request.trace = Some(self.file("word.json"));
         let mut rows = Vec::new();
@@ -153,6 +162,33 @@ fn unnamed_renaming_instances_check_their_roles() -> Checked {
     assert_eq!(status, Status::Violation, "{row:?}");
     assert_eq!(depth(&row), Some(3));
     folder.replay()?;
+    Ok(())
+}
+
+#[test]
+fn a_configured_instance_value_hides_the_original_body() -> Checked {
+    let folder = Folder::new("assigned")?;
+    let module = r"---- MODULE Wrap ----
+EXTENDS Naturals
+VARIABLE x
+INSTANCE Leaf WITH v <- x
+TypeOK == x \in 0..6
+Init == x = 0
+Next == x' = (x + D) % 7
+Safe == x # 6
+====";
+    for (body, entry) in [("1", "D = 3"), ("v + 1", "D = [Leaf] 3")] {
+        std::fs::write(
+            folder.file("Leaf.tla"),
+            format!("---- MODULE Leaf ----\nEXTENDS Naturals\nVARIABLE v\nD == {body}\n====\n"),
+        )?;
+        let cfg = format!("CONSTANT {entry}\nINIT Init\nNEXT Next\nINVARIANT TypeOK Safe\n");
+        let (status, row) = folder.check(module, &cfg)?;
+        assert_eq!(status, Status::Violation, "{entry}: {row:?}");
+        assert_eq!(depth(&row), Some(2));
+        assert_eq!(ending(&row), "Safe");
+        folder.replay()?;
+    }
     Ok(())
 }
 
@@ -297,6 +333,69 @@ fn a_constant_substituted_by_a_closed_expression_is_read_as_it() -> Checked {
     Ok(())
 }
 
+/// The root's finite set and the instance's unbounded set are both
+/// read, even when the function set equality follows a state predicate.
+#[test]
+fn function_sets_use_the_configured_range_alongside_instance_membership() -> Checked {
+    let folder = Folder::new("range")?;
+    let cfg = "CONSTANT Nat = {0, 1}\nINIT Init\nNEXT Next\nINVARIANT TypeOK Safe\n";
+    let module = |comparison: &str| {
+        format!(
+            r"---- MODULE Wrap ----
+EXTENDS Naturals
+I == INSTANCE Naturals
+VARIABLE x
+TypeOK == x \in 0..2
+Init == x = 0
+Next == x' = (x + 1) % 3
+Safe == (x \in I!Nat) /\ ({comparison})
+====
+"
+        )
+    };
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let (status, row) = folder.strategy(
+            &module("[{1} -> Nat] = [{1} -> {0, 1}]"),
+            cfg,
+            strategy.clone(),
+        )?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(row.get("distinct"), Some(&Json::from(3_u64)));
+        assert_eq!(row.get("generated"), Some(&Json::from(4_u64)));
+        let (status, row) =
+            folder.strategy(&module("[{1} -> Nat] = [{1} -> {0, 1, x}]"), cfg, strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("depth"), Some(&Json::from(3_u64)));
+        folder.replay()?;
+    }
+    for comparison in [
+        "[{1} -> Nat] = [{1} -> {0, 1}]",
+        "[{1} -> Nat] # [{2} -> Nat]",
+    ] {
+        let (status, row) = folder.check(&module(comparison), cfg)?;
+        assert_eq!(status, Status::Success, "{comparison}: {row:?}");
+    }
+    for (comparison, at) in [
+        ("[{1} -> Nat] = [{1} -> {0}]", 0),
+        ("[{1} -> Nat] = [{1} -> {0, 1, x}]", 2),
+        ("[{1} -> Nat] # [{x} -> Nat]", 1),
+    ] {
+        let (status, row) = folder.check(&module(comparison), cfg)?;
+        assert_eq!(status, Status::Violation, "{comparison}: {row:?}");
+        assert_eq!(depth(&row), Some(at), "{comparison}: {row:?}");
+        folder.replay()?;
+    }
+    for comparison in ["[{} -> Nat] = [{} -> {0}]", "[{1} -> {}] = [{2} -> {}]"] {
+        let (status, row) = folder.check(&module(comparison), cfg)?;
+        assert_eq!(status, Status::Unsupported, "{comparison}: {row:?}");
+        assert!(
+            text(&row, "reason").contains("nonempty domains and ranges"),
+            "{row:?}"
+        );
+    }
+    Ok(())
+}
+
 /// A configuration that gives `Nat` or `Int` a value replaces the set, so
 /// membership is in that set, directly and through an instance substitution.
 /// TLC reports `Safe` violated for `Nat = {0, 1}` (x = 0, 1, 2).
@@ -334,5 +433,39 @@ fn a_configured_value_of_nat_or_int_replaces_the_set() -> Checked {
         assert_eq!(status, Status::Violation, "{module}{cfg}{row:?}");
         assert_eq!(depth(&row), Some(2), "{module}{cfg}{row:?}");
     }
+    Ok(())
+}
+
+#[test]
+fn a_named_instance_with_no_bindings_keeps_its_own_operator() -> Checked {
+    let folder = Folder::new("plain-copy")?;
+    std::fs::write(
+        folder.file("Add.tla"),
+        "---- MODULE Add ----\nEXTENDS Naturals\nF(v) == v + 1\n====\n",
+    )?;
+    let module = r"---- MODULE Wrap ----
+EXTENDS Naturals
+VARIABLE x
+I == INSTANCE Add
+Call(v) == I!F(v)
+G(v) == v + 2
+Init == x = 0
+Next == x < 3 /\ x' = Call(x)
+TypeOK == x \in 0..4
+Safe == x # 3
+====";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK Safe\nCHECK_DEADLOCK FALSE\n";
+    let (status, row) = folder.check(module, cfg)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(depth(&row), Some(3));
+    assert_eq!(ending(&row), "Safe");
+    folder.replay()?;
+    let (status, row) = folder.check(
+        &module.replace("x # 3", "x # 4"),
+        &format!("{cfg}CONSTANT I!F <- G\n"),
+    )?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(depth(&row), Some(2));
+    folder.replay()?;
     Ok(())
 }

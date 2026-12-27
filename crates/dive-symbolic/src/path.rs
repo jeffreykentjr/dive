@@ -56,8 +56,8 @@ use crate::witness::Trace;
 /// The `strategy` of a symbolic-path row.
 pub const STRATEGY: &str = "symbolic-path";
 
-/// Refusal: the configuration declares a `SYMMETRY`.
-pub const SYMMETRY: &str = "symbolic paths with SYMMETRY";
+/// Symmetry requires a configured layout on which to prove the group action.
+pub const SYMMETRY: &str = "symbolic paths with SYMMETRY require a configured finite layout";
 /// Refusal: an admitted state of a layer takes an action whose assignment
 /// leaves the layout.
 pub const OUTSIDE_LAYOUT: &str = LayoutExit::PathSource.reason();
@@ -103,6 +103,17 @@ pub struct Query<'a> {
 }
 
 impl Query<'_> {
+    /// The requested depths and the last layer needed for the induction step too.
+    fn layer_bounds(&self) -> Result<(Vec<u32>, u32), Error> {
+        let bounds = self.sorted_bounds();
+        let last = bounds
+            .last()
+            .copied()
+            .ok_or_else(|| Error::refusal(NO_BOUNDS))?
+            .max(self.k_induction.unwrap_or(0));
+        Ok((bounds, last))
+    }
+
     /// The bounds in increasing order, each once: `sorted(set(bounds))`.
     #[must_use]
     pub fn sorted_bounds(&self) -> Vec<u32> {
@@ -170,6 +181,8 @@ impl Dialect for PathDialect {
 pub struct InferredPathDialect {
     /// The layout of this trial; `None` reads it from `Init`.
     inferred: Option<Types>,
+    /// Only searches expanding exact reached layers may filter growth.
+    growth: Option<RefCell<crate::inferred::Growth>>,
     /// The alternatives enabled assignments leave the layout for.
     escapes: RefCell<infer::Escapes>,
     /// The encoded states, once an escape needs them.
@@ -178,9 +191,10 @@ pub struct InferredPathDialect {
 
 impl InferredPathDialect {
     /// The dialect of the trial over `inferred`; `None` reads `Init`.
-    pub(crate) fn over(inferred: Option<Types>) -> Self {
+    pub(crate) fn over(inferred: Option<Types>, reached_only: bool) -> Self {
         Self {
             inferred,
+            growth: reached_only.then(RefCell::default),
             ..Self::default()
         }
     }
@@ -215,6 +229,7 @@ impl Dialect for InferredPathDialect {
     fn layout_types(&self, cx: &mut Cx<'_>, name: Option<&str>) -> Result<Option<Types>, Error> {
         let _ = name;
         if let Some(inferred) = &self.inferred {
+            cx.model.grown_layout = true;
             return Ok(Some(inferred.clone()));
         }
         // An `Init` that is a conjunction of `x \in S` and `x \subseteq S`
@@ -247,6 +262,10 @@ impl Dialect for InferredPathDialect {
         let Some(guard) = guard else {
             return Ok(false);
         };
+        if let Some(growth) = &self.growth {
+            growth.borrow_mut().record(cx, path, outside, guard)?;
+            return Ok(true);
+        }
         for sources in infer::escape(cx, &self.domain, &self.escapes, path, outside, guard, false)?
         {
             cx.model.record_escaped(cx.manager, sources);
@@ -270,6 +289,9 @@ pub struct Answer {
     pub result: Row,
     /// The counterexample candidate of a violated bound.
     pub trace: Option<Trace>,
+    /// A behavior requested by [`check_with_example`], only on a run
+    /// without a violation and with an admitted initial state.
+    pub example: Option<Json>,
     /// The state bits of the layout.
     pub state_bits: u32,
     /// The merged actions of the relation.
@@ -344,9 +366,24 @@ pub fn layout_invariant<'a>(input: &SymbolicInput, requested: Option<&'a str>) -
 ///
 /// # Errors
 ///
-/// [`SYMMETRY`].
+/// [`SYMMETRY`], an invalid group, or a property or action constraint
+/// whose preservation under the group is not checked.
 pub fn admit(input: &SymbolicInput) -> Result<(), Error> {
-    require(input.symmetry.is_none(), SYMMETRY)
+    if let Some(declaration) = &input.symmetry {
+        require(!input.invariants.is_empty(), SYMMETRY)?;
+        require(
+            input.action_constraints.is_empty(),
+            "symbolic paths with SYMMETRY and ACTION_CONSTRAINT",
+        )?;
+        require(
+            input.init_properties.is_empty()
+                && input.step_properties.as_ref().is_none_or(Vec::is_empty)
+                && input.temporal.is_empty(),
+            "symbolic paths with SYMMETRY and initial, step or temporal properties",
+        )?;
+        crate::symmetry::group::finite_group(declaration)?;
+    }
+    Ok(())
 }
 
 /// The canonical digest of a document: the SHA-256 of its JSON form packed
@@ -536,6 +573,19 @@ fn python_equal(left: &Json, right: &Json) -> bool {
     }
 }
 
+/// On an escape, record just the values needed to retry this layer.
+/// Other layouts and induction keep the full relation's alternatives.
+pub(crate) fn leaves_layout(cx: &mut Cx<'_>, admitted: &Bdd) -> Result<bool, Error> {
+    let leaving = cx.model.leaves_layout(cx.manager, admitted)?;
+    if leaving
+        && let Some(dialect) = cx.dialect.as_any().downcast_ref::<InferredPathDialect>()
+        && let Some(growth) = &dialect.growth
+    {
+        *dialect.escapes.borrow_mut() = growth.borrow().at(cx.manager, admitted)?;
+    }
+    Ok(leaving)
+}
+
 /// The admitted states of `layer` and their successors under every action:
 /// `bounded_path`'s `image`.
 fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, TrialError> {
@@ -546,10 +596,10 @@ fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, TrialError> 
             .check_action_partials(cx.manager, &admitted)
             .map_err(TrialError::induction_partial)?;
     }
-    if cx.model.leaves_layout(cx.manager, &admitted)? {
+    if leaves_layout(cx, &admitted)? {
         return Err(Error::LeavesLayout(LayoutExit::PathSource).into());
     }
-    let next = schedule::forward(cx, &admitted)?;
+    let next = schedule::path_image(cx, &admitted)?;
     Ok(next)
 }
 
@@ -770,16 +820,86 @@ fn deadlocked(cx: &mut Cx<'_>) -> Result<Option<Bdd>, Error> {
     cx.manager.and(&constraint, &disabled).map(Some)
 }
 
+/// Check the assertion of a single-action test on every successor.
+/// A deadlock in the preparation predicate has a one-state witness.
+/// The assertion is deliberately not checked on the preparation, nor
+/// is the action run again from its successors.
+///
+/// # Errors
+/// Refuses an empty preparation, additional model roles or an assertion
+/// that cannot be evaluated on every successor. A bound or resource
+/// refusal is never a successful test.
+///
+/// ```no_run
+/// # fn run(input: &dive_symbolic::SymbolicInput) -> Result<(), dive_symbolic::Error> {
+/// let limits = dive_symbolic::Limits::default();
+/// let failure = dive_symbolic::path::test_action(input, &limits)?;
+/// # let _ = failure;
+/// # Ok(())
+/// # }
+/// ```
+pub fn test_action(input: &SymbolicInput, limits: &Limits) -> Result<Option<Trace>, Error> {
+    require(
+        input.invariants.len() == 1
+            && input.check_deadlock
+            && input.constraints.is_empty()
+            && input.action_constraints.is_empty()
+            && input.init_properties.is_empty()
+            && input.step_properties.is_none()
+            && input.temporal.is_empty()
+            && input.specification.is_none(),
+        "single-action test needs one state assertion and no other properties or constraints",
+    )?;
+    crate::over_layouts(input, limits, |cx| {
+        let initial = cx.model.initial.clone();
+        require(
+            !cx.manager.is_false(&initial),
+            "single-action preparation has no states",
+        )?;
+        cx.model.check_action_partials(cx.manager, &initial)?;
+        // Grow an escaping layout before deciding enabledness. An
+        // out-of-layout action is still a step.
+        let next = image(cx, &initial, Stage::Layer).map_err(Error::from)?;
+        let disabled = deadlocked(cx)?
+            .ok_or_else(|| Error::Bug("missing action deadlock check".to_owned()))?;
+        let blocked = cx.manager.and(&initial, &disabled)?;
+        if !cx.manager.is_false(&blocked) {
+            return dialect::witness(cx, &[initial], &blocked, &Ending::Deadlock).map(Some);
+        }
+        require(
+            !cx.manager.is_false(&next),
+            "single-action test found no successor",
+        )?;
+        cx.model.check_invariant_partials(cx.manager, &next)?;
+        let properties = cx.model.properties.clone();
+        require(
+            properties.len() == 1,
+            "single-action test lost its state assertion",
+        )?;
+        let layers = [initial, next];
+        let Some((_, candidate)) = violated(cx, &layers, &layers[1], &properties)? else {
+            return Ok(None);
+        };
+        candidate
+            .map(Some)
+            .ok_or_else(|| Error::Bug("missing action counterexample".to_owned()))
+    })
+}
+
 /// The answer of the bound `depth` whose layer admits `admitted`.
 fn completed_bound(cx: &mut Cx<'_>, admitted: &Bdd, depth: u32) -> Result<Json, Error> {
     let states = count::state_count(cx, admitted)?;
     let executions = if states.is_zero() { "unsat" } else { "sat" };
-    Ok(Json::object([
+    let bound = Json::object([
         ("path_bound", Json::from(u64::from(depth))),
         ("admitted_states", Json::from(Count(states))),
         ("bad_prefix", Json::from("unsat")),
         ("executions", Json::from(executions)),
-    ]))
+    ]);
+    if let Some(progress) = &cx.limits.path_progress {
+        progress.bounds().push(bound.clone());
+    }
+    Ok(bound)
 }
 
 /// The answer of a path that ends in `bad` of its last layer: the failing
@@ -799,10 +919,10 @@ fn found(
     Ok((row, trace, timings))
 }
 
-/// The `success` row of a model with no behavior, when a `CONSTRAINT` excludes
-/// every initial state of `layers`. The caller has checked the invariants and
-/// partial operators of those states, so TLC succeeds with no distinct state
-/// and no bound or induction is left to ask.
+/// The `success` row of a model with no behavior, either because there are no
+/// initial states or because the constraint excludes them all. The caller checked
+/// their invariants and partial operators. No bound or induction is left
+/// to ask.
 fn no_behavior(cx: &mut Cx<'_>, layers: &[Bdd], completed: &[Json]) -> Result<Option<Row>, Error> {
     let initial = layers
         .first()
@@ -816,10 +936,35 @@ fn no_behavior(cx: &mut Cx<'_>, layers: &[Bdd], completed: &[Json]) -> Result<Op
     row.insert("verdict", "success")
         .insert("distinct", 0_u64)
         .insert("generated", Count(cx.model.initial_generated.clone()))
-        .insert("depth", 1_u64)
+        .insert("depth", u64::from(!cx.manager.is_false(initial)))
         .insert("completed_bounds", Json::Array(completed.to_vec()))
         .insert("model_proved", true);
     Ok(Some(row))
+}
+
+/// Completed bounds of the current layout of one path check.
+/// Clones observe the same query. A retry discards the previous trial.
+/// The supervisor can read this after stopping a worker, even if the
+/// worker has not returned from a long operation yet.
+#[derive(Clone, Debug, Default)]
+pub struct Progress(Arc<std::sync::Mutex<Vec<Json>>>);
+
+impl Progress {
+    /// A snapshot in the same format as the row's `completed_bounds`.
+    #[must_use]
+    pub fn completed(&self) -> Vec<Json> {
+        self.bounds().clone()
+    }
+
+    fn bounds(&self) -> std::sync::MutexGuard<'_, Vec<Json>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(crate) fn clear(&self) {
+        self.bounds().clear();
+    }
 }
 
 /// The layers, the bounds they answer and the induction step:
@@ -829,14 +974,10 @@ fn layers(
     cx: &mut Cx<'_>,
     query: &Query<'_>,
     clock: &mut dyn FnMut() -> f64,
+    example: Option<&mut Option<Json>>,
 ) -> Result<(Row, Option<Trace>, Vec<f64>), TrialError> {
     let initial = cx.model.initial.clone();
-    let bounds = query.sorted_bounds();
-    let last = bounds
-        .last()
-        .copied()
-        .ok_or_else(|| Error::refusal(NO_BOUNDS))?
-        .max(query.k_induction.unwrap_or(0));
+    let (bounds, last) = query.layer_bounds()?;
     let mut layers = vec![initial];
     let mut completed: Vec<Json> = Vec::new();
     let mut timings = Vec::new();
@@ -864,7 +1005,9 @@ fn layers(
         let seen = with_rejected(cx, &layer, beyond.as_ref())?;
         // TLC reads the invariants of a state as it adds it, and fails on
         // a partial operator there before any of its invariants is judged.
-        cx.model.check_invariant_partials(cx.manager, &seen)?;
+        cx.model
+            .check_invariant_partials(cx.manager, &seen)
+            .map_err(|error| error.at_layer(layers.len()))?;
         if let Some((mut row, trace)) = violated(cx, &layers, &seen, &properties)? {
             row.insert("path_depth", u64::from(depth))
                 .insert("completed_bounds", Json::Array(completed))
@@ -880,7 +1023,12 @@ fn layers(
         // anything it reports from the layer's steps.
         let constraint = cx.model.constraint.clone();
         let admitted = cx.manager.and(&layer, &constraint)?;
-        cx.model.check_action_partials(cx.manager, &admitted)?;
+        if let Some(progress) = &cx.limits.search_progress {
+            progress.path_layer(depth, cx.manager);
+        }
+        cx.model
+            .check_action_partials(cx.manager, &admitted)
+            .map_err(|error| error.at_layer(layers.len()))?;
         if let Some(deadlocked) = &deadlocked {
             let bad = cx.manager.and(&layer, deadlocked)?;
             if !cx.manager.is_false(&bad) {
@@ -935,6 +1083,9 @@ fn layers(
                 },
             );
     }
+    if let Some(slot) = example {
+        *slot = crate::witness::example(cx, &layers)?;
+    }
     Ok((row, None, timings))
 }
 
@@ -946,7 +1097,8 @@ fn layers(
 /// the first configured invariant that binds as a layout. If none binds, a
 /// source leaves the chosen layout, or a partial operator fails only during
 /// the induction step, the check uses a layout inferred from `Init`.
-/// The answer's `layout` says which.
+/// The answer's `layout` says which. Under symmetry every layout must
+/// support the group proof, so there is no inferred fallback.
 ///
 /// # Errors
 ///
@@ -959,18 +1111,68 @@ pub fn check(
     limits: &Limits,
     clock: &mut dyn FnMut() -> f64,
 ) -> Result<Answer, Error> {
+    check_with_example(manager, input, query, limits, clock, false)
+}
+
+/// Like [`check`], optionally backtracking an example from the last
+/// admitted layer when no counterexample was found. The caller must
+/// independently validate either kind of trace.
+///
+/// # Errors
+/// As [`check`], also if the example cannot be reconstructed.
+///
+/// ```no_run
+/// # fn run(input: &dive_symbolic::SymbolicInput, query: &dive_symbolic::path::Query<'_>)
+/// # -> Result<(), dive_symbolic::Error> {
+/// let limits = dive_symbolic::Limits::default();
+/// let mut manager = dive_symbolic::bdd::Manager::new(&limits)?;
+/// let answer = dive_symbolic::path::check_with_example(
+///     &mut manager, input, query, &limits, &mut || 0.0, true)?;
+/// # let _ = answer;
+/// # Ok(())
+/// # }
+/// ```
+pub fn check_with_example(
+    manager: &mut Manager,
+    input: &SymbolicInput,
+    query: &Query<'_>,
+    limits: &Limits,
+    clock: &mut dyn FnMut() -> f64,
+    capture: bool,
+) -> Result<Answer, Error> {
+    limits.discard_bounds();
     admit(input)?;
     if let Some(type_invariant) = query.type_invariant {
         let started = clock();
         let dialect = Box::new(PathDialect);
-        let mut bound = bind_path(manager, input, Some(type_invariant), dialect, limits)?;
-        match answer(manager, &mut bound, query, limits, clock, started) {
+        let mut bound = match bind_path(manager, input, Some(type_invariant), dialect, limits) {
+            Ok(bound) => bound,
+            // The configured predicate can omit a variable, for example
+            // the control location of a process. It remains an invariant
+            // over the inferred layout. A missing requested name is an
+            // input error and must not turn into an inferred query.
+            Err(refusal)
+                if refusal.is_unsupported()
+                    && input
+                        .invariants
+                        .iter()
+                        .any(|inv| inv.name == type_invariant) =>
+            {
+                fresh(manager, &mut 1, limits)?;
+                return match inferred(manager, input, query, limits, clock, capture) {
+                    Err(error) if error.is_unsupported() => Err(refusal),
+                    done => done.map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned())),
+                };
+            }
+            Err(error) => return Err(error),
+        };
+        match answer(manager, &mut bound, query, limits, clock, started, capture) {
             // A reached step leaves the named layout, which may break the
             // invariant that declares it: the inferred layout decides (#2024).
-            Err(TrialError::Other(Error::LeavesLayout(_))) => {
+            Err(TrialError::Other(Error::LeavesLayout(_))) if input.symmetry.is_none() => {
                 drop(bound);
                 fresh(manager, &mut 1, limits)?;
-                return inferred(manager, input, query, limits, clock)
+                return inferred(manager, input, query, limits, clock, capture)
                     .map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned()));
             }
             done => {
@@ -985,20 +1187,28 @@ pub fn check(
     // bind is passed over. Every layout after the first is bound in a
     // manager of its own.
     let mut binds = 0;
+    let mut refusal = None;
     for invariant in &input.invariants {
         fresh(manager, &mut binds, limits)?;
         let started = clock();
         let dialect = Box::new(PathDialect);
         let mut bound = match bind_path(manager, input, Some(&invariant.name), dialect, limits) {
             Ok(bound) => bound,
-            Err(error) if error.is_unsupported() => continue,
+            Err(error) if error.is_unsupported() => {
+                // A later safety predicate may fail as a layout itself.
+                // Preserve the reason that the first candidate failed.
+                refusal.get_or_insert(error);
+                continue;
+            }
             Err(error) => return Err(error),
         };
-        match answer(manager, &mut bound, query, limits, clock, started) {
+        match answer(manager, &mut bound, query, limits, clock, started, capture) {
             // After a partial operator in induction the base layers have
             // completed. The inferred layout must check them again and
             // establish its own induction step.
-            Err(TrialError::Other(Error::LeavesLayout(_)) | TrialError::InductionPartial(_)) => {
+            Err(TrialError::Other(Error::LeavesLayout(_)) | TrialError::InductionPartial(_))
+                if input.symmetry.is_none() =>
+            {
                 break;
             }
             done => {
@@ -1008,8 +1218,11 @@ pub fn check(
             }
         }
     }
+    if input.symmetry.is_some() {
+        return Err(refusal.unwrap_or_else(|| Error::refusal(SYMMETRY)));
+    }
     fresh(manager, &mut binds, limits)?;
-    inferred(manager, input, query, limits, clock)
+    inferred(manager, input, query, limits, clock, capture)
         .map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned()))
 }
 
@@ -1020,6 +1233,7 @@ pub fn check(
 ///
 /// The new manager's refusal of `limits`.
 fn fresh(manager: &mut Manager, binds: &mut usize, limits: &Limits) -> Result<(), Error> {
+    limits.discard_bounds();
     if *binds > 0 {
         *manager = Manager::new(limits)?;
     }
@@ -1040,6 +1254,7 @@ fn inferred(
     query: &Query<'_>,
     limits: &Limits,
     clock: &mut dyn FnMut() -> f64,
+    capture: bool,
 ) -> Result<Answer, Error> {
     let mut layout = None;
     let mut escaped = infer::Escapes::new();
@@ -1058,13 +1273,13 @@ fn inferred(
         // Each trial builds its own relation; the row reports the last one,
         // as `bounded_path.py` does.
         let started = clock();
-        let dialect = Box::new(InferredPathDialect {
-            inferred: layout.take(),
-            ..InferredPathDialect::default()
-        });
+        let dialect = Box::new(InferredPathDialect::over(
+            layout.take(),
+            query.k_induction.is_none(),
+        ));
         let mut bound = bind_path(manager, input, None, dialect, limits)?;
-        match answer(manager, &mut bound, query, limits, clock, started) {
-            Err(TrialError::Other(Error::LeavesLayout(_))) => {}
+        match answer(manager, &mut bound, query, limits, clock, started, capture) {
+            Err(TrialError::Other(Error::LeavesLayout(_))) => limits.discard_bounds(),
             done => return done.map_err(Error::from),
         }
         escaped = bound
@@ -1106,6 +1321,13 @@ pub(crate) fn bind_path(
         direct_induction: false,
         defer_escapes: false,
     };
+    if input.symmetry.is_some() {
+        // Prove the configured group preserves Init, every predicate and
+        // the multiset of steps. The exhaustive binder retries with value
+        // permutations when index renaming cannot represent the group.
+        // The exact-depth layers and witnesses retain the original names.
+        return bind::step(manager, &request, limits);
+    }
     let plan = Plan {
         order_by_path: false,
         table_order: Some(TableOrder::Inner),
@@ -1122,6 +1344,7 @@ fn answer(
     limits: &Limits,
     clock: &mut dyn FnMut() -> f64,
     started: f64,
+    capture: bool,
 ) -> Result<Answer, TrialError> {
     let ir = Arc::clone(&bound.model.doc.ir);
     let mut cx = Cx::new(&ir, manager, &mut bound.model, &*bound.dialect, limits);
@@ -1129,11 +1352,14 @@ fn answer(
     // induction step.
     let relation_actions = search::actions(&mut cx)?.len();
     let built = clock();
-    let (result, trace, depth_seconds) = layers(&mut cx, query, clock)?;
+    let mut example = None;
+    let (result, trace, depth_seconds) =
+        layers(&mut cx, query, clock, capture.then_some(&mut example))?;
     let finished = clock();
     Ok(Answer {
         result,
         trace,
+        example,
         state_bits: cx.model.width,
         relation_actions,
         active_properties: cx

@@ -7,7 +7,7 @@
 //! generated counts TLC reports for those shapes and every refusal of the
 //! ported range (`engine.py` `branches`, `initial_choices`,
 //! `action_alternatives`, `encode`, `layout_escape`, `build_initial`, and
-//! the `empty Init` and witness-limit checks of `SourceModel.__init__`),
+//! the witness-limit checks of `SourceModel.__init__`),
 //! including the ones no exporter can reach, through a dialect that feeds
 //! the walk what the base evaluator never produces.
 
@@ -184,7 +184,10 @@ fn shapes() -> Vec<(String, Option<u32>)> {
         (format!(r"{KEEP} /\ {GUARD}"), Some(2)),
         (format!(r"{KEEP} /\ {SOME}"), Some(2)),
         (format!(r"G /\ {KEEP}"), Some(2)),
-        (format!(r"([i \in Colors |-> {GUARD}])[A] /\ {KEEP}"), None),
+        (
+            format!(r"([i \in Colors |-> {GUARD}])[A] /\ {KEEP}"),
+            Some(3),
+        ),
         (format!(r"Identity({GUARD}) /\ {KEEP}"), Some(3)),
         (format!(r"Twice((x=x \/ x=x)) /\ {KEEP}"), Some(5)),
         (format!(r"(LET y == {GUARD} IN y) /\ {KEEP}"), Some(3)),
@@ -260,11 +263,23 @@ fn a_literal_record_field_is_one_guard() -> Outcome<()> {
     let action = format!(r"[a |-> TRUE, b |-> 1 \div 0].a /\ {KEEP}");
     let source = paint(&action).replace("CONSTANTS", "EXTENDS Naturals\nCONSTANTS");
     assert!(refusal(&source)?.contains("division by zero"));
-    // A function selected from a literal can still have several witnesses.
-    let applied = format!(r"[a |-> [i \in Colors |-> {GUARD}]].a[A] /\ {KEEP}");
+    // The body of a function selected from a literal has a witness for each
+    // alternative that holds at the argument, as pinned TLC counts them.
+    for (body, argument, expected) in [
+        (GUARD, "A", 3),
+        (r"i = A \/ i \in Colors", "A", 3),
+        (r"i = A \/ i \in Colors", "B", 2),
+        (r"TRUE \/ TRUE \/ TRUE", "A", 4),
+    ] {
+        let action = format!(r"[a |-> [i \in Colors |-> {body}]].a[{argument}] /\ {KEEP}");
+        let doc = document(&paint(&action), &paint_constants())?;
+        assert_eq!(generated(&doc)?, expected, "{action}");
+    }
+    // Green is outside the domain: an evaluation error in TLC.
+    let outside = format!(r"[a |-> [i \in Colors |-> {GUARD}]].a[Other] /\ {KEEP}");
     assert_eq!(
-        refusal(&paint(&applied))?,
-        "unsupported action guard: FcnApply"
+        refusal(&paint(&outside))?,
+        "function applied outside its domain"
     );
     Ok(())
 }
@@ -296,9 +311,8 @@ fn a_forced_formal_still_expands_in_action_position() -> Outcome<()> {
 fn refused_action_shapes_name_the_python_reason() -> Outcome<()> {
     let cases = [
         (
-            // TLC walks the body of a function constructor as an action.
-            format!(r"([i \in Colors |-> {GUARD}])[A] /\ {KEEP}"),
-            "unsupported action guard: FcnApply",
+            format!(r"([i \in Colors |-> {GUARD}])[Other] /\ {KEEP}"),
+            "function applied outside its domain",
         ),
         (
             format!(r"CASE x = A -> {KEEP}"),
@@ -347,23 +361,12 @@ fn walk_refusals() -> Outcome<()> {
             "UNCHANGED of non-variable",
         ),
         (
-            paint(KEEP).replace(
-                "Init == x = A /\\ got = {}",
-                "Init == x = A /\\ x = B /\\ got = {}",
-            ),
-            "empty Init",
-        ),
-        (
             paint(r"(\E i \in Colors : x = i) \/ UNCHANGED <<x, got>>"),
             "choice without assignment in action guard",
         ),
         (
             paint(r"(x = A) \/ UNCHANGED <<x, got>>"),
             "choice without assignment in action guard",
-        ),
-        (
-            paint(KEEP).replace("Init == x = A", "Init == FALSE /\\ x = A"),
-            "empty Init",
         ),
     ];
     for (source, reason) in cases {
@@ -531,7 +534,17 @@ impl Dialect for Feeder {
     }
 }
 
-/// The refusal of binding a one-variable model with `dialect`.
+#[test]
+fn empty_initial_predicates_generate_no_states() -> Outcome<()> {
+    for init in [r"x = A /\ x = B", r"FALSE /\ x = A"] {
+        let source = paint(KEEP).replace("Init == x = A", &format!("Init == {init}"));
+        let doc = document(&source, &paint_constants())?;
+        assert_eq!(generated(&doc)?, 0, "{source}");
+    }
+    Ok(())
+}
+
+/// The refusal or initial count of a one-variable model with `dialect`.
 fn fed(dialect: Feeder) -> Outcome<String> {
     let source = r"---- MODULE Fed ----
 VARIABLE x
@@ -560,7 +573,7 @@ Next == UNCHANGED x
     match bind::source_model(&mut manager, &request, Box::new(dialect), &plan, &limits) {
         Err(Error::Refusal(reason)) => Ok(reason),
         Err(other) => Err(format!("expected a refusal, got {other:?}")),
-        Ok(_) => Err("expected a refusal, the model bound".to_owned()),
+        Ok(bound) => Ok(format!("generated {}", bound.model.initial_generated)),
     }
 }
 
@@ -578,7 +591,7 @@ fn initial_and_witness_limits() -> Outcome<()> {
     );
     assert_eq!(fed(feeder(1, 1, true, false))?, "nonconstant Init guard");
     assert_eq!(fed(feeder(1, 1, false, true))?, "nonground Init");
-    assert_eq!(fed(feeder(0, 1, false, false))?, "empty Init");
+    assert_eq!(fed(feeder(0, 1, false, false))?, "generated 0");
     assert_eq!(
         fed(feeder(1, 100_001, false, false))?,
         "transition exceeds 100000 expanded action witnesses"

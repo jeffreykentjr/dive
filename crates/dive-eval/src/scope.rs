@@ -152,6 +152,97 @@ pub enum SlotView {
 }
 
 impl Evaluator {
+    /// The exact origin of a closed filter allocated by this evaluator
+    /// during action splitting. An empty frame of the returned definition
+    /// suffices to evaluate the expression again. Never consult a foreign
+    /// provider's callbacks or inspect elements of the set.
+    ///
+    /// ```
+    /// # fn inspect(eval: &dive_eval::Evaluator, value: &dive_value::Value) {
+    /// if let Some((def, expr)) = eval.split_filter_origin(value) {
+    ///     assert!(eval.ir().def(def).params.is_empty());
+    ///     assert_eq!(eval.ir().node(expr).level, dive_ir::Level::Constant);
+    /// }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn split_filter_origin(&self, value: &Value) -> Option<(DefId, ExprId)> {
+        let (def, expr, args) = self.split_filter_parameters(value)?;
+        args.is_empty().then_some((def, expr))
+    }
+
+    /// The original filter expression and the scalar parameter values of
+    /// its defining frame, in declaration order. A thunk, enclosing frame,
+    /// substitution or composite argument prevents this handoff.
+    ///
+    /// ```
+    /// # fn inspect(eval: &dive_eval::Evaluator, value: &dive_value::Value) {
+    /// if let Some((def, _, args)) = eval.split_filter_parameters(value) {
+    ///     assert_eq!(eval.ir().def(def).params.len(), args.len());
+    /// }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn split_filter_parameters(&self, value: &Value) -> Option<(DefId, ExprId, Vec<Value>)> {
+        use crate::env::{StateRef, control};
+        use crate::lazy::Filter;
+        use dive_ir::{Effects, Level};
+
+        let Value::Set(set) = value else { return None };
+        let owner: &dyn std::any::Any = set.as_deferred()?.as_ref();
+        let filter = owner.downcast_ref::<Filter>()?;
+        let frame = &filter.env.frame;
+        let dynamic = &filter.env.dynamic;
+        if !Arc::ptr_eq(&self.core, &filter.core)
+            || !matches!(filter.st.s0, StateRef::Empty)
+            || !matches!(filter.st.s1, StateRef::Empty)
+            || filter.st.control != control::CLEAR
+            || dynamic.subst.is_some()
+            || dynamic.change_slot.is_some()
+            || dynamic.at.is_some()
+            || dynamic.cut.is_some()
+            || frame.parent.is_some()
+        {
+            return None;
+        }
+        // A particular use of a standard definition may be pure even
+        // though the definition itself already has its replacement's
+        // effect flags. Check the actual redirects in the source scope.
+        let scope = Scope {
+            env: filter.env.clone(),
+            owner: self.core.ir.clone(),
+            names: self.core.names.clone(),
+            context: Arc::downgrade(&self.core),
+            wrapper: None,
+        };
+        if self.impure_after_startup_in(filter.node, &scope) {
+            return None;
+        }
+        let def = self.core.ir.def(frame.def);
+        let node = self.core.ir.node(filter.node);
+        let blocked = Effects::IMPURE
+            .union(Effects::OPEN)
+            .union(Effects::USES_ENABLED);
+        let (params, locals) = frame.slots.split_at_checked(def.params.len())?;
+        if def.scope != DefScope::TopLevel
+            || def.params.iter().any(|param| param.arity != 0)
+            || locals.iter().any(|slot| !matches!(slot, Sv::Unset))
+            || node.level != Level::Constant
+            || node.effects.intersects(blocked)
+            || !matches!(node.expr, Expr::SetFilter { .. })
+        {
+            return None;
+        }
+        let args = params
+            .iter()
+            .map(|slot| match slot {
+                Sv::Val(v) if !matches!(v, Value::Set(_) | Value::Fcn(_)) => Some(v.clone()),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some((frame.def, filter.node, args))
+    }
+
     /// Resolves a known user operator for non-evaluating context analysis.
     ///
     /// Preserves its lexical parent and dynamic substitution context. Each
@@ -240,12 +331,73 @@ impl Evaluator {
         self.native_operator_value(&value, work)
     }
 
+    /// A standard integer comparison captured in a split operator slot.
+    /// Captured definitions and configured targets remain opaque.
+    ///
+    /// # Errors
+    /// A foreign scope or an invalid definition index.
+    pub fn split_comparison(
+        &self,
+        scope: &Scope,
+        local: LocalRef,
+    ) -> Result<Option<dive_ir::StdOp>> {
+        use dive_ir::StdOp;
+        self.validate_scope(scope)?;
+        let Some(Sv::Op(value)) = scope
+            .env
+            .frame_up(local.up)
+            .and_then(|frame| frame.slots.get(local.slot.index()))
+        else {
+            return Ok(None);
+        };
+        // At most one lookup of the actual and one pass over the
+        // configured constants and operator definitions.
+        let mut work = self
+            .core
+            .consts
+            .len()
+            .saturating_add(self.core.ir.defs().len())
+            .saturating_add(1);
+        self.unconfigured_native(value, &mut work, |op| {
+            matches!(
+                op,
+                StdOp::IntegersLt
+                    | StdOp::NaturalsLt
+                    | StdOp::IntegersGt
+                    | StdOp::NaturalsGt
+                    | StdOp::IntegersGeq
+                    | StdOp::NaturalsGeq
+                    | StdOp::IntegersLeq
+                    | StdOp::NaturalsLeq
+            )
+        })
+    }
+
     fn native_operator_value(
         &self,
         value: &crate::env::OpVal,
         work: &mut usize,
     ) -> Result<Option<dive_ir::StdOp>> {
         use dive_ir::StdOp;
+        self.unconfigured_native(value, work, |op| {
+            matches!(
+                op,
+                StdOp::IntegersPlus
+                    | StdOp::NaturalsPlus
+                    | StdOp::SequencesLen
+                    | StdOp::SequencesHead
+                    | StdOp::SequencesAppend
+                    | StdOp::FiniteSetsCardinality
+            )
+        })
+    }
+
+    fn unconfigured_native(
+        &self,
+        value: &crate::env::OpVal,
+        work: &mut usize,
+        allowed: fn(dive_ir::StdOp) -> bool,
+    ) -> Result<Option<dive_ir::StdOp>> {
         let native = match value {
             crate::env::OpVal::Std(op) => *op,
             crate::env::OpVal::Def {
@@ -270,15 +422,7 @@ impl Evaluator {
             }
             _ => return Ok(None),
         };
-        if !matches!(
-            native,
-            StdOp::IntegersPlus
-                | StdOp::NaturalsPlus
-                | StdOp::SequencesLen
-                | StdOp::SequencesHead
-                | StdOp::SequencesAppend
-                | StdOp::FiniteSetsCardinality
-        ) {
+        if !allowed(native) {
             return Ok(None);
         }
         // Native values, like user Def values, do not retain configured origin.
@@ -884,9 +1028,16 @@ impl Evaluator {
         for &d in defs {
             if let DefScope::LetValue { slot, .. } = core.ir.def(d).scope {
                 let body = core.ir.def(d).body;
+                let mut captured = env.clone();
+                // TLC reads a temporal formula's `LET` value where it is
+                // used, so an `ENABLED` around that use hides the
+                // substitutions of the primed variables in it.
+                if !cachable && captured.dynamic.subst.is_some() && captured.dynamic.cut.is_none() {
+                    captured.dynamic.branch();
+                }
                 env.bind(
                     slot.index(),
-                    Sv::Thunk(Thunk::new(body, env.clone(), cachable)),
+                    Sv::Thunk(Thunk::new(body, captured, cachable)),
                 );
             }
         }

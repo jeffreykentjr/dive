@@ -3,6 +3,9 @@
 //! One test program for the `tests/*.rs` files listed here; add a new file
 //! to the list it belongs to.
 
+#[path = "../support/alone.rs"]
+mod alone;
+
 #[path = "../symbolic_action_agreement.rs"]
 mod symbolic_action_agreement;
 #[path = "../symbolic_action_constraint.rs"]
@@ -53,6 +56,8 @@ mod symbolic_constants;
 mod symbolic_dependent_layout;
 #[path = "../symbolic_domain.rs"]
 mod symbolic_domain;
+#[path = "../symbolic_enabled_arguments.rs"]
+mod symbolic_enabled_arguments;
 #[path = "../symbolic_exact_integers.rs"]
 mod symbolic_exact_integers;
 #[path = "../symbolic_except.rs"]
@@ -155,6 +160,8 @@ mod symbolic_predicates;
 mod symbolic_prime;
 #[path = "../symbolic_primed_membership.rs"]
 mod symbolic_primed_membership;
+#[path = "../symbolic_proof_oracles.rs"]
+mod symbolic_proof_oracles;
 #[path = "../symbolic_property_others.rs"]
 mod symbolic_property_others;
 #[path = "../symbolic_property_replay.rs"]
@@ -203,6 +210,8 @@ mod symbolic_sets_of_sets;
 mod symbolic_smt;
 #[path = "../symbolic_standard_sets.rs"]
 mod symbolic_standard_sets;
+#[path = "../symbolic_startup.rs"]
+mod symbolic_startup;
 #[path = "../symbolic_state_guards.rs"]
 mod symbolic_state_guards;
 #[path = "../symbolic_state_index.rs"]

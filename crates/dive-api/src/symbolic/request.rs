@@ -233,7 +233,9 @@ pub struct Budget {
     /// budget, and the check stops with `memory exhausted` once the process
     /// has grown by more than all of it since the check began.
     ///
-    /// The growth is the whole process's resident size: the budget is meant
+    /// The growth is the whole process's resident size, plus swapped pages
+    /// on Linux. Only Linux and macOS report it. On other platforms the
+    /// engine still enforces its internal allocation limits. The budget is meant
     /// for one check per process, as the command line runs it. A caller that
     /// does other work in the same process, or runs several checks at once,
     /// should pass `Some(u64::MAX)` or allow for that work in the figure.
@@ -242,7 +244,9 @@ pub struct Budget {
     /// limit where that is lower; `Some(u64::MAX)` is no budget
     /// (`--max-memory none`).
     pub max_memory: Option<u64>,
-    /// Set to stop the check; it then ends as [`Status::Stopped`].
+    /// Set to stop the check with [`Status::Stopped`]. The supervisor
+    /// gives the worker up to 50 ms to exit after signaling the stop.
+    /// A blocked worker can outlive the call. No further rows are delivered.
     pub cancel: Option<Arc<AtomicBool>>,
     /// Threads an image may use; zero lets the engine choose.
     pub image_threads: usize,
@@ -254,6 +258,10 @@ pub struct Budget {
     /// The validated finding to report if the budget stops the check while
     /// a search that could only replace it is still running.
     pub(super) fallback: Fallback,
+    /// Latest layer of the active revision's forward search.
+    pub(super) search_progress: Option<dive_symbolic::search::Progress>,
+    /// Shared only by the supervisor and its single path worker.
+    pub(super) path_progress: Option<dive_symbolic::path::Progress>,
 }
 
 /// Where a strategy holds a [`Held`] finding for the supervisor.
@@ -356,6 +364,9 @@ pub struct CheckRequest {
     /// Where to write each counterexample's files (`--run-dir`): an absent or
     /// empty directory.
     pub run_dir: Option<PathBuf>,
+    /// Save a validated behavior or counterexample from a symbolic path
+    /// search (`--example-trace`). Mutually exclusive with `trace`.
+    pub example_trace: Option<PathBuf>,
     /// The resource budget.
     pub budget: Budget,
     /// The local proof key.
@@ -380,6 +391,7 @@ impl CheckRequest {
             verify_predicate: None,
             trace: None,
             run_dir: None,
+            example_trace: None,
             budget: Budget::default(),
             proof_key: ProofKey::default(),
             ablation: Ablation::default(),

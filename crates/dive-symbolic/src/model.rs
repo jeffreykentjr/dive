@@ -20,7 +20,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use dive_bdd::ImagePart;
-use dive_ir::{DefId, ExprId, Ir, Slot, VarId};
+use dive_ir::{DefId, ExprId, Ir, OpRef, Slot, StdOp, VarId};
 use num_bigint::BigUint;
 
 use crate::bdd::{Bdd, Bit, Manager};
@@ -69,6 +69,10 @@ pub struct Env {
     /// What `@` stands for inside an `EXCEPT` update ([`At`]), behind one
     /// pointer so that an environment stays small.
     pub at: Option<Rc<At>>,
+    /// The expressions of the bindings whose values hold only outside a
+    /// deeper `ENABLED` ([`Source`]); absent when there are none, behind one
+    /// pointer for the same reason as `at`.
+    sources: Option<Rc<OrderedMap<Slot, Source>>>,
     /// `LET` values read where they are used, by slot: a definition whose
     /// eager reading met a partial operator ([`Lazy`]). Boxed behind one
     /// pointer, so that the environments the walks keep on the stack stay
@@ -77,6 +81,9 @@ pub struct Env {
     /// The bindings `e'` must not read ([`Stale`]); absent when there are
     /// none, behind one pointer for the same reason.
     stale: Option<Rc<Stale>>,
+    /// A comparison argument has no TLA+ body or enclosing frame. Keep
+    /// it apart from the user closures, shared across copies of the frame.
+    comparisons: Option<Rc<OrderedMap<Slot, StdOp>>>,
     /// The `RECURSIVE` operator whose frame this is, or a scope inside one. There a branch no state takes is not read, which ends the
     /// recursion.
     pub unrolling: Option<DefId>,
@@ -115,6 +122,17 @@ pub struct Scope {
     pub closures: OrderedMap<DefId, Rc<Env>>,
 }
 
+/// The expression of an operator argument or `LET` value that reads the
+/// successor, kept beside the value read when it was bound
+/// ([`crate::eval::queries`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Source {
+    /// The expression and the scope it stands in.
+    lazy: Rc<Lazy>,
+    /// The [`Model::query`] the value was read at.
+    query: u32,
+}
+
 /// An operator as a value: a user definition with the frame it was created
 /// in. A top-level definition has none; a `LET` operator has the frame of
 /// its `LET` and a `LAMBDA` the frame of its use, so that the names it
@@ -143,7 +161,10 @@ impl Env {
     /// scope, in this frame or an enclosing one.
     #[must_use]
     pub fn no_locals(&self) -> bool {
-        self.locals.is_empty() && self.lazy.is_none() && self.scope.is_none()
+        self.locals.is_empty()
+            && self.lazy.is_none()
+            && self.scope.is_none()
+            && self.comparisons.is_none()
     }
 
     /// The frame that encloses this one.
@@ -180,6 +201,25 @@ impl Env {
     #[must_use]
     pub fn operator(&self, slot: Slot) -> Option<&Closure> {
         self.scope.as_deref()?.operators.get(&slot)
+    }
+
+    /// Resolves the operator at its use, including a parameter forwarded
+    /// from an enclosing frame.
+    pub(crate) fn comparison(&self, op: &OpRef) -> Option<StdOp> {
+        match op {
+            OpRef::Std(op) if crate::eval::numeric::comparison(*op) => Some(*op),
+            OpRef::Param(local) => self
+                .frame(local.up)?
+                .comparisons
+                .as_ref()?
+                .get(&local.slot)
+                .copied(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn bind_comparison(&mut self, slot: Slot, op: StdOp) {
+        Rc::make_mut(self.comparisons.get_or_insert_with(Rc::default)).insert(slot, op);
     }
 
     /// Records that the `LET` operator `def` is defined here, enclosing
@@ -228,6 +268,43 @@ impl Env {
     /// Binds `slot` to a lazy `LET` value.
     pub fn bind_lazy(&mut self, slot: Slot, lazy: Lazy) {
         Rc::make_mut(self.lazy.get_or_insert_with(Rc::default)).insert(slot, Rc::new(lazy));
+    }
+
+    /// Keeps the expression of the value in `slot`, read at `query`, for the
+    /// uses inside a deeper `ENABLED`.
+    pub fn bind_source(&mut self, slot: Slot, lazy: Lazy, query: u32) {
+        let lazy = Rc::new(lazy);
+        Rc::make_mut(self.sources.get_or_insert_with(Rc::default))
+            .insert(slot, Source { lazy, query });
+    }
+
+    /// Whether `slot` holds a value that reads the successor.
+    #[must_use]
+    pub fn has_source(&self, slot: Slot) -> bool {
+        self.sources
+            .as_ref()
+            .is_some_and(|sources| sources.contains_key(&slot))
+    }
+
+    /// The expression of `slot` where it has no value yet.
+    #[must_use]
+    pub fn unread(&self, slot: Slot) -> Option<&Lazy> {
+        if self.locals.contains_key(&slot) {
+            return None;
+        }
+        self.lazy.as_ref()?.get(&slot).map(Rc::as_ref)
+    }
+
+    /// The expression a use of `slot` at `query` reads: that of a lazy
+    /// binding, or of one whose value was read outside this `ENABLED`.
+    /// `None` where the value stands.
+    #[must_use]
+    pub fn deferred(&self, slot: Slot, query: u32) -> Option<Rc<Lazy>> {
+        if self.locals.contains_key(&slot) {
+            let source = self.sources.as_ref()?.get(&slot)?;
+            return (source.query < query).then(|| Rc::clone(&source.lazy));
+        }
+        self.lazy(slot)
     }
 
     /// Whether `slot` holds a value of the current state bound outside
@@ -428,6 +505,13 @@ pub struct Model {
     /// Whether `e'` is being read: every state read is of the successor, as
     /// far as the conjuncts to its left have assigned it.
     pub priming: bool,
+    /// How many `ENABLED` enclose the expression being read.
+    pub query: u32,
+    /// Whether the specification contains `ENABLED`.
+    pub has_queries: bool,
+    /// Whether the value of a binding is being read before its use
+    /// ([`crate::eval::comprehension::read_or_defer`]).
+    pub reading_ahead: bool,
     /// How many reads of a stale binding ([`Env::is_stale`]) have been made:
     /// a binding whose reading moved it holds a current-state value too.
     pub stale_reads: u64,
@@ -451,6 +535,9 @@ pub struct Model {
     ///
     /// [`layout::layout_types`]: crate::layout::layout_types
     pub layout_name: Option<String>,
+    /// The inferred layout grew after an escaping assignment. Set member
+    /// positions can now span kinds that never meet in a reached value.
+    pub(crate) grown_layout: bool,
     /// The full domain of each narrowed set field.
     pub whole_domains: OrderedMap<Path, Value>,
     /// Where an action emits a member outside a narrowed field, by member.
@@ -548,6 +635,11 @@ impl Model {
             .iter()
             .map(|&decl| doc.ir.decl(decl).name.clone())
             .collect();
+        let has_queries = doc
+            .ir
+            .nodes()
+            .iter()
+            .any(|node| matches!(node.expr, dive_ir::Expr::Enabled(_)));
         Self {
             doc,
             width: 0,
@@ -560,6 +652,9 @@ impl Model {
             reading_init: true,
             enumerating: false,
             priming: false,
+            query: 0,
+            has_queries,
+            reading_ahead: false,
             stale_reads: 0,
             updates: 0,
             choose_guard: None,
@@ -570,6 +665,7 @@ impl Model {
             whole_domains: OrderedMap::new(),
             records: Vec::new(),
             missing: OrderedMap::new(),
+            grown_layout: false,
             missing_unions: Vec::new(),
             initial_missing: Vec::new(),
             types: OrderedMap::new(),

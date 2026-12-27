@@ -356,14 +356,75 @@ TypeOK == /\ f \in {bound} /\ tick \in 0..2
                     }
                 } else {
                     assert_eq!(status, Status::Unsupported, "{module} {row:?}");
+                    // A step that leaves the layout counts once it is reached.
+                    let reason = if initial != "Nil" {
+                        "function domain mismatch"
+                    } else if bounded {
+                        "cannot certify inferred finite layout: enabled assignment leaves bounds for f"
+                    } else {
+                        "reachable source emits an assignment outside finite layout"
+                    };
                     assert_eq!(
                         field(&row, "reason")?,
-                        &Json::from("function domain mismatch"),
+                        &Json::from(reason),
                         "{module} {row:?}"
                     );
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// A nonempty value that no step assigns does not count against a function
+/// layout with an empty domain. In each mutant a reached step assigns it.
+/// Pinned TLC gives the counts, and `TypeOK` violated for both mutants.
+#[test]
+fn an_empty_function_layout_ignores_a_value_no_step_assigns() -> Checked {
+    let dir = folder("empty-function-guarded")?;
+    std::fs::write(
+        dir.0.join("M.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let conditional = r"---- MODULE M ----
+EXTENDS Naturals
+VARIABLES f, tick
+Init == f = [i \in {} |-> 1] /\ tick = 0
+Next == tick < 2 /\ tick' = tick + 1 /\ f' = IF tick >= 2 THEN <<1>> ELSE <<>>
+TypeOK == f \in [{} -> {0}] /\ tick \in 0..2
+====
+";
+    let copied = r"---- MODULE M ----
+EXTENDS Naturals
+VARIABLES f, g, tick
+Init == f = [i \in {} |-> 1] /\ g \in {<<>>, <<1>>} /\ tick = 0
+Next == tick < 2 /\ tick' = tick + 1 /\ g = <<>> /\ f' = g /\ UNCHANGED g
+TypeOK == f \in [{} -> {0}] /\ g \in {<<>>, <<1>>} /\ tick \in 0..2
+====
+";
+    for (source, from, to, counts) in [
+        (conditional, "tick >= 2", "tick >= 1", [3_u64, 3, 3]),
+        (copied, r"g = <<>> /\ f'", "f'", [4, 4, 3]),
+    ] {
+        let mutant = source.replace(from, to);
+        assert_ne!(mutant, source);
+        let path = Strategy::symbolic_path(vec![5], None, symbolic::PathReceipt::default());
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1), path.clone()] {
+            std::fs::write(dir.0.join("M.tla"), source)?;
+            let bounded = strategy == path;
+            let (status, row) = symbolic(&dir.0, strategy.clone())?;
+            assert_eq!(status, Status::Success, "{source} {row:?}");
+            if !bounded {
+                for (key, count) in ["generated", "distinct", "depth"].iter().zip(counts) {
+                    assert_eq!(field(&row, key)?, &Json::from(count), "{source} {row:?}");
+                }
+            }
+            std::fs::write(dir.0.join("M.tla"), &mutant)?;
+            let (status, row) = symbolic(&dir.0, strategy)?;
+            assert_eq!(status, Status::Unsupported, "{mutant} {row:?}");
+        }
+        std::fs::write(dir.0.join("M.tla"), &mutant)?;
+        assert_eq!(core(&dir.0)?["verdict"], "invariant-violation", "{mutant}");
     }
     Ok(())
 }

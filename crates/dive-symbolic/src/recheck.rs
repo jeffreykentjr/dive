@@ -78,7 +78,8 @@ pub fn same_encoding_and_admission(cx: &mut Cx<'_>, other: &Bound) -> Result<boo
 
 /// Whether the model also has the witnesses of `other`: the same encoding
 /// and admission ([`dialect::same_encoding_and_admission`]), the same
-/// initial witness count and the same multiset of guarded effects.
+/// initial witness count, the same multiset of accepted guarded effects,
+/// and the same rejected steps in order.
 ///
 /// # Errors
 ///
@@ -86,7 +87,8 @@ pub fn same_encoding_and_admission(cx: &mut Cx<'_>, other: &Bound) -> Result<boo
 pub fn same_relation(cx: &mut Cx<'_>, other: &Bound) -> Result<bool, Error> {
     Ok(dialect::same_encoding_and_admission(cx, other)?
         && cx.model.initial_generated == other.model.initial_generated
-        && cx.model.effects == other.model.effects)
+        && cx.model.effects == other.model.effects
+        && cx.model.excluded_effects == other.model.excluded_effects)
 }
 
 /// One effect whose enabling set changed: the effect, the states only the
@@ -378,6 +380,13 @@ fn reuse_closure(cx: &mut Cx<'_>, complete: &Complete) -> Result<(Row, Option<Tr
 )]
 pub fn step(cx: &mut Cx<'_>, previous: &Bound) -> Result<(Row, Option<Trace>), Error> {
     cx.model.complete = None;
+    // The accepted relation alone does not identify which rejected
+    // steps to count or check, even when the accepted effects agree.
+    if !cx.model.doc.action_constraints.is_empty()
+        || !previous.model.doc.action_constraints.is_empty()
+    {
+        return search::step(cx);
+    }
     let Some(old) = previous.model.complete.as_ref() else {
         return search::step(cx);
     };

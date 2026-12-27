@@ -116,7 +116,7 @@ fn value(cx: &mut Cx<'_>, name: &str) -> Result<Value, Error> {
 
 fn refusal<T: std::fmt::Debug>(result: Result<T, Error>) -> Outcome<String> {
     match result {
-        Err(Error::Refusal(reason)) => Ok(reason),
+        Err(Error::Refusal(reason) | Error::FalseAssumption { reason, .. }) => Ok(reason),
         other => Err(format!("expected a refusal: {other:?}")),
     }
 }
@@ -166,17 +166,22 @@ fn literals_are_ground_scalars() -> Outcome<()> {
     )
 }
 
-/// The lowering keeps `\h`, `\o` and `\b` numerals as written; Python's
-/// `int` fails on them with a `ValueError`.
 #[test]
-fn a_numeral_outside_the_fragment_is_refused() -> Outcome<()> {
+fn base_prefixed_numerals_use_the_same_range_as_decimal_ones() -> Outcome<()> {
+    with_defs("Hex == \\h1F\nOctal == \\o17\nBinary == \\b101", |cx| {
+        for (name, integer) in [("Hex", 31), ("Octal", 15), ("Binary", 5)] {
+            assert_eq!(
+                value(cx, name).map_err(text)?,
+                atom(cx, &[Key::Int(integer)])
+            );
+        }
+        Ok(())
+    })?;
     refusals(
-        "Hex == \\h1F\nOctal == \\o17\nBinary == \\b101\nLarge == 2147483648",
+        "Large == 2147483648\nWide == \\h80000000",
         &[
-            ("Hex", "number literal outside decimal digits: \\h1F"),
-            ("Octal", "number literal outside decimal digits: \\o17"),
-            ("Binary", "number literal outside decimal digits: \\b101"),
             ("Large", "integer outside the nominal TLC range"),
+            ("Wide", "integer outside the nominal TLC range"),
         ],
     )
 }
@@ -1218,6 +1223,28 @@ fn a_specification_is_init_and_a_stuttering_next() -> Outcome<()> {
         assert_eq!(check(spec, extra)?, Err(reason.to_owned()), "{spec}");
     }
     Ok(())
+}
+
+#[test]
+fn a_toolbox_specification_can_name_the_whole_temporal_formula() -> Outcome<()> {
+    let aliases = "Inner == Init /\\ [][Next]_vars\nOuter == Inner";
+    assert_eq!(check("Outer", aliases)?, Ok(()));
+    let partial = aliases.replace("[Next]_vars", "[Next]_x");
+    assert_eq!(
+        check("Outer", &partial)?,
+        Err("stuttering subscript omits variables".to_owned())
+    );
+    let doc = spec_document("Outer", aliases)?;
+    with_doc(&doc, &Base, &Limits::default(), |cx| {
+        let inner = cx.ir.root_def("Inner").ok_or("no Inner")?;
+        let replaced = atom(cx, &[Key::Int(1)]);
+        cx.model.overrides.insert(inner, replaced);
+        assert_eq!(
+            refusal(spec::check_specification(cx, "Spec"))?,
+            "expected Init and a stuttering Next action"
+        );
+        Ok(())
+    })
 }
 
 #[test]

@@ -14,6 +14,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 
 | Name (dive option) | TLC behavior (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
+| `--property-proof` with `SYMMETRY` (D-075) | Checking one representative per symmetry class can hide an asymmetric invariant violation | The proof and its search for the first failure use the unreduced states | Same under `--compat=tlc` where supported | changing | default (standing correct-by-default ruling) | `symbolic-proof-symmetry`, `crates/dive-api/tests/symbolic_property_others.rs`, [D-075](tlc-differences.md#d-075-property-proofs-check-unreduced-states) |
 | Initial function guard errors (D-074) | Diagnostic replay gives 2147 | Core reports 2103 with exit 75 and the original division error | The same under `--compat=tlc` | changing | default (standing owner ruling) | `indexed-init-guard` (`PartialInit/Before`, `PartialInit/Direct`, `PartialInit/Finite`, `PartialInit/EagerUnion`) |
 | `EXCEPT` at a model value (D-070) | An untyped model value as key of a tuple, a record or a function on an interval `a..b` stops with an error | Core and symbolic checking leave the value unchanged because the key is outside the domain | Symbolic checking reports `unsupported` under `--compat=tlc`, also for a function whose domain is consecutive integers written another way. Core errors on a tuple, accepts the record and can refuse a shifted interval | changing | default (ADR 0172) | `except-model-key`; `crates/dive-api/tests/core_except_model_key.rs`; `crates/dive-api/tests/symbolic_except_model_key.rs`; D-070 |
 | A constant both substituted and a target (D-071) | With `H <- B` and `B <- [M] E` on zero-arity `B`, precomputing `H` stores the body of `B` over the module-scoped entry, so `B` no longer means `E`; with a literal body it stops with an evaluation error | `H` has the body of `B` and `B` means `E`, as for operators with parameters | None; `--compat=tlc` does the same, a documented gap | permanent | default (standing correct-by-default ruling) | `substitution-precedence` `ChainedConstant/ChainedConstant.cfg`; D-071 |
@@ -1550,7 +1551,10 @@ applied to arguments, `LET` values, `LET` operators, `INSTANCE`
 substitutions and labels (`vars`, `Id(h)`, `Sub(1)` with
 `Sub(a) == <<h, a>>`, `LET v == h IN v`, `I!Y`), at most 64 steps deep: a
 primed value different from the current one exists, so `v` changes and the
-answer is TRUE. One walk, `dive_ir::subscript::step` with its `MAX_DEPTH`,
+answer is TRUE. A variable of an instantiated module is looked up by its own
+name: `ENABLED` binds its primed variables, so with `v <- x` the action's
+`v' = 0` assigns `v`, and `v` is free only when the action leaves `v'`
+unassigned (#2504). One walk, `dive_ir::subscript::step` with its `MAX_DEPTH`,
 decides which constructs are followed. dive-eval's ENABLED search
 (`dive_eval::next::Enab`, `FreePrimes::Decide`), used by the liveness
 checker and the trace validator, resolves references in its environment.

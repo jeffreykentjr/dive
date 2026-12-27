@@ -157,10 +157,77 @@ fn tuples_under_symmetry_agree_with_core() -> Checked {
         std::fs::write(dir.0.join("Pairs.cfg"), config)?;
         let core = core(&dir.0)?;
         assert_eq!(core["verdict"], "success", "{layout}: {core}");
-        let (status, row) = symbolic(&dir.0, Strategy::Symbolic)?;
-        assert_eq!(status, Status::Success, "{layout}: {row:?}");
-        for key in ["distinct", "generated"] {
-            assert_eq!(field(&row, key)?, &number(&core, key)?, "{layout}: {key}");
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::compiled(4),
+        ] {
+            let (status, row) = symbolic(&dir.0, strategy)?;
+            assert_eq!(status, Status::Success, "{layout}: {row:?}");
+            for key in ["distinct", "generated", "depth"] {
+                assert_eq!(field(&row, key)?, &number(&core, key)?, "{layout}: {key}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// With no explicit layout name the index-only bind must still request
+/// value permutations for a tuple or record operand in `TypeOK` (#2035).
+#[test]
+fn a_configured_symmetric_layout_is_found_by_its_bounds() -> Checked {
+    let dir = folder("symmetric-layout")?;
+    for (domain, initial, changed) in [
+        ("{<<>>, <<0>>}", "<<>>", "<<0>>"),
+        (
+            "[a: BOOLEAN, b: 0..2]",
+            "[a |-> TRUE, b |-> 0]",
+            "[a |-> FALSE, b |-> 2]",
+        ),
+    ] {
+        for (value, bad) in [(initial, false), (changed, false), (changed, true)] {
+            let module = format!(
+                r"---- MODULE Pairs ----
+EXTENDS Integers, TLC
+CONSTANT P
+VARIABLES x, y
+Perms == Permutations(P)
+TypeOK == x \in {domain} /\ y \in SUBSET P
+Init == x = {initial} /\ y = P
+Next == x' = {value} /\ y' = y
+Safe == x = {initial}
+===="
+            );
+            let config = format!(
+                "CONSTANT P = {{p1, p2, p3}}\nINIT Init\nNEXT Next\nINVARIANT TypeOK{}\nSYMMETRY Perms\nCHECK_DEADLOCK FALSE\n",
+                if bad { " Safe" } else { "" }
+            );
+            let file = dir.0.join("Pairs.tla");
+            let cfg = dir.0.join("Pairs.cfg");
+            std::fs::write(&file, module)?;
+            std::fs::write(&cfg, config)?;
+            let request = CheckRequest::new(file, cfg, Strategy::Symbolic);
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+            let row = rows.pop().ok_or("no row")?;
+            if bad {
+                assert!(
+                    matches!(outcome, Outcome::Done(Status::Violation)),
+                    "{row:?}"
+                );
+                assert_eq!(field(&row, "depth")?, &Json::from(2_u64));
+                assert_eq!(field(&row, "trace_validated")?, &Json::Bool(true));
+            } else {
+                assert!(matches!(outcome, Outcome::Done(Status::Success)), "{row:?}");
+                let states = if value == initial { 1_u64 } else { 2 };
+                for (key, expected) in [
+                    ("generated", states + 1),
+                    ("distinct", states),
+                    ("depth", states),
+                ] {
+                    assert_eq!(field(&row, key)?, &Json::from(expected), "{row:?}");
+                }
+            }
         }
     }
     Ok(())
@@ -184,10 +251,17 @@ fn a_symmetric_tuple_action_is_counted() -> Checked {
         "CONSTANT P = {p1, p2, p3}\nINIT Init\nNEXT Next\nINVARIANT TypeOK\n\
          SYMMETRY Perms\nCHECK_DEADLOCK FALSE\n",
     )?;
-    let (status, row) = symbolic(&dir.0, Strategy::Symbolic)?;
-    assert_eq!(status, Status::Success, "{row:?}");
-    assert_eq!(field(&row, "distinct")?, &Json::from(2_i64));
-    assert_eq!(field(&row, "generated")?, &Json::from(12_i64));
+    for strategy in [
+        Strategy::Symbolic,
+        Strategy::compiled(1),
+        Strategy::compiled(4),
+    ] {
+        let (status, row) = symbolic(&dir.0, strategy)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(field(&row, "distinct")?, &Json::from(2_i64));
+        assert_eq!(field(&row, "generated")?, &Json::from(12_i64));
+        assert_eq!(field(&row, "depth")?, &Json::from(1_i64));
+    }
     Ok(())
 }
 
@@ -203,7 +277,10 @@ fn product_path(file: &Path, compat_tlc: bool, expected: Status) -> Checked {
     };
     let row = rows.pop().ok_or("no row")?;
     assert_eq!(status, expected, "{}: {row:?}", file.display());
-    if status == Status::Unsupported {
+    if status == Status::Violation {
+        crate::symbolic_golden::evaluation(status, &row, 76, true);
+    }
+    if status != Status::Success {
         assert_eq!(
             field(&row, "reason")?.as_str(),
             Some("Cartesian product membership of a non-tuple"),
@@ -237,7 +314,7 @@ fn a_selected_product_checks_only_the_reached_candidate() -> Checked {
         file.with_extension("cfg"),
         "INIT Init\nNEXT Next\nINVARIANT Inv\n",
     )?;
-    for (candidate, expected) in [("<<x, x>>", Status::Success), ("x", Status::Unsupported)] {
+    for (candidate, expected) in [("<<x, x>>", Status::Success), ("x", Status::Violation)] {
         std::fs::write(
             &file,
             format!(
@@ -254,5 +331,163 @@ Inv == IF x = 0 THEN x \notin S ELSE {candidate} \notin S
         )?;
         product_path(&file, true, expected)?;
     }
+    Ok(())
+}
+
+#[test]
+fn a_function_on_one_to_n_is_a_tuple_in_a_product() -> Checked {
+    let models = ["OrdinaryProductFunctionMember"];
+    crate::symbolic_golden::search_matches_tlc("product-operations", &models)?;
+    crate::symbolic_golden::paths_match_tlc("product-operations", &models)
+}
+
+#[test]
+fn a_function_leaving_a_product_has_a_validated_trace() -> Checked {
+    let dir = folder("function-product")?;
+    std::fs::write(
+        dir.0.join("Pairs.tla"),
+        r"---- MODULE Pairs ----
+EXTENDS Naturals
+VARIABLE x
+TypeOK == x \in 0..2
+Init == x = 0
+Next == x < 2 /\ x' = x + 1
+Safe == [i \in 1..2 |-> x] \in ((0..2) \X (0..1))
+====",
+    )?;
+    std::fs::write(dir.0.join("Pairs.cfg"), format!("{CONFIG}INVARIANT Safe\n"))?;
+    for (strategy, key, depth) in [
+        (Strategy::Symbolic, "depth", 3_u64),
+        (Strategy::compiled(1), "depth", 3),
+        (
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+            "path_depth",
+            2,
+        ),
+    ] {
+        let (status, row) = symbolic(&dir.0, strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(field(&row, key)?, &Json::from(depth), "{row:?}");
+        assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+        assert_eq!(
+            field(&row, "ending")?.get("name"),
+            Some(&Json::from("Safe"))
+        );
+    }
+    Ok(())
+}
+
+/// TLC checks the first factor before finding the second is empty.
+/// The default answers non-membership for either empty product (D-062).
+#[test]
+fn empty_product_component_order_follows_the_profile() -> Checked {
+    let dir = folder("empty-axis")?;
+    let file = dir.0.join("Order.tla");
+    std::fs::write(
+        file.with_extension("cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\n",
+    )?;
+    for (axes, expected) in [
+        (r"BOOLEAN \X {}", Status::Unsupported),
+        (r"{} \X BOOLEAN", Status::Success),
+    ] {
+        std::fs::write(
+            &file,
+            format!(
+                r"---- MODULE Order ----
+EXTENDS Integers
+VARIABLE x
+Init == x = 0
+TypeInvariant == x \in 0..1
+Next == x' = 1-x
+Inv == [i \in 1..2 |-> x] \notin ({axes})
+===="
+            ),
+        )?;
+        for (compat, status) in [(false, Status::Success), (true, expected)] {
+            let mut request =
+                CheckRequest::new(file.clone(), file.with_extension("cfg"), Strategy::Symbolic);
+            request.compat_tlc = compat;
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+            assert_eq!(outcome, Outcome::Done(status), "{axes}: {rows:?}");
+            if status == Status::Unsupported {
+                let row = rows.last().ok_or("no row")?;
+                assert_eq!(
+                    field(row, "reason")?,
+                    &Json::from("incomparable finite values")
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// In the declared layout there are nonempty products, but only x=0
+/// is reached. Reaching x=1 instead must expose the component error.
+#[test]
+fn a_product_can_be_empty_only_on_the_reachable_path() -> Checked {
+    let dir = folder("empty-product-path")?;
+    let file = dir.0.join("Order.tla");
+    std::fs::write(
+        file.with_extension("cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let module = |next: &str, axes: &str| {
+        format!(
+            r"---- MODULE Order ----
+EXTENDS Integers
+VARIABLE x
+TypeInvariant == x \in 0..10
+Init == x = 0
+Next == {next}
+Inv == [i \in 1..2 |-> x] \notin ({axes})
+===="
+        )
+    };
+    for (axes, fails_first) in [(r"BOOLEAN \X (1..x)", true), (r"(1..x) \X BOOLEAN", false)] {
+        for (next, reaches_bad) in [("UNCHANGED x", false), ("x' = 1", true)] {
+            std::fs::write(&file, module(next, axes))?;
+            for compat in [false, true] {
+                let mut request = CheckRequest::new(
+                    file.clone(),
+                    file.with_extension("cfg"),
+                    Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+                );
+                request.compat_tlc = compat;
+                let mut rows = Vec::new();
+                let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+                let expected = if compat && fails_first {
+                    // The unverified initial comparison still refuses.
+                    Status::Unsupported
+                } else if reaches_bad {
+                    let row = rows.last().ok_or("missing evaluation error")?;
+                    assert_eq!(field(row, "verdict")?, &Json::from("evaluation-error"));
+                    assert_eq!(field(row, "tlc_exit_status")?, &Json::from(76_u64));
+                    assert_eq!(field(row, "trace_validated")?, &Json::from(true));
+                    Status::Violation
+                } else {
+                    Status::Success
+                };
+                assert_eq!(
+                    outcome,
+                    Outcome::Done(expected),
+                    "{axes} {next} {compat} {rows:?}"
+                );
+            }
+        }
+    }
+    let mutant = module("UNCHANGED x", r"(1..x) \X BOOLEAN").replace(r"\notin", r"\in");
+    std::fs::write(&file, mutant)?;
+    let request = CheckRequest::new(
+        file.clone(),
+        file.with_extension("cfg"),
+        Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+    );
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    assert_eq!(outcome, Outcome::Done(Status::Violation), "{rows:?}");
+    let row = rows.last().ok_or("no row")?;
+    assert_eq!(field(row, "trace_validated")?, &Json::from(true));
     Ok(())
 }

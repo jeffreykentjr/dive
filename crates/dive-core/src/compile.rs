@@ -111,14 +111,22 @@ pub struct Role {
     /// first: each enclosing definition with the slots splitting bound in
     /// it. Empty for a top-level definition.
     pub outer: Vec<(DefId, Vec<(Slot, Value)>)>,
-    /// The `INSTANCE` substitutions active where splitting found the role
-    /// (it found it inside an instantiated definition).
+    /// Active `INSTANCE` substitutions and operator arguments bound by splitting.
     pub substs: Vec<RoleSubst>,
 }
 
-/// An `INSTANCE` substitution active at a split role.
+/// A substitution or operator argument active at a split role.
 #[derive(Clone, Debug)]
 pub enum RoleSubst {
+    /// An integer comparison passed to a binary parameter before splitting.
+    Comparison {
+        /// The enclosing definition that declares the parameter.
+        def: DefId,
+        /// The parameter's frame slot.
+        slot: Slot,
+        /// The unmodified standard comparison.
+        op: StdOp,
+    },
     /// An operator bound to an uncaptured top-level definition.
     Operator {
         /// The substituted declaration.
@@ -294,6 +302,11 @@ enum Sb {
     Flat(u32),
     /// A large named constant supplied as an evaluated split argument.
     SplitConstant(DefId),
+    /// An evaluated split filter in its original scalar environment.
+    SplitFilter {
+        expr: ExprId,
+        env: usize,
+    },
     Arg {
         expr: ExprId,
         env: usize,
@@ -769,7 +782,16 @@ fn compile_atom_guards(
         fold: false,
         ..opts
     };
-    compile_inner(h, store, opts, Some(test), false, with_target_guard)
+    compile_inner(
+        h,
+        store,
+        opts,
+        CompileMode {
+            test: Some(test),
+            with_target_guard,
+            ..CompileMode::default()
+        },
+    )
 }
 
 /// Compiles the handoff into a plan.
@@ -778,7 +800,77 @@ fn compile_atom_guards(
 /// [`crate::ErrorKind::Unsupported`] naming the first construct Core does
 /// not implement.
 pub fn compile(h: &Handoff<'_>, store: Arc<Store>, opts: Opts) -> Result<Plan, Error> {
-    compile_inner(h, store, opts, None, false, false).map(|(plan, _)| plan)
+    compile_inner(h, store, opts, CompileMode::default()).map(|(plan, _)| plan)
+}
+
+/// [`compile`] with a binder lookup for large, anonymous split arguments.
+/// For the exact value supplied, `origin` must return its own pure filter
+/// expression and defining frame in this handoff's IR, or `None`. The
+/// expression must have no captures or dynamic bindings. The lookup must
+/// never enumerate the argument or compare it by value.
+///
+/// ```
+/// # use dive_core::{compile::{Handoff, compile_with_split_filters}, Store, Opts};
+/// # fn run(h: &Handoff<'_>, store: std::sync::Arc<Store>, opts: Opts) {
+/// // A binder without filter metadata can decline every lookup.
+/// let result = compile_with_split_filters(h, store, opts, |_| None);
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// As [`compile`], retaining its refusal for a large set without a binding.
+pub fn compile_with_split_filters(
+    h: &Handoff<'_>,
+    store: Arc<Store>,
+    opts: Opts,
+    origin: impl Fn(&Value) -> Option<(DefId, ExprId)>,
+) -> Result<Plan, Error> {
+    compile_with_split_filter_parameters(h, store, opts, |v| {
+        origin(v).map(|(def, expr)| (def, expr, Vec::new()))
+    })
+}
+
+/// As [`compile_with_split_filters`], allowing the defining top-level
+/// frame's evaluated scalar parameters in declaration order. Supply the
+/// original expression and its complete parameters from the same binder.
+///
+/// ```
+/// # use dive_core::{compile::{Handoff, compile_with_split_filter_parameters}, Store, Opts};
+/// # fn run(h: &Handoff<'_>, store: std::sync::Arc<Store>, opts: Opts) {
+/// let result = compile_with_split_filter_parameters(h, store, opts, |_| None);
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// As [`compile_with_split_filters`], including an unsupported capture.
+pub fn compile_with_split_filter_parameters(
+    h: &Handoff<'_>,
+    store: Arc<Store>,
+    opts: Opts,
+    origin: impl Fn(&Value) -> Option<(DefId, ExprId, Vec<Value>)>,
+) -> Result<Plan, Error> {
+    compile_inner(
+        h,
+        store,
+        opts,
+        CompileMode {
+            filter: Some(&origin),
+            ..CompileMode::default()
+        },
+    )
+    .map(|(plan, _)| plan)
+}
+
+type FilterOrigin<'a> = dyn Fn(&Value) -> Option<(DefId, ExprId, Vec<Value>)> + 'a;
+
+#[derive(Clone, Copy, Default)]
+struct CompileMode<'a> {
+    test: Option<BoundTest>,
+    mapped: bool,
+    with_target_guard: bool,
+    filter: Option<&'a FilterOrigin<'a>>,
 }
 
 /// Compiles actual value/generator instruction maps for an explicitly observed run.
@@ -796,7 +888,16 @@ pub fn compile_debug(h: &Handoff<'_>, store: Arc<Store>, opts: Opts) -> Result<P
     {
         return Err(Error::unsupported("compiled debugger source capacity"));
     }
-    compile_inner(h, store, opts, None, true, false).map(|(plan, _)| plan)
+    compile_inner(
+        h,
+        store,
+        opts,
+        CompileMode {
+            mapped: true,
+            ..CompileMode::default()
+        },
+    )
+    .map(|(plan, _)| plan)
 }
 
 #[allow(
@@ -811,9 +912,7 @@ fn compile_inner(
     h: &Handoff<'_>,
     store: Arc<Store>,
     opts: Opts,
-    test: Option<BoundTest>,
-    mapped: bool,
-    with_target_guard: bool,
+    mode: CompileMode<'_>,
 ) -> Result<(Plan, BoundGuards), Error> {
     // Non-recursive definitions are expanded in place. Where the
     // configuration's `<-` closes a cycle (`Op <- B`, `B` using `Op`), the
@@ -825,15 +924,7 @@ fn compile_inner(
             ir: marked.as_ref().unwrap_or(h.ir),
             ..h.clone()
         };
-        let result = compile_once(
-            &local,
-            &store,
-            opts,
-            test,
-            mapped,
-            with_target_guard,
-            &cycle,
-        );
+        let result = compile_once(&local, &store, opts, mode, &cycle);
         let Some(d) = cycle.take() else {
             return result;
         };
@@ -849,17 +940,22 @@ fn compile_once(
     h: &Handoff<'_>,
     store: &Arc<Store>,
     opts: Opts,
-    test: Option<BoundTest>,
-    mapped: bool,
-    with_target_guard: bool,
+    mode: CompileMode<'_>,
     cycle: &Cycle,
 ) -> Result<(Plan, BoundGuards), Error> {
+    let CompileMode {
+        test,
+        mapped,
+        with_target_guard,
+        filter,
+    } = mode;
     let nvars = h.ir.vars().len();
     if nvars > 64 {
         return Err(Error::unsupported("more than 64 state variables (M0 core)"));
     }
     let mut c = Compiler {
         h,
+        filter,
         effects: crate::plan::Effects::default(),
         ir: h.ir,
         redirected: !h.redirects.is_empty()
@@ -1071,6 +1167,7 @@ type Cycle = std::rc::Rc<std::cell::Cell<Option<DefId>>>;
 )]
 struct Compiler<'a> {
     h: &'a Handoff<'a>,
+    filter: Option<&'a FilterOrigin<'a>>,
     /// The effects compiled nodes reach (`Info::effect`).
     effects: crate::plan::Effects,
     ir: &'a Ir,
@@ -3095,7 +3192,45 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    /// Only split action parameters can use definition bodies in place
+    /// Restore operator actuals in their lexical frames. Standard
+    /// comparisons have no captured environment of their own.
+    fn bind_comparisons(
+        &mut self,
+        env: usize,
+        frame: DefId,
+        substs: &[RoleSubst],
+    ) -> Result<(), Error> {
+        for subst in substs {
+            if let RoleSubst::Comparison { def, slot, op } = subst
+                && *def == frame
+            {
+                if self
+                    .ir
+                    .def(frame)
+                    .params
+                    .get(slot.index())
+                    .is_none_or(|param| param.arity != 2)
+                    || self.h.std_redirects.contains_key(op)
+                {
+                    return Err(Error::unsupported(
+                        "a redirected or nonbinary split comparison",
+                    ));
+                }
+                let Some(binding @ Sb::Unset) = self.envs[env].slots.get_mut(slot.index()) else {
+                    return Err(Error::internal(
+                        "a missing or already bound split comparison slot",
+                    ));
+                };
+                *binding = Sb::OpArg {
+                    op: OpRef::Std(*op),
+                    env,
+                };
+            }
+        }
+        Ok(())
+    }
+
+    /// Only split action parameters can use closed source expressions in place
     /// of evaluated slots. Other bindings always get flat presets.
     fn bind_role_slots(
         &mut self,
@@ -3106,15 +3241,14 @@ impl Compiler<'_> {
     ) -> Result<(), Error> {
         let def = self.envs[env].def;
         for (slot, v) in slots {
-            if split
-                && slot.index() < self.ir.def(def).params.len()
-                && let Some(d) = self.split_constant(v)
-                && let Some(binding) = self.envs[env].slots.get_mut(slot.index())
-            {
-                *binding = Sb::SplitConstant(d);
-                continue;
-            }
             if split && matches!(v, Value::Set(s) if s.exceeds_startup_enumeration(self.h.ctx)) {
+                if slot.index() < self.ir.def(def).params.len()
+                    && let Some(source) = self.split_binding(v, preset)?
+                    && let Some(binding) = self.envs[env].slots.get_mut(slot.index())
+                {
+                    *binding = source;
+                    continue;
+                }
                 return Err(Error::unsupported(
                     "a large deferred split argument without a pure constant binding (core)",
                 ));
@@ -3162,6 +3296,7 @@ impl Compiler<'_> {
         {
             let env = self.new_env(def, parent);
             self.bind_role_slots(env, slots, split, &mut preset)?;
+            self.bind_comparisons(env, def, &r.substs)?;
             frames.push((env, def));
             parent = Some(env);
         }
@@ -3176,6 +3311,7 @@ impl Compiler<'_> {
         self.substs.clear();
         for rs in &r.substs {
             let entry = match rs {
+                RoleSubst::Comparison { .. } => continue,
                 RoleSubst::Operator { decl, def } => SubstEntry {
                     id: self.subst_id(),
                     decl: *decl,
@@ -4216,6 +4352,7 @@ impl Compiler<'_> {
             Sb::Flat(f) => self.push(Node::Slot(f)),
             // The argument was a constant before the role's substitutions.
             Sb::SplitConstant(d) => self.outside(0, |c| c.def_use(d, fe, Mode::Plain)),
+            Sb::SplitFilter { expr, env } => self.outside(0, |c| c.p(expr, env, Mode::Plain)),
             Sb::Arg {
                 expr,
                 env: aenv,

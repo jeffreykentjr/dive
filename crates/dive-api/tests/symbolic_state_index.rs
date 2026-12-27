@@ -280,32 +280,38 @@ fn a_read_outside_the_domain_in_unreached_states_agrees_with_core() -> Checked {
         let module = guarded(TOGGLE, read);
         folder.agrees_with_core(&module, GUARDED_CFG, 5)?;
         search_agrees_with_core(&folder, &module)?;
-        // The compiled search keeps no reached diagrams to check the
-        // recorded read against.
         let (status, row) = folder.exact(&module, GUARDED_CFG, Strategy::compiled(1))?;
-        assert_eq!(status, Status::Unsupported, "{read}: {row:?}");
-        assert_eq!(
-            text(&row, "reason"),
-            format!("compiled search with a partial operator that can fail: {OUTSIDE}"),
-            "{read}"
-        );
+        assert_eq!(status, Status::Success, "{read}: {row:?}");
+        let core = folder.core()?;
+        for key in ["distinct", "generated", "depth"] {
+            let expected = core["statistics"][key].as_u64().map(Json::from);
+            assert_eq!(row.get(key), expected.as_ref(), "{read} {key}: {core}");
+        }
     }
     Ok(())
 }
 
 #[test]
-fn a_reached_read_outside_the_domain_is_refused() -> Checked {
+fn a_reached_read_outside_the_domain_is_an_error() -> Checked {
     let folder = Folder::new("reached")?;
     for read in [r"f[x] = 0", r"x >= 2 => f[x] = 0", r"x < 3 => f[x] = 0"] {
         let module = guarded(AROUND, read);
         let (status, row) = folder.check(&module, GUARDED_CFG, 5)?;
         let core = folder.core()?;
         assert_eq!(core["verdict"], "evaluation-error", "{read}: {core}");
-        assert_eq!(status, Status::Unsupported, "{read}: {row:?}");
+        crate::symbolic_golden::evaluation(status, &row, 76, true);
         assert_eq!(text(&row, "reason"), OUTSIDE, "{read}");
         let (status, row) = folder.exact(&module, GUARDED_CFG, Strategy::Symbolic)?;
-        assert_eq!(status, Status::Unsupported, "{read}: {row:?}");
+        crate::symbolic_golden::evaluation(status, &row, 76, true);
         assert_eq!(text(&row, "reason"), OUTSIDE, "{read}");
+        let (status, row) = folder.exact(&module, GUARDED_CFG, Strategy::compiled(1))?;
+        crate::symbolic_golden::evaluation(status, &row, 76, true);
+        assert_eq!(text(&row, "witness_strategy"), "core");
+        assert_eq!(
+            text(&row, "reason"),
+            format!("compiled search with a partial operator that can fail: {OUTSIDE}"),
+            "{read}"
+        );
     }
     Ok(())
 }
@@ -428,4 +434,50 @@ fn an_asymmetric_read_through_a_padded_model_value_index_is_refused() -> Checked
         );
     }
     Ok(())
+}
+
+/// Four possible initial witnesses form one class. Each unmarked index
+/// enables two identical steps, and every class enables one stutter.
+const MARKS: &str = r"---- MODULE Model ----
+EXTENDS Naturals, TLC
+CONSTANT P
+VARIABLE f
+TypeInvariant == f \in [P -> 0..1]
+Init == \E p \in P : f = [i \in P |-> IF i = p THEN 1 ELSE 0]
+Mark == \E p \in P : f[p] = 0 /\ f' = [f EXCEPT ![p] = 1]
+Next == Mark \/ Mark \/ UNCHANGED f
+Spare == \E p \in P : f[p] = 0
+Sym == Permutations(P)
+====
+";
+
+#[test]
+fn index_classes_count_every_witness_and_check_excluded_successors() -> Checked {
+    let folder = Folder::new("index-classes")?;
+    let cfg = "CONSTANT P = {p1, p2, p3, p4}\nINIT Init\nNEXT Next\nSYMMETRY Sym\nINVARIANT TypeInvariant\n";
+    for (extra, classes) in [("", 4_u64), ("CONSTRAINT Spare\n", 3)] {
+        let (status, row) = folder.exact(MARKS, &format!("{cfg}{extra}"), Strategy::Symbolic)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(row.get("distinct"), Some(&Json::from(classes)));
+        assert_eq!(row.get("depth"), Some(&Json::from(classes)));
+        assert_eq!(row.get("generated"), Some(&Json::from(16 + classes)));
+    }
+    let mutant = format!("{cfg}CONSTRAINT Spare\nINVARIANT Spare\n");
+    let (status, row) = folder.exact(MARKS, &mutant, Strategy::Symbolic)?;
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(ending(&row), "Spare");
+    assert_eq!(row.get("depth"), Some(&Json::from(4_u64)));
+    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    Ok(())
+}
+
+/// None of these checks declares a layout. A reached error during the
+/// inferred search takes precedence over the missing type invariant.
+#[test]
+fn inferred_search_preserves_the_reached_layer_for_replay() -> Checked {
+    use crate::symbolic_golden::reached_error_matches_tlc;
+    for name in ["NestedFcnState", "SeqStateIndex", "RecordOfFcnState"] {
+        reached_error_matches_tlc("function-state-invariant-errors", name)?;
+    }
+    reached_error_matches_tlc("comparison-receiver-primary", "NextDivZero")
 }

@@ -13,7 +13,10 @@ Where dive cannot reproduce TLC, the case is listed with a reproducer under
 | Integers | Unbounded | 32-bit range with overflow errors |
 | CHOOSE/value exploration | Canonical order | TLC's encounter-dependent ordering |
 | Structural comparisons | TLA+ comparisons, including ones TLC refuses | TLC's comparison/error behavior |
+| Tuple key of a different length than every record field name | Core and trace replay skip the update ([D-068](../tlc-differences.md#d-068-except-on-a-record-at-a-tuple)) | Core and symbolic checking refuse it. |
 | Untyped model value as an `EXCEPT` key on a tuple | Leaves the tuple unchanged ([D-070](../tlc-differences.md#d-070-except-at-a-model-value)) | Core reports an evaluation error. Symbolic checking reports `unsupported`. |
+| Untyped model value as an `EXCEPT` key on a record | Leaves the record unchanged ([D-070](../tlc-differences.md#d-070-except-at-a-model-value)) | Core and trace replay leave the record unchanged. Symbolic checking reports `unsupported`. |
+| Typed model value such as `T_a` as an `EXCEPT` key on a record | Core reports an evaluation error, as TLC does. | Core refuses the membership test of a typed model value ([D-070](../tlc-differences.md#d-070-except-at-a-model-value)). |
 | `@` in a local operator within EXCEPT | Reads the update enclosing the definition | Core and trace replay read the active update at the call site. Symbolic checking refuses across updates. |
 | Safety workers | Automatic parallel width | One by default; an explicit width is reported |
 | Fingerprints | Native combination | TLC polynomial scheme, selectable with `--fp` |
@@ -22,6 +25,10 @@ Where dive cannot reproduce TLC, the case is listed with a reproducer under
 | `--lncheck final --lasso short` | Refuses by name (exit 3) when the model has temporal properties | Same |
 | Wall-clock budget (`--time-limit`) | None unless set; a set limit ends in `stopped`, exit 5 | None, as in TLC |
 | Memory budget (`--max-memory`) | Half of physical memory, then `stopped`, exit 5 | Same ceiling; TLC itself dies with `SYSTEM_OUT_OF_MEMORY` |
+
+In TLA+ modules, `\b11111`, `\o37`, `\h1F` and `31` denote the same
+integer. Use either case for the prefix. The selected integer range applies
+to the value in any base, including when the literal has leading zeros.
 
 A named opt-in on top of the TLC profile reports the profile as
 `tlc+overrides`: for example `--checkpoint-counters retain`,

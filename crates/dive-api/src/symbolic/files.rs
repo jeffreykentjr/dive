@@ -550,6 +550,7 @@ pub(super) fn separate_paths(request: &CheckRequest) -> Result<(), UsageError> {
     };
     let outputs: Vec<&Path> = [
         request.trace.as_deref(),
+        request.example_trace.as_deref(),
         request.write_predicate.as_deref(),
         receipt.and_then(|receipt| receipt.write.as_deref()),
     ]

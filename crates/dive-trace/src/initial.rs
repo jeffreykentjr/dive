@@ -688,7 +688,95 @@ impl Initial<'_> {
             | Expr::Builtin {
                 op: BuiltinOp::In, ..
             } => Err(ConstructionError::Declined),
+            Expr::Implies(premise, conclusion) => {
+                self.implication(scope, expr, *premise, *conclusion, depth)
+            }
+            _ if self.source.is_none() => self.initial_form(scope, expr, depth),
             _ => self.filter(scope, expr),
+        }
+    }
+
+    /// The other forms TLC visits in Init, where they may assign, and the
+    /// filters it only evaluates.
+    fn initial_form(
+        &mut self,
+        scope: &Scope,
+        expr: ExprId,
+        depth: u32,
+    ) -> Result<bool, ConstructionError> {
+        match self.model.ir.expr(expr) {
+            Expr::Local(local) => match self.model.evaluator.scope_slot(scope, *local) {
+                SlotView::Lazy(body, inner) => self.visited(scope, expr, |operation| {
+                    operation.predicate(&inner, body, depth + 1)
+                }),
+                _ => self.filter(scope, expr),
+            },
+            // One candidate does not follow these.
+            Expr::FcnApply { .. }
+            | Expr::Const(_)
+            | Expr::SubstRef { .. }
+            | Expr::Builtin {
+                op: BuiltinOp::Subseteq,
+                ..
+            } => self.visited(scope, expr, |_| Err(ConstructionError::Declined)),
+            _ => self.filter(scope, expr),
+        }
+    }
+
+    /// `P => Q`: TLC tests `P`, then visits `Q` where it holds, so an
+    /// equality in `Q` may assign. A false `P` leaves the candidate as it is.
+    fn implication(
+        &mut self,
+        scope: &Scope,
+        expr: ExprId,
+        premise: ExprId,
+        conclusion: ExprId,
+        depth: u32,
+    ) -> Result<bool, ConstructionError> {
+        if self.slots.iter().all(Option::is_some) {
+            return self.filter(scope, expr);
+        }
+        let ev = &self.model.evaluator;
+        match ev.eval_scoped(scope, premise, &self.st())?.as_bool() {
+            Some(false) => Ok(true),
+            Some(true) => self.visited(scope, expr, |operation| {
+                operation.predicate(scope, conclusion, depth + 1)
+            }),
+            // The whole formula raises its own error.
+            None => self.filter(scope, expr),
+        }
+    }
+
+    /// `visit` of a form that may assign. Where it declines, `expr` is still
+    /// decided if it has a value without the unassigned variables: that value
+    /// is then the same for every way to assign them. Otherwise the form
+    /// stays declined, for [`ordered_check`].
+    fn visited(
+        &mut self,
+        scope: &Scope,
+        expr: ExprId,
+        visit: impl FnOnce(&mut Self) -> Result<bool, ConstructionError>,
+    ) -> Result<bool, ConstructionError> {
+        if self.slots.iter().all(Option::is_some) {
+            return self.filter(scope, expr);
+        }
+        let saved = self.slots.clone();
+        match visit(self) {
+            Err(ConstructionError::Declined) => {}
+            decided => return decided,
+        }
+        self.slots = saved;
+        // A second evaluation must not repeat a draw or another effect.
+        if self.model.ir.node(expr).effects.intersects(Effects::IMPURE)
+            || self.model.evaluator.scope_has_effects(scope)
+        {
+            return Err(ConstructionError::Declined);
+        }
+        match self.filter(scope, expr) {
+            Err(ConstructionError::Evaluation(error)) if error.class() == ErrorClass::Eval => {
+                Err(ConstructionError::Declined)
+            }
+            decided => decided,
         }
     }
 

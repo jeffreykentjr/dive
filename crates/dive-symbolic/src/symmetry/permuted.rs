@@ -173,11 +173,24 @@ fn orbit_counts(
 /// field types`, `asymmetric Init, constraint or invariant`, `asymmetric
 /// action witnesses`), a stop, or [`Error::Grow`] under refinement.
 pub fn bind(manager: &mut Manager, request: &Request<'_>, limits: &Limits) -> Result<Bound, Error> {
+    bind_capped(manager, request, limits, SEARCH_BIT_LIMIT)
+}
+
+/// As [`bind`], under a caller's layout width limit.
+pub(crate) fn bind_capped(
+    manager: &mut Manager,
+    request: &Request<'_>,
+    limits: &Limits,
+    state_bit_limit: u32,
+) -> Result<Bound, Error> {
     let Some(declaration) = &request.input.symmetry else {
         return Err(Error::Bug(
             "value-permutation symmetry without a configured symmetry".to_owned(),
         ));
     };
+    // This entry point also accepts a request directly. The labeled
+    // bind below clears symmetry before checking the document.
+    request.input.require_unconstrained_actions()?;
     let group = group::finite_group(declaration)?;
     let mappings: Vec<(Vec<usize>, OrderedMap<String, String>)> = group
         .permutations
@@ -219,7 +232,7 @@ pub fn bind(manager: &mut Manager, request: &Request<'_>, limits: &Limits) -> Re
     let plan = Plan {
         order_by_path: request.order_by_path,
         table_order: None,
-        state_bit_limit: SEARCH_BIT_LIMIT,
+        state_bit_limit,
     };
     let mut bound = bind::source_model(
         manager,

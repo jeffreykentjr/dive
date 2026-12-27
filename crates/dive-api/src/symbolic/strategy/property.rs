@@ -59,7 +59,8 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
         let started = Instant::now();
         let module = printed(index, &revision.module);
         let config = printed(index, &revision.config);
-        let input = export(request, revision).map_err(|error| settle(&watch, error))?;
+        let bound = export(request, revision).map_err(|error| settle(&watch, error))?;
+        let input = &bound.input;
         let mut options = options.clone();
         let step = (|| {
             watch.limits().check()?;
@@ -75,10 +76,28 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
                 });
                 options.verify_predicate = Some(bytes);
             }
-            engine.step(&input, &options)
+            engine.step(input, &options)
         })()
-        .map_err(|error| settle(&watch, error))?;
+        .map_err(|error| settle(&watch, error));
+        if let Err(error) = &step
+            && let Some(mut row) = super::assumption(&bound, error)
+        {
+            watch
+                .limits()
+                .check()
+                .map_err(|error| watch.reason(error))?;
+            row.envelope(formats::PROPERTY_PROOF, &module, &config)
+                .seconds(started.elapsed().as_secs_f64());
+            deliver(rows, row)?;
+            return Ok(Outcome::Done(dive_symbolic::Status::Violation));
+        }
+        let step = step?;
         let mut row = step.row;
+        // The proof checks every labeling, including during a search
+        // for an earlier failure (D-075). Report this per revision.
+        if input.symmetry.is_some() {
+            row.insert("not_applied", Json::Array(vec![Json::from("SYMMETRY")]));
+        }
         if let Some(finding) = &step.finding {
             // Whether a configured check besides the proved property could
             // end Core's search first.
@@ -129,12 +148,12 @@ fn validated(
         Ending::Deadlock => unproved(row),
         _ => competing,
     };
-    let trace = finding.trace.to_json();
-    let checked = || match (&request.mode, &finding.trace.ending) {
+    let mut trace = finding.trace.to_json();
+    let mut checked = || match (&request.mode, &finding.trace.ending) {
         (Mode::PropertyProof { property }, Ending::Invariant { .. }) => {
-            validate::validate_property_trace(revision, &trace, replay, property)
+            validate::validate_property_trace(revision, &mut trace, replay, property)
         }
-        _ => validate::validate_trace(revision, &trace, replay),
+        _ => validate::generated(revision, &mut trace, replay),
     };
     if undecided {
         // Core only decides which failure comes first: hold this one in case
@@ -218,7 +237,7 @@ fn reachable(request: &CheckRequest, revision: &Revision, row: &mut Row) -> Resu
 }
 
 /// Records the validated `trace` in `row` and in the request's trace file.
-fn publish(request: &CheckRequest, row: &mut Row, trace: Json) -> Result<(), Error> {
+pub(super) fn publish(request: &CheckRequest, row: &mut Row, trace: Json) -> Result<(), Error> {
     match request.trace.as_deref() {
         Some(path) => {
             let mut raw = pyjson::dumps(&trace)?;

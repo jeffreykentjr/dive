@@ -31,6 +31,8 @@ enum Ending {
     /// An evaluation error, with Core's status for it under the TLC
     /// convention.
     Evaluation(u8),
+    /// A temporal formula TLC cannot handle, with TLC's status for it.
+    Model(u8),
 }
 
 /// Watches the rows of a symbolic check and gives its `dive check` status.
@@ -45,7 +47,8 @@ enum Ending {
 /// | [`Status::Violation`], an action or temporal property | 13 (TLC convention) or 10 (native) |
 /// | [`Status::Violation`], a deadlock | 11 |
 /// | [`Status::Violation`], a failed assumption | 10 (TLC convention) or 12 (native) |
-/// | [`Status::Violation`], an evaluation error | 75 or 76 (TLC convention) or 13 (native) |
+/// | [`Status::Violation`], an evaluation error | TLC's status for it (TLC convention) or 13 (native) |
+/// | [`Status::Violation`], a temporal formula TLC cannot handle | 255 (TLC convention) or 1 (native) |
 /// | [`Status::Unsupported`]: a refusal or an inconclusive proof | 3 |
 /// | [`Status::Error`] | 4 |
 /// | [`Status::Stopped`]: a budget ran out or the check was interrupted | 5 |
@@ -89,11 +92,15 @@ impl ExitStatus {
             }
             Some(Json::Str(verdict)) if verdict == "deadlock" => Some(Ending::Deadlock),
             Some(Json::Str(verdict)) if verdict == "assumption-failure" => Some(Ending::Assumption),
-            Some(Json::Str(_)) => row
+            Some(Json::Str(verdict)) => row
                 .get("tlc_exit_status")
                 .and_then(Json::as_int)
                 .and_then(|status| u8::try_from(status).ok())
-                .map(Ending::Evaluation),
+                .map(if verdict == "model-error" {
+                    Ending::Model
+                } else {
+                    Ending::Evaluation
+                }),
             _ => None,
         };
     }
@@ -108,7 +115,8 @@ impl ExitStatus {
                 (Some(Ending::Assumption), ExitConvention::Native) => exit::ASSUMPTION,
                 (Some(Ending::Assumption), _) => TLC_ASSUMPTION,
                 (Some(Ending::Evaluation(_)), ExitConvention::Native) => exit::EVALUATION,
-                (Some(Ending::Evaluation(status)), _) => status,
+                (Some(Ending::Model(_)), ExitConvention::Native) => exit::REJECTED,
+                (Some(Ending::Evaluation(status) | Ending::Model(status)), _) => status,
                 (_, ExitConvention::Native) => exit::VIOLATION,
                 (Some(Ending::Property), _) => TLC_PROPERTY,
                 _ => TLC_SAFETY,

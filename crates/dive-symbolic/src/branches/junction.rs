@@ -125,9 +125,11 @@ pub(super) fn boolean_alternatives(
     // `IsSafe(S) == \/ S \subseteq C \/ ...`, is walked the same way; only a
     // constant definition without arguments is read as one value, before
     // its body is reached.
-    let can_count_arms = call.action_conjunct
-        && call.assigned.len() < cx.model.names.len()
-        && matches!(level, Level::State | Level::Constant);
+    // `ENABLED` joins the arms' witnesses, so how many there are is no matter.
+    let can_count_arms = cx.model.query > 0
+        || (call.action_conjunct
+            && call.assigned.len() < cx.model.names.len()
+            && matches!(level, Level::State | Level::Constant));
     let mut alternatives = Vec::with_capacity(items.len());
     let mut overlapping = false;
     let mut combined = cx.manager.constant(false);

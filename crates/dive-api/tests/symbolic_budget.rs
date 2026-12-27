@@ -115,6 +115,9 @@ fn untimed(rows: &[String]) -> Vec<serde_json::Value> {
 
 #[test]
 fn a_small_memory_budget_stops_without_counts() -> Checked {
+    if !crate::alone::alone("symbolic_budget::a_small_memory_budget_stops_without_counts")? {
+        return Ok(());
+    }
     let folder = kvs("small-budget")?;
     let mut checked = request(&folder.0, "medium.cfg");
     checked.budget.max_memory = Some(1 << 20);
@@ -123,7 +126,9 @@ fn a_small_memory_budget_stops_without_counts() -> Checked {
     assert_eq!(Status::Stopped.exit_code(), 4);
     assert_eq!(
         rows,
-        [r#"{"verdict": "stopped", "reason": "memory exhausted", "profile": "dive"}"#]
+        [
+            r#"{"verdict": "stopped", "reason": "memory exhausted", "format": "dive-symbolic-terminal-report-v1", "profile": "dive"}"#
+        ]
     );
     Ok(())
 }
@@ -169,7 +174,9 @@ fn a_spent_time_limit_stops_before_the_files_are_read() -> Checked {
     assert_eq!(outcome, Outcome::Done(Status::Stopped));
     assert_eq!(
         rows,
-        [r#"{"verdict": "stopped", "reason": "time limit", "profile": "dive"}"#]
+        [
+            r#"{"verdict": "stopped", "reason": "time limit", "format": "dive-symbolic-terminal-report-v1", "profile": "dive"}"#
+        ]
     );
 
     let folder = kvs("time-limit")?;
@@ -179,7 +186,9 @@ fn a_spent_time_limit_stops_before_the_files_are_read() -> Checked {
     assert_eq!(outcome, Outcome::Done(Status::Stopped));
     assert_eq!(
         rows,
-        [r#"{"verdict": "stopped", "reason": "time limit", "profile": "dive"}"#]
+        [
+            r#"{"verdict": "stopped", "reason": "time limit", "format": "dive-symbolic-terminal-report-v1", "profile": "dive"}"#
+        ]
     );
     Ok(())
 }
@@ -211,7 +220,7 @@ fn an_interrupt_keeps_the_rows_printed_before_it() -> Checked {
     );
     assert_eq!(
         stopped,
-        r#"{"verdict": "stopped", "reason": "interrupted", "profile": "dive"}"#
+        r#"{"verdict": "stopped", "reason": "interrupted", "format": "dive-symbolic-terminal-report-v1", "profile": "dive"}"#
     );
     Ok(())
 }

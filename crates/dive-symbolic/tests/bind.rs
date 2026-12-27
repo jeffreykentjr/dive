@@ -276,7 +276,8 @@ const STEPS: &[(&str, &str)] = &[
     ("spec", "expected Init and a stuttering Next action"),
     ("layout", "need one finite bound for every state variable"),
     ("allocate", "empty scalar domain"),
-    ("init", "empty Init"),
+    // Empty Init still checks the remaining formulas.
+    ("init", "expected a Boolean expression"),
     ("constraint", "expected a Boolean expression"),
     ("property", "expected a Boolean expression"),
     ("witness", "scalar assignment outside finite layout"),
@@ -360,7 +361,7 @@ fn order_model(step: usize) -> Outcome<SymbolicInput> {
 
 fn reason(result: Result<dive_symbolic::model::Bound, Error>) -> Outcome<String> {
     match result {
-        Err(Error::Refusal(reason)) => Ok(reason),
+        Err(Error::Refusal(reason) | Error::FalseAssumption { reason, .. }) => Ok(reason),
         Err(other) => Err(format!("expected a refusal, got {other:?}")),
         Ok(_) => Err("expected a refusal, the model bound".to_owned()),
     }

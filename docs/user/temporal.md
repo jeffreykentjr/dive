@@ -945,7 +945,9 @@ cargo test -p dive-liveness --test solutions
 When the configuration has a temporal property and `SYMMETRY`, the whole check,
 including initial and safety checks, uses full state identities and reports
 unreduced counts. `SYMMETRY` stays in the configuration and report but is not
-applied. A `PROPERTY` that binds to initial, invariant or implied-action roles
+applied. Warning 2279 explains that symmetry reduction can hide liveness
+violations and that the check uses the full state space.
+A `PROPERTY` that binds to initial, invariant or implied-action roles
 does not trigger this, nor does fairness alone.
 
 ```sh

@@ -44,6 +44,11 @@ pub(in crate::symbolic) fn run(
         Checked::Core(reason) => return Ok(Outcome::UseCore { reason }),
         Checked::Finite(strategy, row, status) => (strategy, row, status),
     };
+    // Only the compiled choice forwards the requested width to a
+    // finite search. Core supplies its own report on fallback.
+    if workers > 1 && matches!(strategy, "symbolic" | "occupancy") {
+        row.insert("workers_used", 1_u64);
+    }
     if status == Status::Success {
         row.insert("left_on_queue", 0_u64);
     }
@@ -63,6 +68,8 @@ pub(in crate::symbolic) fn run(
 fn fallback(error: &Error) -> Option<String> {
     match error {
         Error::Refusal(reason)
+        | Error::ReachedPartial { reason, .. }
+        | Error::FalseAssumption { reason, .. }
         | Error::NeedsValuePermutation(reason)
         | Error::Stopped(StopReason::Budget(reason)) => Some(reason.clone()),
         Error::LeavesLayout(exit) => Some(exit.reason().to_owned()),
@@ -85,7 +92,7 @@ fn check(
     watch: &Watch,
 ) -> Result<Checked, Error> {
     let input = match super::symbolic::export(request, revision) {
-        Ok(input) => input,
+        Ok(bound) => bound.input,
         Err(Error::Refusal(reason)) => {
             return Ok(Checked::Core(
                 reason.strip_prefix(FRONTEND).unwrap_or(&reason).to_owned(),
@@ -118,7 +125,12 @@ fn check(
             if let Some(program) = program {
                 // Auto's request validation keeps its witness in the report.
                 let (row, status, _) = super::compiled::search_bound(
-                    request, revision, workers, watch, &mut cx, &program,
+                    request,
+                    revision,
+                    workers,
+                    watch,
+                    &mut cx,
+                    &program.into(),
                 )?;
                 return Ok(Checked::Finite("compiled", row, status));
             }
@@ -136,8 +148,8 @@ fn symbolic_finding(
     trace: Option<Trace>,
 ) -> Result<Checked, Error> {
     let status = if let Some(trace) = trace {
-        let trace = validate::candidate(revision, trace.to_json());
-        if let Err(report) = validate::validate_trace(revision, &trace, replay) {
+        let mut trace = validate::candidate(revision, trace.to_json());
+        if let Err(report) = validate::generated(revision, &mut trace, replay) {
             return Err(Error::Bug(format!(
                 "{}{}",
                 validate::FAILED,

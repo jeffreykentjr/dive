@@ -116,6 +116,7 @@ Safe == x # 3
 fn an_invariant_partial_in_induction_can_use_an_inferred_layout() -> Checked {
     check_induction_partial(
         "induction-invariant-partial",
+        Some(76),
         "division by zero",
         r"---- MODULE Model ----
 EXTENDS Integers
@@ -133,6 +134,7 @@ Safe == 6 \div (3 - x) >= 0
 fn an_action_partial_in_induction_can_use_an_inferred_layout() -> Checked {
     check_induction_partial(
         "induction-action-partial",
+        None,
         "modulus must be a positive integer",
         r"---- MODULE Model ----
 EXTENDS Integers
@@ -146,7 +148,7 @@ Safe == x >= 0
     )
 }
 
-fn check_induction_partial(name: &str, reason: &str, module: &str) -> Checked {
+fn check_induction_partial(name: &str, exit: Option<u64>, reason: &str, module: &str) -> Checked {
     let folder = Folder::new(name)?;
     std::fs::write(folder.file("Model.tla"), module)?;
     std::fs::write(
@@ -178,9 +180,14 @@ fn check_induction_partial(name: &str, reason: &str, module: &str) -> Checked {
     let reached = module.replace("% 3", "% 4");
     std::fs::write(folder.file("Model.tla"), reached)?;
     let (status, row) = folder.run(request)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(text(&row, "reason"), reason);
-    Ok(())
+    if let Some(exit) = exit {
+        crate::symbolic_golden::evaluation(status, &row, exit, true);
+        folder.replay()
+    } else {
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        Ok(())
+    }
 }
 
 #[test]
@@ -514,4 +521,168 @@ fn a_function_of_a_symbolic_sequence_agrees_with_core() -> Checked {
     let model = RECORD_FLAG.replace("Len(r.q) < 2 /\\ Cost[<<1>>] = 2", "Cost[r.q] < 4");
     assert!(model.contains("Cost[r.q] < 4"));
     agrees_on_violation(&folder, &model, cfg, 5)
+}
+
+/// The disabled state provides an encoding when no state survives, but
+/// must never count as an initial witness or replace the surviving state.
+#[test]
+fn a_later_initial_test_can_rule_out_every_assigned_state() -> Checked {
+    let folder = Folder::new("empty-layout")?;
+    let source = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLE x
+Init == PRED
+Next == UNCHANGED x
+Bad == x # 1
+====";
+    let module = folder.file("Model.tla");
+    let config = folder.file("Model.cfg");
+    std::fs::write(&config, "INIT Init\nNEXT Next\nINVARIANT Bad\n")?;
+    for (init, expected) in [
+        (r"x=0 /\ x=1", Status::Success),
+        (r"(x=0 /\ x=1) \/ x=1", Status::Violation),
+    ] {
+        std::fs::write(&module, source.replace("PRED", init))?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ] {
+            let (status, row) =
+                folder.run(CheckRequest::new(module.clone(), config.clone(), strategy))?;
+            assert_eq!(status, expected, "{init}: {row:?}");
+            if status == Status::Success {
+                for key in ["generated", "distinct", "depth"] {
+                    assert_eq!(row.get(key), Some(&Json::from(0_u64)), "{init}: {row:?}");
+                }
+            } else {
+                assert_eq!(
+                    row.get("trace_validated"),
+                    Some(&Json::Bool(true)),
+                    "{row:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_configured_layout_can_omit_a_process_variable() -> Checked {
+    let folder = Folder::new("partial-declaration")?;
+    let module = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES x, pc
+Init == x=0 /\ pc=0
+Next == x'=1-x /\ pc'=2
+TypeInvariant == x \in 0..1
+Safe == pc # 1
+====";
+    let config = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Safe\n";
+    let (status, row) = folder.check(module, config, 3)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "layout"), "inferred");
+    for change in [
+        module.replace("pc # 1", "pc # 2"),
+        module.replace("0..1", "0..0"),
+    ] {
+        let (status, row) = folder.check(&change, config, 3)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("path_depth"), Some(&Json::from(1_u64)));
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    }
+    let mut missing = CheckRequest::new(
+        folder.file("Model.tla"),
+        folder.file("Model.cfg"),
+        Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+    );
+    missing.type_invariant = Some("Typo".to_owned());
+    let (status, row) = folder.run(missing)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert!(text(&row, "reason").contains("Typo"), "{row:?}");
+    Ok(())
+}
+
+const LAYER_PROGRESS: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == x' = (x + 1) % 8 \/ x' = 7
+TypeOK == x \in 0..7
+Keep == x < 7
+Safe == IF x = 4 THEN 1 % (x - x) = 0 ELSE TRUE
+====
+";
+
+#[test]
+fn a_refusal_retains_only_the_admitted_states_ready_for_expansion() -> Checked {
+    let folder = Folder::new("progress-constraint")?;
+    std::fs::write(folder.file("Model.tla"), LAYER_PROGRESS)?;
+    std::fs::write(
+        folder.file("Model.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK Safe\nCONSTRAINT Keep\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let mut request = CheckRequest::new(
+        folder.file("Model.tla"),
+        folder.file("Model.cfg"),
+        Strategy::Symbolic,
+    );
+    let (status, confirmed) = folder.run(request.clone())?;
+    assert_eq!(status, Status::Violation, "{confirmed:?}");
+    assert_eq!(text(&confirmed, "verdict"), "evaluation-error");
+    assert_eq!(
+        confirmed.get("tlc_exit_status"),
+        Some(&Json::from(76_usize))
+    );
+    folder.replay()?;
+
+    // Core can now confirm this single-revision error. A multi-revision
+    // check keeps the named refusal and the last completed sample.
+    request.revisions.push(Revision::new(
+        folder.file("Model.tla"),
+        folder.file("Model.cfg"),
+    ));
+    let (status, row) = folder.run(request)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "modulus must be a positive integer");
+    let sample = row
+        .get("progress")
+        .ok_or_else(|| format!("no progress: {row:?}"))?;
+    // Layer five fails during the invariant scan. Seven was generated
+    // at layer two and never admitted.
+    assert_eq!(sample.get("depth"), Some(&Json::from(4_usize)));
+    assert_eq!(sample.get("admitted_states"), Some(&Json::from(4_usize)));
+    assert!(sample.get("nodes").and_then(Json::as_int).is_some());
+    assert!(row.get("distinct").is_none());
+    Ok(())
+}
+
+#[test]
+fn a_failed_recheck_does_not_report_the_previous_search() -> Checked {
+    let folder = Folder::new("progress-revision")?;
+    std::fs::write(folder.file("Model.tla"), LAYER_PROGRESS)?;
+    std::fs::write(
+        folder.file("Model.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK\n",
+    )?;
+    let mut request = CheckRequest::new(
+        folder.file("Model.tla"),
+        folder.file("Model.cfg"),
+        Strategy::Symbolic,
+    );
+    request.revisions.push(Revision::new(
+        folder.file("Missing.tla"),
+        folder.file("Model.cfg"),
+    ));
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    assert_eq!(outcome, Outcome::Done(Status::Unsupported), "{rows:?}");
+    let [first, second] = rows.as_slice() else {
+        return Err(format!("expected two revisions: {rows:?}").into());
+    };
+    assert_eq!(text(first, "verdict"), "success");
+    assert!(first.get("progress").is_none());
+    assert_eq!(text(second, "verdict"), "unsupported");
+    assert!(second.get("progress").is_none());
+    Ok(())
 }
