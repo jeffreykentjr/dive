@@ -176,7 +176,11 @@ Grading never counts what Apalache does not decide:
 - A cfg with `CONSTRAINT` or `ACTION_CONSTRAINT`, which Apalache ignores, is
   rejected. So is `PROPERTY` outside a temporal query.
 - Temporal queries follow `Next` only: no fairness, and stuttering only where
-  `Next` allows it.
+  `Next` allows it. TLC and dive allow stuttering, so `Lasso@holds` carries
+  `mask`: TLC also reports its property violated.
+- A liveness violation agrees when Apalache also finds one, the exit code is
+  right, the harness replays dive's behavior, and every property it violates was
+  asked. Its length is not compared: valid lassos differ.
 - A timeout, a crash or an SMT timeout (Apalache then assumes the invariant
   holds) writes no golden.
 - Apalache and TLC share apalache#3477: unequal function sets with empty
@@ -731,7 +735,11 @@ A refusal is `unsupported`, never agreement. Where the strategy answers a
 different question, the comparison is masked (`src/dive/symbolic.rs`): a
 counterexample carries no state counts or search depth; `symbolic-path` takes
 its bound from the golden and is compared on the verdict and counterexample;
-and a refutation covered by D-030 is `expected-divergence`. A `symbolic-path`
+and a refutation covered by D-030 is `expected-divergence`. A liveness violation
+and a failed `Assert` do report counts and depth, and those are compared. A
+liveness violation agrees only when the harness validates its word: a lasso or
+stuttering with exit 13, or a finite prefix that refutes the property with exit
+12. An error takes its verdict from the TLC code the row reports. A `symbolic-path`
 agreement is bounded. `auto`'s Core fallbacks are graded from a second run with
 `--seed 0 --fp 0`.
 

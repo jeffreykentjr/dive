@@ -18,7 +18,10 @@ use super::{
 use crate::cache::Cache;
 use crate::config::Config;
 use crate::error::{Error, Result};
+use crate::tlc::result::TraceEnding;
+use crate::trace_check::validate_counterexample;
 use crate::util::TempDir;
+use dive_api::trace::{SpecModel, TraceOptions};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -60,6 +63,13 @@ pub struct Observed {
     /// The violated property.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub property: Option<String>,
+    /// The temporal properties the reported behavior violates.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub temporal: Vec<String>,
+    /// For a liveness violation, whether the harness's own replay confirms
+    /// the behavior and those names, and the exit code is TLC's for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confirmed: Option<bool>,
     /// Transitions in the counterexample.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub length: Option<u32>,
@@ -112,6 +122,19 @@ pub fn grade(answer: &Answer, seen: &Observed, exhaustive: bool) -> Grade {
                 )
             }
         }
+        // Lassos may differ, so the length is not compared. Apalache does not
+        // say which of several temporal properties it refuted.
+        "liveness-violation" => same(
+            violated
+                && seen.confirmed == Some(true)
+                && !seen.temporal.is_empty()
+                && seen
+                    .temporal
+                    .iter()
+                    .all(|p| answer.asked.temporal.contains(p))
+                && (answer.violated.is_empty()
+                    || seen.temporal.iter().any(|p| answer.violated.contains(p))),
+        ),
         other => grade_other(other),
     }
 }
@@ -272,7 +295,38 @@ fn observed(report: &Value) -> Observed {
                 .or_else(|| report.get("failed_obligation")),
         )
         .map(|r| clip(&r)),
+        temporal: Vec::new(),
+        confirmed: None,
     }
+}
+
+/// Adds to `seen` the properties a `liveness-violation` report names, and
+/// whether the harness's replay and the exit code confirm it.
+fn confirm(seen: &mut Observed, report: &Value, exit: Option<i32>, module: &Path, cfg: &Path) {
+    if seen.verdict != "liveness-violation" {
+        return;
+    }
+    let result = crate::dive::liveness_result(report, exit);
+    seen.temporal = report
+        .pointer("/trace/properties")
+        .and_then(Value::as_array)
+        .map(|names| {
+            let names = names.iter().filter_map(Value::as_str);
+            names.map(str::to_owned).collect()
+        })
+        .or_else(|| result.violated_property.clone().map(|name| vec![name]))
+        .unwrap_or_default();
+    // A finite refutation exits as a safety error does.
+    let finite = result
+        .trace
+        .as_ref()
+        .is_some_and(|t| t.ending == TraceEnding::Finite);
+    let expected = if finite { 12 } else { 13 };
+    seen.confirmed = Some(
+        exit == Some(expected)
+            && SpecModel::load(module, cfg, &TraceOptions::default())
+                .is_ok_and(|spec| validate_counterexample(&spec, &result, &result).validated),
+    );
 }
 
 fn run_dive(
@@ -324,7 +378,11 @@ fn run_dive(
             reason: stderr.lines().next().map(clip),
             ..Observed::default()
         },
-        |report| observed(&report),
+        |report| {
+            let mut seen = observed(&report);
+            confirm(&mut seen, &report, done.exit_code, &ws.module, &cfg);
+            seen
+        },
     ))
 }
 
@@ -608,8 +666,95 @@ mod tests {
             verdict: verdict.to_owned(),
             property: Some(property.to_owned()),
             length: Some(length),
-            reason: None,
+            ..Observed::default()
         }
+    }
+
+    fn temporal(verdict: &str, extra: &str) -> std::result::Result<Answer, serde_json::Error> {
+        serde_json::from_str(&format!(
+            r#"{{"asked":{{"name":"temporal","init":null,"next":null,"cinit":null,
+            "invariants":[],"temporal":["P","Q"],"length":8}},"verdict":"{verdict}"{extra}}}"#
+        ))
+    }
+
+    #[test]
+    fn a_liveness_violation_agrees_only_confirmed_and_with_a_property_asked() -> Test {
+        let seen = |names: &[&str], confirmed| Observed {
+            verdict: "liveness-violation".to_owned(),
+            temporal: names.iter().map(|&n| n.to_owned()).collect(),
+            confirmed,
+            ..Observed::default()
+        };
+        let a = temporal("violation", r#","violation_length":3"#)?;
+        let named = temporal("violation", r#","violation_length":3,"violated":["Q"]"#)?;
+        assert_eq!(grade(&a, &seen(&["P"], Some(true)), true), Grade::Agree);
+        assert_eq!(grade(&named, &seen(&["Q"], Some(true)), true), Grade::Agree);
+        assert_eq!(
+            grade(&named, &seen(&["P"], Some(true)), true),
+            Grade::Disagree
+        );
+        for (names, confirmed) in [
+            (&["P"][..], Some(false)),
+            (&["P"][..], None),
+            (&["Other"][..], Some(true)),
+            (&["P", "Other"][..], Some(true)),
+            (&[][..], Some(true)),
+        ] {
+            let got = grade(&a, &seen(names, confirmed), true);
+            assert_eq!(got, Grade::Disagree, "{names:?} {confirmed:?}");
+        }
+        for other in ["no-error", "executions-too-short"] {
+            let got = grade(&temporal(other, "")?, &seen(&["P"], Some(true)), true);
+            assert_eq!(got, Grade::Disagree, "{other}");
+        }
+        for wrong in ["success", "invariant-violation", "deadlock"] {
+            let mut wrong_kind = seen(&["P"], Some(true));
+            wrong_kind.verdict = wrong.to_owned();
+            assert_eq!(grade(&a, &wrong_kind, true), Grade::Disagree, "{wrong}");
+        }
+        Ok(())
+    }
+
+    /// The Lasso probe, with reports that differ from the right one.
+    #[test]
+    fn only_a_replayed_lasso_with_exit_13_is_confirmed() -> Test {
+        let probe = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../conformance/apalache/probes/specs/Lasso.tla");
+        let dir = TempDir::new_in(&std::env::temp_dir(), "lasso")?;
+        let (module, cfg) = (dir.path().join("Lasso.tla"), dir.path().join("Lasso.cfg"));
+        std::fs::copy(probe, &module)?;
+        std::fs::write(
+            &cfg,
+            "INIT Init\nNEXT Next\nPROPERTIES StaysZero\nCHECK_DEADLOCK FALSE\n",
+        )?;
+        let judge = |states: &[u32], ending: &Value, names: &[&str], exit| {
+            let states: Vec<Value> = states
+                .iter()
+                .map(|x| serde_json::json!({"values": {"x": x}}))
+                .collect();
+            let report = serde_json::json!({"verdict": "liveness-violation", "ending": ending,
+                "trace": {"format": "dive-trace", "version": 1, "variables": ["x"],
+                    "states": states, "ending": ending, "properties": names}});
+            let mut seen = observed(&report);
+            confirm(&mut seen, &report, Some(exit), &module, &cfg);
+            seen.confirmed
+        };
+        let lasso = serde_json::json!({"kind": "lasso", "back_to": 0});
+        let stuttering = serde_json::json!({"kind": "stuttering"});
+        let ok = &["StaysZero"][..];
+        assert_eq!(judge(&[0, 1, 2], &lasso, ok, 13), Some(true));
+        for exit in [0, 12] {
+            assert_eq!(judge(&[0, 1, 2], &lasso, ok, exit), Some(false));
+        }
+        assert_eq!(judge(&[0, 2, 1], &lasso, ok, 13), Some(false));
+        assert_eq!(judge(&[0, 1], &lasso, ok, 13), Some(false));
+        assert_eq!(judge(&[0], &stuttering, ok, 13), Some(false));
+        assert_eq!(judge(&[0, 1, 2], &Value::Null, ok, 13), Some(false));
+        assert_eq!(judge(&[], &lasso, ok, 13), Some(false));
+        for names in [&["ReachesTwo"][..], &[][..], &["StaysZero", "Other"][..]] {
+            assert_eq!(judge(&[0, 1, 2], &lasso, names, 13), Some(false));
+        }
+        Ok(())
     }
 
     #[test]
