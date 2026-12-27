@@ -313,7 +313,7 @@ fn validated(
         }
         return Err(match undecided(&finding.trace.ending, &report) {
             Some(reason) => Error::refusal(reason),
-            None => failed(text),
+            None => validate::rejected(&report, text).quoted(),
         });
     }
     match request.trace.as_deref() {

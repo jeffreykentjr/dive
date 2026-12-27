@@ -231,13 +231,8 @@ fn result_row(request: &CheckRequest, answer: &engine::Answer) -> Row {
 
 fn validated(request: &CheckRequest, revision: &Revision, candidate: Json) -> Result<Json, Error> {
     let mut trace = validate::candidate(revision, candidate);
-    if let Err(report) = validate::generated(revision, &mut trace, Replay::of(request.profile())) {
-        return Err(Error::Bug(format!(
-            "{}{}",
-            validate::FAILED,
-            validate::tail(&report)
-        )));
-    }
+    validate::generated(revision, &mut trace, Replay::of(request.profile()))
+        .map_err(|rejected| rejected.quoted())?;
     Ok(trace)
 }
 

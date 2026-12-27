@@ -210,6 +210,8 @@ mod symbolic_refinement;
 mod symbolic_rejection_diagnostics;
 #[path = "../symbolic_repeated_assignment.rs"]
 mod symbolic_repeated_assignment;
+#[path = "../symbolic_replay_no_value.rs"]
+mod symbolic_replay_no_value;
 #[path = "../symbolic_seq_membership.rs"]
 mod symbolic_seq_membership;
 #[path = "../symbolic_sequence_domain.rs"]

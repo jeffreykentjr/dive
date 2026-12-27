@@ -306,14 +306,13 @@ pub(super) fn search_bound(
             {
                 let trace = compiled_witness(cx, program, depth, property)?;
                 let mut document = trace.to_json();
-                let replayed =
-                    validate::generated(revision, &mut document, Replay::of(request.profile()))
-                        .is_ok();
+                validate::generated(revision, &mut document, Replay::of(request.profile()))
+                    .map_err(|rejected| rejected.error(|_| NOT_VALIDATED.to_owned()))?;
                 let row = finding(
                     trace.ending.verdict(),
                     &trace.ending.to_json(),
                     trace.states.len(),
-                    replayed,
+                    true,
                 )?;
                 (row, document, "compiled")
             } else {
