@@ -153,3 +153,40 @@ fn long_helper_chains_do_not_consume_the_native_call_stack() {
             .expect("proof completed")
     );
 }
+
+#[test]
+fn an_action_leaf_reads_its_step_alone() {
+    let admits = |body: &str| {
+        let model = model(body);
+        let def = model.ir.root_def("R").expect("definition");
+        let ev = Evaluator::new(model, Options::tlc()).expect("evaluator");
+        assert!(!ev.recursive_leaf(def), "{body}");
+        ev.recursive_action_leaf(def)
+    };
+    for base in ["v' = v", "UNCHANGED v", "ENABLED (v' = v) /\\ v' = v"] {
+        assert!(
+            admits(&format!(
+                "RECURSIVE R(_)\nR(n) == IF n = 0 THEN {base} ELSE R(n-1)"
+            )),
+            "{base}"
+        );
+    }
+    assert!(admits(
+        "RECURSIVE R(_,_)\nR(Op(_),n) == IF n = 0 THEN Op(v) ELSE R(Op,n-1)"
+    ));
+    for hidden in [
+        "PrintT(v')",
+        "[] (v = v)",
+        "TLCGet(\"level\") = v'",
+        "(v' = v) \\cdot (v' = v)",
+    ] {
+        let body =
+            format!("Hidden == {hidden}\nRECURSIVE R(_)\nR(n) == IF n = 0 THEN Hidden ELSE R(n-1)");
+        assert!(!admits(&body), "{hidden}");
+    }
+    // An operator passed inside the body is walked there.
+    assert!(!admits(
+        "Loud(x) == PrintT(x)\nApply(Op(_), x) == Op(x)\nRECURSIVE R(_)\n\
+         R(n) == IF n = 0 THEN Apply(Loud,v) ELSE R(n-1)"
+    ));
+}

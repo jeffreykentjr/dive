@@ -515,6 +515,13 @@ arguments, configured bindings and overrides, dynamic `INSTANCE` contexts and
 local recursive operators refuse; value-bound constants work. An evaluation
 error inside an atom refuses by name.
 
+These limits apply to the formula. `Next` and the other configured predicates
+may call recursive actions, such as `Next == A(1)` with
+`A(k) == IF k = 0 THEN x' = 0 ELSE A(k - 1)`: the validator evaluates the call
+on each step of a counterexample, with operator arguments, `ENABLED` and
+configured definitions in it. A recursive action that prints, or one from an
+`INSTANCE` with substitutions, refuses.
+
 ## Finite local recursive functions
 
 State predicates and fairness actions can use a finite local recursive
