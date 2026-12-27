@@ -216,8 +216,10 @@ pub(super) fn use_core(
         Profile::Default
     };
     let counterexample = &mut report["counterexample"];
+    // Core has already refuted an `invalid` one and exits 4 with its trace.
     if let Some(trace) = counterexample
         .get("trace")
+        .filter(|_| counterexample["validation"] != "invalid")
         .filter(|trace| REPLAYED.contains(&trace["ending"]["kind"].as_str().unwrap_or_default()))
     {
         let trace = dive_api::symbolic::Json::from(trace);
@@ -236,6 +238,16 @@ pub(super) fn use_core(
             return ExitCode::from(dive_api::exit::INTERNAL);
         }
         counterexample["validation"] = serde_json::Value::from("valid");
+        // Core may have left the counterexample undecided, and said why.
+        let undecided = counterexample
+            .as_object_mut()
+            .and_then(|fields| fields.remove("validation_reason"));
+        if let (Some(reason), Some(notes)) = (
+            undecided.as_ref().and_then(serde_json::Value::as_str),
+            report["notes"].as_array_mut(),
+        ) {
+            notes.retain(|note| note.as_str().is_none_or(|note| !note.ends_with(reason)));
+        }
     }
     let _ = writeln!(out, "{report}");
     status

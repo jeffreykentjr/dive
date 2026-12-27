@@ -111,6 +111,104 @@ fn remove_unread_java_time(text: &str) -> String {
     )
 }
 
+/// The compared results whose counterexample the independent validator cannot
+/// decide: the test file, the record's key, and words of the reason. A result
+/// that is not listed must be `valid`, and a listed one must not be.
+const UNDECIDED: &[(&str, &str, &str)] = &[(
+    "core_rules",
+    "library_fixtures_match_the_reference_and_tlc::check_dir/1#33",
+    "a random draw",
+)];
+
+const FINITE: &str = "{\"ending\": String(\"finite\")";
+const NOTE: &str = "String(\"The counterexample was not independently validated: ";
+
+/// The length of the `Null` or `String("...")` that `text` starts with.
+fn value_len(text: &str) -> usize {
+    let Some(body) = text.strip_prefix("String(\"") else {
+        return text.find([',', '}', ']']).unwrap_or(text.len());
+    };
+    let mut escaped = false;
+    let end = body.find(|c: char| {
+        let end = c == '"' && !escaped;
+        escaped = c == '\\' && !escaped;
+        end
+    });
+    end.map_or(text.len(), |end| text.len() - body.len() + end + 2)
+}
+
+/// The records were agreed before a finite counterexample said whether
+/// independent validation accepts it (#2522). Leaves out its field where the
+/// value is `valid`. With `undecided`, which gets the reasons, it also leaves
+/// out the fields of an `undecided` one and the note, which a rendering of
+/// less than the whole report can hold alone. Any other value stays, so the
+/// comparison with the record fails on it.
+fn remove_replay(text: &str, mut undecided: Option<&mut Vec<String>>) -> String {
+    const VALIDATION: &str = ", \"validation\": ";
+    const REASON: &str = ", \"validation_reason\": ";
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(FINITE) {
+        let (head, tail) = rest.split_at(at + FINITE.len());
+        out.push_str(head);
+        rest = tail;
+        let next = rest.find(FINITE).unwrap_or(rest.len());
+        let Some(at) = rest[..next].find(VALIDATION) else {
+            continue;
+        };
+        let after = &rest[at + VALIDATION.len()..];
+        let (value, after) = after.split_at(value_len(after));
+        let (reason, after) = match after.strip_prefix(REASON) {
+            Some(reason) => {
+                let (reason, after) = reason.split_at(value_len(reason));
+                (Some(reason), after)
+            }
+            None => (None, after),
+        };
+        match (value, reason, &mut undecided) {
+            ("String(\"valid\")" | "Null", None, _) => {}
+            ("String(\"undecided\")", Some(reason), Some(undecided)) => {
+                undecided.push(reason.to_owned());
+            }
+            _ => continue,
+        }
+        out.push_str(&rest[..at]);
+        rest = after;
+    }
+    out.push_str(rest);
+    let Some(undecided) = undecided else {
+        return out;
+    };
+    while let Some(at) = out.find(NOTE) {
+        let end = at + value_len(&out[at..]);
+        let start = if out[..at].ends_with(", ") {
+            at - 2
+        } else {
+            at
+        };
+        undecided.push(out[at..end].to_owned());
+        out.replace_range(start..end, "");
+    }
+    out
+}
+
+/// `rendering` without what the replay of its counterexamples adds, once
+/// those the validator cannot decide are the ones listed for `key`.
+fn settle_replay(key: &str, rendering: &str) -> String {
+    let file = running_test().0;
+    let mut undecided = Vec::new();
+    let text = remove_replay(rendering, Some(&mut undecided));
+    let listed = UNDECIDED
+        .iter()
+        .find(|(at, record, _)| (*at, *record) == (file.as_str(), key));
+    assert!(
+        undecided.is_empty() == listed.is_none()
+            && listed.is_none_or(|(_, _, why)| undecided.iter().all(|reason| reason.contains(why))),
+        "UNDECIDED {file} {key}: listed {listed:?}, reported {undecided:?}"
+    );
+    text
+}
+
 /// The TLC profile's former symmetry-liveness default, `tlc`, in place of
 /// its current default, `unreduced` (D-005), so records agreed before the
 /// change still apply. Only a TLC-profile report's default moves.
@@ -143,8 +241,8 @@ fn restore_tlc_symmetry_default(text: &str) -> String {
 }
 
 /// A rendering without machine-specific paths, the machine's default memory
-/// budget, the current report schema version, an unread `JavaTime` or the
-/// TLC profile's current symmetry-liveness default.
+/// budget, the current report schema version, an unread `JavaTime`, the
+/// accepted replay of a finite counterexample or the TLC profile's current symmetry-liveness default.
 #[must_use]
 pub fn normalize(rendering: &str) -> String {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -169,9 +267,12 @@ pub fn normalize(rendering: &str) -> String {
             text = replace_component(&text, &format!("{temp}/"), "<tmp>");
         }
     }
-    restore_tlc_symmetry_default(&remove_unread_java_time(&replace_report_version(
-        &replace_default_memory(&text),
-    )))
+    remove_replay(
+        &restore_tlc_symmetry_default(&remove_unread_java_time(&replace_report_version(
+            &replace_default_memory(&text),
+        ))),
+        None,
+    )
 }
 
 /// The recorded form of a rendering: itself when short, else its digest.
@@ -216,7 +317,8 @@ pub fn check<T: Debug + ?Sized>(records: &str, site: &str, actual: &T) {
     let Some(agreed) = records.get(test).and_then(|test| test.get(pass)) else {
         panic!("no agreed record for {key}: {rendering}");
     };
-    assert_eq!(&record(&rendering), agreed, "{key}: {rendering}");
+    let settled = settle_replay(&key, &rendering);
+    assert_eq!(&record(&settled), agreed, "{key}: {rendering}");
 }
 
 /// Asserts that `actual` equals `other` and renders as the agreed record.
@@ -261,7 +363,8 @@ pub fn check_core<T: Debug + ?Sized>(records: &str, site: &str, actual: &T) {
         let key = next_key(site);
         let dir = std::path::Path::new(&dir).join(running_test().0);
         std::fs::create_dir_all(&dir).expect("record directory");
-        std::fs::write(dir.join(key.replace('/', "%")), record(&rendering)).expect("record");
+        let settled = settle_replay(&key, &rendering);
+        std::fs::write(dir.join(key.replace('/', "%")), record(&settled)).expect("record");
         return;
     }
     check(records, site, actual);

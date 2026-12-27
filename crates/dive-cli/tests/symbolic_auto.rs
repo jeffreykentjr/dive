@@ -238,8 +238,7 @@ const VERDICTS: [Case; 7] = [
 ];
 
 /// Auto's JSON after a Core fallback is plain Core's JSON for every verdict
-/// class. Only endings `dive-trace` validates in full carry
-/// `counterexample.validation`.
+/// class, with a counterexample that `dive-trace` accepts.
 #[test]
 fn auto_core_fallback_reports_what_core_reports() -> Result<(), Box<dyn std::error::Error>> {
     for (test, next, cfg, code, verdict, ending) in VERDICTS {
@@ -256,10 +255,9 @@ fn auto_core_fallback_reports_what_core_reports() -> Result<(), Box<dyn std::err
         assert_eq!(row["verdict"], verdict, "{test}: {row}");
         let trace = &row["counterexample"]["trace"];
         assert_eq!(trace["ending"]["kind"].as_str(), ending, "{test}: {row}");
-        let replayed = matches!(ending, Some("invariant" | "deadlock"));
         assert_eq!(
             row["counterexample"]["validation"].as_str(),
-            replayed.then_some("valid"),
+            ending.map(|_| "valid"),
             "{test}: {row}"
         );
     }
@@ -391,7 +389,7 @@ fn auto_keeps_a_core_evaluation_error_in_json() -> Result<(), Box<dyn std::error
     fs::write(model.0.join("KeyValueStore.tla"), broken)?;
     let row = same_as_core(&model.0, "MCKVS.tla", 75)?;
     assert_eq!(row["verdict"], "evaluation-error", "{row}");
-    assert!(row["counterexample"].get("validation").is_none(), "{row}");
+    assert_eq!(row["counterexample"]["validation"], "undecided", "{row}");
     Ok(())
 }
 

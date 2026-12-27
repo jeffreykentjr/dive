@@ -162,7 +162,7 @@ fn exact_ordered_source_cause_reported_and_deciding_context_are_required() -> Te
             }
         } else {
             assert!(
-                matches!(raw.try_read(&doc)?.0.validation,Validation::Unsupported(ref feature) if feature.contains("materialized"))
+                matches!(raw.try_read(&doc)?.0.validation,Validation::Unsupported(ref feature) if feature.contains("element by element"))
             );
         }
     }
@@ -183,7 +183,7 @@ fn an_earlier_candidate_only_allows_a_proved_next_error() -> TestResult {
             let (blocked, _) = input(&format!("{BODY}\n{suffix}"), "INVARIANT Inv", options)?;
             let outcome = blocked.try_read(&doc)?.0.validation;
             assert!(
-                matches!(&outcome, Validation::Unsupported(feature) if feature.contains("newness")),
+                matches!(&outcome, Validation::Unsupported(feature) if feature.contains("already found a state")),
                 "{suffix}: {outcome:?}"
             );
         }

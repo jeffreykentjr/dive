@@ -22,7 +22,8 @@ pub(crate) fn replay(
 ) -> Result<Validation, EvalError> {
     if index != 0 {
         return Ok(Validation::Unsupported(
-            "temporal source-row replay covers only the first source row".into(),
+            "the validator confirms an error of a temporal property only in an initial state"
+                .into(),
         ));
     }
     let invalid = |detail: &str| {
@@ -43,7 +44,7 @@ pub(crate) fn replay(
             )
         ) {
             return Ok(Validation::Unsupported(
-                "temporal source-row replay requires concrete closed scalar state values".into(),
+                "the validator confirms an error of a temporal property only when the variables hold numbers, strings, Booleans or model values".into(),
             ));
         }
     }
@@ -55,7 +56,7 @@ pub(crate) fn replay(
             .any(|feature| feature.kind != dive_model::UnsupportedKind::TemporalProperty)
     {
         return Ok(Validation::Unsupported(
-            "temporal source-row replay with VIEW, symmetry or unsupported model features".into(),
+            "the validator does not confirm an error of a temporal property in a model with VIEW, SYMMETRY or a feature it does not support".into(),
         ));
     }
     let program =
@@ -100,7 +101,7 @@ pub(crate) fn replay(
             site: Site::Next, ..
         } => {
             return Ok(Validation::Unsupported(
-                "temporal source-row primary exception lifecycle is not proved GENERAL".into(),
+                "the validator cannot tell which error code TLC gives this error".into(),
             ));
         }
         Event::Refused(feature) => return Ok(Validation::Unsupported(feature)),
@@ -121,7 +122,7 @@ pub(crate) fn replay(
     };
     if !general(&error) {
         return Ok(Validation::Unsupported(
-            "temporal source-row exception lifecycle is not proved GENERAL".into(),
+            "the validator cannot tell which error code TLC gives this error".into(),
         ));
     }
     if error.ec().name() != ec || !endpoint.matches_error(model, &error) {
@@ -143,7 +144,7 @@ pub(crate) fn replay(
     };
     if !general(&diagnostic) || !endpoint.matches_error(model, &diagnostic) {
         return Ok(Validation::Unsupported(
-            "temporal source-row diagnostic source lifecycle differs".into(),
+            "evaluating the error again raises another error, so the validator cannot tell which one TLC reports".into(),
         ));
     }
     driver.poll()?;

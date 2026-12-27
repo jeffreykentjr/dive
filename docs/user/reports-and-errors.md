@@ -49,6 +49,28 @@ only when a budget runs out, and `options.budget` records the configured
 budgets. Automation that pins the verdict vocabulary should treat an unknown
 verdict as "no result".
 
+`dive check` replays every finite counterexample it reports, a safety or
+action-property violation, a deadlock or an evaluation error, in the independent
+validator that `dive validate-trace` uses. `counterexample.validation` gives the
+result:
+
+| `validation` | Meaning |
+| --- | --- |
+| `valid` | The validator accepts the counterexample. |
+| `undecided` | The validator cannot decide it. The verdict and exit code stand. `validation_reason` says why, and so does a note in the text report. |
+| `invalid` | The validator refutes it, which is a bug in dive. The verdict is `internal-error`, the exit code is 4, and `message` names the claimed violation and the failed check. The states and `trace` are kept for a bug report. |
+| `null` | The counterexample comes with a refusal, so it was not replayed. |
+
+The replay runs within the check's time and memory limits. It also has a work
+limit, the same on every machine, counted in units: one for every 1,024 steps of
+the evaluator's loops, one for every 1,024 states the validator reads or checks,
+and one for each successor it generates. A replay may use 32,768 units, plus one for
+each state of the trace. Past a limit the counterexample is `undecided`, and
+`validation_reason` names the limit.
+
+An evaluation error is `valid` when a `CONSTRAINT` of the last state raises it.
+One that another check or `Next` raises can be `undecided`.
+
 `unsupported` names a feature that was not checked. A resource limit, timeout, incomplete bound, storage failure or internal error
 is never a successful result, and counters or worker details dive did not
 measure are left out, not invented.
@@ -209,9 +231,7 @@ A state may contain up to 64 nodes and nest fields at most eight levels deep.
 Each value is a node, as is each domain element of a function that is neither
 a tuple nor a record. A set charges one node for the set and one per stored
 member, including duplicates. Other sets, big integers or larger fields
-refuse with `ordered prefix requires bounded complete scalar states, or for
-an invariant bounded tuple, record, integer-set or scalar-domain function
-fields, before key demand`. An earlier source with no successors,
+refuse. An earlier source with no successors,
 under deadlock checking, stops admission of a later error word. `Print` and
 `PrintT` arguments are evaluated with output suppressed, which proves nothing
 about the output transcript. Randomness, registers, I/O and shared lazy effects

@@ -57,7 +57,7 @@ The validator parses values with its own reader (`dive-value`'s JSON form). It n
 4. **Model membership.**
    - Every state except the last satisfies every `CONSTRAINT`.
    - Every step except the last satisfies every `ACTION_CONSTRAINT`.
-   - For an invariant violation, the last state may lie outside the model, as in TLC. For every other ending it must lie inside.
+   - For an invariant or property violation, the last state may lie outside the model, as in TLC. For every other ending it must lie inside.
 5. **No earlier stop.**
    - Every invariant holds on every state before the last.
    - Every implied action holds on every step before the last.

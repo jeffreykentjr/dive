@@ -158,7 +158,7 @@ fn init_partial_completeness_precedes_checks_and_respects_control() -> TestResul
             options,
         )?;
         assert!(
-            matches!(newness.try_read(&init_request(&newness_model)?)?.0.validation,Validation::Unsupported(ref feature) if feature.contains("newness"))
+            matches!(newness.try_read(&init_request(&newness_model)?)?.0.validation,Validation::Unsupported(ref feature) if feature.contains("already found a state"))
         );
         let (effects, effects_model) = input(
             "Init == PrintT(\"unconfirmed\") /\\ x=0\nNext == x'=x /\\ y'=y",

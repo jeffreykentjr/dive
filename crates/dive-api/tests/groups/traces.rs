@@ -14,6 +14,8 @@ mod tlc_runs;
 
 #[path = "../candidate_error_traces.rs"]
 mod candidate_error_traces;
+#[path = "../counterexample_replay.rs"]
+mod counterexample_replay;
 #[path = "../debugger.rs"]
 mod debugger;
 #[path = "../invariant_error_traces.rs"]

@@ -48,7 +48,7 @@ pub(crate) fn replay(
             .any(|feature| feature.kind != dive_model::UnsupportedKind::TemporalProperty)
     {
         return Ok(refuse(
-            "temporal Next error proof requires an ordinary two-source recurrence prefix",
+            "the validator confirms an error of Next beside a temporal property only in a model without VIEW, SYMMETRY, constraints, invariants or safety properties, at the second state",
         ));
     }
     for action in model.init_actions.iter().chain(&model.actions) {
@@ -63,7 +63,9 @@ pub(crate) fn replay(
             || model.evaluator.action_shares_side_effects(action)
             || action.scope().has_substitutions()
         {
-            return Ok(refuse("temporal Next prefix has effects or dynamic scopes"));
+            return Ok(refuse(
+                "the validator does not confirm this error when Init or Next has side effects, such as printing or TLCSet, or comes from an INSTANCE with substitutions",
+            ));
         }
     }
     let initial = Driver {
@@ -80,7 +82,7 @@ pub(crate) fn replay(
     };
     if !recurrences(model, &first, true) {
         return Ok(refuse(
-            "temporal Next prefix requires total state recurrences true on its completed row",
+            "the validator confirms this error only when each temporal property has the form []<>P and P is true in the first state",
         ));
     }
     let prior = Driver {
@@ -100,7 +102,7 @@ pub(crate) fn replay(
     }
     if !recurrences(model, &second, false) {
         return Ok(refuse(
-            "temporal Next terminal recurrence atom is not total",
+            "the validator cannot evaluate a temporal property's state predicate in the last state",
         ));
     }
     // The sole completed source satisfies each recurrence. The next source
@@ -122,7 +124,7 @@ pub(crate) fn replay(
     };
     if !primitive(&primary) {
         return Ok(refuse(
-            "temporal Next primary constructor/lifetime is not proved",
+            "the validator cannot tell which error code TLC gives this error",
         ));
     }
     if primary.ec().name() != ec || !endpoint.matches_error_source(&model.ir, &primary) {
@@ -143,7 +145,7 @@ pub(crate) fn replay(
         || !endpoint.matches_error_source(&model.ir, &diagnostic)
     {
         return Ok(refuse(
-            "temporal Next diagnostic constructor/source differs",
+            "evaluating the error again raises another error, so the validator cannot tell which one TLC reports",
         ));
     }
     terminal.poll()?;
@@ -185,7 +187,9 @@ pub(crate) fn first_source(
             .iter()
             .any(|feature| feature.kind != dive_model::UnsupportedKind::TemporalProperty)
     {
-        return refuse("temporal first-source Next error proof requires an ordinary model");
+        return refuse(
+            "the validator does not confirm an error of Next beside a temporal property in this kind of model",
+        );
     }
     for action in model.init_actions.iter().chain(&model.actions) {
         if let Some(control) = control {
@@ -199,7 +203,9 @@ pub(crate) fn first_source(
             || model.evaluator.action_shares_side_effects(action)
             || action.scope().has_substitutions()
         {
-            return refuse("temporal Next prefix has effects or dynamic scopes");
+            return refuse(
+                "the validator does not confirm this error when Init or Next has side effects, such as printing or TLCSet, or comes from an INSTANCE with substitutions",
+            );
         }
     }
     if model.constraints.iter().any(|constraint| {
@@ -212,12 +218,14 @@ pub(crate) fn first_source(
             || model.evaluator.scope_has_effects(&pred.scope)
             || pred.scope.has_substitutions()
     }) {
-        return refuse("temporal Next prefix has effects or dynamic scopes in CONSTRAINT");
+        return refuse(
+            "the validator does not confirm this error when a CONSTRAINT has side effects or comes from an INSTANCE with substitutions",
+        );
     }
     let mut poll = || control.map_or(Ok(()), |c| c.check().map_err(EvalError::interrupted));
     if !model.first_initial_next_error_precedes_temporal_errors(claimed, &mut poll)? {
         return refuse(
-            "temporal first-source Next error: the claimed state is not the first admitted initial state, or a state predicate of a temporal formula is not proved total on every admitted initial state",
+            "the last state is not the first initial state the constraints admit, or a state predicate of a temporal property may fail in an initial state, so an earlier error is possible",
         );
     }
     Ok(None)

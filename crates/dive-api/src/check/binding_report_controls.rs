@@ -41,6 +41,7 @@ fn report(tlc: bool, capture: Option<bool>) -> CheckReport {
         partial_terminal_endpoint: None,
         initial_temporal_witness: None,
         view_liveness: None,
+        replay: None,
     }
 }
 

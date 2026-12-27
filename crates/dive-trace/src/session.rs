@@ -219,6 +219,37 @@ impl Session {
         result
     }
 
+    /// [`Self::read_controlled_source`], also for a word that ends in an
+    /// evaluation error it names only by class, or by its invariant. A
+    /// `CONSTRAINT` of the last state that raises the error proves it. An
+    /// error raised by another check of that state or while expanding it
+    /// stays unsupported, after every earlier check.
+    ///
+    /// # Errors
+    /// The same as [`Self::read_controlled`].
+    pub fn read_safety_source(
+        &self,
+        header: &TraceDoc,
+        states: &dyn crate::stream::StateSource,
+        control: Arc<dyn dive_eval::HostControl>,
+    ) -> Result<Report, crate::ValidationRunError> {
+        let error = matches!(
+            header.ending,
+            Some(
+                crate::Ending::Error { .. }
+                    | crate::Ending::Assertion
+                    | crate::Ending::InvariantError { .. }
+            )
+        );
+        if !error || header.source != Source::Dive || !header.properties.is_empty() {
+            return self.read_controlled_source(header, states, control);
+        }
+        let words = Words::Source { header, states };
+        let read = self.read_finite_controlled(words, Some(&control), FiniteScope::Behavior);
+        drop(control);
+        read.map(|(report, _)| report)
+    }
+
     /// Independently checks a native finite sample on a freshly reconstructed
     /// runtime. The document must retain its ordinary `behavior` ending; this
     /// separate operation also checks every sampled constraint, invariant and

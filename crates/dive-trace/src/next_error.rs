@@ -56,7 +56,7 @@ pub(crate) fn replay(
     if endpoint.deciding_code() == Some(2147) {
         if state_index != 0 {
             return Ok(Validation::Unsupported(
-                "Next receiver replay covers only the first source row".into(),
+                "the validator confirms this error only in an initial state".into(),
             ));
         }
         if let Some(refusal) = preflight(model, true, control)? {
@@ -128,7 +128,7 @@ pub(crate) fn replay(
     // TLC's report for any other Next primary depends on the fairness row.
     if temporal_first && (!error.is_eval_exception() || endpoint.ordered_codes().is_none()) {
         return Ok(Validation::Unsupported(
-            "temporal first-source Next primary is not an ordered EvalException".into(),
+            "the validator cannot tell which error code TLC gives this error".into(),
         ));
     }
     let validation = match_error(model, &error, state_index, ec, endpoint)?;
@@ -152,7 +152,7 @@ fn check_diagnostic(
             Some(dive_eval::ExceptionKind::ToolRuntime) => 1000,
             None => {
                 return Ok(Validation::Unsupported(
-                    "primary exception constructor/source provenance is not certified".into(),
+                    "the validator cannot tell which error code TLC gives this error".into(),
                 ));
             }
         };
@@ -175,7 +175,7 @@ fn check_diagnostic(
             crate::ordered::Event::Refused(reason) => return Ok(Validation::Unsupported(reason)),
             crate::ordered::Event::Error { .. } => {
                 return Ok(Validation::Unsupported(
-                    "secondary candidate-check error site is not certified".into(),
+                    "evaluating the error again raises one in another check, which the validator does not confirm".into(),
                 ));
             }
             _ => {
@@ -190,13 +190,14 @@ fn check_diagnostic(
                 Validation::Valid
             } else {
                 Validation::Unsupported(
-                    "Next diagnostic function receiver construction/source lifetime is not certified".into(),
+                    "the validator cannot tell which error code TLC gives this error".into(),
                 )
             });
         }
         if crate::ordered_prefix::may_decide_fingerprint(driver.model, &secondary) {
             return Ok(Validation::Unsupported(
-                "diagnostic exception may be a fingerprint failure, which decides 2147".into(),
+                "the error may come from storing a state, and then TLC gives it another error code"
+                    .into(),
             ));
         }
         let actual_deciding = match secondary.exception_kind() {
@@ -204,7 +205,7 @@ fn check_diagnostic(
             Some(dive_eval::ExceptionKind::ToolRuntime) => 2103,
             None => {
                 return Ok(Validation::Unsupported(
-                    "diagnostic value-source exception classification is not certified".into(),
+                    "the validator cannot tell which error code TLC gives this error".into(),
                 ));
             }
         };
@@ -260,12 +261,12 @@ fn match_error(
     }
     let Some(observed) = NextStateEndpoint::from_error(&model.ir, error) else {
         return Ok(Validation::Unsupported(
-            "Next error has no original source context".into(),
+            "the error of Next has no position in the specification".into(),
         ));
     };
     if observed.instantiated() && endpoint.ordered_codes().is_none() {
         return Ok(Validation::Unsupported(
-            "instantiated Next error source context is not certified yet".into(),
+            "the validator does not confirm an error of Next in an instantiated module".into(),
         ));
     }
     if !endpoint.matches_error_source(&model.ir, error) {
@@ -315,7 +316,7 @@ pub(crate) fn actions_preflight_for(
         !temporal_proved || feature.kind != dive_model::UnsupportedKind::TemporalProperty
     }) {
         return Ok(Some(Validation::Unsupported(format!(
-            "Next error replay with an unsupported model feature: {}",
+            "the validator does not confirm an error of Next in a model that uses {}",
             feature.feature,
         ))));
     }
@@ -325,7 +326,7 @@ pub(crate) fn actions_preflight_for(
             && (!model.temporals.is_empty() || !model.implied_temporals.is_empty()))
     {
         return Ok(Some(Validation::Unsupported(
-            "Next error replay with VIEW, symmetry or temporal obligations".into(),
+            "the validator does not confirm an error of Next in a model with VIEW, SYMMETRY or a temporal property".into(),
         )));
     }
     let actions = if initial {
@@ -357,7 +358,7 @@ pub(crate) fn actions_preflight_for(
             }
         {
             return Ok(Some(Validation::Unsupported(
-                "effects or dynamically shared scopes in Next error replay".into(),
+                "the validator does not confirm an error of Next in a model whose evaluation has side effects, such as printing or TLCSet".into(),
             )));
         }
     }

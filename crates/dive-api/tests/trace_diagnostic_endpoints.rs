@@ -99,7 +99,7 @@ fn ordered_error_refuses_configured_effects_in_a_sibling_action() -> TestResult 
         let report =
             model(&source, &cfg, compat_tlc)?.try_validate(&TraceDoc::from_json(&word)?)?;
         assert!(
-            matches!(report.validation,Validation::Unsupported(ref why) if why.contains("dynamically shared scopes")),
+            matches!(report.validation,Validation::Unsupported(ref why) if why.contains("side effects")),
             "{report:?}"
         );
     }

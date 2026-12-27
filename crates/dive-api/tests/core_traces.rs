@@ -101,7 +101,7 @@ fn validate(spec: &Path, trace: &Value) -> Result<Checked, String> {
         Validation::Unsupported(why)
             if matches!(doc.ending, Some(Ending::NextStateError { .. }))
                 && [
-                    "Next error replay emitted a candidate before the claimed error",
+                    "Next generates another state before it raises the error, and the validator confirms an error of Next only when it comes first",
                     "Next error replay needs successor-side ordering before its error",
                 ]
                 .contains(&why.as_str()) =>

@@ -338,6 +338,8 @@ pub(crate) struct Run<'a> {
     finite_scope: FiniteScope,
     /// The simulation trace's number, or -1 ([`Trace::trace_number`]).
     trace_number: i64,
+    /// The evaluation error that made the last predicate check fail, if any.
+    raised: Option<dive_eval::Ec>,
 }
 
 impl<'a> Run<'a> {
@@ -384,6 +386,7 @@ impl<'a> Run<'a> {
             assumption_control: AssumptionControl::Unit,
             finite_scope: FiniteScope::Behavior,
             trace_number: -1,
+            raised: None,
         }
     }
 
@@ -408,6 +411,7 @@ impl<'a> Run<'a> {
             assumption_control: AssumptionControl::Unit,
             finite_scope: FiniteScope::Behavior,
             trace_number: -1,
+            raised: None,
         }
     }
 
@@ -420,9 +424,14 @@ impl<'a> Run<'a> {
     }
 
     fn validate_result(&mut self, trace: &Trace) -> Result<Validation, Stop> {
-        let v = match self.run(trace) {
-            Ok(None) => Validation::Valid,
-            Ok(Some(why)) => Validation::Unsupported(why),
+        let outcome = match self.run(trace) {
+            Ok(None) => Ok(Validation::Valid),
+            Ok(Some(why)) => Ok(Validation::Unsupported(why)),
+            Err(Stop::Invalid(failure)) => self.failed_check(trace, failure),
+            Err(stop) => Err(stop),
+        };
+        let v = match outcome {
+            Ok(v) => v,
             Err(stop @ (Stop::Interrupted { .. } | Stop::ControlConflict(_))) => return Err(stop),
             Err(stop) => stop.into(),
         };
@@ -431,6 +440,78 @@ impl<'a> Run<'a> {
             self.poll(None, None)?;
         }
         Ok(v)
+    }
+
+    /// What `failure` means for the trace. It refutes the trace, unless the
+    /// trace claims to end in an evaluation error and a check of its last
+    /// state raises that error. A `CONSTRAINT` that does so proves the
+    /// ending. Any other check only keeps the claim from being refuted.
+    ///
+    /// A check past the first state that reads `TLCGet("level")` evaluated
+    /// it at the state's position, so the search must discover the states at
+    /// their positions' levels, as for the other endings.
+    fn failed_check(&mut self, trace: &Trace, failure: Failure) -> Result<Validation, Stop> {
+        let claimed = match &trace.ending {
+            Ending::Error { ec } => ec.as_deref(),
+            Ending::Assertion => Some(dive_eval::Ec::AssertFailed.name()),
+            _ => return Err(Stop::Invalid(failure)),
+        };
+        let last = trace.states.len() - 1;
+        let raised = claimed.is_some() && claimed == self.raised.map(dive_eval::Ec::name);
+        // TLC evaluates the constraints and the action properties on every
+        // successor, and the invariants only on one it has not recorded.
+        let mode = match failure.check {
+            Check::Constraint
+            | Check::ActionConstraint
+            | Check::ImpliedInit
+            | Check::ImpliedAction
+                if raised =>
+            {
+                Last::Successor
+            }
+            Check::Invariant => Last::Checked,
+            _ => return Err(Stop::Invalid(failure)),
+        };
+        if failure.state != last {
+            return Err(Stop::Invalid(failure));
+        }
+        if last > 0 && self.watches_level(trace) && self.host.level_read.load(Ordering::Relaxed) {
+            match self.bfs_levels(trace, last, mode) {
+                Ok(None) => {}
+                Ok(Some(why)) => return Ok(Validation::Unsupported(why)),
+                // The search recorded the last state before this step, so it
+                // did not check the invariant here. An action property may
+                // still raise the error on the step.
+                Err(Stop::Invalid(wrong))
+                    if mode == Last::Checked
+                        && wrong.state == last
+                        && !self.model.implied_actions.is_empty() =>
+                {
+                    return Ok(Validation::Unsupported(
+                        "the search reached the last state earlier, so it did not check the invariants again there, and whether an action property raises the claimed error is not decided".to_owned(),
+                    ));
+                }
+                Err(stop) => return Err(stop),
+            }
+        }
+        if !raised {
+            return Err(Stop::Invalid(failure));
+        }
+        Ok(if failure.check == Check::Constraint {
+            Validation::Valid
+        } else {
+            Validation::Unsupported(format!(
+                "the {} check of the last state raises the claimed error, but the validator confirms such an error only from a CONSTRAINT",
+                failure.check.name()
+            ))
+        })
+    }
+
+    /// Whether a state's position in `trace` stands for its breadth-first
+    /// level. A word that simulation produced reads its position as the
+    /// level, as TLC's simulator does ([`crate::TraceDoc::simulation`]).
+    fn watches_level(&self, trace: &Trace) -> bool {
+        self.finite_scope == FiniteScope::Behavior && !trace.simulation
     }
 
     fn poll(&self, state: Option<usize>, check: Option<Check>) -> Result<(), Stop> {
@@ -631,16 +712,14 @@ impl<'a> Run<'a> {
                 | Goal::InvariantError(..)
                 | Goal::ImpliedInit(_)
                 | Goal::ImpliedAction(_)
+                | Goal::ErrorEnd(_)
         );
         let behavior =
             matches!(goal, Goal::Behavior) && matches!(self.finite_scope, FiniteScope::Behavior);
         // A BFS counterexample's state k is at level k + 1 only if the path
         // is as short as the search's. A check that reads the level past
-        // the first state needs that proved (`bfs_levels`). A word that
-        // simulation produced reads its position as the level, as TLC's
-        // simulator does ([`crate::TraceDoc::simulation`]).
-        let path_level = (self.finite_scope == FiniteScope::Behavior
-            && !trace.simulation
+        // the first state needs that proved (`bfs_levels`).
+        let path_level = (self.watches_level(trace)
             && matches!(
                 goal,
                 Goal::Invariant(_)
@@ -648,6 +727,7 @@ impl<'a> Run<'a> {
                     | Goal::ImpliedAction(_)
                     | Goal::Deadlock
                     | Goal::NextStateError
+                    | Goal::ErrorEnd(_)
             ))
         .then(|| LevelWatch::new(Arc::clone(&self.host)));
         // The invariants, by index, that read the level and are false on the
@@ -738,7 +818,7 @@ impl<'a> Run<'a> {
                                         self.init_incomplete = true;
                                     }
                                     return Err(Stop::Unsupported(format!(
-                                        "independent Init source evaluation fails: {error}"
+                                        "the validator cannot evaluate Init: {error}"
                                     )));
                                 }
                                 return Err(self.evaluation_refusal(&error, Some(0), Check::Init));
@@ -785,7 +865,7 @@ impl<'a> Run<'a> {
             let constrained_step = step
                 .as_ref()
                 .filter(|_| !(named_lasso && trace.states[k - 1] == trace.states[k]));
-            self.constraints(
+            let admitted = self.constraints(
                 &here,
                 constrained_step,
                 k,
@@ -911,6 +991,13 @@ impl<'a> Run<'a> {
                     }
                 }
             }
+            if !admitted && matches!(goal, Goal::ErrorEnd(_)) {
+                return Err(invalid(
+                    k,
+                    Check::Constraint,
+                    "the last state is outside the model, so the search does not expand it, and none of its checks raises the claimed error",
+                ));
+            }
         }
         if named_lasso {
             self.periodic_end(trace)?;
@@ -920,6 +1007,11 @@ impl<'a> Run<'a> {
         drop(path_level);
         if !seen_invariants.is_empty() {
             return self.seen_last(trace, last, &seen_invariants);
+        }
+        if path_read && matches!(goal, Goal::ErrorEnd(_)) {
+            // A wrong level refutes the trace. The ending stays undecided
+            // with or without a proof of the levels.
+            self.bfs_levels(trace, last, Last::Successor)?;
         }
         let mode = match &goal {
             Goal::Invariant(_) => Some(Last::Checked),
@@ -1461,7 +1553,7 @@ impl<'a> Run<'a> {
             Ending::BadPrefix(name) => Goal::BadPrefix(find(m.property_claims(), name).ok_or_else(|| {
                 invalid(last, Check::Ending, format!("the model has no temporal property named `{name}`"))
             })?),
-            Ending::Assertion | Ending::Error { .. } => Goal::ErrorEnd("an error while expanding the last state: the steps were checked, but re-raising the error needs the successor generator, which the independent validator does not have"),
+            Ending::Assertion | Ending::Error { .. } => Goal::ErrorEnd("the steps were checked, but no check of the last state raises the claimed error, and the validator does not evaluate Next for its successors"),
         })
     }
 
@@ -1570,7 +1662,62 @@ impl<'a> Run<'a> {
             )
         });
         self.host.predicate_next.store(false, Ordering::Relaxed);
+        if matches!(result, Err(Stop::Invalid(_)))
+            && self.raised.is_some()
+            && !self.foreseen(next)
+            && self.generates(next, step, k)?
+        {
+            self.passed += 1;
+            return Ok(());
+        }
         result
+    }
+
+    /// Whether generating the successors of the step's source gives its
+    /// target. `x' = e` assigns `x'` there, so a disjunct whose value has
+    /// another type than the target's is only another successor, while the
+    /// comparison in the predicate `Next` raises an error.
+    fn generates(&mut self, next: &Pred, step: &St, k: usize) -> Result<bool, Stop> {
+        let m = self.model;
+        let (StateRef::Vals(source), StateRef::Vals(target)) = (&step.s0, &step.s1) else {
+            return Ok(false);
+        };
+        let action = m
+            .evaluator
+            .predicate_in(
+                &next.scope,
+                next.expr,
+                dive_ir::actions::ActionName::Unnamed,
+                m.init.len(),
+            )
+            .map_err(|error| self.evaluation_refusal(&error, Some(k), Check::Next))?;
+        // The source, state k - 1, is at level k.
+        self.host.set_replay_level(k);
+        let mut found = false;
+        let mut stopped = None;
+        let outcome = m
+            .evaluator
+            .next_states(&action, source, 0, &mut |successor| {
+                if let Err(stop) = self.poll(Some(k), Some(Check::Next)) {
+                    stopped = Some(stop);
+                    return dive_eval::next::Flow::Stop;
+                }
+                found = successor.state.iter().eq(target.iter());
+                if found {
+                    dive_eval::next::Flow::Stop
+                } else {
+                    dive_eval::next::Flow::Continue
+                }
+            });
+        if let Some(stop) = stopped {
+            return Err(stop);
+        }
+        match outcome {
+            Ok(_) => Ok(found),
+            // The search stops at this error before it reaches the target.
+            Err(failed) if failed.error.class() == ErrorClass::Eval => Ok(false),
+            Err(failed) => Err(self.evaluation_refusal(&failed.error, Some(k), Check::Next)),
+        }
     }
 
     /// The label's definition must hold on the step, if it can be checked.
@@ -1751,19 +1898,22 @@ impl<'a> Run<'a> {
     // TLC first evaluates model constraints, stopping at their first false
     // result, then still checks invariants and implied properties on an excluded
     // candidate. A false constraint is admissible only for the last state of a
-    // named, independently checked safety ending. An error while evaluating a
-    // constraint decides earlier and must never be skipped, even for invariants.
+    // safety ending, or of an error ending while a later check of that state
+    // may raise the error; the result says whether the constraints admit the
+    // state. An error while
+    // evaluating a constraint decides earlier and must never be skipped, even
+    // for invariants.
     fn constraints(
         &mut self,
         here: &St,
         step: Option<&St>,
         state: usize,
         allow_excluded: bool,
-    ) -> Result<(), Stop> {
+    ) -> Result<bool, Stop> {
         for constraint in &self.model.constraints {
             if !self.holds(&constraint.pred, here, state, Check::Constraint)? {
                 return if allow_excluded {
-                    Ok(())
+                    Ok(false)
                 } else {
                     Err(invalid(
                         state,
@@ -1780,7 +1930,7 @@ impl<'a> Run<'a> {
             for constraint in &self.model.action_constraints {
                 if !self.holds(&constraint.pred, step, state, Check::ActionConstraint)? {
                     return if allow_excluded {
-                        Ok(())
+                        Ok(false)
                     } else {
                         Err(invalid(
                             state,
@@ -1794,7 +1944,7 @@ impl<'a> Run<'a> {
                 }
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     /// A deadlock or terminal state of a next-state relation that draws
@@ -2202,6 +2352,11 @@ impl<'a> Run<'a> {
         let before = self.host.stops.diameter.swap(diameter, Ordering::Relaxed);
         let result = m.eval(pred, st);
         self.host.stops.diameter.store(before, Ordering::Relaxed);
+        self.raised = result
+            .as_ref()
+            .err()
+            .filter(|error| error.class() == ErrorClass::Eval)
+            .map(EvalError::ec);
         match result {
             Ok(Value::Bool(b)) => Ok(b),
             Ok(v) => Err(invalid(

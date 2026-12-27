@@ -128,7 +128,7 @@ fn preflight(model: &Model, invariant: bool) -> Option<String> {
         !(invariant && feature.kind == dive_model::UnsupportedKind::TemporalProperty)
     }) {
         return Some(format!(
-            "ordered prefix unsupported model feature: {}",
+            "the validator does not confirm this error in a model that uses {}",
             feature.feature
         ));
     }
@@ -138,7 +138,7 @@ fn preflight(model: &Model, invariant: bool) -> Option<String> {
         || !model.implied_temporals.is_empty() && !invariant
     {
         return Some(
-            "ordered prefix excludes unsupported roles, symmetry, ALIAS and temporal obligations"
+            "the validator does not confirm this error in a model with SYMMETRY, ALIAS or a temporal property"
                 .into(),
         );
     }
@@ -174,7 +174,7 @@ fn preflight(model: &Model, invariant: bool) -> Option<String> {
             .chain(&model.view)
             .any(|named| impure(&named.pred))
     {
-        return Some("ordered prefix excludes effects and dynamically shared scopes".into());
+        return Some("the validator does not confirm this error in a model whose evaluation has side effects, such as printing or TLCSet".into());
     }
     None
 }
@@ -263,11 +263,11 @@ fn replay(
         .checked_sub(if invariant { 2 } else { 1 });
     let Some(source) = source_index.and_then(|index| trace.states.get(index)) else {
         return Ok(refuse(
-            "ordered replay needs an initial and terminal source".into(),
+            "the trace has no state to evaluate the error in".into(),
         ));
     };
     let Some(initial) = trace.states.first() else {
-        return Ok(refuse("ordered replay needs an initial state".into()));
+        return Ok(refuse("the trace has no initial state".into()));
     };
     let mut history = History::default();
     history.invariant = invariant;
@@ -292,9 +292,9 @@ fn replay(
     } {
         return Ok(refuse(
             if invariant {
-                "ordered invariant prefix needs exhausted Init and an admitted initial word state"
+                "the validator confirms this error only when Init can be generated in full and the constraints admit the first state"
             } else {
-                "ordered prefix needs exactly one exhausted, admitted Init emission"
+                "the validator confirms this error only when Init generates exactly one state and the constraints admit it"
             }
             .into(),
         ));
@@ -375,7 +375,7 @@ fn replay(
     // repeated diagnostic receiver requires its separate lifetime proof.
     if !invariant && (error.value_method().is_some() || error.exception_kind().is_none()) {
         return Ok(refuse(
-            "ordered prefix primary receiver/constructor lifetime is unproved".into(),
+            "the error comes from applying a value, and the validator cannot tell which error code TLC gives it".into(),
         ));
     }
     let diagnostic = terminal.diagnostic_history(&mut history)?;
@@ -411,7 +411,7 @@ fn replay(
     };
     if may_decide_fingerprint(model, &error) {
         return Ok(refuse(
-            "ordered prefix diagnostic receiver lifetime is unproved".into(),
+            "the error comes from applying a value, and the validator cannot tell which error code TLC gives it".into(),
         ));
     }
     terminal.poll()?;
@@ -420,7 +420,7 @@ fn replay(
         Some(ExceptionKind::EvalException) => error.ec().code(),
         None => {
             return Ok(refuse(
-                "ordered prefix diagnostic constructor is unproved".into(),
+                "the validator cannot tell which error code TLC gives this error".into(),
             ));
         }
     };
