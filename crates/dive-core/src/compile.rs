@@ -367,6 +367,10 @@ struct Lift {
     /// The body reaches `ENABLED` and an enclosing local can read the
     /// successor: such a capture is a lazy operand too.
     late_caps: bool,
+    /// Slots of enclosing frames that the function itself has bound: those
+    /// of the binders and `LET`s inside an enclosing expression it uses as
+    /// an action (`Compiler::g_local`). They are not captures.
+    own: Vec<(usize, usize)>,
     /// Recursive calls inside the body, completed with the captures.
     self_calls: Vec<P>,
     /// The mode the body is compiled in. A next-state variant reads every
@@ -4133,21 +4137,11 @@ impl Compiler<'_> {
                         self.m.heap.store().semantics().except_at
                             == crate::store::ExceptAtBinding::Lexical
                     });
-                    let saved = lexical
-                        .map(|slot| {
-                            let binding =
-                                self.envs[env].slots.get_mut(slot.index()).ok_or_else(|| {
-                                    Error::internal("EXCEPT binding outside its frame")
-                                })?;
-                            Ok::<_, Error>((slot.index(), std::mem::replace(binding, Sb::Flat(at))))
-                        })
-                        .transpose()?;
+                    let saved = lexical.map(|slot| self.bind(env, slot.index(), Sb::Flat(at)));
                     self.at_stack.push(at);
                     let v = self.p(u.value, env, mode);
                     self.at_stack.pop();
-                    if let Some((slot, previous)) = saved {
-                        self.envs[env].slots[slot] = previous;
-                    }
+                    self.unbind(saved.into_iter().collect());
                     out.push(Update {
                         path: path.into(),
                         at,
@@ -4343,15 +4337,7 @@ impl Compiler<'_> {
             let mut slots = Vec::with_capacity(b.vars.len());
             for v in &b.vars {
                 let flat = self.alloc();
-                let old = self.envs[env]
-                    .slots
-                    .get(v.index())
-                    .cloned()
-                    .unwrap_or(Sb::Unset);
-                saved.push((env, v.index(), old));
-                if let Some(s) = self.envs[env].slots.get_mut(v.index()) {
-                    *s = Sb::Flat(flat);
-                }
+                saved.push(self.bind(env, v.index(), Sb::Flat(flat)));
                 slots.push(flat);
             }
             binds.push(Bind {
@@ -4397,12 +4383,7 @@ impl Compiler<'_> {
             .pop()
             .ok_or_else(|| Error::internal("prefix function without a bound"))?;
         let function = self.alloc();
-        let slot = equation.function.index();
-        let binding = self.envs[env]
-            .slots
-            .get_mut(slot)
-            .ok_or_else(|| Error::internal("prefix function slot outside its frame"))?;
-        saved.push((env, slot, std::mem::replace(binding, Sb::Flat(function))));
+        saved.push(self.bind(env, equation.function.index(), Sb::Flat(function)));
         let body = self.p(equation.entry, env, mode);
         self.unbind_bounds(saved);
         let body = body?;
@@ -4426,7 +4407,31 @@ impl Compiler<'_> {
             if let Some(s) = self.envs[env].slots.get_mut(slot) {
                 *s = old;
             }
+            if let Some(l) = self.lifts.last_mut().filter(|l| env < l.floor) {
+                l.own.pop();
+            }
         }
+    }
+
+    /// Binds `slot` of `env` to `value` and returns what [`Self::unbind`]
+    /// restores, in reverse order.
+    fn bind(&mut self, env: usize, slot: usize, value: Sb) -> (usize, usize, Sb) {
+        let old = self.envs[env]
+            .slots
+            .get_mut(slot)
+            .map_or(Sb::Unset, |s| std::mem::replace(s, value));
+        if let Some(l) = self.lifts.last_mut().filter(|l| env < l.floor) {
+            l.own.push((env, slot));
+        }
+        (env, slot, old)
+    }
+
+    /// Whether `slot` of `env` is bound outside the innermost lifted
+    /// function, in a frame that encloses it.
+    fn foreign(&self, env: usize, slot: usize) -> bool {
+        self.lifts
+            .last()
+            .is_some_and(|l| env < l.floor && !l.own.contains(&(env, slot)))
     }
 
     /// Binds a `LET`'s zero-arity definitions as lazy values in `env`, runs
@@ -4444,22 +4449,15 @@ impl Compiler<'_> {
         for &d in defs {
             if let DefScope::LetValue { parent, slot, .. } = self.ir.def(d).scope {
                 let target = self.find_env(env, parent).unwrap_or(env);
-                let old = self.envs[target]
-                    .slots
-                    .get(slot.index())
-                    .cloned()
-                    .unwrap_or(Sb::Unset);
-                saved.push((target, slot.index(), old));
-                if let Some(s) = self.envs[target].slots.get_mut(slot.index()) {
-                    *s = Sb::LetVal {
-                        def: d,
-                        env: target,
-                        thunk: None,
-                        by_name: None,
-                        owner,
-                        origin,
-                    };
-                }
+                let value = Sb::LetVal {
+                    def: d,
+                    env: target,
+                    thunk: None,
+                    by_name: None,
+                    owner,
+                    origin,
+                };
+                saved.push(self.bind(target, slot.index(), value));
             }
         }
         let r = f(self);
@@ -4480,7 +4478,7 @@ impl Compiler<'_> {
 
     fn local(&mut self, r: LocalRef, env: usize, mode: Mode) -> Result<P, Error> {
         let fe = self.frame_env(env, r.up)?;
-        if self.lifts.last().is_some_and(|l| fe < l.floor) {
+        if self.foreign(fe, r.slot.index()) {
             return self.capture(fe, r.slot.index(), mode);
         }
         let sb = self.envs[fe]
@@ -4737,7 +4735,7 @@ impl Compiler<'_> {
     /// Whether `slot` of `env` belongs to a frame outside the innermost
     /// lifted function, which reads it as a capture.
     fn outside_lift(&self, env: usize, slot: usize) -> bool {
-        self.lifts.last().is_some_and(|l| env < l.floor)
+        self.foreign(env, slot)
             || matches!(self.envs[env].slots.get(slot), Some(Sb::Enclosing { .. }))
     }
 
@@ -4966,6 +4964,7 @@ impl Compiler<'_> {
             caps: Vec::new(),
             late,
             late_caps,
+            own: Vec::new(),
             self_calls: Vec::new(),
             mode,
         });
@@ -4997,6 +4996,7 @@ impl Compiler<'_> {
             caps: Vec::new(),
             late: 0,
             late_caps,
+            own: Vec::new(),
             self_calls: Vec::new(),
             mode,
         });
