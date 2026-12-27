@@ -304,3 +304,289 @@ fn a_time_limit_stops_the_temporal_search() {
     assert_eq!(code, 5, "{row:?}");
     assert!(row.get("temporal_bound").is_none(), "{row:?}");
 }
+
+/// The path bound and the temporal answer of each completed bound.
+fn answers(row: &Row) -> Vec<(u64, String)> {
+    let Some(Json::Array(bounds)) = row.get("completed_bounds") else {
+        panic!("{row:?}");
+    };
+    bounds
+        .iter()
+        .map(|bound| {
+            let depth = bound.get("path_bound").and_then(Json::as_int).unwrap();
+            let answer = bound.get("temporal_violation").and_then(Json::as_str);
+            (
+                depth.to_string().parse().unwrap(),
+                answer.unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn listed(answers: &[(u64, &str)]) -> Vec<(u64, String)> {
+    answers
+        .iter()
+        .map(|&(bound, answer)| (bound, answer.to_owned()))
+        .collect()
+}
+
+/// `text` as a module `Turn` with `config`, checked at `bounds`.
+fn written(name: &str, text: &str, config: &str, bounds: &[u32]) -> (PathBuf, CheckRequest) {
+    let directory = std::env::temp_dir().join(format!("dive-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let (module, cfg) = (directory.join("Turn.tla"), directory.join("Turn.cfg"));
+    std::fs::write(&module, text).unwrap();
+    std::fs::write(&cfg, config).unwrap();
+    let strategy = Strategy::symbolic_path(bounds.to_vec(), None, PathReceipt::default());
+    (directory, CheckRequest::new(module, cfg, strategy))
+}
+
+/// The first cycle needs the states up to 3 (`Upto2` and `Upto3` are TLC's
+/// answers), so 3 is the bound that reports it, whatever else is asked.
+#[test]
+fn the_smallest_bound_with_a_violation_reports_it() {
+    let mut request = request("symbolic-path-temporal", "Within", "Open", 0);
+    request.strategy = Strategy::symbolic_path(vec![9, 2, 3, 5], None, PathReceipt::default());
+    let (row, code) = check(&request);
+    assert_eq!(code, 13, "{row:?}");
+    assert_eq!(answers(&row), listed(&[(2, "unsat"), (3, "sat")]));
+}
+
+/// A bound can wait for a later search. Each still gives the
+/// answer of a check at that bound alone, whatever ends the check.
+#[test]
+fn a_bound_answers_the_same_with_and_without_others() {
+    let config = "SPECIFICATION Loop\nINVARIANT Type\nPROPERTY Grows\nCHECK_DEADLOCK FALSE\n";
+    let unsafe_config = config.replace("Type", "Type Far");
+    let undefined_config = config.replace("Type", "Type Read");
+    let seen_config = config.replace("Grows", "Seen");
+    let far = TURN
+        .replace(
+            "====",
+            "Far == x < 9\nRead == x = 9 => <<1, 2>>[x] = 1\nSeen == <>(x = 9 /\\ <<1, 2>>[x] = 1)\n====",
+        )
+        .replace("x = 3", "x = 6");
+    // The first cycle needs the states up to 6.
+    for (config, bounds, expected) in [
+        (
+            config,
+            &[4, 5, 6, 7, 12][..],
+            &[(4, "unsat"), (5, "unsat"), (6, "sat")][..],
+        ),
+        (
+            config,
+            &[4, 5, 7],
+            &[(4, "unsat"), (5, "unsat"), (7, "sat")],
+        ),
+        (
+            config,
+            &[3, 4, 5, 6, 7],
+            &[(3, "unsat"), (4, "unsat"), (5, "unsat"), (6, "sat")],
+        ),
+        (config, &[4, 5], &[(4, "unsat"), (5, "unsat")]),
+        (config, &[1, 9], &[(1, "unsat"), (9, "sat")]),
+        // `Seen` is undefined at depth 9, which a smaller bound lacks.
+        (
+            &seen_config,
+            &[4, 5, 6, 7, 12],
+            &[(4, "unsat"), (5, "unsat"), (6, "sat")],
+        ),
+        (
+            &seen_config,
+            &[4, 5, 12],
+            &[(4, "unsat"), (5, "unsat"), (12, "unchecked")],
+        ),
+        // Nothing asks for bound 7 before the unsafe state at depth 9.
+        (
+            &unsafe_config,
+            &[4, 5, 7, 12],
+            &[(4, "unsat"), (5, "unsat"), (7, "sat")],
+        ),
+        // Nor before the undefined read there.
+        (
+            &undefined_config,
+            &[4, 5, 7, 12],
+            &[(4, "unsat"), (5, "unsat"), (7, "sat")],
+        ),
+        (&unsafe_config, &[4, 5, 12], &[(4, "unsat"), (5, "unsat")]),
+    ] {
+        let (directory, request) = written("path-wait", &far, config, bounds);
+        let (row, _) = check(&request);
+        assert_eq!(answers(&row), listed(expected), "{bounds:?}: {row:?}");
+        let verdict = match (expected.last(), bounds.last()) {
+            (Some((_, "sat")), _) => "liveness-violation",
+            (Some((_, "unchecked")), _) => "unsupported",
+            (_, Some(12)) => "invariant-violation",
+            _ => "bounded-safe",
+        };
+        assert_eq!(text(&row, "verdict"), verdict, "{bounds:?}: {row:?}");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
+
+/// Bounds past the last new state ask the same question again.
+#[test]
+fn every_bound_without_a_violation_is_answered() {
+    let mut request = request("symbolic-path-temporal", "Eventually", "Holds", 0);
+    request.strategy = Strategy::symbolic_path(vec![1, 4, 8, 9], None, PathReceipt::default());
+    let (row, code) = check(&request);
+    assert_eq!(code, 0, "{row:?}");
+    assert!(bounded(&row, 9), "{row:?}");
+    let expected = [1, 4, 8, 9].map(|bound| (bound, "unsat"));
+    assert_eq!(answers(&row), listed(&expected));
+}
+
+const TURN: &str = "---- MODULE Turn ----
+EXTENDS Integers
+VARIABLE x
+Init == x = 0
+Up == x < 12 /\\ x' = x + 1
+Back == x = 3 /\\ x' = 1
+Loop == Init /\\ [][Up \\/ Back]_x /\\ WF_x(Up \\/ Back)
+Step == x' = (x + 1) % 12
+Ring == Init /\\ [][Step]_x /\\ WF_x(Step)
+Type == x \\in 0..12
+Low == x < 6
+Grows == <>(x = 9)
+====
+";
+
+/// A single bound reports the deeper safety violation, as TLC does. A smaller
+/// bound that has a temporal one ends the check there.
+#[test]
+fn an_earlier_bound_comes_before_a_deeper_safety_violation() {
+    let config = "SPECIFICATION Loop\nINVARIANTS Type Low\nPROPERTY Grows\nCHECK_DEADLOCK FALSE\n";
+    for (bounds, verdict, code) in [
+        (&[8][..], "invariant-violation", 12),
+        (&[2, 8], "invariant-violation", 12),
+        (&[3, 8], "liveness-violation", 13),
+    ] {
+        let (directory, request) = written("path-turn", TURN, config, bounds);
+        let (row, found) = check(&request);
+        assert_eq!((text(&row, "verdict"), found), (verdict, code), "{row:?}");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
+
+/// The temporal claim of each combination of bounds and induction length is
+/// exactly as deep as its search. Of two models that differ in where the cycle
+/// closes, the one with a cycle that needs the claimed depth is a violation,
+/// and the one that needs one step more is not.
+#[test]
+fn the_claimed_depth_is_the_searched_depth() {
+    let config = "SPECIFICATION Loop\nINVARIANT Type\nPROPERTY Grows\nCHECK_DEADLOCK FALSE\n";
+    let limited = format!("{config}CONSTRAINT Con\n");
+    for (bounds, length) in [
+        (&[3][..], None),
+        (&[3], Some(2)),
+        (&[3], Some(3)),
+        (&[3], Some(4)),
+        (&[3], Some(7)),
+        (&[2, 3], None),
+        (&[2, 3], Some(1)),
+        (&[2, 3], Some(7)),
+        (&[2, 6], Some(4)),
+        (&[2, 6], Some(6)),
+        (&[1, 2, 3, 6], Some(7)),
+        (&[0], Some(5)),
+    ] {
+        let last = bounds.iter().copied().max().unwrap();
+        let depth = last.max(length.unwrap_or(0));
+        // `Con` cuts the cycle, and with it the layers, before the bound.
+        for (cycle, config, violated) in [
+            (depth, config, true),
+            (depth + 1, config, false),
+            (depth, &limited, false),
+        ] {
+            let module = TURN
+                .replace("x = 3", &format!("x = {cycle}"))
+                .replace("====\n", &format!("Con == x < {cycle}\n====\n"));
+            let (directory, mut request) = written("path-claim", &module, config, bounds);
+            request.strategy =
+                Strategy::symbolic_path(bounds.to_vec(), length, PathReceipt::default());
+            let (row, code) = check(&request);
+            let at = format!("{bounds:?} {length:?} cycle {cycle}: {row:?}");
+            let claim = row.get("temporal_bound").and_then(|b| b.get("path_bound"));
+            let answered: Vec<_> = bounds
+                .iter()
+                .map(|&bound| {
+                    let found = violated && bound == cycle;
+                    (u64::from(bound), if found { "sat" } else { "unsat" })
+                })
+                .collect();
+            assert_eq!(answers(&row), listed(&answered), "{at}");
+            if violated {
+                assert_eq!(
+                    (code, text(&row, "verdict")),
+                    (13, "liveness-violation"),
+                    "{at}"
+                );
+                assert_eq!(row.get("trace_validated"), Some(&Json::from(true)), "{at}");
+                assert_eq!(claim, None, "{at}");
+            } else {
+                assert_eq!(code, 0, "{at}");
+                assert_eq!(claim, Some(&Json::from(u64::from(depth))), "{at}");
+            }
+            std::fs::remove_dir_all(directory).unwrap();
+        }
+    }
+}
+
+/// The induction step takes the layers beyond the largest bound. A cycle
+/// there is a violation, though each requested bound has none.
+#[test]
+fn a_violation_in_the_layers_of_the_induction_step_is_found() {
+    let config = "SPECIFICATION Loop\nINVARIANT Type\nPROPERTY Grows\nCHECK_DEADLOCK FALSE\n";
+    let deadlock = config.replace("CHECK_DEADLOCK FALSE\n", "");
+    let turn = TURN.replace("x = 3", "x = 6");
+    for (config, bounds, length, verdict, code) in [
+        (config, &[3][..], 8, "liveness-violation", 13),
+        (config, &[2, 3], 8, "liveness-violation", 13),
+        (config, &[3], 5, "inductive-safety", 0),
+        // Beyond the bounds, a deadlock or an unsafe state comes first.
+        (&deadlock, &[3], 12, "deadlock", 11),
+    ] {
+        let (directory, mut request) = written("path-step", &turn, config, bounds);
+        request.strategy =
+            Strategy::symbolic_path(bounds.to_vec(), Some(length), PathReceipt::default());
+        let (row, found) = check(&request);
+        assert_eq!((text(&row, "verdict"), found), (verdict, code), "{row:?}");
+        let expected: Vec<_> = bounds.iter().map(|&b| (u64::from(b), "unsat")).collect();
+        assert_eq!(answers(&row), listed(&expected), "{row:?}");
+        assert_eq!(row.get("temporal_bound").is_some(), code == 0, "{row:?}");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
+
+/// A stop between the largest bound and the induction length makes no claim
+/// beyond the bounds that were answered.
+#[test]
+fn a_stop_before_the_induction_step_claims_the_bounds_only() {
+    let config = "SPECIFICATION Ring\nINVARIANT Type\nPROPERTY Grows\nCHECK_DEADLOCK FALSE\n";
+    let (directory, mut request) = written("path-stop-step", TURN, config, &[1, 5]);
+    request.strategy =
+        Strategy::symbolic_path(vec![1, 5], Some(4_000_000_000), PathReceipt::default());
+    request.budget.time_limit = Some(Duration::from_secs(1));
+    let (row, code) = check(&request);
+    assert_eq!(code, 5, "{row:?}");
+    assert_eq!(answers(&row), listed(&[(1, "unsat"), (5, "unsat")]));
+    assert!(row.get("temporal_bound").is_none(), "{row:?}");
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// A stop keeps the temporal answers of the bounds before it.
+#[test]
+fn a_stop_keeps_the_answered_bounds() {
+    let config = "SPECIFICATION Ring\nINVARIANT Type\nPROPERTY Grows\nCHECK_DEADLOCK FALSE\n";
+    let (directory, mut request) = written("path-stop", TURN, config, &[1, 5, 4_000_000_000]);
+    request.budget.time_limit = Some(Duration::from_secs(1));
+    let (row, code) = check(&request);
+    assert_eq!(code, 5, "{row:?}");
+    assert_eq!(
+        answers(&row),
+        listed(&[(1, "unsat"), (5, "unsat")]),
+        "{row:?}"
+    );
+    assert!(row.get("temporal_bound").is_none(), "{row:?}");
+    std::fs::remove_dir_all(directory).unwrap();
+}

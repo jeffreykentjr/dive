@@ -978,20 +978,16 @@ fn completed_bound(cx: &mut Cx<'_>, admitted: &Bdd, depth: u32) -> Result<Json, 
 }
 
 /// The answer of a path that ends in `bad` of its last layer: the failing
-/// row and its candidate, after the bounds `completed` before it.
+/// row and its candidate.
 fn found(
     cx: &mut Cx<'_>,
     layers: &[Bdd],
     bad: &Bdd,
     ending: &Ending,
-    completed: Vec<Json>,
-    timings: Vec<f64>,
-) -> Result<(Row, Option<Trace>, Vec<f64>), TrialError> {
+) -> Result<(Row, Option<Trace>), Error> {
     let (mut row, trace) = search::failure(cx, layers, bad, ending, false)?;
-    row.insert("path_depth", layers.len() - 1)
-        .insert("completed_bounds", Json::Array(completed))
-        .insert("model_proved", false);
-    Ok((row, trace, timings))
+    row.insert("path_depth", layers.len() - 1);
+    Ok((row, trace))
 }
 
 /// The `success` row of a model with no behavior, either because there are no
@@ -1040,6 +1036,11 @@ impl Progress {
     pub(crate) fn clear(&self) {
         self.bounds().clear();
     }
+
+    fn replace(&self, bounds: &[Json]) {
+        self.bounds().clear();
+        self.bounds().extend_from_slice(bounds);
+    }
 }
 
 /// The layers, the bounds they answer and the induction step:
@@ -1054,92 +1055,159 @@ fn layers(
     let initial = cx.model.initial.clone();
     let (bounds, last) = query.layer_bounds()?;
     let mut layers = vec![initial];
-    let mut completed: Vec<Json> = Vec::new();
+    let mut answers = temporal::Bounds::default();
     let mut timings = Vec::new();
-    let properties = cx.model.properties.clone();
     let deadlocked = deadlocked(cx)?;
     for depth in 0..=last {
         cx.limits.check()?;
         let started = clock();
-        let mut beyond = None;
-        if depth > 0 {
-            // Keeping the full exact-depth image preserves explicit
-            // stuttering and revisits. Only admitted states take a step.
-            let previous = layers
-                .last()
-                .cloned()
-                .ok_or_else(|| Error::Bug("a path without layers".to_owned()))?;
-            let next = image(cx, &previous, Stage::Layer)?;
-            beyond = rejected(cx, &previous)?;
-            layers.push(next);
-        }
-        let layer = layers
-            .last()
-            .cloned()
-            .ok_or_else(|| Error::Bug("a path without layers".to_owned()))?;
-        let seen = with_rejected(cx, &layer, beyond.as_ref())?;
-        // TLC reads the invariants of a state as it adds it, and fails on
-        // a partial operator there before any of its invariants is judged.
-        cx.model
-            .check_invariant_partials(cx.manager, &seen)
-            .map_err(|error| error.at_layer(layers.len()))?;
-        if let Some((mut row, trace)) = violated(cx, &layers, &seen, &properties)? {
-            row.insert("path_depth", u64::from(depth))
-                .insert("completed_bounds", Json::Array(completed))
-                .insert("model_proved", false);
-            return Ok((row, trace, timings));
-        }
-        // After the layer's invariants.
-        if let Some((ending, target)) = broken_property(cx, &layers, &layer)? {
-            return found(cx, &layers, &target, &ending, completed, timings);
-        }
-        // Every admitted state of the layer, the last one too, is one whose
-        // actions TLC evaluates: after the layer's invariants, before
-        // anything it reports from the layer's steps.
-        let constraint = cx.model.constraint.clone();
-        let admitted = cx.manager.and(&layer, &constraint)?;
-        if let Some(progress) = &cx.limits.search_progress {
-            progress.path_layer(depth, cx.manager);
-        }
-        cx.model
-            .check_action_partials(cx.manager, &admitted)
-            .map_err(|error| error.at_layer(layers.len()))?;
-        if let Some(deadlocked) = &deadlocked {
-            let bad = cx.manager.and(&layer, deadlocked)?;
-            if !cx.manager.is_false(&bad) {
-                // TLC reads the invariants of a successor while it still
-                // expands the layer, so an evaluation error there and the
-                // deadlock come in its search order, which is not ported.
-                if !cx.model.invariant_partials.is_empty() {
-                    let mut successors = schedule::forward(cx, &admitted)?;
-                    if let Some(beyond) = search::rejected_successors(cx, &admitted)? {
-                        successors = cx.manager.or(&successors, &beyond)?;
+        let admitted = match next_layer(cx, &mut layers, depth, deadlocked.as_ref()) {
+            Ok(Layer::Safe(admitted)) => admitted,
+            ended => {
+                // A smaller bound can still wait for its temporal answer.
+                // What ended the search stands if that has no violation.
+                if ended.as_ref().err().is_none_or(is_answer) {
+                    match answers.settle(cx, &layers) {
+                        Ok(Some((row, trace))) => return Ok((row, trace, timings)),
+                        Err(error @ Error::Bug(_)) => return Err(error.into()),
+                        Ok(None) | Err(_) => {}
                     }
-                    cx.model.check_invariant_partials(cx.manager, &successors)?;
                 }
-                return found(cx, &layers, &bad, &Ending::Deadlock, completed, timings);
+                let Layer::Unsafe(mut row, trace) = ended? else {
+                    return Err(Error::Bug("a safe layer ended the path".to_owned()).into());
+                };
+                row.insert("completed_bounds", Json::Array(answers.completed))
+                    .insert("model_proved", false);
+                return Ok((row, trace, timings));
             }
-        }
-        if bounds.binary_search(&depth).is_ok() {
-            completed.push(completed_bound(cx, &admitted, depth)?);
+        };
+        let bound = if bounds.binary_search(&depth).is_ok() {
+            Some(completed_bound(cx, &admitted, depth)?)
+        } else {
+            None
+        };
+        // Induction can take the layers beyond the largest bound.
+        let ask = depth == last || bounds.last() == Some(&depth);
+        if let Some((row, trace)) = answers.add(cx, &layers, bound, ask)? {
+            return Ok((row, trace, timings));
         }
         timings.push(((clock() - started) * 1e9).round() / 1e9);
     }
-    let (row, trace) = within(cx, query, &layers, completed, deadlocked.as_ref(), example)?;
+    let (row, trace) = within(cx, query, &layers, answers, deadlocked.as_ref(), example)?;
     Ok((row, trace, timings))
 }
 
-/// What the row says once no layer up to the last has a safety violation: the
-/// temporal properties, then the induction step.
+/// What the safety checks of a layer find.
+enum Layer {
+    /// Nothing. The states of the layer inside the constraint.
+    Safe(Bdd),
+    /// A failing row without its completed bounds, and the candidate.
+    Unsafe(Row, Option<Trace>),
+}
+
+/// Whether `error` says something of the model at this depth. The others stop
+/// the search or start it again.
+fn is_answer(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Refusal(_) | Error::FreePrime(_) | Error::ReachedPartial { .. }
+    )
+}
+
+/// Adds the layer at `depth` to `layers`, and checks it.
+fn next_layer(
+    cx: &mut Cx<'_>,
+    layers: &mut Vec<Bdd>,
+    depth: u32,
+    deadlocked: Option<&Bdd>,
+) -> Result<Layer, Error> {
+    let mut beyond = None;
+    if depth > 0 {
+        // Keeping the full exact-depth image preserves explicit
+        // stuttering and revisits. Only admitted states take a step.
+        let previous = layers
+            .last()
+            .cloned()
+            .ok_or_else(|| Error::Bug("a path without layers".to_owned()))?;
+        let next = image(cx, &previous, Stage::Layer)?;
+        beyond = rejected(cx, &previous)?;
+        layers.push(next);
+    }
+    last_layer(cx, layers, depth, beyond.as_ref(), deadlocked)
+}
+
+/// The safety checks of the last of `layers`, at `depth`. `beyond` holds the
+/// states the constraint rejected before it.
+fn last_layer(
+    cx: &mut Cx<'_>,
+    layers: &[Bdd],
+    depth: u32,
+    beyond: Option<&Bdd>,
+    deadlocked: Option<&Bdd>,
+) -> Result<Layer, Error> {
+    let layer = layers
+        .last()
+        .cloned()
+        .ok_or_else(|| Error::Bug("a path without layers".to_owned()))?;
+    let properties = cx.model.properties.clone();
+    let seen = with_rejected(cx, &layer, beyond)?;
+    // TLC reads the invariants of a state as it adds it, and fails on
+    // a partial operator there before any of its invariants is judged.
+    cx.model
+        .check_invariant_partials(cx.manager, &seen)
+        .map_err(|error| error.at_layer(layers.len()))?;
+    if let Some((mut row, trace)) = violated(cx, layers, &seen, &properties)? {
+        row.insert("path_depth", u64::from(depth));
+        return Ok(Layer::Unsafe(row, trace));
+    }
+    // After the layer's invariants.
+    if let Some((ending, target)) = broken_property(cx, layers, &layer)? {
+        let (row, trace) = found(cx, layers, &target, &ending)?;
+        return Ok(Layer::Unsafe(row, trace));
+    }
+    // Every admitted state of the layer, the last one too, is one whose
+    // actions TLC evaluates: after the layer's invariants, before
+    // anything it reports from the layer's steps.
+    let constraint = cx.model.constraint.clone();
+    let admitted = cx.manager.and(&layer, &constraint)?;
+    if let Some(progress) = &cx.limits.search_progress {
+        progress.path_layer(depth, cx.manager);
+    }
+    cx.model
+        .check_action_partials(cx.manager, &admitted)
+        .map_err(|error| error.at_layer(layers.len()))?;
+    if let Some(deadlocked) = deadlocked {
+        let bad = cx.manager.and(&layer, deadlocked)?;
+        if !cx.manager.is_false(&bad) {
+            // TLC reads the invariants of a successor while it still
+            // expands the layer, so an evaluation error there and the
+            // deadlock come in its search order, which is not ported.
+            if !cx.model.invariant_partials.is_empty() {
+                let mut successors = schedule::forward(cx, &admitted)?;
+                if let Some(beyond) = search::rejected_successors(cx, &admitted)? {
+                    successors = cx.manager.or(&successors, &beyond)?;
+                }
+                cx.model.check_invariant_partials(cx.manager, &successors)?;
+            }
+            let (row, trace) = found(cx, layers, &bad, &Ending::Deadlock)?;
+            return Ok(Layer::Unsafe(row, trace));
+        }
+    }
+    Ok(Layer::Safe(admitted))
+}
+
+/// What the row says once no layer up to the last has a violation: the bounds,
+/// then the induction step.
 fn within(
     cx: &mut Cx<'_>,
     query: &Query<'_>,
     layers: &[Bdd],
-    mut completed: Vec<Json>,
+    answers: temporal::Bounds,
     deadlocked: Option<&Bdd>,
     example: Option<&mut Option<Json>>,
 ) -> Result<(Row, Option<Trace>), TrialError> {
-    let (_, last) = query.layer_bounds()?;
+    let searched = answers.searched();
+    let completed = answers.completed;
     if let Some(mut row) = no_behavior(cx, layers, &completed)? {
         if !cx.model.doc.temporal.is_empty() {
             // Each holds of the behaviors there are: none.
@@ -1154,16 +1222,7 @@ fn within(
         }
         return Ok((row, None));
     }
-    // As in the exhaustive search, once no layer has a safety violation.
     let live = !cx.model.doc.temporal.is_empty();
-    if live {
-        if let Some((mut row, trace)) = temporal::violation(cx, layers)? {
-            row.insert("completed_bounds", Json::Array(completed))
-                .insert("model_proved", false);
-            return Ok((row, trace));
-        }
-        completed = temporal::answered(completed);
-    }
     let admitted_last = completed
         .last()
         .and_then(|bound| bound.get("admitted_states"))
@@ -1181,9 +1240,12 @@ fn within(
     .insert("completed_bounds", Json::Array(completed))
     .insert("model_proved", false);
     if live {
+        // The claim is what the last search covered, whatever was asked.
+        let searched = searched
+            .ok_or_else(|| Error::Bug("a temporal property was not searched".to_owned()))?;
         row.insert(
             "temporal_bound",
-            temporal::bounded(&cx.model.doc.temporal, last),
+            temporal::bounded(&cx.model.doc.temporal, searched),
         );
     }
     if let Some(length) = query.induction() {
