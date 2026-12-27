@@ -236,8 +236,9 @@ impl Check<'_> {
 /// Why replay neither confirms nor contradicts a counterexample. The solver
 /// decides over infinite sets that the independent checker cannot enumerate,
 /// and it asks about a state's invariants before its constraints, so the last
-/// state may be one where a constraint has no value. A false transition or a
-/// false claim gives no reason here and remains an internal error.
+/// state may be one where a constraint has no value or one that is not
+/// Boolean. A false transition, a false claim and a bug the evaluator reports
+/// in itself give no reason here and remain an internal error.
 fn undecided(report: &crate::trace::Report) -> Option<String> {
     use crate::trace::{Check as TraceCheck, Validation};
 
@@ -248,6 +249,11 @@ fn undecided(report: &crate::trace::Report) -> Option<String> {
         }
         _ => false,
     };
+    // Replay's own words for such a bug, and `EvalError`'s, which an `ENABLED`
+    // search passes on.
+    if says("internal evaluator error (a bug)") || says("internal error: ") {
+        return None;
+    }
     if says("non-enumerable quantifier bound") {
         return Some(
             "independent trace replay cannot decide this non-enumerable quantifier bound"
@@ -267,7 +273,8 @@ fn undecided(report: &crate::trace::Report) -> Option<String> {
         )),
         Validation::Invalid(failure)
             if failure.check == TraceCheck::Constraint
-                && failure.detail.starts_with("evaluating ") =>
+                && (failure.detail.starts_with("evaluating ")
+                    || failure.detail.contains(" is not a boolean here: ")) =>
         {
             Some(format!(
                 "a constraint cannot be evaluated in a state of the solver's counterexample: {}",
@@ -358,6 +365,7 @@ mod as_written_tests {
 
     use super::super::super::request::Replay;
     use super::super::super::{Profile, Revision, smt_input, validate};
+    use crate::trace::{Report, Validation};
 
     /// Whether the questions for a model include a fault. `definitions` are
     /// added to a module with one variable and `lines` to its configuration.
@@ -466,6 +474,12 @@ mod as_written_tests {
             reason.is_some_and(|text| text.starts_with("a constraint cannot be evaluated")),
             "{fails}"
         );
+        let number = model("IF x = 2 THEN 5 ELSE TRUE");
+        let reason = undecided(13, &number, lines, &[0, 1, 2], &small)?;
+        assert!(
+            reason.is_some_and(|text| text.contains("is not a boolean here")),
+            "{number}"
+        );
         // A constraint that is false on the way and a step Next does not take
         // are wrong counterexamples.
         for (number, con, states) in [(11, "x < 1", [0, 1, 2]), (12, "TRUE", [0, 1, 3])] {
@@ -476,6 +490,32 @@ mod as_written_tests {
             );
         }
         Ok(())
+    }
+
+    #[test]
+    fn a_bug_in_the_evaluator_is_never_left_undecided() {
+        let report = |reason: &str, notes: &[&str]| Report {
+            validation: Validation::Unsupported(reason.to_owned()),
+            notes: notes.iter().map(|&note| note.to_owned()).collect(),
+            length: 1,
+        };
+        let refusal = "the evaluator refuses: an operator";
+        assert!(super::undecided(&report(refusal, &[])).is_some());
+        for (reason, notes) in [
+            (
+                "internal evaluator error (a bug): internal error: a slot",
+                &[][..],
+            ),
+            ("ENABLED: internal error: a slot", &[]),
+            (refusal, &["internal error: a slot"]),
+            // The reasons above it do not hide it.
+            (
+                "internal evaluator error (a bug): internal error: Nat is not enumerable",
+                &[],
+            ),
+        ] {
+            assert_eq!(super::undecided(&report(reason, notes)), None, "{reason}");
+        }
     }
 
     #[test]
