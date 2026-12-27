@@ -1659,3 +1659,49 @@ error_class_pair = { expected = "TLC_SUCCESS", actual = "TLC_INVARIANT_VIOLATED_
 fields = ["verdict", "violated_property", "counts.distinct_states", "counts.states_generated", "counts.depth", "trace.length", "trace.ending"]
 justification = "D-086. TLC keeps the value the invariant has at level 1. It is false in the third state, at level 3."
 link = "docs/tlc-differences.md#d-086-a-level-read-through-an-operator-argument"
+
+# D-083: only the symbolic strategies differ. Core gives TLC's error on these.
+
+[[divergence]]
+id = "d083-forall-dive"
+pattern = "specifications/DecidedEarly/Forall.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 255, actual = 0 }
+error_class_pair = { expected = "TLC_MODULE_DIVISION_BY_ZERO", actual = "TLC_SUCCESS" }
+fields = ["verdict", "trace.length", "trace.ending"]
+justification = "D-083: the symbolic strategies take the walked guard as FALSE from the element 1, where it has a value; TLC reads the element 3 first and stops dividing by zero. Counts and depth agree."
+link = "docs/divergences.md#d-083-a-walked-universal-guard-that-one-element-makes-false"
+
+[[divergence]]
+id = "d083-forall-tlc"
+pattern = "specifications/DecidedEarly/Forall.cfg"
+profile = "tlc"
+expected_verdict = "success"
+exit_code_pair = { expected = 255, actual = 0 }
+error_class_pair = { expected = "TLC_MODULE_DIVISION_BY_ZERO", actual = "TLC_SUCCESS" }
+fields = ["verdict", "trace.length", "trace.ending"]
+justification = "Nominal compat gap (ADR 0153): D-083 under --compat=tlc. The symbolic strategies take the walked guard as FALSE from the element 1, where it has a value; TLC reads the element 3 first and stops dividing by zero. Counts and depth agree."
+link = "docs/tlc-differences.md#d-083-a-walked-universal-guard-that-one-element-makes-false"
+
+[[divergence]]
+id = "d083-middle-dive"
+pattern = "specifications/DecidedEarly/Middle.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 255, actual = 0 }
+error_class_pair = { expected = "TLC_MODULE_DIVISION_BY_ZERO", actual = "TLC_SUCCESS" }
+fields = ["verdict", "trace.length", "trace.ending"]
+justification = "D-083: the symbolic strategies take the walked guard as FALSE from the element 1, where it has a value; TLC reads the element 3 first and stops dividing by zero. Counts and depth agree."
+link = "docs/divergences.md#d-083-a-walked-universal-guard-that-one-element-makes-false"
+
+[[divergence]]
+id = "d083-middle-tlc"
+pattern = "specifications/DecidedEarly/Middle.cfg"
+profile = "tlc"
+expected_verdict = "success"
+exit_code_pair = { expected = 255, actual = 0 }
+error_class_pair = { expected = "TLC_MODULE_DIVISION_BY_ZERO", actual = "TLC_SUCCESS" }
+fields = ["verdict", "trace.length", "trace.ending"]
+justification = "Nominal compat gap (ADR 0153): D-083 under --compat=tlc. The symbolic strategies take the walked guard as FALSE from the element 1, where it has a value; TLC reads the element 3 first and stops dividing by zero. Counts and depth agree."
+link = "docs/tlc-differences.md#d-083-a-walked-universal-guard-that-one-element-makes-false"

@@ -1063,6 +1063,13 @@ path = "conformance/corpus/symbolic-smt-unbounded"
 license = "MIT"
 layout = "examples-manifest"
 
+# A quantifier that an element with a value decides, beside one without (D-083).
+[[corpus]]
+id = "symbolic-quantifier-decided"
+path = "conformance/corpus/symbolic-quantifier-decided"
+license = "MIT"
+layout = "examples-manifest"
+
 # Reached evaluation errors and a skipped guard in finite searches.
 [[corpus]]
 id = "symbolic-reached-errors"

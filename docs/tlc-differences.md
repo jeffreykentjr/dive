@@ -2983,6 +2983,33 @@ keep. Where that `SPECIFICATION` assumes fairness and the configuration has a
 `PROPERTY`, dive refuses the run as `unsupported`: the property would be
 checked without the fairness. TLC has no such options.
 
+## D-083 A walked universal guard that one element makes FALSE
+
+```tla
+Next == /\ \A m \in {0, 1, 3} : (CHOOSE e \in {0, 1} : e = m) = 0
+        /\ x' = 1 - x
+```
+
+At `m = 1` the `CHOOSE` gives 1, so the guard is FALSE, and no step is
+possible. At `m = 3` the `CHOOSE` has no value. TLC reads 0, then 3, and stops
+with an error (exit 75) before it reaches 1. Core, the default of `dive check`, reports
+the same error. The symbolic strategies (`symbolic`, `compiled`,
+`symbolic-path`, and `auto` when it selects one of them) read 1 first, take the
+guard as FALSE and continue the check. If nothing else fails they report
+success (exit 0), where TLC and Core exit 75.
+
+If the search then finds a violation or a deadlock, `dive` replays it before
+reporting it, and the replay reads elements in TLC's order. When it does not
+meet `m = 3`, the finding is reported, for example a violated invariant with
+exit 12. When it does, `symbolic`, `compiled` and `symbolic-path` refuse and
+name the evaluation error (exit 3), and `auto` runs Core, which reports TLC's
+error.
+
+The difference needs an element that makes the guard FALSE. Over `{0, 3}`, where
+only `m = 3` could decide it, the symbolic strategies do not answer. For TLC's error,
+use Core. To avoid it in both tools, keep elements without a value out of the
+set, for example `\A m \in {0, 1, 3} \cap {0, 1} : ...`.
+
 ## D-074 Initial function guard errors
 
 For `f == [i \in 0..1 |-> 1 \div i = 1]`, the initial predicate

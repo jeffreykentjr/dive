@@ -180,6 +180,8 @@ mod symbolic_property_others;
 mod symbolic_property_replay;
 #[path = "../symbolic_quantified_guard.rs"]
 mod symbolic_quantified_guard;
+#[path = "../symbolic_quantifier_decided.rs"]
+mod symbolic_quantifier_decided;
 #[path = "../symbolic_quantifier_order.rs"]
 mod symbolic_quantifier_order;
 #[path = "../symbolic_random/main.rs"]
