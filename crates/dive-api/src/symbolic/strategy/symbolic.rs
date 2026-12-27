@@ -153,6 +153,7 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
             files::write_atomic(path, &bytes)
                 .map_err(|error| settle(&watch, Error::refusal(error.to_string())))?;
         }
+        super::induction::explain_failure(&mut row, revision, request.profile(), step.induction);
         if let Some(finding) = &step.finding {
             validated(request, revision, &mut row, finding)
                 .map_err(|error| settle(&watch, error))?;

@@ -183,7 +183,9 @@ can be uppercase or lowercase.
 The configuration defaults to the module name with a `.cfg` extension.
 Use `--config FILE` to name another. The named finite strategies print one
 JSON object per check by default. Use `--output human` for a readable result
-with the states and action labels of an inline counterexample.
+with the states and action labels of every inline counterexample. It also shows
+the seed and states of a sampled path, and the states that fail an induction
+check. Those may be unreachable, and the text says so.
 
 ```sh
 dive check Receipts.tla --strategy symbolic --output human
@@ -940,8 +942,8 @@ directory, under the names Apalache uses:
 | `violation.itf.json` | ITF. Model values are strings |
 | `violation.json` | The trace `dive validate-trace --trace` reads |
 
-A second counterexample, as from `--recheck`, adds `violation2.*`; the names
-without a number hold the latest one. Give `--trace` and other outputs
+A second counterexample, as from `--recheck` or `--max-error`, adds
+`violation2.*`; the names without a number hold the latest one. Give `--trace` and other outputs
 paths distinct from these files and the directory itself. With `--const-init`, only the
 reported member writes files. Use the assignment in the row's `constants`
 field when replaying its trace. The row lists what was written in
@@ -994,8 +996,21 @@ inductive invariant: it holds in every initial state and every action
 preserves it. On success the row reports `proof: "inductive-safety"` and no
 state counts: the model is safe for its configured constants without
 enumerating its reachable states. A failed obligation gives
-`proof: "inconclusive"` and names it in `failed_obligation`. The failing state
-may be unreachable; run a search for a concrete counterexample.
+`proof: "inconclusive"` and names it in `failed_obligation`. The row also has a
+state or step that shows the failure in `states`, with `failed_predicate` for
+the invariant it breaks:
+
+| `obligation` | `states` |
+|---|---|
+| `initiation` | An initial state that breaks an invariant |
+| `consecution` | A state that satisfies the invariants, and its successor that breaks one |
+| `deadlock` | A state that satisfies the invariants and has no successor |
+
+`witness_validated: true` says that independent replay confirmed them against
+the specification. After `consecution` and `deadlock` the first state may be
+unreachable, so it is not a counterexample. Use it to strengthen the
+invariants, or run a search for a concrete counterexample. When replay cannot
+confirm a state, the row gives the cause in `witness_reason` and no states.
 
 Direct induction admits layouts up to 2,048 state bits, against 512 for a
 search, so it can prove models far wider than any search can explore.
@@ -1448,7 +1463,8 @@ the step starts from. The verdict `inductive` means the invariants hold in every
 reachable state. When the configuration checks deadlock, the step also asks
 that every state satisfying the invariants has a successor; if one might not,
 the verdict is `inconclusive`. `deadlock_checked` in the row says whether this
-was asked.
+was asked. When a step fails, the row shows the state or step in `states`, as
+for [symbolic induction](#prove-safety-by-induction). It may be unreachable.
 
 The verdict is `inconclusive`, with a `reason` and exit status 3,
 when the solver answers `unknown` (each question has a fixed resource limit,

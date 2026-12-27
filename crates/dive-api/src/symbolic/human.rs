@@ -34,12 +34,15 @@ pub fn render_human(row: &Row) -> String {
     let _ = writeln!(
         out,
         ")\nResult: {}",
-        text("verdict").unwrap_or("no verdict")
+        text("verdict")
+            .or_else(|| text("proof"))
+            .unwrap_or("no verdict")
     );
     if let Some(reason) = text("reason") {
         let _ = writeln!(out, "{reason}");
     }
     for (key, label) in [
+        ("candidate", "Candidate"),
         ("property", "Property"),
         ("constants", "Constants"),
         ("not_applied", "Not applied"),
@@ -59,8 +62,11 @@ pub fn render_human(row: &Row) -> String {
         ("generated", "States generated"),
         ("distinct", "Distinct states"),
         ("workers_used", "Workers used"),
+        ("seed", "Seed"),
+        ("failed_obligation", "Failed obligation"),
+        ("witness_reason", "No failing state shown"),
     ] {
-        if let Some(value) = row.get(key) {
+        if let Some(value) = row.get(key).filter(|value| **value != Json::Null) {
             let _ = writeln!(out, "{label}: {}", display(value));
         }
     }
@@ -77,17 +83,13 @@ pub fn render_human(row: &Row) -> String {
             );
         }
     }
-    if let Some(trace) = row.get("trace") {
-        let ctx = if text("profile") == Some("tlc") {
-            dive_eval::Options::tlc().ctx
-        } else {
-            dive_eval::Options::dive().ctx
-        };
-        if let Err(error) = behavior(&mut out, trace, ctx) {
-            let _ = writeln!(out, "Cannot display trace: {error}");
-        }
-    } else if let Some(ending) = row.get("ending") {
-        let _ = writeln!(out, "Ending: {}", display(ending));
+    let ctx = if text("profile") == Some("tlc") {
+        dive_eval::Options::tlc().ctx
+    } else {
+        dive_eval::Options::dive().ctx
+    };
+    if let Err(error) = shown(&mut out, row, ctx) {
+        let _ = writeln!(out, "Cannot display trace: {error}");
     }
     for (key, label) in [
         ("trace_file", "Counterexample"),
@@ -112,9 +114,109 @@ fn display(value: &Json) -> String {
     }
 }
 
+/// Every behavior and failing state the row holds.
+fn shown(out: &mut String, row: &Row, ctx: Ctx) -> Result<(), String> {
+    match (row.get("counterexamples"), row.get("trace")) {
+        // The first of several is also the row's `trace`.
+        (Some(Json::Array(found)), _) if found.len() > 1 => {
+            for (index, trace) in found.iter().enumerate() {
+                let _ = writeln!(out, "Counterexample {} of {}", index + 1, found.len());
+                behavior(out, trace, ctx)?;
+            }
+        }
+        (_, Some(trace)) => behavior(out, trace, ctx)?,
+        _ => {
+            if let Some(ending) = row.get("ending") {
+                let _ = writeln!(out, "Ending: {}", display(ending));
+            }
+        }
+    }
+    if let Some(trace) = row.get("example_trace") {
+        out.push_str(if row.get("seed").is_some() {
+            "The sampled path is:\n"
+        } else {
+            "An example behavior is:\n"
+        });
+        states(out, &document(trace)?, "<Initial predicate>", ctx)?;
+    }
+    if let Some(Json::Array(found)) = row.get("states") {
+        induction(out, row, found, ctx)?;
+    }
+    Ok(())
+}
+
+fn document(trace: &Json) -> Result<TraceDoc, String> {
+    TraceDoc::from_json(&to_value(trace)?)
+}
+
+/// The state or step that fails an induction obligation. Unless `Init`
+/// admits it, nothing says that a behavior reaches it.
+fn induction(out: &mut String, row: &Row, found: &[Json], ctx: Ctx) -> Result<(), String> {
+    const UNREACHABLE: &str = "It may be unreachable, so it is not a counterexample.";
+    let text = |key| row.get(key).and_then(Json::as_str).unwrap_or_default();
+    let failed = text("failed_predicate");
+    let assumed = match text("candidate") {
+        "" => "the invariants",
+        name => name,
+    };
+    let first = match text("obligation") {
+        "initiation" | "initial-safety" => {
+            let _ = writeln!(
+                out,
+                "Induction fails: {failed} is false in an initial state."
+            );
+            "<Initial predicate>"
+        }
+        "deadlock" => {
+            let _ = writeln!(
+                out,
+                "Induction fails: this state satisfies {assumed} and has no successor. \
+                 {UNREACHABLE}"
+            );
+            "<assumed state>"
+        }
+        "implication" => {
+            let _ = writeln!(
+                out,
+                "Induction fails: this state satisfies {assumed} but not {failed}. {UNREACHABLE}"
+            );
+            "<assumed state>"
+        }
+        _ => {
+            let _ = writeln!(
+                out,
+                "Induction fails: a step from this state, which satisfies {assumed}, breaks \
+                 {failed}. {UNREACHABLE}"
+            );
+            "<assumed state>"
+        }
+    };
+    let variables = match found.first().and_then(|state| state.get("values")) {
+        Some(Json::Object(values)) => values
+            .keys()
+            .map(|name| Json::from(name.as_str()))
+            .collect(),
+        _ => return Err("an induction state without values".to_owned()),
+    };
+    let doc = document(&Json::object([
+        ("format", Json::from(dive_symbolic::formats::TRACE)),
+        (
+            "version",
+            Json::from(u64::from(dive_symbolic::formats::TRACE_VERSION)),
+        ),
+        ("variables", Json::Array(variables)),
+        ("states", Json::Array(found.to_vec())),
+        ("ending", Json::object([("kind", Json::from("behavior"))])),
+    ]))?;
+    states(out, &doc, first, ctx)?;
+    if let Some(action) = row.get("action").and_then(Json::as_str) {
+        let _ = writeln!(out, "Failing action: {action}");
+    }
+    Ok(())
+}
+
 fn behavior(out: &mut String, trace: &Json, ctx: Ctx) -> Result<(), String> {
-    let doc = TraceDoc::from_json(&to_value(trace)?)?;
-    let names = Interner::new();
+    let doc = document(trace)?;
     match doc.ending.as_ref() {
         Some(Ending::Invariant(name)) => {
             let _ = writeln!(out, "Error: Invariant {name} is violated.");
@@ -133,11 +235,25 @@ fn behavior(out: &mut String, trace: &Json, ctx: Ctx) -> Result<(), String> {
         _ => {}
     }
     out.push_str("The behavior up to this point is:\n");
+    states(out, &doc, "<Initial predicate>", ctx)?;
+    match doc.ending {
+        Some(Ending::Lasso { back_to }) => {
+            let _ = writeln!(out, "Back to state {}", back_to.saturating_add(1));
+        }
+        Some(Ending::Stuttering) => out.push_str("Stuttering\n"),
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The states of `doc`, the first one labeled `first`.
+fn states(out: &mut String, doc: &TraceDoc, first: &str, ctx: Ctx) -> Result<(), String> {
+    let names = Interner::new();
     for (index, state) in doc.states.iter().enumerate() {
         let label = doc.labels.get(index).and_then(Option::as_ref).map_or_else(
             || {
                 if index == 0 {
-                    "<Initial predicate>"
+                    first
                 } else {
                     "<unlabeled step>"
                 }
@@ -166,13 +282,6 @@ fn behavior(out: &mut String, trace: &Json, ctx: Ctx) -> Result<(), String> {
             "{}",
             dive_value::print::format_state(&fields, ctx).map_err(|e| e.to_string())?
         );
-    }
-    match doc.ending {
-        Some(Ending::Lasso { back_to }) => {
-            let _ = writeln!(out, "Back to state {}", back_to.saturating_add(1));
-        }
-        Some(Ending::Stuttering) => out.push_str("Stuttering\n"),
-        _ => {}
     }
     Ok(())
 }

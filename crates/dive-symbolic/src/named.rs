@@ -856,6 +856,32 @@ fn run(
     certify(&mut cx, input, question, cache, capture)
 }
 
+/// The bit patterns that encode a value in every field.
+pub(crate) fn encoded(cx: &mut Cx<'_>) -> Result<Bdd, Error> {
+    let mut outside = Vec::new();
+    let fields: Vec<(Vec<Bit>, Vec<Key>)> = cx
+        .model
+        .layout
+        .values()
+        .filter_map(|leaf| Some((leaf.bits.clone(), leaf.choices.clone()?)))
+        .collect();
+    for (bits, choices) in fields {
+        let mut currents = Vec::with_capacity(bits.len());
+        for bit in bits {
+            currents.push(cx.manager.current(bit)?);
+        }
+        for (code, key) in choices.iter().enumerate() {
+            if key.is_padding() {
+                let code = u64::try_from(code)
+                    .map_err(|_| Error::Bug("a layout code beyond 2^64".to_owned()))?;
+                let spare = cx.manager.encoding(&currents, code)?;
+                outside.push(cx.manager.not(&spare)?);
+            }
+        }
+    }
+    cx.manager.conjunction(&outside)
+}
+
 /// The obligations of a bound model.
 #[allow(
     clippy::too_many_lines,
@@ -879,28 +905,7 @@ fn certify(
         } => items.to_vec(),
         _ => vec![expr],
     };
-    let mut outside = Vec::new();
-    let fields: Vec<(Vec<Bit>, Vec<Key>)> = cx
-        .model
-        .layout
-        .values()
-        .filter_map(|leaf| Some((leaf.bits.clone(), leaf.choices.clone()?)))
-        .collect();
-    for (bits, choices) in fields {
-        let mut currents = Vec::with_capacity(bits.len());
-        for bit in bits {
-            currents.push(cx.manager.current(bit)?);
-        }
-        for (code, key) in choices.iter().enumerate() {
-            if key.is_padding() {
-                let code = u64::try_from(code)
-                    .map_err(|_| Error::Bug("a layout code beyond 2^64".to_owned()))?;
-                let spare = cx.manager.encoding(&currents, code)?;
-                outside.push(cx.manager.not(&spare)?);
-            }
-        }
-    }
-    let domain = cx.manager.conjunction(&outside)?;
+    let domain = encoded(cx)?;
     // TLC reads a conjunct only where the ones before it hold, so a partial
     // operator that fails elsewhere is not an error.
     let mut clauses = Vec::with_capacity(parts.len());
