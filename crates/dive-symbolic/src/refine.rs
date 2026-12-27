@@ -407,6 +407,7 @@ pub fn step(
                 return Ok(Step {
                     row,
                     finding: None,
+                    induction: None,
                     predicate: None,
                     flow: Flow::Stop(error.status()),
                 });
@@ -474,6 +475,7 @@ fn finish(
     Ok(Step {
         row,
         finding,
+        induction: None,
         predicate,
         flow: Flow::Continue,
     })

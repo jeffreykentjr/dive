@@ -131,6 +131,51 @@ fn each_strategy_writes_files_that_read_back() -> Checked {
     Ok(())
 }
 
+/// `--max-error` finds several, and each gets its own numbered files.
+#[test]
+fn every_requested_counterexample_is_written() -> Checked {
+    let folder = std::env::temp_dir().join(format!("dive-run-dir-all-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder)?;
+    std::fs::write(folder.join("Files.tla"), MODULE)?;
+    std::fs::write(folder.join("Files.cfg"), CONFIG)?;
+    let args = [
+        "check",
+        "Files.tla",
+        "--strategy",
+        "symbolic-path",
+        "--path-bound",
+        "3",
+        "--max-error",
+        "3",
+        "--run-dir",
+        "run",
+    ];
+    let done = dive(&folder, &args)?;
+    assert_eq!(done.status.code(), Some(12), "{}", text(&done));
+    let row: serde_json::Value = serde_json::from_slice(&done.stdout)?;
+    let found = row["counterexamples"].as_array().ok_or("counterexamples")?;
+    assert_eq!(found.len(), 3, "{row}");
+    assert!(row.get("run_dir_error").is_none(), "{row}");
+    // Four files for each one, and four that hold the latest.
+    let files = row["counterexample_files"].as_array().ok_or("files")?;
+    assert_eq!(files.len(), 16, "{row}");
+    assert_eq!(std::fs::read_dir(folder.join("run"))?.count(), 16);
+    for (number, trace) in ["1", "2", "3", ""]
+        .into_iter()
+        .zip(found.iter().chain(found.last()))
+    {
+        let path = format!("run/violation{number}.json");
+        let written: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(folder.join(&path))?)?;
+        assert_eq!(written, *trace, "{path}");
+        let done = dive(&folder, &["validate-trace", "Files.tla", "--trace", &path])?;
+        assert_eq!(done.status.code(), Some(0), "{path}: {}", text(&done));
+    }
+    std::fs::remove_dir_all(&folder)?;
+    Ok(())
+}
+
 /// The module's states, checked in turn: each satisfies the step before it,
 /// so a behavior through them has one state for each.
 fn replays(folder: &Path, run: &Path) -> Checked {

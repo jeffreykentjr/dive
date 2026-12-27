@@ -7,8 +7,8 @@ use crate::trace::{SpecModel, TraceDoc, TraceOptions};
 use dive_symbolic::bdd::Manager;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::named::{self, Failure, Obligation, Question};
-use dive_symbolic::{Error, InputFormat, Profile, Row, Status};
-use dive_trace::induction::{self, Failure as Claim};
+use dive_symbolic::{Error, InputFormat, Json, Profile, Row, Status};
+use dive_trace::induction::{self, Configured, Failure as Claim};
 
 pub(in crate::symbolic) fn run(
     request: &CheckRequest,
@@ -99,6 +99,91 @@ fn check(request: &CheckRequest) -> Result<(Status, Row), Error> {
     }
     watch.limits().check()?;
     Ok((status, row))
+}
+
+/// As [`show`], for a failure of the symbolic engine, if there is one.
+pub(super) fn explain_failure(
+    row: &mut Row,
+    revision: &Revision,
+    profile: Profile,
+    failure: Option<dive_symbolic::induction::Failure>,
+) {
+    let Some(failure) = failure else {
+        return;
+    };
+    let kind = match failure.obligation.as_str() {
+        dive_symbolic::induction::INIT_INCLUSION => Configured::Initiation,
+        dive_symbolic::induction::NEXT_CLOSURE => Configured::Consecution,
+        _ => Configured::Deadlock,
+    };
+    let trace = failure
+        .witness
+        .map(|trace| trace.to_json())
+        .map_err(|error| error.to_string());
+    show(row, revision, profile, kind, trace);
+}
+
+/// Adds to `row` the state or step on which an induction on all configured
+/// invariants fails, once independent replay confirms it. A failure without
+/// one keeps its verdict, and the row says why no state is shown.
+pub(super) fn show(
+    row: &mut Row,
+    revision: &Revision,
+    profile: Profile,
+    failure: Configured,
+    trace: Result<Json, String>,
+) {
+    row.insert(
+        "obligation",
+        match failure {
+            Configured::Initiation => "initiation",
+            Configured::Deadlock => "deadlock",
+            Configured::Consecution => "consecution",
+        },
+    );
+    match trace.and_then(|trace| confirmed(revision, profile, failure, trace)) {
+        Ok((broken, states)) => {
+            if let Some(name) = broken {
+                row.insert("failed_predicate", name);
+            }
+            row.insert("witness_validated", true)
+                .insert("states", states);
+        }
+        Err(reason) => {
+            row.insert("witness_validated", false)
+                .insert("witness_reason", reason);
+        }
+    }
+}
+
+/// The invariant that `trace` breaks and its states, labeled with the
+/// actions of the model.
+fn confirmed(
+    revision: &Revision,
+    profile: Profile,
+    failure: Configured,
+    trace: Json,
+) -> Result<(Option<String>, Json), String> {
+    let mut json = validate::candidate(revision, trace);
+    let options = TraceOptions {
+        compat_tlc: profile == Profile::Tlc,
+        library_paths: revision.library_paths.clone(),
+        module_paths: revision.module_paths.clone(),
+        no_deadlock: revision.no_deadlock,
+        predicates: revision.predicates.clone(),
+        ..TraceOptions::default()
+    };
+    let spec = SpecModel::load(&revision.module, &revision.config, &options)
+        .map_err(|error| error.to_string())?;
+    let mut doc = TraceDoc::from_json(&validate::to_value(&json)?)?;
+    let states = dive_trace::Trace::decode(spec.model(), &doc)
+        .map_err(|error| error.detail)?
+        .states;
+    let broken = induction::validate_configured(spec.model(), &states, failure)
+        .map_err(|reason| format!("independent replay does not confirm the state: {reason}"))?;
+    validate::label_steps(&spec, &mut doc, &mut json);
+    let states = json.get("states").cloned().ok_or("no induction states")?;
+    Ok((broken, states))
 }
 
 fn explain(
@@ -255,6 +340,62 @@ Safe == x<3
         assert!(replay(&[states[0].clone(), states[0].clone()], step).is_err());
         assert!(replay(&states[..1], Claim::Implication).is_err());
         assert!(replay(&states[1..2], Claim::Initial("Candidate")).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_failure_of_the_configured_invariants_is_replayed() -> Result<(), Box<dyn std::error::Error>>
+    {
+        use super::Configured::{Consecution, Deadlock, Initiation};
+
+        let module = r"---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Layout == x \in 0..4
+Init == x = 0
+Next == x < 3 /\ x' = x + 1
+Low == x < 3
+Con == x # 1
+====
+";
+        let load = |config: &str| {
+            SpecModel::from_source("M.tla", module, config, &TraceOptions::default())
+        };
+        let spec = load("INIT Init\nNEXT Next\nINVARIANT Layout Low\nCONSTRAINT Con\n")?;
+        let stuck = load("INIT Init\nNEXT Next\nINVARIANT Layout\n")?;
+        let unchecked = load("INIT Init\nNEXT Next\nINVARIANT Layout\nCHECK_DEADLOCK FALSE\n")?;
+        let states = |xs: &[i64]| {
+            let states: Vec<_> = xs.iter().map(|x| json!({"values": {"x": x}})).collect();
+            let doc = TraceDoc::from_json(&json!({
+                "format": "dive-trace", "version": 1, "variables": ["x"],
+                "states": states, "ending": {"kind": "behavior"}
+            }))?;
+            dive_trace::Trace::decode(spec.model(), &doc)
+                .map(|trace| trace.states)
+                .map_err(|e| e.detail)
+        };
+        let replay = |spec: &SpecModel, xs: &[i64], failure| {
+            induction::validate_configured(spec.model(), &states(xs)?, failure)
+        };
+        assert_eq!(replay(&spec, &[2, 3], Consecution)?, Some("Low".to_owned()));
+        assert_eq!(replay(&stuck, &[3], Deadlock)?, None);
+        for (spec, xs, failure) in [
+            // Both ends satisfy the invariants, or the source does not.
+            (&stuck, &[0, 1][..], Consecution),
+            (&spec, &[3, 4], Consecution),
+            // `Next` does not take the step, or a constraint excludes its source.
+            (&spec, &[0, 3], Consecution),
+            (&spec, &[1, 2], Consecution),
+            (&spec, &[2], Consecution),
+            // A successor exists, or the model does not ask.
+            (&stuck, &[2], Deadlock),
+            (&unchecked, &[3], Deadlock),
+            // No initial state, or one that breaks nothing.
+            (&spec, &[3], Initiation),
+            (&spec, &[0], Initiation),
+        ] {
+            assert!(replay(spec, xs, failure).is_err(), "{xs:?} {failure:?}");
+        }
         Ok(())
     }
 }

@@ -221,7 +221,7 @@ pub(super) fn accepted(report: &crate::trace::Report) -> Result<(), String> {
 /// Identify split actions from the concrete states. Leave the step
 /// unlabeled when no pure split predicate independently holds. A failed
 /// attempt to label a step never makes an invalid transition valid.
-fn label_steps(spec: &SpecModel, doc: &mut TraceDoc, candidate: &mut Json) {
+pub(super) fn label_steps(spec: &SpecModel, doc: &mut TraceDoc, candidate: &mut Json) {
     use dive_eval::St;
     use dive_ir::Effects;
 

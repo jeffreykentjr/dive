@@ -28,6 +28,7 @@ use crate::bdd::Manager;
 use crate::bind;
 use crate::error::{Coord, Error, require};
 use crate::formats;
+use crate::induction;
 use crate::inferred;
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
@@ -202,6 +203,9 @@ pub struct Step {
     /// A counterexample candidate. The row reports a violation only after
     /// the caller has replayed it.
     pub finding: Option<Finding>,
+    /// Why direct induction (`--prove-inductive`) failed. Its states are a
+    /// candidate that the caller replays, and they need not be reachable.
+    pub induction: Option<induction::Failure>,
     /// The bytes of the predicate file to publish.
     pub predicate: Option<Vec<u8>>,
     /// Whether the session takes another revision.
@@ -389,6 +393,7 @@ impl Session {
         Ok(Step {
             row,
             finding,
+            induction: None,
             predicate: None,
             flow: Flow::Continue,
         })
@@ -558,6 +563,7 @@ impl Session {
         };
 
         if options.verify_predicate.is_some() || inductive {
+            let mut shown = None;
             let (failed, authorized) = match &mut current {
                 Current::Whole(model) => {
                     let predicate = options.verify_predicate.as_deref().ok_or_else(|| {
@@ -574,7 +580,12 @@ impl Session {
                         &*bound.dialect,
                         &self.limits,
                     );
-                    let failed = predicate::step(&mut cx, options.verify_predicate.as_deref())?;
+                    let failed = if options.verify_predicate.is_some() {
+                        predicate::step(&mut cx, options.verify_predicate.as_deref())?
+                    } else {
+                        shown = predicate::inductive(&mut cx)?;
+                        shown.as_ref().map(|failure| failure.obligation.clone())
+                    };
                     (failed, None)
                 }
             };
@@ -608,6 +619,7 @@ impl Session {
             return Ok(Step {
                 row,
                 finding: None,
+                induction: shown,
                 predicate: None,
                 flow,
             });
@@ -702,6 +714,7 @@ impl Session {
         Ok(Step {
             row,
             finding,
+            induction: None,
             predicate,
             flow,
         })

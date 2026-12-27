@@ -422,6 +422,7 @@ pub fn step(
             return Ok(Step {
                 row,
                 finding: finding(trace, violated),
+                induction: None,
                 predicate: None,
                 flow: Flow::Stop(verdict),
             });
@@ -464,6 +465,7 @@ pub fn step(
                     return Ok(Step {
                         row,
                         finding: Some(Finding { trace, first }),
+                        induction: None,
                         predicate: None,
                         flow: Flow::Stop(Status::Violation),
                     });
@@ -534,6 +536,7 @@ pub fn step(
     Ok(Step {
         row,
         finding: finding(trace, violated),
+        induction: None,
         predicate,
         flow: refused.map_or(Flow::Continue, Flow::Stop),
     })

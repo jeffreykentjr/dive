@@ -446,13 +446,24 @@ pub fn load_signed(
 ///
 /// As [`load`] for the file, and as [`induction::verify`].
 pub fn step(cx: &mut Cx<'_>, verify: Option<&[u8]>) -> Result<Option<String>, Error> {
-    let states = match verify {
-        Some(bytes) => load(cx, bytes)?,
-        None => cx
-            .manager
-            .conjunction(cx.model.properties.iter().map(|(_, property)| property))?,
+    let Some(bytes) = verify else {
+        return Ok(inductive(cx)?.map(|failure| failure.obligation));
     };
+    let states = load(cx, bytes)?;
     induction::verify(cx, &states)
+}
+
+/// `--prove-inductive`: checks the conjunction of the configured invariants
+/// for induction and returns what fails, with a state or step that shows it.
+///
+/// # Errors
+///
+/// As [`induction::verify`].
+pub fn inductive(cx: &mut Cx<'_>) -> Result<Option<induction::Failure>, Error> {
+    let states = cx
+        .manager
+        .conjunction(cx.model.properties.iter().map(|(_, property)| property))?;
+    induction::diagnose(cx, &states)
 }
 
 /// The text of a file as `json.loads` decodes bytes:

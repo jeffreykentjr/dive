@@ -85,38 +85,68 @@ impl RunDir {
         })
     }
 
-    /// Writes the files of the counterexample `row` reports, if it reports
-    /// one, and names them in it. A write that fails is named in the row and
-    /// leaves the verdict as it is.
+    /// Writes the files of each counterexample `row` reports and names them
+    /// in it. A write that fails is named in the row and leaves the verdict as
+    /// it is.
     pub(super) fn record(&mut self, request: &CheckRequest, row: &mut Row) {
         if row.get("trace_validated") != Some(&Json::from(true)) {
             return;
         }
-        match self.write(request, row) {
-            Ok(Some(names)) => {
-                let names = names.into_iter().map(Json::from).collect();
-                row.insert("counterexample_files", Json::Array(names));
-            }
-            Ok(None) => {}
-            Err(reason) => {
-                row.insert("run_dir_error", reason);
-            }
+        let mut names = Vec::new();
+        if let Err(reason) = self.write_all(request, row, &mut names) {
+            row.insert("run_dir_error", reason);
+        }
+        if !names.is_empty() {
+            let names = names.into_iter().map(Json::from).collect();
+            row.insert("counterexample_files", Json::Array(names));
         }
     }
 
-    fn write(&mut self, request: &CheckRequest, row: &Row) -> Result<Option<Vec<String>>, String> {
-        let trace = match (row.get("trace"), row.get("trace_file")) {
-            (Some(trace), _) => validate::to_value(trace)?,
-            (None, Some(Json::Str(path))) => {
+    /// Writes every counterexample of `row`, adding the path of each file to
+    /// `names` once.
+    fn write_all(
+        &mut self,
+        request: &CheckRequest,
+        row: &Row,
+        names: &mut Vec<String>,
+    ) -> Result<(), String> {
+        let traces = match (
+            row.get("counterexamples"),
+            row.get("trace"),
+            row.get("trace_file"),
+        ) {
+            // `--max-error`: the row's `trace` is the first of these.
+            (Some(Json::Array(found)), _, _) if !found.is_empty() => found
+                .iter()
+                .map(validate::to_value)
+                .collect::<Result<_, _>>()?,
+            (_, Some(trace), _) => vec![validate::to_value(trace)?],
+            (_, None, Some(Json::Str(path))) => {
                 let bytes = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
-                serde_json::from_slice(&bytes).map_err(|error| format!("{path}: {error}"))?
+                vec![serde_json::from_slice(&bytes).map_err(|error| format!("{path}: {error}"))?]
             }
-            _ => return Ok(None),
+            _ => return Ok(()),
         };
-        // Several rows may report one counterexample.
-        if self.written.contains(&trace) {
-            return Ok(None);
+        for trace in traces {
+            // Several rows may report one counterexample.
+            if self.written.contains(&trace) {
+                continue;
+            }
+            for name in self.write(request, row, trace)? {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
         }
+        Ok(())
+    }
+
+    fn write(
+        &mut self,
+        request: &CheckRequest,
+        row: &Row,
+        trace: J,
+    ) -> Result<Vec<String>, String> {
         let revision = row_revision(request, row)?;
         let doc = TraceDoc::from_json(&trace)?;
         let names = Interner::new();
@@ -147,7 +177,7 @@ impl RunDir {
             }
         }
         self.written.push(trace);
-        Ok(Some(written))
+        Ok(written)
     }
 }
 

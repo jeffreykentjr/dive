@@ -111,6 +111,24 @@ impl Check<'_> {
             }
             Verdict::Unknown(reason) => inconclusive(row, &reason),
             Verdict::Counterexample(at) => {
+                use dive_trace::induction::Configured;
+
+                let (kind, ending) = match step.checks.get(at).map(|check| &check.question) {
+                    Some(Question::Deadlock) => (Configured::Deadlock, Ending::Deadlock),
+                    Some(Question::Violation(name)) => (
+                        Configured::Consecution,
+                        Ending::Invariant { name: name.clone() },
+                    ),
+                    _ => return Err(Error::Bug("smt: a missing check".to_owned())),
+                };
+                // The answer is known. Failing to read a state for it, or
+                // running out of time there, leaves the verdict as it is.
+                let trace = self
+                    .states(&step, at, ending)
+                    .unwrap_or_else(|error| Err(error.to_string()))
+                    .map(|trace| trace.to_json());
+                let profile = self.request.profile();
+                super::induction::show(&mut row, self.revision, profile, kind, trace);
                 let reason = match step.checks.get(at).map(|check| &check.question) {
                     Some(Question::Deadlock) => "a state satisfying the invariants can have no \
                          successor; strengthen them or check for deadlock another way"
@@ -163,44 +181,32 @@ impl Check<'_> {
         Ok(None)
     }
 
-    /// Reads the states of the counterexample at check `at`, replays them
-    /// and reports them.
-    fn counterexample(
+    /// The states behind check `at` as the solver gives them, or why it gives
+    /// none that replay can read.
+    fn states(
         &self,
-        mut row: Row,
         obligations: &Obligations,
         at: usize,
-    ) -> Result<(Row, Status), Error> {
-        let bug = |what: &str| Error::Bug(format!("smt: {what}"));
+        ending: Ending,
+    ) -> Result<Result<Trace, String>, Error> {
         let script = obligations
             .witness_script(at)
-            .ok_or_else(|| bug("no transcript for a counterexample"))?;
+            .ok_or_else(|| Error::Bug("smt: no transcript for a counterexample".to_owned()))?;
         let reply = self.solver.solve(&script, self.limits)?;
         let Some(states) = obligations.witness(at, &reply.text) else {
-            return Ok(inconclusive(
-                row,
-                "the solver found a counterexample and returned no states for it",
+            return Ok(Err(
+                "the solver found a counterexample and returned no states for it".to_owned(),
             ));
         };
         if states.iter().flatten().any(beyond_64_bits) {
-            return Ok(inconclusive(
-                row,
+            return Ok(Err(
                 "the solver found a counterexample with an integer beyond 64 bits, which \
-                 trace replay does not read",
+                 trace replay does not read"
+                    .to_owned(),
             ));
         }
-        let check = obligations
-            .checks
-            .get(at)
-            .ok_or_else(|| bug("a missing check"))?;
-        let ending = match &check.question {
-            Question::Violation(name) => Ending::Invariant { name: name.clone() },
-            Question::Deadlock => Ending::Deadlock,
-            Question::Fault => return Err(bug("a fault reported as a counterexample")),
-        };
         let variables: Vec<String> = self.system.vars.iter().map(|v| v.name.clone()).collect();
-        let verdict = ending.verdict();
-        let trace = Trace {
+        Ok(Ok(Trace {
             states: states
                 .iter()
                 .map(|state| {
@@ -213,6 +219,31 @@ impl Check<'_> {
                 .collect(),
             variables,
             ending,
+        }))
+    }
+
+    /// Reads the states of the counterexample at check `at`, replays them
+    /// and reports them.
+    fn counterexample(
+        &self,
+        mut row: Row,
+        obligations: &Obligations,
+        at: usize,
+    ) -> Result<(Row, Status), Error> {
+        let bug = |what: &str| Error::Bug(format!("smt: {what}"));
+        let check = obligations
+            .checks
+            .get(at)
+            .ok_or_else(|| bug("a missing check"))?;
+        let ending = match &check.question {
+            Question::Violation(name) => Ending::Invariant { name: name.clone() },
+            Question::Deadlock => Ending::Deadlock,
+            Question::Fault => return Err(bug("a fault reported as a counterexample")),
+        };
+        let verdict = ending.verdict();
+        let trace = match self.states(obligations, at, ending)? {
+            Ok(trace) => trace,
+            Err(reason) => return Ok(inconclusive(row, &reason)),
         };
         let mut trace = validate::candidate(self.revision, trace.to_json());
         if let Some(reason) = self.replay(&row, &mut trace)? {
