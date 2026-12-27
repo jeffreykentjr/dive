@@ -24,8 +24,9 @@
 //!   inputs, so `P(Succ)!ExistsPath(m, n)` is kept for each `Succ`
 //!   (`MCReachabilityTestRandomGraphs`);
 //! - the evaluation runs in the default profile (canonical sets, so a value
-//!   carries no normalization history), outside diagnostics and
-//!   foreign cache domains.
+//!   carries no normalization history), outside diagnostics, foreign cache
+//!   domains and assumed readings of an unspecified comparison (ADR 0172):
+//!   a result under one reading says nothing about the next.
 //!
 //! Inputs match by identity (a scalar's value, a compound value's
 //! allocation), never by equality, so `1..3` and `{1, 2, 3}` stay apart.
@@ -170,6 +171,7 @@ impl Core {
             || st.is(control::DIAGNOSTIC)
             || self.opts.comparisons != Comparisons::Tla
             || self.expression_cache() != 0
+            || crate::eq3::reading_active()
         {
             return None;
         }
