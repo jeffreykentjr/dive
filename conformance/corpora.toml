@@ -872,6 +872,13 @@ path = "conformance/corpus/except-key-shapes"
 license = "MIT"
 layout = "examples-manifest"
 
+# EXCEPT at a key of every kind on the empty function (#2509).
+[[corpus]]
+id = "except-empty-function"
+path = "conformance/corpus/except-empty-function"
+license = "MIT"
+layout = "examples-manifest"
+
 # EXCEPT at an untyped model value on a record and a tuple (#2167).
 [[corpus]]
 id = "except-model-key"

@@ -3212,6 +3212,12 @@ impl Core {
         match f {
             Ev::F(lf) => self.select_lazy(lf, arg),
             Ev::V(Value::Fcn(fv)) => {
+                // No key is in an empty domain, whatever its kind. TLC stops
+                // where the function is a tuple or its domain an interval
+                // (D-078).
+                if fv.is_empty() {
+                    return Ok(None);
+                }
                 if let Some(t) = fv.as_tuple() {
                     // A trace may update a tuple at an untyped model
                     // value. No position has that key (D-070).
