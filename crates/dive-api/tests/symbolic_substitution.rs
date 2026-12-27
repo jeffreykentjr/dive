@@ -383,3 +383,176 @@ fn substitutions_overflow_in_the_tlc_profile_as_core_does() -> Checked {
     );
     Ok(())
 }
+
+/// `Next` is enabled in every state, since the level is never 0 there. Core
+/// and TLC find `x = 2`. Read once at start-up the constant would be FALSE.
+const LEVEL: &str = "---- MODULE Level ----
+EXTENDS Integers, TLC
+CONSTANT C
+VARIABLE x
+Direct == TLCGet(\"level\") > 0
+Below == TLCGet(\"level\") < 2
+Through == Direct
+TypeOK == x \\in 0..2
+Init == x = 0
+Next == C /\\ x' = (x + 1) % 3
+Small == x < 2
+====
+";
+
+#[test]
+fn a_constant_that_reads_the_level_is_refused() -> Checked {
+    let folder = folder("level", &[])?;
+    std::fs::write(folder.0.join("Level.tla"), LEVEL)?;
+    for (target, verdict) in [
+        ("Direct", "invariant-violation"),
+        ("Through", "invariant-violation"),
+        ("Below", "success"),
+    ] {
+        let config = format!("{target}.cfg");
+        std::fs::write(
+            folder.0.join(&config),
+            format!(
+                "CONSTANT C <- {target}\nINIT Init\nNEXT Next\nINVARIANT TypeOK\n\
+                 INVARIANT Small\nCHECK_DEADLOCK FALSE\n"
+            ),
+        )?;
+        for profile in [Profile::Default, Profile::Tlc] {
+            let core = core_in(&folder.0, "Level.tla", &config, profile)?;
+            assert_eq!(core["verdict"], verdict, "{core}");
+            for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+                let mut request = symbolic_in(&folder.0, "Level.tla", &config, profile);
+                request.strategy = strategy;
+                let (status, row) = run(&request)?;
+                assert_eq!(status, Status::Unsupported, "{target}: {row:?}");
+                assert!(
+                    row.get("reason")
+                        .and_then(Json::as_str)
+                        .is_some_and(|reason| reason.contains("constant substitution C <- ")),
+                    "{row:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Definitions that read the level only through an operator argument. The
+/// binder's level bound, which is TLC's, takes them for constants.
+const LEVEL_ARGUMENT: &str = "---- MODULE LevelArgument ----
+EXTENDS Integers, TLC
+CONSTANT C
+VARIABLE x
+ApplyTo(F(_), k) == F(k)
+Mid(G(_), k) == ApplyTo(G, k)
+Above(k) == TLCGet(\"level\") > 0
+Early(k) == TLCGet(\"level\") < 3
+Get(k) == TLCGet(k)
+Fixed(k) == k > 0
+Named == ApplyTo(Above, 1)
+Lambda == ApplyTo(LAMBDA k : TLCGet(\"level\") > 0, 1)
+Nested == Mid(Above, 1)
+Local == LET Q(k) == TLCGet(\"level\") > 0 IN ApplyTo(Q, 1)
+Key == ApplyTo(Get, \"level\") > 0
+Soon == ApplyTo(Early, 1)
+Always1 == ApplyTo(Fixed, 1)
+Through == Named
+Table[i \\in 0..1] == ApplyTo(Above, i)
+---- MODULE Inner ----
+Of(F(_)) == F(1)
+====
+I == INSTANCE Inner
+Outside == I!Of(Above)
+TypeOK == x \\in 0..2
+Init == x = 0
+Step == x' = (x + 1) % 3
+NextConstant == C /\\ Step
+NextNamed == Named /\\ Step
+NextLambda == Lambda /\\ Step
+NextNested == Nested /\\ Step
+NextLocal == Local /\\ Step
+NextKey == Key /\\ Step
+NextSoon == Soon /\\ Step
+NextFixed == Always1 /\\ Step
+NextTable == Table[1] /\\ Step
+NextOutside == Outside /\\ Step
+Small == x < 2
+====
+";
+
+#[test]
+fn a_level_read_through_an_operator_argument_is_not_a_constant() -> Checked {
+    let folder = folder("level-argument", &[])?;
+    std::fs::write(folder.0.join("LevelArgument.tla"), LEVEL_ARGUMENT)?;
+    // The verdict and the number of states. `Soon` is true at levels 1 and 2:
+    // both steps are taken, and as an invariant it fails at level 3, where
+    // TLC keeps the value of level 1 (D-086).
+    let small = |next: &str, target: &str| {
+        (
+            format!("{next}-{target}"),
+            format!("CONSTANT C <- {target}\nNEXT {next}\nINVARIANT Small\n"),
+        )
+    };
+    let mut cases = Vec::new();
+    for target in [
+        "Named", "Lambda", "Nested", "Local", "Key", "Soon", "Always1", "Through", "Outside",
+    ] {
+        cases.push(small("NextConstant", target));
+    }
+    for next in [
+        "NextNamed",
+        "NextLambda",
+        "NextNested",
+        "NextLocal",
+        "NextKey",
+        "NextSoon",
+        "NextFixed",
+        "NextTable",
+        "NextOutside",
+    ] {
+        cases.push(small(next, "Always1"));
+    }
+    for invariant in ["Soon", "C"] {
+        cases.push((
+            format!("Invariant-{invariant}"),
+            format!("CONSTANT C <- Soon\nNEXT Step\nINVARIANT {invariant}\n"),
+        ));
+    }
+    for role in ["CONSTRAINT", "ACTION_CONSTRAINT"] {
+        cases.push((
+            role.to_owned(),
+            format!("CONSTANT C <- Through\nNEXT Step\n{role} C\nINVARIANT Small\n"),
+        ));
+    }
+    let mut wrong = Vec::new();
+    for (name, text) in cases {
+        let config = format!("{name}.cfg");
+        std::fs::write(
+            folder.0.join(&config),
+            format!("{text}INIT Init\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n"),
+        )?;
+        for profile in [Profile::Default, Profile::Tlc] {
+            let core = core_in(&folder.0, "LevelArgument.tla", &config, profile)?;
+            // Core refuses `TLCGet` of a key that is not a literal, and in the
+            // body of a function.
+            let right = if name.contains("Key") || name.contains("Table") {
+                core["verdict"] == "unsupported"
+            } else {
+                core["verdict"] == "invariant-violation" && core["statistics"]["distinct"] == 3
+            };
+            if !right {
+                wrong.push(format!("core {name}: {core}"));
+            }
+            for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+                let mut request = symbolic_in(&folder.0, "LevelArgument.tla", &config, profile);
+                request.strategy = strategy;
+                let (status, row) = run(&request)?;
+                if !matches!(status, Status::Unsupported | Status::Violation) {
+                    wrong.push(format!("symbolic {name}: {status:?} {row:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}

@@ -325,6 +325,8 @@ Pure == {1, 2}
     assert!(e("Live").contains(Effects::LIVE_TLCGET));
     assert!(e("Reg").contains(Effects::LIVE_TLCGET | Effects::IMPURE));
     assert!(!e("Lvl").intersects(Effects::LIVE_TLCGET | Effects::IMPURE));
+    assert!(e("Lvl").contains(Effects::READS_LEVEL));
+    assert!(!e("UsesP").contains(Effects::READS_LEVEL));
     assert!(e("En").contains(Effects::USES_ENABLED));
     assert!(e("Tmp").contains(Effects::TEMPORAL));
     assert!(e("Open").contains(Effects::OPEN));

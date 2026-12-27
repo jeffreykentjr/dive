@@ -40,6 +40,12 @@ impl Effects {
     /// bound; `dive-model` completes the analysis. (An operator parameter
     /// is analyzed as every operator passed as an argument anywhere.)
     pub const OPEN: Effects = Effects(32);
+    /// Reads `TLCGet("level")`, `TLCGet` of a key that is not a literal, or
+    /// `TLCGetOrDefault`.
+    /// The level is the same for every worker, so reading it is not
+    /// [`Effects::LIVE_TLCGET`], but it differs between the states of one
+    /// run: what reads it has no single value.
+    pub const READS_LEVEL: Effects = Effects(64);
 
     /// Whether every flag of `other` is set.
     #[must_use]
@@ -55,13 +61,13 @@ impl Effects {
 
     /// The union.
     #[must_use]
-    pub fn union(self, other: Effects) -> Effects {
+    pub const fn union(self, other: Effects) -> Effects {
         Effects(self.0 | other.0)
     }
 
     /// The flags that say evaluation acts on the host or reads its state.
     pub(crate) fn host(self) -> Effects {
-        Effects(self.0 & (Effects::IMPURE.0 | Effects::LIVE_TLCGET.0))
+        Effects(self.0 & (Effects::IMPURE.0 | Effects::LIVE_TLCGET.0 | Effects::READS_LEVEL.0))
     }
 
     /// Without the flags of `other`.
@@ -92,6 +98,7 @@ impl Effects {
             (Effects::USES_ENABLED, "uses_enabled"),
             (Effects::TEMPORAL, "temporal"),
             (Effects::OPEN, "open"),
+            (Effects::READS_LEVEL, "reads_level"),
         ];
         all.iter()
             .filter(|(f, _)| self.contains(*f))

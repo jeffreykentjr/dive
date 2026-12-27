@@ -1263,3 +1263,10 @@ id = "instance-renamed-fairness"
 path = "conformance/corpus/instance-renamed-fairness"
 license = "MIT"
 layout = "examples-manifest"
+
+# TLCGet("level") read through an operator argument (D-086).
+[[corpus]]
+id = "level-operator-argument"
+path = "conformance/corpus/level-operator-argument"
+license = "MIT"
+layout = "examples-manifest"
