@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "kind": "apalache-query",
+  "oracle": "apalache-3fd4af603",
+  "query": {
+    "corpus": "apalache-probes",
+    "module": "specs/TCommitMutant.tla",
+    "name": "bounded",
+    "kind": "bounded",
+    "length": 6,
+    "local_config": "configs/probe-TCommit.cfg",
+    "invariants": [
+      "TypeOK",
+      "Consistent"
+    ],
+    "temporal": [],
+    "safety": [],
+    "expect": "violation"
+  },
+  "verdict": "violation",
+  "answers": [
+    {
+      "asked": {
+        "name": "bounded",
+        "init": null,
+        "next": null,
+        "cinit": null,
+        "invariants": [
+          "TypeOK",
+          "Consistent"
+        ],
+        "temporal": [],
+        "length": 6
+      },
+      "verdict": "violation",
+      "violation_length": 5,
+      "violated": [
+        "Consistent"
+      ]
+    }
+  ],
+  "provenance": {
+    "upstream_commit": "3fd4af603d66fa62319b15de1063fca66e140f3b",
+    "jar_sha256": "6cc0fe5419d87606954faaf4d60931e7476195218fd6bba99399b7e02c208981",
+    "corpus_commit": "sha256:a1e76f0311ec95be29ab9269cf611a54cfe75652a554bdd046aace1479747bf0",
+    "config_sha256": "797c1a84c64b2bb2ec7304c615919187d45df9d7e40e542767e004f518d8d053",
+    "reason": "the probe corpus gained the proof models",
+    "generator": "dive-conformance 0.3.0",
+    "generated_at": "2026-12-27T11:44:17Z"
+  }
+}

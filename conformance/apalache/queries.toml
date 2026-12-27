@@ -96,24 +96,38 @@ cinit = "ConstInit"
 invariants = ["Inv"]
 expect = "violation"
 
+# TLC goldens of the same models say what stuttering changes: under it `holds`
+# is violated and `safe` is not.
+
 [[query]]
-corpus = "apalache-probes"
-module = "specs/Lasso.tla"
+corpus = "apalache-temporal"
+module = "specifications/Lasso/Lasso.tla"
 name = "holds"
-mask = "INIT and NEXT allow stuttering, so <>(x = 2) is false: pinned TLC exits 13 with a stuttering counterexample; Apalache follows Next only"
+config = "specifications/Lasso/LassoHolds.cfg"
 kind = "temporal"
 length = 8
 temporal = ["ReachesTwo"]
 expect = "no-error"
 
 [[query]]
-corpus = "apalache-probes"
-module = "specs/Lasso.tla"
+corpus = "apalache-temporal"
+module = "specifications/Lasso/Lasso.tla"
 name = "violated"
+config = "specifications/Lasso/LassoViolated.cfg"
 kind = "temporal"
 length = 8
 temporal = ["StaysZero"]
 expect = "violation"
+
+[[query]]
+corpus = "apalache-temporal"
+module = "specifications/Lasso/Lasso.tla"
+name = "safe"
+config = "specifications/Lasso/LassoSafe.cfg"
+kind = "temporal"
+length = 8
+temporal = ["StaysSmall"]
+expect = "no-error"
 
 [[query]]
 corpus = "apalache-probes"
@@ -123,6 +137,87 @@ local_config = "configs/probe-Generated-bounded.cfg"
 kind = "bounded"
 length = 1
 invariants = ["Inv"]
+expect = "violation"
+
+# The models of the proof tests, from conformance/corpus/symbolic-smt and
+# symbolic-whole-proof, with the types Apalache needs. WholeProof is safe but
+# not inductive: a phase no execution reaches steps outside TypeOK. Every
+# execution of TCommit ends after six steps.
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/TCommit.tla"
+name = "bounded"
+local_config = "configs/probe-TCommit.cfg"
+kind = "bounded"
+length = 6
+invariants = ["TypeOK", "Consistent"]
+expect = "no-error"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/TCommit.tla"
+name = "inductive"
+local_config = "configs/probe-TCommit.cfg"
+kind = "inductive"
+step_init = "IndInit"
+invariants = ["TypeOK", "Consistent"]
+expect = "no-error"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/TCommitMutant.tla"
+name = "bounded"
+local_config = "configs/probe-TCommit.cfg"
+kind = "bounded"
+length = 6
+invariants = ["TypeOK", "Consistent"]
+expect = "violation"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/TCommitMutant.tla"
+name = "inductive"
+local_config = "configs/probe-TCommit.cfg"
+kind = "inductive"
+step_init = "IndInit"
+invariants = ["TypeOK", "Consistent"]
+expect = "violation"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/WholeProof.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK", "Safety"]
+expect = "no-error"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/WholeProof.tla"
+name = "inductive"
+kind = "inductive"
+step_init = "IndInit"
+invariants = ["TypeOK", "Safety"]
+expect = "violation"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/WholeProofBad.tla"
+name = "bounded"
+kind = "bounded"
+length = 10
+invariants = ["TypeOK", "Safety"]
+expect = "violation"
+
+[[query]]
+corpus = "apalache-probes"
+module = "specs/WholeProofBad.tla"
+name = "inductive"
+kind = "inductive"
+step_init = "IndInit"
+invariants = ["TypeOK", "Safety"]
 expect = "violation"
 
 [[query]]

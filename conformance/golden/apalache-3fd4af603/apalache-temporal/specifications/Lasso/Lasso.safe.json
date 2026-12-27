@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "kind": "apalache-query",
+  "oracle": "apalache-3fd4af603",
+  "query": {
+    "corpus": "apalache-temporal",
+    "module": "specifications/Lasso/Lasso.tla",
+    "name": "safe",
+    "kind": "temporal",
+    "length": 8,
+    "config": "specifications/Lasso/LassoSafe.cfg",
+    "invariants": [],
+    "temporal": [
+      "StaysSmall"
+    ],
+    "safety": [],
+    "expect": "no-error"
+  },
+  "verdict": "no-error",
+  "answers": [
+    {
+      "asked": {
+        "name": "temporal",
+        "init": null,
+        "next": null,
+        "cinit": null,
+        "invariants": [],
+        "temporal": [
+          "StaysSmall"
+        ],
+        "length": 8
+      },
+      "verdict": "no-error"
+    }
+  ],
+  "provenance": {
+    "upstream_commit": "3fd4af603d66fa62319b15de1063fca66e140f3b",
+    "jar_sha256": "6cc0fe5419d87606954faaf4d60931e7476195218fd6bba99399b7e02c208981",
+    "corpus_commit": "sha256:0031aa560c3b21a4083272ebc4b8ef3d3357b887cac57362ba37accec06f7afa",
+    "reason": "the probe corpus gained the proof models",
+    "generator": "dive-conformance 0.3.0",
+    "generated_at": "2026-12-27T11:44:06Z"
+  }
+}

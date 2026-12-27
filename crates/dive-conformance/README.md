@@ -176,11 +176,13 @@ Grading never counts what Apalache does not decide:
 - A cfg with `CONSTRAINT` or `ACTION_CONSTRAINT`, which Apalache ignores, is
   rejected. So is `PROPERTY` outside a temporal query.
 - Temporal queries follow `Next` only: no fairness, and stuttering only where
-  `Next` allows it. TLC and dive allow stuttering, so `Lasso@holds` carries
-  `mask`: TLC also reports its property violated.
-- A liveness violation agrees when Apalache also finds one, the exit code is
-  right, the harness replays dive's behavior, and every property it violates was
-  asked. Its length is not compared: valid lassos differ.
+  `Next` allows it.
+- A liveness violation counts when the exit code is right, the harness replays
+  dive's behavior, and every property it violates was asked. It agrees when
+  Apalache also finds one; its length is not compared, because valid lassos
+  differ. TLC and dive allow stuttering, so where Apalache finds none, it is
+  `masked` if the TLC golden of the same model reports it, and a disagreement
+  otherwise.
 - A timeout, a crash or an SMT timeout (Apalache then assumes the invariant
   holds) writes no golden.
 - Apalache and TLC share apalache#3477: unequal function sets with empty
@@ -270,6 +272,7 @@ is not reinterpreted by this feature.
 - `symbolic-quantified-guard` (`conformance/corpus/symbolic-quantified-guard/`, `examples-manifest` layout): guards with several paths. Run it with `--corpus symbolic-quantified-guard --tier all`.
 - `symbolic-reached-errors` (`conformance/corpus/symbolic-reached-errors/`, `examples-manifest` layout) checks reached evaluation errors and a skipped division. Run it with `--corpus symbolic-reached-errors --tier all`.
 - `symbolic-record-store` (`conformance/corpus/symbolic-record-store/`, `examples-manifest` layout): chosen records stored in a function of records. Run it with `--corpus symbolic-record-store --tier all`.
+- `apalache-temporal` (`conformance/corpus/apalache-temporal/`, `examples-manifest` layout) holds the temporal models that are also asked of Apalache. Run it with `--corpus apalache-temporal --tier all`.
 - `symbolic-whole-proof` (`conformance/corpus/symbolic-whole-proof/`, `examples-manifest` layout) checks a record transition and a faulty edit against TLC. Run it with `--corpus symbolic-whole-proof --tier all`.
 - `symbolic-nested-specification` (`conformance/corpus/symbolic-nested-specification/`, `examples-manifest` layout): a `SPECIFICATION` that names other definitions. Run it with `--corpus symbolic-nested-specification --tier all`.
 - `symbolic-action-partials` (`conformance/corpus/symbolic-action-partials/`, `examples-manifest` layout) checks when an action constraint is read and which excluded successors still violate an invariant. Run it with `--corpus symbolic-action-partials --tier all`.

@@ -1055,6 +1055,13 @@ path = "conformance/corpus/symbolic-smt"
 license = "MIT"
 layout = "examples-manifest"
 
+# Temporal questions also asked of Apalache, which does not consider stuttering.
+[[corpus]]
+id = "apalache-temporal"
+path = "conformance/corpus/apalache-temporal"
+license = "MIT"
+layout = "examples-manifest"
+
 # Formulas over all of Nat, which TLC cannot enumerate and the SMT strategy
 # can decide (D-077), graded by scripts/symbolic/smt-differential.py.
 [[corpus]]
