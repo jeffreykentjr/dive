@@ -84,6 +84,14 @@ pub(crate) enum Item {
     Frame(u32),
 }
 
+/// A conjunct that assigns nothing: its generator, or its boolean form once
+/// every variable is assigned.
+#[derive(Clone, Copy, Debug)]
+enum Test {
+    Node(G),
+    Bool(P),
+}
+
 /// A node of the continuation stack.
 #[derive(Clone, Copy, Debug)]
 pub struct ContNode {
@@ -302,7 +310,13 @@ impl Machine {
                     if !self.plain(code, g) {
                         return self.gen_node(code, g, c.next, sink);
                     }
-                    if !self.holds(code, g, &*sink)? {
+                    let held = match self.holds(code, g, &*sink) {
+                        Err(e) if crate::eq3::is_open(&e) => {
+                            self.run_holds(code, Test::Node(g), c.next, e, &*sink)?
+                        }
+                        r => r?,
+                    };
+                    if !held {
                         return Ok(());
                     }
                 }
@@ -350,6 +364,78 @@ impl Machine {
             }
             acts = c.next;
         }
+    }
+
+    /// Whether the open test `first` and the tests that directly follow it
+    /// in `acts` hold together. They are one test, strong-Kleene in its
+    /// conjuncts (ADR 0172), however the source groups them: a false one
+    /// decides it whatever `error`, `first`'s, leaves open.
+    #[cold]
+    #[inline(never)]
+    fn run_holds(
+        &mut self,
+        code: &Code,
+        first: Test,
+        acts: u32,
+        error: Error,
+        sink: &dyn Sink,
+    ) -> Result<bool, Error> {
+        if !self.kleene() || sink.constructive() {
+            return Err(error);
+        }
+        let mut run = vec![first];
+        let mut next = acts;
+        while let Some(&ContNode {
+            item: Item::Conj(g, p),
+            next: rest,
+        }) = self.conts.get(next as usize)
+        {
+            if matches!(first, Test::Bool(_)) {
+                run.push(Test::Bool(p));
+            } else if !self.leading_tests(code, g, &mut run) {
+                break;
+            }
+            next = rest;
+        }
+        let error = if run.len() == 1 {
+            error
+        } else {
+            match self.all_hold(code, &run, sink) {
+                Err(e) if crate::eq3::is_open(&e) => e,
+                r => return r,
+            }
+        };
+        self.settle_jointly(error, |m| m.all_hold(code, &run, sink), |_, b| shown(b))
+    }
+
+    /// Adds the tests `g` starts with to `run`. Returns whether `g` is
+    /// nothing else.
+    fn leading_tests(&self, code: &Code, g: G, run: &mut Vec<Test>) -> bool {
+        if self.plain(code, g) {
+            run.push(Test::Node(g));
+            return true;
+        }
+        match code.gnodes.get(g as usize) {
+            Some(GNode::Conj(items)) => items
+                .iter()
+                .all(|&(gi, _)| self.leading_tests(code, gi, run)),
+            _ => false,
+        }
+    }
+
+    /// The strong-Kleene conjunction of `run`.
+    fn all_hold(&mut self, code: &Code, run: &[Test], sink: &dyn Sink) -> Result<bool, Error> {
+        let mut open = Open::default();
+        for &test in run {
+            let held = self.kleene_try(&mut open, |m| match test {
+                Test::Node(g) => m.holds(code, g, sink),
+                Test::Bool(p) => m.eval_bool(code, p),
+            })?;
+            if held == Some(false) {
+                return Ok(false);
+            }
+        }
+        open.error().map_or(Ok(true), Err)
     }
 
     /// Whether no item is pending from `acts` on.
@@ -577,7 +663,13 @@ impl Machine {
             };
             match c.item {
                 Item::Conj(_, p) => {
-                    if !self.eval_bool(code, p)? {
+                    let held = match self.eval_bool(code, p) {
+                        Err(e) if crate::eq3::is_open(&e) => {
+                            self.run_holds(code, Test::Bool(p), c.next, e, &*sink)?
+                        }
+                        r => r?,
+                    };
+                    if !held {
                         return Ok(());
                     }
                 }
@@ -779,8 +871,8 @@ impl Machine {
         // does not stop the action when the others decide the test.
         if self.kleene() && !sink.constructive() && self.plain(code, g) {
             let held = match self.holds(code, g, &*sink) {
-                Err(e) if crate::eq3::is_open(&e) && !crate::eq3::reading_active() => {
-                    self.settle_jointly(e, |m| m.holds(code, g, &*sink), |_, b| shown(b))?
+                Err(e) if crate::eq3::is_open(&e) => {
+                    self.run_holds(code, Test::Node(g), acts, e, &*sink)?
                 }
                 r => r?,
             };

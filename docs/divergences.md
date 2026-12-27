@@ -1726,7 +1726,9 @@ open (`TRUE = 1`, `1 = "a"`, `<<1>> = [a |-> 1]`) stops with the
 Connectives, `IF`, `=>` and quantifiers are strong-Kleene in invariants,
 `ASSUME`, `Init` and `Next` alike: in an action, a test that assigns nothing
 is decided this way in TLC's evaluation order, and a disjunct or `\E` binding
-that holds continues as TLC's does. A result that stays open is settled
+that holds continues as TLC's does. Tests that follow each other in a
+conjunction are one test, whether the source lists or nests them. A result
+that stays open is settled
 under its *readings* (`dive_value::readings`, driven by
 `Machine::settle_jointly` and its twin in `dive-eval`): the judgment is
 evaluated again under each consistent way of deciding the open equalities it
