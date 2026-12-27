@@ -6,6 +6,9 @@
 #[path = "../support/agreed.rs"]
 mod agreed;
 
+#[path = "../support/alone.rs"]
+mod alone;
+
 #[path = "../support/core_final.rs"]
 mod core_final;
 
