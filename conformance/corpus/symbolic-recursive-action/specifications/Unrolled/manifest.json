@@ -1,0 +1,26 @@
+{
+  "sources": [
+    "docs/user/symbolic.md"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "symbolic"
+  ],
+  "modules": [
+    {
+      "path": "specifications/Unrolled/Unrolled.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/Unrolled/Unrolled.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    }
+  ]
+}

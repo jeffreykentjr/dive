@@ -192,6 +192,8 @@ mod symbolic_record_init;
 mod symbolic_record_store;
 #[path = "../symbolic_recursion.rs"]
 mod symbolic_recursion;
+#[path = "../symbolic_recursive_action.rs"]
+mod symbolic_recursive_action;
 #[path = "../symbolic_refinement.rs"]
 mod symbolic_refinement;
 #[path = "../symbolic_rejection_diagnostics.rs"]

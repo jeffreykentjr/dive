@@ -188,7 +188,7 @@ fn recurse(
     reason = "one arm per formula, in the order of the Python generator"
 )]
 pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Result<(), Error> {
-    if cx.manager.is_false(&call.guard) {
+    if cx.manager.is_false(&call.guard) || recursion_ended(cx, call)? {
         return Ok(());
     }
     let ir = cx.ir;
@@ -520,6 +520,19 @@ pub(crate) fn legal_codes(cx: &mut Cx<'_>) -> Result<Bdd, Error> {
         }
     }
     cx.manager.conjunction(&terms)
+}
+
+/// Whether a recursive action has unrolled past every state a search can
+/// reach. The guard can still hold at a padding code, where no comparison
+/// with a value does, so the base case would never be met.
+#[inline(never)]
+fn recursion_ended(cx: &mut Cx<'_>, call: &Call<'_>) -> Result<bool, Error> {
+    if call.env.unrolling.is_none() {
+        return Ok(false);
+    }
+    let legal = legal_codes(cx)?;
+    let left = cx.manager.and(&call.guard, &legal)?;
+    Ok(cx.manager.is_false(&left))
 }
 
 /// `self.branches(...)` on one arm of `IF` or `CASE` under `guard`, one
