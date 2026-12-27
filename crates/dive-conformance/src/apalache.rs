@@ -102,7 +102,7 @@ impl Mutation {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Query {
-    /// `examples` or [`PROBES`].
+    /// A pinned corpus or [`PROBES`].
     pub corpus: String,
     /// Corpus-relative module path.
     pub module: String,
@@ -198,7 +198,7 @@ impl Query {
         }
         match self.kind {
             Kind::Bounded if self.invariants.is_empty() => fail("needs invariants"),
-            Kind::Temporal if self.temporal.is_empty() => fail("needs temporal"),
+            Kind::Temporal if self.temporal.len() != 1 => fail("needs one temporal property"),
             Kind::Inductive if self.invariants.is_empty() || self.step_init.is_none() => {
                 fail("needs invariants and step_init")
             }
@@ -950,6 +950,32 @@ mod tests {
             classify(Some(120), "Typing input error: x   E@12:00:00.000"),
             Ok((Verdict::Refused, None, Some(Refusal { message, .. }))) if message == "Typing input error: x"
         ));
+    }
+
+    /// The annotated probes ask about the models the proof tests use.
+    #[test]
+    fn proof_probes_match_the_corpus_models() -> Test {
+        let conformance = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
+        for (corpus, module) in [
+            ("symbolic-smt", "TCommit"),
+            ("symbolic-smt", "TCommitMutant"),
+            ("symbolic-whole-proof", "WholeProof"),
+            ("symbolic-whole-proof", "WholeProofBad"),
+        ] {
+            let words = |path: PathBuf| -> std::io::Result<Vec<String>> {
+                Ok(std::fs::read_to_string(path)?
+                    .lines()
+                    .filter(|l| !l.contains("@type:") && !l.starts_with("IndInit =="))
+                    .flat_map(str::split_whitespace)
+                    .map(str::to_owned)
+                    .collect())
+            };
+            let file = format!("{module}.tla");
+            let original = conformance.join(format!("corpus/{corpus}/specifications/{module}"));
+            let probe = conformance.join("apalache/probes/specs");
+            assert_eq!(words(probe.join(&file))?, words(original.join(&file))?);
+        }
+        Ok(())
     }
 
     #[test]

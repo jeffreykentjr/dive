@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "kind": "apalache-query",
+  "oracle": "apalache-3fd4af603",
+  "query": {
+    "corpus": "apalache-probes",
+    "module": "specs/WholeProofBad.tla",
+    "name": "inductive",
+    "kind": "inductive",
+    "length": 0,
+    "invariants": [
+      "TypeOK",
+      "Safety"
+    ],
+    "temporal": [],
+    "step_init": "IndInit",
+    "safety": [],
+    "expect": "violation"
+  },
+  "verdict": "violation",
+  "answers": [
+    {
+      "asked": {
+        "name": "base",
+        "init": null,
+        "next": null,
+        "cinit": null,
+        "invariants": [
+          "TypeOK",
+          "Safety"
+        ],
+        "temporal": [],
+        "length": 0
+      },
+      "verdict": "no-error"
+    },
+    {
+      "asked": {
+        "name": "step",
+        "init": "IndInit",
+        "next": null,
+        "cinit": null,
+        "invariants": [
+          "TypeOK",
+          "Safety"
+        ],
+        "temporal": [],
+        "length": 1
+      },
+      "verdict": "violation",
+      "violation_length": 1,
+      "violated": [
+        "TypeOK",
+        "Safety"
+      ]
+    }
+  ],
+  "provenance": {
+    "upstream_commit": "3fd4af603d66fa62319b15de1063fca66e140f3b",
+    "jar_sha256": "6cc0fe5419d87606954faaf4d60931e7476195218fd6bba99399b7e02c208981",
+    "corpus_commit": "sha256:a1e76f0311ec95be29ab9269cf611a54cfe75652a554bdd046aace1479747bf0",
+    "reason": "the probe corpus gained the proof models",
+    "generator": "dive-conformance 0.3.0",
+    "generated_at": "2026-12-27T11:44:25Z"
+  }
+}

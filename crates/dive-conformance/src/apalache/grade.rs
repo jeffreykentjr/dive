@@ -18,6 +18,7 @@ use super::{
 use crate::cache::Cache;
 use crate::config::Config;
 use crate::error::{Error, Result};
+use crate::golden::{ModelGolden, golden_root, model_golden_path};
 use crate::tlc::result::TraceEnding;
 use crate::trace_check::validate_counterexample;
 use crate::util::TempDir;
@@ -126,17 +127,74 @@ pub fn grade(answer: &Answer, seen: &Observed, exhaustive: bool) -> Grade {
         // say which of several temporal properties it refuted.
         "liveness-violation" => same(
             violated
-                && seen.confirmed == Some(true)
-                && !seen.temporal.is_empty()
-                && seen
-                    .temporal
-                    .iter()
-                    .all(|p| answer.asked.temporal.contains(p))
+                && replayed(answer, seen)
                 && (answer.violated.is_empty()
                     || seen.temporal.iter().any(|p| answer.violated.contains(p))),
         ),
         other => grade_other(other),
     }
+}
+
+/// Whether the harness confirmed the reported liveness violation, and every
+/// property it violates was asked.
+fn replayed(answer: &Answer, seen: &Observed) -> bool {
+    seen.confirmed == Some(true)
+        && !seen.temporal.is_empty()
+        && seen
+            .temporal
+            .iter()
+            .all(|p| answer.asked.temporal.contains(p))
+}
+
+/// Grades a liveness violation of a temporal query. Apalache follows `Next`
+/// alone, so where it finds none, only stuttering may break the property:
+/// `stutters` says TLC's golden reports that violation.
+#[must_use]
+pub fn grade_liveness_violation(answer: &Answer, seen: &Observed, stutters: bool) -> Grade {
+    match grade(answer, seen, true) {
+        Grade::Disagree
+            if stutters && answer.verdict != Verdict::Violation && replayed(answer, seen) =>
+        {
+            Grade::Masked
+        }
+        grade => grade,
+    }
+}
+
+/// Whether the committed golden of the default TLC for the query's model
+/// reports a violation of the query's temporal property.
+fn tlc_reports_violation(config: &Config, q: &Query, corpus_commit: &str) -> Result<bool> {
+    let Some(model) = &q.config else {
+        return Ok(false);
+    };
+    // These change the question from the one the cfg asks TLC.
+    if q.init.is_some() || q.next.is_some() || q.cinit.is_some() || q.mutation.is_some() {
+        return Ok(false);
+    }
+    let path = model_golden_path(
+        &golden_root(&config.repo_root),
+        &config.oracles.default_oracle()?.id,
+        &q.corpus,
+        model,
+    );
+    if !path.is_file() {
+        return Ok(false);
+    }
+    let text = std::fs::read_to_string(&path).map_err(|e| Error::io(&path, &e))?;
+    let golden: ModelGolden = serde_json::from_str(&text)
+        .map_err(|e| Error::Golden(format!("{}: {e}", path.display())))?;
+    Ok(golden.provenance.corpus_commit == corpus_commit
+        && golden.model.module == q.module
+        && golden.result.verdict == crate::tlc::result::Verdict::LivenessViolation
+        && golden
+            .result
+            .violated_property
+            .is_some_and(|p| q.temporal.contains(&p)))
+}
+
+/// Whether a grade fails the lane.
+const fn fails(grade: Grade) -> bool {
+    matches!(grade, Grade::Disagree | Grade::DiveError)
 }
 
 /// Grades `symbolic --prove-inductive`, which proves the candidate together
@@ -423,14 +481,14 @@ fn decide(graded: Vec<(String, Grade, Observed)>) -> Asked {
     )
 }
 
-/// Asks one strategy every obligation of a golden.
+/// Asks one strategy every obligation of a golden. `run` runs dive on an
+/// obligation with the given arguments.
 fn ask(
-    dive_bin: &Path,
-    ws: &Workspace,
     golden: &Golden,
     q: &Query,
     strategy: &str,
-    timeout: Duration,
+    stutters: bool,
+    run: &dyn Fn(&Obligation, &[String]) -> Result<Observed>,
 ) -> Result<Asked> {
     let mode = |extra: &[&str]| -> Vec<String> {
         ["--strategy", strategy]
@@ -443,13 +501,7 @@ fn ask(
     if strategy == "symbolic" && q.kind == Kind::Inductive {
         let mut candidate = q.obligations().swap_remove(0);
         candidate.invariants.extend(q.safety.iter().cloned());
-        let seen = run_dive(
-            dive_bin,
-            ws,
-            &candidate,
-            &mode(&["--prove-inductive"]),
-            timeout,
-        )?;
+        let seen = run(&candidate, &mode(&["--prove-inductive"]))?;
         graded.push((
             "prove-inductive".to_owned(),
             grade_proof(golden, &seen),
@@ -464,8 +516,12 @@ fn ask(
             } else {
                 mode(&[])
             };
-            let seen = run_dive(dive_bin, ws, &answer.asked, &mode, timeout)?;
-            let grade = grade(answer, &seen, !path);
+            let seen = run(&answer.asked, &mode)?;
+            let grade = if q.kind == Kind::Temporal && seen.verdict == "liveness-violation" {
+                grade_liveness_violation(answer, &seen, stutters)
+            } else {
+                grade(answer, &seen, !path)
+            };
             graded.push((answer.asked.name.clone(), grade, seen));
         }
     }
@@ -614,15 +670,19 @@ pub fn compare(
         } else {
             None
         };
+        let stutters = q.kind == Kind::Temporal && tlc_reports_violation(config, q, &corpus.1)?;
         for strategy in STRATEGIES {
             let (grade, dive, obligation) = match (&ws, skip) {
                 (Some(ws), _) => {
-                    let asked = ask(&dive_bin, ws, &golden, q, strategy, timeout)?;
+                    let run = |asked: &Obligation, mode: &[String]| {
+                        run_dive(&dive_bin, ws, asked, mode, timeout)
+                    };
+                    let asked = ask(&golden, q, strategy, stutters, &run)?;
                     (asked.grade, asked.seen, Some(asked.obligation))
                 }
                 (None, skip) => (skip.unwrap_or(Grade::Masked), None, None),
             };
-            findings |= matches!(grade, Grade::Disagree | Grade::DiveError);
+            findings |= fails(grade);
             let row = Row {
                 query: q.id(),
                 strategy,
@@ -715,11 +775,11 @@ mod tests {
         Ok(())
     }
 
-    /// The Lasso probe, with reports that differ from the right one.
+    /// The Lasso model, with reports that differ from the right one.
     #[test]
     fn only_a_replayed_lasso_with_exit_13_is_confirmed() -> Test {
         let probe = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../conformance/apalache/probes/specs/Lasso.tla");
+            .join("../../conformance/corpus/apalache-temporal/specifications/Lasso/Lasso.tla");
         let dir = TempDir::new_in(&std::env::temp_dir(), "lasso")?;
         let (module, cfg) = (dir.path().join("Lasso.tla"), dir.path().join("Lasso.cfg"));
         std::fs::copy(probe, &module)?;
@@ -778,6 +838,50 @@ mod tests {
         assert_eq!(found(6, true), Grade::Agree);
         assert_eq!(found(5, true), Grade::Disagree);
         assert_eq!(found(6, false), Grade::Disagree);
+        Ok(())
+    }
+
+    /// The Lasso queries with a dive that calls every property false. TLC
+    /// agrees where only stuttering breaks one; `safe` holds.
+    #[test]
+    fn a_wrong_liveness_violation_fails_the_lane() -> Test {
+        let config = Config::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
+        let filter = ["apalache-temporal/**".to_owned()];
+        let mut graded = Vec::new();
+        for q in super::super::load_queries(&config, "small", &filter)? {
+            let path = q.golden_path(&config.repo_root, &oracle(&config)?.id);
+            let golden: Golden = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+            let commit = &golden.provenance.corpus_commit;
+            let stutters = tlc_reports_violation(&config, &q, commit)?;
+            let grade = |confirmed| -> Result<Grade> {
+                let wrong = |asked: &Obligation, _: &[String]| {
+                    Ok(Observed {
+                        verdict: "liveness-violation".to_owned(),
+                        temporal: asked.temporal.clone(),
+                        confirmed: Some(confirmed),
+                        ..Observed::default()
+                    })
+                };
+                Ok(ask(&golden, &q, "symbolic", stutters, &wrong)?.grade)
+            };
+            graded.push((q.name.clone(), grade(true)?, fails(grade(true)?)));
+            // A behavior the harness does not confirm is never excused.
+            assert_eq!(grade(false)?, Grade::Disagree, "{}", q.name);
+
+            // Without TLC's golden of the same files, nothing excuses it.
+            assert!(!tlc_reports_violation(&config, &q, "other files")?);
+            let mut unknown = q.clone();
+            unknown.config = None;
+            assert!(!tlc_reports_violation(&config, &unknown, commit)?);
+        }
+        assert_eq!(
+            graded,
+            [
+                ("holds".to_owned(), Grade::Masked, false),
+                ("violated".to_owned(), Grade::Agree, false),
+                ("safe".to_owned(), Grade::Disagree, true),
+            ]
+        );
         Ok(())
     }
 

@@ -54,9 +54,9 @@
   "provenance": {
     "upstream_commit": "3fd4af603d66fa62319b15de1063fca66e140f3b",
     "jar_sha256": "6cc0fe5419d87606954faaf4d60931e7476195218fd6bba99399b7e02c208981",
-    "corpus_commit": "sha256:ed0e8fa86e4ebd31af1faab578d7f14a4ebbcde1deccacaf131c016781ff2cf6",
-    "reason": null,
+    "corpus_commit": "sha256:a1e76f0311ec95be29ab9269cf611a54cfe75652a554bdd046aace1479747bf0",
+    "reason": "the probe corpus gained the proof models",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-23T02:45:44Z"
+    "generated_at": "2026-12-27T11:44:03Z"
   }
 }
