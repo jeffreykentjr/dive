@@ -277,6 +277,19 @@ type RecKey = (DefId, Mode, bool, Option<usize>, Option<u32>);
 /// compiled as an action too (`Fun::action`).
 type OpKey = (RecKey, u64, bool);
 
+/// What a function must be compiled for. A call inside its own body can show
+/// that it needs more than its first caller asked for.
+#[derive(Clone, Copy, Debug, Default)]
+struct Needs {
+    /// Parameters that are lazy operands, as bits.
+    late: u64,
+    /// It is compiled as an action too (`Fun::action`).
+    action: bool,
+    /// A call of it reads the successor, though its level does not say so
+    /// ([`Compiler::reads_next`]).
+    next: bool,
+}
+
 /// What a thunk of `Compiler::def_cache` stands for: a zero-arity
 /// definition, or a substitution used by name, in a mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1035,6 +1048,7 @@ fn compile_once(
         assigning: std::collections::HashSet::new(),
         open_funs: std::collections::HashSet::new(),
         reentered_funs: std::collections::HashSet::new(),
+        needs: HashMap::new(),
         fun_reads: HashMap::new(),
         recursive_action_predicate: false,
         instance_query_calls: false,
@@ -1278,6 +1292,9 @@ struct Compiler<'a> {
     /// The open functions called from inside their own compilation, before
     /// their body's reads were known.
     reentered_funs: std::collections::HashSet<u32>,
+    /// The functions compiled for less than a call in their own body needs,
+    /// which are compiled again ([`Self::fun`]).
+    needs: HashMap<u32, Needs>,
     /// The unprimed variables a call of a completed function reads through
     /// its body ([`Self::fun_summary`]), beyond those its arguments read.
     /// A function without an entry is assumed to read every variable.
@@ -2366,6 +2383,24 @@ impl Compiler<'_> {
         if let Some(&f) = self.recfuns.get(&key) {
             return Ok(self.reenter(f));
         }
+        let id = self.recfun_for(d, call_env, key, false)?;
+        if self.discarded(id).is_some() {
+            return self.recfun_for(d, call_env, key, true);
+        }
+        Ok(id)
+    }
+
+    /// Compiles the recursive function `d` as [`Self::recfun`] does. When
+    /// `next`, a call of it reads the successor. Otherwise it can turn out to
+    /// after a call in its own body was compiled (`Self::needs`).
+    fn recfun_for(
+        &mut self,
+        d: DefId,
+        call_env: usize,
+        key: RecKey,
+        next: bool,
+    ) -> Result<u32, Error> {
+        let (_, mode, _, owner, _) = key;
         let def = self.ir.def(d);
         let Expr::RecFcn { name, bounds, body } = &self.ir.node(def.body).expr else {
             return Err(Error::internal("not a recursive function definition"));
@@ -2395,6 +2430,9 @@ impl Compiler<'_> {
         });
         self.recfuns.insert(key, id);
         self.open_fun(id, mode, def.level);
+        if next {
+            self.next_funs.insert(id);
+        }
         let saved_slot = self.next_slot;
         let saved_resets = std::mem::take(&mut self.reset_stack);
         let saved_cache = std::mem::take(&mut self.def_cache);
@@ -2431,7 +2469,9 @@ impl Compiler<'_> {
         self.open_funs.remove(&id);
         let (dom, b) = r?;
         ended?;
-        self.note_next_reads(id, &[dom, b])?;
+        if !self.note_next_reads(id, &[dom, b]) {
+            return Ok(id);
+        }
         if mode == Mode::Primed && (self.info[dom as usize].effect || self.info[b as usize].effect)
         {
             return Err(Error::unsupported(
@@ -4779,17 +4819,14 @@ impl Compiler<'_> {
             Some(Sb::Arg { env, .. } | Sb::LetVal { env, .. }) => !outside || self.encloses(env),
             _ => false,
         };
-        let late = !inlined
-            && (matches!(binding, Some(Sb::Late { .. }))
-                || (outside && self.late_capture(fe, slot)));
         match binding {
             Some(Sb::Arg {
                 expr, env: aenv, ..
-            }) if !late => {
+            }) if inlined => {
                 self.stats.by_name += 1;
                 self.g(expr, aenv)
             }
-            Some(Sb::LetVal { def, env: lenv, .. }) if !late => {
+            Some(Sb::LetVal { def, env: lenv, .. }) if inlined => {
                 let body = self.ir.def(def).body;
                 self.g(body, lenv)
             }
@@ -6176,10 +6213,20 @@ impl Compiler<'_> {
             };
             ps.push(a);
         }
-        let fun = match eager {
-            Some(fun) => fun,
-            None => self.fun(d, env, mode, late, action)?,
+        let fun = match (eager, self.enclosing_fun(d, env, mode, late, action)?) {
+            (Some(fun), _) | (None, Some(fun)) => fun,
+            (None, None) => self.fun(d, env, mode, late, action)?,
         };
+        // The function can take more operands lazily than this call asked.
+        let taken = self.late_params(fun);
+        for (i, a) in (0u32..).zip(args) {
+            if taken & !late & 1u64.checked_shl(i).unwrap_or(0) != 0
+                && let Arg::Expr { expr, .. } = a
+            {
+                ps[i as usize] = self.late_operand(|c| c.p(*expr, env, mode))?;
+            }
+        }
+        let late = late | taken;
         for (i, a) in (0u32..).zip(args) {
             if late.checked_shr(i).is_some_and(|bits| bits & 1 != 0)
                 && let Arg::Expr { expr, .. } = a
@@ -6188,6 +6235,56 @@ impl Compiler<'_> {
             }
         }
         self.fun_call(d, fun, ps, env)
+    }
+
+    /// The function being compiled, when it is of the nested definition `d`
+    /// that a call in `env` applies. It passes its captures only to itself,
+    /// so it must do for this call too: one that has not all of the lazy
+    /// parameters `late`, or is no `action`, is compiled again.
+    fn enclosing_fun(
+        &mut self,
+        d: DefId,
+        env: usize,
+        mode: Mode,
+        late: u64,
+        action: bool,
+    ) -> Result<Option<u32>, Error> {
+        let Some(l) = self.lifts.last() else {
+            return Ok(None);
+        };
+        let (fun, has) = (l.fun, (l.late, l.action));
+        if l.def != d || l.parent.is_none() {
+            return Ok(None);
+        }
+        let key = (
+            d,
+            mode,
+            self.init_mode,
+            self.lexical_parent(d, env)?,
+            self.substs.last().map(|s| s.id),
+        );
+        if self.funs.get(&(key, has.0, has.1)) != Some(&fun) {
+            return Ok(None);
+        }
+        if late & !has.0 != 0 || (action && !has.1) {
+            let needs = self.needs.entry(fun).or_default();
+            needs.late |= late;
+            needs.action |= action;
+        }
+        Ok(Some(self.reenter(fun)))
+    }
+
+    /// The parameters of `fun` that are lazy operands, as bits.
+    fn late_params(&self, fun: u32) -> u64 {
+        if let Some(l) = self.lifts.iter().find(|l| l.fun == fun) {
+            return l.late;
+        }
+        self.code.funs.get(fun as usize).map_or(0, |f| {
+            (0..f.params.min(64))
+                .zip(&*f.late)
+                .filter(|&(_, &late)| late)
+                .fold(0, |bits, (i, _)| bits | 1 << i)
+        })
     }
 
     /// A recursive operator used as an action: the expression `e` applies
@@ -6307,6 +6404,44 @@ impl Compiler<'_> {
         if let Some(&f) = self.funs.get(&key) {
             return Ok(self.reenter(f));
         }
+        let mut needs = Needs {
+            late,
+            action,
+            next: false,
+        };
+        loop {
+            let id = self.fun_for(d, call_env, key.0, needs)?;
+            let Some(missing) = self.discarded(id) else {
+                self.funs.insert(key, id);
+                return Ok(id);
+            };
+            needs.late |= missing.late;
+            needs.action |= missing.action;
+            needs.next |= missing.next;
+        }
+    }
+
+    /// What `fun`, just compiled, needs beyond what it was compiled for, if
+    /// anything. It is not used then, and neither is a function compiled
+    /// inside it, which can call it.
+    fn discarded(&mut self, fun: u32) -> Option<Needs> {
+        let needs = self.needs.remove(&fun)?;
+        self.funs.retain(|_, &mut f| f < fun);
+        self.recfuns.retain(|_, &mut f| f < fun);
+        Some(needs)
+    }
+
+    /// Compiles the recursive operator `d` for `needs`. It can turn out to
+    /// need more (`Self::needs`); then its calls are not complete.
+    fn fun_for(
+        &mut self,
+        d: DefId,
+        call_env: usize,
+        key: RecKey,
+        needs: Needs,
+    ) -> Result<u32, Error> {
+        let Needs { late, action, next } = needs;
+        let mode = key.1;
         let def = self.ir.def(d);
         #[allow(clippy::cast_possible_truncation, reason = "bounded")]
         let id = self.code.funs.len() as u32;
@@ -6324,9 +6459,9 @@ impl Compiler<'_> {
             caps: Box::new([]),
             late: Box::new([]),
         });
-        self.funs.insert(key, id);
+        self.funs.insert((key, late, action), id);
         self.open_fun(id, mode, def.level);
-        if late != 0 {
+        if late != 0 || next {
             self.next_funs.insert(id);
         }
         let saved_slot = self.next_slot;
@@ -6374,7 +6509,13 @@ impl Compiler<'_> {
         self.open_funs.remove(&id);
         let (action, body) = body?;
         ended?;
-        self.note_next_reads(id, &[body])?;
+        if self.needs.contains_key(&id) {
+            self.reentered_funs.remove(&id);
+            return Ok(id);
+        }
+        if !self.note_next_reads(id, &[body]) {
+            return Ok(id);
+        }
         if mode == Mode::Primed && self.info[body as usize].effect {
             return Err(Error::unsupported(
                 "an effectful recursive operator under a prime (M1 core)",
@@ -6511,20 +6652,19 @@ impl Compiler<'_> {
     /// Records that a call of `fun` reads primed variables when its compiled
     /// `parts` do, although [`Self::reads_next`] did not predict it. Calls
     /// compiled while `fun` was open assumed it did not, so then the
-    /// function is refused.
-    fn note_next_reads(&mut self, fun: u32, parts: &[P]) -> Result<(), Error> {
+    /// function must be compiled again (`Self::needs`), and this is `false`.
+    fn note_next_reads(&mut self, fun: u32, parts: &[P]) -> bool {
         let reentered = self.reentered_funs.remove(&fun);
         if self.next_funs.contains(&fun) || parts.iter().all(|&p| self.info[p as usize].primed == 0)
         {
-            return Ok(());
+            return true;
         }
         if reentered {
-            return Err(Error::unsupported(
-                "a recursive definition below action level whose body reads the next state (M1 core)",
-            ));
+            self.needs.entry(fun).or_default().next = true;
+            return false;
         }
         self.next_funs.insert(fun);
-        Ok(())
+        true
     }
 
     /// A [`crate::stdlib`] operator with operator arguments

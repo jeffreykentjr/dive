@@ -105,6 +105,8 @@ mod core_lexical_except_at;
 mod core_literal_history;
 #[path = "../core_liveness.rs"]
 mod core_liveness;
+#[path = "../core_nested_queries.rs"]
+mod core_nested_queries;
 #[path = "../core_no_next.rs"]
 mod core_no_next;
 #[path = "../core_normalization.rs"]

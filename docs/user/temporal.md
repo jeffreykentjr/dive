@@ -517,8 +517,9 @@ The body may also be an action, in the formula and in `Next`, and it may use
 `[]<><<A(x)>>_x` and `<>[](~ENABLED <<A(x)>>_x)` are checked as for any other
 action, and the validator evaluates the call on each step of a counterexample.
 
-Temporal bodies, runtime effects such as `PrintT`, a recursive operator
-defined in a `LET`, and one from an `INSTANCE` with substitutions refuse. An
+Temporal bodies, runtime effects such as `PrintT`, action composition
+(`\cdot`), a recursive operator defined in a `LET`, and one from an `INSTANCE`
+with substitutions refuse. An
 evaluation error inside an atom refuses by name.
 
 ## Finite local recursive functions
