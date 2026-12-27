@@ -627,10 +627,9 @@ pub fn compile(formula: &Formula, limits: Limits) -> Result<Tableau, FormulaErro
     compile_residual(formula, limits)
 }
 
-// Decomposition has already checked the original input's terms. Its synthetic
-// explicit atomic negations must not be charged as a second, larger user input.
-// The normalized-node, expansion, frontier and tableau limits still run here.
-pub(crate) fn compile_residual(formula: &Formula, limits: Limits) -> Result<Tableau, FormulaError> {
+/// The expansion of the normalized `formula`, before its first node, and the
+/// formula's root there.
+fn builder(formula: &Formula, limits: Limits) -> Result<(Builder, usize), FormulaError> {
     let mut norm = Normalizer {
         formula,
         limit: limits.formula_nodes,
@@ -667,7 +666,7 @@ pub(crate) fn compile_residual(formula: &Formula, limits: Limits) -> Result<Tabl
             }
         })
         .collect();
-    let mut b = Builder {
+    let builder = Builder {
         nnf: norm.nodes,
         promises,
         limits,
@@ -676,6 +675,32 @@ pub(crate) fn compile_residual(formula: &Formula, limits: Limits) -> Result<Tabl
         interned: BTreeMap::new(),
         nodes: Vec::new(),
     };
+    Ok((builder, root))
+}
+
+/// The state predicates in each initial tableau node of `formula`, without the
+/// parts that [`split`] makes cycle conditions. Equal nodes are given once.
+pub(crate) fn initial_literals(
+    formula: &Formula,
+    limits: Limits,
+) -> Result<BTreeSet<Vec<Literal>>, FormulaError> {
+    let mut found = BTreeSet::new();
+    for group in decompose(formula, limits)? {
+        let (mut builder, root) = builder(&group.core, limits)?;
+        for node in builder.expand(vec![root])? {
+            let mut literals = builder.nodes[node].literals.clone();
+            literals.retain(|literal| literal.atom.kind == AtomKind::State);
+            found.insert(literals);
+        }
+    }
+    Ok(found)
+}
+
+// Decomposition has already checked the original input's terms. Its synthetic
+// explicit atomic negations must not be charged as a second, larger user input.
+// The normalized-node, expansion, frontier and tableau limits still run here.
+pub(crate) fn compile_residual(formula: &Formula, limits: Limits) -> Result<Tableau, FormulaError> {
+    let (mut b, root) = builder(formula, limits)?;
     let roots = b.expand(vec![root])?;
     // Expansion starts with empty current-state facts and depends only on the
     // pending obligations. Distinct nodes can have different literals/promise

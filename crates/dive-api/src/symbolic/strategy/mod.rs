@@ -24,7 +24,7 @@ fn assumption(
     if !error.is_unsupported() {
         return None;
     }
-    let model = bound.assumptions.as_deref()?;
+    let model = bound.source.as_deref()?;
     if bound.effectful {
         return None;
     }

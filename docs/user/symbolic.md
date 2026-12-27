@@ -105,10 +105,24 @@ strategies, `symbolic-path` among them, refuse temporal properties, and `auto`
 runs Core. The search keeps every layer and repeats images until it reaches a
 fixed point, so it can take much longer than the reachability search. As in
 plain `dive check`, a property that is a tautology, such as `([]<>P) => TRUE`,
-ends the check before any `ASSUME` or initial state is evaluated (exit 77). A
-property is refused when one of its predicates is undefined in a reached state,
-such as a sequence index out of range there, where TLC stops with an error, and
-when an action in it leaves a variable without a primed value.
+ends the check before any `ASSUME` or initial state is evaluated (exit 77).
+A state predicate of a property that is undefined on an initial state, as in
+`<>(1 \div x = 1)` from `x = 0`, is an evaluation error that comes before a
+deadlock and before any violation but that of an earlier initial state (exit
+255, 75 when TLC meets such an error on two initial states, or 151 when an
+`ENABLED` reads a primed variable that has no value yet). The check
+reports the deadlock or violation instead when TLC's error depends on the order
+in which it reads the property's predicates, as in `<>(x = 0) \/ 1 \div x = 1`,
+where `x = 0` already decides the property. It does so too when it cannot
+evaluate the predicate itself: with more than 65,536 initial states, or in a
+model with effects such as `PrintT`. It also reports the violation of an
+initial state when `Init` reads strings, model values or records, whose order
+in TLC decides which initial state comes first. Without a deadlock or violation
+the check reports the evaluation error in the same cases and refuses the
+property in the others. It also refuses a property when one of its predicates is
+undefined only in a later state, such as a sequence index out of range there,
+where TLC stops with an error, and when an action in it leaves a variable
+without a primed value.
 
 An operator argument or `LET` value that contains a prime refers, inside
 `ENABLED`, to the successor `ENABLED` looks for. With

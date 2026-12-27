@@ -869,11 +869,12 @@ fn explicit_deadlock(cfg: &dive_config::ModelConfig, no_deadlock: bool) -> bool 
     !no_deadlock && cfg.check_deadlock.as_ref().is_some_and(|flag| flag.value)
 }
 
-/// The document and, only when it has assumptions, their source evaluator.
+/// The document and, only when it has assumptions or temporal properties, their
+/// source evaluator.
 /// On a refusal use exactly this binding, even if the source files change.
 struct BoundInput {
     input: SymbolicInput,
-    assumptions: Option<Box<dive_model::Model>>,
+    source: Option<Box<dive_model::Model>>,
     effectful: bool,
     print_only: bool,
 }
@@ -1027,13 +1028,9 @@ fn bind(
     let step_properties = (orbits || !m.implied_actions.is_empty())
         .then(|| named(&m, &exported, &refined.actions))
         .transpose()?;
-    let temporal = if m.implied_temporals.is_empty() {
-        Vec::new()
-    } else {
-        refined
-            .mixed
-            .finish(&m, &exported, &cfg, &binding, cancel)?
-    };
+    let temporal = refined
+        .mixed
+        .finish(&m, &exported, &cfg, &binding, cancel)?;
     let input = SymbolicInput {
         temporal,
         action_constraints,
@@ -1056,10 +1053,10 @@ fn bind(
     };
     let effectful = dive_runtime::admission::effectful(&m);
     let print_only = effectful && input.assumptions.is_empty() && only_print_effects(&m.ir, &cfg);
-    let assumptions = (!input.assumptions.is_empty()).then(|| Box::new(m));
+    let source = (!input.assumptions.is_empty() || !input.temporal.is_empty()).then(|| Box::new(m));
     Ok(BoundInput {
         input,
-        assumptions,
+        source,
         effectful,
         print_only,
     })

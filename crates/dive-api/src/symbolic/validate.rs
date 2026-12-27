@@ -396,6 +396,8 @@ mod tests {
         reason = "test code: a failed expectation is a test failure"
     )]
 
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::{FAILED, FORGED, QUOTED, from_value, tail, to_value};
     use dive_symbolic::{Json, Row, Status};
 
@@ -472,46 +474,98 @@ Safe == x # 2
         }
     }
 
+    /// Checks `property` over `x = 0, 1, 2, 0, ...` in a module of this name.
+    fn check_prefix(name: &str, property: &str) -> (Status, Row) {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let folder = std::env::temp_dir().join(format!(
+            "dive-prefix-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&folder).expect("a test directory");
+        let module = folder.join(format!("{name}.tla"));
+        let config = folder.join(format!("{name}.cfg"));
+        std::fs::write(
+            &module,
+            format!(
+                "---- MODULE {name} ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == x' = (x + 1) % 3\nSpec == Init /\\ [][Next]_x\nTypeOK == x \\in 0..3\nVal == x + 1\nAct == x < 3 /\\ Val' = 4\nBad == [](x = 1 => [](x = 1))\nP == {property}\n====\n"
+            ),
+        )
+        .expect("the module");
+        std::fs::write(
+            &config,
+            "SPECIFICATION Spec\nINVARIANT TypeOK\nPROPERTY P\n",
+        )
+        .expect("the configuration");
+        let request = CheckRequest::new(module, config, Strategy::Symbolic);
+        let mut rows = Vec::new();
+        let outcome = check(&request, &mut |row| rows.push(row.clone())).expect("an outcome");
+        let _ = std::fs::remove_dir_all(&folder);
+        let Outcome::Done(status) = outcome else {
+            unreachable!("{outcome:?} {rows:?}")
+        };
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        (status, rows.remove(0))
+    }
+
     /// A finite refutation the validator does not accept is not reported: the
     /// check goes on to the lasso, as on Core (D-055).
     #[test]
     fn an_unproved_finite_refutation_gives_way_to_a_lasso() {
         for (name, kind) in [("HonestPrefix", "bad-prefix"), ("ForgedPrefix", "lasso")] {
-            let folder =
-                std::env::temp_dir().join(format!("dive-prefix-{name}-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&folder);
-            std::fs::create_dir_all(&folder).expect("a test directory");
-            let module = folder.join(format!("{name}.tla"));
-            let config = folder.join(format!("{name}.cfg"));
-            std::fs::write(
-                &module,
-                format!(
-                    "---- MODULE {name} ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == x' = (x + 1) % 3\nSpec == Init /\\ [][Next]_x\nTypeOK == x \\in 0..2\nP == [](x = 1 => [](x = 1))\n====\n"
-                ),
-            )
-            .expect("the module");
-            std::fs::write(
-                &config,
-                "SPECIFICATION Spec\nINVARIANT TypeOK\nPROPERTY P\n",
-            )
-            .expect("the configuration");
-            let request = CheckRequest::new(module, config, Strategy::Symbolic);
-            let mut rows = Vec::new();
-            let outcome = check(&request, &mut |row| rows.push(row.clone()));
-            let _ = std::fs::remove_dir_all(&folder);
-            assert!(
-                matches!(outcome, Ok(Outcome::Done(Status::Violation))),
-                "{rows:?}"
-            );
-            assert_eq!(rows.len(), 1, "{rows:?}");
-            let ending = rows[0].get("ending").and_then(|e| e.get("kind"));
-            assert_eq!(ending, Some(&Json::from(kind)), "{rows:?}");
+            let (status, row) = check_prefix(name, "Bad");
+            assert_eq!(status, Status::Violation, "{row:?}");
+            let ending = row.get("ending").and_then(|e| e.get("kind"));
+            assert_eq!(ending, Some(&Json::from(kind)), "{row:?}");
             assert_eq!(
-                rows[0].get("trace_validated"),
+                row.get("trace_validated"),
                 Some(&Json::Bool(true)),
-                "{rows:?}"
+                "{row:?}"
             );
         }
+    }
+
+    /// `ENABLED <<Act>>_Val` reads `x'` before it has a value, an error on the
+    /// initial state, and the search decides it by projection. The error comes
+    /// before the finite refutation of `Bad`, whether the validator accepts
+    /// that one or a second session has to look for a lasso. TLC refuses such
+    /// a formula (D-048).
+    #[test]
+    fn an_undefined_property_comes_before_a_finite_refutation() {
+        for name in ["HonestPrefix", "ForgedPrefix"] {
+            for property in [
+                "Bad /\\ <>(x = 0 /\\ WF_Val(Act))",
+                "Bad /\\ [](x = 0 => WF_Val(Act))",
+            ] {
+                let (status, row) = check_prefix(name, property);
+                let at = format!("{name} {property} {row:?}");
+                assert_eq!(status, Status::Violation, "{at}");
+                assert_eq!(
+                    row.get("verdict"),
+                    Some(&Json::from("evaluation-error")),
+                    "{at}"
+                );
+                assert!(row.get("trace").is_none(), "{at}");
+            }
+        }
+    }
+
+    /// Here no initial state decides the check, so the second session's own
+    /// ending stands: replay cannot evaluate `ENABLED` on its lasso.
+    #[test]
+    fn a_defined_start_leaves_the_second_session_its_ending() {
+        let property = "Bad /\\ [](x = 0 \\/ WF_Val(Act))";
+        let (status, row) = check_prefix("HonestPrefix", property);
+        assert_eq!(status, Status::Violation, "{row:?}");
+        let ending = row.get("ending").and_then(|e| e.get("kind"));
+        assert_eq!(ending, Some(&Json::from("bad-prefix")), "{row:?}");
+        let (status, row) = check_prefix("ForgedPrefix", property);
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
+        assert!(
+            reason.contains("independent trace replay cannot decide it"),
+            "{row:?}"
+        );
     }
 
     #[test]

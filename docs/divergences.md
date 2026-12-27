@@ -15,6 +15,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Name (dive option) | TLC behavior (the handcuff) | dive default | dive option | Kind | Status | Evidence / tests |
 |---|---|---|---|---|---|---|
 | A walked `\A` that a defined element makes FALSE (D-083) | While a variable is still to be assigned, reads the first element of `S`, then the others from last to first, and stops with an evaluation error at an element without a value even when another makes `\A` FALSE | Core reports TLC's error; the symbolic strategies take the guard as FALSE and answer | None | changing | default (standing owner ruling) | `symbolic-quantifier-decided`; `crates/dive-api/tests/symbolic_quantifier_decided.rs` |
+| Another fault beside a temporal property with no value in some state (D-076) | Stops with the property's evaluation error (255, or 75 when it fails on two initial states) | Core and symbolic checking can report the model's deadlock or violation instead, with a trace that independent replay confirms, and Core a failed `ASSUME` | `--compat=tlc` does the same; a documented gap | changing | default (standing correct-by-default ruling) | `temporal-fault-order` (`FaultDeadlock`, `FaultInvariant`, `FaultProperty`, `FaultInitialInvariant`, `FaultAssumption`); `crates/dive-api/tests/temporal_fault_order.rs`; D-076 |
 | `--property-proof` with `SYMMETRY` (D-075) | Checking one representative per symmetry class can hide an asymmetric invariant violation | The proof and its search for the first failure use the unreduced states | Same under `--compat=tlc` where supported | changing | default (standing correct-by-default ruling) | `symbolic-proof-symmetry`, `crates/dive-api/tests/symbolic_property_others.rs`, [D-075](tlc-differences.md#d-075-property-proofs-check-unreduced-states) |
 | Initial function guard errors (D-074) | Diagnostic replay gives 2147 | Core reports 2103 with exit 75 and the original division error | The same under `--compat=tlc` | changing | default (standing owner ruling) | `indexed-init-guard` (`PartialInit/Before`, `PartialInit/Direct`, `PartialInit/Finite`, `PartialInit/EagerUnion`) |
 | A level read through an operator argument (D-086) | A definition that reads `TLCGet("level")` only through an operator argument is evaluated once, at level 1, and keeps that value | The definition is evaluated where it is used, at the level of the state | Same under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `level-operator-argument`; `crates/dive-api/tests/symbolic_substitution.rs`; [D-086](tlc-differences.md#d-086-a-level-read-through-an-operator-argument) |
@@ -2281,6 +2282,52 @@ pass reports `TLC_FINGERPRINT_EXCEPTION` (2147). Core reports
 registered difference is that class pair. The exit code is 75, with zero
 states generated and depth zero. See `conformance/expected-divergences.toml`
 and `crates/dive-api/tests/replaced_guard.rs`.
+
+## D-076: Two faults, one in a temporal property
+
+A model can have two faults: a temporal property that has no value in some
+state, and a deadlock, a violated property or a failed `ASSUME`. TLC evaluates
+the constant parts of a property before any `ASSUME`, its state predicates on
+the initial states, and the operands of `[]<>`, `<>[]` and fairness when it
+expands each state, so it often reports the evaluation error first. Core and
+symbolic checking can report the other fault. Both faults are in the model,
+and which one a tool reports first follows its search order.
+
+The divergence applies in both profiles. TLC reports the property's evaluation
+error, and dive reports one of these real faults:
+
+- a deadlock, or a violation of an invariant or a property, with a trace that
+  independent replay confirms;
+- a failed `ASSUME` (exit 10). It has no trace. Evaluating the assumption
+  confirms it.
+
+It never covers a success, a refusal, an internal error (exit 4), or a fault
+that this check does not confirm. Each of those, where TLC reports the
+property's error, is a defect or an unsupported case under its own name.
+
+| Model in `temporal-fault-order` | TLC | Core | Symbolic |
+|---|---|---|---|
+| `FaultDeadlock` | 2179 from `P` on `x = 0`, exit 255 | deadlock, exit 11 | the same as Core |
+| `FaultInvariant` | 2179 from `P` on `x = 0`, exit 255 | `Inv` violated, exit 12 | the same as Core |
+| `FaultProperty` | 2179 from `P` on `x = 1`, exit 255 | `V` violated, exit 13 | the same as Core |
+| `FaultInitialInvariant` | 1000 from `P` on `x = 0`, exit 255 | `Inv` violated, exit 12 | TLC's error, exit 255 |
+| `FaultAssumption` | 1000 from a constant part of `P`, exit 255 | `ASSUME` false, exit 10 | refused |
+
+TLC reads the predicates of a property on an initial state in the order of its
+tableau construction. Symbolic checking does not follow that order. It reports
+TLC's error there when every order meets it, and otherwise the other fault, as
+for `<>(x = 0) \/ 1 \div x = 1` from `x = 0`. TLC exits 75 when it meets errors
+on two initial states, and so does dive when every order meets both; when only
+TLC's order meets the second, dive exits 255. The harness keeps no golden for
+exit 75. With more than 65,536 initial states, and in a model with effects,
+dive reports the other fault. It also reports the violation of an initial state
+when `Init` reads strings, model values or records, because TLC's order of
+those names decides which initial state comes first (D-010).
+`crates/dive-api/tests/symbolic_startup.rs` covers TLC's error, exit 75 on two
+states, and the other fault where the order decides. Core reports TLC's error
+there only for `<>S`, and refuses when an invariant also fails on an initial
+state (`temporal-init-error-order`).
+See [the user explanation](tlc-differences.md#d-076-two-faults-one-in-a-temporal-property).
 
 ## D-079: A function built inside a cached argument
 

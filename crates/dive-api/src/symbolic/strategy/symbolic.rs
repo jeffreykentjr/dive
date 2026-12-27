@@ -19,6 +19,7 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::Instant;
 
+use dive_eval::AssumptionOutcome;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::report::Ending;
 use dive_symbolic::temporal::Refuted;
@@ -87,15 +88,18 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
         let started = Instant::now();
         let module = printed(index, &revision.module);
         let config = printed(index, &revision.config);
+        let report = |mut row: Row| {
+            row.envelope(formats::REPORT, &module, &config)
+                .seconds(started.elapsed().as_secs_f64());
+            deliver(rows, row)
+        };
         let mut bound = match bound(request, revision) {
             Ok(input) => input,
             Err(error) => {
                 let ended = startup::row(&error);
                 let error = settle(&watch, refused(&error));
-                if let Some(mut row) = ended.filter(|_| !matches!(error, Error::Stopped(_))) {
-                    row.envelope(formats::REPORT, &module, &config)
-                        .seconds(started.elapsed().as_secs_f64());
-                    deliver(rows, row)?;
+                if let Some(row) = ended.filter(|_| !matches!(error, Error::Stopped(_))) {
+                    report(row)?;
                     return Ok(Outcome::Done(dive_symbolic::Status::Violation));
                 }
                 if !request.refine_domains || matches!(error, Error::Stopped(_)) {
@@ -105,8 +109,8 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
                 // fields of a pass. A later revision retries once without
                 // the resident worker or its hints.
                 let mut row = Row::terminal(&error);
-                row.insert("module", module)
-                    .insert("config", config)
+                row.insert("module", module.clone())
+                    .insert("config", config.clone())
                     .insert(
                         "refinement_rounds",
                         if index == 0 || engine.violated() {
@@ -131,23 +135,15 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
             options.verify_predicate =
                 Some(read_predicate(path).map_err(|error| settle(&watch, error))?);
         }
-        let step = attempt(&mut engine, request, revision, &mut bound, &options)
-            .map_err(|error| settle(&watch, error));
-        if let Err(error) = &step
-            && let Some(mut row) =
-                super::diagnosis(request, revision, &bound, error, &watch, !engine.violated())
-                    .map_err(|error| settle(&watch, error))?
-        {
-            watch
-                .limits()
-                .check()
-                .map_err(|error| watch.reason(error))?;
-            row.envelope(formats::REPORT, &module, &config)
-                .seconds(started.elapsed().as_secs_f64());
-            deliver(rows, row)?;
-            return Ok(Outcome::Done(dive_symbolic::Status::Violation));
-        }
-        let step = step?;
+        let ended = ended(&mut engine, request, revision, &mut bound, &options, &watch)?;
+        let step = match ended {
+            Attempt::Done(step) => *step,
+            Attempt::Error(row) => {
+                stopped(&watch)?;
+                report(row)?;
+                return Ok(Outcome::Done(dive_symbolic::Status::Violation));
+            }
+        };
         let mut row = step.row;
         if let Some((path, bytes)) = request.write_predicate.as_deref().zip(step.predicate) {
             files::write_atomic(path, &bytes)
@@ -158,18 +154,17 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
             validated(request, revision, &mut row, finding)
                 .map_err(|error| settle(&watch, error))?;
         }
-        watch
-            .limits()
-            .check()
-            .map_err(|error| watch.reason(error))?;
-        row.envelope(formats::REPORT, &module, &config)
-            .seconds(started.elapsed().as_secs_f64());
-        deliver(rows, row)?;
+        stopped(&watch)?;
+        report(row)?;
         if let Flow::Stop(status) = step.flow {
             return Ok(Outcome::Done(status));
         }
     }
     Ok(Outcome::Done(engine.finish()))
+}
+
+fn stopped(watch: &budget::Watch) -> Result<(), Error> {
+    watch.limits().check().map_err(|error| watch.reason(error))
 }
 
 /// Hands `row` to the caller's thread.
@@ -359,30 +354,93 @@ fn undecided(ending: &Ending, report: &Report) -> Option<String> {
     ))
 }
 
+/// The error that a step's refusal stands for. A property that the search
+/// could not read may have no value on an initial state. That ends the check
+/// whatever a search finds, once every `ASSUME` holds.
+fn explained(
+    request: &CheckRequest,
+    revision: &Revision,
+    bound: &super::super::BoundInput,
+    error: &Error,
+    watch: &budget::Watch,
+    first: bool,
+) -> Result<Option<Row>, Error> {
+    let row = super::diagnosis(request, revision, bound, error, watch, first)?;
+    if row.is_some()
+        || !error.is_unsupported()
+        || bound.input.temporal.is_empty()
+        || !bound.source.as_deref().is_some_and(|model| {
+            !bound.effectful && matches!(model.check_assumptions(), AssumptionOutcome::AllTrue)
+        })
+    {
+        return Ok(row);
+    }
+    startup::before_finding(bound, watch)
+}
+
+/// What [`attempt`] ends with.
+enum Attempt {
+    Done(Box<Step>),
+    /// The row of an error of the model that ends the check.
+    Error(Row),
+}
+
+/// [`attempt`], with a refusal replaced by the error it stands for. A stop
+/// that came first is the error of either.
+fn ended(
+    engine: &mut Session,
+    request: &CheckRequest,
+    revision: &Revision,
+    bound: &mut super::super::BoundInput,
+    options: &Options,
+    watch: &budget::Watch,
+) -> Result<Attempt, Error> {
+    attempt(engine, request, revision, bound, options, watch).or_else(|error| {
+        let error = settle(watch, error);
+        match explained(request, revision, bound, &error, watch, !engine.violated()) {
+            Ok(Some(row)) => Ok(Attempt::Error(row)),
+            Ok(None) => Err(error),
+            Err(stop) => Err(settle(watch, stop)),
+        }
+    })
+}
+
 /// One step of `engine` over `bound`. The validator may not see that a finite
 /// prefix refutes the property. Then the violation needs its lasso, as on
 /// Core, and a fresh session looks for it.
+///
+/// The initial states are walked before that second session, whose search can
+/// also end in a refusal or without a finding. The walk reads the source
+/// model, which both sessions share, so its answer holds for the second too.
 fn attempt(
     engine: &mut Session,
     request: &CheckRequest,
     revision: &Revision,
     bound: &mut super::super::BoundInput,
     options: &Options,
-) -> Result<Step, Error> {
-    let step = engine.step(&bound.input, options)?;
+    watch: &budget::Watch,
+) -> Result<Attempt, Error> {
+    let step = Box::new(engine.step(&bound.input, options)?);
     let Some(finding) = &step.finding else {
-        return Ok(step);
+        return Ok(Attempt::Done(step));
     };
+    if !finding.initial_temporal
+        && let Some(row) = startup::before_finding(bound, watch)?
+    {
+        return Ok(Attempt::Error(row));
+    }
     if !matches!(finding.trace.ending, Ending::BadPrefix { .. })
         || refutes(request, revision, finding)
     {
-        return Ok(step);
+        return Ok(Attempt::Done(step));
     }
     for property in &mut bound.input.temporal {
         property.refuted = Refuted::Never;
     }
     *engine = Session::new(engine.limits().clone());
-    engine.step(&bound.input, options)
+    engine
+        .step(&bound.input, options)
+        .map(|step| Attempt::Done(Box::new(step)))
 }
 
 /// Whether the validator proves that the finite prefix of `finding` refutes

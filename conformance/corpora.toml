@@ -1301,3 +1301,10 @@ id = "level-operator-argument"
 path = "conformance/corpus/level-operator-argument"
 license = "MIT"
 layout = "examples-manifest"
+
+# A temporal property with no value in one state, beside another fault (D-076).
+[[corpus]]
+id = "temporal-fault-order"
+path = "conformance/corpus/temporal-fault-order"
+license = "MIT"
+layout = "examples-manifest"

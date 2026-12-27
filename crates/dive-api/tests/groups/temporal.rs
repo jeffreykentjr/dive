@@ -61,6 +61,8 @@ mod symmetry_liveness;
 mod temporal;
 #[path = "../temporal_evidence.rs"]
 mod temporal_evidence;
+#[path = "../temporal_fault_order.rs"]
+mod temporal_fault_order;
 #[path = "../temporal_finite_prefix.rs"]
 mod temporal_finite_prefix;
 #[path = "../temporal_forwarding.rs"]

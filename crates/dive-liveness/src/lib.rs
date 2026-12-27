@@ -36,6 +36,8 @@ pub mod search;
 
 pub mod formula;
 
+pub mod initial;
+
 pub mod plan;
 pub mod product;
 
