@@ -475,6 +475,8 @@ invariant immediately with exit 12.
 - A recursive operator that assigns variables generates one successor for each
   way through its body, whatever its argument, in `Init`, `Next` and
   `ENABLED`. One that assigns none is a test.
+- A recursive operator defined in a `LET` can use `ENABLED` on an argument that
+  its calls swap or change, or on a captured `LET` value that is an action.
 - LET-bound recursive functions used through `f[arg]` keep their enclosing
   values across recursive and repeated calls, including `INSTANCE`
   substitutions. An unused failing LET binding or argument is not evaluated.
@@ -508,6 +510,12 @@ with enclosing operator parameters; substitutions that need effectful or
 recursive evaluation or a caller local outside the function; and a callback
 that captures a local outside its activation, reaches an effect or an unproved
 recursive call, or is applied as an action inside the recursive function.
+
+A temporal property or fairness condition refuses by name when it calls a
+recursive operator that is defined in a `LET`, has an effect such as `PrintT`,
+uses action composition (`\cdot`), or comes from an `INSTANCE` with
+substitutions. [Recursive operators](temporal.md#recursive-operators) lists what
+works there.
 
 ### Finite predecessor function equations
 
