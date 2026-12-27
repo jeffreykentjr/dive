@@ -55,6 +55,12 @@ impl From<dive_eval::EvalError> for TemporalError {
 }
 
 impl TemporalError {
+    /// The validator's own data is inconsistent: a bug, never a feature it
+    /// does not decide.
+    fn bug(what: &str) -> Self {
+        dive_eval::EvalError::bug(what).into()
+    }
+
     fn evaluation(error: dive_eval::EvalError, context: &str) -> Self {
         if error.class() == dive_eval::ErrorClass::Interrupted {
             Self::Interrupted(error)
@@ -211,9 +217,7 @@ pub(crate) fn check_periodic_context(model: &Model, pred: &Pred) -> Result<(), T
         .validate_predicate(&pred.scope, pred.expr)
         .map_err(TemporalError::from)?;
     if model.ir.nodes().get(pred.expr.index()).is_none() {
-        return Err(TemporalError::Unsupported(
-            "missing periodic predicate expression".into(),
-        ));
+        return Err(TemporalError::bug("missing periodic predicate expression"));
     }
     if model.evaluator.source_may_have_effects(pred.expr)
         || model.evaluator.scope_shares_side_effects(&pred.scope)
@@ -457,7 +461,7 @@ impl Word<'_> {
             .ir
             .nodes()
             .get(expr.index())
-            .ok_or_else(|| TemporalError::Unsupported("missing temporal expression".into()))?;
+            .ok_or_else(|| TemporalError::bug("missing temporal expression"))?;
         if ev.source_may_have_effects(expr) || ev.scope_shares_side_effects(scope) {
             return Err(TemporalError::Unsupported(
                 "side effects or dynamically bound constants in temporal validation".into(),
@@ -830,7 +834,7 @@ impl Word<'_> {
                 }
                 Ok(b)
             }
-            Ok(v) => Err(TemporalError::Invalid(format!(
+            Ok(v) => Err(TemporalError::Unsupported(format!(
                 "temporal action at position {i} is {}, not boolean",
                 v.kind_name()
             ))),
@@ -857,7 +861,7 @@ impl Word<'_> {
                     out.push(b);
                 }
                 Ok(v) => {
-                    return Err(TemporalError::Invalid(format!(
+                    return Err(TemporalError::Unsupported(format!(
                         "temporal atom at position {i} is {}, not boolean",
                         v.kind_name()
                     )));
@@ -884,9 +888,9 @@ impl Word<'_> {
         if declaration.variable {
             return Ok(None);
         }
-        let constant = declaration.constant.ok_or_else(|| {
-            TemporalError::Unsupported("missing original substitution declaration".into())
-        })?;
+        let constant = declaration
+            .constant
+            .ok_or_else(|| TemporalError::bug("missing original substitution declaration"))?;
         self.constant_context(scope, constant)
     }
 
@@ -939,15 +943,11 @@ impl Word<'_> {
 
     fn checked_definition(&self, def: DefId) -> Result<DefId, TemporalError> {
         if self.model.ir.defs().get(def.index()).is_none() {
-            return Err(TemporalError::Unsupported(
-                "missing scoped temporal definition".into(),
-            ));
+            return Err(TemporalError::bug("missing scoped temporal definition"));
         }
         let target = self.model.evaluator.redirected(def);
         if self.model.ir.defs().get(target.index()).is_none() {
-            return Err(TemporalError::Unsupported(
-                "missing redirected temporal definition".into(),
-            ));
+            return Err(TemporalError::bug("missing redirected temporal definition"));
         }
         Ok(target)
     }
@@ -1272,9 +1272,10 @@ impl Word<'_> {
             }
             let ir = &self.model.ir;
             let ev = &self.model.evaluator;
-            let n = ir.nodes().get(e.index()).ok_or_else(|| {
-                TemporalError::Unsupported("missing forwarded temporal expression".into())
-            })?;
+            let n = ir
+                .nodes()
+                .get(e.index())
+                .ok_or_else(|| TemporalError::bug("missing forwarded temporal expression"))?;
             if n.effects.intersects(Effects::IMPURE | Effects::LIVE_TLCGET)
                 || ev.scope_shares_side_effects(&sc)
             {
@@ -1503,9 +1504,10 @@ impl Word<'_> {
     ) -> Result<Level, TemporalError> {
         let ev = &self.model.evaluator;
         let ir = &self.model.ir;
-        let node = ir.nodes().get(expr.index()).ok_or_else(|| {
-            TemporalError::Unsupported("missing scoped temporal expression".into())
-        })?;
+        let node = ir
+            .nodes()
+            .get(expr.index())
+            .ok_or_else(|| TemporalError::bug("missing scoped temporal expression"))?;
         // Routing only: the query operand is an inner successor namespace.
         // Existing level callers keep their original conservative traversal.
         if query_state && matches!(node.expr, Expr::Enabled(_)) {
@@ -1930,9 +1932,10 @@ impl Word<'_> {
             }
             let ev = &self.model.evaluator;
             let ir = &self.model.ir;
-            let meta = ir.nodes().get(e.index()).ok_or_else(|| {
-                TemporalError::Unsupported("missing scoped periodic expression".into())
-            })?;
+            let meta = ir
+                .nodes()
+                .get(e.index())
+                .ok_or_else(|| TemporalError::bug("missing scoped periodic expression"))?;
             if ev.source_may_have_effects(e)
                 || meta.effects.intersects(Effects::TEMPORAL)
                 || ev.scope_shares_side_effects(&scope)

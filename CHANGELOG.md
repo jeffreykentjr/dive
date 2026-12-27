@@ -44,6 +44,8 @@ are in git history.
 - Symbolic fairness checking can read a scalar assignment that leaves other variables free.
 - Symbolic fairness checking can verify an abstract Boolean update mapped to a concrete state predicate.
 - `--strategy symbolic` refuses by name (exit 3) when it finds a temporal counterexample that independent trace replay cannot decide, such as one to `WF_<<y, Done>>(Act)` where `Act` gives `x` a next value only through `Done' = TRUE` and `Done == x = 3`. It ended with an internal error (exit 4).
+- `dive validate-trace` rejects a periodic trace with a wrong temporal property claim even when it cannot decide another property of the configuration. It answered `unsupported` when the undecided property came first.
+- A temporal property that is not a Boolean in some state, such as `[]<>(IF x = 0 THEN x ELSE TRUE)`, no longer makes `dive validate-trace` reject a trace, and `--strategy symbolic` and `--strategy symbolic-path` refuse such a model by name (exit 3) when another property is violated. It ended with an internal error (exit 4).
 
 
 - Symbolic `--recheck` reports confirmed evaluation errors for the edited model and preserves the first counterexample file.

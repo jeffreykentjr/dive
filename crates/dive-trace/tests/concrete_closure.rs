@@ -1,6 +1,7 @@
 //! Periodic words whose producer closes loops on concrete state equality
 //! (`"closure": "concrete"`, simulation) validate under `VIEW` and
 //! `SYMMETRY` exactly as without them; other periodic words keep refusing.
+//! Every claim of a periodic word is judged, also beside an undecided one.
 #![allow(clippy::expect_used, clippy::panic, reason = "test assertions")]
 
 use std::sync::Arc;
@@ -116,4 +117,82 @@ fn the_closure_claim_round_trips_and_rejects_other_values() {
     let mut other = concrete;
     other["closure"] = json!("symmetric");
     assert!(TraceDoc::from_json(&other).is_err());
+}
+
+/// Replay cannot evaluate `ENABLED` of `Act` (#2521). `P` is true on every
+/// behavior and `F` false on every behavior, so a claim of `P` or a missing
+/// claim of `F` is wrong whatever `Q` is, and wherever `Q` stands (#2561).
+#[test]
+fn a_wrong_claim_is_rejected_beside_an_undecided_one() {
+    let source = "---- MODULE Beside ----\nEXTENDS Naturals\nVARIABLES x, y\n\
+        vars == <<x, y>>\nInit == x = 0 /\\ y = 0\nNext == x < 2 /\\ x' = x + 1 /\\ y' = y\n\
+        Done == x = 3\nAct ==\n  /\\ y = 0\n  /\\ Done' = TRUE\n  /\\ UNCHANGED <<y>>\n\
+        Q == WF_<<y, Done>>(Act)\nP == <>(x # 3)\nF == <>FALSE\n\
+        Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)\nFair == Spec /\\ Q\n====\n";
+    let word = |claims: &[&str]| {
+        TraceDoc::behavior((0..3).map(|x| json!({"x": x, "y": 0})).collect())
+            .expect("word")
+            .with_ending(Ending::Stuttering)
+            .with_properties(claims.iter().map(|&name| name.to_owned()).collect())
+    };
+    let judge = |spec: &str, properties: &str, claims: &[&str]| {
+        let cfg = format!("SPECIFICATION {spec}\nPROPERTIES {properties}\nCHECK_DEADLOCK FALSE\n");
+        result(&bound(source, &cfg), &word(claims))
+    };
+    let undecided = |found: &Validation| matches!(found, Validation::Unsupported(why) if why.contains("ENABLED") && !dive_trace::reports_bug(why));
+    let rejected = |found: &Validation, text: &str| matches!(found, Validation::Invalid(failure) if failure.check == Check::Temporal && failure.detail.contains(text));
+    for properties in ["Q P", "P Q"] {
+        let found = judge("Spec", properties, &["Q"]);
+        assert!(undecided(&found), "{properties}: {found:?}");
+        let found = judge("Spec", properties, &["P"]);
+        assert!(
+            rejected(&found, "property P holds"),
+            "{properties}: {found:?}"
+        );
+    }
+    for (properties, both) in [("Q F", ["Q", "F"]), ("F Q", ["F", "Q"])] {
+        let found = judge("Spec", properties, &both);
+        assert!(undecided(&found), "{properties}: {found:?}");
+        let found = judge("Spec", properties, &["Q"]);
+        assert!(
+            rejected(&found, "property F was omitted"),
+            "{properties}: {found:?}"
+        );
+    }
+    // The behavior's own fairness is undecided.
+    let found = judge("Fair", "F", &["F"]);
+    assert!(undecided(&found), "{found:?}");
+    let found = judge("Fair", "P", &["P"]);
+    assert!(rejected(&found, "property P holds"), "{found:?}");
+}
+
+/// `N` has no truth value on this word, which shows nothing about its claim
+/// (#2518). A claim of `P`, which holds, is wrong whatever `N` is.
+#[test]
+fn a_property_that_is_not_boolean_is_undecided() {
+    let source = "---- MODULE NotBoolean ----\nEXTENDS Naturals\nVARIABLE x\n\
+        Init == x = 0\nNext == x' = 1 - x\nN == []<>(IF x = 0 THEN x ELSE TRUE)\n\
+        A == []<><<IF x = 0 THEN x' ELSE TRUE>>_x\nP == <>(x = 1)\n\
+        Spec == Init /\\ [][Next]_x\n====\n";
+    let judge = |properties: &str, claims: &[&str]| {
+        let cfg = format!("SPECIFICATION Spec\nPROPERTIES {properties}\n");
+        let word = TraceDoc::behavior(vec![json!({"x": 0}), json!({"x": 1})])
+            .expect("word")
+            .with_ending(Ending::Lasso { back_to: 0 })
+            .with_properties(claims.iter().map(|&name| name.to_owned()).collect());
+        result(&bound(source, &cfg), &word)
+    };
+    for properties in ["N P", "P N", "A P", "P A"] {
+        let name = properties.trim_matches([' ', 'P']);
+        let found = judge(properties, &[name]);
+        assert!(
+            matches!(&found, Validation::Unsupported(why) if why.contains("is integer, not boolean")),
+            "{properties}: {found:?}"
+        );
+        let found = judge(properties, &["P"]);
+        assert!(
+            matches!(&found, Validation::Invalid(failure) if failure.detail.contains("property P holds")),
+            "{properties}: {found:?}"
+        );
+    }
 }
