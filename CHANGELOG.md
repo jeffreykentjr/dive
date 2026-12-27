@@ -13,11 +13,17 @@ are in git history.
 - `--strategy symbolic` reports a temporal property that is a tautology, such as `([]<>P) => TRUE`, before it checks an `ASSUME` or an initial state, with exit 77. It reported a false `ASSUME` or a violated initial invariant first. With `--compat=tlc` it also reports the temporal formulas TLC refuses at start-up.
 
 - `--strategy symbolic-path` checks symmetric models with a configured finite layout and replays violations with the original process names.
+- Trace replay can confirm an ordered Next error after an earlier successor in the same action, including a symbolic `CHOOSE` with no witness.
 - Symbolic, compiled and bounded path checks report confirmed action assertion failures with exit 14 and an independently validated trace.
+- Symbolic fairness checking can read a scalar assignment that leaves other variables free.
+
 - Symbolic fairness checking can verify an abstract Boolean update mapped to a concrete state predicate.
 
 
 - Symbolic `--recheck` reports confirmed evaluation errors for the edited model and preserves the first counterexample file.
+- Symbolic checks can read a finite set from a tuple or an appended sequence position, including a Cartesian product.
+- Symbolic checks can read sets from integer functions whose domain varies by state, including `[i \in {x} |-> {i}][x]`.
+
 - Core and the symbolic strategies treat `""` and `<<>>` as the same empty sequence in `Append`, `DOMAIN`, concatenation and direct `STRING` membership.
 - The symbolic strategies read a guard that applies a function defined at the top level, such as `CanServe[e, c]`, and count a lookup in a function computed at start-up as one test.
 - Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.
@@ -136,6 +142,10 @@ are in git history.
 - Symbolic and compiled searches count each true alternative of a constant disjunction or bounded existential in `Init` until the last variable is assigned. They test an indexed replacement such as `K[1]` once in `Init`.
 - The symbolic strategies count witnesses of a replaced existential or indexed guard in `Next` and detect a division by zero in a later witness.
 - Symbolic, compiled and bounded checks could report success when a primed argument such as `x'` in `Op(x')`, or a `LET` value that contains a prime, was read inside `ENABLED`. They used the value from the enclosing step; it now refers to the successor that `ENABLED` looks for, as in TLC.
+- Symbolic checks can update a record with `EXCEPT` when a guard rules out an initial integer or model value.
+
+- Symbolic search accepts a Boolean field of a literal record as an action guard, such as `[a |-> TRUE, b |-> 2].a`.
+
 - `--run-dir DIR` writes each counterexample of a symbolic strategy as a TLA+ module, TLC `-tool` output, ITF and the trace `dive validate-trace` reads.
 - Symbolic checks report undefined configuration names as model errors (exit 151). Start-up diagnostics from Core respect `--exit-codes native`.
 - Occupancy proofs can check a table with more than 65,536 concrete action instances, including the million-manager Transaction Commit model.
@@ -151,9 +161,12 @@ are in git history.
 
 - Symbolic checks accept local and anonymous `SelectSeq` tests, including tests passed through an operator parameter.
 
+- Symbolic checks can compare integer maps with changing domains and test whether they belong to a function set.
+- Symbolic checks can remove multiple log entries selected by a changing counter.
 - A symbolic update such as `[k \in DOMAIN f \ {id} |-> f[k]]` can remove an integer key and preserve the indices that remain.
 - An `EXCEPT` update on a symbolic map with changing integer keys now skips the replacement expression for absent keys.
 - A symbolic check can choose between two integer maps with different keys, including a reset to the empty map.
+- A symbolic map that stays fixed for the first steps can start growing when a later step enables an update.
 - Symbolic checks can infer storage for an integer map with gaps, preserving absent keys as the domain changes.
 - Symbolic checks can read functions built with `:>` and `@@` when an integer key depends on the state, including a log that grows one entry at a time.
 - Symbolic checks support functions on `1..n` when `n` varies with the state, including maps that grow by one position per step.

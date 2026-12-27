@@ -303,6 +303,24 @@ fn a_scalar_record_equals_the_function_on_its_fields_as_core_says() -> Checked {
     Ok(())
 }
 
+fn check_assignment_violation(
+    status: Status,
+    row: &Row,
+    name: &str,
+    depth: u64,
+    bounded: bool,
+) -> Checked {
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(field(row, "verdict")?, &Json::from("invariant-violation"));
+    assert_eq!(field(row, "depth")?, &Json::from(depth), "{row:?}");
+    if bounded {
+        assert_eq!(field(row, "path_depth")?, &Json::from(depth - 1));
+    }
+    assert_eq!(field(row, "ending")?.get("name"), Some(&Json::from(name)));
+    assert_eq!(field(row, "trace_validated")?, &Json::from(true));
+    Ok(())
+}
+
 /// A field with no state bits still has a domain. A counter supplies
 /// bits for compiled search and exercises an assignment after one step.
 #[test]
@@ -354,15 +372,18 @@ TypeOK == /\ f \in {bound} /\ tick \in 0..2
                             assert_eq!(field(&row, key)?, &Json::from(3_u64), "{row:?}");
                         }
                     }
+                } else if !nested && update.starts_with("IF tick") {
+                    check_assignment_violation(status, &row, "TypeOK", 3, bounded)?;
+                } else if initial == "<<1>>" || (!nested && update == "<<1>>") {
+                    // Inference can now read the tuple's domain. TLC
+                    // rejects it in the initial state or on the first step.
+                    let depth = if initial == "<<1>>" { 1_u64 } else { 2 };
+                    check_assignment_violation(status, &row, "TypeOK", depth, bounded)?;
                 } else {
                     assert_eq!(status, Status::Unsupported, "{module} {row:?}");
                     // A step that leaves the layout counts once it is reached.
                     let reason = if initial != "Nil" {
                         "function domain mismatch"
-                    } else if bounded && !nested && update == "<<1>>" {
-                        // Read again as a sequence, `f` holds the tuple,
-                        // but `TypeOK` cannot be evaluated over it.
-                        "function-space element kind"
                     } else if bounded {
                         "cannot certify inferred finite layout: enabled assignment leaves bounds for f"
                     } else {
@@ -406,9 +427,9 @@ Next == tick < 2 /\ tick' = tick + 1 /\ g = <<>> /\ f' = g /\ UNCHANGED g
 TypeOK == f \in [{} -> {0}] /\ g \in {<<>>, <<1>>} /\ tick \in 0..2
 ====
 ";
-    for (source, from, to, counts) in [
-        (conditional, "tick >= 2", "tick >= 1", [3_u64, 3, 3]),
-        (copied, r"g = <<>> /\ f'", "f'", [4, 4, 3]),
+    for (source, from, to, counts, violated) in [
+        (conditional, "tick >= 2", "tick >= 1", [3_u64, 3, 3], 3_u64),
+        (copied, r"g = <<>> /\ f'", "f'", [4, 4, 3], 2),
     ] {
         let mutant = source.replace(from, to);
         assert_ne!(mutant, source);
@@ -425,7 +446,7 @@ TypeOK == f \in [{} -> {0}] /\ g \in {<<>>, <<1>>} /\ tick \in 0..2
             }
             std::fs::write(dir.0.join("M.tla"), &mutant)?;
             let (status, row) = symbolic(&dir.0, strategy)?;
-            assert_eq!(status, Status::Unsupported, "{mutant} {row:?}");
+            check_assignment_violation(status, &row, "TypeOK", violated, bounded)?;
         }
         std::fs::write(dir.0.join("M.tla"), &mutant)?;
         assert_eq!(core(&dir.0)?["verdict"], "invariant-violation", "{mutant}");
@@ -451,15 +472,15 @@ TypeOK == f \in [KEYS -> VALUES]
 Inv == TEST
 ====
 ";
-    for (keys, values, init, next, prop, expected) in [
-        ("1..1", "{0}", "<<0>>", "<<0>>", "f[1] = 0", Status::Success),
+    for (keys, values, init, next, prop, violation) in [
+        ("1..1", "{0}", "<<0>>", "<<0>>", "f[1] = 0", None),
         (
             "1..2",
             "0..1",
             "<<0,1>>",
             "IF f[1]=0 THEN <<1,0>> ELSE <<0,1>>",
             "f[1]+f[2]=1",
-            Status::Success,
+            None,
         ),
         (
             "{2,1}",
@@ -467,7 +488,7 @@ Inv == TEST
             "<<0,1>>",
             "<<f[2],f[1]>>",
             "f[1] = 0",
-            Status::Violation,
+            Some(("Inv", 2)),
         ),
         (
             "{1,3}",
@@ -475,7 +496,7 @@ Inv == TEST
             "<<0,1>>",
             "<<0,1>>",
             "TRUE",
-            Status::Unsupported,
+            Some(("TypeOK", 1)),
         ),
         (
             "0..1",
@@ -483,7 +504,7 @@ Inv == TEST
             "<<0,1>>",
             "<<0,1>>",
             "TRUE",
-            Status::Unsupported,
+            Some(("TypeOK", 1)),
         ),
         (
             "1..2",
@@ -491,7 +512,7 @@ Inv == TEST
             "<<0,1>>",
             "IF f[1]=0 THEN <<1,0>> ELSE <<0,1,0>>",
             "TRUE",
-            Status::Unsupported,
+            Some(("TypeOK", 3)),
         ),
     ] {
         let module = template
@@ -505,20 +526,12 @@ Inv == TEST
         for strategy in [Strategy::Symbolic, Strategy::compiled(1), path.clone()] {
             let bounded = strategy == path;
             let (status, row) = symbolic(&dir.0, strategy)?;
-            assert_eq!(status, expected, "{module} {row:?}");
-            if expected == Status::Unsupported {
-                assert_eq!(
-                    field(&row, "reason")?,
-                    &Json::from("function domain mismatch"),
-                    "{row:?}"
-                );
-            } else if expected == Status::Violation {
-                assert_eq!(
-                    field(&row, "trace_validated")?,
-                    &Json::from(true),
-                    "{row:?}"
-                );
-            } else if !bounded {
+            if let Some((name, depth)) = violation {
+                check_assignment_violation(status, &row, name, depth, bounded)?;
+                continue;
+            }
+            assert_eq!(status, Status::Success, "{module} {row:?}");
+            if !bounded {
                 let distinct = if keys == "1..1" { 1_u64 } else { 2_u64 };
                 assert_eq!(field(&row, "generated")?, &Json::from(distinct + 1));
                 for key in ["distinct", "depth"] {
@@ -607,14 +620,14 @@ Next == x' = {update} \/ UNCHANGED x
                 for (key, expected) in [("generated", 4_u64), ("distinct", 1), ("depth", 1)] {
                     assert_eq!(field(&row, key)?, &Json::from(expected), "{row:?}");
                 }
+            } else if initial == "<<1>>" {
+                check_assignment_violation(status, &row, "TypeOK", 1, false)?;
             } else {
                 assert_eq!(status, Status::Unsupported, "{row:?}");
-                let reason = if initial == "<<1>>" {
-                    "function domain mismatch"
-                } else {
-                    "reachable source emits an assignment outside finite layout"
-                };
-                assert_eq!(field(&row, "reason")?, &Json::from(reason));
+                assert_eq!(
+                    field(&row, "reason")?,
+                    &Json::from("reachable source emits an assignment outside finite layout")
+                );
             }
         }
     }

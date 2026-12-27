@@ -144,6 +144,12 @@ pub(super) fn string_member(cx: &mut Cx<'_>, value: &Value) -> Result<Bdd, Error
 
 /// Append reads the empty string as the empty sequence in the default profile.
 fn append(cx: &mut Cx<'_>, s: &Value, e: &Value, name: &str) -> Result<Value, Error> {
+    if matches!(e, Value::Members(_))
+        && cx.model.doc.symmetry.is_none()
+        && let Some(sequence) = structural::as_sequence(cx, s)?
+    {
+        return structural::append(cx, &sequence, e);
+    }
     let mut out = OrderedMap::new();
     let elements = scalars(cx, e, name)?;
     let Value::Atom(atom) = s else {

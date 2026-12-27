@@ -62,6 +62,13 @@ search can prove enabledness using a target outside the reachable graph.
 It checks actual occurrences separately on the graph. If a necessary
 witness is missing from the finite layout, the check refuses.
 
+The scalar form `WF_x(G /\ x' = 1)` can read other variables in the
+source guard `G`. A step may change those variables too. A direct
+assignment can witness enabledness even for a target outside the finite
+layout. If a refinement mapping replaces `x` with a state expression,
+the search needs a witness for that expression. The same rules apply
+to `SF`.
+
 For example, take the EWD998 module and configuration from the
 [pinned ring model](../../conformance/reports/perf/2026-11-21-ewd998-fair-ring.json).
 Set `EWD998` to the `specifications/ewd998` directory and
@@ -312,6 +319,12 @@ that may be nonempty together with a nonempty tuple can still trigger a
 symbolic refusal, even if Core reports a concatenation error. See
 [TLC differences](../tlc-differences.md) for the compatibility profile.
 
+A temporary tuple can carry finite sets. For example, `Append(<<x>>, S)[2]`
+and `Head(<<S>>)` both select `S` with the current state's members.
+When `S` is a Cartesian product, `--compat=tlc` keeps its tuple check
+on membership, even for an empty product. Storing such a sequence in
+a scalar layout or choosing between a set and a scalar at the same
+position can still give a named refusal.
 
 The `SequencesExt` operators `SelectInSeq(s, P)` and `SelectLastInSeq(s, P)`
 return the first and last positions where `P` holds. Positions start at 1.
@@ -339,7 +352,9 @@ vary in length with the state when each entry is a scalar. The checker
 evaluates `e` under the condition that position `i` exists. A changing
 integer domain can also have gaps. For example,
 `[k \in DOMAIN f \ {id} |-> f[k]]` removes key `id` without renumbering
-the remaining entries. If the domain is `{1, 3}`, the function has no
+the remaining entries. You can repeat the operation in one step, even
+when the counter selecting a key sometimes names an absent entry.
+If the domain is `{1, 3}`, the function has no
 value at 2 and cannot be used as a sequence. The expression `ToSet(s) == {s[i] : i \in DOMAIN s}` is
 read; `DOMAIN` of a value that is not a function is refused by name. A binder
 such as `{s[i] : i \in DOMAIN s}` reads its body only for the members its
@@ -362,10 +377,22 @@ The `TLC` operators `:>` and `@@` support integer keys that change
 between states. In `f @@ (i :> v)`, `f` keeps its result at `i` if the key
 already exists. In `(i :> v) @@ f`, the result at `i` is always `v`.
 You can test `DOMAIN` and read results even when some integer keys are
-absent. For a stored log, an update such as
+absent. Equality checks both the keys and their results. To require
+a natural number at every present index, use
+`f \in [DOMAIN f -> Nat]`. To require specific keys as well, write
+a domain such as `f \in [{0,2} -> Nat]`.
+
+A temporary integer function can return a finite set. For example,
+`x > 0 => x \in [i \in 1..x |-> {i}][x]` skips the lookup when `x = 0`.
+An unguarded read of an absent key is still a partial operation. This
+does not extend the scalar storage layout for maps.
+
+For a stored log, an update such as
 `f' = f @@ ((Len(f)+1) :> v)` keeps the positions contiguous.
 For a top-level variable with an inferred layout, the checker can also
-store a map with gaps. Starting with `f = <<>>`, for example, a step
+store a map with gaps. The domain can first change several steps
+after initialization, for example when a counter enables a write.
+Starting with `f = <<>>`, for example, a step
 `f' = f @@ (4 :> <<>>)` leaves only key 4 present, and its result is the
 empty tuple. A later assignment `f' = (2 :> 7)` removes key 4. A
 conditional can replace the whole domain. For example,
@@ -676,6 +703,13 @@ for results.
 
 ### Partial operators in reached states
 
+An expression can yield a model value such as `Nil` or an integer such
+as `0` until a record is available. For example, if
+`r == IF x=0 THEN Nil ELSE [id |-> x]`, the checker can verify
+`x=0 \/ [r EXCEPT !.id = @ + 1].id = x+1`.
+An update attempted on the initial placeholder instead gives
+`EXCEPT through a nonfunction`.
+
 Symbolic and bounded path searches record the states where a partial
 operator would fail, such as a `CHOOSE` with no witness or `%` by zero.
 The search checks these failures only where an execution reaches the
@@ -712,6 +746,12 @@ successor passes the state constraints and the step passes every earlier
 action constraint. A division by zero on a step skipped here does not
 stop the search. TLC still checks the successor's invariants even when
 a constraint excludes it.
+
+An earlier successful step in the same disjunction can precede a failure.
+For example, at `x = 3`, `x' = 0 \/ x' = CHOOSE v \in 1..3 : v > x`
+emits a successor and then fails to find a witness. The validator can
+[reconstruct the earlier checks](traces.md#error-endpoints) and confirm
+the error even with a configured invariant.
 
 When a search infers its finite layout from `Init`, it can confirm a
 reached error on that layout too. For example, an out-of-bounds sequence
@@ -1624,14 +1664,11 @@ feature:
   `{1, "a"}` or `{<<1>>, <<"a">>}`, a choice that orders strings, model values
   or record field names under `DIVE_COMPAT=tlc`, where TLC's order is its
   intern order, and one
-  that can find no witness in a state where `dive check` would evaluate it
-  and stop with an error, checked against the states it reaches (see
-  [reached states](#partial-operators-in-reached-states)). The conjuncts to the left of an assignment
-  `x' = e`, the enclosing `IF` and `CASE` arms and `\E` bindings count;
-  a sibling disjunct does not. A `LET` value is read where the `LET`
-  stands, so only the conditions before the `LET` count for it, not those
-  around the places it is used. Otherwise the choice is the least member, in
-  `dive check`'s value order, that satisfies `P`;
+  that fails to find a witness where the error cannot be confirmed (see
+  [reached states](#partial-operators-in-reached-states)). A guard on a
+  sibling disjunct does not guard the choice. A partial `LET` value is
+  checked where it is used. Otherwise the choice is the least member in
+  `dive check`'s value order that satisfies `P`;
 - a configuration the selected strategy does not admit, such as constraints
   for `compiled` or symmetry without a configured layout for `symbolic-path`;
 - an `INSTANCE` substitution the strategies cannot write out. Each instance

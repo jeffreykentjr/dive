@@ -270,12 +270,14 @@ T6 == <<TRUE, 1>> = <<1 = 1, 1>>
 T7 == ({1, 2} \X {1, 2}) \ {<<1, 1>>, <<2, 2>>} = {<<2, 1>>, <<1, 2>>}
 T8 == \A t \in {1} \X {2} \X {3} : t[1] + t[2] = t[3]
 T9 == <<1>> = [i \in {1} |-> 1]
+Component == <<{1}>>
+T10 == Component[1] = {1}
 F1 == <<1, 2>> = <<2, 1>>
 F2 == <<1>> \in {<<2>>}
 F3 == \E t \in {1, 2} \X {3} : t[2] = 1
 "#;
     with_defs(defs, |cx| {
-        for index in 1..=9 {
+        for index in 1..=10 {
             assert!(truth(cx, &format!("T{index}"))?, "T{index}");
         }
         for index in 1..=3 {
@@ -287,7 +289,7 @@ F3 == \E t \in {1, 2} \X {3} : t[2] = 1
     })?;
     refusals(
         r"
-Component == <<{1}>>
+Component == <<[i \in {2} |-> {1}]>>
 Position == <<1, 2>>[3]
 Scalar == 1[1]
 Factor == {1} \X 1
@@ -867,9 +869,27 @@ fn only_initial_intervals_of_positions_are_sequences() -> Outcome<()> {
                 );
             }
         }
-        let other = Members::new([(Key::Bool(true), bit)], Enumeration::Unproved);
-        cx.model.state.insert(VarId(0), other.into());
-        assert_eq!(refusal(value(cx, "Table"))?, "symbolic function domain");
+        let absent = cx.manager.constant(false);
+        let only_one = Members::new(
+            [
+                (Key::Int(1), cx.manager.constant(true)),
+                (Key::Padding(0), absent.clone()),
+                (Key::Bool(true), absent),
+            ],
+            Enumeration::Unproved,
+        );
+        cx.model.state.insert(VarId(0), only_one.into());
+        let Value::Function(fixed) = value(cx, "Table").map_err(text)? else {
+            return Err("expected a function with just key 1".to_owned());
+        };
+        assert_eq!(fixed.0.len(), 1);
+        assert_eq!(fixed.0.get(&Key::Int(1)), Some(&atom(cx, &[Key::Int(1)])));
+        // Without a layout excluding this code it cannot be discarded.
+        for key in [Key::Bool(true), Key::Padding(3)] {
+            let other = Members::new([(key, bit.clone())], Enumeration::Unproved);
+            cx.model.state.insert(VarId(0), other.into());
+            assert_eq!(refusal(value(cx, "Table"))?, "symbolic function domain");
+        }
         Ok(())
     })
 }

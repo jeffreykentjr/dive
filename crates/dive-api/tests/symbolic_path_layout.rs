@@ -952,6 +952,54 @@ Inv == PROP
 }
 
 #[test]
+fn a_later_step_can_expand_an_initially_fixed_map() -> Checked {
+    let folder = Folder::new("map-after-counter")?;
+    let module = r"---- MODULE Model ----
+EXTENDS Integers, TLC
+VARIABLES f,i
+Init == i=0 /\ f = (1 :> 1)
+Next == i<3 /\ i'=i+1 /\ (IF i=0 THEN UNCHANGED f ELSE f' = f @@ ((i+1) :> i+1))
+Inv == DOMAIN f=1..(IF i=0 THEN 1 ELSE i)
+Bad == i<2 \/ 2 \notin DOMAIN f
+====
+";
+    std::fs::write(folder.file("Model.tla"), module)?;
+    for (inv, expected) in [("Inv", Status::Success), ("Bad", Status::Violation)] {
+        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT {inv}\nCHECK_DEADLOCK FALSE\n");
+        std::fs::write(folder.file("Model.cfg"), cfg)?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+        ] {
+            let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+            let mut request =
+                CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+            request.proof_key = symbolic::ProofKey::None;
+            let (status, row) = folder.run(request)?;
+            assert_eq!(status, expected, "{inv} {row:?}");
+            if status == Status::Violation {
+                let (key, at) = if bounded {
+                    ("path_depth", 2_u64)
+                } else {
+                    ("depth", 3_u64)
+                };
+                assert_eq!(row.get(key), Some(&Json::from(at)), "{row:?}");
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                folder.replay()?;
+            } else if bounded {
+                assert_eq!(text(&row, "verdict"), "bounded-safe");
+            } else {
+                for key in ["generated", "distinct", "depth"] {
+                    assert_eq!(row.get(key), Some(&Json::from(4_u64)), "{row:?}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn optional_integer_slots_preserve_empty_values_and_remove_absent_keys() -> Checked {
     let folder = Folder::new("optional-map")?;
     let template = r"---- MODULE Model ----
@@ -1023,6 +1071,124 @@ Inv == TEST
     assert_eq!(text(&row, "reason"), "index outside finite function domain");
     assert_eq!(row.get("depth"), Some(&Json::from(3_u64)));
     folder.replay()?;
+    Ok(())
+}
+
+#[test]
+fn log_comparisons_check_the_domain_and_present_results() -> Checked {
+    let folder = Folder::new("compare-domain")?;
+    let module = r"---- MODULE Model ----
+EXTENDS Integers, TLC
+VARIABLES f,i
+Init == i=0 /\ f = <<>>
+Next == i<2 /\ i'=i+1 /\ f' = f @@ ((2*i) :> i+2)
+Inv == PROP
+====
+";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    for (predicate, expected) in [
+        (r"f=[j \in DOMAIN f |-> 2+j \div 2]", Status::Success),
+        (r"f \in [DOMAIN f -> 2..3]", Status::Success),
+        (r"f \in [DOMAIN f -> Nat]", Status::Success),
+        (r"i<2 \/ f=((0 :> 2) @@ (2 :> 3))", Status::Success),
+        (r"f \in [DOMAIN f -> {2}]", Status::Violation),
+        (r"i<2 \/ f \in [{0,1} -> Nat]", Status::Violation),
+        (r"f=[j \in DOMAIN f |-> 2]", Status::Violation),
+    ] {
+        let input = module.replace("PROP", predicate);
+        std::fs::write(folder.file("Model.tla"), &input)?;
+        std::fs::write(folder.file("Model.cfg"), cfg)?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ] {
+            let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+            let mut request =
+                CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+            request.proof_key = symbolic::ProofKey::None;
+            let (status, row) = folder.run(request)?;
+            assert_eq!(status, expected, "{input} {row:?}");
+            if status == Status::Violation {
+                let (key, at) = if bounded {
+                    ("path_depth", 2_u64)
+                } else {
+                    ("depth", 3_u64)
+                };
+                assert_eq!(row.get(key), Some(&Json::from(at)));
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                folder.replay()?;
+            } else if bounded {
+                assert_eq!(text(&row, "verdict"), "bounded-safe");
+            } else {
+                for key in ["generated", "distinct", "depth"] {
+                    assert_eq!(row.get(key), Some(&Json::from(3_u64)), "{row:?}");
+                }
+            }
+        }
+    }
+    let invalid = module.replace("PROP", r"f \in [DOMAIN f -> {1 \div 0}]");
+    let (status, row) = folder.check(&invalid, cfg, 2)?;
+    crate::symbolic_golden::evaluation(status, &row, 75, false);
+    assert_eq!(text(&row, "reason"), "division by zero");
+    assert_eq!(text(&row, "error_class"), "TLC_NESTED_EXPRESSION");
+    assert_eq!(row.get("tlc_code"), Some(&Json::from(2103_u64)));
+    for key in ["generated", "distinct"] {
+        assert_eq!(row.get(key), Some(&Json::from(1_u64)), "{row:?}");
+    }
+    let mixed = module.replace("PROP", r"f \in [DOMAIN f -> BOOLEAN]");
+    let (status, row) = folder.check(&mixed, cfg, 2)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(text(&row, "reason"), "incomparable finite values");
+    Ok(())
+}
+
+#[test]
+fn two_log_deletions_ignore_absent_indices_of_an_inferred_counter() -> Checked {
+    let folder = Folder::new("double-deletion")?;
+    let module = r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES f,i
+Init == i=0 /\ f= <<1,2,3>>
+Drop(g,n) == [k \in DOMAIN g \ {n} |-> g[k]]
+Next == i<3 /\ i'=i+1 /\ f'=Drop(Drop(f,i),i+1)
+Inv == DOMAIN f=(i+1)..3
+Bad == i#2 \/ 1 \in DOMAIN f
+====
+";
+    std::fs::write(folder.file("Model.tla"), module)?;
+    for (inv, expected) in [("Inv", Status::Success), ("Bad", Status::Violation)] {
+        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT {inv}\nCHECK_DEADLOCK FALSE\n");
+        std::fs::write(folder.file("Model.cfg"), cfg)?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+        ] {
+            let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+            let mut request =
+                CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+            request.proof_key = symbolic::ProofKey::None;
+            let (status, row) = folder.run(request)?;
+            assert_eq!(status, expected, "{inv} {row:?}");
+            if status == Status::Violation {
+                let (key, at) = if bounded {
+                    ("path_depth", 2_u64)
+                } else {
+                    ("depth", 3_u64)
+                };
+                assert_eq!(row.get(key), Some(&Json::from(at)), "{row:?}");
+                assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                folder.replay()?;
+            } else if bounded {
+                assert_eq!(text(&row, "verdict"), "bounded-safe");
+            } else {
+                for key in ["generated", "distinct", "depth"] {
+                    assert_eq!(row.get(key), Some(&Json::from(4_u64)), "{row:?}");
+                }
+            }
+        }
+    }
     Ok(())
 }
 
