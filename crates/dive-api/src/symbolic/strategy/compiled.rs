@@ -155,6 +155,7 @@ fn check(
         InputFormat::Safety,
         request.profile(),
         Applies {
+            occupancy: false,
             failing_views: true,
             action_constraints: false,
             action_properties: false,

@@ -212,6 +212,30 @@ fn an_index_bound_by_the_domain_is_read_only_inside_it() -> Checked {
     Ok(())
 }
 
+/// Each call must use its own captured cutoff. One predicate travels
+/// through an operator argument and another is local to a LET expression.
+#[test]
+fn selection_reads_the_lexical_test_at_each_call() -> Checked {
+    let definitions = r"Keep(P(_)) == SelectSeq(q, P)
+Via(n) == Keep(LAMBDA e : e = n)
+Local(n) == LET Match(e) == e = n IN SelectSeq(q, Match)
+Inv == /\ Via(1) = Local(1)
+       /\ Via(2) = SelectSeq(q, LAMBDA e : e = 2)
+       /\ Len(Via(1)) + Len(Local(2)) = Len(q)";
+    let module = queue("v", definitions);
+    let folder = Folder::new("selection-closures")?;
+    let (status, row) = folder.check(&module, CFG, 3)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "bounded-safe");
+    assert_eq!(core(&folder)?["verdict"], "success");
+    for (name, expression) in [("lambda", "Via(2)"), ("local", "Local(2)")] {
+        let folder = Folder::new(name)?;
+        let changed = module.replace("Via(1) = Local(1)", &format!("Via(1) = {expression}"));
+        agrees_on_violation(&folder, &changed, CFG, 3)?;
+    }
+    Ok(())
+}
+
 /// A function's fixed domain.
 #[test]
 fn the_domain_of_a_function_agrees_with_core() -> Checked {

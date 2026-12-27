@@ -101,7 +101,11 @@ pub fn record_set(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let (names, values) = fields_of(cx, fields, env, assigned)?;
+    let sorted = ordered_fields(cx, fields)?;
+    if empty_product(cx, sorted.iter().map(|field| field.value), env, assigned)? {
+        return Ok(Members::new([], Enumeration::Unique).into());
+    }
+    let (names, values) = field_values(cx, &sorted, env, assigned)?;
     if !values
         .iter()
         .all(|value| matches!(value, Value::Members(_)))
@@ -256,6 +260,9 @@ pub fn cartesian(
         cx.model.doc.symmetry.is_none(),
         "symmetry on tuple-valued finite domains",
     )?;
+    if empty_product(cx, items.iter().copied(), env, assigned)? {
+        return Ok(Members::new([], Enumeration::Unique).into());
+    }
     let mut values = Vec::with_capacity(items.len());
     for &item in items {
         values.push(eval::eval(cx, item, env, assigned)?);
@@ -324,7 +331,9 @@ pub(crate) fn check_product_member(
     match value {
         Value::Atom(atom) => {
             for (key, when) in atom.0.iter() {
-                if !matches!(key, Key::Tuple(_) | Key::Model(_) | Key::Padding(_)) {
+                if !matches!(key, Key::Tuple(_) | Key::Padding(_))
+                    && !matches!(key, Key::Model(name) if ops::model_type(name).is_none())
+                {
                     let bad = cx.manager.and(product, when)?;
                     ops::partial(cx, &bad, NON_TUPLE)?;
                 }
@@ -497,6 +506,38 @@ fn not_scalar() -> Error {
     Error::refusal(NOT_SCALAR)
 }
 
+/// An empty axis rules out every initial candidate, regardless of equality
+/// between members of the other axes. Every member expression still runs.
+fn empty_product(
+    cx: &mut Cx<'_>,
+    axes: impl Iterator<Item = ExprId>,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<bool, Error> {
+    if !cx.model.reading_init || cx.model.doc.profile != Profile::Default {
+        return Ok(false);
+    }
+    let mut factors = Vec::new();
+    for axis in axes {
+        let Expr::SetEnum(items) = &eval::node(cx.ir, axis)?.expr else {
+            return Ok(false);
+        };
+        factors.push(items);
+    }
+    if !factors.iter().any(|items| items.is_empty()) {
+        return Ok(false);
+    }
+    for items in factors {
+        cx.nested(|cx| {
+            for &item in items {
+                eval::eval(cx, item, env, assigned)?;
+            }
+            Ok(())
+        })?;
+    }
+    Ok(true)
+}
+
 /// Validate a record before reading any of its fields.
 fn ordered_fields<'a>(cx: &Cx<'_>, fields: &'a [Field]) -> Result<Vec<&'a Field>, Error> {
     require_index_permutation(
@@ -573,6 +614,15 @@ fn fields_of(
     assigned: &Assigned,
 ) -> Result<(Vec<String>, Vec<Value>), Error> {
     let sorted = ordered_fields(cx, fields)?;
+    field_values(cx, &sorted, env, assigned)
+}
+
+fn field_values(
+    cx: &mut Cx<'_>,
+    sorted: &[&Field],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<(Vec<String>, Vec<Value>), Error> {
     let names = sorted.iter().map(|field| field.name.to_string()).collect();
     let mut values = Vec::with_capacity(sorted.len());
     for field in sorted {

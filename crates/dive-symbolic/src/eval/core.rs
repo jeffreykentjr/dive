@@ -119,10 +119,9 @@ pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Re
     };
     if cx.model.priming {
         require(!primed, "prime inside a primed expression")?;
-        return assigned
-            .get(&var)
-            .cloned()
-            .ok_or_else(|| Error::refusal(format!("primed state read before assignment: {name}")));
+        return assigned.get(&var).cloned().ok_or_else(|| {
+            Error::FreePrime(format!("primed state read before assignment: {name}"))
+        });
     }
     if cx.model.reading_init {
         let value = assigned.get(&var).filter(|_| !primed);
@@ -1120,6 +1119,56 @@ fn state_index(
     Ok(Some(value))
 }
 
+/// Read one element of a set literal, including all construction errors.
+fn literal_item(
+    cx: &mut Cx<'_>,
+    item: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    let member = eval::eval(cx, item, env, assigned)?;
+    let mut member = super::structural::whole(cx, &member)?;
+    if let Value::Bool(function) = &member {
+        member = ops::boolean_atom(cx, function)?;
+    }
+    ops::element(cx, member)
+}
+
+/// A membership test on a literal reads every element, then compares in
+/// source order until a match. A typed model value may match before an
+/// element outside its family, including at a position inside a tuple.
+fn typed_literal(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Option<Bdd>, Error> {
+    let Expr::SetEnum(items) = &eval::node(cx.ir, set)?.expr else {
+        return Ok(None);
+    };
+    if items.len() < 2 || !matches!(value, Value::Atom(atom) if atom.0.keys().any(ops::typed_model))
+    {
+        return Ok(None);
+    }
+    cx.nested(|cx| {
+        let members = items
+            .iter()
+            .map(|&item| literal_item(cx, item, env, assigned))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut found = cx.manager.constant(false);
+        for member in &members {
+            if cx.manager.is_true(&found) {
+                break;
+            }
+            let needed = cx.manager.not(&found)?;
+            let equal = ops::narrowed(cx, &needed, |cx| dialect::same(cx, value, member))?;
+            found = cx.manager.or(&found, &equal)?;
+        }
+        Ok(Some(found))
+    })
+}
+
 /// `{a, b}` (`SetEnum`). A Boolean member becomes a Boolean-valued scalar
 /// and a set member the scalar of its [`ops::set_key`]; the set is a
 /// literal, so its enumeration is reducible.
@@ -1134,27 +1183,35 @@ pub fn set_enum(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    let set = literal_members(cx, items, env, assigned)?;
-    ops::comparable_elements(&[&set.items])?;
-    Ok(set.into())
+    let out = literal_items(cx, items, env, assigned)?;
+    ops::comparable_elements(&[&out])?;
+    Ok(Members::new(out, Enumeration::Reducible).into())
 }
 
-/// Evaluate every expression of a literal before comparing its members.
-/// A graph product with an empty factor needs no such comparisons.
+/// A graph product with an empty factor needs no member comparisons.
 pub(super) fn literal_members(
     cx: &mut Cx<'_>,
     items: &[ExprId],
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Members, Error> {
+    Ok(Members::new(
+        literal_items(cx, items, env, assigned)?,
+        Enumeration::Reducible,
+    ))
+}
+
+/// Evaluate every member before a consumer checks comparability. A
+/// cardinality operator can check only the members present in each state.
+pub(super) fn literal_items(
+    cx: &mut Cx<'_>,
+    items: &[ExprId],
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<OrderedMap<Key, Bdd>, Error> {
     let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
     for &item in items {
-        let mut member = eval::eval(cx, item, env, assigned)?;
-        member = super::structural::whole(cx, &member)?;
-        if let Value::Bool(function) = &member {
-            member = ops::boolean_atom(cx, function)?;
-        }
-        let Value::Atom(atom) = ops::element(cx, member)? else {
+        let Value::Atom(atom) = literal_item(cx, item, env, assigned)? else {
             return Err(Error::refusal("set of nonscalars"));
         };
         for (key, when) in atom.0.iter() {
@@ -1165,7 +1222,7 @@ pub(super) fn literal_members(
             out.insert(key.clone(), merged);
         }
     }
-    Ok(Members::new(out, Enumeration::Reducible))
+    Ok(out)
 }
 
 /// `@` inside an `EXCEPT` update (`ExceptAt`): the `@` of the frame that
@@ -1307,23 +1364,23 @@ fn consecutive<'a>(keys: impl Iterator<Item = &'a Key>) -> bool {
 
 /// A model value with no type, which is unequal to every other value.
 fn untyped_model(key: &Key) -> bool {
-    matches!(key, Key::Model(name) if name.chars().nth(1) != Some('_'))
+    matches!(key, Key::Model(name) if ops::model_type(name).is_none())
 }
 
 /// Whether two unequal scalars are different values; `None` for a pair that
 /// holds a compound value.
 fn scalars_differ(left: &Key, right: &Key) -> Option<bool> {
     // A typed model value, `a_x`, compares only within its type.
-    let typed = |name: &str| name.chars().nth(1) == Some('_');
     let compound = |key: &Key| matches!(key, Key::Tuple(_) | Key::Record(_) | Key::Subset(_));
     Some(match (left, right) {
         (Key::Str(_), Key::Str(_))
         | (Key::Int(_) | Key::BigInt(_), Key::Int(_) | Key::BigInt(_))
         | (Key::Bool(_), Key::Bool(_)) => left != right,
         (Key::Model(a), Key::Model(b)) => {
-            a != b && (!typed(a) || !typed(b) || a.chars().next() == b.chars().next())
+            let (left, right) = (ops::model_type(a), ops::model_type(b));
+            a != b && (left.is_none() || right.is_none() || left == right)
         }
-        (Key::Model(name), _) | (_, Key::Model(name)) => !typed(name),
+        (Key::Model(name), _) | (_, Key::Model(name)) => ops::model_type(name).is_none(),
         _ if compound(left) || compound(right) => return None,
         _ => false,
     })
@@ -2475,13 +2532,19 @@ pub fn builtin(
     {
         return integer_membership(cx, op, &a, signed);
     }
-    if matches!(op, BuiltinOp::In | BuiltinOp::NotIn) && pointwise_set(cx, second, Some(env))? {
-        let inside = pointwise_membership(cx, &a, second, env, assigned)?;
-        return Ok(Value::Bool(if op == BuiltinOp::NotIn {
-            cx.manager.not(&inside)?
+    if matches!(op, BuiltinOp::In | BuiltinOp::NotIn) {
+        let inside = if pointwise_set(cx, second, Some(env))? {
+            Some(pointwise_membership(cx, &a, second, env, assigned)?)
         } else {
-            inside
-        }));
+            typed_literal(cx, &a, second, env, assigned)?
+        };
+        if let Some(inside) = inside {
+            return Ok(Value::Bool(if op == BuiltinOp::NotIn {
+                cx.manager.not(&inside)?
+            } else {
+                inside
+            }));
+        }
     }
     if op == BuiltinOp::Subseteq && by_member(cx, second, Some(env))? {
         let a = subset_operand(cx, &a)?;
@@ -2524,6 +2587,19 @@ pub fn builtin(
     }
 }
 
+/// Intersection and difference can test the members of a literal against
+/// a product before normalizing the result. Check the original domains
+/// while the element types are still visible.
+fn typed_operands(op: BuiltinOp, left: &Members, right: &Members) -> Result<(), Error> {
+    if op != BuiltinOp::Cup {
+        ops::typed_domain(&left.items, right)?;
+        if op == BuiltinOp::Cap {
+            ops::typed_domain(&right.items, left)?;
+        }
+    }
+    Ok(())
+}
+
 /// Combine two sets pointwise, preserving their enumeration where needed.
 fn set_operation(cx: &mut Cx<'_>, op: BuiltinOp, a: &Value, b: &Value) -> Result<Value, Error> {
     let (Value::Members(left), Value::Members(right)) =
@@ -2531,6 +2607,7 @@ fn set_operation(cx: &mut Cx<'_>, op: BuiltinOp, a: &Value, b: &Value) -> Result
     else {
         return Err(Error::refusal("set operation kind"));
     };
+    typed_operands(op, &left, &right)?;
     ops::check_members(cx, &left, &right, false)?;
     let absent = cx.manager.constant(false);
     let mut items = OrderedMap::new();
@@ -2549,6 +2626,13 @@ fn set_operation(cx: &mut Cx<'_>, op: BuiltinOp, a: &Value, b: &Value) -> Result
     }
     let enumeration = if cx.model.reading_init || cx.model.enumerating {
         set_enumeration(cx, op, &left, &right)?
+    } else if left.enumeration == Enumeration::Reducible
+        && right.enumeration == Enumeration::Reducible
+        && items.keys().any(ops::typed_model)
+    {
+        // Both operands expose all member kinds in their keys.
+        // A typed model value can be checked against the result.
+        Enumeration::Reducible
     } else {
         Enumeration::Unproved
     };

@@ -95,7 +95,9 @@ def benchmark(args, work):
             ("cold", dive_run(configs["added"]), None), ("sail", sail_run(configs["added"]), key),
         ):
             timing, row = run(command, signing)
-            assert timing["exit"] == 1 and row["trace_validated"] and row["ending"]["name"] == "F1"
+            # The standalone checker follows TLC's invariant-violation exit convention.
+            assert timing["exit"] == (12 if name == "cold" else 1), (name, timing, row.get("verdict"))
+            assert row["verdict"] == "invariant-violation" and row["trace_validated"] and row["ending"]["name"] == "F1"
             trace = row["trace"]
             assert len(trace["states"]) == 7
             path = work / "witness.json"

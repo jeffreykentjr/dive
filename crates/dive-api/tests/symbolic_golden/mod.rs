@@ -18,7 +18,7 @@ fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-pub(super) fn golden(
+pub(crate) fn golden(
     corpus: &str,
     name: &str,
 ) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
@@ -41,7 +41,7 @@ fn run(module: PathBuf, config: PathBuf, strategy: Strategy, compat_tlc: bool) -
     Ok((status, rows.pop().ok_or("no row")?))
 }
 
-fn check(corpus: &str, name: &str, strategy: Strategy, compat_tlc: bool) -> Run {
+pub(crate) fn check(corpus: &str, name: &str, strategy: Strategy, compat_tlc: bool) -> Run {
     let folder = repository().join(format!("conformance/corpus/{corpus}/specifications/{name}"));
     let module = folder.join(format!("{name}.tla"));
     let config = folder.join(format!("{name}.cfg"));
@@ -49,11 +49,11 @@ fn check(corpus: &str, name: &str, strategy: Strategy, compat_tlc: bool) -> Run 
 }
 
 /// The path strategy with a bound past the depth of every model here.
-fn paths() -> Strategy {
+pub(crate) fn paths() -> Strategy {
     Strategy::symbolic_path(vec![5], None, PathReceipt::default())
 }
 
-fn number(row: &Row, key: &str) -> Option<u64> {
+pub(crate) fn number(row: &Row, key: &str) -> Option<u64> {
     match row.get(key) {
         Some(Json::Int(value)) => u64::try_from(value.clone()).ok(),
         _ => None,
@@ -173,9 +173,24 @@ pub fn inline(
 /// An evaluation error with a word, including the layer and search counts
 /// of the pinned diagnostic.
 pub fn reached_error_matches_tlc(corpus: &str, name: &str) -> Checked {
+    profile_error(corpus, name, &[false, true])
+}
+
+/// The pinned diagnostic under the default profile. The nominal TLC
+/// profile cannot confirm this error and keeps its named refusal.
+pub fn default_error_matches_tlc(corpus: &str, name: &str) -> Checked {
+    profile_error(corpus, name, &[false])?;
+    for strategy in [Strategy::Symbolic, paths(), Strategy::compiled(1)] {
+        let (status, row) = check(corpus, name, strategy, true)?;
+        assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+    }
+    Ok(())
+}
+
+fn profile_error(corpus: &str, name: &str, profiles: &[bool]) -> Checked {
     let expected = golden(corpus, name)?;
     assert_eq!(expected["verdict"], "evaluation-error", "{name}");
-    for compat_tlc in [false, true] {
+    for &compat_tlc in profiles {
         for strategy in [Strategy::Symbolic, paths(), Strategy::compiled(1)] {
             let (status, row) = check(corpus, name, strategy, compat_tlc)?;
             evaluation(

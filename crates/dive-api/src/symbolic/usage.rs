@@ -96,11 +96,14 @@ pub struct Flags {
     pub example_trace: bool,
     /// `--solver`.
     pub solver: bool,
+    /// A transition or invariant filter.
+    pub guided: bool,
 }
 
 impl From<&CheckRequest> for Flags {
     fn from(request: &CheckRequest) -> Self {
         let mut flags = Self {
+            guided: request.guidance.active(),
             property_proof: match &request.mode {
                 Mode::PropertyProof { property } => Some(property.clone()),
                 _ => None,
@@ -282,6 +285,13 @@ pub fn usage(flags: &Flags) -> Result<(), UsageError> {
         || flags.verify_path_receipt
     {
         return refuse("path bounds, k-induction and path receipts require symbolic-path");
+    }
+    if flags.guided
+        && (strategy != StrategyKind::Smt || flags.prove_inductive || flags.path_bounds.len() != 1)
+    {
+        return refuse(
+            "--transition-filter and --invariant-filter require --strategy smt with one --path-bound",
+        );
     }
     if flags.solver && strategy != StrategyKind::Smt {
         return refuse("--solver requires --strategy smt");

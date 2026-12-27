@@ -26,6 +26,8 @@ type State = Vec<Rc<Value>>;
 
 /// A branch with its choices fixed: when it is enabled and where it leads.
 struct Instance {
+    // An excluded branch can still rule out deadlock in the original model.
+    selected: bool,
     enabled: Name,
     next: State,
 }
@@ -204,9 +206,12 @@ impl<'a> Unroll<'a> {
         Ok(all)
     }
 
-    fn invariants(&mut self, step: usize) -> Outcome<()> {
+    fn invariants(&mut self, step: usize, mut keep: impl FnMut(usize) -> bool) -> Outcome<()> {
         let system = self.eval.system;
-        for invariant in &system.invariants {
+        for (index, invariant) in system.invariants.iter().enumerate() {
+            if !keep(index) {
+                continue;
+            }
             let holds = self.predicate(invariant)?;
             self.ask_faults(step);
             let broken = self.eval.script.not(&holds);
@@ -301,10 +306,13 @@ impl<'a> Unroll<'a> {
     }
 
     /// The first state, from the branches of `Init`.
-    fn initial(&mut self) -> Outcome<State> {
+    fn initial(&mut self, mut keep: impl FnMut(usize) -> bool) -> Outcome<State> {
         let system = self.eval.system;
         let mut instances = Vec::new();
-        for branch in &system.init {
+        for (index, branch) in system.init.iter().enumerate() {
+            if !keep(index) {
+                continue;
+            }
             let mut enabled = Script::truth(true);
             self.faults(&branch.faults, Some(0))?;
             for (at, choice) in branch.choices.iter().enumerate() {
@@ -322,6 +330,9 @@ impl<'a> Unroll<'a> {
             instances.push(self.leaf(branch, &enabled)?);
         }
         self.ask_faults(0);
+        if instances.is_empty() && !system.init.is_empty() {
+            return Err("transition filter excludes all initial branches".to_owned());
+        }
         self.transition(instances)
     }
 
@@ -352,7 +363,11 @@ impl<'a> Unroll<'a> {
         if next.len() != self.eval.system.vars.len() {
             return Err("a branch that does not update every variable".to_owned());
         }
-        Ok(Instance { enabled, next })
+        Ok(Instance {
+            enabled,
+            next,
+            selected: true,
+        })
     }
 
     /// Grounds the choices of `branch` from `at` on.
@@ -391,11 +406,26 @@ impl<'a> Unroll<'a> {
         result
     }
 
-    fn successors(&mut self, reached: &str) -> Outcome<Vec<Instance>> {
+    fn successors(
+        &mut self,
+        reached: &str,
+        mut keep: impl FnMut(usize) -> bool,
+    ) -> Outcome<Vec<Instance>> {
         let system = self.eval.system;
         let mut out = Vec::new();
-        for branch in system.actions.iter().flat_map(|action| &action.branches) {
+        let branches = system.actions.iter().flat_map(|action| &action.branches);
+        for (index, branch) in branches.enumerate() {
+            let selected = keep(index);
+            if !selected && !system.check_deadlock {
+                continue;
+            }
+            let start = out.len();
             self.ground(branch, 0, reached, &mut out)?;
+            if !selected {
+                for instance in &mut out[start..] {
+                    instance.selected = false;
+                }
+            }
         }
         Ok(out)
     }
@@ -413,7 +443,7 @@ impl<'a> Unroll<'a> {
         let mut some = Script::truth(false);
         let mut taken = Vec::new();
         for instance in instances {
-            if Script::known(&instance.enabled) == Some(false) {
+            if !instance.selected || Script::known(&instance.enabled) == Some(false) {
                 continue;
             }
             let symbol = self.eval.script.declare("Bool");
@@ -500,24 +530,51 @@ impl<'a> Unroll<'a> {
 ///
 /// A description of the construct that has no encoding.
 pub fn bounded(system: &System, bound: u32) -> Result<Obligations, String> {
+    bounded_filtered(system, bound, |_, _| true, |_, _| true)
+}
+
+/// Selects initial branches at step zero and next branches by the step
+/// they enter. The second callback selects state invariants by depth.
+/// Both callbacks receive a zero-based index in the lowered system.
+/// Branch selection never narrows the deadlock test. A passing answer
+/// covers only the retained prefixes and selected invariants.
+///
+/// `bounded_filtered(system, bound, |_, _| true, |_, _| true)` is
+/// equivalent to [`bounded`].
+///
+/// # Errors
+///
+/// As [`bounded`], or when no initial branch was selected.
+pub fn bounded_filtered(
+    system: &System,
+    bound: u32,
+    mut transition: impl FnMut(usize, usize) -> bool,
+    mut invariant: impl FnMut(usize, usize) -> bool,
+) -> Result<Obligations, String> {
     let mut unroll = Unroll::new(system);
     unroll.assumptions()?;
-    let first = unroll.initial()?;
+    let first = unroll.initial(|i| transition(0, i))?;
     unroll.enter(first);
     let bound = usize::try_from(bound).map_err(|_| "a bound out of range")?;
     for step in 0..=bound {
-        unroll.invariants(step)?;
+        unroll.invariants(step, |i| invariant(step, i))?;
         if step == bound && !system.check_deadlock {
             break;
         }
         let reached = unroll.constraints()?;
-        let instances = unroll.successors(&reached)?;
+        let mut selected = false;
+        let instances = unroll.successors(&reached, |i| {
+            let keep = step == bound || transition(step + 1, i);
+            selected |= keep;
+            keep
+        })?;
         unroll.ask_faults(step);
         if system.check_deadlock {
             let stuck = unroll.stuck(&reached, &instances);
             unroll.ask(&stuck, Question::Deadlock, step);
         }
-        if step == bound {
+        // With no selected branch there is no longer prefix to check.
+        if step == bound || !selected {
             break;
         }
         let next = unroll.transition(instances)?;
@@ -538,9 +595,9 @@ pub fn bounded(system: &System, bound: u32) -> Result<Obligations, String> {
 pub fn induction(system: &System) -> Result<[Obligations; 2], String> {
     let mut base = Unroll::new(system);
     base.assumptions()?;
-    let first = base.initial()?;
+    let first = base.initial(|_| true)?;
     base.enter(first);
-    base.invariants(0)?;
+    base.invariants(0, |_| true)?;
 
     let mut step = Unroll::new(system);
     step.assumptions()?;
@@ -564,7 +621,7 @@ pub fn induction(system: &System) -> Result<[Obligations; 2], String> {
         assumed = step.eval.script.and(&assumed, &holds?);
     }
     step.ask_faults(0);
-    let instances = step.successors(&assumed)?;
+    let instances = step.successors(&assumed, |_| true)?;
     step.ask_faults(0);
     if system.check_deadlock {
         let stuck = step.stuck(&assumed, &instances);
@@ -572,6 +629,6 @@ pub fn induction(system: &System) -> Result<[Obligations; 2], String> {
     }
     let next = step.transition(instances)?;
     step.enter(next);
-    step.invariants(1)?;
+    step.invariants(1, |_| true)?;
     Ok([base.done(), step.done()])
 }

@@ -13,7 +13,7 @@
 //! Ported in step with `scripts/symbolic/engine.py` (`sequence` and the
 //! `SelectSeq` arm of `eval`).
 
-use dive_ir::{Arg, DefScope, OpRef, Slot, StdOp};
+use dive_ir::{Arg, OpRef, StdOp};
 use num_bigint::BigInt;
 
 use crate::bdd::Bdd;
@@ -87,7 +87,7 @@ pub fn membership<'a>(
                         }
                         inside = cx.manager.or(&inside, &holds)?;
                     }
-                    Key::Model(name) if name.as_bytes().get(1) != Some(&b'_') => {}
+                    Key::Model(name) if ops::model_type(name).is_none() => {}
                     _ => ops::partial(cx, guard, NOT_A_SEQUENCE)?,
                 }
             }
@@ -352,6 +352,25 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
     Ok(Atom(out).into())
 }
 
+/// A value occurs if it is not absent at every position. The membership
+/// walk visits each next element only while every earlier one differs.
+/// Unlike membership in `Seq(S)`, `Contains` requires an actual sequence
+/// even when the first operand is an untyped model value.
+pub(super) fn contains(cx: &mut Cx<'_>, name: &str, args: &[Value]) -> Result<Value, Error> {
+    let [sequence, target] = args else {
+        return Err(Error::refusal(format!("standard operator arity: {name}")));
+    };
+    let sequence = super::records::tuple_of(cx, sequence.clone())?;
+    if !matches!(sequence, Value::Sequence(_)) {
+        sequences(cx, &sequence, name)?;
+    }
+    let missing = membership(cx, &sequence, None, &mut |cx, _, item| {
+        let equal = crate::dialect::same(cx, item, target)?;
+        cx.manager.not(&equal)
+    })?;
+    Ok(Value::Bool(cx.manager.not(&missing)?))
+}
+
 /// `IsPrefix(s, t)` as `SequencesExt` defines it:
 /// `Len(s) <= Len(t) /\ SubSeq(s, 1, Len(s)) = SubSeq(t, 1, Len(s))`.
 /// `SubSeq(s, 1, Len(s))` is `s`, and the prefix of `t` is read only where
@@ -408,15 +427,15 @@ fn on_positions(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Resul
 }
 
 /// `SelectSeq(s, Test)`: the elements of each sequence alternative for
-/// which the one-argument operator `Test` holds. `Test` must be a
-/// top-level operator, and it must hold or fail for each element whatever
-/// the state.
+/// which the one-argument operator `Test` holds. Its lexical environment
+/// is the caller's at definition time. It must hold or fail for each
+/// element whatever the state.
 ///
 /// # Errors
 ///
-/// A refusal of a test that is not a top-level operator of one argument,
-/// of a test whose value depends on the state, the sequence's and the
-/// test's refusals, and the size refusal; a stop.
+/// A refusal of a test that is not a user operator of one argument,
+/// of a state-dependent result, the sequence's and the test's refusals,
+/// or the size refusal. A resource stop propagates to the caller.
 pub fn select_seq(
     cx: &mut Cx<'_>,
     args: &[Arg],
@@ -426,7 +445,7 @@ pub fn select_seq(
     let [
         Arg::Expr { expr, .. },
         Arg::Op {
-            op: OpRef::Def(test),
+            op: test @ (OpRef::Def(_) | OpRef::Param(_)),
             ..
         },
     ] = args
@@ -437,33 +456,12 @@ pub fn select_seq(
     };
     let s = eval::eval(cx, *expr, env, assigned)?;
     let s = structural::whole(cx, &s)?;
-    require(
-        !cx.model.overrides.contains_key(test),
-        "operator or layout body replaced by a value",
-    )?;
-    let ir = cx.ir;
-    let Some(definition) = ir.defs().get(test.index()) else {
-        return Err(Error::Bug(format!(
-            "definition {} is outside the specification",
-            test.0
-        )));
-    };
-    require(
-        matches!(definition.scope, DefScope::TopLevel)
-            && definition.source.is_none()
-            && !definition.recursive
-            && definition.std.is_none()
-            && definition.params.len() == 1,
-        "SelectSeq test that is not a defined operator",
-    )?;
-    let body = definition.body;
     let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
     for (items, guard) in sequences(cx, &s, "SequencesSelectSeq")? {
         let mut kept = Vec::new();
         for item in items {
-            let mut frame = Env::default();
-            frame.locals.insert(Slot(0), ops::bound_value(cx, item)?);
-            let held = eval::eval(cx, body, &frame, assigned)?;
+            let item_value = ops::bound_value(cx, item)?;
+            let held = super::core::apply_values(cx, test, vec![item_value], env, assigned)?;
             let held = crate::dialect::boolean(cx, &held)?;
             if cx.manager.is_true(&held) {
                 kept.push(item.clone());

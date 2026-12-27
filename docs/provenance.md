@@ -2839,6 +2839,11 @@ port keeps the Python engine's observable order (dictionary insertion order,
 be compared with it; the structure is its own: one model with a table of
 dialect hooks where Python subclasses `SourceModel`.
 
+The symbolic `SortSeq` in `crates/dive-symbolic/src/eval/families/tlc.rs`
+follows the observable comparison order of `TLC.SortSeq`, also implemented
+in `crates/dive-core/src/stdlib/higher.rs`. A decision diagram tracks which
+states still need to compare the inserted element with its predecessor.
+
 ### Finite-role orbit proofs
 
 The orbit proof in `crates/dive-symbolic/src/orbit.rs` ports

@@ -22,9 +22,12 @@ REL = os.path.join(ROOT, "scripts", "perf", "release")
 RECORDS = os.path.join(REL, "records")
 PERF = os.path.join(ROOT, "conformance", "reports", "perf")
 sys.path.insert(0, RECORDS)
+sys.path.insert(0, os.path.join(REL, "node"))
 sys.path.insert(0, os.path.join(ROOT, "scripts", "symbolic"))
 import campaign  # noqa: E402
+import gains  # noqa: E402
 import y2lib  # noqa: E402
+import y2run  # noqa: E402
 from kvs_history import transaction_history_counts  # noqa: E402
 
 
@@ -173,12 +176,81 @@ class Manifest(unittest.TestCase):
 
     def test_tcommit_counts_equal_the_closed_forms(self):
         for row in self.m["rows"]:
-            if row["id"].startswith("tcommit-") and row["kind"] == "search":
+            if row["id"].startswith("tcommit-") and row["kind"] in ("search", "occupancy"):
                 n = int(row["id"].split("-")[1])
                 e = row["expect"]
                 self.assertEqual(int(e["distinct"]), 3 ** n + 2 ** n - 1)
                 self.assertEqual(int(e["generated"]), 1 + n * (3 ** n + 2 ** (n - 1)))
                 self.assertEqual(e["depth"], 2 * n + 1)
+                if row["kind"] == "occupancy":
+                    self.assertEqual(e["occupancies"], (n + 1) * (n + 2) // 2 + n)
+
+    def test_million_manager_proofs_use_the_archived_predicate_and_current_properties(self):
+        source = record("2026-11-21-occupancy-edits.json")
+        domains = source["larger_concrete_proof_domains"]
+        cert = source["stages"]["reviewed_release"]["certificate"]
+        proofs = {r["id"].removeprefix("proof-tcommit-million-"): r for r in self.m["rows"]
+                  if r["kind"] == "occupancy-proof"}
+        self.assertEqual(set(proofs), {"direct", "retained-original", "retained-stronger"})
+        for mode, row in proofs.items():
+            with self.subTest(mode=mode):
+                archived = domains["one_million"][mode]
+                self.assertEqual(archived["exit"], 0)
+                self.assertEqual(y2lib.compare(row["expect"], archived), [])
+                self.assertEqual(row["python_baseline"]["wall_s"], archived["wall_s"])
+                self.assertEqual(y2run.widths(row, [1, 4, 8]), [1])
+                inputs = {d["to"]: d for d in row["derive"]}
+                cfg = "stronger.cfg" if mode == "retained-stronger" else "original.cfg"
+                self.assertIn("{work}/" + cfg, row["command"])
+                self.assertEqual(inputs[cfg]["replace"][0][1]["count"], 1_000_000)
+                for name in inputs.keys() - {"predicate.json"}:
+                    self.assertEqual(inputs[name]["sha256"], domains["source_sha256"][name])
+                if mode == "direct":
+                    self.assertIn("--prove-inductive", row["command"])
+                    self.assertNotIn("predicate.json", inputs)
+                else:
+                    command = row["command"]
+                    self.assertEqual(command[command.index("--verify-predicate") + 1], "{work}/predicate.json")
+                    self.assertEqual(json.loads(inputs["predicate.json"]["write"]), cert["value"])
+                    self.assertEqual(inputs["predicate.json"]["sha256"], cert["sha256"])
+                    self.assertEqual(inputs["predicate.json"]["sha256"], domains["predicate_sha256"])
+
+    def test_occupancy_matches_the_documented_population_runs(self):
+        source = record("2026-11-21-source-occupancy.json")
+        rows = {int(r["id"].split("-")[1]): r for r in self.m["rows"] if r["kind"] == "occupancy"}
+        self.assertEqual(set(rows), {3, 160, 256, 1000, 4096, 8192})
+        for n, row in rows.items():
+            with self.subTest(managers=n):
+                self.assertEqual(y2run.widths(row, [1, 4, 8]), [1])
+                self.assertEqual(y2run.widths(row, [4, 8]), [])
+                self.assertNotIn("{thread_args}", row["command"])
+                run = y2lib.resolve(source, row["python_baseline"]["path"])
+                self.assertEqual(run["complete"], f"TCommit-{n}")
+                self.assertEqual(run["exit"], 0)
+                self.assertEqual(row["derive"][0]["sha256"], source["cases"][run["complete"]]["cfg_sha256"])
+                self.assertEqual(row["inputs"][row["command"][2]], source["source"]["module_sha256"]["TCommit.tla"])
+
+    def test_compiled_ladder_uses_public_cold_runs_and_exact_counts(self):
+        rows = {r["id"]: r for r in self.m["rows"]}
+        cases = {"compiled-tcommit-12", "compiled-kvs-small", "compiled-kvs-medium", "compiled-kvs-large"}
+        self.assertEqual({key for key, row in rows.items() if row["kind"] == "compiled"}, cases)
+        for key in cases:
+            with self.subTest(row=key):
+                row = rows[key]
+                src = row["python_baseline"]
+                sample = y2lib.resolve(record(src["record"]), src["path"])
+                self.assertEqual(sample["workers_used"], 1)
+                self.assertGreater(sample["compile_seconds"], 0)
+                self.assertEqual(sample["verdict"], "success")
+                self.assertIn("{thread_args}", row["command"])
+                self.assertEqual(row["command"][row["command"].index("--strategy") + 1], "compiled")
+                if key == "compiled-tcommit-12":
+                    n = 12
+                    expected = {"distinct": str(3 ** n + 2 ** n - 1), "generated": str(1 + n * (3 ** n + 2 ** (n - 1))),
+                                "depth": 2 * n + 1, "verdict": "success"}
+                else:
+                    expected = rows[key.removeprefix("compiled-")]["expect"]
+                self.assertEqual(y2lib.compare(expected, row["expect"]), [])
 
     def test_rows_are_well_formed(self):
         ids = [r["id"] for r in self.m["rows"]]
@@ -207,11 +279,26 @@ class Manifest(unittest.TestCase):
                 text = read(d["from"].replace("{examples}", examples))
                 for old, new in d["replace"]:
                     self.assertEqual(text.count(old), 1)
+                    if isinstance(new, dict):
+                        prefix = "rm" if row["id"] == "compiled-tcommit-12" else "r"
+                        self.assertEqual(new["numbered"], prefix)
+                        new = ", ".join(prefix + str(i + 1) for i in range(new["count"]))
                     text = text.replace(old, new)
+                text += d.get("append", "")
                 self.assertEqual(hashlib.sha256(text.encode()).hexdigest(), d["sha256"], row["id"])
 
 
 class Compare(unittest.TestCase):
+    def test_induction_cannot_claim_counts_or_a_counterexample(self):
+        row = {"proof": "inductive-safety", "failed_obligation": None, "invariants": ["Safe"]}
+        expect = {"proof": "inductive-safety", "invariants.0": "Safe"}
+        self.assertEqual(y2lib.compare(expect, row), [])
+        self.assertEqual(y2lib.compare({"proof": "inductive-safety"}, row), [])
+        for edit in [{"distinct_decimal": "0"}, {"generated": 1}, {"depth": 1}, {"trace": []},
+                     {"invariants": ["Safe", "Other"]}, {"failed_obligation": "Init inclusion"}]:
+            with self.subTest(edit=edit):
+                self.assertTrue(y2lib.compare(expect, {**row, **edit}))
+
     def test_counts_compare_exactly_whatever_the_spelling(self):
         expect = {"verdict": "success", "distinct": "21847450052839212624230656504451736779897953023116436713529106968318864898176",
                   "depth": 321}
@@ -238,6 +325,35 @@ class Compare(unittest.TestCase):
 
 
 class Runner(unittest.TestCase):
+    def test_occupancy_checks_module_and_derived_config_before_running(self):
+        def digest(text):
+            return hashlib.sha256(text.encode()).hexdigest()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "model")
+            with open(src, "w") as f:
+                f.write("RM = {r1}")
+            row = {"id": "numbered", "inputs": {"{work}/model": digest("RM = {r1}")},
+                   "derive": [{"from": "{work}/model", "to": "R3.cfg",
+                               "replace": [["r1", {"numbered": "r", "count": 3}]],
+                               "sha256": digest("RM = {r1, r2, r3}")}]}
+            y2run.derive(row, {"work": tmp}, tmp)
+            self.assertEqual(read(os.path.join(tmp, "R3.cfg")), "RM = {r1, r2, r3}")
+            row["derive"][0]["sha256"] = "0" * 64
+            with self.assertRaisesRegex(y2run.Failure, "derived R3.cfg"):
+                y2run.derive(row, {"work": tmp}, tmp)
+            with open(src, "w") as f:
+                f.write("changed")
+            with self.assertRaisesRegex(y2run.Failure, "pinned digest"):
+                y2run.derive(row, {"work": tmp}, tmp)
+
+    def test_serial_only_selection_cannot_succeed_without_running(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = run(os.path.join(REL, "node", "y2run.py"), "--threads", "4",
+                    "--out", tmp, "--only", "tcommit-3-occupancy")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("no selected row", r.stderr)
+
     def test_unknown_rows_stop_the_runner(self):
         with tempfile.TemporaryDirectory() as tmp:
             r = run(os.path.join(REL, "node", "y2run.py"), "--dive", os.path.join(tmp, "dive"),
@@ -277,7 +393,105 @@ class Runner(unittest.TestCase):
             self.assertIn("mismatch", r.stderr)
 
 
+class ScaleRecord(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = temp.name
+        self.out = os.path.join(self.root, "record.json")
+        self.script = os.path.join(RECORDS, "y2record.py")
+        self.rows = {r["id"]: r for r in y2lib.load_manifest()["rows"]}
+        self.host = {"cpu": "A", "machine": "x86_64", "kernel": "test", "cpus": [0, 1, 2, 3]}
+
+    def shard(self, rid, info=None, sample=None, empty=False):
+        folder = tempfile.mkdtemp(dir=self.root)
+        data = {"engine": "rust", "source": "0" * 40, "dirty": False, "tier": "short", "only": rid,
+                "threads": [1], "host": self.host, "timeout_factor": 1.0, "sha256": {"dive": "1" * 64},
+                "started": "2026-12-09T00:00:00Z",
+                "manifest_sha256": hashlib.sha256(read(y2lib.MANIFEST, "rb")).hexdigest()}
+        data.update(info or {})
+        with open(os.path.join(folder, "hostinfo.json"), "w") as f:
+            json.dump(data, f)
+        row = {"id": rid, "engine": "rust", "threads": 1, "status": "ok", "exit": 0, "wall_s": 1.0,
+               "peak_rss_kib": 1000, "observed": self.rows[rid]["expect"]}
+        with open(os.path.join(folder, "runs.jsonl"), "w") as f:
+            if not empty:
+                f.write(json.dumps({**row, **(sample or {})}) + "\n")
+        return folder
+
+    def build(self, *dirs):
+        return run(self.script, "--out", self.out, *dirs, campaign_name="0.3")
+
+    def test_split_record_retains_commands_and_requires_consistent_provenance(self):
+        first = self.shard("tcommit-3")
+        second = self.shard("kvs-small", {"threads": [4]}, {"threads": 4})
+        result = self.build(first, second)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        commands = json.loads(read(self.out))["command"].splitlines()
+        self.assertEqual(json.loads(read(self.out))["measured_host"], self.host)
+        self.assertIn("--only tcommit-3 --threads 1", commands[0])
+        self.assertIn("--only kvs-small --threads 4", commands[1])
+        for override, msg in [({"host": dict(self.host, cpu="B")}, "host"),
+                              ({"sha256": {"dive": "2" * 64}}, "binary"), ({"timeout_factor": 2}, "timeout_factor")]:
+            with self.subTest(change=override):
+                result = self.build(first, self.shard("kvs-small", override))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(msg, result.stderr)
+
+    def test_incomplete_and_inconsistent_samples_cannot_pass(self):
+        for options, status in [({"empty": True}, "incomplete"), ({"sample": {"status": "skipped"}}, "incomplete"),
+                                ({"sample": {"observed": {"depth": 99}}}, "count-mismatch"),
+                                ({"sample": {"exit": 1}}, "failed")]:
+            with self.subTest(options=options):
+                result = self.build(self.shard("tcommit-3", **options))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                report = json.loads(read(self.out))
+                self.assertFalse(report["summary"]["all_ok"])
+                self.assertEqual(report["rows"][0]["status"], status)
+
+    def test_runner_preserves_existing_run_directory(self):
+        folder = self.shard("tcommit-3")
+        before = {name: read(os.path.join(folder, name)) for name in os.listdir(folder)}
+        result = run(os.path.join(REL, "node", "y2run.py"), "--out", folder, "--only", "tcommit-3")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("earlier run", result.stderr)
+        self.assertEqual(before, {name: read(os.path.join(folder, name)) for name in os.listdir(folder)})
+
+
 class Gains(unittest.TestCase):
+    def test_stage_timings_do_not_become_process_wall_times(self):
+        manifest = y2lib.load_manifest()
+        rows = {r["id"]: r for r in manifest["rows"]}
+        for key in ("mongoraft-induction", "kvs-medium-k4"):
+            self.assertIsNone(y2lib.process_baseline(rows[key]))
+            rust = {"engine": "rust", "summary": {"counts_match": True},
+                    "rows": [{"id": key, "threads": 1, "status": "ok", "wall_s": 120.0}]}
+            line = gains.y2(rust, None, manifest, "directional")[-1]
+            self.assertIn(" |  | 120.00 s |  | 1 | ", line)
+            self.assertIn("No whole-process baseline", line)
+
+    def test_release_ratios_use_the_matching_run(self):
+        manifest = y2lib.load_manifest()
+        spec = next(r for r in manifest["rows"] if r["id"] == "kvs-large")
+        sample = {"id": spec["id"], "workload": spec["workload"], "observed": spec["expect"],
+                  "status": "ok", "threads": 4, "wall_s": 2.0}
+        rust = {"engine": "rust", "host": {"cpu": "same"}, "summary": {"counts_match": True}, "rows": [sample]}
+        one = dict(sample, threads=1, wall_s=40)
+        four = dict(sample, wall_s=6)
+        python = dict(rust, engine="python", rows=[one, four])
+
+        def ratio(record):
+            return gains.y2(rust, record, manifest, "release")[-1].split("|")[4].strip()
+
+        self.assertEqual(ratio(python), "3.0x")
+        for other in (None, dict(python, host={"cpu": "different"}), dict(python, rows=[one]),
+                      dict(python, measured_host={"cpu": "other"}),
+                      dict(python, rows=[dict(four, observed={"verdict": "success"})]),
+                      dict(python, rows=[dict(four, workload="a different query")]),
+                      dict(python, rows=[dict(four, wall_s=0)])):
+            with self.subTest(record=other):
+                self.assertEqual(ratio(other), "")
+
     def test_replay_table_matches_the_ledger(self):
         r = run(os.path.join(RECORDS, "gains.py"), "replay", os.path.join(PERF, "2026-12-08-symbolic-replay-race.json"))
         self.assertEqual(r.returncode, 0, r.stderr)

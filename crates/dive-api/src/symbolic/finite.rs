@@ -188,7 +188,8 @@ pub(super) fn failed_assumption(
     let cfg = dive_config::parse_with(&text, reading)
         .into_config()
         .ok_or_else(|| rejected("invalid model configuration"))?;
-    let model = super::admission::bind_reachable(lower(&analysis)?, &cfg, &binding, cancel)?;
+    let model =
+        super::admission::bind_with_policy(true, lower(&analysis)?, &cfg, &binding, cancel)?;
     Ok(assumption_failure(&model))
 }
 

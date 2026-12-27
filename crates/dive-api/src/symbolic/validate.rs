@@ -104,6 +104,17 @@ fn replay_checks(
     only: Option<&str>,
     generated: Option<&mut Json>,
 ) -> Result<(), String> {
+    accepted(&replay_report(revision, trace, replay, only, generated)?)
+}
+
+/// Keep the typed failure for bounded searches with skipped invariant checks.
+pub(super) fn replay_report(
+    revision: &Revision,
+    trace: &Value,
+    replay: Replay,
+    only: Option<&str>,
+    generated: Option<&mut Json>,
+) -> Result<crate::trace::Report, String> {
     let options = TraceOptions {
         compat_tlc: replay.profile() == Profile::Tlc,
         run: match replay {
@@ -131,13 +142,16 @@ fn replay_checks(
         crate::trace::on_big_stack(|| label_steps(&model, &mut document, candidate))
             .map_err(|e| e.to_string())?;
     }
-    let report = model
+    model
         .try_validate(&document)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())
+}
+
+pub(super) fn accepted(report: &crate::trace::Report) -> Result<(), String> {
     if matches!(report.validation, Validation::Valid) {
         Ok(())
     } else {
-        Err(format!("{}\n", report_json(&report)))
+        Err(format!("{}\n", report_json(report)))
     }
 }
 

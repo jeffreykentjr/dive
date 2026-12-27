@@ -244,6 +244,13 @@ pub(crate) fn set_operand(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error>
 /// set. Comparing it with a set is defined in both states. Taking its
 /// members is defined only after the assignment.
 fn has_model(atom: &Atom) -> bool {
+    if atom
+        .0
+        .keys()
+        .any(|key| matches!(key, Key::Model(name) if ops::model_type(name).is_some()))
+    {
+        return false;
+    }
     atom.0.keys().any(|key| matches!(key, Key::Model(_)))
         && atom
             .0

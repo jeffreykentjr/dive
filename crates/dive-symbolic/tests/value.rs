@@ -253,6 +253,21 @@ const UNEQUAL_LENGTHS: [&str; 2] = [
     r#"{"function":[[["int",1],{"atom":[[["int",1],"T"]]}]]}, {"atom":[[["tuple",[["string","s"],["int",1]]],"T"]]}"#,
 ];
 
+/// The four configured typed values declared in FIX2069. Keep both
+/// Python's exact refusal and the new complete value encoding under test.
+const TYPED_LITERALS: [(&str, &str); 4] = [
+    (r#"{"model": "a_1"}"#, r#"={"atom": [["'a_1'", "T"]]}"#),
+    (r#"{"model": "__x"}"#, r#"={"atom": [["'__x'", "T"]]}"#),
+    (
+        r#"{"model": "\u00e9_1"}"#,
+        r#"={"atom": [["'\u00e9_1'", "T"]]}"#,
+    ),
+    (
+        r#"{"set": [{"model": "a_1"}]}"#,
+        r#"={"members": [["'a_1'", "T"]], "enumeration": "REDUCIBLE"}"#,
+    ),
+];
+
 struct Table {
     json: J,
     failures: Vec<String>,
@@ -283,6 +298,10 @@ impl Table {
             self.refusals.insert(reason.to_owned());
         }
         self.checked += 1;
+        if name == "literal" && expected == "!typed model values" {
+            assert!(TYPED_LITERALS.contains(&(case, found)), "{case}: {found}");
+            return Ok(());
+        }
         // Declared difference: a tuple and a function on `1..n` of another
         // length are unequal whatever they hold, where Python refused.
         let declared = name == "same"
@@ -476,11 +495,19 @@ fn a_typed_model_value_is_told_by_its_second_utf16_unit() -> Outcome<()> {
             ("\u{4e2d}_", false),
         ] {
             let read = ops::literal(cx, &json!({"model": name}));
+            let read = read.map_err(text)?;
+            let expected = ops::atom(cx, &Key::Model(name.to_owned())).map_err(text)?;
+            assert_eq!(read, expected, "{name}");
+            let other = ops::atom(cx, &Key::Int(7)).map_err(text)?;
+            let equal = ops::same(cx, &read, &other);
             if typed {
-                assert_eq!(refusal(read)?, "typed model values", "{name}");
+                assert_eq!(
+                    refusal(equal)?,
+                    "typed model value compared outside its type",
+                    "{name}"
+                );
             } else {
-                let expected = ops::atom(cx, &Key::Model(name.to_owned())).map_err(text)?;
-                assert_eq!(read.map_err(text)?, expected, "{name}");
+                assert!(cx.manager.is_false(&equal.map_err(text)?), "{name}");
             }
         }
         Ok(())

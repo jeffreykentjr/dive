@@ -163,3 +163,30 @@ fn configured_replacements_are_violations() -> Checked {
     }
     Ok(())
 }
+
+/// Only the Community Modules override of `Contains` detects this failure.
+/// The local definition returns TRUE for every argument.
+#[test]
+fn the_contains_override_reports_the_pinned_third_state() -> Checked {
+    for strategy in [Strategy::Symbolic, path(), Strategy::compiled(1)] {
+        let mut rows = Vec::new();
+        let request = replaced("ShadowedOverride", strategy, false);
+        let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+        assert_eq!(outcome, Outcome::Done(Status::Violation), "{rows:?}");
+        let row = rows.pop().ok_or("no row")?;
+        assert_eq!(count(&row, "depth"), Some(3), "{row:?}");
+        assert_eq!(
+            row.get("ending")
+                .and_then(|ending| ending.get("name"))
+                .and_then(Json::as_str),
+            Some("Ok"),
+            "{row:?}"
+        );
+        assert_eq!(
+            row.get("trace_validated"),
+            Some(&Json::Bool(true)),
+            "{row:?}"
+        );
+    }
+    Ok(())
+}

@@ -262,6 +262,7 @@ fn export(request: &CheckRequest, revision: &Revision) -> Result<BoundInput, Err
         request.profile(),
         // A path query does not visit every state.
         Applies {
+            occupancy: false,
             failing_views: false,
             action_constraints: true,
             action_properties: true,

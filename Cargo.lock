@@ -206,6 +206,7 @@ dependencies = [
  "dive-syntax",
  "dive-trace",
  "dive-value",
+ "regex-lite",
  "rustix",
  "serde",
  "serde_json",

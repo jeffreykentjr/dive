@@ -1,0 +1,8 @@
+# The configured model values in the frozen value probes.
+# value.rs checks the complete value encoding of each of the four cases.
+
+[[probe]]
+id = "typed-literal"
+stage = "constants"
+python = "refusal: typed model values, on a_1, __x, é_1 and {a_1}"
+rust = "model values retain their names and compare within their type or with an untyped model value"

@@ -631,6 +631,11 @@ fn an_inferred_temporary_keeps_its_initial_value_distinct_from_the_empty_set() -
     for (key, count) in [("generated", 7_u64), ("distinct", 6), ("depth", 5)] {
         assert_eq!(row.get(key), Some(&Json::from(count)), "{row:?}");
     }
+    let typed = cfg.replace("unset = unset", "unset = A_1");
+    let (status, row) = folder.check_strategy(TEMPORARY, &typed, Strategy::Symbolic)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    let (status, row) = folder.check(TEMPORARY, &typed, 2)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
     let bad = cfg.replace("Safe", "Safe Bad");
     let (status, row) = folder.check_strategy(TEMPORARY, &bad, Strategy::Symbolic)?;
     assert_eq!(status, Status::Violation, "{row:?}");

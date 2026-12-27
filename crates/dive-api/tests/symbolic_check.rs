@@ -733,3 +733,159 @@ fn negative_cfg_integers_follow_the_profile() -> Checked {
     );
     Ok(())
 }
+
+/// Keep the type prefix in the state, the comparison and the replay.
+#[test]
+fn typed_model_values_compare_within_one_family() -> Checked {
+    use symbolic::{CheckRequest, Outcome, PathReceipt, Status, Strategy};
+
+    let folder = scratch("typed-values")?;
+    let module = folder.0.join("Typed.tla");
+    let config = folder.0.join("Typed.cfg");
+    std::fs::write(
+        &config,
+        "CONSTANTS P = {A_1,A_2} A = A_1 B = B_1 U = other\n\
+         INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let source = r"---- MODULE Typed ----
+CONSTANTS P, A, B, U
+VARIABLE x
+TypeInvariant == x \in P
+Init == x = A
+Next == \E s \in P: x' = s
+Inv == CONDITION
+====
+";
+    for (condition, expected) in [
+        (r"x # U /\ x \in P", Status::Success),
+        (r"x \notin {} /\ x \in (P \cup {U})", Status::Success),
+        ("x = A", Status::Violation),
+        ("x # B", Status::Unsupported),
+        (r"x \notin {1}", Status::Unsupported),
+        (r"x \notin [a : {}]", Status::Unsupported),
+        (r"x \notin ({} \X {1})", Status::Unsupported),
+    ] {
+        std::fs::write(&module, source.replace("CONDITION", condition))?;
+        for profile in [false, true] {
+            for strategy in [
+                Strategy::Symbolic,
+                Strategy::compiled(1),
+                Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+            ] {
+                let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+                let mut request = CheckRequest::new(module.clone(), config.clone(), strategy);
+                request.compat_tlc = profile;
+                let mut rows = Vec::new();
+                let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+                let row = rows.pop().ok_or("no row")?;
+                assert_eq!(outcome, Outcome::Done(expected), "{condition}: {row:?}");
+                if expected == Status::Violation {
+                    assert_eq!(row.get("depth"), Some(&Json::from(2_u64)));
+                    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                } else if expected == Status::Unsupported {
+                    assert_eq!(
+                        row.get("reason").and_then(Json::as_str),
+                        Some(if profile && condition.contains(r"\X") {
+                            "Cartesian product membership of a non-tuple"
+                        } else if condition.contains("{}") {
+                            "typed model membership without a known element type"
+                        } else {
+                            "typed model value compared outside its type"
+                        }),
+                        "{row:?}"
+                    );
+                } else if !bounded {
+                    for (key, value) in [("generated", 5_u64), ("distinct", 2), ("depth", 2)] {
+                        assert_eq!(row.get(key), Some(&Json::from(value)), "{row:?}");
+                    }
+                }
+            }
+        }
+    }
+    let hidden = source.replace("CONDITION", "TRUE").replace(
+        "Init == x = A",
+        r"Init == x = A /\ x \notin (({} \X {1}) \cap {x})",
+    );
+    std::fs::write(&module, hidden)?;
+    let request = CheckRequest::new(module, config, Strategy::Symbolic);
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    assert_eq!(outcome, Outcome::Done(Status::Unsupported), "{rows:?}");
+    assert_eq!(
+        rows.first()
+            .and_then(|row| row.get("reason"))
+            .and_then(Json::as_str),
+        Some("typed model membership without a known element type"),
+        "{rows:?}"
+    );
+    Ok(())
+}
+
+/// The mixed tuple literal in the pinned literal-set-history corpus.
+/// Comparing stops on a match, but evaluating the elements does not.
+#[test]
+fn typed_literal_checks_construction_before_testing_the_prefix() -> Checked {
+    use symbolic::{CheckRequest, Outcome, PathReceipt, Status, Strategy};
+
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../../conformance/corpus/literal-set-history-primary/specifications/TypedHoleUncovered",
+    );
+    let source = std::fs::read_to_string(dir.join("TypedHoleUncovered.tla"))?;
+    let cfg = dir.join("TypedHoleUncovered.cfg");
+    let folder = scratch("mixed-model")?;
+    let module = folder.0.join("TypedHoleUncovered.tla");
+    for (from, to, expected) in [
+        ("", "", Status::Success),
+        (r"\in", r"\notin", Status::Violation),
+        ("<<1>>", r"<<1 \div (x-x)>>", Status::Violation),
+        ("<<A_x>>, <<1>>", "<<1>>, <<A_x>>", Status::Unsupported),
+    ] {
+        std::fs::write(&module, source.replace(from, to))?;
+        for profile in [false, true] {
+            for strategy in [
+                Strategy::Symbolic,
+                Strategy::compiled(1),
+                Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+            ] {
+                let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+                let compiled = matches!(strategy, Strategy::Compiled { .. });
+                let mut request = CheckRequest::new(module.clone(), cfg.clone(), strategy);
+                request.compat_tlc = profile;
+                let mut rows = Vec::new();
+                let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+                let row = rows.pop().ok_or("no row")?;
+                assert_eq!(outcome, Outcome::Done(expected), "{to}: {row:?}");
+                if expected == Status::Success && !bounded {
+                    for key in ["generated", "distinct", "depth"] {
+                        assert_eq!(row.get(key), Some(&Json::from(3_u64)), "{row:?}");
+                    }
+                }
+                if expected == Status::Violation {
+                    assert_eq!(row.get("depth"), Some(&Json::from(2_u64)), "{row:?}");
+                    assert_eq!(
+                        row.get("trace_validated"),
+                        Some(&Json::Bool(true)),
+                        "{row:?}"
+                    );
+                }
+                if to.contains("div") {
+                    crate::symbolic_golden::evaluation(expected, &row, 76, true);
+                    assert_eq!(row.get("tlc_code"), Some(&Json::from(2111_u64)));
+                    let reason = if compiled {
+                        "compiled search with a partial operator that can fail: division by zero"
+                    } else {
+                        "division by zero"
+                    };
+                    assert_eq!(row.get("reason").and_then(Json::as_str), Some(reason));
+                } else if expected == Status::Unsupported && bounded {
+                    assert_eq!(
+                        row.get("reason").and_then(Json::as_str),
+                        Some("typed model value compared outside its type"),
+                        "{row:?}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}

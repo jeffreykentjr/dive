@@ -33,9 +33,12 @@ pub(super) fn scalar_field(
             &scalar
         }
         Value::Members(_)
-            if alphabet
+            if !alphabet
                 .iter()
-                .any(|key| matches!(key, Key::Subset(_) | Key::Model(_))) =>
+                .any(|key| matches!(key,Key::Model(name) if ops::model_type(name).is_some()))
+                && alphabet
+                    .iter()
+                    .any(|key| matches!(key, Key::Subset(_) | Key::Model(_))) =>
         {
             scalar = set_alternatives(cx, value, &alphabet, guard)?;
             &scalar
