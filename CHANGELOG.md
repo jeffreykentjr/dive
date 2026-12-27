@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check` stops with `unspecified-value` when a constant definition calls an operator on values TLA+ does not compare, as in `T == ~Same(0, "b")` with `Same(a, b) == a = b`. It took the first reading of the comparison for the only one, and `INVARIANT T` was reported as success.
 - `dive check` reads `TLCGet("level")` in each state when a definition reaches it only through an operator argument, as in `ApplyTo(F(_), k) == F(k)` with `F` reading the level. It evaluated the definition once, at level 0, and could report success for a violated invariant ([D-086](docs/tlc-differences.md#d-086-a-level-read-through-an-operator-argument)).
 - The symbolic strategies refuse a configured constant whose definition reads `TLCGet("level")`, as in `CONSTANT C <- D` with `D == TLCGet("level") > 0`. They read it once, as if the level were always 0, and could report success for a violated invariant.
 - `dive check`, `dive validate-trace` and `--strategy symbolic` replay a violated temporal property when `Next` is a recursive action, such as `Next == A(1)`. The symbolic strategy ended with exit 4, and Core refused. Core still refuses such a model when its specification has fairness.

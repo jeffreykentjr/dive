@@ -2,11 +2,13 @@
 //! `conformance/semantics/eq3-cases.json`), in the default profile. The
 //! validator's evaluator runs the same table in `dive-eval`'s `eq3_cases`
 //! test.
-#![allow(clippy::expect_used, reason = "test fixtures")]
+#![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
 
 use std::path::PathBuf;
 
+use dive_api::symbolic::{self, Outcome, Row, Status, Strategy};
 use dive_api::{CheckRequest, check_file_core_opts};
+use dive_symbolic::Json;
 
 /// The module text that evaluates `expr` in `context` (see the case table's
 /// `about`): an invariant, an `Init` or `Next` guard, or an `ASSUME`.
@@ -429,6 +431,34 @@ fn a_primed_self_equality_stays_an_assignment() {
     assert_eq!(canonical, compat);
 }
 
+/// A symbolic strategy's final row on a module and configuration.
+fn symbolic_report(name: &str, module: &str, cfg: &str, strategy: Strategy) -> (Status, Row) {
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!(
+        "dive-eq3-symbolic-{name}-{}-{suffix}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("temporary spec directory");
+    let file = dir.join(format!("{name}.tla"));
+    let config = file.with_extension("cfg");
+    std::fs::write(&file, module).expect("spec");
+    std::fs::write(&config, cfg).expect("config");
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(
+        &symbolic::CheckRequest::new(file, config, strategy),
+        &mut |row| rows.push(row.clone()),
+    )
+    .expect("symbolic check");
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+    let Outcome::Done(status) = outcome else {
+        panic!("{name}: {outcome:?}");
+    };
+    (status, rows.pop().expect("a final row"))
+}
+
 /// Core's report on a module and configuration in the default profile.
 fn core_report(name: &str, module: &str, cfg: &str) -> serde_json::Value {
     let suffix = std::time::SystemTime::now()
@@ -499,4 +529,75 @@ fn an_open_subscript_kept_by_the_step_is_unchanged() {
         "SPECIFICATION Spec\nPROPERTY P\n",
     );
     assert_eq!(doc["verdict"], "success", "{doc}");
+}
+
+/// An operator call in a constant definition is evaluated under each reading
+/// of an unspecified comparison, not answered with the result it had under
+/// the first (#2583). TLC stops with exit 75 on every row.
+#[test]
+fn a_startup_call_is_evaluated_under_each_reading() {
+    let mut wrong = Vec::new();
+    for (name, definition, open) in [
+        ("Differs", "~Same(0, \"b\")", true),
+        ("Equals", "Same(0, \"b\")", true),
+        ("Nested", "~Outer(0)", true),
+        ("Inside", "\\A k \\in {0, 1} : ~Same(k, \"b\")", true),
+        ("Counted", "Cardinality({Pick(0, \"b\"), 1}) = 2", true),
+        // Both readings give TRUE.
+        ("Either", "Same(0, \"b\") \\/ ~Same(0, \"b\")", false),
+        ("Itself", "Same(0, \"b\") = Same(0, \"b\")", false),
+    ] {
+        let module = format!(
+            "---- MODULE {name} ----\nEXTENDS Integers, FiniteSets\nCONSTANT C\nVARIABLE x\n\
+             Same(a, b) == a = b\nOuter(a) == Same(a, \"b\")\n\
+             Pick(a, b) == IF Same(a, b) THEN 1 ELSE 2\nT == {definition}\n\
+             Start == x = 0\nStartT == x = 0 /\\ T\nStep == x' = x\nStepT == T /\\ x' = x\n\
+             Fine == x = 0\n====\n"
+        );
+        for (use_, cfg) in [
+            (
+                "invariant",
+                "CONSTANT C = 0\nINIT Start\nNEXT Step\nINVARIANT T\n",
+            ),
+            (
+                "constant",
+                "CONSTANT C <- T\nINIT Start\nNEXT Step\nINVARIANT C\n",
+            ),
+            (
+                "init",
+                "CONSTANT C = 0\nINIT StartT\nNEXT Step\nINVARIANT Fine\n",
+            ),
+            (
+                "next",
+                "CONSTANT C = 0\nINIT Start\nNEXT StepT\nINVARIANT Fine\n",
+            ),
+        ] {
+            let doc = core_report(name, &module, cfg);
+            let stopped = doc["message"]
+                .as_str()
+                .is_some_and(|text| text.contains("unspecified-value"));
+            let right = if open {
+                doc["verdict"] == "evaluation-error" && stopped
+            } else {
+                doc["verdict"] == "success" && doc["statistics"]["distinct"] == 1
+            };
+            if !right {
+                wrong.push(format!("core {name} {use_}: {doc}"));
+            }
+            for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+                let (status, row) = symbolic_report(name, &module, cfg, strategy);
+                let verdict = row.get("verdict").and_then(Json::as_str);
+                let right = match status {
+                    Status::Unsupported => true,
+                    Status::Success => !open,
+                    Status::Violation => open && verdict == Some("evaluation-error"),
+                    _ => false,
+                };
+                if !right {
+                    wrong.push(format!("symbolic {name} {use_}: {status:?} {row:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
