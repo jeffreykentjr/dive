@@ -317,13 +317,21 @@ fn atom(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<Tr
 
 /// The effect of the step to `values` where `guard` holds, without the
 /// sources from which it leaves the layout: no edge of the graph, whose
-/// states are all inside, is that step.
+/// states are all inside, is that step. A declared layout records those
+/// sources as invalid, an inferred one as escaped.
 fn witness(cx: &mut Cx<'_>, guard: &Bdd, values: &Assigned) -> Result<(Bdd, Effect), Error> {
     let none = cx.manager.constant(false);
     let recorded = cx.model.swap_invalid(none);
+    let escaped = cx.model.swap_escaped(Vec::new());
+    cx.model.comparing = true;
     let change = dialect::encode(cx, values, Some(guard));
-    let outside = cx.model.swap_invalid(recorded);
+    cx.model.comparing = false;
+    let mut outside = cx.model.swap_invalid(recorded);
+    let left = cx.model.swap_escaped(escaped);
     let change = change?;
+    for sources in &left {
+        outside = cx.manager.or(&outside, sources)?;
+    }
     let inside = cx.manager.not(&outside)?;
     let guard = cx.manager.and(guard, &inside)?;
     Ok((guard, partition::effect(&change)))
