@@ -65,6 +65,8 @@ are in git history.
 - `dive check` and `dive validate-trace` can follow a recursive action such as `Step(n) == x' = n \/ Step(n + 1)` beyond the old 256-call limit. Core counts repeated assignments in nested disjunctions.
 - `dive check` can report a violation in the first successors of a recursive action such as `Step(n) == x' = n \/ Step(n + 1)`. It refused the model before checking any successor.
 - Bounded symbolic paths can infer missing variable bounds when a configured `TypeInvariant` omits part of the state.
+- The conformance harness recognizes the two registered [D-062](docs/divergences.md#registry) literal membership results from bounded symbolic paths.
+
 
 - The symbolic strategies check `Graphs!IsStronglyConnected` on finite directed graphs, including an empty Cartesian product of edges.
 - Symbolic search can check a refinement property that combines initial, step and temporal conditions.
