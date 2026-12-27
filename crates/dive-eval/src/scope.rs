@@ -1545,6 +1545,11 @@ impl Evaluator {
     /// value form for such a function, and re-evaluating it is
     /// indistinguishable unless it is impure.
     ///
+    /// Nor is the value of a definition that reads `TLCGet("level")`
+    /// ([`dive_ir::Effects::READS_LEVEL`]), which differs between states
+    /// (D-086). TLC's level bound misses a read through an operator
+    /// argument, so TLC keeps the value it has at level 1.
+    ///
     /// # Errors
     /// The evaluation error, which the binding stage swallows as TLC does.
     pub fn precompute(&self, def: DefId) -> Result<Option<Value>> {
@@ -1570,6 +1575,9 @@ impl Evaluator {
         let Ev::V(v) = ev else {
             return Ok(None);
         };
+        if d.effects.intersects(dive_ir::Effects::READS_LEVEL) {
+            return Ok(None);
+        }
         if let Some(cell) = core.startup.get(def.index()) {
             let _ = cell.set(v.clone());
         }

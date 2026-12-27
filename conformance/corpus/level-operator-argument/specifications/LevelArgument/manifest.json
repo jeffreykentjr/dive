@@ -1,0 +1,37 @@
+{
+  "sources": [
+    "https://github.com/jeffreykentjr/dive/issues/2562"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/LevelArgument/LevelArgument.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/LevelArgument/LevelArgumentConstant.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/LevelArgument/LevelArgumentNamed.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/LevelArgument/LevelArgumentInvariant.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}

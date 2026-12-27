@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check` reads `TLCGet("level")` in each state when a definition reaches it only through an operator argument, as in `ApplyTo(F(_), k) == F(k)` with `F` reading the level. It evaluated the definition once, at level 0, and could report success for a violated invariant ([D-086](docs/tlc-differences.md#d-086-a-level-read-through-an-operator-argument)).
 - The symbolic strategies refuse a configured constant whose definition reads `TLCGet("level")`, as in `CONSTANT C <- D` with `D == TLCGet("level") > 0`. They read it once, as if the level were always 0, and could report success for a violated invariant.
 - `--strategy symbolic` could report that a temporal property holds when no type invariant declares the layout and a fairness action takes a variable to a value that no reached state has. Such a step no longer counts as taken.
 - The symbolic strategies evaluate `ENABLED` in `Init` in the initial state being built. A test after an assignment, as in `ENABLED (x' = 1 /\ x = 1)`, read the successor's value, so `--strategy symbolic` and `compiled` admitted initial states that TLC rejects.

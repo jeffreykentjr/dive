@@ -16,6 +16,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 |---|---|---|---|---|---|---|
 | `--property-proof` with `SYMMETRY` (D-075) | Checking one representative per symmetry class can hide an asymmetric invariant violation | The proof and its search for the first failure use the unreduced states | Same under `--compat=tlc` where supported | changing | default (standing correct-by-default ruling) | `symbolic-proof-symmetry`, `crates/dive-api/tests/symbolic_property_others.rs`, [D-075](tlc-differences.md#d-075-property-proofs-check-unreduced-states) |
 | Initial function guard errors (D-074) | Diagnostic replay gives 2147 | Core reports 2103 with exit 75 and the original division error | The same under `--compat=tlc` | changing | default (standing owner ruling) | `indexed-init-guard` (`PartialInit/Before`, `PartialInit/Direct`, `PartialInit/Finite`, `PartialInit/EagerUnion`) |
+| A level read through an operator argument (D-086) | A definition that reads `TLCGet("level")` only through an operator argument is evaluated once, at level 1, and keeps that value | The definition is evaluated where it is used, at the level of the state | Same under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `level-operator-argument`; `crates/dive-api/tests/symbolic_substitution.rs`; [D-086](tlc-differences.md#d-086-a-level-read-through-an-operator-argument) |
 | `EXCEPT` at a model value (D-070) | An untyped model value as key of a tuple, a record or a function on an interval `a..b` stops with an error | Core and symbolic checking leave the value unchanged because the key is outside the domain | Symbolic checking reports `unsupported` under `--compat=tlc`, also for a function whose domain is consecutive integers written another way. Core errors on a tuple, accepts the record and can refuse a shifted interval | changing | default (ADR 0172) | `except-model-key`; `crates/dive-api/tests/core_except_model_key.rs`; `crates/dive-api/tests/symbolic_except_model_key.rs`; D-070 |
 | `EXCEPT` on an empty tuple (D-078) | A key that is no integer stops with an error on `<<>>` and on a function whose empty domain is an interval such as `1..0` | Core and trace replay leave the empty function unchanged at every key; symbolic checking does so or refuses by name | Same under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `except-empty-function`; `crates/dive-api/tests/symbolic_except_empty_function.rs`; `crates/dive-trace/tests/empty_function.rs`; [D-078](tlc-differences.md#d-078-except-on-an-empty-tuple) |
 | A constant both substituted and a target (D-071) | With `H <- B` and `B <- [M] E` on zero-arity `B`, precomputing `H` stores the body of `B` over the module-scoped entry, so `B` no longer means `E`; with a literal body it stops with an evaluation error | `H` has the body of `B` and `B` means `E`, as for operators with parameters | None; `--compat=tlc` does the same, a documented gap | permanent | default (standing correct-by-default ruling) | `substitution-precedence` `ChainedConstant/ChainedConstant.cfg`; D-071 |
@@ -1632,6 +1633,15 @@ profiles. Symbolic checking refuses `<<>>` at a key such as a string. TLC
 stops with exit 75 on `<<>>` and on a function built over an empty interval;
 the harness records no golden for that class, so inline tests cover it. See
 [the user explanation](tlc-differences.md#d-078-except-on-an-empty-tuple).
+
+## D-086: A level read through an operator argument
+
+TLC decides which definitions to evaluate at start-up with a level bound that
+does not look at operator arguments, and evaluates them in an empty state of
+level 1. dive has the same bound, but does not keep the value of a definition
+that reads the level (`Effects::READS_LEVEL`). In `level-operator-argument`,
+`LevelArgumentInvariant` differs from TLC, and the other two agree. See
+[the user explanation](tlc-differences.md#d-086-a-level-read-through-an-operator-argument).
 
 ## D-071: A constant that is both substituted and a target
 

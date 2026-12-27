@@ -278,6 +278,7 @@ is not reinterpreted by this feature.
 - `source-numerals` compares binary, octal, hexadecimal and decimal literals in a model with an invariant violation (#2391). Run with `--corpus source-numerals --tier all`.
 - `indexed-init-guard` compares the same replacement function lookup in `Init` and `Next` (#2271). Run it with `--corpus indexed-init-guard --tier all`.
 - `replaced-guard` (`conformance/corpus/replaced-guard/`, `examples-manifest` layout): action guards the cfg replaces by a definition that holds in two ways, with TLC's generated count. Run it with `--corpus replaced-guard --tier all`.
+- `level-operator-argument` (`conformance/corpus/level-operator-argument/`, `examples-manifest` layout): `TLCGet("level")` read through an operator argument (D-086). Run it with `--corpus level-operator-argument --tier all`.
 - `scoped-value-target` (`conformance/corpus/scoped-value-target/`, `examples-manifest` layout): a module-scoped value on a definition a substitution also targets. Run it with `--corpus scoped-value-target --tier all`.
 - `standard-operator-copies` (`conformance/corpus/standard-operator-copies/`, `examples-manifest` layout): a cfg entry on a standard operator beside other `INSTANCE` copies of it. Run it with `--corpus standard-operator-copies --tier all`.
 - `substitution-resolution` (`conformance/corpus/substitution-resolution/`, `examples-manifest` layout): cfg entries resolved through nested `INSTANCE` copies and on substitutions naming standard sets. Run it with `--corpus substitution-resolution --tier all`.

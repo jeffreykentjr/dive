@@ -1962,6 +1962,24 @@ unchanged.
 To find an update that never applies, check that the key is in the function's
 `DOMAIN`.
 
+## D-086: A level read through an operator argument
+
+```tla
+ApplyTo(F(_), k) == F(k)
+Early(k) == TLCGet("level") < 3
+Soon == ApplyTo(Early, 1)
+```
+
+`Soon` is true at levels 1 and 2 and false from level 3 on. TLC takes it for a
+constant, because the level is read only through the argument `Early`. It
+evaluates `Soon` once, at level 1, so `INVARIANT Soon` holds at every depth.
+
+| Mode | Behavior |
+|---|---|
+| **Default** and `--compat=tlc` | `Soon` is evaluated in each state, at that state's level. `INVARIANT Soon` fails at level 3. The symbolic strategies may report `unsupported`. |
+
+With `TLCGet("level") < 3` written in `Soon` itself, TLC and dive agree.
+
 ## D-071: A constant that is both substituted and a target
 
 ```tla
