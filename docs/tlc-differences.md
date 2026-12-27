@@ -2413,7 +2413,8 @@ invariant violation found in between is reported in place of the property.
 property before dive reports it. `--strategy symbolic` finds the word at any
 size, but checks the whole model for deadlocks, invariant violations and
 violated `[][A]_v` properties first and reports one of those in place of the
-property, even when it is deeper. It keeps the lasso, with exit 13, for a
+property, even when it is deeper. `--strategy symbolic-path` does the same
+within its path bound and reports no counts. Both keep the lasso, with exit 13, for a
 property it splits into parts, such as `x = 0 /\ [](x = 1 => [](x = 1)) /\
 <>(x = 5)`.
 

@@ -7,11 +7,11 @@
 
 #![allow(clippy::unwrap_used, reason = "test setup and assertions")]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dive_api::ExitConvention::{Native, Tlc};
-use dive_api::symbolic::{self, CheckRequest, ExitStatus, Outcome, Strategy};
+use dive_api::symbolic::{self, CheckRequest, ExitStatus, Outcome, PathReceipt, Strategy};
 
 const TAUTOLOGY: &str = "([]<>Bad) => TRUE";
 const HOLDS: &str = "<>(x = 1)";
@@ -69,17 +69,36 @@ fn check_model(text: &str, configuration: &str, compat_tlc: bool) -> Ended {
     let config = folder.join("Startup.cfg");
     std::fs::write(&module, text).unwrap();
     std::fs::write(&config, configuration).unwrap();
-    let ended = check_files(module, config, compat_tlc);
+    let ended = check_files(&module, &config, compat_tlc);
     std::fs::remove_dir_all(&folder).unwrap();
     ended
 }
 
-fn check_files(module: PathBuf, config: PathBuf, compat_tlc: bool) -> Ended {
-    let mut request = CheckRequest::new(module, config, Strategy::Symbolic);
-    request.compat_tlc = compat_tlc;
+/// The answer of `symbolic`. `symbolic-path`, with a bound that covers every
+/// state of these models, must end the same way.
+fn check_files(module: &Path, config: &Path, compat_tlc: bool) -> Ended {
+    let request = |strategy| {
+        let mut request = CheckRequest::new(module.into(), config.into(), strategy);
+        request.compat_tlc = compat_tlc;
+        request
+    };
+    let ended = check_request(&request(Strategy::Symbolic));
+    let path = Strategy::symbolic_path(vec![16], None, PathReceipt::default());
+    let path = check_request(&request(path));
+    assert_eq!(
+        (path.tlc, path.native),
+        (ended.tlc, ended.native),
+        "{} {}",
+        path.row,
+        ended.row
+    );
+    ended
+}
+
+fn check_request(request: &CheckRequest) -> Ended {
     let mut exit = ExitStatus::default();
     let mut rows = Vec::new();
-    let outcome = symbolic::check(&request, &mut |row| {
+    let outcome = symbolic::check(request, &mut |row| {
         exit.observe(row);
         rows.push(serde_json::from_str(&row.dumps().unwrap()).unwrap());
     })
@@ -182,8 +201,8 @@ fn an_undefined_property_on_an_initial_state_ends_the_check_as_in_tlc() {
         ));
         for compat in [false, true] {
             let ended = check_files(
-                folder.join(format!("{model}.tla")),
-                folder.join(format!("{model}.cfg")),
+                &folder.join(format!("{model}.tla")),
+                &folder.join(format!("{model}.cfg")),
                 compat,
             );
             let at = format!("{model} {compat}: {}", ended.row);

@@ -24,6 +24,7 @@
 
 mod enumerate;
 mod simulation;
+mod temporal;
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -969,6 +970,7 @@ fn completed_bound(cx: &mut Cx<'_>, admitted: &Bdd, depth: u32) -> Result<Json, 
         ("bad_prefix", Json::from("unsat")),
         ("executions", Json::from(executions)),
     ]);
+    let bound = temporal::unchecked(bound, &cx.model.doc.temporal);
     if let Some(progress) = &cx.limits.path_progress {
         progress.bounds().push(bound.clone());
     }
@@ -1123,8 +1125,44 @@ fn layers(
         }
         timings.push(((clock() - started) * 1e9).round() / 1e9);
     }
-    if let Some(row) = no_behavior(cx, &layers, &completed)? {
-        return Ok((row, None, timings));
+    let (row, trace) = within(cx, query, &layers, completed, deadlocked.as_ref(), example)?;
+    Ok((row, trace, timings))
+}
+
+/// What the row says once no layer up to the last has a safety violation: the
+/// temporal properties, then the induction step.
+fn within(
+    cx: &mut Cx<'_>,
+    query: &Query<'_>,
+    layers: &[Bdd],
+    mut completed: Vec<Json>,
+    deadlocked: Option<&Bdd>,
+    example: Option<&mut Option<Json>>,
+) -> Result<(Row, Option<Trace>), TrialError> {
+    let (_, last) = query.layer_bounds()?;
+    if let Some(mut row) = no_behavior(cx, layers, &completed)? {
+        if !cx.model.doc.temporal.is_empty() {
+            // Each holds of the behaviors there are: none.
+            row.insert(
+                "completed_bounds",
+                Json::Array(temporal::answered(completed)),
+            )
+            .insert(
+                "temporal_properties",
+                temporal::names(&cx.model.doc.temporal),
+            );
+        }
+        return Ok((row, None));
+    }
+    // As in the exhaustive search, once no layer has a safety violation.
+    let live = !cx.model.doc.temporal.is_empty();
+    if live {
+        if let Some((mut row, trace)) = temporal::violation(cx, layers)? {
+            row.insert("completed_bounds", Json::Array(completed))
+                .insert("model_proved", false);
+            return Ok((row, trace));
+        }
+        completed = temporal::answered(completed);
     }
     let admitted_last = completed
         .last()
@@ -1142,11 +1180,19 @@ fn layers(
     )
     .insert("completed_bounds", Json::Array(completed))
     .insert("model_proved", false);
+    if live {
+        row.insert(
+            "temporal_bound",
+            temporal::bounded(&cx.model.doc.temporal, last),
+        );
+    }
     if let Some(length) = query.induction() {
-        let step = induction_step(cx, length, deadlocked.as_ref())?;
+        let step = induction_step(cx, length, deadlocked)?;
         let proved = step.get("step").and_then(Json::as_str) == Some("unsat");
         row.insert("induction", step)
-            .insert("model_proved", proved)
+            // The step proves the safety obligations. A temporal property is
+            // only checked within the bound.
+            .insert("model_proved", proved && !live)
             .insert(
                 "verdict",
                 if proved {
@@ -1157,9 +1203,9 @@ fn layers(
             );
     }
     if let Some(slot) = example {
-        *slot = crate::witness::example(cx, &layers)?;
+        *slot = crate::witness::example(cx, layers)?;
     }
-    Ok((row, None, timings))
+    Ok((row, None))
 }
 
 /// Binds `input` with the path dialect and answers `query`: everything of
@@ -1261,6 +1307,10 @@ pub fn simulate(
         query.bounds.len() == 1 && query.k_induction.is_none(),
         "symbolic simulation requires one bound without induction",
     )?;
+    require(
+        input.temporal.is_empty(),
+        "symbolic simulation with temporal properties",
+    )?;
     execute(manager, input, query, limits, clock, Mode::Simulate(seed))
 }
 
@@ -1308,6 +1358,10 @@ pub fn enumerate(
         input.step_properties.as_ref().is_none_or(Vec::is_empty)
             && input.action_constraints.is_empty(),
         "counterexample enumeration with action properties or action constraints",
+    )?;
+    require(
+        input.temporal.is_empty(),
+        "counterexample enumeration with temporal properties",
     )?;
     execute(
         manager,

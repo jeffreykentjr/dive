@@ -83,6 +83,18 @@ pub fn render_human(row: &Row) -> String {
             );
         }
     }
+    if let Some(temporal) = row.get("temporal_bound") {
+        let names: Vec<_> = match temporal.get("properties") {
+            Some(Json::Array(names)) => names.iter().filter_map(Json::as_str).collect(),
+            _ => Vec::new(),
+        };
+        let _ = writeln!(
+            out,
+            "Temporal properties, no violation within {} steps: {}",
+            temporal.get("path_bound").map(display).unwrap_or_default(),
+            names.join(", ")
+        );
+    }
     let ctx = if text("profile") == Some("tlc") {
         dive_eval::Options::tlc().ctx
     } else {

@@ -1163,6 +1163,14 @@ path = "conformance/corpus/symbolic-temporal"
 license = "MIT"
 layout = "examples-manifest"
 
+# Temporal properties within a path bound: for each form a property that holds
+# and a broken twin, and one infinite model limited to its first states (#1973).
+[[corpus]]
+id = "symbolic-path-temporal"
+path = "conformance/corpus/symbolic-path-temporal"
+license = "MIT"
+layout = "examples-manifest"
+
 # A specification used as a property: refinement in the symbolic strategies.
 [[corpus]]
 id = "symbolic-refinement"

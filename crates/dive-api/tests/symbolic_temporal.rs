@@ -11,9 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use dive_api::ExitConvention;
-use dive_api::symbolic::{
-    self, CheckRequest, ExitStatus, Json, Outcome, PathReceipt, Row, Status, Strategy,
-};
+use dive_api::symbolic::{self, CheckRequest, ExitStatus, Json, Outcome, Row, Status, Strategy};
 
 fn repository(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -129,14 +127,10 @@ fn the_search_agrees_with_tlc() {
     }
 }
 
-/// The other strategies do not search for cycles: none reports success.
+/// These strategies do not search for cycles: neither reports success.
 #[test]
 fn other_strategies_leave_temporal_properties_to_core() {
-    for strategy in [
-        Strategy::auto(1),
-        Strategy::compiled(1),
-        Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
-    ] {
+    for strategy in [Strategy::auto(1), Strategy::compiled(1)] {
         let mut rows: Vec<Row> = Vec::new();
         let outcome = symbolic::check(&request("FairCounter", strategy), &mut |row| {
             rows.push(row.clone());

@@ -19,11 +19,13 @@ use dive_symbolic::bdd::Manager;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::path::{self as engine, Query};
 use dive_symbolic::predicate;
+use dive_symbolic::report::Ending;
+use dive_symbolic::temporal::Refuted;
 use dive_symbolic::{Error, InputFormat, Json, Row, Status, pyjson, pyrepr};
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, PathReceipt, Replay, Revision, Strategy};
-use super::super::{Applies, BoundInput, ExportError, files, read_and_bind, validate};
+use super::super::{Applies, BoundInput, ExportError, files, read_and_bind, startup, validate};
 
 /// The prefix of an exporter refusal, as `bounded_path.py` labels its
 /// exporter.
@@ -72,7 +74,18 @@ fn check(
         .first()
         .ok_or_else(|| Error::Bug("a check without a revision".to_owned()))?;
     let sources = digests(revision).map_err(stop)?;
-    let bound = export(request, revision).map_err(stop)?;
+    let bound = match export(request, revision) {
+        Ok(bound) => bound,
+        Err(error) => {
+            let ended = startup::row(&error);
+            let error = stop(Error::refusal(format!("{FRONTEND}{}", error.message())));
+            return match ended {
+                // An error of a temporal formula ends the check at start-up.
+                Some(row) if !matches!(error, Error::Stopped(_)) => Ok((row, Status::Violation)),
+                _ => Err(error),
+            };
+        }
+    };
     let again = digests(revision).map_err(stop)?;
     if again != sources {
         return Err(stop(Error::refusal(CHANGED)));
@@ -122,7 +135,15 @@ fn solve(
         }
         None => None,
     };
-    let answer = explore(request, input, query, watch);
+    let answer = answered(request, revision, bound, query, watch);
+    let answer = match answer {
+        Ok(Answered::Search(answer)) => Ok(*answer),
+        Ok(Answered::Error(row)) => {
+            watch.limits().check()?;
+            return Ok((row, Status::Violation));
+        }
+        Err(error) => Err(error),
+    };
     if request.simulation_seed.is_none()
         && request.max_error.is_none()
         && let Err(error) = &answer
@@ -130,6 +151,11 @@ fn solve(
     {
         watch.limits().check()?;
         completed_bounds(request, &mut row);
+        return Ok((row, Status::Violation));
+    }
+    if let Err(error) = &answer
+        && let Some(row) = startup::behind_refusal(bound, error, watch)?
+    {
         return Ok((row, Status::Violation));
     }
     let answer = answer?;
@@ -151,43 +177,27 @@ fn solve(
     // Stage every requested file before replacing any existing output.
     let mut outputs = Vec::new();
     if let Some(candidate) = candidate {
-        let trace = validated(request, revision, candidate)?;
+        let trace = validated(
+            request,
+            revision,
+            candidate,
+            answer.trace.as_ref().map(|trace| &trace.ending),
+        )?;
         if request.max_error.is_some() {
             let mut traces = vec![trace.clone()];
             for extra in &answer.additional {
                 watch.limits().check()?;
-                traces.push(validated(request, revision, extra.to_json())?);
+                traces.push(validated(
+                    request,
+                    revision,
+                    extra.to_json(),
+                    Some(&extra.ending),
+                )?);
             }
             row.insert("counterexample_count", traces.len())
                 .insert("counterexamples", Json::Array(traces));
         }
-        let output = if answer.trace.is_some() {
-            request.trace.as_ref().or(request.example_trace.as_ref())
-        } else {
-            request.example_trace.as_ref()
-        };
-        match output {
-            Some(path) => {
-                let mut raw = pyjson::dumps(&trace)?;
-                raw.push('\n');
-                outputs.push(stage(path, raw.as_bytes())?);
-                if answer.trace.is_some() {
-                    row.validated(Some(&python_path(path)), trace);
-                } else {
-                    // Only counterexamples use trace_file. An ordinary
-                    // behavior must never enter a violation export.
-                    row.insert("trace_validated", true)
-                        .insert("example_trace_file", python_path(path));
-                }
-            }
-            None if answer.trace.is_none() => {
-                row.insert("example_trace", trace)
-                    .insert("trace_validated", true);
-            }
-            None => {
-                row.validated(None, trace);
-            }
-        }
+        outputs.extend(placed(request, &mut row, trace, answer.trace.is_some())?);
     }
     if answer.trace.is_none()
         && let Some(path) = &receipt.write
@@ -216,6 +226,42 @@ fn solve(
     Ok((row, status))
 }
 
+/// Puts the validated `trace`, a counterexample or else an example, in `row`
+/// or in the staged file the request names.
+fn placed(
+    request: &CheckRequest,
+    row: &mut Row,
+    trace: Json,
+    violated: bool,
+) -> Result<Option<files::StagedWrite>, Error> {
+    let output = if violated {
+        request.trace.as_ref().or(request.example_trace.as_ref())
+    } else {
+        request.example_trace.as_ref()
+    };
+    let Some(path) = output else {
+        if violated {
+            row.validated(None, trace);
+        } else {
+            row.insert("example_trace", trace)
+                .insert("trace_validated", true);
+        }
+        return Ok(None);
+    };
+    let mut raw = pyjson::dumps(&trace)?;
+    raw.push('\n');
+    let staged = stage(path, raw.as_bytes())?;
+    if violated {
+        row.validated(Some(&python_path(path)), trace);
+    } else {
+        // Only counterexamples use trace_file. An ordinary behavior must
+        // never enter a violation export.
+        row.insert("trace_validated", true)
+            .insert("example_trace_file", python_path(path));
+    }
+    Ok(Some(staged))
+}
+
 fn result_row(request: &CheckRequest, answer: &engine::Answer) -> Row {
     let mut row = answer.result.clone();
     if let Some(limit) = request.max_error {
@@ -229,10 +275,51 @@ fn result_row(request: &CheckRequest, answer: &engine::Answer) -> Row {
     row
 }
 
-fn validated(request: &CheckRequest, revision: &Revision, candidate: Json) -> Result<Json, Error> {
-    let mut trace = validate::candidate(revision, candidate);
-    validate::generated(revision, &mut trace, Replay::of(request.profile()))
-        .map_err(|rejected| rejected.quoted())?;
+/// What [`answered`] ends with.
+enum Answered {
+    Search(Box<engine::Answer>),
+    /// The row of an error of the model that ends the check.
+    Error(Row),
+}
+
+/// [`explore`]. A temporal property undefined on an initial state comes before
+/// what the search found. When the validator does not prove that a finite
+/// prefix refutes its property, the violation needs its lasso, looked for over
+/// the same bound.
+fn answered(
+    request: &CheckRequest,
+    revision: &Revision,
+    bound: &BoundInput,
+    query: &Query<'_>,
+    watch: &Watch,
+) -> Result<Answered, Error> {
+    let mut answer = explore(request, &bound.input, query, watch)?;
+    if let Some(trace) = &answer.trace
+        && !bound.input.temporal.is_empty()
+    {
+        if let Some(row) = startup::before_finding(bound, watch)? {
+            return Ok(Answered::Error(row));
+        }
+        if validate::unproved_prefix(revision, trace, Replay::of(request.profile())) {
+            let mut input = bound.input.clone();
+            for property in &mut input.temporal {
+                property.refuted = Refuted::Never;
+            }
+            answer = explore(request, &input, query, watch)?;
+        }
+    }
+    Ok(Answered::Search(Box::new(answer)))
+}
+
+/// `trace` as the validator confirms it. An example ends as nothing.
+fn validated(
+    request: &CheckRequest,
+    revision: &Revision,
+    trace: Json,
+    ending: Option<&Ending>,
+) -> Result<Json, Error> {
+    let mut trace = validate::candidate(revision, trace);
+    validate::complete(revision, &mut trace, ending, Replay::of(request.profile()))?;
     Ok(trace)
 }
 
@@ -318,7 +405,7 @@ fn digests(revision: &Revision) -> Result<Vec<String>, Error> {
 }
 
 /// The document of `revision`, or the exporter's refusal.
-fn export(request: &CheckRequest, revision: &Revision) -> Result<BoundInput, Error> {
+fn export(request: &CheckRequest, revision: &Revision) -> Result<BoundInput, ExportError> {
     read_and_bind(
         revision,
         InputFormat::Safety,
@@ -329,11 +416,11 @@ fn export(request: &CheckRequest, revision: &Revision) -> Result<BoundInput, Err
             failing_views: false,
             action_constraints: true,
             action_properties: true,
-            temporal: false,
+            // One sampled or several enumerated paths are finite.
+            temporal: request.simulation_seed.is_none() && request.max_error.is_none(),
         },
         request.budget.cancel.as_ref(),
     )
-    .map_err(|error: ExportError| Error::refusal(format!("{FRONTEND}{}", error.message())))
 }
 
 /// `str(OSError)` for an error on `path`: `[Errno 2] No such file or

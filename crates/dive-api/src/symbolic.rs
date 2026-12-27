@@ -1423,8 +1423,8 @@ pub(in crate::symbolic) struct Applies {
     pub(in crate::symbolic) action_constraints: bool,
     /// It is one of those two, which check action properties.
     pub(in crate::symbolic) action_properties: bool,
-    /// It is the exhaustive symbolic search, which alone checks temporal
-    /// properties.
+    /// It is the exhaustive symbolic search, or a `symbolic-path` check within
+    /// its bound: those two check temporal properties.
     pub(in crate::symbolic) temporal: bool,
 }
 

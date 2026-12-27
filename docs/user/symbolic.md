@@ -51,8 +51,8 @@ A specification used as a property, `PROPERTY Abs!Spec` of an `INSTANCE` or a
 formula `Init /\ [][A]_v`, is checked the same way: its initial predicate on
 every initial state (`verdict: "property-violation"` with a one-state trace)
 and its steps as an action property. If the specification also requires
-fairness or another temporal condition, the exhaustive `symbolic` search
-checks each of those conditions after the initial states and steps pass.
+fairness or another temporal condition, the exhaustive `symbolic` search, or
+`symbolic-path` within its bound, checks each of those conditions after the initial states and steps pass.
 It reports the configured property name once even when that property
 has several temporal conjuncts.
 
@@ -100,11 +100,12 @@ only property is already violated by a finite prefix and the specification has
 no fairness, the trace is that prefix (`ending.kind: "bad-prefix"`), the exit
 code is 12 as in TLC, and the counts are those of the search up to that depth.
 A deadlock or invariant violation anywhere in the model is reported first. A
-successful row lists the checked names in `temporal_properties`. The other
-strategies, `symbolic-path` among them, refuse temporal properties, and `auto`
-runs Core. The search keeps every layer and repeats images until it reaches a
-fixed point, so it can take much longer than the reachability search. As in
-plain `dive check`, a property that is a tautology, such as `([]<>P) => TRUE`,
+successful row lists the checked names in `temporal_properties`.
+`symbolic-path` checks the same properties within its path bound
+([below](#temporal-properties-within-a-bound)). The other strategies refuse
+temporal properties, and `auto` runs Core. The search keeps every layer and
+repeats images until it reaches a fixed point, so it can take much longer than
+the reachability search. As in plain `dive check`, a property that is a tautology, such as `([]<>P) => TRUE`,
 ends the check before any `ASSUME` or initial state is evaluated (exit 77).
 A state predicate of a property that is undefined on an initial state, as in
 `<>(1 \div x = 1)` from `x = 0`, is an evaluation error that comes before a
@@ -123,6 +124,8 @@ property in the others. It also refuses a property when one of its predicates is
 undefined only in a later state, such as a sequence index out of range there,
 where TLC stops with an error, and when an action in it leaves a variable
 without a primed value.
+A property can name a step, as in `[]<><<Tick>>_hr`. Another action in a temporal
+formula, such as `[]<>(x' = 1)`, is refused.
 
 An operator argument or `LET` value that contains a prime refers, inside
 `ENABLED`, to the successor `ENABLED` looks for. With
@@ -1287,6 +1290,41 @@ completed answers for steps one and two. Retrying a larger layout
 discards the previous attempt's answers. A partial run never proves
 the model or issues a path receipt for the unfinished query.
 
+### Temporal properties within a bound
+
+`symbolic-path` also checks temporal properties, with the `WF` and `SF`
+conditions of the specification. Once no layer has a safety violation, it looks
+for a violating behavior that stays in the states at most N steps from an
+initial state, where N is the largest `--path-bound`.
+
+```sh
+dive check Queue.tla --strategy symbolic-path --path-bound 12
+```
+
+A violation is `verdict: "liveness-violation"`, exit 13, or 12 for a finite
+prefix, with a validated trace, as in the exhaustive search. The trace can be
+longer than N, since a behavior can visit the same states more than once.
+
+If there is none, the verdict and exit code are those of the safety check, and
+`temporal_bound` gives the bound, the properties it covers and the scope
+`states-within-bound`. It means exactly this: no behavior violates one of the
+properties if each of its states can be reached in at most N steps. A behavior
+that visits any other state is not covered and can still violate one.
+
+The bound limits the states, not the length of the behavior. In Apalache,
+`--length=N` limits the behavior itself, so its loop must close within N steps.
+At the same N, `symbolic-path` covers each of those behaviors and also longer
+ones over the same states.
+
+Only the terminal row answers for the temporal properties. Its
+`completed_bounds` entries have `temporal_violation`: `unsat` once the search
+found none, and `unchecked` if the check ended first. `--k-induction` proves
+safety only, so `model_proved` stays `false` when the model has temporal
+properties. `--simulate`, `--max-error`, `SYMMETRY` and `VIEW` are refused with
+temporal properties.
+
+### Several counterexamples and samples
+
 To see several failures, give one bound and a positive `--max-error`.
 For example, if `Owner` names a variable or a pure state operator, run
 
@@ -1626,7 +1664,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 
 | Field | Meaning |
 | --- | --- |
-| `verdict` | `success`, `invariant-violation`, `deadlock`, `assumption-failure`, `evaluation-error`, `unsupported`, `error`, `stopped`; path rows also `bounded-safe`, `executions-too-short`, `inductive-safety`, `induction-inconclusive` |
+| `verdict` | `success`, `invariant-violation`, `deadlock`, `liveness-violation`, `assumption-failure`, `evaluation-error`, `unsupported`, `error`, `stopped`; path rows also `bounded-safe`, `executions-too-short`, `inductive-safety`, `induction-inconclusive` |
 | `proof` | `inductive-safety` or `inconclusive` on induction, predicate and property-proof rows |
 | `failed_obligation` | The obligation an inconclusive proof could not discharge |
 | `implied_invariants`, `unchecked_invariants` | On property-proof rows, the other configured invariants the proved set implies, and each it does not with its `reason` |
@@ -1639,7 +1677,8 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `strategy` | The route that ran. `auto` reports its selected finite strategy |
 | `reused`, `reused_layer_images` | Reuse across `--recheck` revisions |
 | `reused_obligations`, `transition_obligations` | Obligations reused under the proof key, and checked in all |
-| `model_proved` | `true` only when a path row proved safety by k-induction |
+| `model_proved` | `true` only when a path row proved safety by k-induction and the model has no temporal property |
+| `temporal_bound` | On path rows: no behavior whose states are all reachable within `path_bound` steps violates the listed temporal `properties` |
 
 `inductive-safety` means the requested safety obligations hold for the
 configured constants, established without enumerating the reachable states.
@@ -1745,7 +1784,7 @@ These end with `verdict: "unsupported"`, exit 3, and a reason naming the
 feature:
 
 - temporal properties outside an exhaustive `symbolic` check of one revision
-  without symmetry or `VIEW`, `VIEW` under `--compat=tlc`, in proofs and path
+  or a `symbolic-path` check, both without symmetry or `VIEW`, `VIEW` under `--compat=tlc`, in proofs and path
   queries a `VIEW` that is more than state variables and literals in tuples and
   records after applying configuration redirects and value assignments,
   `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one
