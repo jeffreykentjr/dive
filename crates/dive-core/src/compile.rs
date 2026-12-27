@@ -51,6 +51,9 @@ use crate::store::Store;
 #[path = "compile_gen.rs"]
 mod generator;
 
+#[path = "compile_select.rs"]
+mod select;
+
 #[path = "compile_atom_reads.rs"]
 mod atom_reads;
 #[path = "compile_action_batch.rs"]
@@ -7156,6 +7159,8 @@ impl Compiler<'_> {
                     // function bodies and roles have been compiled.
                     if self.rec_target(fcn, env, Mode::Plain)?.is_some() {
                         self.recursive_action_predicate = true;
+                    } else if let Some(g) = self.selected_action(e, env)? {
+                        return Ok(g);
                     }
                     return self.guard_expr(e, env);
                 };
