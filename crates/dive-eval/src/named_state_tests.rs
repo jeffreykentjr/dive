@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use dive_ir::{Arg, DeclId, ExprId, Pass};
+use dive_ir::{Arg, DeclId, Expr, ExprId, Pass};
 use dive_value::{Interner, Value};
 
 use crate::env::{Sv, Thunk};
@@ -714,5 +714,66 @@ NestedInner == ENABLED (A!Inner /\ x' = 0)
         "Operator",
     ] {
         assert_ne!(at(name, 0).ok(), Some(Value::TRUE), "{name}");
+    }
+}
+
+/// A temporal formula's `LET` value takes the instance substitutions of the
+/// place that reads its name (#2524): an operator's argument is read outside
+/// the operator's `ENABLED`, a name written inside an `ENABLED` is read
+/// there. With `x` and `y` swapped, `s' = 1 - s` and `UNCHANGED x` then
+/// contradict each other in every form.
+#[test]
+fn temporal_let_values_are_read_where_their_name_is_written() {
+    let text = r"---- MODULE Swapped ----
+EXTENDS Naturals
+---- MODULE Inner ----
+VARIABLES x, y
+Can(A, s) == ENABLED <<s' = 1 - s /\ A>>_<<x, y>>
+Through(A, s) == Can(A, s)
+Action == LET same == UNCHANGED x IN Can(same, x)
+State == LET s == x IN Can(UNCHANGED x, s)
+Nested == LET s == x IN LET same == UNCHANGED s IN Through(same, s)
+Within == LET same == UNCHANGED x IN ENABLED <<x' = 1 - x /\ same>>_<<x, y>>
+WithinNested == LET s == x IN LET same == UNCHANGED s IN ENABLED <<s' = 1 - s /\ same>>_<<x, y>>
+====
+VARIABLES x, y
+I == INSTANCE Inner WITH x <- y, y <- x
+J == INSTANCE Inner WITH x <- x, y <- y
+====
+";
+    let analysis = dive_sema::analyze_source("Swapped.tla", text, &dive_sema::Options::default());
+    assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
+    let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+    for options in [Options::dive(), Options::tlc()] {
+        let ev = Evaluator::new(Model::new(ir.clone()), options).expect("evaluator");
+        let root = ev
+            .scope(ir.root_def("I!Action").expect("root"))
+            .expect("scope");
+        for instance in ["I", "J"] {
+            for name in ["Action", "State", "Nested", "Within", "WithinNested"] {
+                let name = format!("{instance}!{name}");
+                let def = ir.root_def(&name).expect(&name);
+                // Down to the body of the `LET`s, as the temporal planner goes.
+                let mut scope = ev.scope_enter(&root, def).expect("instance scope");
+                let mut body = ir.def(def).body;
+                loop {
+                    (scope, body) = match ir.expr(body) {
+                        Expr::Subst { body: inner, .. } => {
+                            (ev.scope_subst(&scope, body).expect("substitution"), *inner)
+                        }
+                        Expr::Let { body: inner, .. } => {
+                            (ev.scope_let(&scope, body).expect("LET"), *inner)
+                        }
+                        _ => break,
+                    };
+                }
+                let state = St::state(Arc::from([Some(1.into()), Some(1.into())]));
+                assert_eq!(
+                    ev.eval_scoped(&scope, body, &state).expect(&name),
+                    Value::Bool(false),
+                    "{name}"
+                );
+            }
+        }
     }
 }

@@ -329,3 +329,48 @@ fn renamed_instance_fairness_of_an_action_argument_is_refused() {
         }
     }
 }
+
+const SWAPPED: &str = r"---- MODULE Renamed ----
+EXTENDS Naturals
+---- MODULE Inner ----
+VARIABLES x, y
+Can(A, s) == ENABLED <<s' = 1 - s /\ A>>_<<x, y>>
+Action == LET same == UNCHANGED x IN Can(same, x)
+State == LET s == x IN Can(UNCHANGED x, s)
+====
+VARIABLES x, y
+I == INSTANCE Inner WITH x <- y, y <- x
+Init == x = 1 /\ y = 1
+Next == UNCHANGED <<x, y>>
+Spec == Init /\ [][Next]_<<x, y>>
+Action == []<>I!Action
+State == []<>I!State
+NotAction == ~Action
+NotState == ~State
+====
+";
+
+/// A `LET` value passed as an argument into an `ENABLED` (#2524): the lasso
+/// violates the property, and the same lasso claimed for its negation is
+/// rejected.
+#[test]
+fn let_values_passed_into_enabled_decide_the_claimed_property() {
+    for options in [BindOptions::tlc(), BindOptions::dive()] {
+        for name in ["Action", "State"] {
+            for (property, violated) in [(name.to_owned(), true), (format!("Not{name}"), false)] {
+                let model = renamed_source(SWAPPED, &property, &options);
+                let mut lasso = renamed_lasso(&property, &[1]);
+                lasso.states = vec![Arc::from([Some(1.into()), Some(1.into())])];
+                let result = dive_trace::validate(&model, &lasso);
+                if violated {
+                    assert_eq!(result.validation, Validation::Valid, "{property}");
+                } else {
+                    assert!(
+                        matches!(&result.validation, Validation::Invalid(f) if f.check == Check::Temporal),
+                        "{property}: {result:?}"
+                    );
+                }
+            }
+        }
+    }
+}

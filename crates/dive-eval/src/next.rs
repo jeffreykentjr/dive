@@ -3139,7 +3139,11 @@ impl Outer {
     fn substituted(&self, ir: &dive_ir::Ir, slot: &Sv) -> bool {
         match slot {
             Sv::Thunk(t) => {
-                ir.node(t.expr).level != dive_ir::Level::Constant && Self::visible(&t.env.dynamic)
+                // A temporal `LET` value named here is read inside the
+                // `ENABLED`, which hides the substitution from it.
+                !t.follows_reader()
+                    && ir.node(t.expr).level != dive_ir::Level::Constant
+                    && Self::visible(&t.env.dynamic)
             }
             Sv::Op(op) => matches!(
                 &**op,

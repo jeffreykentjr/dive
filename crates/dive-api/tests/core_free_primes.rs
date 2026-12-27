@@ -537,3 +537,38 @@ fn renamed_instance_fairness_matches_tlc() {
         }
     }
 }
+
+/// A `LET` value passed as an action or a state argument to an operator with
+/// an `ENABLED`, in an instance that swaps two variables and in one that does
+/// not (#2524). The goldens of the `instance-renamed-fairness` corpus are
+/// TLC's.
+#[test]
+fn let_values_passed_into_enabled_match_tlc() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/instance-renamed-fairness/specifications/LetArgument");
+    for module in ["LetArgument", "LetArgumentSame"] {
+        for property in ["Action", "State", "Both", "Nested", "Direct", "Never"] {
+            for compat_tlc in [false, true] {
+                for workers in [1, 4] {
+                    let report = check_file(&CheckRequest {
+                        config: Some(dir.join(format!("{module}{property}.cfg"))),
+                        file: dir.join(format!("{module}.tla")),
+                        compat_tlc,
+                        workers: Some(workers),
+                        ..CheckRequest::default()
+                    })
+                    .expect("check runs")
+                    .to_json();
+                    let verdict = if property == "Never" {
+                        "success"
+                    } else {
+                        "liveness-violation"
+                    };
+                    assert_eq!(report["verdict"], verdict, "{module} {property}: {report}");
+                    assert_eq!(report["statistics"]["generated"], 2, "{module} {property}");
+                    assert_eq!(report["statistics"]["distinct"], 1, "{module} {property}");
+                }
+            }
+        }
+    }
+}
