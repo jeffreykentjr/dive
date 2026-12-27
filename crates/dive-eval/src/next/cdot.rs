@@ -501,6 +501,7 @@ impl Enab {
                 s0: self.s0.clone(),
                 fairness: self.fairness,
                 outer: None,
+                kleene: self.kleene,
             };
             for intermediate in core.bounded_cdot_intermediates(env, &self.s0, a, b)? {
                 for successor in core.bounded_cdot_tail(env, intermediate, b)? {
@@ -535,6 +536,7 @@ impl Enab {
                 s0: StateRef::Vals(t),
                 fairness: self.fairness,
                 outer: self.outer.clone(),
+                kleene: self.kleene,
             };
             if let Some(s2) = en.enabled(b, acts, env, s1.clone())? {
                 return Ok(Some(s2));
