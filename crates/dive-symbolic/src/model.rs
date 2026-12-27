@@ -24,6 +24,7 @@ use dive_ir::{DefId, ExprId, Ir, OpRef, Slot, StdOp, VarId};
 use num_bigint::BigUint;
 
 use crate::bdd::{Bdd, Bit, Manager};
+use crate::branches::Unexpanded;
 use crate::dialect::Dialect;
 use crate::error::{Coord, Error};
 use crate::input::SymbolicInput;
@@ -601,6 +602,9 @@ pub struct Model {
     /// Whether an equality in Init tested a previously assigned variable.
     /// Preserve the whole-values predicate format where that layout applies.
     pub(crate) repeated_init: bool,
+    /// The choices of the `Init` branch being walked that stand for a whole
+    /// set of values.
+    pub(crate) unexpanded: Unexpanded,
     /// One log per [`Lazy`] reading in progress, innermost last: the
     /// partial operator states recorded inside it, joined by reason, which a
     /// repeat of the reading replays.
@@ -695,6 +699,7 @@ impl Model {
             partials_met: 0,
             record_layout: false,
             repeated_init: false,
+            unexpanded: Unexpanded::default(),
             partial_logs: Vec::new(),
             initial: manager.constant(false),
             initial_generated: BigUint::default(),

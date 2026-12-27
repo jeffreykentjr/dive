@@ -1745,10 +1745,14 @@ feature:
 - a state value outside the declared layout, an unbounded set in Init, and an
   Init choice whose duplicates TLC's enumeration would count differently, and
   a `CASE` action without `OTHER` whose conditions can all be false.
-  `x \in [S -> T]` in Init is accepted for a constant `S` and a set `T` of
-  integers, strings or model values, one initial state per function; other
-  codomains are refused (`Init choice over a function set with a non-atomic
-  codomain`), as are `\E f \in [S -> T]` and `BOOLEAN`;
+  `x \in [S -> T]` in Init is accepted for a constant `S`, one initial state
+  per function. `T` can be a set of scalars, records, functions or subsets, as
+  in `[S -> [a : A, f : [K -> V], s : SUBSET K]]`. The choice stays symbolic, so
+  the set can have far more members than could be listed; `--strategy compiled`
+  still lists its initial states and refuses more than 100,000. A `T` of
+  another kind is refused (`Init choice over a function set with a non-atomic
+  codomain`), as are `\E f \in [S -> T]` and, in an action,
+  `x' \in [S -> T]` with a `T` that is not a set of scalars;
 - a `CHOOSE x \in S : P` whose members are of more than one kind, such as
   `{1, "a"}` or `{<<1>>, <<"a">>}`, a choice that orders strings, model values
   or record field names under `DIVE_COMPAT=tlc`, where TLC's order is its

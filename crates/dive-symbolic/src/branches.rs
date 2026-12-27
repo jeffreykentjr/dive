@@ -25,7 +25,7 @@
 //! | `\E` | each binding's body, every witness of which must assign |
 //! | `IF` or `CASE` | the first arm's whose condition holds, each under its condition and the earlier ones' negation |
 //! | `UNCHANGED` | one, assigning the current values |
-//! | `x \in S` in `Init` | one per member of `S`, or per function of a function set `[D -> T]` |
+//! | `x \in S` in `Init` | one per member of `S`, or per function of a function set `[D -> T]`; one for all of them where the set is large or nests functions (`unexpanded`) |
 //! | `x' \in S` in an action, `x'` not yet assigned | one per member of `S` |
 //! | `x' = e` (`x = e` in `Init`) | one, assigning `e` |
 //! | a guard: a test, or a state-level formula TLC follows along one path (`one_path`) | one, guarded by it |
@@ -43,6 +43,7 @@ mod guard;
 mod junction;
 mod quantifier;
 mod unchanged;
+mod unexpanded;
 pub use choice::initial_choices;
 use choice::primed_choice;
 use guard::admit_guard;
@@ -54,6 +55,7 @@ pub(crate) use quantifier::counted;
 use quantifier::exists;
 use quantifier::state_quantifier;
 use unchanged::unchanged;
+pub(crate) use unexpanded::Unexpanded;
 
 use std::rc::Rc;
 
@@ -316,6 +318,9 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
                 && !assigned.contains_key(&var)
             {
                 let domain = member_domain(cx, call, *right)?;
+                if unexpanded::choose(cx, call, var, &domain, emit)? {
+                    return Ok(());
+                }
                 return dialect::initial_choices(cx, &domain, &mut |cx, included, value| {
                     let active = cx.manager.and(guard, &included)?;
                     emit(cx, active, &extended(assigned, var, value))

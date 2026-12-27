@@ -164,8 +164,9 @@ fn total(cx: &mut Cx<'_>, covered: &Bdd, guard: Option<&Bdd>) -> Result<bool, Er
         return Ok(true);
     }
     let mut gap = cx.manager.not(covered)?;
-    if let Some(guard) = guard {
-        gap = cx.manager.and(&gap, guard)?;
+    // An `Init` witness that stands for a set of values has a guard too.
+    if let Some(guard) = guard.cloned().or_else(|| cx.model.unexpanded.guard.clone()) {
+        gap = cx.manager.and(&gap, &guard)?;
     }
     if cx.manager.is_false(&gap) {
         return Ok(true);

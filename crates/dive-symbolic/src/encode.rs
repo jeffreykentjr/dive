@@ -154,7 +154,8 @@ fn visit(
         }
         Value::Sequence(layout) => {
             let value = crate::eval::records::tuple_of(cx, value.clone())?;
-            let attempt = structural::as_sequence_where(cx, &value, guard);
+            let within = guard.cloned().or_else(|| cx.model.unexpanded.guard.clone());
+            let attempt = structural::as_sequence_where(cx, &value, within.as_ref());
             if guard.is_some()
                 && !matches!(&attempt, Ok(Some(_)))
                 && matches!(value, Value::Function(_) | Value::Sparse(_))
@@ -177,8 +178,8 @@ fn visit(
 /// # Errors
 ///
 /// The refusal `reason` when an alternative outside the layout can hold (in
-/// an action, where its guard holds in a state that is no padding code), or
-/// a stop.
+/// an action, where its guard holds in a state that is no padding code; in
+/// `Init`, where the witness's guard holds), or a stop.
 pub fn layout_escape(
     cx: &mut Cx<'_>,
     path: &Path,
@@ -212,7 +213,13 @@ pub fn layout_escape(
             }
             require(cx.manager.is_false(&emitted), reason)
         }
-        None => require(cx.manager.is_false(&invalid), reason),
+        None => {
+            let invalid = match cx.model.unexpanded.guard.clone() {
+                Some(guard) => cx.manager.and(&guard, &invalid)?,
+                None => invalid,
+            };
+            require(cx.manager.is_false(&invalid), reason)
+        }
     }
 }
 

@@ -131,7 +131,7 @@ CHECK_DEADLOCK FALSE
 INVARIANT Yes
 '''
 
-# 10^6 initial records: refused.
+# 10^6 initial records, counted without a list of them.
 [[entry]]
 id = "record-init-wide"
 kind = "source"
@@ -154,7 +154,7 @@ INVARIANT TypeInvariant
 CHECK_DEADLOCK FALSE
 '''
 
-# One field alone offers 7^6 functions: refused.
+# One field alone offers 7^6 functions.
 [[entry]]
 id = "record-init-wide-field"
 kind = "source"

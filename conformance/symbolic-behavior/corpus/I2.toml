@@ -234,7 +234,7 @@ INVARIANT TypeInvariant
 INVARIANT Same
 '''
 
-# A codomain of sets: refused by name.
+# A codomain of sets.
 [[entry]]
 id = "init-function-sets"
 kind = "source"
