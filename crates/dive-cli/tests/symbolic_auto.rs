@@ -281,13 +281,18 @@ fn auto_validates_a_deadlock_past_an_open_comparison() -> Result<(), Box<dyn std
             1,
         ),
         (
+            "open-argument",
+            "Do(x' = x \\/ (x > 0 /\\ x' = 1)) /\\ (\\E w \\in {0, \"a\"} : w = x /\\ x > 0)",
+            1,
+        ),
+        (
             "open-bindings",
             "\\E y \\in 1..100 : y = \"a\" /\\ x > 0 /\\ x' = y",
             1,
         ),
     ] {
         let module = format!(
-            "---- MODULE Auto ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == {next}\n===="
+            "---- MODULE Auto ----\nEXTENDS Integers\nVARIABLE x\nDo(P) == P\nInit == x = 0\nNext == {next}\n===="
         );
         let model = Model::new(test, &module, "INIT Init NEXT Next")?;
         let row = same_as_core(&model.0, "Auto.tla", 11)?;
@@ -298,6 +303,54 @@ fn auto_validates_a_deadlock_past_an_open_comparison() -> Result<(), Box<dyn std
         assert_eq!(states, Some(length), "{test}: {row}");
         let text = model.check(&["--strategy", "auto", "--workers", "1"])?;
         assert_eq!(text.status.code(), Some(11), "{test}: {text:?}");
+    }
+    Ok(())
+}
+
+/// Tests that follow each other in a conjunction are one test (D-062),
+/// however the source groups them (#2558).
+#[test]
+fn a_conjunction_answers_alike_in_every_grouping() -> Result<(), Box<dyn std::error::Error>> {
+    let step = "x' = x";
+    for (test, items, code) in [
+        ("false-last", ["x = \"a\"", "x > 0", step], 11),
+        ("false-first", ["x > 0", "x = \"a\"", step], 11),
+        ("contradiction", ["x = \"a\"", "x # \"a\"", step], 11),
+        ("both-true", ["x = 0", "x < 1", step], 0),
+        ("open", ["x = \"a\"", "x < 1", step], 75),
+        ("after-step", [step, "x = \"a\"", "x > 0"], 11),
+        ("apart", ["x = \"a\"", step, "x > 0"], 75),
+    ] {
+        let [a, b, c] = items;
+        for (layout, body) in [
+            ("list", format!("\n  /\\ {a}\n  /\\ {b}\n  /\\ {c}")),
+            ("left", format!("(({a}) /\\ ({b})) /\\ ({c})")),
+            ("right", format!("({a}) /\\ (({b}) /\\ ({c}))")),
+        ] {
+            let module = format!(
+                "---- MODULE Auto ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == {body}\n===="
+            );
+            let model = Model::new(&format!("{test}-{layout}"), &module, "INIT Init NEXT Next")?;
+            same_as_core(&model.0, "Auto.tla", code)
+                .map_err(|error| format!("{test} {layout}: {error}"))?;
+            if test != "both-true" {
+                let tlc = model.check(&["--compat=tlc", "--workers", "1"])?;
+                let stops = if test == "false-first" { 11 } else { 75 };
+                assert_eq!(tlc.status.code(), Some(stops), "{test} {layout}: {tlc:?}");
+            }
+        }
+    }
+    // An initial state that no reading admits.
+    for init in [
+        "\n  /\\ x = 0\n  /\\ x = \"a\"\n  /\\ x > 0",
+        "x = 0 /\\ (x = \"a\" /\\ x > 0)",
+    ] {
+        let module = format!(
+            "---- MODULE Auto ----\nEXTENDS Integers\nVARIABLE x\nInit == ({init}) \\/ x = 1\nNext == x' = x\n===="
+        );
+        let model = Model::new("initial", &module, "INIT Init NEXT Next")?;
+        let row = same_as_core(&model.0, "Auto.tla", 0)?;
+        assert_eq!(row["statistics"]["distinct"], 1, "{init}: {row}");
     }
     Ok(())
 }

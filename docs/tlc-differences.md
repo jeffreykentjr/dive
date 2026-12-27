@@ -2164,6 +2164,11 @@ depends on such a set: the controls listed under
 This holds wherever a formula is evaluated, including `Init`, `Next` and
 `ASSUME`: a conjunct, disjunct or `\E` binding whose value depends on such an
 equality stops the check only when the others do not decide the result.
+In an action or `Init`, this applies to conjuncts that follow each other with
+no assignment between them, however the conjunction is written: `x = "a"` before
+`x > 0` is decided when `x > 0` is false, on one line or as a list.
+If a later conjunct itself fails, its error is reported: `x = "a"` before
+`Head(<<>>) = 1` exits 255, where TLC stops at `x = "a"` and exits 75.
 
 When connectives alone do not decide, dive evaluates the expression again
 under each consistent way of deciding the equalities it meets: `TRUE = 1`

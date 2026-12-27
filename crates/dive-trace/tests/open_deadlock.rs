@@ -11,7 +11,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// The validator's answer to the claim that `x = 0` has no `next` step.
 fn deadlock(next: &str, options: Options) -> Result<Validation, Box<dyn std::error::Error>> {
     let text = format!(
-        "---- MODULE Open ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == {next}\n====\n"
+        "---- MODULE Open ----\nEXTENDS Integers\nVARIABLE x\nDo(P) == P\nBoth(P, Q) == P /\\ Q\nInit == x = 0\nNext == {next}\n====\n"
     );
     let analysis = dive_sema::analyze_source("Open.tla", &text, &dive_sema::Options::default());
     assert!(analysis.accepted(), "{next}: {analysis:?}");
@@ -44,6 +44,8 @@ fn no_reading_has_a_step() -> TestResult {
         "(IF x = \"a\" THEN x > 0 ELSE x > 1) /\\ x' = x",
         "x = \"a\" /\\ x # \"a\" /\\ x' = x",
         "x' = x /\\ x = \"a\" /\\ x' > 0",
+        "Do(x' = x \\/ (x > 0 /\\ x' = 1)) /\\ (\\E w \\in {0, \"a\"} : w = x /\\ x > 0)",
+        "Both(x' = x, x = \"a\") /\\ x > 0",
     ] {
         assert_eq!(
             deadlock(next, Options::dive())?,
@@ -61,6 +63,7 @@ fn a_step_in_every_reading_refutes_the_claim() -> TestResult {
         "(x = \"a\" /\\ x' = x) \\/ x' = x + 1",
         "(IF x = \"a\" THEN x = 0 ELSE x < 1) /\\ x' = x",
         "(x = \"a\" \\/ x # \"a\") /\\ x' = x",
+        "Do(x' = x \\/ (x > 0 /\\ x' = 1)) /\\ (x = \"a\" \\/ x = 0)",
         "\\E y \\in {\"a\", 0} : (x = y \\/ x < 1) /\\ x' = 1",
     ] {
         let found = deadlock(next, Options::dive())?;

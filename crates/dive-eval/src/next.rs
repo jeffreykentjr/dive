@@ -869,6 +869,88 @@ impl Gen<'_, '_, '_> {
     /// `getNextStates(action, acts, s0, s1, ...)` / `getInitStates(acts, ps,
     /// ...)`: the continuation.
     fn cont(&mut self, acts: &Acts) -> Result<Flow> {
+        match self.pending(acts) {
+            Err(error) if crate::eq3::is_open(&error) => self.after_open(error, acts),
+            flow => flow,
+        }
+    }
+
+    /// After the pending `acts` stopped at an open equality: whether the
+    /// tests they start with are false together. Those are one test,
+    /// strong-Kleene in its conjuncts (ADR 0172), however the source groups
+    /// them, as in Core. When it is false, nothing after it was reached.
+    #[cold]
+    fn after_open(&mut self, error: EvalError, acts: &Acts) -> Result<Flow> {
+        if self.core.opts.comparisons != crate::options::Comparisons::Tla || self.choices.is_some()
+        {
+            return Err(error);
+        }
+        let mut run = Vec::new();
+        let mut cur = acts.as_ref();
+        while let Some(item) = cur
+            && item.kind == Kind::Pred
+            && self.leading_tests(item.expr, &item.env, &mut run)
+        {
+            cur = item.next.as_ref();
+        }
+        if run.len() < 2 {
+            return Err(error);
+        }
+        let held = match self.all_hold(&run) {
+            Err(open) if crate::eq3::is_open(&open) && !crate::eq3::reading_active() => {
+                let core = self.core;
+                match core.settle_jointly(open, || self.all_hold(&run).map(Value::Bool)) {
+                    Ok(held) => held == Value::Bool(true),
+                    Err(open) if crate::eq3::is_open(&open) => true,
+                    Err(other) => return Err(other),
+                }
+            }
+            Err(open) if crate::eq3::is_open(&open) => true,
+            held => held?,
+        };
+        if held { Err(error) } else { Ok(Flow::Continue) }
+    }
+
+    /// Adds the tests `e` starts with to `run`. Returns whether `e` is
+    /// nothing else.
+    fn leading_tests(&self, e: ExprId, env: &Env, run: &mut Vec<(ExprId, Env)>) -> bool {
+        // With every variable assigned, a conjunct is only evaluated.
+        if self.all_assigned() || (self.assigns_nothing(e) && self.plain(e, 0)) {
+            run.push((e, env.clone()));
+            return true;
+        }
+        match &self.core.ir.node(e).expr {
+            Expr::Junction {
+                kind: JunctionKind::And,
+                items,
+                ..
+            } => items.iter().all(|&i| self.leading_tests(i, env, run)),
+            _ => false,
+        }
+    }
+
+    /// The strong-Kleene conjunction of `run`.
+    fn all_hold(&mut self, run: &[(ExprId, Env)]) -> Result<bool> {
+        let mut open = crate::eq3::Open::default();
+        for (e, env) in run {
+            let held = if self.all_assigned() {
+                match self.kleene_value(*e, env, &mut open)? {
+                    Some(Ev::V(Value::Bool(held))) => Some(held),
+                    Some(other) => return Err(self.expected_bool(&other, *e)),
+                    None => None,
+                }
+            } else {
+                self.kleene_test(*e, env, &mut open)?
+            };
+            if held == Some(false) {
+                return Ok(false);
+            }
+        }
+        open.error().map_or(Ok(true), Err)
+    }
+
+    /// [`Self::cont`] without its rule for open tests.
+    fn pending(&mut self, acts: &Acts) -> Result<Flow> {
         let Some(item) = acts else {
             return self.emit();
         };
@@ -1459,7 +1541,12 @@ impl Gen<'_, '_, '_> {
                         acts1 = cons(&acts1, Kind::Pred, i, env);
                     }
                     match items.first() {
-                        Some(&first) => self.step(first, &acts1, env),
+                        Some(&first) => match self.step(first, &acts1, env) {
+                            Err(error) if crate::eq3::is_open(&error) => {
+                                self.after_open(error, &cons(&acts1, Kind::Pred, first, env))
+                            }
+                            flow => flow,
+                        },
                         None => self.cont(acts),
                     }
                 }
@@ -3514,8 +3601,13 @@ impl Enab {
                 dive_ir::Level::Constant | dive_ir::Level::State
             )
         {
-            let v = self.eval(env, &s1, e)?;
-            return self.after_bool(&v, acts, s1, e);
+            // The level of an operator parameter does not show that its
+            // argument is an action, which fails here where it assigns: the
+            // search's own rules decide it, or report the error.
+            match self.eval(env, &s1, e) {
+                Err(error) if error.is_eval() && !crate::eq3::is_open(&error) => {}
+                v => return self.after_bool(&v?, acts, s1, e),
+            }
         }
         match &core.ir.node(e).expr {
             Expr::Let { defs, body } => {
