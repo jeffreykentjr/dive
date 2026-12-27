@@ -18,8 +18,9 @@ use num_bigint::BigUint;
 /// The most `Init` witnesses [`build_initial`] expands.
 pub const INIT_LIMIT: usize = 100_000;
 
-/// Builds the initial states from the ground witnesses of `Init`. Base
-/// body of the [`build_initial`](crate::dialect::Dialect::build_initial)
+/// Builds the initial states from the witnesses of `Init`, each ground or
+/// standing for a whole set of values. Base body of the
+/// [`build_initial`](crate::dialect::Dialect::build_initial)
 /// hook.
 ///
 /// When the dialect allows it, outside refinement, an `Init` of the shape
@@ -55,11 +56,13 @@ pub fn build_initial(cx: &mut Cx<'_>, init: ExprId) -> Result<(), Error> {
     dialect::branches(cx, &call, &mut |cx, guard, assignments| {
         require(index < INIT_LIMIT, "Init exceeds 100000 expanded witnesses")?;
         index += 1;
-        let constant = cx.manager.is_true(&guard) || cx.manager.is_false(&guard);
-        require(constant, "nonconstant Init guard")?;
         if cx.manager.is_false(&guard) {
             return Ok(());
         }
+        if cx.model.unexpanded.open > 0 {
+            return record_unexpanded(cx, &guard, assignments);
+        }
+        require(cx.manager.is_true(&guard), "nonconstant Init guard")?;
         let bits = dialect::encode(cx, assignments, None)?;
         let mut point = Vec::with_capacity(bits.len());
         for (bit, value) in bits.iter() {
@@ -70,6 +73,26 @@ pub fn build_initial(cx: &mut Cx<'_>, init: ExprId) -> Result<(), Error> {
         let cube = cx.manager.cube(&point)?;
         dialect::record_initial(cx, &cube)
     })
+}
+
+/// Adds a witness in which some variables hold a choice left unexpanded
+/// over their own fields: the states where `guard` holds and every field
+/// has its assigned value. The other variables follow from the choices, so
+/// each state is one witness of the enumeration, and counts as one.
+fn record_unexpanded(cx: &mut Cx<'_>, guard: &Bdd, assignments: &Assigned) -> Result<(), Error> {
+    cx.model.unexpanded.guard = Some(guard.clone());
+    let bits = dialect::encode(cx, assignments, None);
+    cx.model.unexpanded.guard = None;
+    let mut states = guard.clone();
+    for (bit, value) in bits?.iter() {
+        let current = cx.manager.current(*bit)?;
+        let equal = cx.manager.equiv(&current, value)?;
+        states = cx.manager.and(&states, &equal)?;
+    }
+    let bits: Vec<Bit> = cx.model.variables().collect();
+    cx.model.initial_generated += cx.manager.sat_count(&states, &bits)?;
+    cx.model.initial = cx.manager.or(&cx.model.initial, &states)?;
+    Ok(())
 }
 
 /// Adds one ground `Init` witness. Base body of the

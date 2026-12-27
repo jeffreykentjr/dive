@@ -111,27 +111,31 @@ pub(crate) fn initial_layout_with_sequences(
             // A later test may have ruled out an otherwise complete
             // assignment. Retain one candidate for the empty case only.
             if disabled.is_none() && values.len() == width && found.is_empty() {
-                disabled = Some(values.clone());
+                disabled = Some((values.clone(), cx.model.unexpanded.clone()));
             }
             return Ok(());
         }
         // Assigned keys are distinct state variables, so the key sets are
         // equal exactly when every variable is assigned.
+        let open = cx.model.unexpanded.open > 0;
         require(
-            cx.manager.is_true(&guard) && values.len() == width,
+            (open || cx.manager.is_true(&guard)) && values.len() == width,
             "incomplete inferred Init layout",
         )?;
+        let within = open.then_some(&guard);
         for (var, value) in values.iter() {
-            let bound = if cx
+            let bound = if let Some(layout) = cx.model.unexpanded.layouts.get(var).cloned() {
+                layout
+            } else if cx
                 .model
                 .names
                 .get(var.index())
                 .is_some_and(|name| sequences.contains(name))
             {
                 let tuple = crate::eval::records::tuple_of(cx, value.clone())?;
-                value_layout(cx, &tuple)?
+                layout_within(cx, &tuple, within)?
             } else {
-                value_layout(cx, value)?
+                layout_within(cx, value, within)?
             };
             let joined = match found.get(var) {
                 Some(known) => join_layout(cx, known, &bound)?,
@@ -144,10 +148,16 @@ pub(crate) fn initial_layout_with_sequences(
     // The candidate supplies a finite encoding only. Binding still
     // evaluates Init over that layout and admits no disabled state.
     if found.is_empty()
-        && let Some(values) = disabled
+        && let Some((values, choices)) = disabled
     {
+        let everywhere = cx.manager.constant(true);
+        let within = (choices.open > 0).then_some(&everywhere);
         for (var, value) in values.iter() {
-            found.insert(*var, value_layout(cx, value)?);
+            let bound = match choices.layouts.get(var) {
+                Some(layout) => layout.clone(),
+                None => layout_within(cx, value, within)?,
+            };
+            found.insert(*var, bound);
         }
     }
     require(
@@ -168,9 +178,68 @@ pub(crate) fn initial_layout_with_sequences(
 /// value in inferred Init layout`, `unsupported value in inferred Init
 /// layout`, those of [`join_layout`], or a stop.
 pub fn value_layout(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Error> {
+    layout_within(cx, value, None)
+}
+
+/// The layout of the members of `set`, a set of scalars, functions, records
+/// or subsets that `Init` chooses a variable from: every scalar field over
+/// the alternatives the set gives it.
+///
+/// # Errors
+///
+/// The refusal `unsupported value in inferred Init layout`, or a stop.
+pub(crate) fn set_layout(cx: &mut Cx<'_>, set: &Value) -> Result<Value, Error> {
+    cx.nested(|cx| match set {
+        Value::Members(members) => {
+            let truth = cx.manager.constant(true);
+            let domain: Members = members
+                .items
+                .iter()
+                .filter(|(_, when)| !cx.manager.is_false(when))
+                .map(|(key, _)| (key.clone(), truth.clone()))
+                .collect();
+            if cx.dialect.structural_sequences()
+                && let Some(space) = sequence_space(&domain)?
+            {
+                return Ok(space);
+            }
+            Ok(domain.into())
+        }
+        Value::PowerSet(set) => match &set.domain {
+            Value::Members(members) => {
+                let truth = cx.manager.constant(true);
+                let domain: Members = members
+                    .items
+                    .keys()
+                    .map(|key| (key.clone(), truth.clone()))
+                    .collect();
+                Ok(Value::powerset(domain.into()))
+            }
+            _ => Err(Error::refusal("unsupported value in inferred Init layout")),
+        },
+        Value::FunctionSpace(space) => {
+            let codomain = set_layout(cx, &space.codomain)?;
+            Ok(Value::function_space(space.domain.clone(), codomain))
+        }
+        Value::RecordSpace(space) => {
+            let mut fields = Vec::with_capacity(space.0.len());
+            for (name, field) in &space.0 {
+                fields.push((name.clone(), set_layout(cx, field)?));
+            }
+            Ok(Value::RecordSpace(std::rc::Rc::new(RecordSpace(fields))))
+        }
+        _ => Err(Error::refusal("unsupported value in inferred Init layout")),
+    })
+}
+
+/// [`value_layout`] of a value that may depend on the choices `Init` has
+/// left unexpanded: with `within`, the condition of the witness, over every
+/// alternative that holds somewhere in it.
+fn layout_within(cx: &mut Cx<'_>, value: &Value, within: Option<&Bdd>) -> Result<Value, Error> {
     cx.nested(|cx| match value {
         Value::Bool(function) => {
-            let ground = cx.manager.is_true(function) || cx.manager.is_false(function);
+            let ground =
+                within.is_some() || cx.manager.is_true(function) || cx.manager.is_false(function);
             require(ground, "nonground Boolean in inferred Init layout")?;
             let truth = cx.manager.constant(true);
             Ok(
@@ -184,15 +253,13 @@ pub fn value_layout(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Error> {
                 Value::Members(members) => &members.items,
                 _ => return Err(Error::Bug("a scalar or set changed shape".to_owned())),
             };
-            let ground = items
-                .values()
-                .all(|present| cx.manager.is_true(present) || cx.manager.is_false(present));
-            require(ground, "nonground value in inferred Init layout")?;
-            let domain: Members = items
-                .iter()
-                .filter(|(_, present)| cx.manager.is_true(present))
-                .map(|(key, present)| (key.clone(), present.clone()))
-                .collect();
+            let truth = cx.manager.constant(true);
+            let mut domain = Members::default();
+            for (key, present) in items.iter() {
+                if offered(cx, present, within)? {
+                    domain.items.insert(key.clone(), truth.clone());
+                }
+            }
             Ok(match value {
                 Value::Members(_) => Value::powerset(domain.into()),
                 _ if cx.dialect.structural_sequences() => match sequence_space(&domain)? {
@@ -210,7 +277,7 @@ pub fn value_layout(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Error> {
             // when the fields do not share one shape.
             let mut fields = Vec::with_capacity(function.0.len());
             for (key, member) in function.0.iter() {
-                fields.push((key.clone(), value_layout(cx, member)?));
+                fields.push((key.clone(), layout_within(cx, member, within)?));
             }
             let shared = match fields.split_first() {
                 Some(((_, first), rest)) => rest.iter().all(|(_, bound)| same_shape(first, bound)),
@@ -240,7 +307,7 @@ pub fn value_layout(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Error> {
         Value::Function(function) => {
             let mut codomain: Option<Value> = None;
             for member in function.0.values() {
-                let bound = value_layout(cx, member)?;
+                let bound = layout_within(cx, member, within)?;
                 codomain = Some(match codomain {
                     Some(known) => join_layout(cx, &known, &bound)?,
                     None => bound,
@@ -266,6 +333,21 @@ pub fn value_layout(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Error> {
         | Value::Sequence(_)
         | Value::SeqSpace(_) => Err(Error::refusal("unsupported value in inferred Init layout")),
     })
+}
+
+/// Whether an alternative that holds where `present` does is one the value
+/// takes: somewhere in `within`, or always when the value is ground.
+fn offered(cx: &mut Cx<'_>, present: &Bdd, within: Option<&Bdd>) -> Result<bool, Error> {
+    if let Some(guard) = within {
+        let met = cx.manager.and(guard, present)?;
+        return Ok(!cx.manager.is_false(&met));
+    }
+    let taken = cx.manager.is_true(present);
+    require(
+        taken || cx.manager.is_false(present),
+        "nonground value in inferred Init layout",
+    )?;
+    Ok(taken)
 }
 
 /// Whether [`join_layout`] joins `left` and `right`: one kind, the same

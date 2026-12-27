@@ -108,6 +108,8 @@ mod symbolic_guarded_assignment;
 mod symbolic_implies_equiv;
 #[path = "../symbolic_inferred_fallback.rs"]
 mod symbolic_inferred_fallback;
+#[path = "../symbolic_init_choice.rs"]
+mod symbolic_init_choice;
 #[path = "../symbolic_init_conjunction.rs"]
 mod symbolic_init_conjunction;
 #[path = "../symbolic_init_functions.rs"]

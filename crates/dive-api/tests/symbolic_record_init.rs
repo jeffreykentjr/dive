@@ -5,7 +5,7 @@
 //! every record, the product of what each field offers on its own; the
 //! counts, depths and replayed counterexamples are Core's. A field set such
 //! as `{TRUE}` names its one member when the layout is read from `Init`. More
-//! than 100000 initial records are refused by name. The Python engine
+//! than 100000 initial records are one choice, not expanded. The Python engine
 //! (`scripts/symbolic/engine.py`) reads them the same way.
 
 use std::path::PathBuf;
@@ -170,6 +170,23 @@ impl Folder {
         assert_eq!(text(&row, "reason"), reason, "{row:?}");
         Ok(())
     }
+
+    /// Both routes hold on a model whose one step from each of `initial`
+    /// states changes nothing.
+    fn stutters_from(&self, initial: u64) -> Checked {
+        let (status, row) = self.whole(false)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        for (key, count) in [
+            ("distinct", initial),
+            ("generated", 2 * initial),
+            ("depth", 1),
+        ] {
+            assert_eq!(row.get(key), Some(&Json::from(count)), "{key}: {row:?}");
+        }
+        let (status, row) = self.path(3)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        Ok(())
+    }
 }
 
 /// Core's `statistics` member `key`.
@@ -313,7 +330,7 @@ fn a_boolean_with_a_spare_code_compares_as_core_does() -> Checked {
     Ok(())
 }
 
-/// 10^6 initial records: refused rather than expanded.
+/// 10^6 initial records, held as one choice rather than expanded.
 const WIDE: &str = r"---- MODULE Model ----
 EXTENDS Naturals
 VARIABLE r
@@ -324,8 +341,8 @@ Next == r' = r
 ";
 
 #[test]
-fn more_than_100000_initial_records_are_refused() -> Checked {
-    Folder::new("wide", WIDE, CFG)?.refuses_on_path("Init exceeds 100000 expanded witnesses")
+fn more_than_100000_initial_records_are_counted() -> Checked {
+    Folder::new("wide", WIDE, CFG)?.stutters_from(1_000_000)
 }
 
 /// One field alone offers 7^6 functions.
@@ -339,9 +356,8 @@ Next == r' = r
 ";
 
 #[test]
-fn a_field_of_more_than_100000_functions_is_refused() -> Checked {
-    Folder::new("wide-field", WIDE_FIELD, CFG)?
-        .refuses_on_path("Init exceeds 100000 expanded witnesses")
+fn a_field_of_more_than_100000_functions_is_counted() -> Checked {
+    Folder::new("wide-field", WIDE_FIELD, CFG)?.stutters_from(2 * 117_649)
 }
 
 /// A table with positions 1 and 2 travels with its message. Reading it

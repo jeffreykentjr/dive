@@ -1,8 +1,7 @@
 //! `x \in [S -> T]` in `Init` (#1625).
 //!
 //! TLC and Core start from every function of the set. The symbolic route
-//! enumerates them, one witness each, and its counts agree with Core's; a
-//! codomain that is not a set of scalars is refused by name. The Python
+//! enumerates them, one witness each, and its counts agree with Core's. The Python
 //! engine (`scripts/symbolic/engine.py`) enumerates them the same way.
 
 use std::path::{Path, PathBuf};
@@ -325,11 +324,10 @@ fn refused(dir: &Path, init: &str, reason: &str) -> Checked {
     Ok(())
 }
 
-/// A codomain of sets: Core checks it, and the symbolic route refuses by
-/// name.
+/// A codomain of sets.
 #[test]
-fn a_function_set_of_sets_in_init_is_refused() -> Checked {
-    let dir = folder("refused")?;
+fn a_function_set_of_sets_in_init_agrees_with_core() -> Checked {
+    let dir = folder("sets")?;
     let source = module("c \\in [Node -> 0..1] /\\ n = 0")
         .replace("VARIABLES c, n", "VARIABLES c, n, s")
         .replace(
@@ -344,16 +342,7 @@ fn a_function_set_of_sets_in_init_is_refused() -> Checked {
             "/\\ n' = (n + 1) % 4",
             "/\\ n' = (n + 1) % 4 /\\ UNCHANGED s",
         );
-    write(&dir.0, &source, CONFIG)?;
-    let core = core(&dir.0)?;
-    assert_eq!(core["verdict"], "success", "{core}");
-    let (status, row) = symbolic(&dir.0)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert_eq!(
-        field(&row, "reason")?,
-        &Json::from("Init choice over a function set with a non-atomic codomain")
-    );
-    Ok(())
+    agrees_on(&dir.0, "sets", &source)
 }
 
 /// `x \in SUBSET S` offers every subset, the empty set of an empty `S`

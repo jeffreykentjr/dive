@@ -539,7 +539,7 @@ pub fn canonical(cx: &mut Cx<'_>) -> Result<Bdd, Error> {
 }
 
 /// [`canonical`] for the fields of one layout value, conjoined to `domain`.
-fn pinned(cx: &mut Cx<'_>, value: &Value, mut domain: Bdd) -> Result<Bdd, Error> {
+pub(crate) fn pinned(cx: &mut Cx<'_>, value: &Value, mut domain: Bdd) -> Result<Bdd, Error> {
     match value {
         Value::Function(function) => {
             for member in function.0.values() {

@@ -29,7 +29,7 @@ pub(crate) fn golden(
     Ok(document["result"].clone())
 }
 
-fn run(module: PathBuf, config: PathBuf, strategy: Strategy, compat_tlc: bool) -> Run {
+pub(crate) fn run(module: PathBuf, config: PathBuf, strategy: Strategy, compat_tlc: bool) -> Run {
     let mut request = CheckRequest::new(module, config, strategy);
     request.proof_key = ProofKey::None;
     request.compat_tlc = compat_tlc;

@@ -1271,6 +1271,15 @@ path = "conformance/corpus/instance-renamed-fairness"
 license = "MIT"
 layout = "examples-manifest"
 
+# `x \in S` in Init over functions of records and of functions, in the
+# symbolic strategies.
+[[corpus]]
+id = "symbolic-init-choice"
+path = "conformance/corpus/symbolic-init-choice"
+license = "MIT"
+layout = "examples-manifest"
+
+
 # TLCGet("level") read through an operator argument (D-086).
 [[corpus]]
 id = "level-operator-argument"
