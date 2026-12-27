@@ -37,6 +37,8 @@ pub(super) fn certify(
         result.counterexample = None;
         result.tlc_prints_stats = false;
         report.candidate_error_endpoint = None;
+    } else {
+        report.replay = Some(super::replay::Replay::Valid);
     }
 }
 
@@ -87,6 +89,8 @@ pub(super) fn certify_view(
         result.counterexample = None;
         result.tlc_prints_stats = false;
         report.view_error_endpoint = None;
+    } else {
+        report.replay = Some(super::replay::Replay::Valid);
     }
 }
 
@@ -191,7 +195,11 @@ pub(super) fn certify_invariant(
     let Phase::Checked(result) = &mut report.phase else {
         return;
     };
+    let valid = matches!(verification, Ok(Word::Valid));
     publish(result, verification);
+    if valid {
+        report.replay = Some(super::replay::Replay::Valid);
+    }
 }
 
 /// Apply what independent validation established to the published result.
@@ -442,7 +450,7 @@ fn verify_document(
     }
 }
 
-fn run_config(options: &CheckOptions) -> dive_eval::RunConfig {
+pub(super) fn run_config(options: &CheckOptions) -> dive_eval::RunConfig {
     dive_eval::RunConfig {
         deadlock: !options.no_deadlock,
         workers: if options.profile == dive_eval::Profile::Tlc {

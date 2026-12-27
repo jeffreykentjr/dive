@@ -102,7 +102,7 @@ pub(crate) fn replay(
         Some(ExceptionKind::ToolRuntime) => 1000,
         None => {
             return Ok(Validation::Unsupported(
-                "candidate primary exception constructor/source provenance is not certified".into(),
+                "the validator cannot tell which error code TLC gives this error".into(),
             ));
         }
     };
@@ -130,7 +130,7 @@ fn check_diagnostic(
         Event::Refused(reason) => return Ok(Validation::Unsupported(reason)),
         Event::Error { .. } => {
             return Ok(Validation::Unsupported(
-                "different secondary candidate-check site is not certified".into(),
+                "evaluating the error again raises one in another check, which the validator does not confirm".into(),
             ));
         }
         _ => {
@@ -142,7 +142,8 @@ fn check_diagnostic(
     };
     if crate::ordered_prefix::may_decide_fingerprint(driver.model, &secondary) {
         return Ok(Validation::Unsupported(
-            "diagnostic exception may be a fingerprint failure, which decides 2147".into(),
+            "the error may come from storing a state, and then TLC gives it another error code"
+                .into(),
         ));
     }
     let actual_deciding = match secondary.exception_kind() {
@@ -150,8 +151,7 @@ fn check_diagnostic(
         Some(ExceptionKind::ToolRuntime) => 2103,
         None => {
             return Ok(Validation::Unsupported(
-                "diagnostic candidate value-source exception classification is not certified"
-                    .into(),
+                "the validator cannot tell which error code TLC gives this error".into(),
             ));
         }
     };

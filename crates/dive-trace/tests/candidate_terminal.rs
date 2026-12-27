@@ -109,7 +109,7 @@ fn diagnostic_error_priority_history_and_host_refusals_are_executed() -> TestRes
             options,
         )?;
         assert!(
-            matches!(history.try_read(&request(&model)?)?.0.validation,Validation::Unsupported(ref feature) if feature.contains("newness"))
+            matches!(history.try_read(&request(&model)?)?.0.validation,Validation::Unsupported(ref feature) if feature.contains("already found a state"))
         );
         let (view, model) = input("x'=2 /\\ y'=0", "V == x", "VIEW V", options)?;
         assert!(

@@ -350,7 +350,7 @@ impl TlcFingerprint {
         if !crate::construction::closed(value, ctx, proceed)? {
             return Err(ConstructionError::Value(ValueError::new(
                 ErrorKind::NotEnumerable,
-                "ordered replay fingerprint demand requires normalized materialized values",
+                "a value in the state is not stored element by element, so the validator cannot compute the state's fingerprint",
             )));
         }
         let mut fp = self.fp.empty();
@@ -374,7 +374,7 @@ impl TlcFingerprint {
                 Frame::Own(_) | Frame::Elems(_) => {
                     return Err(ConstructionError::Value(ValueError::new(
                         ErrorKind::NotEnumerable,
-                        "unproved fingerprint traversal in ordered replay",
+                        "the validator cannot compute the fingerprint of a value in the state",
                     )));
                 }
             }

@@ -1,0 +1,442 @@
+//! Independent replay of the finite counterexample a Core run reports.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use dive_eval::{HostControl, Interrupted, RunConfig};
+use dive_runtime::budget::{EvaluationControl, Phase as BudgetPhase};
+use dive_runtime::{CheckOptions, CheckResult, Verdict};
+use dive_trace::stream::{StateSource, Streamed};
+use dive_trace::{Check, Ending, Session, TraceDoc, Validation};
+use serde_json::Value;
+
+use super::{CheckReport, Phase, trace_doc};
+
+/// How many times a replay may poll its control, besides once for each
+/// state. The evaluator polls every 1,024 loop steps, so the bound is an
+/// amount of work, the same on every machine. The largest replay in the
+/// corpora that decides its counterexample polls 19,031 times.
+const WORK_LIMIT: u64 = 1 << 15;
+
+/// What replaying the reported counterexample established.
+#[derive(Clone, Debug)]
+pub(super) enum Replay {
+    Valid,
+    /// The validator refutes the counterexample.
+    Contradicted {
+        reason: String,
+        /// The refuted document, which names the ending Core claimed.
+        trace: Value,
+    },
+    /// The validator cannot decide it, and why.
+    Undecided(String),
+}
+
+impl Replay {
+    /// The `counterexample.validation` value of a JSON report.
+    pub(super) const fn name(&self) -> &'static str {
+        match self {
+            Self::Valid => "valid",
+            Self::Contradicted { .. } => "invalid",
+            Self::Undecided(_) => "undecided",
+        }
+    }
+
+    /// Why the counterexample is not valid.
+    pub(super) fn reason(&self) -> Option<&str> {
+        match self {
+            Self::Valid => None,
+            Self::Contradicted { reason, .. } | Self::Undecided(reason) => Some(reason),
+        }
+    }
+}
+
+/// Replays the counterexample of a Core verdict that no earlier rule has
+/// replayed. A refuted one becomes an internal error that keeps its trace;
+/// an undecided one leaves the verdict as it is and adds a note.
+pub(super) fn settle(
+    report: &mut CheckReport,
+    ir: &Arc<dive_ir::Ir>,
+    config: &dive_config::ModelConfig,
+    options: &CheckOptions,
+) {
+    if report.core.is_none() || report.replay.is_some() {
+        return;
+    }
+    let Phase::Checked(result) = &report.phase else {
+        return;
+    };
+    let Some(path) = result
+        .counterexample
+        .as_ref()
+        .filter(|_| result.verdict.is_verdict())
+    else {
+        return;
+    };
+    let limit = WORK_LIMIT.saturating_add(u64::try_from(path.states.len()).unwrap_or(u64::MAX));
+    let replay = replay(report, ir, config, options, limit);
+    apply(report, replay);
+}
+
+fn apply(report: &mut CheckReport, replay: Replay) {
+    let claim = report.verdict();
+    let Phase::Checked(result) = &mut report.phase else {
+        return;
+    };
+    match &replay {
+        Replay::Valid => {}
+        Replay::Contradicted { reason, .. } => {
+            let property = result
+                .verdict
+                .property()
+                .map(|name| format!(" of {name}"))
+                .unwrap_or_default();
+            result.verdict = Verdict::InternalError {
+                message: format!(
+                    "the search reported {claim}{property}, but independent validation refutes its counterexample: {reason}"
+                ),
+            };
+            result.tlc_prints_stats = false;
+        }
+        Replay::Undecided(reason) => result.notes.push(note(reason)),
+    }
+    report.replay = Some(replay);
+}
+
+fn note(reason: &str) -> String {
+    format!("The counterexample was not independently validated: {reason}")
+}
+
+fn replay(
+    report: &CheckReport,
+    ir: &Arc<dive_ir::Ir>,
+    config: &dive_config::ModelConfig,
+    options: &CheckOptions,
+    limit: u64,
+) -> Replay {
+    let control = match EvaluationControl::new(&options.budget, BudgetPhase::Validation) {
+        Ok(budget) => Arc::new(Bounded {
+            budget,
+            polls: AtomicU64::new(0),
+            limit,
+        }),
+        Err(error) => return Replay::Undecided(error.to_string()),
+    };
+    let checked = read(report, ir, config, options, &control);
+    let stopped = || {
+        if control.budget.check().is_err() {
+            Some("the run's budget ran out during the replay")
+        } else if control.polls.load(Ordering::Relaxed) > limit {
+            Some("the replay reached its work limit")
+        } else {
+            None
+        }
+    };
+    match checked {
+        Ok(Validation::Valid) => Replay::Valid,
+        // The document could not carry a value, which says nothing about
+        // the behavior, or the control stopped its reading.
+        Ok(Validation::Invalid(failure)) if failure.check == Check::Shape => {
+            Replay::Undecided(stopped().map_or_else(
+                || format!("the trace does not read back: {}", failure.detail),
+                str::to_owned,
+            ))
+        }
+        Ok(Validation::Invalid(failure)) => Replay::Contradicted {
+            reason: format!(
+                "state {} (numbered from 1), check `{}`: {}",
+                failure.state + 1,
+                failure.check.name(),
+                failure.detail
+            ),
+            trace: document(report, options)
+                .and_then(Result::ok)
+                .unwrap_or_default(),
+        },
+        Ok(Validation::Unsupported(reason)) => Replay::Undecided(reason),
+        Ok(other) => Replay::Undecided(format!("the validator returned {}", other.kind())),
+        Err(reason) => Replay::Undecided(stopped().map_or(reason, str::to_owned)),
+    }
+}
+
+/// Validates the report's counterexample with the run's own settings. A word
+/// whose ending needs no source descriptor is read one state at a time, so
+/// it is never held as JSON and the control can stop its reading.
+fn read(
+    report: &CheckReport,
+    ir: &Arc<dive_ir::Ir>,
+    config: &dive_config::ModelConfig,
+    options: &CheckOptions,
+    control: &Arc<Bounded>,
+) -> Result<Validation, String> {
+    let run = Some(super::candidate_error::run_config(options));
+    let Phase::Checked(result) = &report.phase else {
+        return Err("the run has no result".into());
+    };
+    let Some(path) = &result.counterexample else {
+        return Err("the counterexample is missing".into());
+    };
+    let header = super::trace_header(
+        result,
+        path.states.len(),
+        options.eval.ctx,
+        report.next_error_endpoint.as_ref(),
+        report.partial_terminal_endpoint.as_ref(),
+        report.candidate_error_endpoint.as_ref(),
+        report.view_error_endpoint.as_ref(),
+    )?;
+    if !matches!(
+        header.ending,
+        Some(
+            Ending::Invariant(_)
+                | Ending::Property(_)
+                | Ending::Deadlock
+                | Ending::Error { .. }
+                | Ending::Assertion
+                | Ending::InvariantError { .. }
+        )
+    ) {
+        let trace = document(report, options).ok_or("the counterexample is missing")??;
+        return validate(&trace, ir, config, options, run, control.clone());
+    }
+    let states = States {
+        result,
+        path: &path.states,
+        ctx: options.eval.ctx,
+        control,
+    };
+    let session = session(ir, config, options, run);
+    crate::trace::on_big_stack(|| session.read_safety_source(&header, &states, control.clone()))
+        .map_err(|error| error.to_string())?
+        .map(|checked| checked.validation)
+        .map_err(|error| error.to_string())
+}
+
+/// The states of a counterexample, encoded as they are read.
+struct States<'a> {
+    result: &'a CheckResult,
+    path: &'a [dive_runtime::TraceState],
+    ctx: dive_value::Ctx,
+    control: &'a Bounded,
+}
+
+impl StateSource for States<'_> {
+    fn len(&self) -> usize {
+        self.path.len()
+    }
+
+    fn states(&self, each: &mut dyn FnMut(Streamed) -> Result<(), String>) -> Result<(), String> {
+        for (index, state) in self.path.iter().enumerate() {
+            if index.is_multiple_of(1024) && self.control.check().is_err() {
+                return Err("the replay was stopped".into());
+            }
+            if state.partial.is_some() {
+                return Err("a state leaves a variable unassigned".into());
+            }
+            each(super::trace_state(self.result, index, state, self.ctx)?)?;
+        }
+        Ok(())
+    }
+}
+
+/// The run's own budget, and a bound on the replay's work.
+#[derive(Debug)]
+struct Bounded {
+    budget: Arc<EvaluationControl>,
+    polls: AtomicU64,
+    limit: u64,
+}
+
+impl HostControl for Bounded {
+    fn check(&self) -> Result<(), Interrupted> {
+        self.budget.check()?;
+        if self.polls.fetch_add(1, Ordering::Relaxed) < self.limit {
+            Ok(())
+        } else {
+            Err(Interrupted::new(0))
+        }
+    }
+}
+
+/// The reported finite counterexample as the validator's document: `None`
+/// without one.
+pub(super) fn document(
+    report: &CheckReport,
+    options: &CheckOptions,
+) -> Option<Result<Value, String>> {
+    let Phase::Checked(result) = &report.phase else {
+        return None;
+    };
+    let path = result.counterexample.as_ref()?;
+    Some(trace_doc(
+        result,
+        &path.states,
+        options.eval.ctx,
+        report.next_error_endpoint.as_ref(),
+        report.partial_terminal_endpoint.as_ref(),
+        report.candidate_error_endpoint.as_ref(),
+        report.view_error_endpoint.as_ref(),
+    ))
+}
+
+/// The independent validator's reading of `trace` on a freshly bound model.
+pub(super) fn validate(
+    trace: &Value,
+    ir: &Arc<dive_ir::Ir>,
+    config: &dive_config::ModelConfig,
+    options: &CheckOptions,
+    run: Option<RunConfig>,
+    control: Arc<dyn HostControl>,
+) -> Result<Validation, String> {
+    let doc = TraceDoc::from_json(trace)?;
+    let session = session(ir, config, options, run);
+    let (checked, _) = crate::trace::on_big_stack(|| session.read_controlled(&doc, control))
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+    Ok(checked.validation)
+}
+
+fn session(
+    ir: &Arc<dive_ir::Ir>,
+    config: &dive_config::ModelConfig,
+    options: &CheckOptions,
+    run: Option<RunConfig>,
+) -> Session {
+    let recipe = dive_model::Recipe::new(
+        ir.clone(),
+        config.clone(),
+        options.eval,
+        options.no_deadlock,
+    )
+    .with_symmetry_liveness(options.symmetry_liveness);
+    Session::new(recipe, run).with_java_time(options.java_time)
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::panic, reason = "test assertions")]
+mod tests {
+    use super::*;
+    use crate::check::{CheckRequest, FileMode, InitialStates, check_file_in};
+
+    const CFG: &str = "INIT Init\nNEXT Next\nINVARIANT Inv\n";
+
+    fn module(next: &str) -> String {
+        format!(
+            "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == {next}\nInv == x < 2\n====\n"
+        )
+    }
+
+    /// Core's report on `reported`, replayed against `actual` as if the
+    /// search had read that specification wrongly.
+    fn settled(
+        reported: &str,
+        actual: &str,
+        compat_tlc: bool,
+        options: impl FnOnce(&mut CheckOptions),
+    ) -> CheckReport {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let directory = std::env::temp_dir().join(format!(
+            "dive-replay-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&directory).expect("directory");
+        let file = directory.join("M.tla");
+        std::fs::write(&file, module(reported)).expect("module");
+        std::fs::write(file.with_extension("cfg"), CFG).expect("configuration");
+        let request = CheckRequest {
+            file,
+            compat_tlc,
+            seed: Some(0),
+            workers: Some(1),
+            ..CheckRequest::default()
+        };
+        let mut report =
+            check_file_in(&request, None, FileMode::Ordinary, None, InitialStates::All)
+                .expect("report");
+        let _ = std::fs::remove_dir_all(&directory);
+        assert_eq!(report.to_json()["counterexample"]["validation"], "valid");
+        let analysis =
+            dive_sema::analyze_source("M.tla", &module(actual), &dive_sema::Options::default());
+        let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+        let config = dive_config::parse(CFG).into_config().expect("config");
+        report.replay = None;
+        let mut settings = report.opts.clone();
+        options(&mut settings);
+        settle(&mut report, &ir, &config, &settings);
+        report
+    }
+
+    #[test]
+    fn a_refuted_counterexample_is_an_internal_error_that_keeps_its_trace() {
+        for compat_tlc in [false, true] {
+            let report = settled("x' = x + 1", "x' = x + 3", compat_tlc, |_| {});
+            assert_eq!(report.exit_code(), 4);
+            let json = report.to_json();
+            assert_eq!(json["verdict"], "internal-error", "{json}");
+            assert!(json["tlc"].is_null(), "{json}");
+            let message = json["message"].as_str().expect("message");
+            assert!(
+                message.contains("invariant-violation of Inv")
+                    && message.contains("state 2 (numbered from 1), check `next`"),
+                "{message}"
+            );
+            let counterexample = &json["counterexample"];
+            assert_eq!(counterexample["validation"], "invalid", "{json}");
+            assert!(counterexample["validation_reason"].is_string(), "{json}");
+            assert_eq!(counterexample["length"], 3, "{json}");
+            assert_eq!(
+                counterexample["trace"]["ending"],
+                serde_json::json!({"kind": "invariant", "name": "Inv"}),
+                "{json}"
+            );
+            let text = report.render_human();
+            assert!(text.contains("x = 2"), "{text}");
+            assert!(text.contains("independent validation refutes"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_replay_that_cannot_finish_leaves_the_violation_and_says_so() {
+        let cancel = |options: &mut CheckOptions| {
+            let flag = Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let budget = dive_runtime::budget::Budget::new(None, None).with_cancel(Some(flag));
+            let watchdog = budget.start().expect("budget").expect("watchdog");
+            options.budget = watchdog.budget().clone();
+        };
+        let report = settled("x' = x + 1", "x' = x + 1", false, cancel);
+        let json = report.to_json();
+        assert_eq!(json["verdict"], "invariant-violation", "{json}");
+        assert_eq!(report.exit_code_for(crate::ExitConvention::Tlc), 12);
+        assert_eq!(json["counterexample"]["validation"], "undecided", "{json}");
+        assert_eq!(
+            json["counterexample"]["validation_reason"],
+            "the run's budget ran out during the replay",
+            "{json}"
+        );
+        assert!(
+            report
+                .render_human()
+                .contains("The counterexample was not independently validated: the run's budget"),
+            "{}",
+            report.render_human()
+        );
+    }
+
+    #[test]
+    fn the_work_limit_stops_a_replay() {
+        let control = Bounded {
+            budget: EvaluationControl::new(
+                &dive_runtime::budget::Budget::new(None, None),
+                BudgetPhase::Validation,
+            )
+            .expect("control"),
+            polls: AtomicU64::new(0),
+            limit: 2,
+        };
+        assert!(control.check().is_ok());
+        assert!(control.check().is_ok());
+        assert!(control.check().is_err());
+        assert!(control.polls.load(Ordering::Relaxed) > control.limit);
+    }
+}

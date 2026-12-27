@@ -151,21 +151,22 @@ fn qualified_invariant_error_words_validate_and_match_their_goldens() {
                 Check::Ending,
                 2,
             );
-            invalid(
-                &model,
-                &word(
+            // The invariant raises the unnamed error, which neither proves
+            // nor refutes the ending; another error is refuted.
+            let unnamed = |ec: &str| {
+                word(
                     &[0, 1, 2],
                     Ending::Error {
-                        ec: Some("TLC_MODULE_DIVISION_BY_ZERO".into()),
+                        ec: Some(ec.into()),
                     },
-                ),
-                if name == "ActionConstraintInvError" {
-                    Check::ActionConstraint
-                } else {
-                    Check::Constraint
-                },
-                2,
+                )
+            };
+            let result = model.validate(&unnamed("TLC_MODULE_DIVISION_BY_ZERO"));
+            assert!(
+                matches!(result.validation, Validation::Unsupported(_)),
+                "{name}/{compat_tlc}: {result:?}"
             );
+            invalid(&model, &unnamed("TLC_MODULE_OVERFLOW"), Check::Invariant, 2);
         }
     }
 }

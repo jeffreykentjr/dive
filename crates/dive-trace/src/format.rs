@@ -31,7 +31,7 @@
 //!   | `behavior` | | nothing beyond being a behavior of the specification (implementation traces) |
 //!   | `lasso` | `back_to` | the last state's successor is state `back_to` (0-based); a liveness counterexample |
 //!   | `stuttering` | | the behavior stutters forever after the last state |
-//!   | `assertion`, `error` | `ec` (`error`, optional) | expanding the last state fails |
+//!   | `assertion`, `error` | `ec` (`error`, optional) | evaluating a check of the last state, or expanding it, fails: with a false `Assert`, or with the error class `ec` |
 //!   | `invariant-error` | `name`, `ec` | evaluating the named invariant on the last state raises the given underlying error |
 //!   | `bad-prefix` | `name` | every infinite extension of the trace violates the named temporal property (a finite refutation) |
 //!   | `terminal` | | a behavior that stops at a state with no successor, with deadlock checking off (not a violation) |
@@ -173,9 +173,9 @@ pub enum Ending {
     /// starts with these states violates it. Every state and step must also
     /// pass the safety checks, as for an invariant ending.
     BadPrefix(String),
-    /// An assertion fails while the last state is expanded.
+    /// An assertion fails while the last state is checked or expanded.
     Assertion,
-    /// An evaluation error while the last state is expanded.
+    /// An evaluation error while the last state is checked or expanded.
     Error {
         /// TLC's error class, if known (`EC` name).
         ec: Option<String>,

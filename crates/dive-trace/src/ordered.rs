@@ -100,7 +100,7 @@ impl Driver<'_> {
                     && emitted > 1
                 {
                     Ok(Some(Event::Refused(
-                        "ordered prefix requires exactly one Init emission".into(),
+                        "the validator confirms this error only when Init generates exactly one state".into(),
                     )))
                 } else {
                     self.candidate_history(
@@ -168,7 +168,7 @@ impl Driver<'_> {
                 let result = (|| {
                     if source.is_some() {
                         return Ok(Some(Event::Refused(
-                            "temporal Next prefix requires one complete emission per row".into(),
+                            "the validator confirms this error only when each earlier state has exactly one successor".into(),
                         )));
                     }
                     if !candidate.complete() {
@@ -184,7 +184,7 @@ impl Driver<'_> {
                     if event.is_none() {
                         if !admitted {
                             return Ok(Some(Event::Refused(
-                                "temporal Next prefix source is excluded".into(),
+                                "a constraint excludes a state before the error".into(),
                             )));
                         }
                         source = Some(original);
@@ -224,8 +224,9 @@ impl Driver<'_> {
                 return Ok(Err(event));
             }
         }
-        Ok(source
-            .ok_or_else(|| Event::Refused("temporal Next prefix has no admitted source".into())))
+        Ok(source.ok_or_else(|| {
+            Event::Refused("the constraints admit no state before the error".into())
+        }))
     }
 
     /// Reconstructs the first slice's sole complete initial emission.
@@ -243,7 +244,7 @@ impl Driver<'_> {
                         let result = (|| {
                             if emitted {
                                 return Ok(Some(Event::Refused(
-                                "temporal source-row replay requires exactly one initial emission"
+                                "the validator confirms this error only when Init generates exactly one state"
                                     .into(),
                             )));
                             }
@@ -334,7 +335,7 @@ impl Driver<'_> {
                             if admitted && slots(candidate.state)?.as_ref() != self.source.as_ref()
                             {
                                 return Ok(Some(Event::Refused(
-                            "temporal source-row replay has a distinct concrete destination".into(),
+                            "the validator confirms this error only when the step leads back to the same state".into(),
                         )));
                             }
                             Ok(None)
@@ -438,7 +439,7 @@ impl Driver<'_> {
             }
             if capped {
                 return Ok(Event::Refused(
-                    "ordered diagnostic exceeds 256 cumulative emissions".into(),
+                    "evaluating the error again generates more than 256 states, which is the validator's limit for an error raised by Next or by a check of a generated state".into(),
                 ));
             }
             for (ordinal, state) in candidates.iter().enumerate() {
@@ -485,7 +486,7 @@ impl Driver<'_> {
             history.emissions += 1;
             if history.emissions > 256 {
                 return Ok(Some(Event::Refused(
-                    "ordered prefix exceeds 256 emissions".into(),
+                    "the search generates more than 256 states before the error, which is the validator's limit for an error raised by Next or by a check of a generated state".into(),
                 )));
             }
             let mut work = 0;
@@ -508,13 +509,13 @@ impl Driver<'_> {
                     })
             {
                 return Ok(Some(Event::Refused(
-                    "ordered prefix requires bounded complete scalar states, or for an invariant bounded tuple, record, integer-set or scalar-domain function fields, before key demand".into(),
+                    "the validator confirms this error only when the variables hold numbers, strings, Booleans or model values, or for an invariant also small tuples, records, sets of integers or functions".into(),
                 )));
             }
         }
         if before_first {
             return Ok(Some(Event::Refused(
-                "Next error replay emitted a candidate before the claimed error".into(),
+                "Next generates another state before it raises the error, and the validator confirms an error of Next only when it comes first".into(),
             )));
         }
         if !candidate.complete() {
@@ -584,7 +585,7 @@ impl Driver<'_> {
                     self.host
                         .needs_history
                         .store(true, std::sync::atomic::Ordering::Relaxed);
-                    return Ok(Some(Event::Refused("ordered replay cannot infer global newness or invariant alias history for an in-model candidate".into())));
+                    return Ok(Some(Event::Refused("whether the search had already found a state generated before the error is not known, so the validator cannot tell whether its invariants were checked first".into())));
                 }
                 known_new
             }
@@ -680,7 +681,7 @@ impl Driver<'_> {
             if let Err(error) = dive_model::symmetry::Reduction::normalize_concrete(&concrete, ctx)
             {
                 return Ok(Err(Event::Refused(format!(
-                    "ordered concrete normalization: {error}"
+                    "a state before the error cannot be stored: {error}"
                 ))));
             }
             self.at_site(Site::View);
@@ -691,7 +692,7 @@ impl Driver<'_> {
             let mut work = 0;
             if !scalar_tuple(&value, 0, &mut work) {
                 return Ok(Err(Event::Refused(
-                    "ordered VIEW key exceeds scalar/tuple shape bounds".into(),
+                    "the validator confirms this error only when VIEW gives a number, string, Boolean, model value or small tuple of them".into(),
                 )));
             }
             vec![value]
@@ -720,7 +721,7 @@ impl Driver<'_> {
                 .position(|candidate| *candidate == polynomial)
             else {
                 return Ok(Err(Event::Refused(
-                    "ordered prefix fingerprint polynomial is unproved".into(),
+                    "the validator does not support the run's fingerprint function".into(),
                 )));
             };
             index..index + 1
@@ -730,7 +731,8 @@ impl Driver<'_> {
             0..dive_value::fp64::POLYS.len()
         } else {
             return Ok(Err(Event::Refused(
-                "ordered prefix requires the actual run fingerprint polynomial".into(),
+                "the validator needs the run's fingerprint function (`--fp`) to confirm this error"
+                    .into(),
             )));
         };
         let mut fingerprints = Vec::new();
@@ -875,13 +877,13 @@ impl History {
                     .any(|(a, b)| a == b)
             {
                 return Ok(Err(Event::Refused(
-                    "ordered prefix key fingerprint collision".into(),
+                    "two states before the error have the same fingerprint".into(),
                 )));
             }
         }
         if self.keys.len() >= 64 {
             return Ok(Err(Event::Refused(
-                "ordered prefix exceeds 64 admitted keys".into(),
+                "the search finds more than 64 distinct states before the error, which is the validator's limit for this kind of error".into(),
             )));
         }
         self.keys
@@ -1083,7 +1085,7 @@ mod history_controls {
             Ok(true)
         ));
         assert!(
-            matches!(history.admit(Key { values: vec![Value::Int(1)], fingerprints: vec![17] }, &[Some(Value::Int(1))], 1)?, Err(Event::Refused(reason)) if reason.contains("collision"))
+            matches!(history.admit(Key { values: vec![Value::Int(1)], fingerprints: vec![17] }, &[Some(Value::Int(1))], 1)?, Err(Event::Refused(reason)) if reason.contains("same fingerprint"))
         );
         assert_eq!(history.admitted.len(), 1);
         Ok(())

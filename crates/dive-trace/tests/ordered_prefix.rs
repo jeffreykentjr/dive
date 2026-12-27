@@ -474,7 +474,7 @@ fn ignored_compound_concrete_fields_cannot_bypass_normalization_scope() -> TestR
         word.states[0].insert("x".into(), json!({"seq":[0]}));
         word.states[1].insert("x".into(), json!({"seq":[1]}));
         assert!(matches!(session.try_read(&word)?.0.validation,
-            Validation::Unsupported(ref reason) if reason.contains("scalar")));
+            Validation::Unsupported(ref reason) if reason.contains("numbers, strings")));
     }
     Ok(())
 }
@@ -493,7 +493,7 @@ fn missing_run_polynomial_cannot_grant_an_admission_certificate() -> TestResult 
     });
     let (report, class) = session.invariant_error_class(&word, None)?;
     assert!(
-        matches!(report.validation, Validation::Unsupported(ref why) if why.contains("polynomial"))
+        matches!(report.validation, Validation::Unsupported(ref why) if why.contains("fingerprint function"))
     );
     assert!(class.is_none());
     Ok(())
@@ -527,7 +527,7 @@ fn diagnostic_generation_cap_counts_the_already_executed_prefix() -> TestResult 
         );
         let actual = session.try_read(&word)?.0.validation;
         assert!(
-            matches!(&actual, Validation::Unsupported(reason) if reason.contains("256 cumulative emissions")),
+            matches!(&actual, Validation::Unsupported(reason) if reason.contains("again generates more than 256 states")),
             "{actual:?}"
         );
         // The cap is a completed explicit refusal; a real host interruption

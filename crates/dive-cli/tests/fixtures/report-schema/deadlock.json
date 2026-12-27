@@ -184,7 +184,8 @@
         "x"
       ],
       "version": 1
-    }
+    },
+    "validation": "valid"
   },
   "diagnostics": [],
   "elapsed_ms": 0,

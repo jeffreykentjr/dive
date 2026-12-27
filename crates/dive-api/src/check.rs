@@ -16,6 +16,7 @@ use crate::{AnalyzeReport, ConfigReport};
 
 #[path = "candidate_error.rs"]
 mod candidate_error;
+mod replay;
 
 /// Version of ordinary safety JSON documents produced by [`CheckReport::to_json`].
 pub const CHECK_SCHEMA_VERSION: u32 = crate::REPORT_SCHEMA_VERSION;
@@ -368,6 +369,8 @@ pub struct CheckReport {
     /// Why a `VIEW` quotient was not certified, when the temporal check ran
     /// on the concrete graph instead.
     view_liveness: Option<String>,
+    /// What independent replay of the reported finite counterexample found.
+    replay: Option<replay::Replay>,
 }
 
 /// Names the first coordinator option that distributed safety does not admit,
@@ -809,6 +812,7 @@ fn check_file_on_stack(
         partial_terminal_endpoint: None,
         initial_temporal_witness: None,
         view_liveness: None,
+        replay: None,
     };
     // TLC's Spec constructor parses ModelConfig before creating SpecProcessor
     // (tlaplus 94d0c50). Keep the file API's existing module-first order.
@@ -1157,6 +1161,7 @@ fn check_file_on_stack(
         }
     }
     certify_register_word(&mut report, &ir, &model, &armed);
+    replay::settle(&mut report, &ir, &model, &armed);
     if let Some(watchdog) = &mut watchdog {
         let finished = watchdog.finish();
         report.finish_budget(finished, checking_started.elapsed());
@@ -1194,50 +1199,27 @@ fn certify_cold_safety_word(
 /// The independent validator's check of the reported finite counterexample
 /// on a freshly bound model: `None` without one.
 fn independent_check(
-    report: &CheckReport,
+    report: &mut CheckReport,
     ir: &Arc<dive_ir::Ir>,
     config: &dive_config::ModelConfig,
     options: &CheckOptions,
 ) -> Option<Result<(), String>> {
-    let Phase::Checked(result) = &report.phase else {
-        return None;
-    };
-    let path = result.counterexample.as_ref()?;
-    Some((|| {
-        let value = trace_doc(
-            result,
-            &path.states,
-            options.eval.ctx,
-            report.next_error_endpoint.as_ref(),
-            report.partial_terminal_endpoint.as_ref(),
-            report.candidate_error_endpoint.as_ref(),
-            report.view_error_endpoint.as_ref(),
-        )?;
-        let doc = dive_trace::TraceDoc::from_json(&value)?;
+    let document = replay::document(report, options)?;
+    let checked = document.and_then(|value| {
         let control = dive_runtime::budget::EvaluationControl::new(
             &options.budget,
             dive_runtime::budget::Phase::Validation,
         )
         .map_err(|error| error.to_string())?;
-        let recipe = dive_model::Recipe::new(
-            ir.clone(),
-            config.clone(),
-            options.eval,
-            options.no_deadlock,
-        )
-        .with_symmetry_liveness(options.symmetry_liveness);
-        let (checked, _) = crate::trace::on_big_stack(|| {
-            dive_trace::Session::new(recipe, None)
-                .with_java_time(options.java_time)
-                .read_controlled(&doc, control)
-        })
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
-        match checked.validation {
+        match replay::validate(&value, ir, config, options, None, control)? {
             dive_trace::Validation::Valid => Ok(()),
             invalid => Err(format!("{invalid:?}")),
         }
-    })())
+    });
+    if checked.is_ok() {
+        report.replay = Some(replay::Replay::Valid);
+    }
+    Some(checked)
 }
 
 /// A Core run with TLC registers that does not end in success reports its
@@ -1952,7 +1934,9 @@ impl CheckReport {
     ///   "counterexample": { "length", "ending": "finite",
     ///                       "states": [ { "index", "label", "action",
     ///                                     "values": { var: TLC JSON }, "text" } ],
-    ///                       "trace": dive-trace document | null } | null,
+    ///                       "trace": dive-trace document | null,
+    ///                       "validation": "valid" | "invalid" | "undecided" | null,
+    ///                       "validation_reason": string } | null,   (unless valid)
     ///   "diagnostic_witness": { "trace": native-v2 named cause document }, // optional
     ///   "collision": { "store", "scheme", "optimistic", "actual", "assumption" } | null,
     ///   "output": [ string ], "warnings": [ { "code", "message" } ],
@@ -2315,21 +2299,32 @@ impl CheckReport {
                             })
                         })
                         .collect();
-                    let transported = trace_doc(
-                        r,
-                        &cx.states,
-                        ctx,
-                        self.next_error_endpoint.as_ref(),
-                        self.partial_terminal_endpoint.as_ref(),
-                        self.candidate_error_endpoint.as_ref(),
-                        self.view_error_endpoint.as_ref(),
-                    );
+                    // A refuted trace names the ending the search claimed,
+                    // which the verdict no longer does.
+                    let transported =
+                        if let Some(replay::Replay::Contradicted { trace, .. }) = &self.replay {
+                            Ok(trace.clone())
+                        } else {
+                            trace_doc(
+                                r,
+                                &cx.states,
+                                ctx,
+                                self.next_error_endpoint.as_ref(),
+                                self.partial_terminal_endpoint.as_ref(),
+                                self.candidate_error_endpoint.as_ref(),
+                                self.view_error_endpoint.as_ref(),
+                            )
+                        };
                     doc["counterexample"] = json!({
                         "length": states.len(),
                         "ending": "finite",
                         "states": states,
                         "trace": transported.unwrap_or(Value::Null),
+                        "validation": self.replay.as_ref().map(replay::Replay::name),
                     });
+                    if let Some(reason) = self.replay.as_ref().and_then(replay::Replay::reason) {
+                        doc["counterexample"]["validation_reason"] = Value::from(reason);
+                    }
                 }
                 if let Some(witness) = &self.initial_temporal_witness {
                     doc["error_witness"] = witness.clone();
@@ -2603,10 +2598,6 @@ impl CheckReport {
 /// validate-trace` and the conformance harness take it from
 /// `counterexample.trace`. `null` when a value has no JSON form or the
 /// verdict has no ending the format names.
-#[allow(
-    clippy::too_many_lines,
-    reason = "one document literal for every checking ending"
-)]
 fn trace_doc(
     r: &dive_runtime::CheckResult,
     recorded: &[dive_runtime::TraceState],
@@ -2616,6 +2607,79 @@ fn trace_doc(
     candidate_endpoint: Option<&dive_trace::CandidateStateEndpoint>,
     view_endpoint: Option<&dive_trace::ViewSourceEndpoint>,
 ) -> Result<Value, String> {
+    let mut doc = trace_header(
+        r,
+        recorded.len(),
+        ctx,
+        next_endpoint,
+        partial_endpoint,
+        candidate_endpoint,
+        view_endpoint,
+    )?;
+    let partial = matches!(doc.ending, Some(dive_trace::Ending::PartialNext { .. }));
+    for (i, s) in recorded.iter().enumerate() {
+        if s.partial.is_some() {
+            if i + 1 != recorded.len() || !partial {
+                return Err("partial bindings must be a separate final terminal descriptor".into());
+            }
+            continue;
+        }
+        let state = trace_state(r, i, s, ctx)?;
+        doc.states.push(state.values);
+        doc.draws.push(state.draws);
+        doc.labels.push(state.label);
+    }
+    if doc.draws.iter().all(Vec::is_empty) {
+        doc.draws.clear();
+    }
+    Ok(doc.to_json())
+}
+
+/// State `index` of a counterexample in the form [`trace_doc`] records.
+fn trace_state(
+    r: &dive_runtime::CheckResult,
+    index: usize,
+    s: &dive_runtime::TraceState,
+    ctx: dive_value::Ctx,
+) -> Result<dive_trace::stream::Streamed, String> {
+    let mut values = serde_json::Map::new();
+    for (k, name) in r.var_names.iter().enumerate() {
+        let Some(v) = s.values.get(k) else {
+            return Err("counterexample has an unassigned variable".into());
+        };
+        values.insert(name.clone(), dive_trace::value_json::to_json(v, ctx)?);
+    }
+    let action = s.action.as_ref().filter(|_| index != 0);
+    Ok(dive_trace::stream::Streamed {
+        values,
+        label: action.map(|name| dive_trace::Label {
+            name: name.clone(),
+            location: Some(s.label.clone()),
+        }),
+        witnesses: Vec::new(),
+        draws: s
+            .draws
+            .iter()
+            .map(|v| dive_trace::value_json::to_json(v, ctx))
+            .collect::<Result<Vec<_>, _>>()?,
+    })
+}
+
+/// [`trace_doc`]'s document without its states: its ending, its length and
+/// the names of its variables.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one document literal for every checking ending"
+)]
+fn trace_header(
+    r: &dive_runtime::CheckResult,
+    length: usize,
+    ctx: dive_value::Ctx,
+    next_endpoint: Option<&dive_trace::NextStateEndpoint>,
+    partial_endpoint: Option<&dive_trace::PartialNextEndpoint>,
+    candidate_endpoint: Option<&dive_trace::CandidateStateEndpoint>,
+    view_endpoint: Option<&dive_trace::ViewSourceEndpoint>,
+) -> Result<dive_trace::TraceDoc, String> {
     use dive_runtime::Verdict as V;
     use dive_trace::Ending;
     let ending = match &r.verdict {
@@ -2685,42 +2749,6 @@ fn trace_doc(
         }
         _ => return Err("verdict has no supported trace ending".into()),
     };
-    let mut states = Vec::with_capacity(recorded.len());
-    let mut labels = Vec::with_capacity(recorded.len());
-    let mut draws = Vec::with_capacity(recorded.len());
-    for (i, s) in recorded.iter().enumerate() {
-        if s.partial.is_some() {
-            if i + 1 != recorded.len() || !matches!(ending, Ending::PartialNext { .. }) {
-                return Err("partial bindings must be a separate final terminal descriptor".into());
-            }
-            continue;
-        }
-        let mut m = serde_json::Map::new();
-        for (k, name) in r.var_names.iter().enumerate() {
-            let Some(v) = s.values.get(k) else {
-                return Err("counterexample has an unassigned variable".into());
-            };
-            m.insert(name.clone(), dive_trace::value_json::to_json(v, ctx)?);
-        }
-        states.push(m);
-        draws.push(
-            s.draws
-                .iter()
-                .map(|v| dive_trace::value_json::to_json(v, ctx))
-                .collect::<Result<Vec<_>, _>>()?,
-        );
-        labels.push(if i == 0 {
-            None
-        } else {
-            s.action.as_ref().map(|name| dive_trace::Label {
-                name: name.clone(),
-                location: Some(s.label.clone()),
-            })
-        });
-    }
-    if draws.iter().all(Vec::is_empty) {
-        draws.clear();
-    }
     let ending_draws = match (&ending, &r.counterexample) {
         (Ending::Deadlock, Some(counterexample)) => counterexample
             .ending_draws
@@ -2734,12 +2762,12 @@ fn trace_doc(
             .collect::<Result<Vec<_>, _>>()?,
         _ => Vec::new(),
     };
-    let doc = dive_trace::TraceDoc {
+    Ok(dive_trace::TraceDoc {
         variables: r.var_names.clone(),
-        states,
-        labels,
+        states: Vec::new(),
+        labels: Vec::new(),
         ending: Some(ending),
-        length: Some(recorded.len()),
+        length: Some(length),
         source: dive_trace::Source::Dive,
         properties: Vec::new(),
         concrete_closure: false,
@@ -2748,13 +2776,12 @@ fn trace_doc(
         view_closure: false,
         simulation: false,
         witnesses: Vec::new(),
-        draws,
+        draws: Vec::new(),
         startup_draws: Vec::new(),
         ending_draws,
         run: None,
         java_time: None,
-    };
-    Ok(doc.to_json())
+    })
 }
 
 /// The `stopped` block of a run its budget stopped.

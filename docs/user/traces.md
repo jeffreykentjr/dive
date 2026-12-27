@@ -81,13 +81,14 @@ Replay evaluates `TLCGet("level")` at each state's position: level 1 for an
 initial state, level `n` for state `n`. TLC's level is the level at which
 breadth-first search first reached the state, and a path given as data can be
 longer than that. So when a check past the first state reads the level, for a
-deadlock, invariant, action-property, invariant-error or `Next`-error ending,
+deadlock, invariant, action-property or error ending,
 the validator runs its own breadth-first search through the trace's length,
 with the `CONSTRAINT`s and `ACTION_CONSTRAINT`s, and checks that every state
 it expanded was first reached at its position. Those are all states but the
 last; the last too for a deadlock or `Next` error, which TLC finds while
-expanding it. An action property reads the level of the step's source, so its
-last state may have been reached before. An invariant is checked only on a
+expanding it. An action property reads the level of the step's source, and a
+constraint is evaluated on every generated state, so the last state of an
+action-property violation or a constraint's error may have been reached before. An invariant is checked only on a
 state TLC has not recorded, so its last state must be first reached at its
 position or excluded there by the constraints. For the same reason an
 action-property trace may end in a state on which an invariant that reads the
