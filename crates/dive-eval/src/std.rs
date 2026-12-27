@@ -1408,20 +1408,41 @@ impl Core {
     }
 
     /// Whether `set` is a lazy set operation or is built from one, as
-    /// `SUBSET (A \cap B)` is.
+    /// `SUBSET (A \cap B)` and `{A \cap B, C}` are.
     fn holds_lazy_operation(&self, set: &Set) -> Result<bool> {
         self.loop_work()?;
         if crate::lazy::set_op(set).is_some() {
             return Ok(true);
         }
         for (_, part) in self.finiteness_components(set)? {
-            if let Value::Set(part) = &part
-                && self.holds_lazy_operation(part)?
-            {
+            if self.reads_lazy_operation(&part)? {
+                return Ok(true);
+            }
+        }
+        for element in set.stored_elements().unwrap_or_default() {
+            if self.reads_lazy_operation(element)? {
                 return Ok(true);
             }
         }
         Ok(false)
+    }
+
+    /// [`Self::holds_lazy_operation`] of a value: a set, or a tuple, record
+    /// or function that holds one.
+    fn reads_lazy_operation(&self, value: &Value) -> Result<bool> {
+        match value {
+            Value::Set(set) => self.holds_lazy_operation(set),
+            Value::Fcn(function) => {
+                self.loop_work()?;
+                for held in function.values() {
+                    if self.reads_lazy_operation(held)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            _ => Ok(false),
+        }
     }
 
     /// Compound `Value.isEmpty` demand made by `IsFiniteSet`, after a true

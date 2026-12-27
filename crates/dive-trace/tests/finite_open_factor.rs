@@ -72,7 +72,7 @@ fn finiteness_is_decided_and_its_negation_rejected() -> TestResult {
 }
 
 /// Whether these sets are empty takes a comparison of their elements. Its
-/// error says nothing about the trace: TLC reports the last three as violations.
+/// error says nothing about the trace: TLC reports the last five as violations.
 #[test]
 fn an_undecided_operand_is_a_refusal() -> TestResult {
     let union = r"((s \X {x}) \cup ({3} \X {x}))";
@@ -99,6 +99,17 @@ fn an_undecided_operand_is_a_refusal() -> TestResult {
             format!(r"IsFiniteSet(({functions} \ {functions}) \X Nat)"),
             Options::tlc(),
         ),
+        // The lazy set is an element, or is held by one (#2580).
+        (
+            format!(r"IsFiniteSet([Nat -> {{{functions} \cap {functions}, {functions}}}])"),
+            Options::tlc(),
+        ),
+        (
+            format!(
+                r"IsFiniteSet([Nat -> {{<<1, {functions} \cap {functions}>>, <<1, {functions}>>}}])"
+            ),
+            Options::tlc(),
+        ),
     ] {
         let read = replay_with(&claim, options)?;
         assert!(
@@ -106,5 +117,13 @@ fn an_undecided_operand_is_a_refusal() -> TestResult {
             "{claim}: {read:?}"
         );
     }
+    Ok(())
+}
+
+/// A comparison error between elements that are not lazy stays one.
+#[test]
+fn elements_that_are_not_lazy_keep_their_error() -> TestResult {
+    let read = replay_with(r#"IsFiniteSet([Nat -> {1, "a"}])"#, Options::tlc())?;
+    assert!(matches!(read, Validation::Invalid(_)), "{read:?}");
     Ok(())
 }
