@@ -1,6 +1,5 @@
-//! A constant invariant under the symbolic strategies: TRUE is TLC's warning
-//! and does not change the verdict; any other constant is the configuration
-//! error `dive check` reports. The exit codes are those of the TLC goldens.
+//! Invariants at symbolic startup. TRUE produces TLC's warning. Other
+//! constants and missing names produce the configuration error from Core.
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -67,6 +66,48 @@ fn a_false_constant_invariant_is_the_error_dive_check_reports() -> std::io::Resu
         exits("ConstantFalse", options, core)?;
     }
     Ok(())
+}
+
+#[test]
+fn an_undefined_invariant_is_a_configuration_error_in_both_profiles() -> std::io::Result<()> {
+    let dir = std::env::temp_dir().join(format!("dive-missing-invariant-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let spec = dir.join("Missing.tla");
+    std::fs::write(
+        &spec,
+        "---- MODULE Missing ----\nVARIABLE x\nInit == x = 0\nNext == x' = x\n====\n",
+    )?;
+    std::fs::write(
+        spec.with_extension("cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT Attacks2\n",
+    )?;
+    for options in STRATEGIES {
+        for profile in ["--compat=dive", "--compat=tlc"] {
+            for (convention, status) in [("tlc", 151), ("native", 1)] {
+                let done = Command::new(env!("CARGO_BIN_EXE_dive"))
+                    .arg("check")
+                    .arg(&spec)
+                    .args(options)
+                    .args([profile, "--output", "json", "--exit-codes", convention])
+                    .env_remove("DIVE_COMPAT")
+                    .output()?;
+                let text = String::from_utf8_lossy(&done.stdout);
+                assert_eq!(
+                    done.status.code(),
+                    Some(status),
+                    "{options:?} {profile} {convention}: {text}"
+                );
+                let report: serde_json::Value = serde_json::from_slice(&done.stdout)?;
+                assert_eq!(report["verdict"], "model-error", "{text}");
+                assert_eq!(
+                    report["tlc"]["name"], "TLC_CONFIG_SPECIFIED_NOT_DEFINED",
+                    "{text}"
+                );
+                assert!(text.contains("Attacks2"), "{text}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir)
 }
 
 #[test]

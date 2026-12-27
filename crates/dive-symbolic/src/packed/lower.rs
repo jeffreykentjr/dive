@@ -467,6 +467,17 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
     Ok(lower_program(cx, false, None)?.program)
 }
 
+fn check_width(model: &crate::model::Model, width: u32, checked: bool) -> Result<(), Error> {
+    // A checked model without state bits has just one possible word, 0.
+    // The initial predicate can still exclude it. Keep the generator's
+    // original admission rules for plain and weighted programs.
+    let singleton = checked && !model.names.is_empty() && !model.symmetry && model.roles.is_empty();
+    require(
+        (width > 0 || singleton) && width < 64,
+        "expected one to 63 state bits",
+    )
+}
+
 pub(super) fn lower_program(
     cx: &mut Cx<'_>,
     weighted: bool,
@@ -507,7 +518,7 @@ pub(super) fn lower_program(
     };
 
     // `emit`.
-    require(0 < width && width < 64, "expected one to 63 state bits")?;
+    check_width(model, width, checks.is_some())?;
     require(model.roles.len() <= ROLE_LIMIT, "too many symmetry lanes")?;
     let lane_widths: HashSet<usize> = model.roles.iter().map(Vec::len).collect();
     require(

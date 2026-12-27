@@ -23,7 +23,7 @@ use dive_symbolic::bind::{self, Request};
 use dive_symbolic::branches::{self, Call};
 use dive_symbolic::dialect::{Base, Dialect, EmitBranch};
 use dive_symbolic::input::{Constant, InputFormat, NamedExpr, SymbolicInput};
-use dive_symbolic::model::{Assigned, Bits, Bound, Cx, Model};
+use dive_symbolic::model::{Assigned, Bits, Bound, Cx, Env, Model};
 use dive_symbolic::pyjson::Json;
 use dive_symbolic::pyrepr::Key;
 use dive_symbolic::value::{Atom, Enumeration, Members, Value};
@@ -244,6 +244,109 @@ fn action_guard_shapes_have_tlc_generated_counts() -> Outcome<()> {
             }
         }
     }
+    Ok(())
+}
+
+/// How many witnesses the walk finds for the guard `Guard` of `source`.
+fn guard_witnesses(source: &str) -> Outcome<usize> {
+    let doc = document(source, &[])?;
+    let limits = Limits::default();
+    let mut manager = Manager::new(&limits).map_err(text)?;
+    let request = Request {
+        input: &doc,
+        type_invariant: Some("TypeInvariant"),
+        order_by_path: false,
+        single_partition: false,
+        learned: None,
+        direct_induction: false,
+        defer_escapes: false,
+    };
+    let mut bound = bind::step(&mut manager, &request, &limits).map_err(text)?;
+    let guard = manager.constant(true);
+    let mut cx = Cx::new(
+        &doc.ir,
+        &mut manager,
+        &mut bound.model,
+        &*bound.dialect,
+        &limits,
+    );
+    let call = Call {
+        expr: body(&doc.ir, "Guard")?,
+        env: &Env::default(),
+        init: false,
+        guard,
+        assigned: &Assigned::new(),
+        action_conjunct: true,
+    };
+    let mut found = 0;
+    branches::base(&mut cx, &call, &mut |_, _, _| {
+        found += 1;
+        Ok(())
+    })
+    .map_err(text)?;
+    Ok(found)
+}
+
+/// An element may be in the state's set or not. That must not double the
+/// witnesses for each of the 24 elements: only a body with several
+/// witnesses of its own does.
+#[test]
+fn a_universal_guard_does_not_split_on_which_elements_are_present() -> Outcome<()> {
+    for (guard, expected) in [
+        (r"\A i \in s : ~(i = 3)", 1),
+        (r"\A i, j \in s : (i = j + 1 => i = 2)", 1),
+        (r"\A i \in s : (i = 1 \/ i \in s)", 2),
+        (r"\A i \in s : (i \in {1, 2} \/ i \in s)", 4),
+    ] {
+        let source = format!(
+            r"---- MODULE Present ----
+EXTENDS Naturals
+VARIABLE s
+TypeInvariant == s \subseteq 1..24
+Init == s = {{}}
+Guard == {guard}
+Next == s' = s
+====
+"
+        );
+        assert_eq!(guard_witnesses(&source)?, expected, "{guard}");
+    }
+    Ok(())
+}
+
+/// Fourteen elements with two overlapping witnesses each give up to 2^14
+/// equal steps. They are kept as one guard for each number of steps a state
+/// can have, 1, 2, 4 up to 2^14, and none is lost.
+#[test]
+fn overlapping_witnesses_of_a_universal_guard_are_counted_not_listed() -> Outcome<()> {
+    let doc = document(
+        r"---- MODULE Overlap ----
+EXTENDS Naturals
+VARIABLES x, s, acked
+TypeInvariant == x \in 0..1 /\ s \subseteq 1..14 /\ acked \subseteq 1..14
+Init == x = 0 /\ s = {} /\ acked = {}
+Next == /\ \A i \in s : (i \in acked \/ x = 1)
+        /\ x' = 1 - x
+        /\ s' = s
+        /\ acked' = acked
+====
+",
+        &[],
+    )?;
+    let limits = Limits::default();
+    let mut manager = Manager::new(&limits).map_err(text)?;
+    let request = Request {
+        input: &doc,
+        type_invariant: Some("TypeInvariant"),
+        order_by_path: false,
+        single_partition: false,
+        learned: None,
+        direct_induction: false,
+        defer_escapes: false,
+    };
+    let bound = bind::step(&mut manager, &request, &limits).map_err(text)?;
+    assert_eq!(bound.model.effects.values().sum::<u64>(), 1 << 14);
+    assert_eq!(bound.model.effects.len(), 15);
     Ok(())
 }
 

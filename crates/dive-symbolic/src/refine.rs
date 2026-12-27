@@ -532,7 +532,7 @@ pub fn recheck(
         if cx.model.meets_invariant_partials(cx.manager, &start)? {
             return search::step(cx);
         }
-        for (guard, parts) in search::actions(cx)? {
+        for (guard, parts) in crate::schedule::expansion(cx)? {
             let image = search::image(cx, &reached, &guard, &parts)?;
             if cx.model.meets_invariant_partials(cx.manager, &image)? {
                 return search::step(cx);
@@ -549,7 +549,7 @@ pub fn recheck(
         if !cx.manager.is_false(&shown) {
             return search::step(cx);
         }
-        for (guard, parts) in search::actions(cx)? {
+        for (guard, parts) in crate::schedule::expansion(cx)? {
             let image = search::image(cx, &reached, &guard, &parts)?;
             let shown = cx.manager.and(&image, &bad)?;
             if !cx.manager.is_false(&shown) {
@@ -560,7 +560,7 @@ pub fn recheck(
     if cx.model.doc.check_deadlock
         && (!previous.model.doc.check_deadlock || cx.model.effects != previous.model.effects)
     {
-        let actions = search::actions(cx)?;
+        let actions = crate::schedule::expansion(cx)?;
         let enabled = cx.manager.any(actions.iter().map(|(guard, _)| guard))?;
         let disabled = cx.manager.not(&enabled)?;
         let stuck = cx.manager.and(&reached, &disabled)?;
@@ -731,7 +731,7 @@ fn layer(
         admitted
     } else {
         let mut joined = cx.manager.constant(false);
-        for (guard, parts) in search::actions(cx)? {
+        for (guard, parts) in crate::schedule::expansion(cx)? {
             let emitted = search::image(cx, frontier, &guard, &parts)?;
             let Some(admitted) = admit(cx, &emitted, violating)? else {
                 return Ok(None);

@@ -163,6 +163,7 @@ impl Induction {
         // on every other route. The refusals below are a ground index's.
         let shared = match &value {
             Value::Sequence(_) => true,
+            Value::Function(_) if matches!(argument, Value::Function(_)) => true,
             Value::Function(_) | Value::Atom(_) => {
                 ops::live_alternatives(cx, &argument, eval::core::SPARE_INDEX)?.is_some()
             }

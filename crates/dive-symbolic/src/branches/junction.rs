@@ -32,6 +32,15 @@ pub(super) fn junction(
             }
             Ok(())
         }
+        // After the final Init assignment this is a single predicate.
+        // Several true arms still select the same initial witness once.
+        JunctionKind::Or
+            if call.init
+                && level == Level::State
+                && call.assigned.len() == cx.model.names.len() =>
+        {
+            super::yield_guard(cx, call, emit)
+        }
         JunctionKind::Or => {
             for &item in items {
                 let arm = Call {

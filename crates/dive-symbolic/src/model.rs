@@ -514,6 +514,10 @@ pub struct Model {
     pub priming: bool,
     /// How many `ENABLED` enclose the expression being read.
     pub query: u32,
+    /// How many equal witnesses the one being emitted stands for, in an
+    /// action walk that counts them. `None` in a walk that takes every
+    /// witness as one: it is given equal ones one by one.
+    pub(crate) multiplicity: Option<u64>,
     /// Whether the specification contains `ENABLED`.
     pub has_queries: bool,
     /// Whether the value of a binding is being read before its use
@@ -661,6 +665,7 @@ impl Model {
             enumerating: false,
             priming: false,
             query: 0,
+            multiplicity: None,
             has_queries,
             reading_ahead: false,
             stale_reads: 0,

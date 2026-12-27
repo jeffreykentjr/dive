@@ -48,7 +48,7 @@ pub fn verify(cx: &mut Cx<'_>, states: &Bdd) -> Result<Option<String>, Error> {
     }
     let constraint = cx.model.constraint.clone();
     let admitted = cx.manager.and(states, &constraint)?;
-    for (guard, parts) in search::actions(cx)? {
+    for (guard, parts) in crate::schedule::expansion(cx)? {
         let image = search::image(cx, &admitted, &guard, &parts)?;
         let escaped = cx.manager.and(&image, &outside)?;
         if !cx.manager.is_false(&escaped) {

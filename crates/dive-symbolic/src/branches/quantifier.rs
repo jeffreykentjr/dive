@@ -8,6 +8,7 @@ use crate::error::{Error, require};
 use crate::eval::{self};
 use crate::model::{Assigned, Cx, Env};
 use dive_ir::{Expr, ExprId};
+use std::collections::BTreeMap;
 
 /// The witnesses of `\E bounds : body`. The domains are read under the
 /// branch guard; each arm's walk sets its own.
@@ -129,12 +130,15 @@ pub(super) fn state_quantifier(
     Ok(())
 }
 
-/// The witnesses of `\A`'s bodies at `arms`: every combination of one
-/// witness of each body, or of its absence outside a state-dependent
-/// domain, in order. A state-level body assigns nothing, so each body is
-/// walked once, under what the bodies before it have made TRUE, and the
-/// combinations are built element by element; the nesting depth does not
-/// grow with the number of elements.
+/// The witnesses of `\A`'s bodies at `arms`. TLC finds one for every
+/// combination of a witness of each body. A state-level body assigns
+/// nothing, so they differ only in their guards, and all that matters is how
+/// many of them a state has: the product of its witnesses of each body, where
+/// a body outside a state-dependent domain has one. Each body is walked once,
+/// under what the bodies before it have made TRUE. The states with at least
+/// `n` witnesses are then given once for each `n`, a run of equal ones
+/// together ([`repeated`]), so neither the guards nor the nesting depth grow
+/// with the number of combinations.
 pub(super) fn every(
     cx: &mut Cx<'_>,
     call: &Call<'_>,
@@ -144,12 +148,9 @@ pub(super) fn every(
     assigned: &Assigned,
     emit: &mut EmitBranch<'_>,
 ) -> Result<(), Error> {
-    let mut partials = vec![active];
+    let mut exact = Tally::from([(1, active)]);
     for (when, scope) in arms {
-        let mut prior = cx.manager.constant(false);
-        for partial in &partials {
-            prior = cx.manager.or(&prior, partial)?;
-        }
+        let prior = cx.manager.any(exact.values())?;
         let arm = Call {
             expr: body,
             env: scope,
@@ -158,37 +159,140 @@ pub(super) fn every(
             assigned,
             action_conjunct: call.action_conjunct,
         };
-        let mut factors = Vec::new();
-        cx.nested(|cx| {
-            dialect::branches(cx, &arm, &mut |_, guard, values| {
-                if values.len() != assigned.len() {
-                    return Err(Error::Bug(
-                        "a state-level universal body that assigns".to_owned(),
-                    ));
-                }
-                factors.push(guard);
-                Ok(())
+        let mut factors: Vec<(Bdd, u64)> = Vec::new();
+        counted(cx, Some(1), |cx| {
+            cx.nested(|cx| {
+                dialect::branches(cx, &arm, &mut |cx, guard, values| {
+                    if values.len() != assigned.len() {
+                        return Err(Error::Bug(
+                            "a state-level universal body that assigns".to_owned(),
+                        ));
+                    }
+                    factors.push((guard, cx.model.multiplicity.unwrap_or(1)));
+                    Ok(())
+                })
             })
         })?;
-        factors.push(cx.manager.not(when)?);
-        let mut next = Vec::new();
-        for partial in &partials {
-            for factor in &factors {
-                let both = cx.manager.and(partial, factor)?;
+        // Outside the domain the element constrains nothing. That case is
+        // disjoint from every witness of the body, so it can join one.
+        let absent = cx.manager.not(when)?;
+        match factors.first_mut() {
+            Some((first, 1)) => *first = cx.manager.or(first, &absent)?,
+            _ => factors.push((absent, 1)),
+        }
+        let counts = tally(cx, &prior, factors)?;
+        let mut next = Tally::new();
+        for (&before, states) in &exact {
+            for (&count, holds) in &counts {
+                let both = cx.manager.and(states, holds)?;
                 if cx.manager.is_false(&both) {
                     continue;
                 }
+                let total = before.saturating_mul(count);
                 require(
-                    next.len() < WITNESS_LIMIT,
+                    total <= WITNESS_LIMIT,
                     "transition exceeds 100000 expanded action witnesses",
                 )?;
-                next.push(both);
+                add(cx, &mut next, total, &both)?;
             }
         }
-        partials = next;
+        exact = next;
     }
-    for partial in partials {
-        emit(cx, partial, assigned)?;
+    // The states with at least each count, from the largest down.
+    let mut levels = Vec::with_capacity(exact.len());
+    let mut above: Option<Bdd> = None;
+    for (count, states) in exact.into_iter().rev() {
+        let states = match &above {
+            Some(more) => cx.manager.or(more, &states)?,
+            None => states,
+        };
+        above = Some(states.clone());
+        levels.push((count, states));
+    }
+    let mut below = 0;
+    for (count, states) in levels.into_iter().rev() {
+        repeated(cx, &states, count - below, assigned, emit)?;
+        below = count;
     }
     Ok(())
+}
+
+/// Disjoint sets of states, by how many witnesses each of their states has.
+type Tally = BTreeMap<u64, Bdd>;
+
+/// Adds `states`, disjoint from the others, at `count`.
+fn add(cx: &mut Cx<'_>, tally: &mut Tally, count: u64, states: &Bdd) -> Result<(), Error> {
+    let joined = match tally.get(&count) {
+        Some(known) => cx.manager.or(known, states)?,
+        None => states.clone(),
+    };
+    tally.insert(count, joined);
+    Ok(())
+}
+
+/// The states of `within` by how many of the weighted witnesses `factors`
+/// hold there, without those where none does. `ENABLED` asks only whether
+/// one does.
+fn tally(cx: &mut Cx<'_>, within: &Bdd, factors: Vec<(Bdd, u64)>) -> Result<Tally, Error> {
+    if cx.model.query > 0 {
+        let any = cx.manager.any(factors.iter().map(|(guard, _)| guard))?;
+        return Ok(Tally::from([(1, any)]));
+    }
+    if let [(only, weight)] = factors.as_slice() {
+        return Ok(Tally::from([(*weight, only.clone())]));
+    }
+    let mut counts = Tally::from([(0, within.clone())]);
+    for (guard, weight) in factors {
+        let fails = cx.manager.not(&guard)?;
+        let mut next = Tally::new();
+        for (count, states) in counts {
+            for (count, side) in [(count, &fails), (count.saturating_add(weight), &guard)] {
+                let part = cx.manager.and(&states, side)?;
+                if !cx.manager.is_false(&part) {
+                    add(cx, &mut next, count, &part)?;
+                }
+            }
+        }
+        counts = next;
+    }
+    counts.remove(&0);
+    Ok(counts)
+}
+
+/// Emits `times` equal witnesses: once with their number to a walk that
+/// reads [`Model::multiplicity`](crate::model::Model::multiplicity), and one
+/// by one to any other. `ENABLED` needs only one.
+fn repeated(
+    cx: &mut Cx<'_>,
+    guard: &Bdd,
+    times: u64,
+    assigned: &Assigned,
+    emit: &mut EmitBranch<'_>,
+) -> Result<(), Error> {
+    match cx.model.multiplicity {
+        _ if cx.model.query > 0 => emit(cx, guard.clone(), assigned),
+        Some(outer) => counted(cx, Some(outer.saturating_mul(times)), |cx| {
+            emit(cx, guard.clone(), assigned)
+        }),
+        None => {
+            for _ in 0..times {
+                cx.manager.check()?;
+                emit(cx, guard.clone(), assigned)?;
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Runs `walk` with `multiplicity`, and restores the one before it even when
+/// `walk` fails: a caller can recover from a refusal.
+pub(crate) fn counted<T>(
+    cx: &mut Cx<'_>,
+    multiplicity: Option<u64>,
+    walk: impl FnOnce(&mut Cx<'_>) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let outer = std::mem::replace(&mut cx.model.multiplicity, multiplicity);
+    let result = walk(cx);
+    cx.model.multiplicity = outer;
+    result
 }

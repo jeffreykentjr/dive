@@ -29,7 +29,6 @@ use crate::partition;
 use crate::pyjson::{self, Json};
 use crate::pyrepr::Key;
 use crate::report::Ending;
-use crate::search;
 use crate::step_box;
 use crate::value::Value;
 
@@ -335,7 +334,7 @@ fn backtrack(
     ending: Option<&Ending>,
 ) -> Result<Vec<StateValues>, Error> {
     let bits: Vec<Bit> = cx.model.variables().collect();
-    let actions = search::actions(cx)?;
+    let actions = crate::schedule::expansion(cx)?;
     // Only the last step of a path can be one an `ACTION_CONSTRAINT` rejects.
     let rejected = partition::excluded(cx)?;
     // The last step of an action-property counterexample is one that breaks

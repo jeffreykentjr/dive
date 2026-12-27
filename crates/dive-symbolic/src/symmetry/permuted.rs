@@ -137,10 +137,10 @@ fn orbit_counts(
             }
         }
         distinct += count::states(cx.manager, &subset, &bits)?;
-        for guard in &guards {
+        for run in guards.chunk_by(|left, right| left == right) {
             cx.manager.check()?;
-            let enabled = cx.manager.and(&subset, guard)?;
-            generated += count::states(cx.manager, &enabled, &bits)?;
+            let enabled = cx.manager.and(&subset, &run[0])?;
+            generated += count::states(cx.manager, &enabled, &bits)? * run.len();
         }
     }
     let size = BigUint::from(permutations.len());
@@ -511,7 +511,7 @@ fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(
         .map(|(key, multiplicity)| (key.clone(), *multiplicity))
         .collect();
     let variables: Vec<Bit> = cx.model.variables().collect();
-    let mut after: OrderedMap<Effect, Vec<Bdd>> = OrderedMap::new();
+    let mut after: OrderedMap<Effect, Vec<(Bdd, u64)>> = OrderedMap::new();
     for ((guard, update), multiplicity) in effects {
         let change: Bits = update.iter().cloned().collect();
         let changed: HashSet<Var> = change.keys().map(|bit| bit.current()).collect();
@@ -547,7 +547,7 @@ fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(
     }
     // The witnesses are compared on the legal states too: a guard such as
     // `f[x] < 2` reads `f` at a padding code of `x` outside them.
-    let mut before: OrderedMap<Effect, Vec<Bdd>> = OrderedMap::new();
+    let mut before: OrderedMap<Effect, Vec<(Bdd, u64)>> = OrderedMap::new();
     for ((guard, update), multiplicity) in cx.model.effects.clone().iter() {
         let guard = cx.manager.and(guard, &legal)?;
         if !cx.manager.is_false(&guard) {
@@ -583,24 +583,59 @@ fn legal_effect(cx: &mut Cx<'_>, legal: &Bdd, change: &Bits) -> Result<Effect, E
 /// groups by first fit, the layers do not depend on their order.
 fn witness_layers(
     cx: &mut Cx<'_>,
-    layers: &mut Vec<Bdd>,
+    layers: &mut Vec<(Bdd, u64)>,
     guard: &Bdd,
     multiplicity: u64,
 ) -> Result<(), Error> {
-    for _ in 0..multiplicity {
+    if multiplicity == 0 {
+        return Ok(());
+    }
+    // Layer `n` becomes itself with the states of `guard` in layer
+    // `n - multiplicity`; every state is in a layer below the first. So it
+    // is constant between the ends of the old runs, and those moved up.
+    let mut ends = Vec::with_capacity(layers.len());
+    let mut end = 0_u64;
+    for (_, run) in layers.iter() {
+        end = end.saturating_add(*run);
+        ends.push(end);
+    }
+    let mut cuts: Vec<u64> = ends
+        .iter()
+        .flat_map(|&end| [end, end.saturating_add(multiplicity)])
+        .chain([multiplicity])
+        .collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+    let old = std::mem::take(layers);
+    let layer = |number: u64| {
+        let run = ends.partition_point(|&end| end < number);
+        old.get(run).map(|(states, _)| states)
+    };
+    let mut below = 0;
+    for cut in cuts {
         cx.manager.check()?;
-        let mut carry = guard.clone();
-        for layer in layers.iter_mut() {
-            let above = cx.manager.and(layer, &carry)?;
-            *layer = cx.manager.or(layer, &carry)?;
-            carry = above;
-            if cx.manager.is_false(&carry) {
-                break;
+        let moved = if cut <= multiplicity {
+            Some(guard.clone())
+        } else {
+            match layer(cut - multiplicity) {
+                Some(states) => Some(cx.manager.and(guard, states)?),
+                None => None,
             }
+        };
+        let states = match (layer(cut), moved) {
+            (Some(kept), Some(moved)) => cx.manager.or(kept, &moved)?,
+            (Some(kept), None) => kept.clone(),
+            (None, Some(moved)) => moved,
+            (None, None) => break,
+        };
+        if cx.manager.is_false(&states) {
+            break;
         }
-        if !cx.manager.is_false(&carry) {
-            layers.push(carry);
+        match layers.last_mut() {
+            Some((last, run)) if *last == states => *run += cut - below,
+            _ => layers.push((states, cut - below)),
         }
+        below = cut;
     }
     Ok(())
 }

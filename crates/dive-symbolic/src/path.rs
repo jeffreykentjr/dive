@@ -24,6 +24,8 @@
 
 use std::any::Any;
 use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use num_bigint::BigInt;
@@ -183,6 +185,9 @@ pub struct InferredPathDialect {
     inferred: Option<Types>,
     /// Only searches expanding exact reached layers may filter growth.
     growth: Option<RefCell<crate::inferred::Growth>>,
+    /// Functions that a step assigns a tuple. Shared across bind attempts
+    /// so only the variable that failed changes representation on retry.
+    sequences: Rc<RefCell<BTreeSet<String>>>,
     /// The alternatives enabled assignments leave the layout for.
     escapes: RefCell<infer::Escapes>,
     /// The encoded states, once an escape needs them.
@@ -191,11 +196,38 @@ pub struct InferredPathDialect {
 
 impl InferredPathDialect {
     /// The dialect of the trial over `inferred`; `None` reads `Init`.
-    pub(crate) fn over(inferred: Option<Types>, reached_only: bool) -> Self {
+    fn over(
+        inferred: Option<Types>,
+        reached_only: bool,
+        sequences: Rc<RefCell<BTreeSet<String>>>,
+    ) -> Self {
         Self {
             inferred,
+            sequences,
             growth: reached_only.then(RefCell::default),
             ..Self::default()
+        }
+    }
+
+    /// Whether [`Self::tuple_assignment`] can get the function at `path`
+    /// another representation.
+    pub(crate) fn can_retry(cx: &Cx<'_>, path: &Path) -> bool {
+        matches!(path.as_slice(), [Key::Model(_)])
+            && cx
+                .dialect
+                .as_any()
+                .downcast_ref::<Self>()
+                .is_some_and(|dialect| dialect.inferred.is_none())
+    }
+
+    /// A top-level function failed to hold a tuple assignment. Only
+    /// inference from Init can try another representation of the source.
+    pub(crate) fn tuple_assignment(cx: &Cx<'_>, path: &Path) {
+        if let [Key::Model(name)] = path.as_slice()
+            && let Some(dialect) = cx.dialect.as_any().downcast_ref::<Self>()
+            && dialect.inferred.is_none()
+        {
+            dialect.sequences.borrow_mut().insert(name.clone());
         }
     }
 
@@ -237,7 +269,10 @@ impl Dialect for InferredPathDialect {
         // the layout is read from the values `Init` assigns.
         let init = cx.model.doc.init;
         match layout::infer_types(cx, init) {
-            Err(Error::Refusal(_)) => infer::initial_layout(cx).map(Some),
+            Err(Error::Refusal(_)) => {
+                let sequences = self.sequences.borrow().clone();
+                infer::initial_layout_with_sequences(cx, &sequences).map(Some)
+            }
             read => read.map(Some),
         }
     }
@@ -1273,11 +1308,13 @@ fn inferred(
         // Each trial builds its own relation; the row reports the last one,
         // as `bounded_path.py` does.
         let started = clock();
-        let dialect = Box::new(InferredPathDialect::over(
+        let mut bound = bind_inferred(
+            manager,
+            input,
             layout.take(),
             query.k_induction.is_none(),
-        ));
-        let mut bound = bind_path(manager, input, None, dialect, limits)?;
+            limits,
+        )?;
         match answer(manager, &mut bound, query, limits, clock, started, capture) {
             Err(TrialError::Other(Error::LeavesLayout(_))) => limits.discard_bounds(),
             done => return done.map_err(Error::from),
@@ -1302,6 +1339,28 @@ fn inferred(
     // or its induction step; the give-up is reported at that stage, as
     // `bounded_path.py` gives up there.
     Err(infer::gave_up(&escaped))
+}
+
+/// Keep the fixed function layout first. A sequence introduces variable
+/// lengths, which would make some fixed-size maps partial. On a tuple
+/// assignment to a function, retry only if this bind identified a new
+/// variable. At most one retry per variable, all before the first search.
+pub(crate) fn bind_inferred(
+    manager: &mut Manager,
+    input: &SymbolicInput,
+    mut layout: Option<Types>,
+    reached_only: bool,
+    limits: &Limits,
+) -> Result<Bound, Error> {
+    let sequences = Rc::new(RefCell::new(BTreeSet::new()));
+    loop {
+        let trial = InferredPathDialect::over(layout.take(), reached_only, Rc::clone(&sequences));
+        let before = sequences.borrow().len();
+        let result = bind_path(manager, input, None, Box::new(trial), limits);
+        if !matches!(result, Err(Error::Refusal(_))) || sequences.borrow().len() == before {
+            return result;
+        }
+    }
 }
 
 /// Binds `input` with `dialect` for a path query.

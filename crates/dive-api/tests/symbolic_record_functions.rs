@@ -359,6 +359,10 @@ TypeOK == /\ f \in {bound} /\ tick \in 0..2
                     // A step that leaves the layout counts once it is reached.
                     let reason = if initial != "Nil" {
                         "function domain mismatch"
+                    } else if bounded && !nested && update == "<<1>>" {
+                        // Read again as a sequence, `f` holds the tuple,
+                        // but `TypeOK` cannot be evaluated over it.
+                        "function-space element kind"
                     } else if bounded {
                         "cannot certify inferred finite layout: enabled assignment leaves bounds for f"
                     } else {
@@ -425,6 +429,194 @@ TypeOK == f \in [{} -> {0}] /\ g \in {<<>>, <<1>>} /\ tick \in 0..2
         }
         std::fs::write(dir.0.join("M.tla"), &mutant)?;
         assert_eq!(core(&dir.0)?["verdict"], "invariant-violation", "{mutant}");
+    }
+    Ok(())
+}
+
+/// A tuple is the function on its positions. Preserve correlations
+/// between entries when a step selects a whole tuple.
+#[test]
+fn tuple_assignment_requires_every_position_of_the_domain() -> Checked {
+    let dir = folder("tuple-domain")?;
+    std::fs::write(
+        dir.0.join("M.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK Inv\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let template = r"---- MODULE M ----
+EXTENDS Integers, Sequences
+VARIABLE f
+Init == f = INITIAL
+Next == f' = UPDATE
+TypeOK == f \in [KEYS -> VALUES]
+Inv == TEST
+====
+";
+    for (keys, values, init, next, prop, expected) in [
+        ("1..1", "{0}", "<<0>>", "<<0>>", "f[1] = 0", Status::Success),
+        (
+            "1..2",
+            "0..1",
+            "<<0,1>>",
+            "IF f[1]=0 THEN <<1,0>> ELSE <<0,1>>",
+            "f[1]+f[2]=1",
+            Status::Success,
+        ),
+        (
+            "{2,1}",
+            "0..1",
+            "<<0,1>>",
+            "<<f[2],f[1]>>",
+            "f[1] = 0",
+            Status::Violation,
+        ),
+        (
+            "{1,3}",
+            "0..1",
+            "<<0,1>>",
+            "<<0,1>>",
+            "TRUE",
+            Status::Unsupported,
+        ),
+        (
+            "0..1",
+            "0..1",
+            "<<0,1>>",
+            "<<0,1>>",
+            "TRUE",
+            Status::Unsupported,
+        ),
+        (
+            "1..2",
+            "0..1",
+            "<<0,1>>",
+            "IF f[1]=0 THEN <<1,0>> ELSE <<0,1,0>>",
+            "TRUE",
+            Status::Unsupported,
+        ),
+    ] {
+        let module = template
+            .replace("INITIAL", init)
+            .replace("UPDATE", next)
+            .replace("KEYS", keys)
+            .replace("VALUES", values)
+            .replace("TEST", prop);
+        std::fs::write(dir.0.join("M.tla"), &module)?;
+        let path = Strategy::symbolic_path(vec![3], None, symbolic::PathReceipt::default());
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1), path.clone()] {
+            let bounded = strategy == path;
+            let (status, row) = symbolic(&dir.0, strategy)?;
+            assert_eq!(status, expected, "{module} {row:?}");
+            if expected == Status::Unsupported {
+                assert_eq!(
+                    field(&row, "reason")?,
+                    &Json::from("function domain mismatch"),
+                    "{row:?}"
+                );
+            } else if expected == Status::Violation {
+                assert_eq!(
+                    field(&row, "trace_validated")?,
+                    &Json::from(true),
+                    "{row:?}"
+                );
+            } else if !bounded {
+                let distinct = if keys == "1..1" { 1_u64 } else { 2_u64 };
+                assert_eq!(field(&row, "generated")?, &Json::from(distinct + 1));
+                for key in ["distinct", "depth"] {
+                    assert_eq!(field(&row, key)?, &Json::from(distinct), "{row:?}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Two function cells from the current state are also tuple components
+/// when their domains are exactly their positions.
+#[test]
+fn nested_function_cells_swap_as_tuples() -> Checked {
+    let dir = folder("nested-tuples")?;
+    let module = r"---- MODULE M ----
+EXTENDS Integers
+VARIABLE f
+Init == f = <<<<0,1>>,<<1,0>>>>
+Next == f' = <<f[2], f[1]>>
+TypeOK == f \in [1..2 -> [1..2 -> 0..1]]
+Safe == f[1][1] + f[1][2] = 1
+Bad == f[1][1] = 0
+====
+";
+    std::fs::write(dir.0.join("M.tla"), module)?;
+    for (prop, expected) in [("Safe", Status::Success), ("Bad", Status::Violation)] {
+        std::fs::write(
+            dir.0.join("M.cfg"),
+            format!("INIT Init\nNEXT Next\nINVARIANT TypeOK {prop}\nCHECK_DEADLOCK FALSE\n"),
+        )?;
+        let path = Strategy::symbolic_path(vec![3], None, symbolic::PathReceipt::default());
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1), path.clone()] {
+            let bounded = strategy == path;
+            let (status, row) = symbolic(&dir.0, strategy)?;
+            assert_eq!(status, expected, "{row:?}");
+            if expected == Status::Violation {
+                assert_eq!(
+                    field(&row, "trace_validated")?,
+                    &Json::from(true),
+                    "{row:?}"
+                );
+            } else if !bounded {
+                for (key, count) in [("generated", 3_u64), ("distinct", 2), ("depth", 2)] {
+                    assert_eq!(field(&row, key)?, &Json::from(count), "{row:?}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// No counter to supply extra bits. Two initial witnesses and two
+/// transitions are still counted, while an invalid assignment must stop.
+#[test]
+fn checked_singleton_layout_keeps_witnesses_and_rejects_foreign_values() -> Checked {
+    let dir = folder("only-empty-function")?;
+    std::fs::write(
+        dir.0.join("M.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT TypeOK\n",
+    )?;
+    for (initial, update, valid) in [
+        ("Nil", "<<>>", true),
+        ("<<1>>", "Nil", false),
+        ("Nil", "[a |-> 0]", false),
+    ] {
+        std::fs::write(
+            dir.0.join("M.tla"),
+            format!(
+                r"---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Nil == [i \in {{}} |-> 0]
+TypeOK == x \in [{{}} -> {{0}}]
+Init == x = {initial} \/ x = {initial}
+Next == x' = {update} \/ UNCHANGED x
+====
+"
+            ),
+        )?;
+        for workers in [1, 4] {
+            let (status, row) = symbolic(&dir.0, Strategy::compiled(workers))?;
+            if valid {
+                assert_eq!(status, Status::Success, "{row:?}");
+                for (key, expected) in [("generated", 4_u64), ("distinct", 1), ("depth", 1)] {
+                    assert_eq!(field(&row, key)?, &Json::from(expected), "{row:?}");
+                }
+            } else {
+                assert_eq!(status, Status::Unsupported, "{row:?}");
+                let reason = if initial == "<<1>>" {
+                    "function domain mismatch"
+                } else {
+                    "reachable source emits an assignment outside finite layout"
+                };
+                assert_eq!(field(&row, "reason")?, &Json::from(reason));
+            }
+        }
     }
     Ok(())
 }

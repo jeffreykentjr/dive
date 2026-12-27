@@ -15,11 +15,21 @@ fn run(
     invariants: &str,
     set: impl FnOnce(&mut CheckRequest),
 ) -> Result<(Status, Row), Box<dyn std::error::Error>> {
+    run_with(name, "Naturals", body, invariants, set)
+}
+
+fn run_with(
+    name: &str,
+    modules: &str,
+    body: &str,
+    invariants: &str,
+    set: impl FnOnce(&mut CheckRequest),
+) -> Result<(Status, Row), Box<dyn std::error::Error>> {
     let dir = std::env::temp_dir().join(format!("dive-inferred-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     std::fs::write(
         dir.join("M.tla"),
-        format!("---- MODULE M ----\nEXTENDS Naturals\n{body}\n====\n"),
+        format!("---- MODULE M ----\nEXTENDS {modules}\n{body}\n====\n"),
     )?;
     std::fs::write(
         dir.join("M.cfg"),
@@ -95,6 +105,45 @@ fn a_property_proof_infers_a_layout_its_type_invariant_cannot_give() -> Checked 
     assert_eq!(status, Status::Success, "{row:?}");
     assert_eq!(text(&row, "proof"), Some("inductive-safety"), "{row:?}");
     assert_eq!(text(&row, "layout"), Some("inferred"), "{row:?}");
+    Ok(())
+}
+
+#[test]
+fn property_proofs_ignore_spare_codes_and_check_empty_sequences() -> Checked {
+    for (name, init, next, property, depth) in [
+        ("singleton", "0", "x", "x \\in Nat", None),
+        ("three", "0", "(x + 1) % 3", "x \\in Nat", None),
+        ("negative", "0", "0 - 1", "x \\in Nat", Some(2)),
+        ("signed", "0", "0 - 1", "x \\in Int", None),
+        ("outside", "0", "x", "x \\notin Int", Some(1)),
+        ("empty", "<<>>", "x", "x \\in Seq({1})", None),
+        ("append", "<<>>", "<<2>>", "x \\in Seq({1})", Some(2)),
+    ] {
+        let model =
+            format!("VARIABLE x\nInit == x = {init}\nNext == x' = {next}\nTypeOK == {property}");
+        for named in [false, true] {
+            let (status, row) =
+                run_with(name, "Integers, Sequences", &model, "TypeOK", |request| {
+                    request.type_invariant = named.then(|| "TypeOK".to_owned());
+                    request.mode = symbolic::Mode::PropertyProof {
+                        property: "TypeOK".to_owned(),
+                    };
+                })?;
+            let context = format!("{name}, named={named}: {row:?}");
+            if let Some(depth) = depth {
+                assert_eq!(status, Status::Violation, "{context}");
+                assert_eq!(count(&row, "depth"), Some(depth.to_string()), "{context}");
+                assert_eq!(
+                    row.get("trace_validated"),
+                    Some(&Json::Bool(true)),
+                    "{context}"
+                );
+            } else {
+                assert_eq!(status, Status::Success, "{context}");
+                assert_eq!(text(&row, "proof"), Some("inductive-safety"), "{context}");
+            }
+        }
+    }
     Ok(())
 }
 

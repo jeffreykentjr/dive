@@ -675,6 +675,17 @@ fn advance(positions: &mut [usize], sizes: &[usize]) -> bool {
     false
 }
 
+/// A binding or a set filter needs one key per member. Expand finite
+/// sets of records here, leaving structural Init and assignment choices
+/// to work with the individual fields.
+pub(super) fn binder_domain(cx: &mut Cx<'_>, domain: Value) -> Result<Value, Error> {
+    match domain {
+        Value::PowerSet(power) => ops::subset_choices(cx, &power.domain),
+        Value::RecordSpace(_) => Ok(super::records::record_choices(cx, &domain)?.unwrap_or(domain)),
+        other => Ok(other),
+    }
+}
+
 /// The bindings of a binder, in domain order. Base body of the
 /// [`bindings`](crate::dialect::Dialect::bindings) hook.
 ///
@@ -718,12 +729,7 @@ pub fn bindings(
                 Error::Bug("a binder with fewer known domains than bounds".to_owned())
             })?,
         };
-        // `SUBSET S` is walked as its subsets, each a set whose members do
-        // not depend on the state.
-        let domain = match domain {
-            Value::PowerSet(power) => ops::subset_choices(cx, &power.domain)?,
-            other => other,
-        };
+        let domain = binder_domain(cx, domain)?;
         let Value::Members(members) = domain else {
             return Err(Error::refusal("binder over a non-atomic set"));
         };
@@ -837,8 +843,9 @@ pub fn fcn_set(
 ///
 /// # Errors
 ///
-/// A refusal of a domain member that is not there under every state, and
-/// the binder's and the body's refusals.
+/// A refusal of a state-dependent domain other than an initial interval
+/// of positive integers, a nonscalar element of such a sequence, and the
+/// binder's and the body's refusals.
 pub fn fcn_cons(
     cx: &mut Cx<'_>,
     bounds: &[Bound],
@@ -852,18 +859,31 @@ pub fn fcn_cons(
         known_domains: None,
     };
     let mut out = OrderedMap::new();
+    let mut conditional = OrderedMap::new();
     dialect::bindings(cx, &binder, env, assigned, &mut |cx, keys, guard, scope| {
-        require(cx.manager.is_true(&guard), "symbolic function domain")?;
         // Several variables make a function of tuples.
         let key = match keys {
             [key] => key.clone(),
             _ => Key::Tuple(keys.to_vec()),
         };
-        let value = eval::eval(cx, body, scope, assigned)?;
+        let value = if cx.manager.is_true(&guard) {
+            eval::eval(cx, body, scope, assigned)?
+        } else {
+            require(matches!(key, Key::Int(_)), "symbolic function domain")?;
+            if cx.manager.is_false(&guard) {
+                return Ok(());
+            }
+            let value = ops::narrowed(cx, &guard, |cx| eval::eval(cx, body, scope, assigned))?;
+            conditional.insert(key.clone(), guard);
+            value
+        };
         out.insert(key, value);
         Ok(())
     })?;
-    Ok(Function(out).into())
+    if conditional.is_empty() {
+        return Ok(Function(out).into());
+    }
+    super::structural::from_positions(cx, &out, &conditional)
 }
 
 /// `\A` or `\E` over finite domains (`Quant`). The body is evaluated under
@@ -1046,6 +1066,16 @@ pub fn apply_value(cx: &mut Cx<'_>, function: Value, argument: &Value) -> Result
         }
         _ => return Err(Error::refusal("function application")),
     };
+    // A message with set fields is stored as a function on field names.
+    // A function on messages uses the same record keys as a set of them.
+    let record_index = if let Value::Function(fields) = argument
+        && function.0.keys().all(|key| matches!(key, Key::Record(_)))
+    {
+        super::records::record_element(cx, fields)?
+    } else {
+        None
+    };
+    let argument = record_index.as_ref().unwrap_or(argument);
     if let Some(value) = state_index(cx, &function, argument)? {
         return Ok(value);
     }
@@ -1598,7 +1628,14 @@ pub fn except(
     for update in updates {
         let mut steps = Vec::with_capacity(update.path.len());
         for &step in &update.path {
-            let index = eval::eval(cx, step, env, assigned)?;
+            let mut index = eval::eval(cx, step, env, assigned)?;
+            // Record literals with set fields must address the same
+            // member as a read through the corresponding message key.
+            if let Value::Function(fields) = &index
+                && let Some(record) = super::records::record_element(cx, fields)?
+            {
+                index = record;
+            }
             if matches!(&index, Value::Atom(atom) if atom.0.is_empty()) {
                 // A partial read such as CHOOSE can produce no value in any
                 // state. Record that the update cannot be evaluated wherever

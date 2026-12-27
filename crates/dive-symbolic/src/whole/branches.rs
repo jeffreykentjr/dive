@@ -79,6 +79,7 @@ pub fn branches(
     let ir = Arc::clone(&model.ir);
     eval::nested(model, |model| {
         let node = eval::node(&ir, expr)?;
+        let scope = eval::Scope::action(env, assigned);
         require(
             !matches!(node, Expr::Implies(..)),
             "implication in Next requires a witness multiplicity proof",
@@ -149,7 +150,7 @@ pub fn branches(
             Expr::Quant { kind, bounds, body } => {
                 require(*kind == QuantKind::Exists, "unsupported action quantifier")?;
                 let mut seen = model.manager.constant(false);
-                for (active, scope) in eval::bindings_for(model, bounds, env)? {
+                for (active, scope) in eval::read_bindings(model, bounds, scope)? {
                     let enabled_guard = model.manager.and(guard, &active)?;
                     branches(
                         model,
@@ -215,12 +216,12 @@ pub fn branches(
                         Some(choices) => Rc::clone(choices),
                         None => current(model, index)?,
                     };
-                    let right = eval::total_value(model, right, env)?;
+                    let right = eval::read_total(model, right, scope)?;
                     let same = same(model, &left, &right)?;
                     let enabled = model.manager.and(guard, &same)?;
                     return sink(model, enabled, assigned.clone());
                 }
-                let choices = eval::value(model, right, env)?;
+                let choices = eval::read_value(model, right, scope)?;
                 let defined = model.manager.any(choices.values())?;
                 let undefined = model.manager.not(&defined)?;
                 let partial = model.manager.and(guard, &undefined)?;
@@ -230,7 +231,7 @@ pub fn branches(
                 sink(model, guard.clone(), updated)
             }
             _ => {
-                let holds = eval::predicate_in(model, expr, env)?;
+                let holds = eval::read_predicate(model, expr, scope)?;
                 let enabled = model.manager.and(guard, &holds)?;
                 sink(model, enabled, assigned.clone())
             }

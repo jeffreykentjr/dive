@@ -275,10 +275,10 @@ impl Burnside {
     ) -> Result<(), Error> {
         self.elements += 1u8;
         self.distinct += manager.sat_count(fixed, bits)?;
-        for guard in guards {
+        for run in guards.chunk_by(|left, right| left == right) {
             manager.check()?;
-            let enabled = manager.and(fixed, guard)?;
-            self.generated += manager.sat_count(&enabled, bits)?;
+            let enabled = manager.and(fixed, run[0])?;
+            self.generated += manager.sat_count(&enabled, bits)? * run.len();
         }
         Ok(())
     }

@@ -260,14 +260,36 @@ fn a_binder_over_a_function_set_in_init_is_refused() -> Checked {
     Ok(())
 }
 
-/// A Boolean disjunction whose arms assign nothing, which TLC counts once
-/// per true arm, and a set of functions written out keep their refusals.
+/// TLC tests a completed state once, including where both arms hold.
+/// Before the last assignment it counts both witnesses instead.
 #[test]
-fn guard_disjunctions_and_sets_of_functions_in_init_are_refused() -> Checked {
+fn disjunctions_in_a_completed_init_are_one_test() -> Checked {
     let dir = folder("guards")?;
+    for (init, generated, distinct) in [
+        (
+            r"n = 0 /\ c \in [Node -> 0..1] /\ (c[0] = 0 \/ c[1] = 0)",
+            72_u64,
+            30_u64,
+        ),
+        (
+            r"n = 0 /\ c \in [Node -> 0..1] /\ (c[0] = 0 \/ c[0] = 0)",
+            64,
+            28,
+        ),
+    ] {
+        agrees(&dir.0, init)?;
+        let row = core(&dir.0)?;
+        for (key, count) in [
+            ("generated", generated),
+            ("distinct", distinct),
+            ("depth", 4),
+        ] {
+            assert_eq!(number(&row, key)?, Json::from(count), "{init}: {row:?}");
+        }
+    }
     refused(
         &dir.0,
-        "n = 0 /\\ c \\in [Node -> 0..1] /\\ (c[0] = 0 \\/ c[1] = 0)",
+        r"c \in [Node -> 0..1] /\ (c[0] = 0 \/ c[1] = 0) /\ n = 0",
         "choice without assignment in action guard",
     )?;
     refused(

@@ -163,6 +163,13 @@ this inference when the configured layout cannot bind every variable.
 The check still tests that invariant. An unconfigured name passed to
 `--type-invariant` is refused.
 
+A tuple can initialize or update a function on its positions. For example,
+`<<0, 1>>` fits `[1..2 -> 0..1]`. The checker uses the integer keys to place
+the entries, so the domain `{2, 1}` works too. The same tuple cannot fill
+a function on `{1, 3}`. A function on `1..n` with scalar entries can also
+supply a component of a tuple. For example, `<<f[2], f[1]>>` swaps the
+rows of a two-row matrix.
+
 A bound such as `f \in [{} -> {0}]` admits only the empty function. The
 empty tuple and the empty record both represent it. The checker also
 verifies assignments to this field when it occupies no state bits. A
@@ -210,8 +217,7 @@ The default profile recognizes an empty Cartesian product or record
 set in `Init` when its factors are set literals and one is empty.
 For example, `x \in ({1, TRUE} \X {})` assigns no values to `x`, while
 `SUBSET ({1, TRUE} \X {})` contains the empty set. Every member expression
-must still evaluate. The compiled strategy needs at least one state bit,
-so it can refuse a layout whose only value is the empty set.
+must still evaluate.
 
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
@@ -242,9 +248,20 @@ Supported state values are integers, strings, model values, records and
 tuples over them, subsets and functions with a fixed finite domain. A record
 can also hold functions and sets, as in `[slots : [0..3 -> V], readers :
 [0..3 -> SUBSET R]]`; it is the function on its field names, so it equals
-`[f \in {"readers", "slots"} |-> ...]` with the same values. Such a record
-inside a set, or as a function argument, is refused by name. A
-sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
+`[f \in {"readers", "slots"} |-> ...]` with the same values. A set filter such as
+`{m \in [src : V, voters : SUBSET V] : votes \subseteq m.voters}` retains
+the messages containing all votes observed so far. Quantifiers can range
+over the same record set. A message set can hold records such as
+`[src |-> v, votes |-> q]`. When votes change between steps, a sent
+message keeps the exact set at the time of sending. For example,
+`msgs \subseteq [src : Voters, votes : SUBSET Voters]` allows any subset
+of voters. Each set field can have up to 4,096 choices and the full set
+can have up to 16,384 candidate records. A function over a finite set of
+messages can be read as `weights[[src |-> v, votes |-> q]]` even when the
+sender and votes depend on the state. An update such as
+`[weights EXCEPT ![message] = @ + 1]` changes the entry with that exact
+sender and set of votes. A function field inside a message
+can still give a named refusal. A sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
 v]` or a member of `[1..n -> S]`, with `[i \in 1..0 |-> v] = <<>>`; a function
 on another domain compared with a tuple is refused as `mixed-type equality`.
 
@@ -269,7 +286,10 @@ as the test. A test whose result depends on the state is refused by name.
 match. It still evaluates both arguments, so `Contains(<<1, 1 \div 0>>, 1)`
 cannot pass. `DOMAIN s` of a sequence is `1..Len(s)` in each
 state, `DOMAIN r` of a record is its field names, and `DOMAIN f` of a
-function is its fixed domain, so `ToSet(s) == {s[i] : i \in DOMAIN s}` is
+function is its set of keys. A function such as `[i \in 1..n |-> e]` can
+vary in length with the state when each entry is a scalar. The checker
+evaluates `e` under the condition that position `i` exists. A domain that
+can develop a gap still gives `symbolic function domain`. The expression `ToSet(s) == {s[i] : i \in DOMAIN s}` is
 read; `DOMAIN` of a value that is not a function is refused by name. A binder
 such as `{s[i] : i \in DOMAIN s}` reads its body only for the members its
 domain holds. A set map whose elements are sequences, such as
@@ -325,8 +345,7 @@ A membership test also checks the pair being sought. A record field may be a
 Boolean, such as `[smoking |-> r \in dealer]`. A record can also hold
 functions and sets, as in `[slots : [0..3 -> V], readers : [0..3 ->
 SUBSET R]]`; it is the function on its field names, so it equals
-`[f \in {"readers", "slots"} |-> ...]` with the same values. Such a record
-inside a set, or as a function argument, is refused by name. `r["name"]` reads a
+`[f \in {"readers", "slots"} |-> ...]` with the same values. `r["name"]` reads a
 record's field. Init may choose from
 finite sets, from sets of functions, and from sets of records whose fields are
 sets of functions, such as `c \in [alive : {TRUE}, req : [P -> {FALSE}]]`: every
@@ -666,7 +685,17 @@ The report says `encoding: "whole-values"`. This applies to fresh searches of
 operator overrides; the type invariant must be configured and be a conjunct
 of Init. If an equality in Init filters the records of this layout, the
 checker keeps the whole-values predicate format when it can build that layout.
-Otherwise the equality can run on a bit layout.
+A plain search can use the bit layout if it holds every assignment and the
+whole-values evaluator cannot read part of the model. Examples include
+arithmetic on record fields, a tuple pattern in a quantifier and
+`UNCHANGED x` for a single variable. A disjunction testing the completed
+initial state counts once even if several arms are true.
+
+Within a branch of `Next`, a guard, assignment or bounded quantifier can
+read a primed variable after it has been assigned. For example,
+`x' = 1 /\ x' # 0 /\ r' = [a |-> x']` writes 1 to both `x` and the field
+`r.a`. An earlier `UNCHANGED <<x>>` supplies the current value of `x`.
+A read before assignment on its own branch is refused.
 
 ### Wide set domains
 
@@ -861,6 +890,11 @@ changes the invariant, the proof can expose a violation that TLC skips with
 symmetry reduction. Compare with TLC after removing `SYMMETRY`
 ([D-075](../tlc-differences.md#d-075-property-proofs-check-unreduced-states)).
 
+When a type invariant uses `Nat`, `Int` or `Seq(S)`, the proof can infer a
+finite layout from the initial values and updates. A sequence may start at
+`<<>>`. If the values keep growing beyond the inferred bounds, the proof
+refuses.
+
 A counterexample from a property proof is validated against the proved
 invariant alone. `dive validate-trace` on its `--trace` file with the full
 config can fail, because another invariant breaks earlier in the trace.
@@ -937,6 +971,11 @@ If an assignment can leave a declared layout, the search first tries to
 infer a layout that includes the destination. If this fails, it can still
 use the declared layout when no expanded state emits such an assignment.
 A reached escape stops the search before it uses the incomplete layer.
+
+Without symmetry, a layout can use zero state bits. For example,
+a variable bounded by `x \subseteq {}` can only be the empty set.
+The compiled search still checks every assignment, counts repeated
+witnesses and checks the initial state for violations and deadlock.
 
 A packed program holds up to 512 guarded updates. When more than 512 action
 witnesses expand to the same 512 or fewer guard and update pairs, the search
@@ -1054,6 +1093,13 @@ counterexample. Each saved trace passes independent validation. If no initial st
 violation, the row reports `example_available: false` and writes no trace.
 Use a separate file for a path receipt. The example does not change the
 receipt or the verdict. Choose either `--example-trace` or `--trace`.
+
+A function on exactly `1..n` can grow or shrink like any other sequence.
+For example, after `q = [i \in 1..2 |-> i]` in `Init`, a bounded log can use
+`q' = Append(q, v)`. When inferring a layout from assignments, the checker
+tries a fixed function first. If a step assigns a tuple that cannot fit,
+the checker tries a sequence layout for that variable. A domain such as
+`{1, 3}` has a gap and does not describe a sequence.
 
 When the path checker infers a layout, it starts with the values `Init`
 assigns and grows the layout, one trial at a time, by the values a reachable
@@ -1322,7 +1368,9 @@ every execution ends before the bound, so every state was checked. A refusal
 or an inconclusive proof, `induction-inconclusive` among them, exits 3, an
 internal error 4, and a time or
 memory budget that runs out, or an interrupt, 5. An invalid combination of
-options exits 2, and a module SANY rejects exits 150 with Core's report. When
+options exits 2. A module SANY rejects exits 150. An undefined name in the
+first configuration, such as a missing `INVARIANT`, exits 151. Both print
+Core's report and exit 1 under `--exit-codes native`. When
 a `--recheck` session reports several counterexamples, the first decides the
 code. A refused, inconclusive or stopped check proves nothing about the model.
 
