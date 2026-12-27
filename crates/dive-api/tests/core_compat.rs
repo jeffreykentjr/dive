@@ -13,6 +13,7 @@
 //! (`CompatShape`).
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
 use crate::agreed;
+use crate::tlc_runs;
 const AGREED: &str = include_str!("fixtures/agreed/core_compat.json");
 
 use std::path::{Path, PathBuf};
@@ -168,7 +169,7 @@ fn observed(v: &Value) -> Value {
 /// TLC's final counts (generated, distinct, left on queue) for a run TLC
 /// completes.
 fn tlc_counts(transcript: &Path) -> Option<(u64, u64, u64)> {
-    let text = std::fs::read_to_string(transcript).ok()?;
+    let text = tlc_runs::read_to_string(transcript).expect("TLC transcript");
     if !text.contains("No error has been found") {
         return None;
     }

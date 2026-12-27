@@ -4,9 +4,30 @@ import argparse
 from collections import Counter
 from datetime import datetime, timezone
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import subprocess
+
+
+def oracle_runs():
+    """The repository's scripts/oracle_runs.py, which reads and writes packed runs."""
+    path = Path(__file__).resolve().parents[6] / 'scripts/oracle_runs.py'
+    spec = importlib.util.spec_from_file_location('oracle_runs', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def digest(base, path, packed={}):
+    """The SHA-256 of a fixture file, or of a recorded stream packed in its directory."""
+    file = base / path
+    if file.suffix not in ('.stdout', '.stderr'):
+        return hashlib.sha256(file.read_bytes()).hexdigest()
+    if file.parent not in packed:
+        packed[file.parent] = oracle_runs().load(file.parent)
+    return hashlib.sha256(packed[file.parent][file.stem][file.suffix[1:]].encode('utf-8')).hexdigest()
+
 
 def metadata_mismatches(native, process_exit):
     """Every disposition must retain honest proof and process metadata."""
@@ -79,8 +100,8 @@ def main():
     repository = base.parents[4]
     relative_fixture = base.relative_to(repository)
     reference = json.loads((base / 'oracle-controls.json').read_text())
-    for path, digest in reference['raw_files'].items():
-        if hashlib.sha256((base / path).read_bytes()).hexdigest() != digest:
+    for path, expected in reference['raw_files'].items():
+        if digest(base, path) != expected:
             raise SystemExit(f'oracle fixture mismatch: {path}')
     rows = []
     for row in reference['observations']:

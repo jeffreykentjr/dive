@@ -13,6 +13,8 @@ Minimal specs that pin down how the pinned TLC counts, orders and stops its brea
 
   `dev capture` runs TLC exactly as golden generation does: `-workers 1 -fp 0 -seed 0 -tool`, deadlock checking as the cfg says. Each probe has `.stdout`, `.stderr`, `.exit`, `.command`, the `-dumpTrace` JSON where TLC writes one, and SANY's output. The transcripts are generated, never edited.
 
+  The streams are packed, byte for byte, in `tlc-2026.10.06.014338/runs.json`. After a capture, run `python3 -I scripts/oracle_runs.py pack crates/dive-api/tests/fixtures/checker/tlc-probes/tlc-2026.10.06.014338`; `unpack DIR --out NEW_DIR` gives the separate files back.
+
   The transcripts here were captured before issue #35, when the deciding run itself passed `-dumpTrace json` (their `.command` ends with it). Since then `dev capture` records a run without it, and takes the JSON from a separate, cross-checked trace pass (`.trace.command`); see the harness README, "Oracle invocation: flag audit".
 
 ## Results

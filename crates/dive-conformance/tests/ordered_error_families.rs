@@ -9,6 +9,9 @@ use dive_conformance::tlc::{messages, result};
 use dive_conformance::trace_check::validate_counterexample;
 use std::path::PathBuf;
 use std::time::Duration;
+
+#[path = "../../dive-api/tests/support/tlc_runs.rs"]
+mod tlc_runs;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
@@ -41,9 +44,9 @@ fn error_family_shadows_preserve_the_pinned_oracle_classification() -> TestResul
     ] {
         let file = root.join(format!("specs/{name}/{name}.tla"));
         let clean =
-            std::fs::read_to_string(root.join(format!("tlc-2026.10.06.014338/{name}.stdout")))?;
+            tlc_runs::read_to_string(&root.join(format!("tlc-2026.10.06.014338/{name}.stdout")))?;
         let exit =
-            std::fs::read_to_string(root.join(format!("tlc-2026.10.06.014338/{name}.exit")))?
+            tlc_runs::read_to_string(&root.join(format!("tlc-2026.10.06.014338/{name}.exit")))?
                 .trim()
                 .parse()?;
         let oracle = result::classify(

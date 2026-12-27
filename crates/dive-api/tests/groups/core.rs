@@ -12,6 +12,9 @@ mod core_final;
 #[path = "../support/refused.rs"]
 mod refused;
 
+#[path = "../support/tlc_runs.rs"]
+mod tlc_runs;
+
 #[path = "../core_big_interval.rs"]
 mod core_big_interval;
 #[path = "../core_binding_failures.rs"]

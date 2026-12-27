@@ -103,8 +103,8 @@ fn probe_controls() -> Vec<(String, Result<Controls, String>)> {
     names
         .into_iter()
         .map(|name| {
-            let stdout =
-                std::fs::read_to_string(runs.join(format!("{name}.stdout"))).expect("stdout");
+            let stdout = crate::tlc_runs::read_to_string(&runs.join(format!("{name}.stdout")))
+                .expect("stdout");
             let ending =
                 probe_ending(&stdout).unwrap_or_else(|| panic!("{name}: no claim in stdout"));
             let doc = TraceDoc::parse(
