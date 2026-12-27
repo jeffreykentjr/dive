@@ -290,13 +290,77 @@ fn product_path(file: &Path, compat_tlc: bool, expected: Status) -> Checked {
     Ok(())
 }
 
+#[test]
+fn integer_functions_project_sets_under_the_guard_of_each_key() -> Checked {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/product-receivers/specifications/FunctionMember/FunctionMember.tla");
+    product_path(&file, false, Status::Success)?;
+    product_path(&file, true, Status::Unsupported)?;
+
+    let dir = folder("integer-function")?;
+    let module = dir.0.join("Pairs.tla");
+    let cfg = module.with_extension("cfg");
+    std::fs::write(&cfg, format!("{CONFIG}INVARIANT Test\n"))?;
+    // Two and three values exercise a full encoding and one with a spare code.
+    for (last, test, exits) in [
+        (1, r"x=0 \/ x \notin [i \in {x} |-> p][x]", [0, 76]),
+        (2, r"x=0 \/ x \notin [i \in {x} |-> p][x]", [0, 76]),
+        (2, r"x=0 \/ x \notin [i \in 1..x |-> p][x]", [0, 76]),
+        (2, r"x=0 \/ x \in [i \in 1..x |-> {i}][x+1]", [76, 76]),
+        (
+            2,
+            r"x \in [i \in {x} |-> {IF i=x THEN i ELSE 1 \div (x-x)}][x]",
+            [0, 0],
+        ),
+        (
+            2,
+            r"x=0 \/ x \in [i \in {x} |-> {1 \div (i-x)}][x]",
+            [76, 76],
+        ),
+    ] {
+        std::fs::write(
+            &module,
+            format!(
+                r"---- MODULE Pairs ----
+EXTENDS Integers
+VARIABLE x
+TypeOK == x \in 0..{last}
+Init == x=0
+Next == x<{last} /\ x'=x+1
+Test == LET p == ((x..(x-1)) \X (x..x)) IN {test}
+====
+"
+            ),
+        )?;
+        for (compat, exit) in [false, true].into_iter().zip(exits) {
+            let path = Strategy::symbolic_path(vec![4], None, PathReceipt::default());
+            let mut request = CheckRequest::new(module.clone(), cfg.clone(), path);
+            request.type_invariant = Some("TypeOK".to_owned());
+            request.compat_tlc = compat;
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+            let (Outcome::Done(status), [row]) = (outcome, rows.as_slice()) else {
+                return Err(format!("{test}: {rows:?}").into());
+            };
+            if exit == 0 {
+                assert_eq!(status, Status::Success, "{test}: {row:?}");
+            } else {
+                crate::symbolic_golden::evaluation(status, row, exit, true);
+                assert_eq!(field(row, "depth")?, &Json::from(2_i64));
+                assert_eq!(field(row, "tlc_code")?, &Json::from(2111_i64));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The pinned TLC goldens have exit 75 on the first membership test.
 /// D-062 permits the empty-set answer only in the default profile.
 #[test]
 fn projected_empty_products_keep_their_tuple_check() -> Checked {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../conformance/corpus/product-receivers/specifications");
-    for name in ["ExceptMember", "MakeFcnMember"] {
+    for name in ["ExceptMember", "MakeFcnMember", "AppendMember"] {
         let file = root.join(name).join(format!("{name}.tla"));
         product_path(&file, false, Status::Success)?;
         product_path(&file, true, Status::Unsupported)?;
@@ -489,5 +553,63 @@ Inv == [i \in 1..2 |-> x] \notin ({axes})
     assert_eq!(outcome, Outcome::Done(Status::Violation), "{rows:?}");
     let row = rows.last().ok_or("no row")?;
     assert_eq!(field(row, "trace_validated")?, &Json::from(true));
+    Ok(())
+}
+
+#[test]
+fn sequence_positions_preserve_the_set_and_its_tuple_requirement() -> Checked {
+    let dir = folder("set-position")?;
+    let module = dir.0.join("Member.tla");
+    let config = module.with_extension("cfg");
+    std::fs::write(
+        &config,
+        "INIT Init\nNEXT Next\nINVARIANT TypeInvariant\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    for (inv, exits) in [
+        (r"x=0 \/ x \notin Append(<<x>>,p)[2]", [0, 76]),
+        (r"x=0 \/ x \notin <<p>>[1]", [0, 76]),
+        (r"x=0 \/ x \notin Head(Append(<<>>,p))", [0, 76]),
+        (r"x \notin Append(<<>>, {})[1]", [0, 0]),
+        (r"<<x,x>> \in Append(<<>>, {x} \X {x})[1]", [0, 0]),
+        (r"x=0 \/ x \in Append(<<>>, {1 \div (x-x)})[1]", [76, 76]),
+    ] {
+        std::fs::write(
+            &module,
+            format!(
+                r"---- MODULE Member ----
+EXTENDS Integers, Sequences
+VARIABLE x
+TypeInvariant == x \in 0..2
+Init == x=0
+Next == x<2 /\ x'=x+1
+Inv == LET p == ((x..(x-1)) \X (x..x)) IN {inv}
+====
+"
+            ),
+        )?;
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::symbolic_path(vec![4], None, PathReceipt::default()),
+            Strategy::compiled(1),
+        ] {
+            for (compat, exit) in [false, true].into_iter().zip(exits) {
+                let mut request =
+                    CheckRequest::new(module.clone(), config.clone(), strategy.clone());
+                request.compat_tlc = compat;
+                let mut rows = Vec::new();
+                let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+                let (Outcome::Done(status), [row]) = (outcome, rows.as_slice()) else {
+                    return Err(format!("{inv}: {rows:?}").into());
+                };
+                if exit == 0 {
+                    assert_eq!(status, Status::Success, "{inv}: {row:?}");
+                } else {
+                    crate::symbolic_golden::evaluation(status, row, exit, true);
+                    assert_eq!(field(row, "depth")?, &Json::from(2_i64));
+                    assert_eq!(field(row, "tlc_code")?, &Json::from(2111_i64));
+                }
+            }
+        }
+    }
     Ok(())
 }

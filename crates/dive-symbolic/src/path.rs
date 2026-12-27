@@ -219,12 +219,7 @@ impl InferredPathDialect {
     /// Whether [`Self::tuple_assignment`] can get the function at `path`
     /// another representation.
     pub(crate) fn can_retry(cx: &Cx<'_>, path: &Path) -> bool {
-        matches!(path.as_slice(), [Key::Model(_)])
-            && cx
-                .dialect
-                .as_any()
-                .downcast_ref::<Self>()
-                .is_some_and(|dialect| dialect.inferred.is_none())
+        matches!(path.as_slice(), [Key::Model(_)]) && cx.dialect.as_any().is::<Self>()
     }
 
     /// A top-level function failed to hold a tuple assignment. Only
@@ -232,9 +227,15 @@ impl InferredPathDialect {
     pub(crate) fn tuple_assignment(cx: &Cx<'_>, path: &Path) {
         if let [Key::Model(name)] = path.as_slice()
             && let Some(dialect) = cx.dialect.as_any().downcast_ref::<Self>()
-            && dialect.inferred.is_none()
         {
-            dialect.sequences.borrow_mut().insert(name.clone());
+            if dialect.inferred.is_none() {
+                dialect.sequences.borrow_mut().insert(name.clone());
+            } else {
+                // An earlier trial can first expose this assignment by
+                // growing a different field. Preserve all the bounds it
+                // has learned while making this map's keys optional.
+                dialect.sparse.borrow_mut().insert(name.clone());
+            }
         }
     }
 

@@ -140,3 +140,68 @@ fn except_violations_replay_at_cores_depth() -> Checked {
     }
     Ok(())
 }
+
+#[test]
+fn except_reads_a_record_only_after_its_initial_placeholder_is_gone() -> Checked {
+    let dir = folder("placeholder")?;
+    let module = r"---- MODULE Can ----
+EXTENDS Integers
+CONSTANT Nil
+VARIABLE x
+Init == x=0
+Next == x<2 /\ x'=x+1
+TypeOK == x \in 0..2
+V == IF x=0 THEN Nil ELSE [a |-> x]
+U == [V EXCEPT !.a = @+1]
+Inv == PROP
+====
+";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK Inv\nCHECK_DEADLOCK FALSE\n";
+    for nil in ["Nil", "0"] {
+        std::fs::write(
+            dir.0.join("Can.cfg"),
+            format!("{cfg}CONSTANT Nil = {nil}\n"),
+        )?;
+        for (predicate, expected) in [
+            (r"x=0 \/ U.a=x+1", Status::Success),
+            (r"x=0 \/ U.a=2", Status::Violation),
+            (r"x#0 \/ U.a=2", Status::Unsupported),
+        ] {
+            std::fs::write(dir.0.join("Can.tla"), module.replace("PROP", predicate))?;
+            for strategy in [
+                Strategy::Symbolic,
+                Strategy::compiled(1),
+                Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+            ] {
+                let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+                let (status, row) = symbolic(&dir.0, strategy)?;
+                assert_eq!(status, expected, "{predicate} with {nil}: {row:?}");
+                match status {
+                    Status::Success if bounded => {
+                        assert_eq!(field(&row, "verdict")?, &Json::from("bounded-safe"));
+                    }
+                    Status::Success => {
+                        for key in ["generated", "distinct", "depth"] {
+                            assert_eq!(field(&row, key)?, &Json::from(3_u64));
+                        }
+                    }
+                    Status::Violation => {
+                        let (key, count) = if bounded {
+                            ("path_depth", 2_u64)
+                        } else {
+                            ("depth", 3_u64)
+                        };
+                        assert_eq!(field(&row, key)?, &Json::from(count));
+                        assert_eq!(field(&row, "trace_validated")?, &Json::from(true));
+                    }
+                    _ => {
+                        // Compiled search can add its partial-operator prefix.
+                        let reason = field(&row, "reason")?.as_str().ok_or("missing reason")?;
+                        assert!(reason.ends_with("EXCEPT through a nonfunction"), "{row:?}");
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}

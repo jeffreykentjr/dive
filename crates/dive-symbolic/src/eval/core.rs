@@ -866,13 +866,24 @@ pub fn fcn_cons(
             [key] => key.clone(),
             _ => Key::Tuple(keys.to_vec()),
         };
+        // A spare code is not a key. Only discard it after proving
+        // that the binding cannot hold on a legal state.
+        if key.is_padding() {
+            let legal = legal_codes(cx)?;
+            let reached = cx.manager.and(&guard, &legal)?;
+            require(cx.manager.is_false(&reached), "symbolic function domain")?;
+            return Ok(());
+        }
         let value = if cx.manager.is_true(&guard) {
             eval::eval(cx, body, scope, assigned)?
         } else {
-            require(matches!(key, Key::Int(_)), "symbolic function domain")?;
+            // A difference can retain keys from its right operand with
+            // a false guard, including a spare code of a state field.
+            // They are never bound, so they impose no key type.
             if cx.manager.is_false(&guard) {
                 return Ok(());
             }
+            require(matches!(key, Key::Int(_)), "symbolic function domain")?;
             let value = ops::narrowed(cx, &guard, |cx| eval::eval(cx, body, scope, assigned))?;
             conditional.insert(key.clone(), guard);
             value
@@ -1578,6 +1589,13 @@ fn replace_component(
                 return Err(Error::refusal(
                     "EXCEPT index outside finite function domain",
                 ));
+            }
+            // A slot can start at a sentinel and receive a record later.
+            // Keep the failure on the exact guard that tries to update
+            // the sentinel. No replacement is read on that alternative.
+            (Key::Model(_) | Key::Int(_) | Key::BigInt(_), _) => {
+                ops::partial(cx, guard, "EXCEPT through a nonfunction")?;
+                None
             }
             _ => return Err(Error::refusal("EXCEPT through a nonfunction")),
         };
@@ -2297,6 +2315,30 @@ fn union_membership(
     cx.manager.or(&first, &second)
 }
 
+/// A map with a changing domain contributes only its present results
+/// to the codomain check.
+fn changing_domain_member(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    domain: &Value,
+    range: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    let map = super::sparse::entries(cx, value)?;
+    // An empty map still constructs both operands.
+    let codomain = if by_member(cx, range, Some(env))? {
+        evaluate_operands(cx, range, env, assigned)?;
+        None
+    } else {
+        Some(eval::eval(cx, range, env, assigned)?)
+    };
+    super::sparse::test(cx, &map, domain, |cx, _, member| match &codomain {
+        None => pointwise_membership(cx, member, range, env, assigned),
+        Some(set) => ops::contains(cx, member, set),
+    })
+}
+
 /// Whether `value` is in `set`, decided point by point and never by
 /// enumerating `Nat` or `Int`. A function is in `[S -> T]` when its domain
 /// equals `S` and each of its values is in `T`; an integer is in `{n \in
@@ -2341,6 +2383,9 @@ fn pointwise_membership(
         Expr::FcnSet { domain, range } => {
             let (domain, range) = (*domain, *range);
             let domain = eval::eval(cx, domain, env, assigned)?;
+            if matches!(value, Value::Sparse(_) | Value::Sequence(_)) {
+                return changing_domain_member(cx, value, &domain, range, env, assigned);
+            }
             let Value::Function(function) = value else {
                 return Err(Error::refusal("function-space element kind"));
             };

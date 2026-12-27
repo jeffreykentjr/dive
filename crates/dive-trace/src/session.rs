@@ -1105,15 +1105,54 @@ impl Session {
             .store(silent_assertion, Ordering::Relaxed);
         let mut report = crate::validate::replay_next_controlled(
             &model,
+            Arc::clone(&host),
+            &trace,
+            state,
+            checks_passed,
+            false,
+            control.cloned(),
+        )?;
+        if matches!(report.validation, Validation::Unsupported(_))
+            && host.needs_history.load(Ordering::Relaxed)
+            && matches!(&trace.ending, crate::Ending::NextStateError { endpoint, .. } if endpoint.ordered_codes().is_some())
+            && let Some(confirmed) = self.next_with_history(doc, control, checks_passed)?
+        {
+            report = confirmed;
+        }
+        report.notes.extend(prefix.notes);
+        let plain = trace.to_doc(&model).ok();
+        finish_next(report, plain)
+    }
+
+    /// Use neither the word's decoded objects nor the caches from the failed
+    /// direct replay as evidence. Keep its refusal unless the fresh proof succeeds.
+    fn next_with_history(
+        &self,
+        doc: &TraceDoc,
+        control: Option<&Arc<dyn dive_eval::HostControl>>,
+        checks_passed: u64,
+    ) -> Result<Option<Report>, crate::ValidationRunError> {
+        let Ok((model, host)) =
+            self.fresh_binding(control, FreshMode::NextTerminal, checks_passed)?
+        else {
+            return Ok(None);
+        };
+        let Ok(trace) = Trace::decode(&model, doc) else {
+            return Ok(None);
+        };
+        let Some(state) = trace.states.last() else {
+            return Ok(None);
+        };
+        let report = crate::validate::replay_next_controlled(
+            &model,
             host,
             &trace,
             state,
             checks_passed,
+            true,
             control.cloned(),
         )?;
-        report.notes.extend(prefix.notes);
-        let plain = trace.to_doc(&model).ok();
-        finish_next(report, plain)
+        Ok((report.validation == Validation::Valid).then_some(report))
     }
 
     fn read_partial_endpoint(

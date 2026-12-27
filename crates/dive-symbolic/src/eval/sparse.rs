@@ -10,7 +10,7 @@ use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::property::infer::FIELD_LIMIT;
 use crate::pyrepr::Key;
-use crate::value::{Atom, SparseFunction, SparseSpace, Value};
+use crate::value::{Atom, Members, SparseFunction, SparseSpace, Value};
 
 use super::structural;
 
@@ -50,6 +50,17 @@ pub(super) fn read(cx: &mut Cx<'_>, map: &SparseFunction, key: &Key) -> Result<V
     require(key.as_integer().is_some(), NON_INTEGER)?;
     let (missing, result) = match map.0.get(key) {
         Some((present, value)) => (cx.manager.not(present)?, value.clone()),
+        // An absent index still records a partial read. Match the
+        // position kind on the other branches so a guarded selection
+        // like x > 0 => x \in [i \in 1..x |-> {i}][x] can join them.
+        None if !map.0.is_empty()
+            && map
+                .0
+                .values()
+                .all(|(_, item)| matches!(item, Value::Members(_))) =>
+        {
+            (cx.manager.constant(true), Members::default().into())
+        }
         None => (cx.manager.constant(true), Atom::default().into()),
     };
     ops::partial(cx, &missing, "index outside finite function domain")?;
@@ -129,6 +140,51 @@ fn merge(cx: &mut Cx<'_>, mut out: SparseFunction, right: SparseFunction) -> Res
         }
     }
     Ok(Value::Sparse(Rc::new(out)))
+}
+
+/// Compare domains first. A slot absent from both functions has no
+/// result to compare, and a slot present on only one side proves
+/// inequality independently of its contents.
+pub(crate) fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> {
+    let left = entries(cx, left)?;
+    let right = entries(cx, right)?;
+    let domain = members(&right);
+    test(cx, &left, &domain, |cx, key, item| {
+        let Some((_, other)) = right.0.get(key) else {
+            return Ok(cx.manager.constant(false));
+        };
+        crate::dialect::same(cx, item, other)
+    })
+}
+
+fn members(map: &SparseFunction) -> Value {
+    let keys = map
+        .0
+        .iter()
+        .map(|(key, (present, _))| (key.clone(), present.clone()));
+    crate::value::Members::new(keys, crate::value::Enumeration::Unique).into()
+}
+
+/// Test the domain and precisely the entries the function has there.
+pub(crate) fn test(
+    cx: &mut Cx<'_>,
+    map: &SparseFunction,
+    domain: &Value,
+    mut check: impl FnMut(&mut Cx<'_>, &Key, &Value) -> Result<Bdd, Error>,
+) -> Result<Bdd, Error> {
+    let matches = crate::dialect::same(cx, &members(map), domain)?;
+    let mut holds = matches.clone();
+    for (key, (present, item)) in &map.0 {
+        let live = cx.manager.and(&matches, present)?;
+        if cx.manager.is_false(&live) {
+            continue;
+        }
+        let member = ops::narrowed(cx, &live, |cx| cx.nested(|cx| check(cx, key, item)))?;
+        let absent = cx.manager.not(present)?;
+        let term = cx.manager.or(&absent, &member)?;
+        holds = cx.manager.and(&holds, &term)?;
+    }
+    Ok(holds)
 }
 
 const FULL: &str = "inferred map exceeds 256 indices or alternatives at an index";

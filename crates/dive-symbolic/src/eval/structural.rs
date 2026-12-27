@@ -169,6 +169,11 @@ pub(super) fn from_positions(
         let Some(slot) = values.get(&key) else {
             return Ok(None);
         };
+        // An integer map can store a finite set with all its guards.
+        // Leave it there instead of forcing a scalar sequence slot.
+        if matches!(slot, Value::Members(_)) {
+            return Ok(None);
+        }
         let present = conditional.get(&key).unwrap_or(&truth);
         let missing = cx.manager.not(previous)?;
         let gap = cx.manager.and(present, &missing)?;
@@ -188,6 +193,17 @@ pub(super) fn from_positions(
         len: Atom(len),
         slots,
     }))
+}
+
+/// A tuple of known length, including a set in one or more positions.
+pub(super) fn fixed(cx: &Cx<'_>, slots: Vec<Value>) -> Result<Value, Error> {
+    let mut lengths = OrderedMap::new();
+    lengths.insert(length_key(slots.len())?, cx.manager.constant(true));
+    Ok(Sequence {
+        len: Atom(lengths),
+        slots,
+    }
+    .into())
 }
 
 /// `DOMAIN sequence`: the indices `1..n` of the longest length `n`, each
@@ -383,7 +399,12 @@ pub fn tail(cx: &mut Cx<'_>, sequence: &Sequence, name: &str) -> Result<Value, E
 /// The refusal `structural sequence element that is not a scalar`, or a
 /// stop.
 pub fn append(cx: &mut Cx<'_>, sequence: &Sequence, element: &Value) -> Result<Value, Error> {
-    let element = Value::Atom(scalar(cx, element)?);
+    // A transient set-valued position can be projected directly. The
+    // layout encoder and whole-tuple operations still require scalars.
+    let element = match element {
+        Value::Members(_) if cx.model.doc.symmetry.is_none() => element.clone(),
+        _ => Value::Atom(scalar(cx, element)?),
+    };
     let mut len = OrderedMap::new();
     let mut at = OrderedMap::new();
     for (length, guard) in lengths(cx, sequence)? {
