@@ -1293,34 +1293,44 @@ the model or issues a path receipt for the unfinished query.
 ### Temporal properties within a bound
 
 `symbolic-path` also checks temporal properties, with the `WF` and `SF`
-conditions of the specification. Once no layer has a safety violation, it looks
-for a violating behavior that stays in the states at most N steps from an
-initial state, where N is the largest `--path-bound`.
+conditions of the specification. At each `--path-bound N`, once no path of
+length N or less has a safety violation, it looks for a violating behavior that
+stays in the states at most N steps from an initial state.
 
 ```sh
-dive check Queue.tla --strategy symbolic-path --path-bound 12
+dive check Queue.tla --strategy symbolic-path --path-bound 4 --path-bound 12
 ```
 
 A violation is `verdict: "liveness-violation"`, exit 13, or 12 for a finite
 prefix, with a validated trace, as in the exhaustive search. The trace can be
 longer than N, since a behavior can visit the same states more than once.
 
-If there is none, the verdict and exit code are those of the safety check, and
-`temporal_bound` gives the bound, the properties it covers and the scope
-`states-within-bound`. It means exactly this: no behavior violates one of the
-properties if each of its states can be reached in at most N steps. A behavior
-that visits any other state is not covered and can still violate one.
+The check ends at the smallest bound with a violation, so a small bound before a
+large one finds a violation near the initial states early. It is reported even if
+a deeper state violates an invariant or is a deadlock. The bounds share their
+layers. A bound can wait until the layers hold four times its states, so that one
+search answers several bounds.
+
+If no bound has a violation, the verdict and exit code are those of the safety
+check, and `temporal_bound` gives the depth N that was searched, the properties it
+covers and the scope `states-within-bound`. N is the largest bound, or the
+`--k-induction` length if that is larger. It means exactly this: no behavior
+violates one of the properties if each of its states can be reached in at most
+N steps. A behavior that visits any other state is not covered and can still
+violate one.
 
 The bound limits the states, not the length of the behavior. In Apalache,
 `--length=N` limits the behavior itself, so its loop must close within N steps.
 At the same N, `symbolic-path` covers each of those behaviors and also longer
 ones over the same states.
 
-Only the terminal row answers for the temporal properties. Its
-`completed_bounds` entries have `temporal_violation`: `unsat` once the search
-found none, and `unchecked` if the check ended first. `--k-induction` proves
-safety only, so `model_proved` stays `false` when the model has temporal
-properties. `--simulate`, `--max-error`, `SYMMETRY` and `VIEW` are refused with
+Each `completed_bounds` entry has `temporal_violation`: `unsat` if the search
+found none, `sat` if it found one, and `unchecked` if the check ended first.
+With `--k-induction` larger than the largest bound, the layers up to that length
+are searched too. A violation found only there is reported with every bound
+`unsat`.
+`--k-induction` proves safety only, so `model_proved` stays `false` when the
+model has temporal properties. `--simulate`, `--max-error`, `SYMMETRY` and `VIEW` are refused with
 temporal properties.
 
 ### Several counterexamples and samples
