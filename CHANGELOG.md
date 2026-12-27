@@ -87,6 +87,7 @@ are in git history.
 - Symbolic searches accept a function in a named record as a guard in `Next`, including a record defined in a `LET`.
 - Symbolic and compiled searches follow the enabled branches of an inline function applied in a `Next` guard, including a function selected from a record.
 - A counterexample replays when a guard selects one function of a record and computing another fails. TLC leaves the other function uncomputed.
+- `dive check` could report success, a false violation or a wrong state count when an operator argument containing a prime was used in a `LET` value, a `RECURSIVE` operator or a nested recursive definition. For example, `Op(x')` with `Op(p) == LET v == p + 1 IN x' \in 0..2 /\ v = 3` never took the step. Such an argument is now read against the successor being built where it is used, including inside `ENABLED`. Releases 0.2.0 and 0.2.1 are affected.
 
 - Symbolic and compiled searches test a Boolean guard once after the last assignment in `Next`. They could refuse a disjunction when both arms held.
 
