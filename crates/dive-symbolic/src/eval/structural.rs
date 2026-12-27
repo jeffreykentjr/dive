@@ -111,6 +111,19 @@ pub fn scalar(cx: &mut Cx<'_>, value: &Value) -> Result<Rc<Atom>, Error> {
 pub fn as_sequence(cx: &mut Cx<'_>, value: &Value) -> Result<Option<Rc<Sequence>>, Error> {
     match value {
         Value::Sequence(sequence) => Ok(Some(Rc::clone(sequence))),
+        Value::Sparse(map) => {
+            let values = map
+                .0
+                .iter()
+                .map(|(k, (_, v))| (k.clone(), v.clone()))
+                .collect();
+            let guards = map
+                .0
+                .iter()
+                .map(|(k, (g, _))| (k.clone(), g.clone()))
+                .collect();
+            Ok(from_positions(cx, &values, &guards)?.map(Rc::new))
+        }
         Value::Atom(atom) => {
             let mut len = OrderedMap::new();
             let mut slots: Vec<OrderedMap<Key, Bdd>> = Vec::new();
@@ -146,7 +159,7 @@ pub(super) fn from_positions(
     cx: &mut Cx<'_>,
     values: &OrderedMap<Key, Value>,
     conditional: &OrderedMap<Key, Bdd>,
-) -> Result<Value, Error> {
+) -> Result<Option<Sequence>, Error> {
     let mut len = OrderedMap::new();
     let mut slots = Vec::with_capacity(values.len());
     let truth = cx.manager.constant(true);
@@ -154,12 +167,14 @@ pub(super) fn from_positions(
     for index in 1..=values.len() {
         let key = length_key(index)?;
         let Some(slot) = values.get(&key) else {
-            return Err(Error::refusal("symbolic function domain"));
+            return Ok(None);
         };
         let present = conditional.get(&key).unwrap_or(&truth);
         let missing = cx.manager.not(previous)?;
         let gap = cx.manager.and(present, &missing)?;
-        require(cx.manager.is_false(&gap), "symbolic function domain")?;
+        if !cx.manager.is_false(&gap) {
+            return Ok(None);
+        }
         let absent = cx.manager.not(present)?;
         let last = cx.manager.and(previous, &absent)?;
         if !cx.manager.is_false(&last) {
@@ -169,11 +184,10 @@ pub(super) fn from_positions(
         previous = present;
     }
     len.insert(length_key(values.len())?, previous.clone());
-    Ok(Sequence {
+    Ok(Some(Sequence {
         len: Atom(len),
         slots,
-    }
-    .into())
+    }))
 }
 
 /// `DOMAIN sequence`: the indices `1..n` of the longest length `n`, each

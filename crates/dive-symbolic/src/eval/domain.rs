@@ -40,6 +40,13 @@ pub fn domain(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Error> {
             let items = function.0.keys().map(|key| (key.clone(), always.clone()));
             return Ok(Members::new(items.collect::<Vec<_>>(), Enumeration::Unique).into());
         }
+        Value::Sparse(map) => {
+            let items = map
+                .0
+                .iter()
+                .map(|(key, (present, _))| (key.clone(), present.clone()));
+            return Ok(Members::new(items, Enumeration::Unique).into());
+        }
         Value::Sequence(sequence) => return structural::domain(cx, sequence),
         Value::Atom(atom) => atom,
         _ => return Err(Error::refusal(NOT_A_FUNCTION)),

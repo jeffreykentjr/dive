@@ -1050,6 +1050,17 @@ impl Session {
         control: Option<&Arc<dyn dive_eval::HostControl>>,
     ) -> Result<(Report, Option<TraceDoc>), crate::ValidationRunError> {
         use crate::{ValidationProgress, ValidationRunError};
+        // This untrusted claim selects a replay, never its result. Even
+        // with suppressed output every argument, error site and code must
+        // match on a fresh runtime. Do not permit printing during startup.
+        let silent_assertion = matches!(
+            &doc.ending,
+            Some(crate::Ending::NextStateError { ec, endpoint })
+                if ec == "TLC_VALUE_ASSERT_FAILED" && endpoint.ordered_codes() == Some((2132, 2132))
+        ) && model.stateful_checking().is_none()
+            && model.assumptions.is_empty();
+        host.silent_assertion
+            .store(silent_assertion, Ordering::Relaxed);
         let (prefix, checks_passed) = crate::validate::validate_next_prefix_controlled(
             &model,
             host,
@@ -1090,6 +1101,8 @@ impl Session {
         let Some(state) = trace.states.last() else {
             return finish_next(refusal("Next endpoint has no state".into(), 0), None);
         };
+        host.silent_assertion
+            .store(silent_assertion, Ordering::Relaxed);
         let mut report = crate::validate::replay_next_controlled(
             &model,
             host,

@@ -50,7 +50,36 @@ invariant. The other strategies refuse action properties, and `auto` runs Core.
 A specification used as a property, `PROPERTY Abs!Spec` of an `INSTANCE` or a
 formula `Init /\ [][A]_v`, is checked the same way: its initial predicate on
 every initial state (`verdict: "property-violation"` with a one-state trace)
-and its steps as an action property.
+and its steps as an action property. If the specification also requires
+fairness or another temporal condition, the exhaustive `symbolic` search
+checks each of those conditions after the initial states and steps pass.
+It reports the configured property name once even when that property
+has several temporal conjuncts.
+
+For an abstract fairness action that sets a Boolean state predicate to
+`TRUE` and leaves the other variables of its subscript unchanged, the
+search can prove enabledness using a target outside the reachable graph.
+It checks actual occurrences separately on the graph. If a necessary
+witness is missing from the finite layout, the check refuses.
+
+For example, take the EWD998 module and configuration from the
+[pinned ring model](../../conformance/reports/perf/2026-11-21-ewd998-fair-ring.json).
+Set `EWD998` to the `specifications/ewd998` directory and
+`COMMUNITY_MODULES` to the directory containing its pinned `Functions.tla`.
+For a small run, copy the configuration to `Two.cfg` and change only
+`N = 4` to `N = 2`.
+
+```sh
+dive check "$EWD998/EWD998.tla" --config Two.cfg \
+  --library-path "$COMMUNITY_MODULES" --strategy symbolic --output json
+```
+
+This checks the three invariants, `Liveness` and the entire `TDSpec`
+refinement property. Expect 33,664 generated states, 6,876 distinct and
+depth 28. From the repository root, export both variables and run
+`python3 scripts/perf/scale/test_ewd998_cli.py` to check the two- and
+three-node counts against the published record with `target/release/dive`
+or a binary specified by `DIVE_BIN`.
 
 Temporal properties, with `WF`, `SF` and `ENABLED`, are checked by the
 exhaustive `symbolic` search of one revision without symmetry, once it has
@@ -307,8 +336,11 @@ cannot pass. `DOMAIN s` of a sequence is `1..Len(s)` in each
 state, `DOMAIN r` of a record is its field names, and `DOMAIN f` of a
 function is its set of keys. A function such as `[i \in 1..n |-> e]` can
 vary in length with the state when each entry is a scalar. The checker
-evaluates `e` under the condition that position `i` exists. A domain that
-can develop a gap still gives `symbolic function domain`. The expression `ToSet(s) == {s[i] : i \in DOMAIN s}` is
+evaluates `e` under the condition that position `i` exists. A changing
+integer domain can also have gaps. For example,
+`[k \in DOMAIN f \ {id} |-> f[k]]` removes key `id` without renumbering
+the remaining entries. If the domain is `{1, 3}`, the function has no
+value at 2 and cannot be used as a sequence. The expression `ToSet(s) == {s[i] : i \in DOMAIN s}` is
 read; `DOMAIN` of a value that is not a function is refused by name. A binder
 such as `{s[i] : i \in DOMAIN s}` reads its body only for the members its
 domain holds. A set map whose elements are sequences, such as
@@ -323,15 +355,31 @@ Boolean or model value, where TLC stops with an error. `FoldSet`,
 `Quantify` are read, and so `SumSet` and `ProductSet`. A set or function is
 folded in ascending order; where its members are not integers, only `+`, `*`,
 `\cup` or `\cap` applied to the accumulator is folded, and another operator is
-refused by name. A partial operator (`Head` or `Tail`
-Boolean or model value, where TLC stops with an error. Membership in `Seq(S)` is decided element
-by element; any other use of `Seq(S)` is refused by name. A partial operator (`Head` or `Tail`
-Boolean or model value, where TLC stops with an error. From the `TLC`
-module, `:>`, `@@`, `Assert`, `Print` and `PrintT` are read; a `:>` key or an
-`@@` domain that depends on the state is refused by name, a reached state with a failing
-`Assert` refuses as a [partial operator](#partial-operators-in-reached-states)
-does, and nothing is printed
-([D-066](../tlc-differences.md#d-066-symbolic-checks-print-nothing)). A partial operator (`Head` or `Tail`
+refused by name. Membership in `Seq(S)` is decided element by element.
+Other uses of `Seq(S)` are refused by name.
+
+The `TLC` operators `:>` and `@@` support integer keys that change
+between states. In `f @@ (i :> v)`, `f` keeps its result at `i` if the key
+already exists. In `(i :> v) @@ f`, the result at `i` is always `v`.
+You can test `DOMAIN` and read results even when some integer keys are
+absent. For a stored log, an update such as
+`f' = f @@ ((Len(f)+1) :> v)` keeps the positions contiguous.
+For a top-level variable with an inferred layout, the checker can also
+store a map with gaps. Starting with `f = <<>>`, for example, a step
+`f' = f @@ (4 :> <<>>)` leaves only key 4 present, and its result is the
+empty tuple. A later assignment `f' = (2 :> 7)` removes key 4. The
+layout holds at most 256 integer keys with up to 255 scalar results
+per key, subject to the usual inference limits. Noninteger keys in a
+changing domain still give a named refusal.
+
+`Print` and `PrintT` evaluate their arguments
+silently ([D-066](../tlc-differences.md#d-066-symbolic-checks-print-nothing)).
+When an action reaches a failing `Assert`, the checker can report
+`assertion-failure` with exit 14 and the validated trace. An assertion
+inside an invariant can instead give an invariant evaluation error.
+Unconfirmed failures keep their named refusal.
+
+A partial operator (`Head` or `Tail`
 of the empty sequence, `SubSeq` outside it, `%` by zero, a missing record
 field, a function applied outside its domain) is read where TLC reads it:
 under the conjuncts to its left, the enclosing `IF` condition, the premise
@@ -1099,6 +1147,30 @@ answered a bound, the terminal row keeps those answers in
 completed answers for steps one and two. Retrying a larger layout
 discards the previous attempt's answers. A partial run never proves
 the model or issues a path receipt for the unfinished query.
+
+To see several failures, give one bound and a positive `--max-error`.
+For example, if `Owner` names a variable or a pure state operator, run
+
+```sh
+dive check Lock.tla --strategy symbolic-path --path-bound 8 --max-error 3 --view Owner
+```
+
+This returns up to three failing paths, shortest first. Each path ends
+at its first failure. Two paths are distinct if their lengths differ or
+if `Owner` differs at any step, even when the paths end in the same state.
+Omit `--view` to compare complete states. The option affects only which
+counterexamples are shown. It does not merge states during the search.
+
+The JSON field `counterexamples` holds every independently validated trace,
+including the first one in `trace`. The verdict and exit status describe
+that first failure. The field `counterexample_count` is zero when the
+bound has no failure. The search stops at the requested count, so reaching
+the limit does not tell you how many other failures exist. An invalid
+candidate rejects the entire list.
+
+This mode checks invariants, initial properties and deadlocks. Action
+constraints and step properties currently give a named refusal. Choose a
+single check without simulation, induction, receipts or trace file options.
 
 To sample one path, add `--simulate` to a single path bound.
 

@@ -13,6 +13,10 @@ are in git history.
 - `--strategy symbolic` reports a temporal property that is a tautology, such as `([]<>P) => TRUE`, before it checks an `ASSUME` or an initial state, with exit 77. It reported a false `ASSUME` or a violated initial invariant first. With `--compat=tlc` it also reports the temporal formulas TLC refuses at start-up.
 
 - `--strategy symbolic-path` checks symmetric models with a configured finite layout and replays violations with the original process names.
+- Symbolic, compiled and bounded path checks report confirmed action assertion failures with exit 14 and an independently validated trace.
+- Symbolic fairness checking can verify an abstract Boolean update mapped to a concrete state predicate.
+
+
 - Symbolic `--recheck` reports confirmed evaluation errors for the edited model and preserves the first counterexample file.
 - Core and the symbolic strategies treat `""` and `<<>>` as the same empty sequence in `Append`, `DOMAIN`, concatenation and direct `STRING` membership.
 - The symbolic strategies read a guard that applies a function defined at the top level, such as `CanServe[e, c]`, and count a lookup in a function computed at start-up as one test.
@@ -51,6 +55,8 @@ are in git history.
 - Use `--output human` with a named symbolic strategy to read the result and validated behavior in the terminal.
 
 - Symbolic traces identify matching actions and their bound arguments on concrete steps.
+- Bounded symbolic checks can return multiple independently replayed counterexamples. Use `--max-error N` and optionally `--view NAME` to distinguish paths by their observations.
+
 - Use `dive check --strategy symbolic-path --path-bound N --simulate` to sample one validated path. Replay it with `--seed` and the reported number.
 - Symbolic checks evaluate each `CONSTRAINT` only on states that satisfy the ones before it, as TLC does. `CONSTRAINT x # 0` followed by a constraint that divides by `x` was refused.
 
@@ -61,6 +67,7 @@ are in git history.
 - Bounded symbolic paths can infer missing variable bounds when a configured `TypeInvariant` omits part of the state.
 
 - The symbolic strategies check `Graphs!IsStronglyConnected` on finite directed graphs, including an empty Cartesian product of edges.
+- Symbolic search can check a refinement property that combines initial, step and temporal conditions.
 
 - A single `--strategy symbolic` safety check with `SYMMETRY` can search one state per class for four to six interchangeable indices with one or two bits each. Counterexamples retain the original labels.
 - Symbolic searches can infer a layout from a complete assignment even when a later test in `Init` rules out every initial state.
@@ -140,6 +147,9 @@ are in git history.
 
 - Symbolic checks accept local and anonymous `SelectSeq` tests, including tests passed through an operator parameter.
 
+- A symbolic update such as `[k \in DOMAIN f \ {id} |-> f[k]]` can remove an integer key and preserve the indices that remain.
+- Symbolic checks can infer storage for an integer map with gaps, preserving absent keys as the domain changes.
+- Symbolic checks can read functions built with `:>` and `@@` when an integer key depends on the state, including a log that grows one entry at a time.
 - Symbolic checks support functions on `1..n` when `n` varies with the state, including maps that grow by one position per step.
 - Symbolic searches can infer a growing or shrinking sequence layout when a variable starts as a function on `1..n` and a step assigns a tuple.
 - Symbolic checks can build tuples from functions on `1..n`, including rows read from a matrix.

@@ -260,6 +260,8 @@ pub fn value_layout(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Error> {
         Value::FunctionSpace(_)
         | Value::PowerSet(_)
         | Value::RecordSpace(_)
+        | Value::SparseSpace(_)
+        | Value::Sparse(_)
         | Value::IntegerUpdate(_)
         | Value::Sequence(_)
         | Value::SeqSpace(_) => Err(Error::refusal("unsupported value in inferred Init layout")),
@@ -500,7 +502,7 @@ pub fn escape(
 
 /// The states no scalar field of which holds a spare bit pattern, and
 /// whose structural sequences hold their one encoding.
-fn layout_domain(cx: &mut Cx<'_>) -> Result<Bdd, Error> {
+pub(crate) fn layout_domain(cx: &mut Cx<'_>) -> Result<Bdd, Error> {
     let fields: Vec<_> = cx
         .model
         .layout
@@ -562,6 +564,9 @@ pub fn grow_layout(cx: &mut Cx<'_>, escapes: &Escapes) -> Result<Types, Error> {
 /// One bound of [`grow_layout`].
 fn grow(cx: &mut Cx<'_>, bound: &Value, keys: &[Key]) -> Result<Value, Error> {
     cx.nested(|cx| {
+        if let Value::SparseSpace(space) = bound {
+            return crate::eval::sparse::grow(space, keys);
+        }
         if let Value::RecordSpace(space) = bound {
             require(
                 keys.iter()
@@ -659,6 +664,10 @@ pub(crate) fn escape_key(cx: &Cx<'_>, path: &Path, key: &Key) -> Key {
     let mut prefix = Vec::new();
     for step in path.iter().skip(1) {
         match &bound {
+            Some(Value::SparseSpace(_)) => {
+                prefix.push(step.clone());
+                break;
+            }
             Some(Value::RecordSpace(space)) => {
                 let next = space
                     .0

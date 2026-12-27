@@ -594,3 +594,53 @@ fn a_fingerprint_failure_does_not_validate_as_the_general_class() -> TestResult 
     }
     Ok(())
 }
+
+#[test]
+fn silent_assertion_replay_checks_the_original_site_and_both_codes() -> TestResult {
+    let action = r#"Init == x=0
+Next == PrintT(x) /\ Assert(x=1, "bound") /\ x'=1"#;
+    let input = Input::new(action, "")?;
+    for options in [Options::dive(), Options::tlc()] {
+        let request = input.request(options)?;
+        let session = input.session(options);
+        assert!(matches!(
+            session.try_read(&request)?.0.validation,
+            Validation::Unsupported(_)
+        ));
+        let mut wire = request.to_json();
+        wire["ending"]["endpoint"]["stage"] = json!("next-ordered-terminal");
+        wire["ending"]["endpoint"]["reported"] = json!(2132);
+        wire["ending"]["endpoint"]["deciding"] = json!(2132);
+        let doc = TraceDoc::from_json(&wire)?;
+        assert_eq!(session.try_read(&doc)?.0.validation, Validation::Valid);
+        for (field, value) in [
+            ("/ending/ec", json!("TLC_MODULE_DIVISION_BY_ZERO")),
+            ("/ending/endpoint/reported", json!(2179)),
+            ("/ending/endpoint/deciding", json!(2179)),
+            ("/ending/endpoint/source/module", json!("Other")),
+            ("/states/0/values/x", json!(1)),
+        ] {
+            let mut bad = wire.clone();
+            *bad.pointer_mut(field).ok_or("field")? = value;
+            let wrong = TraceDoc::from_json(&bad)?;
+            assert_ne!(
+                session.try_read(&wrong)?.0.validation,
+                Validation::Valid,
+                "{field}"
+            );
+        }
+        for effect in ["PrintT(1)", "TLCSet(1,42)"] {
+            let startup = Input::new(&format!("ASSUME {effect}\n{action}"), "")?;
+            assert!(matches!(
+                startup.session(options).try_read(&doc)?.0.validation,
+                Validation::Unsupported(_)
+            ));
+        }
+        let fixed = Input::new(&action.replace("x=1,", "x=0,"), "")?;
+        assert_ne!(
+            fixed.session(options).try_read(&doc)?.0.validation,
+            Validation::Valid
+        );
+    }
+    Ok(())
+}

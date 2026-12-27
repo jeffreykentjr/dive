@@ -843,8 +843,8 @@ pub fn fcn_set(
 ///
 /// # Errors
 ///
-/// A refusal of a state-dependent domain other than an initial interval
-/// of positive integers, a nonscalar element of such a sequence, and the
+/// A refusal of a state-dependent domain with noninteger keys, a
+/// nonscalar element of a sequence with changing length, and the
 /// binder's and the body's refusals.
 pub fn fcn_cons(
     cx: &mut Cx<'_>,
@@ -883,7 +883,21 @@ pub fn fcn_cons(
     if conditional.is_empty() {
         return Ok(Function(out).into());
     }
-    super::structural::from_positions(cx, &out, &conditional)
+    if let Some(sequence) = super::structural::from_positions(cx, &out, &conditional)? {
+        return Ok(sequence.into());
+    }
+    // Deleting a key can leave holes. Preserve each position's guard
+    // so the remaining results stay at their original indices.
+    let mut sparse = crate::value::SparseFunction::default();
+    for (key, value) in out {
+        require(key.as_integer().is_some(), "symbolic function domain")?;
+        let present = conditional
+            .get(&key)
+            .cloned()
+            .unwrap_or_else(|| cx.manager.constant(true));
+        sparse.0.insert(key, (present, value));
+    }
+    Ok(Value::Sparse(std::rc::Rc::new(sparse)))
 }
 
 /// `\A` or `\E` over finite domains (`Quant`). The body is evaluated under
@@ -1038,7 +1052,7 @@ pub fn fcn_apply(
     let function = eval::eval(cx, fcn, env, assigned)?;
     if !matches!(
         function,
-        Value::Function(_) | Value::Atom(_) | Value::Sequence(_)
+        Value::Function(_) | Value::Sparse(_) | Value::Atom(_) | Value::Sequence(_)
     ) {
         return Err(Error::refusal("function application"));
     }
@@ -1054,6 +1068,9 @@ pub fn fcn_apply(
 pub fn apply_value(cx: &mut Cx<'_>, function: Value, argument: &Value) -> Result<Value, Error> {
     let function = match function {
         Value::Function(function) => function,
+        Value::Sparse(map) => {
+            return by_index(cx, argument, |cx, key| super::sparse::read(cx, &map, key));
+        }
         Value::Atom(tuples) => {
             return by_index(cx, argument, |cx, key| {
                 super::records::component(cx, &tuples, key)
