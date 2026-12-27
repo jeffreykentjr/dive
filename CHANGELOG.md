@@ -132,7 +132,7 @@ are in git history.
 - Symbolic, compiled and bounded checks could report success when a primed argument such as `x'` in `Op(x')`, or a `LET` value that contains a prime, was read inside `ENABLED`. They used the value from the enclosing step; it now refers to the successor that `ENABLED` looks for, as in TLC.
 - Symbolic checks can update a record with `EXCEPT` when a guard rules out an initial integer or model value.
 - The SMT strategy checks quantified integer predicates and actions. Trace replay independently checks linear comparisons over one integer witness.
-- The SMT strategy answers `inconclusive` (exit 3) where independent replay cannot decide the solver's counterexample, such as a deadlock of `x' \in Nat /\ x' < x` or a last state where a `CONSTRAINT` divides by zero. The second case exited 4.
+- The SMT strategy answers `inconclusive` (exit 3) where independent replay cannot decide the solver's counterexample, such as a deadlock of `x' \in Nat /\ x' < x` or a last state where a `CONSTRAINT` divides by zero or gives a number. The constraint cases exited 4.
 - Symbolic search accepts a Boolean field of a literal record as an action guard, such as `[a |-> TRUE, b |-> 2].a`.
 - `--run-dir DIR` writes each counterexample of a symbolic strategy as a TLA+ module, TLC `-tool` output, ITF and the trace `dive validate-trace` reads.
 - Symbolic checks report undefined configuration names as model errors (exit 151). Start-up diagnostics from Core respect `--exit-codes native`.

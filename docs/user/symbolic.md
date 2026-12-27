@@ -1437,8 +1437,8 @@ also needs [independent replay](traces.md#integer-quantifiers). When replay
 cannot decide an infinite bound, the result is `inconclusive`. The same
 holds for a deadlock of an action such as `x' \in Nat /\ x' < x`, which replay
 could confirm only by enumerating `Nat`, and for a counterexample that ends in
-a state where a `CONSTRAINT` cannot be evaluated. TLC stops with an error at
-these infinite sets
+a state where a `CONSTRAINT` cannot be evaluated or is not Boolean. TLC stops
+with an error at these infinite sets
 ([D-077](../tlc-differences.md#d-077-smt-decides-formulas-over-infinite-sets)).
 
 With `--prove-inductive`, dive checks that the initial states satisfy the
