@@ -60,7 +60,9 @@ For an abstract fairness action that sets a Boolean state predicate to
 `TRUE` and leaves the other variables of its subscript unchanged, the
 search can prove enabledness using a target outside the reachable graph.
 It checks actual occurrences separately on the graph. If a necessary
-witness is missing from the finite layout, the check refuses.
+witness is missing from the finite layout, the check refuses. It also
+refuses a violation whose trace replay cannot evaluate `ENABLED` of such
+an action. TLC stops with an error on these actions.
 
 The scalar form `WF_x(G /\ x' = 1)` can read other variables in the
 source guard `G`. A step may change those variables too. A direct

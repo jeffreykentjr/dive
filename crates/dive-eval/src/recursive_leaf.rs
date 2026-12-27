@@ -1,5 +1,5 @@
-//! State-level recursive operators, which temporal planning and validation
-//! treat as evaluation leaves, as TLC does.
+//! Recursive operators that temporal planning and validation treat as
+//! evaluation leaves, as TLC does.
 //!
 //! Temporal planning and the trace validator inline every non-recursive
 //! operator they meet, so that the temporal structure and each binder of a
@@ -16,12 +16,16 @@
 //! State-level binders, `LET` and recursive functions are ordinary values of
 //! that body. Admission uses semantic levels and effects, not expression shape.
 //! Its arguments are still analyzed in the caller's context; the
-//! call itself is a leaf that the core evaluator computes. Action-level
-//! recursive operators keep the named refusal.
+//! call itself is a leaf that the core evaluator computes. Planning refuses
+//! action-level recursive operators by name.
+//!
+//! The trace validator evaluates an action on a given pair of states, so it
+//! also admits action-level bodies
+//! ([`Evaluator::recursive_action_leaf`]), with the same exclusions.
 
 use std::collections::BTreeSet;
 
-use dive_ir::{Arg, DefId, DefScope, Effects, Expr, ExprId, Level, OpRef};
+use dive_ir::{Arg, BuiltinOp, DefId, DefScope, Effects, Expr, ExprId, Level, OpRef};
 
 use crate::{ConstBinding, Evaluator};
 
@@ -55,6 +59,48 @@ impl Evaluator {
     /// ```
     #[must_use]
     pub fn recursive_leaf(&self, def: DefId) -> bool {
+        self.closed_recursion(
+            def,
+            Level::State,
+            Effects::IMPURE | Effects::TEMPORAL | Effects::USES_ENABLED,
+            false,
+        )
+    }
+
+    /// Whether a call of `def`, a top-level `RECURSIVE` operator, is a
+    /// function of the step it is evaluated on: as [`Self::recursive_leaf`],
+    /// but its body may be an action, may use `ENABLED`, and may read
+    /// configured definitions and operator parameters, though `def` itself
+    /// must not be configured. The caller checks the operators it passes. Action composition is not admitted.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use dive_eval::{Evaluator, Model, Options};
+    /// let source = "---- MODULE M ----\nEXTENDS Naturals, TLC\nVARIABLE v\n\
+    ///     RECURSIVE Step(_)\nStep(k) == IF k = 0 THEN v' = v + 1 ELSE Step(k - 1)\n\
+    ///     RECURSIVE Loud(_)\nLoud(k) == IF k = 0 THEN PrintT(v') ELSE Loud(k - 1)\n====\n";
+    /// let analysis = dive_sema::analyze_source("M.tla", source, &dive_sema::Options::default());
+    /// let ir = dive_ir::lower(&analysis).expect("IR");
+    /// let (step, loud) = (ir.root_def("Step").expect("Step"), ir.root_def("Loud").expect("Loud"));
+    /// let evaluator = Evaluator::new(Model::new(Arc::new(ir)), Options::tlc()).expect("context");
+    /// assert!(evaluator.recursive_action_leaf(step));
+    /// assert!(!evaluator.recursive_action_leaf(loud));
+    /// ```
+    #[must_use]
+    pub fn recursive_action_leaf(&self, def: DefId) -> bool {
+        self.closed_recursion(
+            def,
+            Level::Action,
+            Effects::IMPURE | Effects::TEMPORAL,
+            true,
+        )
+    }
+
+    /// Whether every definition and expression `def` reaches is at most
+    /// `level`, has none of the effects in `excluded` and reads no
+    /// substitution. With `follow`, configured definitions are walked and
+    /// operator parameters admitted; without it, both are refused.
+    fn closed_recursion(&self, def: DefId, level: Level, excluded: Effects, follow: bool) -> bool {
         // Both definition and expression edges use a work list: cyclic
         // recursion and long acyclic helper chains cannot consume Rust stack.
         enum Work {
@@ -65,7 +111,11 @@ impl Evaluator {
         let Some(info) = ir.defs().get(def.index()) else {
             return false;
         };
-        if !info.recursive || info.scope != DefScope::TopLevel || info.std.is_some() {
+        if !info.recursive
+            || info.scope != DefScope::TopLevel
+            || info.std.is_some()
+            || self.redirected(def) != def
+        {
             return false;
         }
         let mut seen_defs = BTreeSet::new();
@@ -80,7 +130,12 @@ impl Evaluator {
                     let Some(info) = ir.defs().get(def.index()) else {
                         return false;
                     };
-                    if self.is_value_override(def) || self.redirected(def) != def {
+                    let target = self.redirected(def);
+                    if follow && target != def {
+                        todo.push(Work::Definition(target));
+                        continue;
+                    }
+                    if self.is_value_override(def) || target != def {
                         return false;
                     }
                     // Native definitions use their evaluator implementation,
@@ -91,11 +146,9 @@ impl Evaluator {
                         }
                         continue;
                     }
-                    if info.level > Level::State
-                        || info.params.iter().any(|p| p.arity != 0)
-                        || info
-                            .effects
-                            .intersects(Effects::IMPURE | Effects::TEMPORAL | Effects::USES_ENABLED)
+                    if info.level > level
+                        || (!follow && info.params.iter().any(|p| p.arity != 0))
+                        || info.effects.intersects(excluded)
                     {
                         return false;
                     }
@@ -109,32 +162,23 @@ impl Evaluator {
             let Some(node) = ir.nodes().get(expr.index()) else {
                 return false;
             };
-            if node.level > Level::State
-                || node
-                    .effects
-                    .intersects(Effects::IMPURE | Effects::TEMPORAL | Effects::USES_ENABLED)
-            {
+            if node.level > level || node.effects.intersects(excluded) {
                 return false;
             }
             match &node.expr {
-                Expr::Const(constant) => {
-                    if !matches!(
-                        self.constant_binding(*constant),
-                        Some(ConstBinding::Value(_))
-                    ) {
-                        return false;
+                Expr::Const(constant) => match self.constant_binding(*constant) {
+                    Some(ConstBinding::Value(_)) => {}
+                    Some(ConstBinding::Def(target)) if follow => {
+                        todo.push(Work::Definition(target));
                     }
-                }
+                    _ => return false,
+                },
                 Expr::Def(def) => todo.push(Work::Definition(*def)),
                 Expr::Apply { callee, args } => {
-                    if args.iter().any(|arg| matches!(arg, Arg::Op { .. })) {
+                    let Some(defs) = self.called(callee, args, follow) else {
                         return false;
-                    }
-                    match callee {
-                        OpRef::Def(def) => todo.push(Work::Definition(*def)),
-                        OpRef::Std(op) if pure_native(*op) => {}
-                        _ => return false,
-                    }
+                    };
+                    todo.extend(defs.into_iter().map(Work::Definition));
                 }
                 Expr::Let { defs, .. } => {
                     // Inspect even unused local definitions. Their lexical
@@ -143,8 +187,15 @@ impl Evaluator {
                 }
                 // A substituted declaration can obtain a different level or
                 // effect from its dynamic context. Static metadata cannot
-                // establish the leaf proof for that context.
-                Expr::Subst { .. } | Expr::SubstRef { .. } => return false,
+                // establish the leaf proof for that context. Composition
+                // searches an intermediate state under its own refusal.
+                Expr::Subst { .. }
+                | Expr::SubstRef { .. }
+                | Expr::Cdot(..)
+                | Expr::Builtin {
+                    op: BuiltinOp::Cdot,
+                    ..
+                } => return false,
                 // Other expressions use the core evaluator unchanged. Their
                 // semantic level/effects and all children are checked above
                 // and below, including binders and lazy function bodies.
@@ -154,6 +205,37 @@ impl Evaluator {
                 .for_each_child(|child| todo.push(Work::Expression(child)));
         }
         true
+    }
+
+    /// The definitions a call applies or passes as operators, or `None` for
+    /// one [`Self::closed_recursion`] does not admit.
+    fn called(&self, callee: &OpRef, args: &[Arg], follow: bool) -> Option<Vec<DefId>> {
+        let passed: Vec<&OpRef> = args
+            .iter()
+            .filter_map(|arg| match arg {
+                Arg::Op { op, .. } => Some(op),
+                Arg::Expr { .. } => None,
+            })
+            .collect();
+        if !follow && !passed.is_empty() {
+            return None;
+        }
+        let mut defs = Vec::new();
+        for op in std::iter::once(callee).chain(passed) {
+            match op {
+                OpRef::Def(def) => defs.push(*def),
+                OpRef::Std(op) if pure_native(*op) => {}
+                // Bound where this body, or a helper in it, is called; each
+                // such operator is checked there.
+                OpRef::Param(_) if follow => {}
+                OpRef::Const(constant) if follow => match self.constant_binding(*constant) {
+                    Some(ConstBinding::Def(target)) => defs.push(target),
+                    _ => return None,
+                },
+                _ => return None,
+            }
+        }
+        Some(defs)
     }
 }
 

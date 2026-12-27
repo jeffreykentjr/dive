@@ -20,6 +20,7 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use dive_symbolic::limits::on_engine_stack;
+use dive_symbolic::report::Ending;
 use dive_symbolic::{
     Error, Finding, Flow, InputFormat, Json, Mode, Options, Row, Session, StopReason, formats,
     pyjson, pyrepr,
@@ -28,6 +29,7 @@ use dive_symbolic::{
 use super::super::budget;
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
 use super::super::{Applies, ExportError, files, keyfile, read_and_bind, startup, validate};
+use crate::trace::{Report, Validation};
 
 /// The prefix of an exporter refusal, as `engine.py` labels its exporter.
 pub(in crate::symbolic) const FRONTEND: &str = "Dive frontend: ";
@@ -297,15 +299,23 @@ fn validated(
     finding: &Finding,
 ) -> Result<(), Error> {
     let mut trace = validate::candidate(revision, finding.trace.to_json());
-    while let Err(report) = validate::generated(revision, &mut trace, Replay::of(request.profile()))
-    {
-        if !named(&mut trace, &report) {
-            return Err(Error::Bug(format!(
-                "{}{}",
-                validate::FAILED,
-                validate::tail(&report)
-            )));
+    let failed =
+        |text: String| Error::Bug(format!("{}{}", validate::FAILED, validate::tail(&text)));
+    loop {
+        let document = validate::to_value(&trace).map_err(failed)?;
+        let replay = Replay::of(request.profile());
+        let report = validate::replay_report(revision, &document, replay, None, Some(&mut trace))
+            .map_err(failed)?;
+        let Err(text) = validate::accepted(&report) else {
+            break;
+        };
+        if named(&mut trace, &text) {
+            continue;
         }
+        return Err(match undecided(&finding.trace.ending, &report) {
+            Some(reason) => Error::refusal(reason),
+            None => failed(text),
+        });
     }
     match request.trace.as_deref() {
         Some(path) if finding.first => {
@@ -320,6 +330,33 @@ fn validated(
         }
     }
     Ok(())
+}
+
+/// Why replay neither confirms nor contradicts a temporal counterexample. The
+/// search can decide `ENABLED` by projection where the validator, which looks
+/// for a successor, cannot evaluate it. A counterexample the validator rejects
+/// and a bug the evaluator reports in itself give no reason: both remain an
+/// internal error.
+fn undecided(ending: &Ending, report: &Report) -> Option<String> {
+    let (Ending::Lasso { property, .. } | Ending::Stuttering { property }) = ending else {
+        return None;
+    };
+    let Validation::Unsupported(reason) = &report.validation else {
+        return None;
+    };
+    // Replay's own words for such a bug, and `EvalError`'s, which an `ENABLED`
+    // search passes on.
+    let bug = |text: &String| {
+        text.contains("internal evaluator error (a bug)") || text.contains("internal error: ")
+    };
+    if bug(reason) || report.notes.iter().any(bug) {
+        return None;
+    }
+    Some(format!(
+        "the search found a counterexample to {property}, and independent trace replay cannot \
+         decide it: {}",
+        validate::tail(reason)
+    ))
 }
 
 /// Adds to a lasso's `properties` the one the validator's `report` says the
@@ -371,7 +408,56 @@ pub(in crate::symbolic) fn python_path(path: &Path) -> String {
 mod tests {
     use std::path::Path;
 
-    use super::{os_error, printed, python_path};
+    use dive_symbolic::report::Ending;
+
+    use super::{os_error, printed, python_path, undecided};
+    use crate::trace::{Report, Validation};
+
+    #[test]
+    fn only_an_undecided_temporal_replay_is_a_refusal() {
+        let report = |reason: &str, notes: &[&str]| Report {
+            validation: Validation::Unsupported(reason.to_owned()),
+            notes: notes.iter().map(|&note| note.to_owned()).collect(),
+            length: 1,
+        };
+        let stuttering = Ending::Stuttering {
+            property: "Live".to_owned(),
+        };
+        let lasso = Ending::Lasso {
+            back_to: 0,
+            property: "Live".to_owned(),
+        };
+        let refusal = "unsupported temporal validation: fairness ENABLED";
+        for ending in [&stuttering, &lasso] {
+            let reason = undecided(ending, &report(refusal, &[]));
+            assert!(
+                reason.is_some_and(|text| text.contains("Live") && text.ends_with(refusal)),
+                "{ending:?}"
+            );
+        }
+        let invariant = Ending::Invariant {
+            name: "Safe".to_owned(),
+        };
+        for ending in [&invariant, &Ending::Deadlock] {
+            assert_eq!(undecided(ending, &report(refusal, &[])), None, "{ending:?}");
+        }
+        for (reason, note) in [
+            ("internal evaluator error (a bug): a slot", ""),
+            ("fairness ENABLED: internal error: a slot", ""),
+            (refusal, "internal error: a slot"),
+        ] {
+            assert_eq!(
+                undecided(&lasso, &report(reason, &[note])),
+                None,
+                "{reason}"
+            );
+        }
+        let valid = Report {
+            validation: Validation::Valid,
+            ..report(refusal, &[])
+        };
+        assert_eq!(undecided(&lasso, &valid), None);
+    }
 
     #[test]
     fn paths_print_as_pathlib_prints_them() {

@@ -480,3 +480,153 @@ Again == []<>(x = Target)
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+/// Fairness over a state predicate whose next value alone the action gives:
+/// the search decides `ENABLED` by projection, and the validator cannot
+/// evaluate it (#2521). TLC cannot either, and stops with an error.
+#[test]
+fn a_violation_replay_cannot_decide_is_refused_by_name() {
+    let directory =
+        std::env::temp_dir().join(format!("dive-undecided-fairness-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let boolean = |bound: u8| {
+        format!(
+            "VARIABLES x, y\nTypeInvariant == x \\in 0..3 /\\ y \\in 0..1\nvars == <<x, y>>\n\
+             Init == x = 0 /\\ y = 0\nNext == x < {bound} /\\ x' = x + 1 /\\ y' = y\n\
+             Done == x = 3\n\
+             Act ==\n  /\\ y = 0\n  /\\ Done' = TRUE\n  /\\ UNCHANGED <<y>>\n\
+             Prop == WF_<<y, Done>>(Act)\n"
+        )
+    };
+    let scalar = |bound: u8| {
+        format!(
+            "VARIABLE x\nTypeInvariant == x \\in 0..3\nvars == x\nInit == x = 0\n\
+             Next == x < {bound} /\\ x' = x + 1\nVal == x + 1\nAct ==\n  /\\ x < 3\n  /\\ Val' = 4\n\
+             Prop == WF_Val(Act)\n"
+        )
+    };
+    for (form, body, holds) in [
+        ("Boolean", boolean(3), true),
+        ("Boolean", boolean(2), false),
+        ("scalar", scalar(3), true),
+        ("scalar", scalar(2), false),
+    ] {
+        std::fs::write(
+            directory.join("Fair.tla"),
+            format!(
+                "---- MODULE Fair ----\nEXTENDS Integers\n{body}\
+                 Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)\n====\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            directory.join("Fair.cfg"),
+            "SPECIFICATION Spec\nINVARIANT TypeInvariant\nPROPERTY Prop\nCHECK_DEADLOCK FALSE\n",
+        )
+        .unwrap();
+        for compat_tlc in [false, true] {
+            let mut request = CheckRequest::new(
+                directory.join("Fair.tla"),
+                directory.join("Fair.cfg"),
+                Strategy::Symbolic,
+            );
+            request.compat_tlc = compat_tlc;
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+            let row = rows.pop().unwrap();
+            let expected = if holds {
+                Status::Success
+            } else {
+                Status::Unsupported
+            };
+            assert_eq!(
+                outcome,
+                Outcome::Done(expected),
+                "{form} {compat_tlc} {row:?}"
+            );
+            if !holds {
+                let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
+                assert!(
+                    reason.starts_with("the search found a counterexample to Prop"),
+                    "{form} {compat_tlc} {row:?}"
+                );
+                assert!(row.get("trace").is_none(), "{row:?}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// Definitions the cfg replaces, in the action or the initial predicate. The
+/// validator refuses a configured definition that recurs through itself, and a
+/// replaced standard operator passed to an instance. TLC reports each
+/// violation, so neither may end as an internal error.
+#[test]
+fn a_violation_beside_a_replaced_definition_is_refused_by_name() {
+    let directory =
+        std::env::temp_dir().join(format!("dive-replaced-temporal-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(
+        directory.join("Given.tla"),
+        "---- MODULE Given ----\nEXTENDS Naturals, Sequences\nCONSTANT F(_)\n\
+         Value == F(<<1, 2>>)\n====\n",
+    )
+    .unwrap();
+    let recurring = "Op(n) == n\nReplacement(n) == IF n = 0 THEN 1 ELSE Op(n - 1)\n\
+                     VARIABLE x\nInit == x = 0\nNext == x < Op(1) /\\ x' = x + 1\n";
+    let passed = "Given == INSTANCE Given WITH F <- Len\nReplacement(q) == 7\n\
+                  VARIABLE x\nInit == x = Given!Value\nNext == x' = x\n";
+    for (replaced, body, goal, holds) in [
+        ("Op", recurring, "x < 5", true),
+        ("Op", recurring, "x = 5", false),
+        ("Len", passed, "x = 7", true),
+        ("Len", passed, "x = 5", false),
+    ] {
+        std::fs::write(
+            directory.join("Replaced.tla"),
+            format!(
+                "---- MODULE Replaced ----\nEXTENDS Naturals, Sequences\n{body}\
+                 Prop == <>({goal})\n====\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            directory.join("Replaced.cfg"),
+            format!(
+                "INIT Init\nNEXT Next\nCONSTANT {replaced} <- Replacement\nPROPERTY Prop\n\
+                 CHECK_DEADLOCK FALSE\n"
+            ),
+        )
+        .unwrap();
+        for compat_tlc in [false, true] {
+            let mut request = CheckRequest::new(
+                directory.join("Replaced.tla"),
+                directory.join("Replaced.cfg"),
+                Strategy::Symbolic,
+            );
+            request.compat_tlc = compat_tlc;
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+            let row = rows.pop().unwrap();
+            let expected = if holds {
+                Status::Success
+            } else {
+                Status::Unsupported
+            };
+            assert_eq!(
+                outcome,
+                Outcome::Done(expected),
+                "{replaced} {goal} {compat_tlc} {row:?}"
+            );
+            if !holds {
+                let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
+                assert!(
+                    reason.starts_with("the search found a counterexample to Prop"),
+                    "{replaced} {compat_tlc} {row:?}"
+                );
+                assert!(row.get("trace").is_none(), "{row:?}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}

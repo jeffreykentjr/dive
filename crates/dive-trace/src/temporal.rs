@@ -492,7 +492,7 @@ impl Word<'_> {
         {
             let leaf = self.recursive_leaf(scope, *d);
             let d = self.checked_definition(*d)?;
-            // A state-level recursive leaf is an atom below, as in TLC.
+            // A recursive leaf is an atom below, as in TLC.
             if self.model.ir.def(d).std.is_none() && !ev.is_value_override(d) && !leaf {
                 let sc = self.scoped_call(scope, d, args, depth + 1, &mut 0)?;
                 return self.eval(self.model.ir.def(d).body, &sc, depth + 1);
@@ -919,12 +919,22 @@ impl Word<'_> {
         }
     }
 
-    /// Whether a call of `def` in `scope` is a state-level recursive leaf
-    /// ([`dive_eval::Evaluator::recursive_leaf`]) outside any INSTANCE
-    /// substitution: TLC leaves such a call to evaluation
+    /// Whether a call of `def` in `scope` is a recursive leaf, on a state or
+    /// a step ([`dive_eval::Evaluator::recursive_action_leaf`]), outside any
+    /// INSTANCE substitution: TLC leaves such a call to evaluation
     /// (`Liveness.astToLive`), so only its actuals carry the caller's context.
     fn recursive_leaf(&self, scope: &Scope, def: DefId) -> bool {
-        !scope.has_substitutions() && self.model.evaluator.recursive_leaf(def)
+        !scope.has_substitutions() && self.model.evaluator.recursive_action_leaf(def)
+    }
+
+    /// The level of a recursive leaf's own body. Only a proof that it is a
+    /// state predicate makes it less than an action.
+    fn leaf_level(&self, def: DefId) -> Level {
+        if self.model.evaluator.recursive_leaf(def) {
+            self.model.ir.def(def).level
+        } else {
+            Level::Action
+        }
     }
 
     fn checked_definition(&self, def: DefId) -> Result<DefId, TemporalError> {
@@ -1630,12 +1640,14 @@ impl Word<'_> {
                 if leaf {
                     // Its body reaches no substitution, so its own level is
                     // static; the actuals carry the caller's context.
-                    let mut level = ir.def(d).level;
+                    let mut level = self.leaf_level(d);
                     for arg in args {
-                        let Arg::Expr { expr: actual, .. } = arg else {
-                            return Err(TemporalError::Unsupported(
-                                "operator argument in recursive call".into(),
-                            ));
+                        let actual = match arg {
+                            Arg::Expr { expr, .. } => expr,
+                            Arg::Op { op, .. } => {
+                                self.operator_context(op, scope, depth + 1, steps)?;
+                                continue;
+                            }
                         };
                         level = level.max(self.scoped_level_mode(
                             *actual,
@@ -1662,7 +1674,7 @@ impl Word<'_> {
                 let leaf = self.recursive_leaf(scope, *d);
                 let d = self.checked_definition(*d)?;
                 if leaf {
-                    return Ok(ir.def(d).level);
+                    return Ok(self.leaf_level(d));
                 }
                 if ir.def(d).std.is_none() && !ev.is_value_override(d) {
                     let sc = self.scoped_call(scope, d, &[], depth + 1, steps)?;
@@ -2094,15 +2106,17 @@ impl Word<'_> {
                                 ev.scope_apply(&scope, d, args)
                                     .map_err(TemporalError::from)?
                             } else if leaf {
-                                // A state-level recursive operator is an
-                                // evaluation leaf; only its actuals are checked.
+                                // A recursive leaf is evaluated whole; only
+                                // its actuals are checked.
                                 for arg in args {
-                                    let Arg::Expr { expr, .. } = arg else {
-                                        return Err(TemporalError::Unsupported(
-                                            "operator argument in recursive call".into(),
-                                        ));
-                                    };
-                                    todo.push((*expr, scope.clone(), depth + 1));
+                                    match arg {
+                                        Arg::Expr { expr, .. } => {
+                                            todo.push((*expr, scope.clone(), depth + 1));
+                                        }
+                                        Arg::Op { op, .. } => {
+                                            self.operator_context(op, &scope, depth + 1, steps)?;
+                                        }
+                                    }
                                 }
                                 continue;
                             } else {

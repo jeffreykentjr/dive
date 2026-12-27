@@ -886,6 +886,13 @@ path = "conformance/corpus/except-empty-function"
 license = "MIT"
 layout = "examples-manifest"
 
+# A temporal property under a recursive Next, violated and satisfied.
+[[corpus]]
+id = "recursive-action-temporal"
+path = "conformance/corpus/recursive-action-temporal"
+license = "MIT"
+layout = "examples-manifest"
+
 # EXCEPT at an untyped model value on a record and a tuple (#2167).
 [[corpus]]
 id = "except-model-key"
