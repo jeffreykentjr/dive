@@ -235,7 +235,7 @@ pub(crate) struct CallCache {
 /// The most results [`CallCache`] holds before it starts again.
 const CALL_CACHE_ENTRIES: usize = 1 << 16;
 
-fn eval_err(what: &str) -> Error {
+pub(crate) fn eval_err(what: &str) -> Error {
     Error::eval(what)
 }
 
@@ -1703,7 +1703,7 @@ impl Machine {
                 }
                 crate::stdlib::call_ho(self, *op, &a)
             }
-            Node::Enabled { g, .. } => self.enabled(code, *g),
+            Node::Enabled { g, initial, .. } => self.enabled(code, *g, *initial),
             Node::Composition {
                 first, then, reset, ..
             } => self.composition_holds(code, *first, *then, reset),

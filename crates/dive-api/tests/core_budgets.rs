@@ -135,6 +135,14 @@ fn admission_limits_stop_as_the_reference_engine_does() {
                 assert!(core["counterexample"].is_null());
                 continue;
             }
+            if name == "EnabConstInstanceInit" {
+                // The retired reference engine refused this fixture. Its
+                // graph is that of `EnabConstInstance`, recorded below.
+                let twin = run(&spec.with_file_name("EnabConstInstance.tla"), limits);
+                assert_eq!(observed(&core), observed(&twin));
+                stopped += usize::from(core["verdict"] == "stopped");
+                continue;
+            }
             agreed::check_eq(
                 AGREED,
                 "admission_limits_stop_as_the_reference_engine_does/0",
