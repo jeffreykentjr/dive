@@ -70,6 +70,7 @@ mod options;
 mod random_relation;
 mod recursive_leaf;
 mod scope;
+mod selected;
 mod stability;
 mod startup_calls;
 mod startup_fixed;

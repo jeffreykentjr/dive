@@ -1989,8 +1989,14 @@ impl Gen<'_, '_, '_> {
         } else {
             self.st().keep_lazy()
         };
-        let f = core.eval(&mut env.clone(), &st, fcn)?;
-        let fv = match f {
+        let mut f = core.eval(&mut env.clone(), &st, fcn);
+        if !self.init {
+            f = match core.selected_body(env, &self.st(), fcn, arg, f)? {
+                Ok((inner, body)) => return self.step(body, acts, &inner),
+                Err(value) => Ok(value),
+            };
+        }
+        let fv = match f? {
             Ev::F(lf) => {
                 if let Some(v) = lf.materialized.get(core.host.cache_domain()) {
                     v
@@ -3658,7 +3664,11 @@ impl Enab {
                     control: control::ENABLED | control::KEEP_LAZY,
                     ..self.st(&s1)
                 };
-                let f = core.eval(&mut env.clone(), &st, *fcn)?;
+                let f = core.eval(&mut env.clone(), &st, *fcn);
+                let f = match core.selected_body(env, &self.st(&s1), *fcn, *arg, f)? {
+                    Ok((inner, body)) => return self.enabled(body, acts, &inner, s1),
+                    Err(value) => value,
+                };
                 let fv = match f {
                     Ev::F(lf) => {
                         if let Some(v) = lf.materialized.get(core.host.cache_domain()) {

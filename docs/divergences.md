@@ -44,6 +44,8 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Temporal formulas TLC refuses at start-up (D-048) | TLC stops before computing a state on a temporal-level `<=>` (2213) and on an action in a temporal formula outside `[]<>A` and `<>[]A` (2214), such as `<><<A>>_v` | Check the formula with its TLA+ meaning | `--compat=tlc` reports TLC's error, code and exit 255 | changing | default on Core | `temporal-startup-shapes` corpus; `crates/dive-api/tests/temporal_startup_shapes.rs` |
 | Finite predecessor function equation (D-046) | TLC reports an unbounded CHOOSE on the published LuPastry+ routing table | Construct the unique solution over the finite integer domain in predecessor order | The TLC comparison profile reports the named unbounded CHOOSE refusal | changing | default on Core | ADR 0165 and `crates/dive-api/tests/core_prefix_function.rs` |
 | Finite symbolic, compiled and occupancy safety (explicit or automatic opt-in, D-030) | Explicit state counts at termination | Core BFS | A completed symbolic search reports exact counts. Refutations report a validated witness at the shortest depth at which any violation exists; because a whole layer is checked before it is expanded, this can be another state, another invariant, or a deadlock instead of TLC's invariant, possibly at a smaller depth (`Order.tla`, #1501). Its depth can also be smaller because no deeper layer exists when it stops, while TLC and Core count the deepest level admitted before their stop (`DeepLast`, #1809). A refutation's `depth` is its counterexample's length, one more than TLC's depth when the violating state lies outside `CONSTRAINT`. Proofs are D-049. | changing evidence | opt-in | `scripts/symbolic/check_source.py` compares TLC goldens and concrete Core results; `d030_order_is_expected_divergence` in `crates/dive-cli/tests/symbolic_engine.rs` grades `Order.tla` (#1501) against the pinned TLC golden as an expected divergence and replays all three words; `crates/dive-api/tests/symbolic_violation_depth.rs` |
+| Function built inside a cached argument (Core, D-079) | A function inside an operator argument is one Boolean once a comparison has built it; otherwise its body is enumerated | Enumerate the body whatever was read before | Nominal compat keeps the same enumeration and documents the count gap | changing | default on Core | Exact `BuiltArgument` count pair (`selected-function-action`); every other observable remains required |
+| EXCEPT of a function applied as an action (Core, D-080) | The `EXCEPT` is ignored, so an entry updated to `FALSE` can still generate a successor | Read the updated entry | Nominal compat keeps the correct entry and documents the gap | changing | default on Core | Exact `ExceptApplied` count pair (`selected-function-action`); every other observable remains required |
 | Forced Boolean formals (Core and symbolic search, D-047) | A formal already forced by an earlier conjunct is read as a cached Boolean in action position; otherwise its argument is expanded | Expand the argument in action position independent of demand order | Nominal compat keeps the same expansion and documents the count gap | changing | default on Core and symbolic search | Exact ForcedFormal count pair; UnforcedFormal agrees; unrelated observables remain required |
 | Boolean recursive predicates (Core; D-029) | Action generation expands duplicate witnesses and can demand an already-unnecessary alternative | Evaluate effect-safe Boolean predicates and count emitted successors | Nominal compat retains Boolean evaluation and documents count/short-circuit gaps | changing | default on Core | Exact ActionCount/VoteProof count pairs and pinned OrError result; unrelated observables remain required |
 | Hidden successors in ENABLED (D-027) | A lazy primed read can retain the first candidate's value | Read the current candidate | Nominal TLC mode refuses nonidentity query mappings | changing | default | B2 and B4 in the Core semantic contract, `core_enabled_instance`, `lazy_query_words` |
@@ -2240,3 +2242,45 @@ pass reports `TLC_FINGERPRINT_EXCEPTION` (2147). Core reports
 registered difference is that class pair. The exit code is 75, with zero
 states generated and depth zero. See `conformance/expected-divergences.toml`
 and `crates/dive-api/tests/replaced_guard.rs`.
+
+## D-079: A function built inside a cached argument
+
+TLC evaluates the function of an action `f[a]` lazily and enumerates the body
+of a function it has not built yet. An operator argument is a cached lazy
+value, so a comparison of the argument builds the function in place, and a
+later application reads one Boolean:
+
+```tla
+Use(r) == r = r /\ r.a[1]
+Next == Use([a |-> [k \in {1, 2} |-> k = k \/ x = x]]) /\ x' = 1 - x
+```
+
+Core enumerates the body whatever was read before. With TLC's lazy-value cache
+off (`-Dtlc2.value.impl.LazyValue.off=true`), TLC gives Core's count. Following
+the cache would mean tracking which values an earlier conjunct built, as in
+D-047.
+
+| Model | TLC generated | Core generated | Distinct | Depth |
+|---|---:|---:|---:|---:|
+| `selected-function-action/specifications/SelectedFunction/BuiltArgument.cfg` | 3 | 5 | 2 | 2 |
+
+Only the generated count changes, in both profiles. See
+[the user explanation](tlc-differences.md#d-079-a-function-built-inside-a-cached-argument).
+
+## D-080: EXCEPT of a function applied as an action
+
+TLC keeps `[f EXCEPT ![i] = v]` as the unbuilt `f` with a pending update. When
+it enumerates the body as an action it does not apply the update
+(`Tool.getFcnContext`), so `[[k \in {1, 2} |-> TRUE] EXCEPT ![1] = FALSE][1]`
+holds there and is `FALSE` everywhere else. TLC can then reach states that the
+specification does not allow. Core reads the updated entry in both profiles.
+
+| Model | TLC generated | Core generated | Distinct | Depth |
+|---|---:|---:|---:|---:|
+| `selected-function-action/specifications/SelectedFunction/ExceptApplied.cfg` | 5 | 3 | 2 | 2 |
+
+The registered model reaches the same states through its other disjunct.
+Without that disjunct TLC finds 2 distinct states and Core 1. An update of
+another index changes nothing: both enumerate the body. Tests:
+`crates/dive-api/tests/core_selected_function.rs`. See
+[the user explanation](tlc-differences.md#d-080-except-of-a-function-applied-as-an-action).

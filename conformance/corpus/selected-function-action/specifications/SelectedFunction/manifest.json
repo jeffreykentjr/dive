@@ -1,0 +1,241 @@
+{
+  "sources": [
+    "docs/divergences.md#d-079-a-function-built-inside-a-cached-argument"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/SelectedFunction/RecordConstant.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/RecordConstant.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/RecordWitness.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/RecordWitness.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/Direct.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/Direct.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/NestedRecord.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/NestedRecord.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/TupleEntry.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/TupleEntry.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/NestedFunction.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/NestedFunction.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/OperatorRecord.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/OperatorRecord.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/IfRecord.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/IfRecord.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/CaseRecord.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/CaseRecord.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/LetRecord.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/LetRecord.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/LetFunction.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/LetFunction.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/Argument.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/Argument.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/ExceptOther.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/ExceptOther.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/Assigns.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/Assigns.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/UnusedIndex.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/UnusedIndex.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/FailingField.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/FailingField.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/Constant.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/Constant.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/BuiltArgument.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/BuiltArgument.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/SelectedFunction/ExceptApplied.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/SelectedFunction/ExceptApplied.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    }
+  ]
+}

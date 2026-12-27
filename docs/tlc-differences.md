@@ -138,6 +138,13 @@ reproduce TLC:
 - A formal parameter forced by an earlier conjunct is still expanded when it
   is used as an action ([D-047](#d-047-forced-boolean-formals)).
   `ForcedFormal` generates 3 states instead of TLC's 2.
+- A function inside an operator argument is enumerated as an action even after
+  a comparison of the argument
+  ([D-079](#d-079-a-function-built-inside-a-cached-argument)). `BuiltArgument`
+  generates 5 states instead of TLC's 3.
+- An action that applies `[f EXCEPT ![i] = v]` at `i` reads `v`
+  ([D-080](#d-080-except-of-a-function-applied-as-an-action)). `ExceptApplied`
+  generates 3 states instead of TLC's 5.
 - `--strategy symbolic --property-proof` refuses every projected integer
   counter under `DIVE_COMPAT=tlc` ("projected integer counter n in the TLC
   profile"), including one whose values stay within TLC's 32 bits, such as
@@ -2976,3 +2983,31 @@ TLC classifies this error as `TLC_FINGERPRINT_EXCEPTION` (2147).
 Core in both profiles reports `TLC_NESTED_EXPRESSION` (2103) with
 `tlc.verified` false and the division error in the message. When `x` is
 the only variable, `x = 1 /\ f[1]` evaluates only the selected entry.
+
+## D-079: A function built inside a cached argument
+
+```tla
+Use(r) == r = r /\ r.a[1]
+Next == Use([a |-> [k \in {1, 2} |-> k = k \/ x = x]]) /\ x' = 1 - x
+```
+
+When an action applies a Boolean function, both tools generate one successor
+for each true disjunct or witness in the function's body. In TLC the
+comparison `r = r` computes the whole function first, and `r.a[1]` is then one
+Boolean with one successor. dive generates the same successors with or without
+the comparison. From `Init == x = 0`, TLC generates 3 states and dive 5. The
+distinct states, depth and verdict are the same. `--compat=tlc` behaves the
+same way; see [compat gaps](#compat-gaps).
+
+## D-080: EXCEPT of a function applied as an action
+
+```tla
+F == [k \in {1, 2} |-> x = x]
+Next == [F EXCEPT ![1] = FALSE][1] /\ x' = 1 - x
+```
+
+The guard is `FALSE`, so no step is allowed. TLC ignores the `EXCEPT` when it
+applies the function as an action, takes the step and finds 2 distinct states
+from `Init == x = 0`. dive takes no step, in both profiles. TLC gives the right
+answer for `[F EXCEPT ![1] = FALSE][1] = TRUE`. See
+[compat gaps](#compat-gaps).

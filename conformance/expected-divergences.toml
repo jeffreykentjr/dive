@@ -684,6 +684,46 @@ generated_count_pair = { expected = 2, actual = 3 }
 justification = "Nominal compat gap (ADR 0153): the D-047 behavior under --compat=tlc. Core does not track whether an earlier conjunct forced the formal, so it emits two identical successors where TLC emits one. Only this exact generated-count pair is registered; other observables and independent trace validation remain required."
 link = "docs/tlc-differences.md#compat-gaps"
 
+[[divergence]]
+id = "d079-built-argument"
+pattern = "specifications/SelectedFunction/BuiltArgument.cfg"
+profile = "dive"
+expected_verdict = "success"
+fields = []
+generated_count_pair = { expected = 3, actual = 5 }
+justification = "D-079: a comparison builds the function inside the argument TLC has cached, so TLC reads one Boolean where Core enumerates the body. Only this generated-count pair is registered; every other observable remains required."
+link = "docs/divergences.md#d-079-a-function-built-inside-a-cached-argument"
+
+[[divergence]]
+id = "d079-built-argument-tlc"
+pattern = "specifications/SelectedFunction/BuiltArgument.cfg"
+profile = "tlc"
+expected_verdict = "success"
+fields = []
+generated_count_pair = { expected = 3, actual = 5 }
+justification = "Nominal compat gap (ADR 0153): the D-079 behavior under --compat=tlc. a comparison builds the function inside the argument TLC has cached, so TLC reads one Boolean where Core enumerates the body. Only this generated-count pair is registered; every other observable remains required."
+link = "docs/tlc-differences.md#compat-gaps"
+
+[[divergence]]
+id = "d080-except-applied"
+pattern = "specifications/SelectedFunction/ExceptApplied.cfg"
+profile = "dive"
+expected_verdict = "success"
+fields = []
+generated_count_pair = { expected = 5, actual = 3 }
+justification = "D-080: TLC ignores the EXCEPT of a function it enumerates as an action and emits a successor for an entry that is FALSE. Core reads the updated entry. Only this generated-count pair is registered; every other observable remains required."
+link = "docs/divergences.md#d-080-except-of-a-function-applied-as-an-action"
+
+[[divergence]]
+id = "d080-except-applied-tlc"
+pattern = "specifications/SelectedFunction/ExceptApplied.cfg"
+profile = "tlc"
+expected_verdict = "success"
+fields = []
+generated_count_pair = { expected = 5, actual = 3 }
+justification = "Nominal compat gap (ADR 0153): the D-080 behavior under --compat=tlc. TLC ignores the EXCEPT of a function it enumerates as an action and emits a successor for an entry that is FALSE. Core reads the updated entry. Only this generated-count pair is registered; every other observable remains required."
+link = "docs/tlc-differences.md#compat-gaps"
+
 # D-029: recursive Boolean action predicates emit successors, not duplicate witnesses.
 [[divergence]]
 id = "d029-actioncount"

@@ -3389,7 +3389,12 @@ impl Core {
 
     /// Evaluates a component no one selected, as its constructor does: for
     /// its errors, leaving a function uncomputed.
-    fn construct_uncomputed(self: &Arc<Self>, env: &Env, st: &St, e: ExprId) -> Result<()> {
+    pub(crate) fn construct_uncomputed(
+        self: &Arc<Self>,
+        env: &Env,
+        st: &St,
+        e: ExprId,
+    ) -> Result<()> {
         let _g = self.enter(e)?;
         match self.ir.expr(e) {
             Expr::Record(fields) => fields

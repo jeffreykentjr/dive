@@ -863,6 +863,8 @@ generator.
 - `f[a]` as an action over a function constructor TLC keeps lazy
   (`getFcnContext`): domains, then the argument, the domain checks, tuple
   matching, then the body is enumerated (`GNode::FcnAction`).
+  `compile_select.rs` follows `f` through selections, `LET`, arguments, `IF`,
+  `CASE` and `EXCEPT` to that constructor. Any other `f` is one Boolean guard.
 - `ACTION_CONSTRAINT`, after `CONSTRAINT`, on successors only, without the
   parent-delta skip.
 - TLC's multiplicity for `x' \in S` (section 6). The compiler classifies the

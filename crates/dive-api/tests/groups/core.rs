@@ -137,6 +137,8 @@ mod core_rules;
 mod core_sample;
 #[path = "../core_sample_level.rs"]
 mod core_sample_level;
+#[path = "../core_selected_function.rs"]
+mod core_selected_function;
 #[path = "../core_self_substitution.rs"]
 mod core_self_substitution;
 #[path = "../core_sequence_replace.rs"]
