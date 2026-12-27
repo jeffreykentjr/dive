@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline tests for kvs-large-cell.py, pasture.py, replay-fixtures.py and replay-race.py.
+"""Offline tests for the scale recipes including the two retained-proof drivers.
 
 They pin what the shell recipes these replace did: each checker's command
 line, wrappers, time limit and accepted exit codes; each replay rung's
@@ -21,6 +21,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import unittest.mock
@@ -42,6 +43,9 @@ cell = load("kvs_large_cell", "kvs-large-cell.py")
 fixtures = load("replay_fixtures", "replay-fixtures.py")
 race = load("replay_race", "replay-race.py")
 pasture = load("pasture", "pasture.py")
+with unittest.mock.patch.object(sys, "path", [str(HERE), *sys.path]):
+    portable = load("portable_induction", "portable_induction.py")
+    whole = load("whole_value_predicate", "whole_value_predicate.py")
 
 
 def quiet():
@@ -52,6 +56,83 @@ class Temp(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
+
+
+class ProofStages(Temp):
+    def setUp(self):
+        super().setUp()
+        self.args = SimpleNamespace(dive="dive", sail="sail", seconds=10, rounds=1, model=self.tmp,
+                                    f3=False, cgroup_parent=None)
+
+    def check_environment(self, command, signed):
+        self.assertEqual(command[:3], ["env", "-u", "DIVE_SYMBOLIC_PROOF_KEY"])
+        if not signed:
+            self.assertEqual(command[3], "dive")
+            return
+        key = self.tmp / "key"
+        self.assertEqual(command[3], f"DIVE_SYMBOLIC_PROOF_KEY={key}")
+        self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(key.stat().st_size, 32)
+
+    def test_finite_signed_setup_unsigned_recheck_and_failed_obligation(self):
+        stub = (self.tmp / "Transfer.tla", None, None, None, None, None)
+        with unittest.mock.patch.object(portable, "fixtures", return_value=stub):
+            panel = portable.Panel(self.args, self.tmp, "TwoPhase")
+            with self.assertRaises(FileExistsError):
+                portable.Panel(self.args, self.tmp, "TwoPhase")
+
+        def measured(cmd, cwd, seconds, group):
+            (cwd / "stderr").write_text("")
+            self.check_environment(cmd, self.tmp / "property.cfg" not in cmd)
+            if self.tmp / "wrong_carrier.cfg" in cmd:
+                return 3, 1.0, '{"proof":"inconclusive","failed_obligation":"action inventory"}', None
+            if self.tmp / "unrelated.cfg" in cmd:
+                return 3, 1.0, '{"verdict":"unsupported"}', None
+            return 0, 1.0, '{"proof":"inductive-safety"}', None
+
+        session = self.tmp / "session"
+        with unittest.mock.patch.object(portable, "measured", measured):
+            panel.sail("base", session)
+            panel.dive("property", "--verify-predicate", session / portable.CERTIFICATE, False)
+            failed = panel.rejected("wrong_carrier", session / portable.CERTIFICATE)
+            self.assertEqual(failed["failed_obligation"], "action inventory")
+            with self.assertRaises(ValueError):
+                panel.rejected("base", session / portable.CERTIFICATE)
+            with self.assertRaisesRegex(ValueError, "expected a failed certificate"):
+                panel.rejected("unrelated", session / portable.CERTIFICATE)
+
+    def test_whole_value_invariant_and_replay_exit_codes(self):
+        (self.tmp / "EmergencyCall_Model_auto.tla").write_text("")
+        issued = []
+
+        def measured(cmd, cwd, seconds, group):
+            sail = "sail" in cmd
+            self.check_environment(cmd, sail)
+            if "validate-trace" in cmd:
+                path = cmd[cmd.index("--trace") + 1]
+                valid = len(json.loads(path.read_text())["states"]) == 7
+                return (0 if valid else 1), 1.0, json.dumps({"result": "valid" if valid else "invalid"}), None
+            session = self.tmp / "session"
+            config = cmd[cmd.index("--config") + 1]
+            if config.name == "added.cfg":
+                issued.append("sail" if sail else "dive")
+                violation = {"verdict": "invariant-violation", "trace_validated": True,
+                             "ending": {"name": "F1"}, "trace": {"states": list(range(7))}}
+                return (1 if sail else 12), 1.0, json.dumps(violation), None
+            if sail and not session.exists():
+                session.mkdir()
+                (session / "sail-symbolic-predicate-v1.json").write_text("{}")
+            elif sail or "--verify-predicate" in cmd:
+                return 0, 1.0, json.dumps({"proof": "inductive-safety", "authorized_closure": sail}), None
+            counts = {"verdict": "success", "encoding": "whole-values", "initial": 1,
+                      "distinct": 49_911_672_768, "generated": 328_063_574_184, "depth": 44}
+            return 0, 1.0, json.dumps(counts), None
+
+        with unittest.mock.patch.object(whole, "measured", measured), contextlib.redirect_stdout(io.StringIO()):
+            result = whole.benchmark(self.args, self.tmp)
+        self.assertEqual(issued, ["dive", "sail"])
+        self.assertEqual(result["added_F1"]["cold"]["exit"], 12)
+        self.assertEqual(result["added_F1"]["sail"]["exit"], 1)
 
 
 class Cell(Temp):

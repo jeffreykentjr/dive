@@ -1517,3 +1517,83 @@ fields = []
 error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTED_EXPRESSION" }
 justification = "D-074 covers only the diagnostic class of the initial function guard failure. Both tools stop on division by zero with exit 75 before generating a state."
 link = "docs/tlc-differences.md#d-074-initial-function-guard-errors"
+
+# D-027. A second ENABLED candidate has a different hidden successor.
+# The pinned oracle omits its counts on an initial invariant violation.
+
+[[divergence]]
+id = "d027-hidden-remove-two"
+pattern = "specifications/hidden_remove_two/CallbackEnabled.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 12, actual = 0 }
+error_class_pair = { expected = "TLC_INVARIANT_VIOLATED_INITIAL", actual = "TLC_SUCCESS" }
+fields = ["verdict", "violated_property", "counts.distinct_states", "counts.states_generated", "counts.depth", "trace.length", "trace.ending"]
+justification = "D-027. The second candidate removes 2 and leaves <<1, 3>>. TLC reuses the cut from the first candidate. Inv holds throughout the single-state loop (2 generated, 1 distinct, depth 1)."
+link = "docs/divergences.md#d-027-hidden-successors-in-enabled"
+
+[[divergence]]
+id = "d027-delayed-helper-remove-two"
+pattern = "specifications/delayed_helper_remove_two/CallbackEnabled.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 12, actual = 0 }
+error_class_pair = { expected = "TLC_INVARIANT_VIOLATED_INITIAL", actual = "TLC_SUCCESS" }
+fields = ["verdict", "violated_property", "counts.distinct_states", "counts.states_generated", "counts.depth", "trace.length", "trace.ending"]
+justification = "D-027. The second candidate removes 2 and leaves <<1, 3>>. TLC reuses the cut from the first candidate. Inv holds throughout the single-state loop (2 generated, 1 distinct, depth 1)."
+link = "docs/divergences.md#d-027-hidden-successors-in-enabled"
+
+[[divergence]]
+id = "d027-delayed-let-remove-two"
+pattern = "specifications/delayed_let_remove_two/CallbackEnabled.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 12, actual = 0 }
+error_class_pair = { expected = "TLC_INVARIANT_VIOLATED_INITIAL", actual = "TLC_SUCCESS" }
+fields = ["verdict", "violated_property", "counts.distinct_states", "counts.states_generated", "counts.depth", "trace.length", "trace.ending"]
+justification = "D-027. The second candidate removes 2 and leaves <<1, 3>>. TLC reuses the cut from the first candidate. Inv holds throughout the single-state loop (2 generated, 1 distinct, depth 1)."
+link = "docs/divergences.md#d-027-hidden-successors-in-enabled"
+
+[[divergence]]
+id = "d027-delayed-let-sibling-or"
+pattern = "specifications/delayed_let_sibling_or/CallbackEnabled.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 12, actual = 0 }
+error_class_pair = { expected = "TLC_INVARIANT_VIOLATED_INITIAL", actual = "TLC_SUCCESS" }
+fields = ["verdict", "violated_property", "counts.distinct_states", "counts.states_generated", "counts.depth", "trace.length", "trace.ending"]
+justification = "D-027. The second candidate removes 2 and leaves <<1, 3>>. TLC reuses the cut from the first candidate. Inv holds throughout the single-state loop (2 generated, 1 distinct, depth 1)."
+link = "docs/divergences.md#d-027-hidden-successors-in-enabled"
+
+[[divergence]]
+id = "d027-leading-helper-remove-two"
+pattern = "specifications/leading_helper_remove_two/CallbackEnabled.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 12, actual = 0 }
+error_class_pair = { expected = "TLC_INVARIANT_VIOLATED_INITIAL", actual = "TLC_SUCCESS" }
+fields = ["verdict", "violated_property", "counts.distinct_states", "counts.states_generated", "counts.depth", "trace.length", "trace.ending"]
+justification = "D-027. The second candidate removes 2 and leaves <<1, 3>>. TLC reuses the cut from the first candidate. Inv holds throughout the single-state loop (2 generated, 1 distinct, depth 1)."
+link = "docs/divergences.md#d-027-hidden-successors-in-enabled"
+
+[[divergence]]
+id = "d027-delayed-let-remove-two-inverse"
+pattern = "specifications/delayed_let_remove_two_inverse/CallbackEnabled.cfg"
+profile = "dive"
+expected_verdict = "safety-violation"
+exit_code_pair = { expected = 0, actual = 12 }
+error_class_pair = { expected = "TLC_SUCCESS", actual = "TLC_INVARIANT_VIOLATED_INITIAL" }
+fields = ["verdict", "counts.distinct_states", "counts.states_generated", "counts.depth", "trace.length", "trace.ending"]
+justification = "D-027. The second candidate removes 2 and leaves <<1, 3>>. TLC reuses the cut from the first candidate. The inverse invariant Inv fails initially (one state, depth 1), with independent replay."
+link = "docs/divergences.md#d-027-hidden-successors-in-enabled"
+
+[[divergence]]
+id = "d027-leading-helper-remove-two-inverse"
+pattern = "specifications/leading_helper_remove_two_inverse/CallbackEnabled.cfg"
+profile = "dive"
+expected_verdict = "safety-violation"
+exit_code_pair = { expected = 0, actual = 12 }
+error_class_pair = { expected = "TLC_SUCCESS", actual = "TLC_INVARIANT_VIOLATED_INITIAL" }
+fields = ["verdict", "counts.distinct_states", "counts.states_generated", "counts.depth", "trace.length", "trace.ending"]
+justification = "D-027. The second candidate removes 2 and leaves <<1, 3>>. TLC reuses the cut from the first candidate. The inverse invariant Inv fails initially (one state, depth 1), with independent replay."
+link = "docs/divergences.md#d-027-hidden-successors-in-enabled"

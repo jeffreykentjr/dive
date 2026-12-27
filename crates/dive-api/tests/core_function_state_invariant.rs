@@ -1,4 +1,4 @@
-//! Invariant evaluation errors over function-, sequence- and record-valued
+//! Invariant evaluation errors over function-, sequence-, record- and set-valued
 //! states keep their independently proved identity (#1769).
 #![allow(clippy::expect_used, reason = "pinned corpus and golden fixtures")]
 
@@ -40,12 +40,13 @@ fn check(name: &str, compat_tlc: bool, workers: usize) -> dive_api::CheckReport 
 }
 
 #[test]
-fn function_valued_states_report_the_golden_invariant_error_with_a_validated_word() {
+fn bounded_states_report_the_golden_invariant_error_with_a_validated_word() {
     for name in [
         "FcnStateIndex",
         "SeqStateIndex",
         "NestedFcnState",
         "RecordOfFcnState",
+        "SetStateIndex",
     ] {
         let golden = golden(name);
         let result = &golden["result"];
@@ -109,17 +110,18 @@ fn function_valued_states_report_the_golden_invariant_error_with_a_validated_wor
 }
 
 #[test]
-fn a_set_valued_state_still_refuses_the_invariant_error_by_name() {
-    let golden = golden("SetStateIndex");
-    assert_eq!(golden["result"]["verdict"], "evaluation-error");
-    for compat_tlc in [false, true] {
-        let report = check("SetStateIndex", compat_tlc, 1).to_json();
-        assert_eq!(report["verdict"], "unsupported", "{report:#}");
-        assert!(
-            report["message"].as_str().is_some_and(|message| message
-                .contains("bounded tuple, record or scalar-domain function fields")),
-            "{report:#}"
-        );
-        assert!(report["counterexample"].is_null());
-    }
+fn changing_a_stored_set_member_breaks_the_error_word() {
+    let name = "SetStateIndex";
+    let path = source(name);
+    let model = SpecModel::load(&path, &path.with_extension("cfg"), &TraceOptions::default())
+        .expect("model");
+    let report = check(name, false, 1).to_json();
+    let mut word = TraceDoc::from_json(&report["counterexample"]["trace"]).expect("error word");
+    // Both sets make CHOOSE fail at x = 2. Only one is unchanged by Next.
+    word.states[2].insert("s".into(), serde_json::json!({"set": [0]}));
+    let (proof, class) = model
+        .invariant_error_class(&word, None)
+        .expect("independent replay");
+    assert_ne!(proof.validation, Validation::Valid);
+    assert!(class.is_none());
 }

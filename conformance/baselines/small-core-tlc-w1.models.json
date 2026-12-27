@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_run_id": "20261217T151807721-dive-small",
+  "source_run_id": "20261226T041123243-dive-small",
   "implementation": "dive",
   "profile": "tlc",
   "engine": "core",
@@ -207,7 +207,7 @@
     "function-state-invariant-errors:specifications/NestedFcnState/NestedFcnState.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"evaluation-error","verdict_code":2111,"error_class":"TLC_INVARIANT_EVALUATION_FAILED","exit_code":76,"distinct_states":3,"states_generated":3,"depth":3}]},
     "function-state-invariant-errors:specifications/RecordOfFcnState/RecordOfFcnState.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"evaluation-error","verdict_code":2111,"error_class":"TLC_INVARIANT_EVALUATION_FAILED","exit_code":76,"distinct_states":3,"states_generated":3,"depth":3}]},
     "function-state-invariant-errors:specifications/SeqStateIndex/SeqStateIndex.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"evaluation-error","verdict_code":2111,"error_class":"TLC_INVARIANT_EVALUATION_FAILED","exit_code":76,"distinct_states":3,"states_generated":3,"depth":3}]},
-    "function-state-invariant-errors:specifications/SetStateIndex/SetStateIndex.cfg": {"outcome":"unsupported","runs":[{"workers":1}]},
+    "function-state-invariant-errors:specifications/SetStateIndex/SetStateIndex.cfg": {"outcome":"agree","runs":[{"workers":1,"verdict":"evaluation-error","verdict_code":2111,"error_class":"TLC_INVARIANT_EVALUATION_FAILED","exit_code":76,"distinct_states":3,"states_generated":3,"depth":3}]},
     "init-error-order:specifications/IeoScalarApply/IeoScalarApply.cfg": {"outcome":"expected-divergence","runs":[{"workers":1,"verdict":"evaluation-error","verdict_code":2103,"error_class":"TLC_NESTED_EXPRESSION","exit_code":75,"distinct_states":1,"states_generated":1,"depth":1}]},
     "init-error-order:specifications/IeoTupleErr/IeoTupleErr.cfg": {"outcome":"expected-divergence","runs":[{"workers":1,"verdict":"evaluation-error","verdict_code":2103,"error_class":"TLC_NESTED_EXPRESSION","exit_code":75,"distinct_states":1,"states_generated":1,"depth":1}]},
     "init-error-order:specifications/IeoTupleErr3/IeoTupleErr3.cfg": {"outcome":"expected-divergence","runs":[{"workers":1,"verdict":"evaluation-error","verdict_code":2103,"error_class":"TLC_NESTED_EXPRESSION","exit_code":75,"distinct_states":1,"states_generated":1,"depth":1}]},

@@ -11,6 +11,7 @@
 //! | [`enabled`] | `ENABLED` |
 //! | [`folds`] | folds over sets, functions, sequences and bags |
 //! | [`graphs`] | directed strong connectivity |
+//! | [`node_connectivity`] | connectivity determined by the node set |
 //! | [`instances`] | `Subst`, `SubstRef`, `Selected` (`INSTANCE`) |
 //! | [`recursion`] | `RecFcn` |
 //! | [`sets`] | `UNION`, `IsFiniteSet` |
@@ -21,6 +22,7 @@ pub(crate) mod enabled;
 mod folds;
 mod graphs;
 mod instances;
+mod node_connectivity;
 mod recursion;
 pub(crate) mod sets;
 mod tlc;
@@ -63,6 +65,7 @@ pub(super) fn std_op(
     assigned: &Assigned,
 ) -> Taken {
     folds::std_op(cx, op, args, env, assigned)
+        .or_else(|| node_connectivity::std_op(cx, op, args, env, assigned))
         .or_else(|| graphs::std_op(cx, op, args, env, assigned))
         .or_else(|| sets::std_op(cx, op, args, env, assigned))
         .or_else(|| tlc::std_op(cx, op, args, env, assigned))

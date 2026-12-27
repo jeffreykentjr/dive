@@ -216,13 +216,33 @@ scripts/perf/release/records/gains.py y2 <rust-record>
 ```
 
 The chain runs the in-process engine. `--only ID,...` selects rows, `--threads`
-overrides the thread counts and `--wait FILE` starts after another chain. The
-AsyncRaft rows have no command and are skipped with their `rust_pending`
+overrides the thread counts and `--wait FILE` starts after another chain.
+The TCommit occupancy rows run at one thread only. They check the pinned
+module and configuration digests, population count, labeled counts and depth.
+The configuration generator numbers the managers from `r1` through the
+requested size. To run just the smallest example, use
+`scripts/perf/release/node/chains.py y2 --only tcommit-3-occupancy OUT`.
+
+The three `proof-tcommit-million-*` rows check induction with a million
+explicitly named managers. The direct row constructs a support predicate.
+The two retained rows recheck the archived three-manager predicate against
+the original configuration and one with the added `NoWorkingCommit`
+invariant. The driver checks the predicate and input digests before timing
+the CLI. These rows require the specified invariants and an inductive proof
+without exploration counts or a trace.
+
+The AsyncRaft rows have no command and are skipped with their `rust_pending`
 reason. The EmergencyCall, I3DP and Scimitar sources are cloned at their pinned
 commits on first use. `gains.py y2 --python RECORD` compares with a committed
 Python-engine record instead of the manifest's baseline. `node/y2run.py` documents the statuses and the rest of the
 environment. `y2record.py` writes the record even when a run failed, and exits 1
 unless every run is ok or skipped.
+
+Give each invocation a fresh output directory. To combine selections, pass
+all their directories to `y2record.py`. They must agree on the source,
+manifest, host configuration, checker binary, shared helper binaries and
+timeout factor. The record keeps all the commands. A requested result
+missing from the logs is marked `incomplete` and makes the builder exit 1.
 
 `records/gains.py` renders the ledger tables of
 `docs/developer/release-0.3-gains.md` from records: `replay` for the dive-bdd

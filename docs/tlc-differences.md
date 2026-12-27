@@ -1661,6 +1661,23 @@ result, while a violation proven at a completed level before the ceiling is
 still reported. TLC has no such ceiling for liveness checking. See
 [state and depth budgets](user/checking.md#state-and-depth-budgets).
 
+## D-027: Hidden successors in ENABLED
+
+Consider an action inside an instance that first chooses `a' \in {1, 2}`,
+then removes the chosen value from `<<1, 2, 3>>` and requires `<<1, 3>>`.
+For `ENABLED Step(a')` the second choice works. If the instance renames
+`a`, TLC can reuse the first choice when reading the parameter again.
+It then reports that no choice works. A local `LET Cut == a'` can have
+the same effect.
+
+By default Core and the symbolic strategies use the candidate being
+tested. This can either reveal an initial invariant violation or remove
+one, depending on whether the invariant requires the action to be
+disabled or enabled. See the [seven cases](divergences.md#d-027-hidden-successors-in-enabled).
+The check requires a closed action with distinct variables and a single
+consistent mapping. `--compat=tlc` refuses a nonidentity instance mapping
+under `ENABLED`. Trace validation checks each profile's own answer.
+
 ## D-028: Canonical finite sets
 
 dive builds finite set literals and mapped sets as mathematical sets:

@@ -1,4 +1,4 @@
-//! Folds over sets, functions and sequences, and `Quantify`.
+//! Folds over sets, functions and sequences, `Quantify` and sequence searches.
 //!
 //! A set or a function is folded in ascending order of its members or
 //! arguments, as TLC folds it. Where they are not all integers the engine
@@ -14,7 +14,7 @@ use crate::eval::{self, numeric, sequences, structural};
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::pyrepr::Key;
-use crate::value::{Members, Value};
+use crate::value::{Atom, Members, Value};
 
 /// The reason a fold whose order TLC's rule decides is refused with.
 const ORDER: &str = "fold in an order over members that are not integers";
@@ -55,6 +55,10 @@ pub(super) fn std_op(
             StdOp::SequencesExtFoldRight,
             [O { op, .. }, E { expr: sequence, .. }, E { expr: base, .. }],
         ) => fold.sequence(cx, op, *base, *sequence, false),
+        (
+            search @ (StdOp::SequencesExtSelectInSeq | StdOp::SequencesExtSelectLastInSeq),
+            [E { expr, .. }, O { op, .. }],
+        ) => fold.position(cx, *expr, op, search == StdOp::SequencesExtSelectLastInSeq),
         (StdOp::FiniteSetsExtQuantify, [E { expr: set, .. }, O { op, .. }]) => {
             fold.quantify(cx, *set, op)
         }
@@ -272,6 +276,70 @@ impl Fold<'_> {
             });
         }
         result.ok_or_else(|| Error::refusal("fold over a value that is not a sequence"))
+    }
+
+    /// A sequence search tests each position only while it is in the
+    /// domain and no earlier position in the requested order has matched.
+    /// Zero is the result for an empty sequence or an unsuccessful search.
+    fn position(
+        &mut self,
+        cx: &mut Cx<'_>,
+        expr: ExprId,
+        op: &OpRef,
+        last: bool,
+    ) -> Result<Value, Error> {
+        let value = self.eval(cx, expr)?;
+        let value = eval::records::tuple_of(cx, value)?;
+        let Some(sequence) = structural::as_sequence(cx, &value)? else {
+            let name = if last {
+                "SelectLastInSeq"
+            } else {
+                "SelectInSeq"
+            };
+            return Err(Error::refusal(format!("sequence operand for {name}")));
+        };
+        let Value::Members(positions) = structural::domain(cx, &sequence)? else {
+            return Err(Error::Bug("a sequence domain is not a set".to_owned()));
+        };
+        require(
+            positions.items.len() <= sequences::SEQUENCE_LIMIT,
+            "sequence search exceeds 16384 positions",
+        )?;
+        let mut remaining = cx.manager.constant(true);
+        let mut out = Atom::default();
+        let mut order = positions.items.iter().enumerate();
+        while let Some((index, (key, present))) = if last {
+            order.next_back()
+        } else {
+            order.next()
+        } {
+            let active = cx.manager.and(&remaining, present)?;
+            if cx.manager.is_false(&active) {
+                continue;
+            }
+            let Some(slot) = sequence.slots.get(index) else {
+                return Err(Error::Bug(
+                    "a sequence position outside its slots".to_owned(),
+                ));
+            };
+            let matched = ops::narrowed(cx, &active, |cx| {
+                let answer = self.apply(cx, op, vec![slot.clone()])?;
+                crate::dialect::boolean(cx, &answer)
+            })?;
+            let selected = cx.manager.and(&active, &matched)?;
+            if !cx.manager.is_false(&selected) {
+                let rest = cx.manager.not(&selected)?;
+                remaining = cx.manager.and(&remaining, &rest)?;
+                out.0.insert(key.clone(), selected);
+                if cx.manager.is_false(&remaining) {
+                    break;
+                }
+            }
+        }
+        if !cx.manager.is_false(&remaining) {
+            out.0.insert(Key::Int(0), remaining);
+        }
+        Ok(out.into())
     }
 
     /// `Quantify(S, P)`: how many members pass the test.

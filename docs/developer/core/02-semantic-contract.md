@@ -565,24 +565,19 @@ count.**
 
 ## 3a. Where the default profile does better than TLC
 
-**Owner direction, 2026-10-26.** Where TLC returns a result that TLA+
-semantics would not, such as a stale cached value, the default profile does the
-semantically correct thing. `--compat=tlc` reproduces TLC. This applies
-ADR 0010: the improvement is result-changing, and the owner has approved it as
-the default.
+The default uses the current candidate when evaluating a hidden primed
+read. ADR 0153 permits a named refusal in the nominal compatibility
+profile. Independent replay keeps the pinned answers for that profile.
 
 | Rule | TLC behavior | Default-profile behavior | Divergence |
 |---|---|---|---|
-| B2 | Reuses a cached lazy value when only hidden `INSTANCE` variables changed | Reuse only when all inputs are unchanged | to register as D-027 with the implementing PR |
-| B4 | One `LET` binding kept across hidden-choice candidates | Per-candidate evaluation where the value depends on primed variables | same entry as B2, or its own, decided when implemented |
+| B2 | Reuses a cached lazy value when only hidden `INSTANCE` variables changed | Reuse only when all inputs are unchanged | [D-027](../../divergences.md#d-027-hidden-successors-in-enabled) |
+| B4 | One `LET` binding kept across hidden-choice candidates | Read a primed binding in its candidate | D-027 |
 
-The current reference engine reproduces both behaviors in both profiles. The
-affected controls in `conformance/corpus/lazy-enabled-cache/` and
-`lazy-query-lifetimes/` therefore change their default-profile result. The
-implementing PR adds:
-- their expected-divergence entries;
-- the D-entry, in `docs/divergences.md` and `docs/tlc-differences.md`;
-- tests in both profiles.
+The default differs on seven controls in `lazy-enabled-cache` and
+`lazy-query-lifetimes`. The registry names each one. The Core and
+symbolic instance suites check the two profiles. The independent
+validator checks genuine and forged words through both transports.
 
 Further candidates are added to this table with evidence. A behavior is a
 candidate only if it differs from the TLA+ semantics, not merely from another

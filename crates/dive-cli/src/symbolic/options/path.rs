@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use dive_api::symbolic::{CheckRequest, Flags, PathReceipt};
+use dive_api::symbolic::{CheckRequest, Flags, Guidance, PathReceipt};
 
 use super::{Argument, Family};
 
@@ -12,6 +12,7 @@ pub(in super::super) struct Path {
     write_receipt: Option<PathBuf>,
     verify_receipt: Option<PathBuf>,
     pub solver: Option<PathBuf>,
+    guidance: Guidance,
 }
 
 impl Path {
@@ -31,6 +32,16 @@ impl Family for Path {
             "--k-induction" => {
                 flags.k_induction = Some(super::super::int(key, argument.value()?)?);
             }
+            "--transition-filter" | "--invariant-filter" => {
+                let pattern = argument.value()?;
+                if key == "--transition-filter" {
+                    self.guidance.set_transition(pattern)
+                } else {
+                    self.guidance.set_invariant(pattern)
+                }
+                .map_err(|err| err.to_string())?;
+                flags.guided = self.guidance.active();
+            }
             "--solver" => {
                 self.solver = Some(PathBuf::from(argument.value()?));
                 flags.solver = true;
@@ -48,5 +59,7 @@ impl Family for Path {
         Ok(true)
     }
 
-    fn apply(self, _: &Flags, _: &mut CheckRequest) {}
+    fn apply(self, _: &Flags, request: &mut CheckRequest) {
+        request.guidance = self.guidance;
+    }
 }

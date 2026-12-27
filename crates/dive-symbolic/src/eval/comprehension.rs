@@ -76,6 +76,17 @@ pub fn read_or_defer(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Option<Value>, Error> {
+    // An action may bind the successor before it first reads a
+    // primed argument or LET. Force the variable against that branch's
+    // assignments. An actual read before the assignment still refuses.
+    if cx.action_formula
+        && !cx.model.reading_init
+        && !cx.model.priming
+        && let Expr::Var { var, primed: true } = cx.ir.expr(body)
+        && !assigned.contains_key(var)
+    {
+        return Ok(None);
+    }
     let checkpoint = Checkpoint::new(cx);
     // This speculative read only asks for a value. Walking every arm here
     // can unroll recursion past its base case before a comparison gets the

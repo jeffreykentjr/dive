@@ -152,6 +152,7 @@ fn run_check(
     let rows = &mut |row: &Row| {
         let mut row = row.clone();
         describe(&mut row, request, started.elapsed().as_secs_f64());
+        request.guidance.describe(&mut row);
         row.insert("profile", profile);
         hide_view_obligation(&mut row);
         if !not_applied.is_empty() {

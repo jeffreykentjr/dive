@@ -167,10 +167,6 @@ different domain can give the refusal `function domain mismatch`.
 from states the search never reaches, as CoffeeCan's
 `[can EXCEPT !.black = @ + 1, !.white = @ - 2]` does from `black = 5,
 white = 2` while every reachable can holds at most `MaxBeanCount` beans. It
-records the states the step leaves from and refuses with `reachable source
-emits an assignment outside finite layout` only when it reaches one that its
-`CONSTRAINT` admits. `--prove-inductive` and `--verify-predicate` refuse the
-same way when the predicate holds such a state. The occupancy and
 records the states the step leaves from. When it reaches one that its
 `CONSTRAINT` admits, it searches again over an inferred layout, so a state
 that breaks the invariant is reported as its violation with a trace;
@@ -205,6 +201,13 @@ if two counters always agree, an update enabled only when they differ
 does not widen the layout. Every retry checks the model again from
 `Init`. Induction and compiled checks can add values from other sources.
 
+The default profile recognizes an empty Cartesian product or record
+set in `Init` when its factors are set literals and one is empty.
+For example, `x \in ({1, TRUE} \X {})` assigns no values to `x`, while
+`SUBSET ({1, TRUE} \X {})` contains the empty set. Every member expression
+must still evaluate. The compiled strategy needs at least one state bit,
+so it can refuse a layout whose only value is the empty set.
+
 A bound may read variables bounded earlier in the invariant, as in
 `n \in 0..N /\ m \in 0..n` or `rcvd \in [Proc -> 0..(sent + failed)]`.
 The layout then holds every value the bound gives for any values of those
@@ -215,6 +218,21 @@ by name.
 Intervals whose ends depend on the state, such as `0..n`, may appear in
 invariants, Init and actions.
 
+A model value such as `A_1` has type `A`. It can be compared with `A_2` or
+an untyped model value such as `none`. Comparing it with `B_1`, a string
+or an integer is refused by name. Membership of a typed model value in a
+literal set such as `{A_1, A_2}` checks the elements in order. For example,
+`<<A_1>> \in {<<A_1>>, <<1>>}` matches the first tuple. All the elements
+must still be defined. A constructed set can hide the kind
+of its members, for example when a Cartesian product is empty. Such a test
+can be refused even when the answer is false.
+
+For a bounded sequence, `SortSeq(s, Less)` inserts each element into
+the sorted prefix. The comparison can read the state or close over a
+local value. For example, `SortSeq(<<x, 0, 2>>, LAMBDA a, b : a < b)`
+equals `<<0, x, 2>>` for `x` in `0..2`. A strict comparison preserves
+the input order of equal elements.
+
 Supported state values are integers, strings, model values, records and
 tuples over them, subsets and functions with a fixed finite domain. A record
 can also hold functions and sets, as in `[slots : [0..3 -> V], readers :
@@ -224,15 +242,27 @@ inside a set, or as a function argument, is refused by name. A
 sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
 v]` or a member of `[1..n -> S]`, with `[i \in 1..0 |-> v] = <<>>`; a function
 on another domain compared with a tuple is refused as `mixed-type equality`.
+
+The `SequencesExt` operators `SelectInSeq(s, P)` and `SelectLastInSeq(s, P)`
+return the first and last positions where `P` holds. Positions start at 1.
+Both return 0 when no element matches. Each search stops on its first
+match in the chosen direction, so a later predicate call need not be
+defined. The predicate may depend on state or capture a local value.
+
 A function on `1..n` is also a tuple when tested for membership in
 a finite set of tuples. For example, `[i \in 1..2 |-> x] \in (S \X S)`
 tests whether both components belong to `S`. If a factor is empty in the
 current state, the product is empty there. With `--compat=tlc` the checker
 can still encounter a comparison error in an earlier factor.
-`Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o` and
-`SelectSeq` with a defined test operator, and `SequencesExt`'s `IsPrefix`,
-work on sequences the layout bounds, also when the sequence depends on the state; a test that reads the
-state is refused by name. `DOMAIN s` of a sequence is `1..Len(s)` in each
+`Append`, `Len`, `Head`, `Tail`, `SubSeq`, `\o`, `SelectSeq` and
+`SequencesExt`'s `IsPrefix` and `Contains` work on bounded sequences,
+including sequences that change with the state.
+`SelectSeq(q, LAMBDA n : n /= k)` reads `k` where the test is defined,
+even through an operator parameter. A local `LET` operator can also serve
+as the test. A test whose result depends on the state is refused by name.
+`Contains(s, x)` checks for an element equal to `x`, stopping at the first
+match. It still evaluates both arguments, so `Contains(<<1, 1 \div 0>>, 1)`
+cannot pass. `DOMAIN s` of a sequence is `1..Len(s)` in each
 state, `DOMAIN r` of a record is its field names, and `DOMAIN f` of a
 function is its fixed domain, so `ToSet(s) == {s[i] : i \in DOMAIN s}` is
 read; `DOMAIN` of a value that is not a function is refused by name. A binder
@@ -566,6 +596,13 @@ compared. For example, `x = 0 \/ x \in {"s"}` can reach an error when
 an integer `x` changes from 0 to 1. An empty set has no elements to
 compare. A set containing several kinds of elements can still be refused.
 
+For an invariant that takes the cardinality of a set written with two terms,
+the default profile can confirm an error such as
+`Cardinality({TRUE, 1}) = 2`. This also works for pairs with integer
+first fields. In `Cardinality({<<x, TRUE>>, <<1, 3>>}) = 2`, only `x = 1`
+requires comparing the incompatible second fields. The TLC profile
+can still refuse these mixed sets.
+
 For a single pure search, Core checks the original model up to the
 failing layer and its outgoing steps. A confirmed failure gives
 `evaluation-error` with `error_class`, `tlc_code` and `tlc_exit_status`.
@@ -584,6 +621,24 @@ a constraint excludes it.
 When a search infers its finite layout from `Init`, it can confirm a
 reached error on that layout too. For example, an out-of-bounds sequence
 read on a successor can report exit 76 even without a `TypeInvariant`.
+
+For an invariant over a graph written as `[node |-> {x}, edge |-> edges]`,
+the default profile can check `AreConnectedIn(a, b, graph)` from the
+endpoints alone. Both must belong to the singleton node set. With no
+nodes, no endpoints are connected and `IsStronglyConnected` holds.
+The edge set may be a literal or an empty product of literals. Its
+elements and product factors must still evaluate successfully. These
+checks also support undirected `AreConnectedIn`. Larger graphs and the
+TLC profile can still return `unsupported`.
+
+In an invariant, `ENABLED <<B>>_h` can hold even if `B` leaves `h'`
+unassigned. The default profile lets that step change `h`, regardless of
+the finite layout. This works for a variable or a tuple of variables.
+A subscript computed from the free variable or a later conjunct that can
+constrain it is still refused. Under `--compat=tlc`, a reached free read can
+instead report TLC's confirmed evaluation error. If another alternative
+may already have supplied a witness and the error cannot be confirmed,
+the check refuses by name. See [D-060](../tlc-differences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free).
 
 The other exact routes check the states they reason about: a recheck its
 reused layers too, `--prove-inductive` its candidate, named induction its
@@ -917,7 +972,9 @@ the reachable ones, and only when that set is inductive; otherwise the row
 names the failing obligation in `predicate_not_written` and no file is
 written. `--verify-predicate` proves an edited model safe with the file, even
 when process names, their number or the order of statuses change.
-`--prove-inductive` proves the support directly. Core evaluates any `ASSUME`
+`--prove-inductive` proves the support directly. Both proof modes check
+the quantified actions over statuses without expanding an action per process.
+The 8,192-process limit applies to exact search. Core evaluates any `ASSUME`
 first; a false one ends the check with `assumption-failure`.
 
 ## Finite-induction certificates
@@ -1050,6 +1107,42 @@ With `--path-bound N`, every behavior of at most `N` steps is checked against
 the invariants, and for deadlock when the configuration asks. The verdict is
 `bounded-safe`, `invariant-violation` or `deadlock`. A counterexample is
 reported only after the independent trace validator has replayed it.
+
+To look for a particular counterexample, select branches and checks by
+step. This example keeps every initial branch, takes branch zero in the
+first step and branch one in the second, and checks only the first
+invariant at depth two.
+
+```sh
+dive check Spec.tla --strategy smt --path-bound 2 \
+  --transition-filter '0->.*|1->0|2->1' --invariant-filter '2->state0'
+```
+
+Each expression uses `regex-lite` syntax and must match the entire label.
+Omit a filter or supply an empty expression to select everything.
+
+- `--transition-filter` matches `step->index`. Step zero selects from
+  `Init`. Steps one through the bound select from `Next`. Indices start
+  at zero in the lowered relation, counting branches across actions
+  before expanding choices. The numbering can differ from Apalache's.
+  Selecting no initial branch is a refusal. Excluding every next branch
+  ends the search at the preceding depth. Deadlock checks still consider
+  every outgoing branch, including its possible evaluation errors.
+- `--invariant-filter` matches `step->stateINDEX`. Step zero checks initial
+  states. At step `s`, the selected prefixes have taken `s` transitions.
+  `INDEX` starts at zero in the reported `invariant_names` list.
+
+A row with `filtered: true` repeats the supplied expressions. The encoded
+query reports `initial_branches`, `next_branches` and `last_selected_step`.
+`skipped_transitions` counts omitted step and branch pairs, including
+initial branches. `skipped_invariants` counts omitted depth and invariant
+pairs. These counts cover the constructed query up to the point where
+selection ends. They count choices of questions, independently of how
+many states are reachable. A filtered `bounded-safe` answer covers only
+the selected checks on the selected prefixes. It carries
+`model_proved: false` even if all questions were skipped. If replay finds
+an earlier invariant failure, the answer is `inconclusive` and no trace
+is written. Filters require a bounded SMT search.
 
 With `--prove-inductive`, dive checks that the initial states satisfy the
 configured invariants and that no step leaves them. Each variable needs a type
@@ -1339,7 +1432,8 @@ feature:
   operators. A named copy such as `I!F` also works when the module has
   nothing to substitute, including with `CONSTANT I!F <- G`.
   A binding that reads a parameter of the instance, as in
-  `I(p) == INSTANCE M WITH x <- p`, a substituted read under `ENABLED`,
+  `I(p) == INSTANCE M WITH x <- p`, a substituted read under `ENABLED`
+  outside the isolated case below,
   recursive or `LET` definitions under an instance, and more than 1,024
   written-out definitions are refused;
 - the TLC profile with `--strategy finite-induction`;
@@ -1347,6 +1441,14 @@ feature:
   `--prove-inductive` with `--write-predicate`. A worker count is accepted
   with `symbolic`, `compiled` and `auto`. Invalid combinations print the
   reason and exit 2 before any check.
+
+In the default profile, a single `ENABLED` action inside an instance can
+read its own renamed variables. Each must map to a different root variable
+in every use. The action must be closed over its own variables and may
+receive them directly as arguments. For example, in `ENABLED Step(a')`,
+`Step` may assign `a'` before reading its argument. A read before assignment
+still refuses. Each candidate supplies its own values, including inside a
+`LET` or callback ([D-027](../tlc-differences.md#d-027-hidden-successors-in-enabled)).
 
 An exporter refusal starts with `Dive frontend:`.
 

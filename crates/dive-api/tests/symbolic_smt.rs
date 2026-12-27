@@ -108,3 +108,19 @@ fn empty_products_still_check_the_kind_of_the_candidate() {
         }
     }
 }
+
+#[test]
+fn guidance_requires_one_bounded_smt_question() -> Result<(), symbolic::UsageError> {
+    let mut r = CheckRequest::new("M.tla".into(), "M.cfg".into(), Strategy::Symbolic);
+    r.guidance.set_transition("0->0")?;
+    assert!(r.validate().is_err());
+    r.guidance.set_transition("")?;
+    r.validate()?;
+    r.guidance.set_invariant("1->state0")?;
+    r.strategy = Strategy::smt(None, None);
+    r.mode = symbolic::Mode::ProveInductive;
+    assert!(r.validate().is_err());
+    r.mode = symbolic::Mode::Search;
+    r.strategy = Strategy::smt(Some(1), None);
+    r.validate()
+}

@@ -15,8 +15,13 @@ are in git history.
 
 - Core keeps standard integer comparisons passed as arguments when splitting actions such as `Step(<)`.
 
+- Symbolic, path and compiled checks can report a confirmed evaluation error when counting two incomparable literal elements in an invariant.
+- Symbolic and compiled searches can report a confirmed error reached on an inferred layout, including an out-of-bounds function or sequence read.
+- Compiled search reports a confirmed evaluation error with its TLC exit status. A canceled check leaves the trace destination untouched.
 - Symbolic checks can use sets of pairs such as `{<<1, TRUE>>, <<2, 3>>}` when different first components decide inequality.
 - Symbolic and bounded path checks can report a reached comparison between incompatible scalar kinds. A skipped comparison or membership in an empty set no longer forces a refusal.
+- Symbolic, path and compiled checks can decide connectivity from an empty or singleton node set, while still checking the graph’s edge expressions.
+- Symbolic, path and compiled checks can decide `ENABLED <<B>>_h` in an invariant when `B` leaves `h'` free. The TLC profile can replay and report TLC's error instead.
 - Symbolic and compiled searches can report a confirmed error reached on an inferred layout, including an out-of-bounds function or sequence read.
 - Compiled search reports a confirmed evaluation error with its TLC exit status. A canceled check leaves the trace destination untouched.
 - Symbolic and bounded path searches report a confirmed evaluation error with its TLC exit status and a replayed trace when available. Unconfirmed failures keep their named refusal.
@@ -93,9 +98,21 @@ are in git history.
 - The symbolic strategies count witnesses of a replaced existential or indexed guard in `Next` and detect a division by zero in a later witness.
 - Symbolic, compiled and bounded checks could report success when a primed argument such as `x'` in `Op(x')`, or a `LET` value that contains a prime, was read inside `ENABLED`. They used the value from the enclosing step; it now refers to the successor that `ENABLED` looks for, as in TLC.
 - `--run-dir DIR` writes each counterexample of a symbolic strategy as a TLA+ module, TLC `-tool` output, ITF and the trace `dive validate-trace` reads.
+- Occupancy proofs can check a table with more than 65,536 concrete action instances, including the million-manager Transaction Commit model.
+- Symbolic searches can skip comparisons between unlike literal elements when an empty factor leaves no initial tuple or record to enumerate.
 - The symbolic strategies read a guard that applies a function defined at the top level, such as `CanServe[e, c]`, and count a lookup in a function computed at start-up as one test.
+- Core and the symbolic strategies can check a closed `ENABLED` action in an instance whose variables have distinct root names. Each candidate now supplies its own primed values to lazy arguments and local definitions.
+
+- Symbolic checks accept local and anonymous `SelectSeq` tests, including tests passed through an operator parameter.
+
 - Symbolic, compiled and bounded checks could report success after assigning a nonempty tuple, a nonempty record or a number to a function with an empty domain. They now check each such assignment.
+- The symbolic strategies can find the first or last matching sequence position with `SelectInSeq` and `SelectLastInSeq`, including when the predicate depends on state.
+- Symbolic checks can evaluate `SortSeq` with a comparison operator that depends on the state. A failing comparison is checked only where the sort calls it.
 - Core reports errors in other entries of a function over a finite interval when a lookup directly guards an incomplete initial state.
+- The symbolic strategies check `SequencesExt!Contains` in guards and invariants, including when the standard operator overrides a local definition.
+- Bounded SMT searches accept `--transition-filter` and `--invariant-filter`. The result records which branches and invariant checks the search omitted.
+
+- A named invariant error can now be independently validated when the state contains a small explicit set of integers. The existing limits on nesting and total nodes still apply.
 - Symbolic searches short-circuit disjunctions on either side of an equality or inequality in an action guard, including through a `LET` definition.
 
 - `--strategy symbolic` recognizes tuple and record bounds in a configured invariant such as `TypeOK` under `SYMMETRY`, even without `--type-invariant`.
@@ -104,6 +121,8 @@ are in git history.
 - Symbolic path, SMT and terminal reports now include a versioned `format`. Path and SMT rows also name their input files and report elapsed seconds. The path receipt format stays at v2.
 - Symbolic search accepts local Boolean action guards and counts the branches of a `LET` or an operator argument where it is used.
 
+- A direct membership test can match a typed model value in a set literal before a later element of another type. The symbolic strategies still check every element for evaluation errors.
+- The symbolic strategies can compare typed model values such as `A_1` and `A_2`. A comparison across types is refused by name.
 - Core can follow a recursive action with a fixed integer argument to its final assignment. The compiled strategy can now report the deadlock in `Countdown`.
 - When you request several workers, `--strategy symbolic` reports `"workers_used": 1` on whole-value searches and proofs. `--strategy auto` reports the same when it chooses symbolic or occupancy.
 - The `dive-symbolic` Rust API checks a revision afresh when an action constraint is present or removed. It refuses unsupported proof and refinement requests that could miss an invariant violation on a rejected step.

@@ -8,8 +8,8 @@
 //! `x' = e` and `x' \in S` at the top level and inside disjuncts next to
 //! the guard. `IsPrefix` reads as its `SequencesExt` definition, and Core
 //! gives the same answers for it and for that definition on every model
-//! here, in both profiles. An operator the evaluator does not implement, a
-//! guard that reads an unassigned next-state value or is not Boolean, and
+//! here, in both profiles. A non-sequence passed to `Contains`, a guard
+//! that reads an unassigned next-state value or is not Boolean, and
 //! elements of different kinds refuse by name. The differential ladder
 //! compares the same models with the Python engine
 //! (`scripts/symbolic/differential/corpus/FIX1560p.toml`).
@@ -256,16 +256,6 @@ Fine == PRE(s, <<1, 2>>) \/ ~PRE(s, <<1, 2>>)
         "incomparable finite values",
     ),
     (
-        "unimplemented",
-        r#"VARIABLE s
-Init == s = <<>>
-Next == \/ Len(s) < 2 /\ s' = Append(s, "a")
-        \/ Contains(s, "a") /\ s' = <<>>
-Fine == Len(s) <= 2
-"#,
-        "IR standard operator SequencesExtContains",
-    ),
-    (
         "primed",
         r#"VARIABLE s
 Init == s = <<>>
@@ -327,6 +317,55 @@ fn core_reads_is_prefix_as_its_definition() -> Checked {
     Ok(())
 }
 
+/// The first and last matching positions can depend on the current
+/// state. A skipped comparison can fail if the search direction changes.
+#[test]
+fn sequence_search_keeps_the_predicate_frame_and_order() -> Checked {
+    let body = r"VARIABLE x
+TypeInvariant == x \in 0..2
+Init == x=0
+Next == x < 2 /\ x'=x+1
+Hit(i) == i=x
+Find(s, P(_)) == SelectLastInSeq(s, P)
+Partial(i) == 1 \div i > 0
+Good == /\ Find(<<0,1,2,1>>, Hit) = (IF x=1 THEN 4 ELSE x+1)
+        /\ SelectInSeq(<<0,1,2,1>>, Hit) = x+1
+        /\ Find(<<>>, Partial)=0
+        /\ Find(<<0,1>>, Partial)=2
+        /\ SelectInSeq(<<1,0>>, Partial)=1
+        /\ Find(<<x,0,x>>, LAMBDA j: j=x) = 3
+        /\ SelectInSeq(<<1,2>>, LAMBDA j: j>2) = 0
+Bad == Find(<<0,1,2,1>>, Hit) = x+1
+Live == Find(<<1,0>>, Partial)=1
+";
+    for profile in [false, true] {
+        let src = module(body, false);
+        agrees("search", &src, profile, "Bad", 1, "Good", 2)?;
+        let folder = Folder::new("search-live", &src, "Live", profile)?;
+        let (status, row) = folder.path(2)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(text(&row, "verdict"), "evaluation-error");
+        assert_eq!(text(&row, "error_class"), "TLC_NESTED_EXPRESSION");
+        assert_eq!(row.get("tlc_exit_status"), Some(&Json::from(75_u64)));
+        assert_eq!(row.get("depth"), Some(&Json::from(1_u64)));
+        assert_eq!(text(&row, "reason"), "division by zero", "{row:?}");
+        let folder = Folder::new("search-counts", &src, "TypeInvariant Good", profile)?;
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let mut request =
+                CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+            request.compat_tlc = profile;
+            let mut rows = Vec::new();
+            let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+            assert_eq!(outcome, Outcome::Done(Status::Success), "{rows:?}");
+            let row = rows.pop().ok_or("no row")?;
+            for key in ["generated", "distinct", "depth"] {
+                assert_eq!(row.get(key), Some(&Json::from(3_u64)), "{row:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn prefix_guards_and_invariants_agree_with_core() -> Checked {
     for &compat_tlc in &[false, true] {
@@ -354,6 +393,40 @@ fn guards_outside_the_fragment_refuse_by_name() -> Checked {
             assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
             assert_eq!(text(&row, "reason"), reason, "{name} compat {compat_tlc}");
         }
+    }
+    Ok(())
+}
+
+/// The former unsupported guard in `FIX1560p`. The reset revisits the
+/// empty sequence, and two appends give the longest shortest path.
+#[test]
+fn contains_reads_the_current_length_and_replays_a_missing_member() -> Checked {
+    let body = r#"VARIABLE s
+Init == s = <<>>
+Next == \/ Len(s) < 2 /\ s' = Append(s, "a")
+        \/ Contains(s, "a") /\ s' = <<>>
+Fine == Len(s) <= 2
+Bad == ~Contains(s, "a")
+"#;
+    for profile in [false, true] {
+        agrees(
+            "contains",
+            &module(body, false),
+            profile,
+            "Bad",
+            1,
+            "Fine",
+            2,
+        )?;
+        let bad = body.replace(r#"Contains(s, "a")"#, r#"Contains(1, "a")"#);
+        let folder = Folder::new("nonsequence", &module(&bad, false), "Fine", profile)?;
+        let (status, row) = folder.path(3)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(
+            text(&row, "reason"),
+            "sequence operand for SequencesExtContains",
+            "{row:?}"
+        );
     }
     Ok(())
 }

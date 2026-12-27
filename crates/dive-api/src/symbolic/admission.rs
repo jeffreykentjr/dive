@@ -29,20 +29,35 @@ pub(super) fn bind_reachable(
     binding: &dive_model::BindOptions,
     cancel: Cancel<'_>,
 ) -> Result<dive_model::Model, ExportError> {
+    bind_with_policy(false, ir, cfg, binding, cancel)
+}
+
+pub(super) fn bind_with_policy(
+    predicates_only: bool,
+    ir: Arc<Ir>,
+    cfg: &dive_config::ModelConfig,
+    binding: &dive_model::BindOptions,
+    cancel: Cancel<'_>,
+) -> Result<dive_model::Model, ExportError> {
     use dive_model::ControlledBindError;
+    let bind = if predicates_only {
+        dive_model::bind_reachable_predicates_controlled
+    } else {
+        dive_model::bind_reachable_controlled
+    };
     let Some(flag) = cancel else {
-        return dive_model::bind_reachable(ir, cfg, binding)
-            .map_err(|failure| binding_failed(&failure));
+        return bind(ir, cfg, binding, None).map_err(|error| match error {
+            ControlledBindError::Binding(failure) => binding_failed(&failure),
+            other => internal(format!("binding without a control: {other}")),
+        });
     };
     let control = Arc::new(BindingControl(Arc::clone(flag)));
-    dive_model::bind_reachable_controlled(ir, cfg, binding, Some(control)).map_err(|error| {
-        match error {
-            ControlledBindError::Binding(failure) => binding_failed(&failure),
-            ControlledBindError::Interrupted { .. } if flag.load(Ordering::Relaxed) => {
-                super::limit("binding interrupted")
-            }
-            other => internal(format!("controlled binding: {other}")),
+    bind(ir, cfg, binding, Some(control)).map_err(|error| match error {
+        ControlledBindError::Binding(failure) => binding_failed(&failure),
+        ControlledBindError::Interrupted { .. } if flag.load(Ordering::Relaxed) => {
+            super::limit("binding interrupted")
         }
+        other => internal(format!("controlled binding: {other}")),
     })
 }
 
@@ -195,23 +210,40 @@ pub(super) fn check_substitutions(
 
 pub(super) use dive_symbolic::VIEW_OBLIGATION;
 
+impl Applies {
+    pub(super) fn bind_model(
+        self,
+        ir: &std::sync::Arc<Ir>,
+        cfg: &dive_config::ModelConfig,
+        binding: &dive_model::BindOptions,
+    ) -> Result<dive_model::Model, Box<dive_model::Failure>> {
+        if self.occupancy {
+            dive_model::bind_reachable_predicates(ir.clone(), cfg, binding)
+        } else {
+            dive_model::bind_reachable(ir.clone(), cfg, binding)
+        }
+    }
+}
+
 /// Binds the model, with a `VIEW` that could fail checked on every state.
 ///
 /// TLC evaluates the view on each state it generates, and a view that fails
 /// there ends its check in an error. The strategies do not use the view, so
 /// one that cannot fail needs nothing: state variables and literals, under
 /// tuples, records and definitions without parameters. An exhaustive search
-/// (`searches`) evaluates any other as one more invariant, which refuses
+/// (`failing_views`) evaluates any other as one more invariant, which refuses
 /// where it has no value; the other strategies do not visit every state, and
 /// refuse it. The flag returned says that the last invariant is the view.
 pub(super) fn bind_viewing(
     ir: &std::sync::Arc<Ir>,
     cfg: &dive_config::ModelConfig,
     binding: &dive_model::BindOptions,
-    searches: bool,
+    applies: Applies,
     cancel: Cancel<'_>,
 ) -> Result<(dive_model::Model, bool), ExportError> {
-    let bind = |cfg: &dive_config::ModelConfig| bind_reachable(ir.clone(), cfg, binding, cancel);
+    let bind = |cfg: &dive_config::ModelConfig| {
+        bind_with_policy(applies.occupancy, ir.clone(), cfg, binding, cancel)
+    };
     let m = bind(cfg)?;
     let (Some(view), Some(bound)) = (&cfg.view, &m.view) else {
         return Ok((m, false));
@@ -221,7 +253,7 @@ pub(super) fn bind_viewing(
     }
     let refused =
         || unsupported("a VIEW that can fail, outside an exhaustive search of one revision");
-    if !searches {
+    if !applies.failing_views {
         return Err(refused());
     }
     // Binding it as an invariant rejects a view with primes or temporal
@@ -399,6 +431,10 @@ Next == x' = x
             assert!(
                 matches!(stopped, Err(ExportError::Limit { message }) if message == "binding interrupted")
             );
+            let stopped = super::bind_with_policy(true, ir.clone(), &cfg, &options, Some(&flag));
+            assert!(
+                matches!(stopped, Err(ExportError::Limit { message }) if message == "binding interrupted")
+            );
             flag.store(false, Ordering::Relaxed);
             let bound = bind_reachable(ir.clone(), &cfg, &options, Some(&flag))?;
             let plain = bind_reachable(ir.clone(), &cfg, &options, None)?;
@@ -410,6 +446,13 @@ Next == x' = x
             );
             assert_eq!(plain.unevaluated_constants, bound.unevaluated_constants);
             assert_eq!(plain.output, bound.output);
+            let predicates =
+                super::bind_with_policy(true, ir.clone(), &cfg, &options, Some(&flag))?;
+            assert!(predicates.init_actions.is_empty() && predicates.actions.is_empty());
+            assert_eq!(
+                predicates.unevaluated_constants,
+                bound.unevaluated_constants
+            );
             assert_eq!(plain.actions.len(), bound.actions.len());
         }
         Ok(())

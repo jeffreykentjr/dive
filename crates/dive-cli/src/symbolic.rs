@@ -283,11 +283,6 @@ pub(super) fn run(
     {
         return status;
     }
-    let profile = if request.compat_tlc {
-        symbolic::Profile::Tlc
-    } else {
-        symbolic::Profile::Default
-    };
     let mut warnings = Vec::new();
     // A family's constants are bound only once its members are known.
     let started_up = if request.const_init.is_none() {
@@ -296,7 +291,7 @@ pub(super) fn run(
         &[]
     };
     for (index, revision) in started_up.iter().enumerate() {
-        match symbolic::startup(revision, profile) {
+        match request.startup(revision) {
             symbolic::Startup::Warnings(found) => warnings.extend(found),
             // `auto` reaches Core on its own. A later `--recheck` revision
             // is reached only after the ones before it are reported.

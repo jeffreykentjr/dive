@@ -389,9 +389,41 @@ enum Step {
     Position(usize, usize),
 }
 
+/// TLC gives a name such as `A_1` the type `A`, using UTF-16 units.
+/// Names ending at the underscore remain untyped.
+pub(crate) fn model_type(name: &str) -> Option<u16> {
+    let mut units = name.encode_utf16();
+    let first = units.next()?;
+    (units.next() == Some(u16::from(b'_')) && units.next().is_some()).then_some(first)
+}
+
+/// A comparison at any level of a structured key can reach a typed value.
+pub(crate) fn typed_model(key: &Key) -> bool {
+    match key {
+        Key::Model(name) => model_type(name).is_some(),
+        Key::Tuple(items) | Key::Subset(items) => items.iter().any(typed_model),
+        Key::Record(items) => items.iter().any(|(_, value)| typed_model(value)),
+        _ => false,
+    }
+}
+
+/// Empty products have lost their component kinds. Even an empty product
+/// can reject an ill-typed candidate. A constructed set can hide one of
+/// these in a branch or an operand. Literal sets and intervals, even
+/// empty ones, can be checked directly over the keys they enumerate.
+pub(crate) fn typed_domain(keys: &OrderedMap<Key, Bdd>, set: &Members) -> Result<(), Error> {
+    if set.enumeration != Enumeration::Reducible && keys.keys().any(typed_model) {
+        return Err(Error::refusal(
+            "typed model membership without a known element type",
+        ));
+    }
+    Ok(())
+}
+
 /// The typed kinds of a key.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
+    Model(u16),
     Str,
     Int,
     Bool,
@@ -501,7 +533,11 @@ impl Comparison {
 
     fn visit(&mut self, key: &Key, path: &mut Vec<Step>) -> Result<(), Error> {
         let kind = match key {
-            Key::Model(_) | Key::Padding(_) => return Ok(()),
+            Key::Model(name) => match model_type(name) {
+                Some(kind) => Kind::Model(kind),
+                None => return Ok(()),
+            },
+            Key::Padding(_) => return Ok(()),
             Key::Str(_) => Kind::Str,
             Key::Int(_) | Key::BigInt(_) => Kind::Int,
             Key::Bool(_) => Kind::Bool,
@@ -517,6 +553,9 @@ impl Comparison {
             self.nested.insert(path.clone(), kind);
             kind
         };
+        if matches!(seen, Kind::Model(_)) || matches!(kind, Kind::Model(_)) {
+            require(seen == kind, "typed model value compared outside its type")?;
+        }
         require(seen == kind, "incomparable finite values")?;
         match key {
             Key::Record(fields) => {
@@ -605,6 +644,52 @@ pub(crate) fn comparable_elements(groups: &[&OrderedMap<Key, Bdd>]) -> Result<()
         }
     }
     Ok(())
+}
+
+/// Counting two literal terms compares both present members. An unequal
+/// integer prefix already distinguishes pairs. Within each prefix group,
+/// overlap of two scalar kinds is exactly the failing comparison.
+pub(crate) fn counted_members(cx: &mut Cx<'_>, items: &OrderedMap<Key, Bdd>) -> Result<(), Error> {
+    let Err(error) = comparable_elements(&[items]) else {
+        return Ok(());
+    };
+    let pairs = matches!(items.keys().next(), Some(Key::Tuple(_)));
+    let mut groups: HashMap<i64, Vec<(Kind, Bdd)>> = HashMap::new();
+    let mut bad = cx.manager.constant(false);
+    for (key, when) in items.iter() {
+        let (prefix, scalar) = if pairs {
+            let Key::Tuple(fields) = key else {
+                return Err(error);
+            };
+            let [Key::Int(first), second] = fields.as_slice() else {
+                return Err(error);
+            };
+            (*first, second)
+        } else {
+            (0, key)
+        };
+        let kind = match scalar {
+            Key::Int(_) => Kind::Int,
+            Key::Str(_) => Kind::Str,
+            Key::Bool(_) => Kind::Bool,
+            _ => return Err(error),
+        };
+        let group = groups.entry(prefix).or_default();
+        let mut merged = false;
+        for (seen, present) in group.iter_mut() {
+            if *seen == kind {
+                *present = cx.manager.or(present, when)?;
+                merged = true;
+            } else {
+                let overlap = cx.manager.and(present, when)?;
+                bad = cx.manager.or(&bad, &overlap)?;
+            }
+        }
+        if !merged {
+            group.push((kind, when.clone()));
+        }
+    }
+    partial(cx, &bad, "incomparable finite values")
 }
 
 /// The keys of `left`, then the new ones of `right`: the Python engine's
@@ -931,6 +1016,7 @@ pub fn subset(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error
     let (Value::Members(a), Value::Members(b)) = (left, right) else {
         return Err(Error::refusal("subset of non-set"));
     };
+    typed_domain(&a.items, b)?;
     comparable([a.items.keys(), b.items.keys()])?;
     let absent = cx.manager.constant(false);
     let mut inside = cx.manager.constant(true);
@@ -1044,6 +1130,7 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
             let (Value::Members(set), Value::Atom(atom)) = (space, value) else {
                 return Err(Error::refusal("membership kind"));
             };
+            typed_domain(&atom.0, set)?;
             comparable_elements(&[&atom.0, &set.items])?;
             // The Python engine reads each term through `boolean`, which
             // every dialect leaves alone on a Boolean expression.

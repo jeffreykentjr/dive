@@ -325,3 +325,22 @@ placeholder bodies of these two operators, which can report success where
 Apalache finds a violation. The default profile now refuses them by name and
 `--compat=tlc` keeps TLC's result. The alternative is to evaluate the bodies
 as TLC does in both profiles.
+
+## Primed arguments of renamed instances under `ENABLED`
+
+Module `N` has variables `v` and `w`, and `Op(p) == ENABLED (v' = 1 /\ p = K)`.
+The root module has `I == INSTANCE N WITH v <- x, w <- y` and the step
+`x' = 5 /\ I!Op(x') /\ y' = 1`.
+
+- TLC takes the step for `K` = 1, 5 and 7: it treats `v'` and the argument `x'`
+  as two unrelated unknowns. With `p + 0 = K`, or the call `I!Op(x' + 0)`, it
+  stops with exit code 75.
+- In TLA+, the argument `x'` keeps the step's value 5, so only `K` = 5 allows
+  the step.
+
+*Default until the owner rules on the semantics:* the symbolic strategies refuse
+a renamed or otherwise non-identity instance under `ENABLED` by name, in both
+profiles, because TLC has no consistent behavior to match. *Recommended if dive
+supports it later:* the TLA+ reading, with a registered divergence. An identity
+instance (`INSTANCE N` over variables of the same names) follows TLC: `ENABLED`
+captures `x'`, and only `K` = 1 allows the step.

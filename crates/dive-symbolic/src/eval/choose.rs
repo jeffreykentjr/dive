@@ -41,6 +41,7 @@ use crate::dialect::{self, Binder};
 use crate::error::{Error, require};
 use crate::input::Profile;
 use crate::model::{Assigned, Cx, Env};
+use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
 use crate::value::{Atom, Value};
@@ -211,6 +212,9 @@ pub fn choose(
             Ok(())
         },
     )?;
+    if candidates.iter().any(|(k, _)| ops::typed_model(k)) {
+        ops::comparable([candidates.iter().map(|(k, _)| k)])?;
+    }
     let mut met = Met::default();
     candidates.sort_by(|(left, _), (right, _)| compare(left, right, &mut met));
     require(!met.kinds, KINDS)?;

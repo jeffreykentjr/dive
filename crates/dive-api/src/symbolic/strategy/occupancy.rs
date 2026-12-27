@@ -102,7 +102,10 @@ fn check(request: &CheckRequest, watch: &budget::Watch) -> Result<(Row, Status),
         revision,
         InputFormat::Safety,
         request.profile(),
-        Applies::default(),
+        Applies {
+            occupancy: true,
+            ..Applies::default()
+        },
         request.budget.cancel.as_ref(),
     )
     .map(|bound| bound.input)

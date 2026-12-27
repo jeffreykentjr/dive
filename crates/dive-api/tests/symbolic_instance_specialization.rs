@@ -452,3 +452,97 @@ fn expression_and_operator_bindings_agree_with_tlc() -> Checked {
     }
     Ok(())
 }
+
+#[test]
+fn hidden_successors_keep_branch_local_primed_arguments() -> Checked {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/corpus");
+    for (corpus, name, violation) in [
+        ("lazy-enabled-cache", "hidden_remove_one", false),
+        ("lazy-enabled-cache", "hidden_remove_two", false),
+        ("lazy-enabled-cache", "hidden_unchanged", true),
+        (
+            "lazy-query-lifetimes",
+            "delayed_let_remove_two_inverse",
+            true,
+        ),
+        (
+            "lazy-query-lifetimes",
+            "leading_helper_remove_two_inverse",
+            true,
+        ),
+    ] {
+        let dir = root.join(corpus).join("specifications").join(name);
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![2], None, PathReceipt::default()),
+        ] {
+            let bounded = matches!(strategy, Strategy::SymbolicPath { .. });
+            let mut req = CheckRequest::new(
+                dir.join("CallbackEnabled.tla"),
+                dir.join("CallbackEnabled.cfg"),
+                strategy,
+            );
+            for compat in [false, true] {
+                req.compat_tlc = compat;
+                let mut rows = Vec::new();
+                let result = symbolic::check(&req, &mut |row| rows.push(row.clone()))?;
+                let row = rows.pop().ok_or("no row")?;
+                let Outcome::Done(status) = result else {
+                    return Err(format!("{name}: {result:?}").into());
+                };
+                if compat {
+                    assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+                    assert!(text(&row, "reason").contains("instance substitution under ENABLED"));
+                } else if violation {
+                    assert_eq!(status, Status::Violation, "{name}: {row:?}");
+                    assert_eq!(text(&row, "verdict"), "invariant-violation");
+                    assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+                    assert_eq!(ending(&row), "Inv");
+                } else {
+                    assert_eq!(status, Status::Success, "{name}: {row:?}");
+                    if bounded {
+                        assert_eq!(text(&row, "verdict"), "bounded-safe");
+                    } else {
+                        for (key, expected) in [("generated", 2), ("distinct", 1), ("depth", 1)] {
+                            assert_eq!(
+                                row.get(key)
+                                    .and_then(Json::as_int)
+                                    .and_then(|v| i64::try_from(v).ok()),
+                                Some(expected),
+                                "{name}: {row:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_deferred_read_still_requires_an_assignment_at_first_use() -> Checked {
+    let folder = Folder::new("missing-prime")?;
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nCHECK_DEADLOCK FALSE\n";
+    for next in [r"Use(x')", r"LET Read == x' IN /\ Read # 0 /\ x' = 1"] {
+        let module = format!(
+            r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+TypeOK == x \in 0..1
+Use(read) == /\ read # 0 /\ x' = 1
+Next == {next}
+====
+"
+        );
+        let (status, row) = folder.check(&module, cfg, 2)?;
+        assert_eq!(status, Status::Unsupported, "{next}: {row:?}");
+        assert!(
+            text(&row, "reason").contains("before assignment"),
+            "{row:?}"
+        );
+    }
+    Ok(())
+}

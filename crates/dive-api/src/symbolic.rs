@@ -109,6 +109,7 @@ mod family;
 mod files;
 pub mod finite;
 mod fold;
+mod guidance;
 mod human;
 mod keyfile;
 mod obligations;
@@ -123,6 +124,7 @@ mod validate;
 
 pub use check::{check, check_input, check_with_progress};
 pub use exit::ExitStatus;
+pub use guidance::Guidance;
 pub use human::render_human;
 pub use obligations::source_obligations;
 #[doc(hidden)]
@@ -790,10 +792,14 @@ fn exported(
         .map(|&(from, _)| from)
         .filter(|&from| walkable(from))
         .collect();
-    let mut resolved = replaced
+    let replaced = replaced
         .with_walked_replacements(&constants, &definitions)
-        .with_constant_operators(&operators)
-        .with_renamings_resolved();
+        .with_constant_operators(&operators);
+    let mut resolved = if m.evaluator.options().is_tlc() {
+        replaced.with_renamings_resolved()
+    } else {
+        replaced.with_query_renamings()
+    };
     mark_precomputed_functions(m, &mut resolved);
     let mut roots: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();
     roots.extend(m.next.iter().map(|p| p.expr));
@@ -902,7 +908,7 @@ fn bind(
     let cfg = read_config(config, reading)?;
     check_config(&cfg, orbits, profile, applies)?;
     check_substitutions(&cfg, ir)?;
-    let (m, viewed) = bind_viewing(ir, &cfg, &binding, applies.failing_views, cancel)?;
+    let (m, viewed) = bind_viewing(ir, &cfg, &binding, applies, cancel)?;
     let symmetry = m
         .prepare_symmetry(
             &cfg,
@@ -1153,6 +1159,30 @@ pub enum Startup {
 /// ```
 #[must_use]
 pub fn startup(revision: &Revision, profile: Profile) -> Startup {
+    startup_for(revision, profile, Applies::default())
+}
+
+impl CheckRequest {
+    /// Collects [`Startup`] diagnostics with this strategy's binding policy.
+    /// Occupancy needs the original quantifiers even on a domain too large
+    /// to split into individual actions.
+    ///
+    /// ```no_run
+    /// use dive_api::symbolic::{CheckRequest, Strategy};
+    /// let request = CheckRequest::new("M.tla".into(), "M.cfg".into(), Strategy::occupancy(None));
+    /// let diagnostics = request.startup(&request.revisions[0]);
+    /// ```
+    #[must_use]
+    pub fn startup(&self, revision: &Revision) -> Startup {
+        let applies = Applies {
+            occupancy: matches!(self.strategy, Strategy::Occupancy { .. }),
+            ..Applies::default()
+        };
+        startup_for(revision, self.profile(), applies)
+    }
+}
+
+fn startup_for(revision: &Revision, profile: Profile, applies: Applies) -> Startup {
     let none = Startup::Warnings(Vec::new());
     let Ok(analysis) = dive_sema::analyze_file(&revision.module, &search_options(revision)) else {
         return none;
@@ -1164,28 +1194,26 @@ pub fn startup(revision: &Revision, profile: Profile) -> Startup {
     let Some(cfg) = dive_config::parse_with(&text, reading).into_config() else {
         return none;
     };
-    on_binding_stack(
-        || match dive_model::bind_reachable(ir.clone(), &cfg, &binding) {
-            Ok(model) => Startup::Warnings(
-                model
-                    .output
-                    .iter()
-                    .filter(|message| is_constant_invariant(message))
-                    .filter_map(|message| match message {
-                        dive_model::Message::Warning { message, .. } => Some(message.clone()),
-                        dive_model::Message::Print(_) => None,
-                    })
-                    .collect(),
-            ),
-            Err(failure)
-                if failure.error.kind
-                    == dive_model::ErrorKind::Tlc(dive_model::Ec::TlcConfigIdHasValue) =>
-            {
-                Startup::CoreReports
-            }
-            Err(_) => Startup::Warnings(Vec::new()),
-        },
-    )
+    on_binding_stack(|| match applies.bind_model(&ir, &cfg, &binding) {
+        Ok(model) => Startup::Warnings(
+            model
+                .output
+                .iter()
+                .filter(|message| is_constant_invariant(message))
+                .filter_map(|message| match message {
+                    dive_model::Message::Warning { message, .. } => Some(message.clone()),
+                    dive_model::Message::Print(_) => None,
+                })
+                .collect(),
+        ),
+        Err(failure)
+            if failure.error.kind
+                == dive_model::ErrorKind::Tlc(dive_model::Ec::TlcConfigIdHasValue) =>
+        {
+            Startup::CoreReports
+        }
+        Err(_) => Startup::Warnings(Vec::new()),
+    })
 }
 
 /// The profile `DIVE_COMPAT` selects, by the rule of `dive check`'s
@@ -1325,6 +1353,8 @@ pub fn export_revision(
     reason = "independent facts about one run"
 )]
 pub(in crate::symbolic) struct Applies {
+    /// The population engine reads the original quantified actions directly.
+    pub(in crate::symbolic) occupancy: bool,
     /// It visits every reachable state of one revision, so it can evaluate a
     /// `VIEW` that could fail.
     pub(in crate::symbolic) failing_views: bool,
