@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Core runs a recursive operator that assigns variables as an action. It refused one whose argument depends on the state, or whose recursive call is an alternative, a guarded conjunct or a `CASE` arm, such as `A(k) == x' = k \/ (k > 0 /\ A(k - 1))` with `Next == A(2)`. It exited 75 when such an operator assigned the variable through its argument, as in `R(1, x')`, and also used `ENABLED`.
 - `dive check` gives one answer to a conjunction with an unspecified comparison, however it is written. A list with `x = "a"` above a false `x > 0` stopped with an error, while the same action on one line was decided.
 - `dive check --strategy auto --output json` reports a deadlock that Core decides past an unspecified comparison, as in `Next == x = "a" /\ x > 0 /\ x' = x`, with exit 11. It ended with exit 4, although the text report was right. This includes an action passed as an operator argument. `dive validate-trace` decides such a deadlock too.
 - `dive check` stops with `unspecified-value` when a constant definition calls an operator on values TLA+ does not compare, as in `T == ~Same(0, "b")` with `Same(a, b) == a = b`. It took the first reading of the comparison for the only one, and `INVARIANT T` was reported as success.

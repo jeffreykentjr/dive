@@ -1801,6 +1801,10 @@ distinct states and depth 14 in both, generating 27,727 states in dive against
 TLC's 318,877. Verdicts, distinct counts, depth, properties, error classes,
 exits, queue counts and counterexample validity are unchanged.
 
+A recursive operator that assigns no variable is tested the same way. One that
+assigns a variable, or receives an operand such as `x'` that it may assign,
+generates TLC's successors.
+
 In the `OrError.cfg` control, the predicate is already true, so dive does not
 evaluate a later `1 \div 0` alternative: it succeeds with 1 distinct and 2
 generated states, depth 1, exit 0, where TLC reports division by zero (2179,

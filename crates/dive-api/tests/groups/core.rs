@@ -127,6 +127,8 @@ mod core_random;
 mod core_receiver_consumers;
 #[path = "../core_record_types.rs"]
 mod core_record_types;
+#[path = "../core_recursive_actions.rs"]
+mod core_recursive_actions;
 #[path = "../core_registers.rs"]
 mod core_registers;
 #[path = "../core_retention.rs"]

@@ -1356,7 +1356,9 @@ without expanding every logical witness into an identical successor (ADR 0153,
 2026-11-06; #813). Admission requires a complete compiled plan without effects
 or unknown call targets, conservatively covering indirect compiled calls.
 Effectful or unproved plans refuse by name instead of changing register, random
-or output behavior. Counts are actual emissions, including Init.
+or output behavior. Counts are actual emissions, including Init. A recursive
+operator that assigns no variable is also tested once; one that can assign
+generates TLC's successors (#2534).
 
 The two count controls preserve verdict, distinct states, depth, violated
 property, error class, physical exit and independent word validation.

@@ -472,6 +472,9 @@ invariant immediately with exit 12.
   dive can replay the chain of requested values in order. If a needed
   function cannot be evaluated safely within the limit, validation
   reports `unsupported`.
+- A recursive operator that assigns variables generates one successor for each
+  way through its body, whatever its argument, in `Init`, `Next` and
+  `ENABLED`. One that assigns none is a test.
 - LET-bound recursive functions used through `f[arg]` keep their enclosing
   values across recursive and repeated calls, including `INSTANCE`
   substitutions. An unused failing LET binding or argument is not evaluated.

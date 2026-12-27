@@ -79,9 +79,10 @@ pub(crate) enum Item {
     /// `<<A>>_v`'s `CHANGED v`: `v = v'`, which must be false, and the
     /// `GNode::StepAngle` it comes from.
     Changed(P, G),
-    /// The items after it belong to the frame at this base: a lazy operand
-    /// used as an action has been generated in its caller's.
-    Frame(u32),
+    /// The items after it belong to the frame at `base`, at this call depth:
+    /// a lazy operand used as an action has been generated in its caller's
+    /// frame, or the action of a recursive call in its own.
+    Frame { base: u32, depth: u32 },
 }
 
 /// A conjunct that assigns nothing: its generator, or its boolean form once
@@ -140,6 +141,26 @@ impl Machine {
         let at = self.conts.len() as u32;
         self.conts.push(ContNode { item, next });
         at
+    }
+
+    /// Continues with `next` in the frame at `base`, at the call depth
+    /// `depth`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "frame slots are u32 and calls are bounded"
+    )]
+    fn push_frame(&mut self, base: usize, depth: usize, next: u32) -> u32 {
+        let (base, depth) = (base as u32, depth as u32);
+        self.push_cont(Item::Frame { base, depth }, next)
+    }
+
+    /// Makes the frame at `base` current, at the call depth `depth`, and
+    /// returns the frame and depth that were.
+    fn switch_frame(&mut self, base: usize, depth: usize) -> (usize, usize) {
+        (
+            std::mem::replace(&mut self.base, base),
+            std::mem::replace(&mut self.depth, depth),
+        )
     }
 
     fn save(&mut self, slots: impl Iterator<Item = u32>) -> usize {
@@ -327,10 +348,10 @@ impl Machine {
                         return Ok(());
                     }
                 }
-                Item::Frame(base) => {
-                    let old = std::mem::replace(&mut self.base, base as usize);
+                Item::Frame { base, depth } => {
+                    let old = self.switch_frame(base as usize, depth as usize);
                     let r = self.cont(code, c.next, sink);
-                    self.base = old;
+                    self.switch_frame(old.0, old.1);
                     return r;
                 }
                 Item::Under { g, vals } => {
@@ -441,7 +462,7 @@ impl Machine {
     /// Whether no item is pending from `acts` on.
     fn last(&self, mut acts: u32) -> bool {
         while let Some(&ContNode {
-            item: Item::Frame(_),
+            item: Item::Frame { .. },
             next,
         }) = self.conts.get(acts as usize)
         {
@@ -674,10 +695,10 @@ impl Machine {
                     }
                 }
                 Item::Unch { g, from } => return self.unchanged(code, g, from, c.next, sink),
-                Item::Frame(base) => {
-                    let old = std::mem::replace(&mut self.base, base as usize);
+                Item::Frame { base, depth } => {
+                    let old = self.switch_frame(base as usize, depth as usize);
                     let r = self.fast(code, c.next, sink);
-                    self.base = old;
+                    self.switch_frame(old.0, old.1);
                     return r;
                 }
                 Item::Changed(same, _) => {
@@ -1052,14 +1073,20 @@ impl Machine {
                     };
                 };
                 let mark = self.conts.len();
-                #[allow(clippy::cast_possible_truncation, reason = "frame slots are u32")]
-                let head = self.push_cont(Item::Frame(self.base as u32), acts);
+                let head = self.push_frame(self.base, self.depth, acts);
                 let old = std::mem::replace(&mut self.base, base);
                 let r = self.gen_node(code, g, head, sink);
                 self.base = old;
                 self.conts.truncate(mark);
                 r
             }
+            GNode::Call(call) => self.in_action_call(code, *call, |m, body, base, depth| {
+                let mark = m.conts.len();
+                let head = m.push_frame(base, depth, acts);
+                let r = m.gen_node(code, body, head, sink);
+                m.conts.truncate(mark);
+                r
+            }),
             GNode::Assign { var, rhs } => {
                 let cur = self
                     .s1

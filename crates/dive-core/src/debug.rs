@@ -392,6 +392,15 @@ pub(crate) fn reachable(plan: &crate::plan::Plan) -> Vec<Instruction> {
                             generators.push(*other);
                         }
                         GNode::LateAction { value, .. } => values.push(*value),
+                        GNode::Call(call) => {
+                            values.push(*call);
+                            if let Some(Node::Call { fun, .. }) =
+                                plan.code.nodes.get(*call as usize)
+                                && let Some(fun) = plan.code.funs.get(*fun as usize)
+                            {
+                                generators.extend(fun.action);
+                            }
+                        }
                         GNode::Implies { lhs, rhs } => {
                             values.push(*lhs);
                             generators.push(*rhs);
