@@ -199,9 +199,8 @@ pub(super) fn search_bound(
             WITNESS_TOO_LARGE.to_owned(),
         )));
     }
-    if validate::generated(revision, &mut trace, Replay::of(request.profile())).is_err() {
-        return Err(Error::Bug(UNVALIDATED.to_owned()));
-    }
+    validate::generated(revision, &mut trace, Replay::of(request.profile()))
+        .map_err(|rejected| rejected.error(|_| UNVALIDATED.to_owned()))?;
     let raw = pyjson::dumps(&trace)?;
     if raw.len() > WITNESS_BYTES {
         return Err(Error::Stopped(StopReason::Budget(

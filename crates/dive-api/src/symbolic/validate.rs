@@ -23,7 +23,7 @@
 
 use serde_json::Value;
 
-use dive_symbolic::{Json, Profile};
+use dive_symbolic::{Error, Json, Profile};
 
 use super::request::{Replay, Revision};
 use crate::trace::{SpecModel, TraceDoc, TraceOptions, Validation, report_json};
@@ -31,6 +31,56 @@ use crate::trace::{SpecModel, TraceDoc, TraceOptions, Validation, report_json};
 /// The prefix of the refusal of the symbolic engine's route when the
 /// validator rejects a candidate.
 pub(super) const FAILED: &str = "independent trace validation failed: ";
+
+/// The prefix of the refusal of a finding whose replay reads an expression
+/// that has no value.
+pub(super) const NO_VALUE: &str =
+    "independent replay of the counterexample stops with an evaluation error: ";
+
+/// Why the validator did not accept a candidate.
+#[derive(Debug, PartialEq)]
+pub(super) struct Rejected {
+    /// Its report, as `dive validate-trace --output json` prints it, or why
+    /// the trace could not be replayed.
+    pub(super) report: String,
+    /// The evaluation error that stopped the replay, if one did.
+    no_value: Option<String>,
+}
+
+impl Rejected {
+    /// The error of a route whose finding was rejected. The validator reads
+    /// each expression in TLC's order. Where one has no value TLC stops too,
+    /// so the finding is neither confirmed nor wrong: a refusal, which `auto`
+    /// answers with Core. Any other rejection is a fault of the search,
+    /// worded by `bug`.
+    pub(super) fn error(&self, bug: impl FnOnce(&str) -> String) -> Error {
+        match &self.no_value {
+            Some(detail) => Error::refusal(format!("{NO_VALUE}{detail}")),
+            None => Error::Bug(bug(&self.report)),
+        }
+    }
+
+    /// [`Rejected::error`] of the routes that quote the report.
+    pub(super) fn quoted(&self) -> Error {
+        self.error(|report| format!("{FAILED}{}", tail(report)))
+    }
+}
+
+/// The evaluation error that stopped the replay of a step, a predicate or
+/// the claim that a state has no successor.
+fn no_value(report: &crate::trace::Report) -> Option<String> {
+    match &report.validation {
+        Validation::Invalid(failure) if failure.detail.starts_with("evaluating ") => {
+            Some(failure.detail.clone())
+        }
+        Validation::Unsupported(reason) if reason == dive_trace::DEADLOCK_UNSUPPORTED => report
+            .notes
+            .iter()
+            .find(|note| note.starts_with("DIVE-T0021: "))
+            .cloned(),
+        _ => None,
+    }
+}
 
 /// The most characters of the validator's report a refusal quotes, as
 /// `engine.py` quotes the tail of its output.
@@ -55,7 +105,7 @@ pub(super) const QUOTED: usize = 1500;
 /// why it could not be replayed. A rejection is the validator's JSON report
 /// as `dive validate-trace --output json` prints it, newline included.
 pub fn validate_trace(revision: &Revision, trace: &Json, replay: Replay) -> Result<(), String> {
-    replay_value(revision, &to_value(trace)?, replay)
+    replay_value(revision, &to_value(trace)?, replay).map_err(|rejected| rejected.report)
 }
 
 /// A generated candidate. Only these may acquire labels. Validation
@@ -64,8 +114,9 @@ pub(super) fn generated(
     revision: &Revision,
     trace: &mut Json,
     replay: Replay,
-) -> Result<(), String> {
-    replay_checks(revision, &to_value(trace)?, replay, None, Some(trace))
+) -> Result<(), Rejected> {
+    let value = to_value(trace).map_err(unread)?;
+    replay_checks(revision, &value, replay, None, Some(trace))
 }
 
 /// [`validate_trace`] against `invariant` alone, for the counterexample of
@@ -76,14 +127,9 @@ pub(super) fn validate_property_trace(
     trace: &mut Json,
     replay: Replay,
     invariant: &str,
-) -> Result<(), String> {
-    replay_checks(
-        revision,
-        &to_value(trace)?,
-        replay,
-        Some(invariant),
-        Some(trace),
-    )
+) -> Result<(), Rejected> {
+    let value = to_value(trace).map_err(unread)?;
+    replay_checks(revision, &value, replay, Some(invariant), Some(trace))
 }
 
 /// [`validate_trace`] for a trace Core produced.
@@ -91,8 +137,16 @@ pub(super) fn replay_value(
     revision: &Revision,
     trace: &Value,
     replay: Replay,
-) -> Result<(), String> {
+) -> Result<(), Rejected> {
     replay_checks(revision, trace, replay, None, None)
+}
+
+/// A trace that could not be replayed.
+fn unread(report: String) -> Rejected {
+    Rejected {
+        report,
+        no_value: None,
+    }
 }
 
 /// Replays against every configured check, or with `only` as the sole
@@ -103,8 +157,17 @@ fn replay_checks(
     replay: Replay,
     only: Option<&str>,
     generated: Option<&mut Json>,
-) -> Result<(), String> {
-    accepted(&replay_report(revision, trace, replay, only, generated)?)
+) -> Result<(), Rejected> {
+    let report = replay_report(revision, trace, replay, only, generated).map_err(unread)?;
+    accepted(&report).map_err(|text| rejected(&report, text))
+}
+
+/// The rejection `report` gives, printed as `text`.
+pub(super) fn rejected(report: &crate::trace::Report, text: String) -> Rejected {
+    Rejected {
+        report: text,
+        no_value: no_value(report),
+    }
 }
 
 /// Keep the typed failure for bounded searches with skipped invariant checks.

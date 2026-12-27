@@ -271,6 +271,15 @@ pub(super) fn core_witness(
             message.unwrap_or(verdict)
         )));
     }
+    // TLC stops here, before the finding: a guard or an invariant reads an
+    // expression without a value that the compiled search did not need.
+    if verdict == "evaluation-error" {
+        let message = checked.report.get("message").and_then(Value::as_str);
+        return Err(Error::refusal(format!(
+            "Core stops with an evaluation error before the compiled finding: {}",
+            message.unwrap_or(verdict)
+        )));
+    }
     let layer = depths
         .iter()
         .find(|(name, _)| *name == verdict)
@@ -538,6 +547,7 @@ pub(super) mod tests {
         found.trace["ending"]["name"] = "TypeInvariant".into();
         let report = replay_value(&revision, &found.trace, Replay::Default)
             .err()
+            .map(|rejected| rejected.report)
             .unwrap_or_default();
         assert!(report.ends_with('\n'), "{report}");
         let report: serde_json::Value = serde_json::from_str(&report)?;

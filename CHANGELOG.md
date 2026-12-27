@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies ended with exit 4 when replay of a counterexample read an expression without a value, as after a guard `\A m \in S : P(m)` that one element makes FALSE and another leaves undefined. An explicit strategy now refuses and names the evaluation error; `--strategy auto` runs Core, which reports TLC's error.
 - `dive check`, `dive validate-trace` and `--strategy symbolic` replay a violated temporal property when `Next` is a recursive action, such as `Next == A(1)`. The symbolic strategy ended with exit 4, and Core refused.
 - Core checks fairness and `ENABLED` in a temporal formula on a recursive action, such as `WF_x(A(x))` with `A(k) == IF k = 0 THEN x' = 0 ELSE A(k - 1)`. It refused them before the search.
 - Core runs a recursive operator that assigns variables as an action. It refused one whose argument depends on the state, or whose recursive call is an alternative, a guarded conjunct or a `CASE` arm, such as `A(k) == x' = k \/ (k > 0 /\ A(k - 1))` with `Next == A(2)`. It exited 75 when such an operator assigned the variable through its argument, as in `R(1, x')`, and also used `ENABLED`.
