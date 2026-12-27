@@ -89,6 +89,14 @@ path = "conformance/corpus/symbolic-recursion"
 license = "MIT"
 layout = "examples-manifest"
 
+# Recursive actions whose argument depends on the state, over layouts with
+# spare codes, graded against the pinned TLC.
+[[corpus]]
+id = "symbolic-recursive-action"
+path = "conformance/corpus/symbolic-recursive-action"
+license = "MIT"
+layout = "examples-manifest"
+
 # `CASE` values and labels in the symbolic strategies, graded against the
 # pinned TLC.
 [[corpus]]
