@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -10,6 +11,21 @@ import subprocess
 import tempfile
 
 PIN = '7beec0f04818732a62fa193731711a99aa4f11279499b2360a7d156c519ea78d'
+
+
+def oracle_runs():
+    """The repository's scripts/oracle_runs.py, which reads and writes packed runs."""
+    path = Path(__file__).resolve().parents[6] / 'scripts/oracle_runs.py'
+    spec = importlib.util.spec_from_file_location('oracle_runs', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def stream_digests(directory, runs):
+    """The SHA-256 of every recorded stream, by the path it unpacks to."""
+    return {directory / f'{control}.{stream}': hashlib.sha256(text.encode('utf-8')).hexdigest()
+            for control, streams in runs.items() for stream, text in streams.items()}
 
 
 def redactor(fixture, temp, jar):
@@ -40,6 +56,7 @@ def main():
     fixture = Path(__file__).resolve().parent
     raw = fixture / 'raw'
     raw.mkdir(exist_ok=True)
+    runs = {}
     observations = []
     selection = []
     for model in sorted(fixture.glob('Dfid*.tla')):
@@ -62,8 +79,7 @@ def main():
             completed = subprocess.run(command, cwd=fixture, text=True, capture_output=True, timeout=30)
             completed.stdout, completed.stderr = redact(completed.stdout), redact(completed.stderr)
             control = f'{model}.depth{depth}.workers{workers}.seed{seed}.aril{aril}.repeat{repeat}'
-            (raw / f'{control}.stdout').write_text(completed.stdout)
-            (raw / f'{control}.stderr').write_text(completed.stderr)
+            runs[control] = dict(stdout=completed.stdout, stderr=completed.stderr)
             stats = re.findall(r'(\d+) states generated, (\d+) distinct states found\.', completed.stdout)
             observations.append(dict(control=control, model=model, depth=depth, workers=workers,
                                      seed=seed, aril=aril, repeat=repeat,
@@ -74,7 +90,9 @@ def main():
                                      generated=int(stats[-1][0]) if stats else None,
                                      distinct=int(stats[-1][1]) if stats else None,
                                      trace_x=[int(value) for value in re.findall(r'(?:^|\n)(?:/\\ )?x = (-?\d+)', completed.stdout)]))
-    files = [p for p in raw.rglob('*') if p.is_file()] + list(fixture.glob('Dfid*.tla')) + list(fixture.glob('Dfid*.cfg'))
+    oracle_runs().write(raw, runs)
+    files = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in [*fixture.glob('Dfid*.tla'), *fixture.glob('Dfid*.cfg')]}
+    files.update(stream_digests(raw, runs))
     provenance = dict(schema_version=1, oracle='tlc-2026.10.06.014338', jar_sha256=PIN,
                       source_revision='94d0c5070852b37b801bb8998c436383ab7ee37b',
                       reason=args.reason, captured_at=datetime.now(timezone.utc).isoformat(),
@@ -82,7 +100,7 @@ def main():
                       java_version=subprocess.run([str(args.java), '-version'], text=True, capture_output=True, check=True).stderr.strip(),
                       selected=len(selection), primary='clean unmodified TLC; no trace-dump flag or RNG injection',
                       observations=observations,
-                      raw_files={p.relative_to(fixture).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(files)})
+                      raw_files={p.relative_to(fixture).as_posix(): files[p] for p in sorted(files)})
     (fixture / 'oracle-controls.json').write_text(json.dumps(provenance, indent=2) + '\n')
     print(f'captured {len(observations)} clean DFID controls')
     for name in ('DfidBranch', 'DfidRoots', 'DfidRootsMixed'):

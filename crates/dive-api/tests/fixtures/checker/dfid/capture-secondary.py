@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -10,6 +11,21 @@ import subprocess
 import tempfile
 
 PIN = '7beec0f04818732a62fa193731711a99aa4f11279499b2360a7d156c519ea78d'
+
+
+def oracle_runs():
+    """The repository's scripts/oracle_runs.py, which reads and writes packed runs."""
+    path = Path(__file__).resolve().parents[6] / 'scripts/oracle_runs.py'
+    spec = importlib.util.spec_from_file_location('oracle_runs', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def stream_digests(directory, runs):
+    """The SHA-256 of every recorded stream, by the path it unpacks to."""
+    return {directory / f'{control}.{stream}': hashlib.sha256(text.encode('utf-8')).hexdigest()
+            for control, streams in runs.items() for stream, text in streams.items()}
 
 
 def redactor(fixture, temp, jar):
@@ -43,6 +59,7 @@ raw.mkdir(exist_ok=True)
 models = ['DfidBound', 'DfidCycle', 'DfidBranch', 'DfidRoots', 'DfidDuplicate', 'DfidNoStates',
           'DfidDeadlock', 'DfidConstrained', 'DfidInitialOnly', 'DfidIncomplete',
           'DfidRootsMixed', 'DfidInitialIncomplete', 'DfidInitialPrecedence', 'DfidSeedNames']
+runs = {}
 rows = []
 with tempfile.TemporaryDirectory(prefix='dive-dfid-secondary-') as directory:
     redact = redactor(base, directory, a.jar)
@@ -60,8 +77,7 @@ with tempfile.TemporaryDirectory(prefix='dive-dfid-secondary-') as directory:
                                       str(base / model), str(depth), str(seed), str(meta)],
                                      cwd=base, text=True, capture_output=True, timeout=30)
                 run.stdout, run.stderr = redact(run.stdout), redact(run.stderr)
-                (raw / f'{control}.stdout').write_text(run.stdout)
-                (raw / f'{control}.stderr').write_text(run.stderr)
+                runs[control] = dict(stdout=run.stdout, stderr=run.stderr)
                 stats = re.findall(r'(\d+) states generated, (\d+) distinct states found\.', run.stdout)
                 code = re.search(r'SECONDARY_DECIDING_CODE (\d+)', run.stdout)
                 rows.append(dict(control=control, model=model, depth=depth, worker_seed=seed,
@@ -71,13 +87,15 @@ with tempfile.TemporaryDirectory(prefix='dive-dfid-secondary-') as directory:
                                  distinct=int(stats[-1][1]) if stats else None,
                                  completion_message='STARTMSG 2193:' in run.stdout,
                                  trace_x=[int(v) for v in re.findall(r'(?:^|\n)(?:/\\ )?x = (-?\d+)', run.stdout)]))
-files = [p for p in raw.rglob('*') if p.is_file()] + [base / 'SeededDfid.java']
+oracle_runs().write(raw, runs)
+files = {base / 'SeededDfid.java': hashlib.sha256((base / 'SeededDfid.java').read_bytes()).hexdigest()}
+files.update(stream_digests(raw, runs))
 report = dict(schema_version=1, evidence='secondary instrumented reference; NOT clean primary oracle',
               jar_sha256=PIN, source_revision='94d0c5070852b37b801bb8998c436383ab7ee37b',
               java_sha256=hashlib.sha256(a.java.read_bytes()).hexdigest(),
               javac_sha256=hashlib.sha256(a.javac.read_bytes()).hexdigest(),
               compiler_version=subprocess.run([str(a.javac), '-version'], text=True, capture_output=True, check=True).stdout.strip(),
               reason=a.reason, captured_at=datetime.now(timezone.utc).isoformat(), selected=len(rows), observations=rows,
-              raw_files={p.relative_to(base).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(files)})
+              raw_files={p.relative_to(base).as_posix(): files[p] for p in sorted(files)})
 (base / 'secondary-controls.json').write_text(json.dumps(report, indent=2) + '\n')
 print(f'captured {len(rows)} separately identified secondary controls')

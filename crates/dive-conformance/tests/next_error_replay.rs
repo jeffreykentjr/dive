@@ -5,6 +5,9 @@
     reason = "test fixture construction"
 )]
 
+#[path = "../../dive-api/tests/support/tlc_runs.rs"]
+mod tlc_runs;
+
 use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckRequest, check_file};
 use dive_conformance::compare::{CompareContext, diff_results};
@@ -101,7 +104,7 @@ fn pinned_direct_cause_requires_the_real_independent_word() {
 fn next_word_validity_does_not_waive_an_unknown_or_mismatched_wrapper() {
     let root = repo().join("crates/dive-api/tests/fixtures/checker/errors");
     let file = root.join("specs/ErWrapFcnGuard/ErWrapFcnGuard.tla");
-    let clean = std::fs::read_to_string(root.join("tlc-2026.10.06.014338/ErWrapFcnGuard.stdout"))
+    let clean = tlc_runs::read_to_string(&root.join("tlc-2026.10.06.014338/ErWrapFcnGuard.stdout"))
         .expect("pinned clean stream");
     let oracle = result::classify(
         &messages::parse(&clean),
@@ -181,8 +184,9 @@ fn next_word_validity_does_not_waive_an_unknown_or_mismatched_wrapper() {
 fn pinned_partial_candidate_requires_the_exact_independent_terminal() {
     let root = repo().join("crates/dive-api/tests/fixtures/checker/errors");
     let file = root.join("specs/ErNextIncomplete/ErNextIncomplete.tla");
-    let clean = std::fs::read_to_string(root.join("tlc-2026.10.06.014338/ErNextIncomplete.stdout"))
-        .expect("pinned clean BFS stream");
+    let clean =
+        tlc_runs::read_to_string(&root.join("tlc-2026.10.06.014338/ErNextIncomplete.stdout"))
+            .expect("pinned clean BFS stream");
     let oracle = result::classify(
         &messages::parse(&clean),
         &RunFacts {
@@ -241,7 +245,7 @@ fn candidate_wrapper_replay_preserves_pinned_primary_headers_and_strict_report_c
         let name = format!("Er{site}{kind}");
         let file = root.join(format!("specs/{name}/{name}.tla"));
         let clean =
-            std::fs::read_to_string(root.join(format!("tlc-2026.10.06.014338/{name}.stdout")))
+            tlc_runs::read_to_string(&root.join(format!("tlc-2026.10.06.014338/{name}.stdout")))
                 .expect("pinned stream");
         let transcript = messages::parse(&clean);
         assert_eq!(transcript.anomalies, Vec::<String>::new());

@@ -11,7 +11,8 @@ Temurin 17.0.20.1, `-tool -workers 1 -seed SEED -fp 0 -cleanup`, and a separate
 metadata directory. There is no `-dumpTrace` pass. JSON sidecars record the
 source/config hashes, flags and exit status. stdout/stderr are unmodified except
 that host paths are replaced by the harness placeholders `$CWD`, `$TMP` and
-`$DIVE_CACHE_DIR`.
+`$DIVE_CACHE_DIR`. `scripts/oracle_runs.py` packs them, byte for byte, in
+`runs.json`.
 
 TLC reports exit 12, depth 2, 15 queued states, with generated/distinct counts
 30/30 at seeds 0 and 14, and 23/23 at seed 7. At seed 7, the violating transition

@@ -129,6 +129,8 @@ jobs:
         run: python3 -I scripts/symbolic/test-installed-smoke.py
       - name: TLC dump driver tests
         run: python3 -I scripts/test-tlc-dump.py
+      - name: Recorded oracle run packing tests
+        run: python3 -I scripts/test-oracle-runs.py
       - name: Gate harness tests
         run: python3 -I scripts/test-gate-harness.py
       - name: Release packaging tests

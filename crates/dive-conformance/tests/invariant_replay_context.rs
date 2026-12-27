@@ -5,6 +5,9 @@
     reason = "test fixture construction"
 )]
 
+#[path = "../../dive-api/tests/support/tlc_runs.rs"]
+mod tlc_runs;
+
 use dive_api::trace::{Ending, SpecModel, TraceDoc, TraceOptions, Validation};
 use dive_api::{CheckRequest, ExitConvention, check_file};
 use dive_conformance::compare::{CompareContext, diff_results, diff_verdict_and_class};
@@ -177,8 +180,9 @@ fn mapped_source(report: &Value, exit: i32, compat: bool, spec: &SpecModel) -> O
 fn independent_named_cause_does_not_certify_the_deciding_wrapper() {
     let root = fixtures();
     let file = root.join("specs/ErInvReplayError/ErInvReplayError.tla");
-    let clean = std::fs::read_to_string(root.join("tlc-2026.10.06.014338/ErInvReplayError.stdout"))
-        .expect("pinned clean TLC stream");
+    let clean =
+        tlc_runs::read_to_string(&root.join("tlc-2026.10.06.014338/ErInvReplayError.stdout"))
+            .expect("pinned clean TLC stream");
     let oracle = result::classify(
         &messages::parse(&clean),
         &RunFacts {
@@ -360,7 +364,7 @@ fn secondary_replay_context_is_not_proven_by_the_invariant_word() {
 fn qualified_next_word_preserves_legacy_refusal_and_unclassified_oracle() {
     let file = fixtures().join("specs/ErWrapFcnGuard/ErWrapFcnGuard.tla");
     let stream =
-        std::fs::read_to_string(fixtures().join("tlc-2026.10.06.014338/ErWrapFcnGuard.stdout"))
+        tlc_runs::read_to_string(&fixtures().join("tlc-2026.10.06.014338/ErWrapFcnGuard.stdout"))
             .expect("pinned TLC stream");
     let oracle = result::classify(
         &messages::parse(&stream),

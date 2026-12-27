@@ -10,6 +10,11 @@ The transcripts in `tlc-2026.10.06.014338/` were captured from the pinned
 the complete command, using normalized cache and temporary paths. Clean
 `.stdout`, `.stderr` and `.exit` are authoritative; `.trace.*` files are the
 separate, potentially perturbing trace-capture pass. Tests read the clean run.
+`scripts/oracle_runs.py` keeps these streams in `runs-<error site>.json` and
+`runs.json`, byte for byte; `.trace.json` documents stay files. Capture into a
+new directory, copy its files into `tlc-2026.10.06.014338/` and run
+`python3 -I scripts/oracle_runs.py pack` on that directory to update them.
+`unpack DIR --out NEW_DIR` gives the separate files back.
 
 Reproduce a cell after `oracle fetch` and `corpus fetch`:
 

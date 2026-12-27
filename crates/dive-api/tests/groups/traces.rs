@@ -9,6 +9,9 @@ mod agreed;
 #[path = "../support/refused.rs"]
 mod refused;
 
+#[path = "../support/tlc_runs.rs"]
+mod tlc_runs;
+
 #[path = "../candidate_error_traces.rs"]
 mod candidate_error_traces;
 #[path = "../debugger.rs"]

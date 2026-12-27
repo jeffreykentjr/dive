@@ -5,6 +5,9 @@
     reason = "pinned protocol controls"
 )]
 
+#[path = "../../../dive-api/tests/support/tlc_runs.rs"]
+mod tlc_runs;
+
 use super::{OracleResult, RunFacts, Verdict, classify, classify_owned};
 use crate::compare::{CompareContext, diff_results};
 use crate::dive::{CheckMapping, check_result};
@@ -22,7 +25,7 @@ fn repo() -> PathBuf {
 }
 
 fn raw(kind: &str) -> String {
-    std::fs::read_to_string(repo().join(format!(
+    tlc_runs::read_to_string(&repo().join(format!(
         "crates/dive-api/tests/fixtures/checker/errors/tlc-2026.10.06.014338/ErProp{kind}.stdout"
     )))
     .expect("pinned clean stream")
@@ -267,11 +270,12 @@ fn candidate_words_require_actual_replay_and_ambiguous_oracles_cannot_earn_agree
             }
             let name = format!("Er{site}{kind}");
             let file = root.join(format!("specs/{name}/{name}.tla"));
-            let clean =
-                std::fs::read_to_string(root.join(format!("tlc-2026.10.06.014338/{name}.stdout")))
-                    .expect("pinned stream");
+            let clean = tlc_runs::read_to_string(
+                &root.join(format!("tlc-2026.10.06.014338/{name}.stdout")),
+            )
+            .expect("pinned stream");
             let exit =
-                std::fs::read_to_string(root.join(format!("tlc-2026.10.06.014338/{name}.exit")))
+                tlc_runs::read_to_string(&root.join(format!("tlc-2026.10.06.014338/{name}.exit")))
                     .expect("pinned exit")
                     .trim()
                     .parse()
