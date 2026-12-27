@@ -255,7 +255,7 @@ is not reinterpreted by this feature.
   `RandomSetOfSubsets` drawn in `Init` and `Next` of a check, thirteen models
   with TLC goldens at `-seed 0 -fp 0`. Run it with
   `--corpus random-subset --tier all`, in both profiles.
-- `instance-renamed-fairness` (`conformance/corpus/instance-renamed-fairness/`, `examples-manifest` layout) checks weak and strong fairness stated in a module whose variable an `INSTANCE` renames, as an assumption and as a property. Run it with `--corpus instance-renamed-fairness --tier all`.
+- `instance-renamed-fairness` (`conformance/corpus/instance-renamed-fairness/`, `examples-manifest` layout) checks weak and strong fairness stated in a module whose variable an `INSTANCE` renames, as an assumption and as a property, and `LET` values passed as arguments into `ENABLED` in a module whose variables an `INSTANCE` swaps. Run it with `--corpus instance-renamed-fairness --tier all`.
 - `symbolic-operator-frames` (`conformance/corpus/symbolic-operator-frames/`, `examples-manifest` layout) checks local operators and lambdas passed through other operators. Run it with `--corpus symbolic-operator-frames --tier all`.
 - `symbolic-function-guard` (`conformance/corpus/symbolic-function-guard/`, `examples-manifest` layout): guards that apply a function. Run it with `--corpus symbolic-function-guard --tier all`.
 - `symbolic-let-level` (`conformance/corpus/symbolic-let-level/`, `examples-manifest` layout): guard definitions with unused `LET` values. Run it with `--corpus symbolic-let-level --tier all`.

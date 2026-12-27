@@ -871,8 +871,12 @@ impl AEnv {
         (f.depth == depth).then_some(f)
     }
 
-    fn slot(&self, lr: LocalRef) -> Option<&ASlot> {
-        self.frame_up(lr.up)?.slots.get(lr.slot.index())
+    fn slot(&self, lr: LocalRef) -> Option<ASlot> {
+        let enabled = self.dynamic.cut.is_some() || self.dynamic.base.cut.is_some();
+        Some(match self.frame_up(lr.up)?.slots.get(lr.slot.index())? {
+            ASlot::Sv(sv) => ASlot::Sv(sv.read_in(enabled).clone()),
+            slot => slot.clone(),
+        })
     }
 
     fn bind(&mut self, slot: usize, v: ASlot) {
@@ -1196,7 +1200,7 @@ impl Session {
         match &node.expr {
             Expr::Var { var, primed } => Self::read_var(st, var.index(), *primed, e),
             Expr::Local(lr) => {
-                let slot = env.slot(*lr).cloned().unwrap_or(ASlot::Unset);
+                let slot = env.slot(*lr).unwrap_or(ASlot::Unset);
                 self.force(env, st, &slot, e)
             }
             Expr::Def(d) => {
@@ -1418,7 +1422,7 @@ impl Session {
             }
             Expr::FcnApply { fcn, arg } => {
                 if let Expr::Local(lr) = &ir.node(*fcn).expr
-                    && let Some(ASlot::Rec(rec)) = env.slot(*lr).cloned()
+                    && let Some(ASlot::Rec(rec)) = env.slot(*lr)
                 {
                     let key = self.known(env, st, *arg, "a function argument")?;
                     return self.rec_apply(&rec, &key);
@@ -1453,7 +1457,6 @@ impl Session {
                 let slot = ir
                     .lexical_at(e)
                     .and_then(|reference| env.slot(reference))
-                    .cloned()
                     .ok_or(Fail::Unsupported {
                         expr: e,
                         what: "unavailable lexical EXCEPT @ binding",
@@ -1962,7 +1965,7 @@ impl Session {
                     dynamic: caller.dynamic.clone(),
                 })
             }
-            OpRef::Param(lr) => Ok(caller.slot(*lr).cloned().unwrap_or(ASlot::Unset)),
+            OpRef::Param(lr) => Ok(caller.slot(*lr).unwrap_or(ASlot::Unset)),
             OpRef::Std(s) => Ok(ASlot::Sv(Sv::op(OpVal::Std(*s)))),
             OpRef::Builtin(b) => Ok(ASlot::Sv(Sv::op(OpVal::Builtin(*b)))),
             _ => Err(Fail::Unsupported {
@@ -1983,7 +1986,7 @@ impl Session {
                 self.call(env, st, d, None, args, e)
             }
             OpRef::Param(lr) => {
-                let slot = env.slot(*lr).cloned().unwrap_or(ASlot::Unset);
+                let slot = env.slot(*lr).unwrap_or(ASlot::Unset);
                 self.apply_slot(env, st, &slot, args, e)
             }
             OpRef::Std(s) => self.std(env, st, *s, args, e),
@@ -3385,7 +3388,7 @@ impl Session {
             Expr::Def(d) => self.def_target(env, st, *d, &[], e),
             Expr::Apply { callee, args } => match callee {
                 OpRef::Def(d) => self.def_target(env, st, *d, args, e),
-                OpRef::Param(lr) => match env.slot(*lr).cloned() {
+                OpRef::Param(lr) => match env.slot(*lr) {
                     Some(ASlot::Op {
                         def,
                         parent,
@@ -3417,7 +3420,7 @@ impl Session {
                 },
                 _ => value(self),
             },
-            Expr::Local(lr) => match env.slot(*lr).cloned() {
+            Expr::Local(lr) => match env.slot(*lr) {
                 Some(ASlot::Thunk(t)) => Ok(ETarget::Body(t.env.clone(), t.expr)),
                 Some(ASlot::Sv(Sv::Thunk(t))) => Ok(ETarget::Body(AEnv::from_env(&t.env), t.expr)),
                 Some(ASlot::Op {

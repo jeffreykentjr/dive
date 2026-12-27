@@ -152,6 +152,10 @@ WeakDefined(e) == WF_vs(Set(e))
 WeakApplied(e) == WF_(Id(v))(Set(e))
 WeakLet(e) == LET t == v IN WF_t(Set(e))
 StrongLet(e) == LET A == Set(e) IN SF_v(A)
+Fair(A, t) == WF_t(A)
+WeakPassed(e) == Fair(Set(e), v)
+FairAction(A) == WF_v(A)
+WeakPassedAction(e) == FairAction(Set(e))
 ====
 ---- MODULE Mid ----
 VARIABLES p, q
@@ -286,6 +290,85 @@ fn renamed_instance_fairness_has_the_truth_of_the_direct_condition() {
                             "{profile} {form}({target}) as {name} on {xs:?}"
                         );
                     }
+                }
+            }
+        }
+    }
+}
+
+/// An action passed to an operator that applies fairness to it is refused by
+/// name. An answer here would have to agree with the direct condition.
+#[test]
+fn renamed_instance_fairness_of_an_action_argument_is_refused() {
+    for options in [BindOptions::tlc(), BindOptions::dive()] {
+        for form in [
+            "A!WeakPassed",
+            "A!WeakPassedAction",
+            "Twice!WeakPassedAction",
+        ] {
+            let source = RENAMED.replace(
+                "RenamedOne == A!Weak(1)",
+                &format!("RenamedOne == {form}(1)"),
+            );
+            let model = renamed_source(&source, "RenamedOne", &options);
+            let def = model.ir.root_def("RenamedOne").expect("RenamedOne");
+            let predicate = Pred::new(
+                model.ir.def(def).body,
+                model.evaluator.scope(def).expect("scope"),
+            );
+            for xs in [vec![0], vec![1], vec![0, 1]] {
+                let states = renamed_lasso("RenamedOne", &xs).states;
+                assert_eq!(
+                    dive_trace::temporal::evaluate_lasso(&model, &predicate, &states, 0),
+                    Err(dive_trace::temporal::TemporalError::Unsupported(
+                        "action/temporal operator argument".into()
+                    )),
+                    "{form} on {xs:?}"
+                );
+            }
+        }
+    }
+}
+
+const SWAPPED: &str = r"---- MODULE Renamed ----
+EXTENDS Naturals
+---- MODULE Inner ----
+VARIABLES x, y
+Can(A, s) == ENABLED <<s' = 1 - s /\ A>>_<<x, y>>
+Action == LET same == UNCHANGED x IN Can(same, x)
+State == LET s == x IN Can(UNCHANGED x, s)
+====
+VARIABLES x, y
+I == INSTANCE Inner WITH x <- y, y <- x
+Init == x = 1 /\ y = 1
+Next == UNCHANGED <<x, y>>
+Spec == Init /\ [][Next]_<<x, y>>
+Action == []<>I!Action
+State == []<>I!State
+NotAction == ~Action
+NotState == ~State
+====
+";
+
+/// A `LET` value passed as an argument into an `ENABLED` (#2524): the lasso
+/// violates the property, and the same lasso claimed for its negation is
+/// rejected.
+#[test]
+fn let_values_passed_into_enabled_decide_the_claimed_property() {
+    for options in [BindOptions::tlc(), BindOptions::dive()] {
+        for name in ["Action", "State"] {
+            for (property, violated) in [(name.to_owned(), true), (format!("Not{name}"), false)] {
+                let model = renamed_source(SWAPPED, &property, &options);
+                let mut lasso = renamed_lasso(&property, &[1]);
+                lasso.states = vec![Arc::from([Some(1.into()), Some(1.into())])];
+                let result = dive_trace::validate(&model, &lasso);
+                if violated {
+                    assert_eq!(result.validation, Validation::Valid, "{property}");
+                } else {
+                    assert!(
+                        matches!(&result.validation, Validation::Invalid(f) if f.check == Check::Temporal),
+                        "{property}: {result:?}"
+                    );
                 }
             }
         }

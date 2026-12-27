@@ -1,0 +1,102 @@
+{
+  "sources": [
+    "https://github.com/jeffreykentjr/dive/issues/2524"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/LetArgument/Inner.tla",
+      "features": [],
+      "models": []
+    },
+    {
+      "path": "specifications/LetArgument/LetArgument.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/LetArgument/LetArgumentAction.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        },
+        {
+          "path": "specifications/LetArgument/LetArgumentState.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        },
+        {
+          "path": "specifications/LetArgument/LetArgumentBoth.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        },
+        {
+          "path": "specifications/LetArgument/LetArgumentNested.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        },
+        {
+          "path": "specifications/LetArgument/LetArgumentDirect.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        },
+        {
+          "path": "specifications/LetArgument/LetArgumentNever.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/LetArgument/LetArgumentSame.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/LetArgument/LetArgumentSameAction.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        },
+        {
+          "path": "specifications/LetArgument/LetArgumentSameState.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        },
+        {
+          "path": "specifications/LetArgument/LetArgumentSameBoth.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        },
+        {
+          "path": "specifications/LetArgument/LetArgumentSameNested.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        },
+        {
+          "path": "specifications/LetArgument/LetArgumentSameDirect.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        },
+        {
+          "path": "specifications/LetArgument/LetArgumentSameNever.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    }
+  ]
+}

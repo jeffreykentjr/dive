@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use dive_ir::{Arg, DeclId, ExprId, Pass};
+use dive_ir::{Arg, DeclId, Expr, ExprId, Pass};
 use dive_value::{Interner, Value};
 
 use crate::env::{Sv, Thunk};
@@ -636,8 +636,41 @@ Can(A) == ENABLED <<A>>_v
 Action == Can(Set)
 Subscript == LET t == v IN ENABLED <<Set>>_t
 Inner == LET A == Set IN ENABLED <<A>>_v
+CanLocal(A) == LET B(z) == A IN ENABLED <<B(1)>>_v
+Local == CanLocal(Set)
+CanWithin(A) == ENABLED <<LET B(z) == A IN B(1)>>_v
+Within == CanWithin(Set)
+Apply(B(_)) == ENABLED <<B(1)>>_v
+Lambda == Apply(LAMBDA z : v' = 0)
+CanApply(A) == Apply(LAMBDA z : A)
+Operator == CanApply(Set)
+Beside(k) == ENABLED <<v = v>>_v
+Unused == Beside(Set)
+Shadow(k) == ENABLED <<LET B(z) == z = z IN B(1)>>_v
+UnusedLocal == Shadow(Set)
 ====
+---- MODULE Pair ----
+VARIABLES v, w
+Set == v' = 0
+Free == ENABLED <<Set>>_<<v, w>>
+Bound == ENABLED <<Set /\ w' = w>>_<<v, w>>
+====
+---- MODULE Mid ----
+VARIABLE a
+J(k) == INSTANCE Pair WITH v <- a, w <- k
+Free == J(a)!Free
+Bound == J(a)!Bound
+====
+M == INSTANCE Mid WITH a <- x
+Argument == M!Free
+ArgumentBound == M!Bound
 A == INSTANCE Abs WITH v <- x
+Local == A!Local
+WithinLet == A!Within
+Lambda == A!Lambda
+Operator == A!Operator
+Unused == A!Unused
+UnusedLocal == A!UnusedLocal
 Direct == A!Direct
 Tuple == A!Tuple
 Free == A!Free
@@ -660,10 +693,11 @@ NestedInner == ENABLED (A!Inner /\ x' = 0)
         ev.eval_def(def, &St::state(Arc::from([Some(x.into())])))
     };
     for x in [0, 1] {
-        for name in ["Direct", "Tuple", "Within"] {
+        for name in ["Direct", "Tuple", "Within", "ArgumentBound"] {
             assert_eq!(at(name, x).expect(name), Value::Bool(x != 0), "{name} {x}");
         }
-        for name in ["Free", "FreeArgument"] {
+        // An argument the action does not reach changes nothing.
+        for name in ["Free", "FreeArgument", "Unused", "UnusedLocal", "Argument"] {
             assert_eq!(at(name, x).expect(name), Value::TRUE, "{name} {x}");
         }
     }
@@ -674,7 +708,72 @@ NestedInner == ENABLED (A!Inner /\ x' = 0)
         "NestedAction",
         "NestedSubscript",
         "NestedInner",
+        "Local",
+        "WithinLet",
+        "Lambda",
+        "Operator",
     ] {
         assert_ne!(at(name, 0).ok(), Some(Value::TRUE), "{name}");
+    }
+}
+
+/// A temporal formula's `LET` value takes the instance substitutions of the
+/// place that reads its name (#2524): an operator's argument is read outside
+/// the operator's `ENABLED`, a name written inside an `ENABLED` is read
+/// there. With `x` and `y` swapped, `s' = 1 - s` and `UNCHANGED x` then
+/// contradict each other in every form.
+#[test]
+fn temporal_let_values_are_read_where_their_name_is_written() {
+    let text = r"---- MODULE Swapped ----
+EXTENDS Naturals
+---- MODULE Inner ----
+VARIABLES x, y
+Can(A, s) == ENABLED <<s' = 1 - s /\ A>>_<<x, y>>
+Through(A, s) == Can(A, s)
+Action == LET same == UNCHANGED x IN Can(same, x)
+State == LET s == x IN Can(UNCHANGED x, s)
+Nested == LET s == x IN LET same == UNCHANGED s IN Through(same, s)
+Within == LET same == UNCHANGED x IN ENABLED <<x' = 1 - x /\ same>>_<<x, y>>
+WithinNested == LET s == x IN LET same == UNCHANGED s IN ENABLED <<s' = 1 - s /\ same>>_<<x, y>>
+====
+VARIABLES x, y
+I == INSTANCE Inner WITH x <- y, y <- x
+J == INSTANCE Inner WITH x <- x, y <- y
+====
+";
+    let analysis = dive_sema::analyze_source("Swapped.tla", text, &dive_sema::Options::default());
+    assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
+    let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+    for options in [Options::dive(), Options::tlc()] {
+        let ev = Evaluator::new(Model::new(ir.clone()), options).expect("evaluator");
+        let root = ev
+            .scope(ir.root_def("I!Action").expect("root"))
+            .expect("scope");
+        for instance in ["I", "J"] {
+            for name in ["Action", "State", "Nested", "Within", "WithinNested"] {
+                let name = format!("{instance}!{name}");
+                let def = ir.root_def(&name).expect(&name);
+                // Down to the body of the `LET`s, as the temporal planner goes.
+                let mut scope = ev.scope_enter(&root, def).expect("instance scope");
+                let mut body = ir.def(def).body;
+                loop {
+                    (scope, body) = match ir.expr(body) {
+                        Expr::Subst { body: inner, .. } => {
+                            (ev.scope_subst(&scope, body).expect("substitution"), *inner)
+                        }
+                        Expr::Let { body: inner, .. } => {
+                            (ev.scope_let(&scope, body).expect("LET"), *inner)
+                        }
+                        _ => break,
+                    };
+                }
+                let state = St::state(Arc::from([Some(1.into()), Some(1.into())]));
+                assert_eq!(
+                    ev.eval_scoped(&scope, body, &state).expect(&name),
+                    Value::Bool(false),
+                    "{name}"
+                );
+            }
+        }
     }
 }

@@ -2953,7 +2953,11 @@ impl Evaluator {
             core: self.core.clone(),
             s0: StateRef::Vals(state),
             fairness: sub.is_some(),
-            outer: Some(scope.env.clone()),
+            outer: Some(Outer {
+                env: scope.env.clone(),
+                action,
+                sub,
+            }),
         };
         let successor = crate::NamedState::empty(&self.core);
         Ok(en.enabled(action, &acts, &env, successor)?.is_some())
@@ -2977,7 +2981,11 @@ impl Core {
             core: self.clone(),
             s0: st.s0.clone(),
             fairness: false,
-            outer: Some(env.clone()),
+            outer: Some(Outer {
+                env: env.clone(),
+                action: a,
+                sub: None,
+            }),
         };
         let found = en.enabled(a, &None, &env1, s1)?;
         Ok(Ev::V(Value::Bool(found.is_some())))
@@ -3009,63 +3017,201 @@ struct Enab {
     /// TLC's error is the WF/SF-specific one dive does not reproduce. A
     /// literal `ENABLED` evaluated as an expression is not.
     fairness: bool,
-    /// Where the `ENABLED` is, before its branch, for
-    /// [`captures_substitution`]. `None` when no variable can be free.
-    outer: Option<Env>,
+    /// The `ENABLED` itself, for [`Outer::captures_substitution`]. `None`
+    /// when no variable can be free.
+    outer: Option<Outer>,
 }
 
-/// Whether `env` binds an argument or a `LET` value that reads or assigns a
-/// variable through an instance substitution made before the `ENABLED` about
-/// to be decided. TLC applies the substitution to such a value's primed
-/// variables but not to the rest of the action's, so with `v <- x` one may
-/// assign `x` while the other reads `v`, and an unassigned name proves
-/// nothing.
-fn captures_substitution(ir: &dive_ir::Ir, env: &Env) -> bool {
-    let visible = |d: &crate::env::Dyn| {
+/// An `ENABLED` about to be decided.
+#[derive(Clone)]
+struct Outer {
+    /// Where it is, before its branch.
+    env: Env,
+    action: ExprId,
+    sub: Option<ExprId>,
+}
+
+/// Where a body reached from an `ENABLED` finds its slots: `inner` frames
+/// made inside the `ENABLED`, then `frame`.
+#[derive(Clone, Copy)]
+struct Reach<'a> {
+    frame: &'a Arc<crate::env::Frame>,
+    inner: u32,
+}
+
+impl<'a> Reach<'a> {
+    /// The slot, unless a frame made inside the `ENABLED` holds it.
+    fn slot(self, lr: dive_ir::LocalRef) -> Option<&'a Sv> {
+        let mut frame = self.frame;
+        for _ in 0..lr.up.checked_sub(self.inner)? {
+            frame = frame.parent.as_ref()?;
+        }
+        frame.slots.get(lr.slot.index())
+    }
+
+    /// What evaluating `slot`, bound at this `ENABLED`, evaluates.
+    fn body(self, ir: &dive_ir::Ir, slot: &'a Sv) -> Option<(ExprId, Self)> {
+        let closed = |frame| Self { frame, inner: 0 };
+        match slot {
+            Sv::Thunk(t) => Some((t.expr, closed(&t.env.frame))),
+            Sv::Fcn(f) => Some((f.body, closed(&f.env.frame))),
+            Sv::Op(op) => {
+                let OpVal::Def { def, parent, .. } = &**op else {
+                    return None;
+                };
+                let def = ir.def(*def);
+                let at = match (parent, def.scope) {
+                    (Some(frame), _) => Self { frame, inner: 1 },
+                    (None, DefScope::TopLevel) => return None,
+                    (None, _) => self.local(def.depth),
+                };
+                Some((def.body, at))
+            }
+            _ => None,
+        }
+    }
+
+    /// The body of a `LET` operator or `LAMBDA` of frame depth `depth`.
+    fn local(self, depth: u32) -> Self {
+        let mut frame = self.frame;
+        while frame.depth >= depth
+            && let Some(parent) = &frame.parent
+        {
+            frame = parent;
+        }
+        Self {
+            frame,
+            inner: depth.saturating_sub(frame.depth),
+        }
+    }
+}
+
+impl Outer {
+    /// Whether the action or the subscript reaches an argument or a `LET`
+    /// value that reads or assigns a variable through an instance
+    /// substitution made before this `ENABLED`. TLC applies the substitution
+    /// to such a value's primed variables but not to the rest of the
+    /// action's, so with `v <- x` one may assign `x` while the other reads
+    /// `v`, and an unassigned name proves nothing.
+    fn captures_substitution(&self, ir: &dive_ir::Ir) -> bool {
+        self.holds_substitution(ir) && self.reaches_substitution(ir)
+    }
+
+    fn visible(d: &crate::env::Dyn) -> bool {
         d.subst
             .as_ref()
             .is_some_and(|link| link.depth > d.cut.unwrap_or(0))
-    };
-    if env.dynamic.subst.is_none() {
-        return false;
     }
-    let mut seen = std::collections::HashSet::new();
-    let mut frames = vec![&env.frame];
-    while let Some(frame) = frames.pop() {
-        if !seen.insert(Arc::as_ptr(frame)) {
-            continue;
+
+    /// Whether any frame around the `ENABLED` holds such a value, which is
+    /// rare and cheaper to rule out than what the action reaches.
+    fn holds_substitution(&self, ir: &dive_ir::Ir) -> bool {
+        if self.env.dynamic.subst.is_none() {
+            return false;
         }
-        frames.extend(&frame.parent);
-        for slot in &frame.slots {
-            match slot {
-                Sv::Thunk(t) if ir.node(t.expr).level != dive_ir::Level::Constant => {
-                    if visible(&t.env.dynamic) {
-                        return true;
-                    }
-                    frames.push(&t.env.frame);
+        let mut seen = std::collections::HashSet::new();
+        let mut frames = vec![&self.env.frame];
+        while let Some(frame) = frames.pop() {
+            if !seen.insert(Arc::as_ptr(frame)) {
+                continue;
+            }
+            frames.extend(&frame.parent);
+            for slot in &frame.slots {
+                if self.substituted(ir, slot) {
+                    return true;
                 }
-                Sv::Op(op) => {
-                    if let OpVal::Def {
-                        parent, dynamic, ..
-                    } = &**op
-                    {
-                        if visible(dynamic.as_ref().unwrap_or(&env.dynamic)) {
-                            return true;
+                match slot {
+                    Sv::Thunk(t) => frames.push(&t.env.frame),
+                    Sv::Fcn(f) => frames.push(&f.env.frame),
+                    Sv::Op(op) => {
+                        if let OpVal::Def { parent, .. } = &**op {
+                            frames.extend(parent);
                         }
-                        frames.extend(parent);
                     }
+                    _ => {}
                 }
-                Sv::Fcn(f) => {
-                    if visible(&f.env.dynamic) {
-                        return true;
-                    }
-                    frames.push(&f.env.frame);
-                }
-                _ => {}
             }
         }
+        false
     }
-    false
+
+    /// Whether the value `slot` holds sees such a substitution itself.
+    fn substituted(&self, ir: &dive_ir::Ir, slot: &Sv) -> bool {
+        match slot {
+            Sv::Thunk(t) => {
+                // A temporal `LET` value named here is read inside the
+                // `ENABLED`, which hides the substitution from it.
+                !t.follows_reader()
+                    && ir.node(t.expr).level != dive_ir::Level::Constant
+                    && Self::visible(&t.env.dynamic)
+            }
+            Sv::Op(op) => matches!(
+                &**op,
+                OpVal::Def { dynamic, .. }
+                    if Self::visible(dynamic.as_ref().unwrap_or(&self.env.dynamic))
+            ),
+            Sv::Fcn(f) => Self::visible(&f.env.dynamic),
+            _ => false,
+        }
+    }
+
+    /// The walk over what the `ENABLED` can evaluate. A module-level
+    /// definition sees no frame but its own, so only its arguments, part of
+    /// the application, are followed. A substituted variable is not followed
+    /// either: the `ENABLED` hides its substitution where it is primed, and
+    /// elsewhere it is read in the current state.
+    fn reaches_substitution(&self, ir: &dive_ir::Ir) -> bool {
+        let root = Reach {
+            frame: &self.env.frame,
+            inner: 0,
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut todo: Vec<(ExprId, Reach<'_>)> = vec![(self.action, root)];
+        todo.extend(self.sub.map(|sub| (sub, root)));
+        while let Some((e, at)) = todo.pop() {
+            if !seen.insert((e, Arc::as_ptr(at.frame), at.inner)) {
+                continue;
+            }
+            let node = &ir.node(e).expr;
+            node.for_each_child(|child| todo.push((child, at)));
+            let mut slots = Vec::new();
+            let mut defs = Vec::new();
+            match node {
+                Expr::Local(lr) => slots.extend(at.slot(*lr)),
+                Expr::Def(d) => defs.push(*d),
+                Expr::Let { defs: bound, .. } => defs.extend(
+                    bound
+                        .iter()
+                        .filter(|d| matches!(ir.def(**d).scope, DefScope::LetValue { .. })),
+                ),
+                _ => {}
+            }
+            for op in node.op_refs() {
+                match op {
+                    OpRef::Def(d) => defs.push(*d),
+                    OpRef::Param(lr) => slots.extend(at.slot(*lr)),
+                    _ => {}
+                }
+            }
+            for d in defs {
+                let def = ir.def(d);
+                match def.scope {
+                    DefScope::TopLevel => {}
+                    DefScope::LetValue { .. } => todo.push((def.body, at)),
+                    DefScope::Local { .. } | DefScope::Inline { .. } => {
+                        todo.push((def.body, at.local(def.depth)));
+                    }
+                }
+            }
+            for slot in slots {
+                if self.substituted(ir, slot) {
+                    return true;
+                }
+                todo.extend(root.body(ir, slot));
+            }
+        }
+        false
+    }
 }
 
 impl Enab {
@@ -3113,7 +3259,7 @@ impl Enab {
                     && self.core.opts.free_primes == crate::FreePrimes::Decide
                     && let Some(outer) = &self.outer
                     && self.free_component(&item.env, &s1, item.expr, 0)?
-                    && !captures_substitution(&self.core.ir, outer)
+                    && !outer.captures_substitution(&self.core.ir)
                 {
                     // A primed value different from the current one exists for
                     // a free component, so the subscript can change.

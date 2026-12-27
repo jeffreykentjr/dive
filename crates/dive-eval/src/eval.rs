@@ -978,7 +978,7 @@ impl Core {
             // A slot a masked evaluation unset: its value is hidden.
             crate::hidden::note_missing();
         }
-        Ok(sv)
+        Ok(sv.read_in(env.dynamic.cut.is_some()))
     }
 
     /// Forces what a name is bound to (`Tool.evalAppl`, the `LazyValue` branch).

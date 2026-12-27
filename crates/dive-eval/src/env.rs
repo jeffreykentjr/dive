@@ -317,6 +317,15 @@ impl Sv {
     pub(crate) fn op(op: OpVal) -> Self {
         Self::Op(Box::new(op))
     }
+
+    /// What a read of this slot gives inside (`enabled`) or outside an
+    /// `ENABLED`. Every read of a name goes through it.
+    pub(crate) fn read_in(&self, enabled: bool) -> &Self {
+        match self {
+            Self::Thunk(t) if enabled => t.within_enabled.as_deref().unwrap_or(self),
+            _ => self,
+        }
+    }
 }
 
 impl From<Ev> for Sv {
@@ -558,6 +567,9 @@ pub(crate) struct Thunk {
     pub(crate) expr: ExprId,
     pub(crate) env: Env,
     pub(crate) cachable: bool,
+    /// For a temporal formula's `LET` value, what an `ENABLED` that reads its
+    /// name gets instead ([`Sv::read_in`]).
+    within_enabled: Option<Box<Sv>>,
     pub(crate) cache: Mutex<Option<Cached>>,
     foreign: Mutex<Option<Cached>>,
 }
@@ -580,9 +592,38 @@ impl Thunk {
             expr,
             env,
             cachable,
+            within_enabled: None,
             cache: Mutex::new(None),
             foreign: Mutex::new(None),
         })
+    }
+
+    /// A `LET` value of a temporal formula. TLC does not bind it: it finds
+    /// the definition by its node and evaluates the body in the context that
+    /// reads the name. That context differs from the binding one only inside
+    /// an `ENABLED`, which hides the substitutions made around it. A name
+    /// passed as an argument is read where the argument is written, outside
+    /// the `ENABLED` of the operator it is passed to.
+    pub(crate) fn temporal_let(expr: ExprId, env: Env) -> Arc<Self> {
+        let within_enabled =
+            (env.dynamic.subst.is_some() && env.dynamic.cut.is_none()).then(|| {
+                let mut hidden = env.clone();
+                hidden.dynamic.branch();
+                Box::new(Sv::Thunk(Self::new(expr, hidden, false)))
+            });
+        Arc::new(Self {
+            expr,
+            env,
+            cachable: false,
+            within_enabled,
+            cache: Mutex::new(None),
+            foreign: Mutex::new(None),
+        })
+    }
+
+    /// Whether this is a temporal `LET` value under a substitution.
+    pub(crate) fn follows_reader(&self) -> bool {
+        self.within_enabled.is_some()
     }
 
     fn slot(&self, domain: u64) -> &Mutex<Option<Cached>> {
