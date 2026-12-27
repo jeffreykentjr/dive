@@ -10,16 +10,17 @@ use dive_api::symbolic::{
 
 use crate::symbolic_golden::{Checked, number};
 
-const MODEL: &str = "symbolic-quantifier-decided/specifications/DecidedEarly";
+const CORPUS: &str = "symbolic-quantifier-decided/specifications";
 
 fn conformance() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance")
 }
 
-fn golden(config: &str) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+fn golden_of(module: &str, config: &str) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
     let path = conformance()
         .join("golden/tlc-2026.10.06.014338")
-        .join(MODEL)
+        .join(CORPUS)
+        .join(module)
         .join(format!("{config}.cfg.json"));
     let golden: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
     Ok(golden["result"].clone())
@@ -50,10 +51,18 @@ fn answers(module: &Path, config: &Path) -> Result<Vec<(Status, Row)>, Box<dyn s
     Ok(answers)
 }
 
+fn golden(config: &str) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    golden_of("DecidedEarly", config)
+}
+
 fn of_corpus(config: &str) -> Result<Vec<(Status, Row)>, Box<dyn std::error::Error>> {
-    let folder = conformance().join("corpus").join(MODEL);
+    of_module("DecidedEarly", config)
+}
+
+fn of_module(module: &str, config: &str) -> Result<Vec<(Status, Row)>, Box<dyn std::error::Error>> {
+    let folder = conformance().join("corpus").join(CORPUS).join(module);
     answers(
-        &folder.join("DecidedEarly.tla"),
+        &folder.join(format!("{module}.tla")),
         &folder.join(format!("{config}.cfg")),
     )
 }
@@ -80,6 +89,76 @@ fn a_defined_false_element_decides_a_walked_universal_guard() -> Checked {
                 assert_eq!(number(&row, "generated"), Some(generated), "{config}");
             }
         }
+    }
+    Ok(())
+}
+
+/// A literal set is walked as written, so 1 decides before 0, the element
+/// TLC reads first. A body that is one equation is read from the smallest
+/// element.
+#[test]
+fn a_literal_set_is_walked_as_written() -> Checked {
+    for config in ["Written", "Sorted"] {
+        assert_eq!(
+            golden_of("DecidedOrder", config)?["verdict"],
+            "evaluation-error"
+        );
+    }
+    for (status, row) in of_module("DecidedOrder", "Written")? {
+        assert_eq!(status, Status::Success, "{row:?}");
+    }
+    for (status, row) in of_module("DecidedOrder", "Sorted")? {
+        assert_unanswered(status, &row);
+    }
+    Ok(())
+}
+
+/// `ENABLED` walks its action, so the difference reaches an invariant there
+/// and nowhere else in one. The harness does not classify an error inside
+/// `ENABLED`, so that model has no golden; TLC and Core stop at 3.
+#[test]
+fn enabled_in_an_invariant_walks_the_guard() -> Checked {
+    assert_eq!(
+        golden_of("DecidedOrder", "Evaluated")?["verdict"],
+        "success"
+    );
+    for (status, row) in of_module("DecidedOrder", "Evaluated")? {
+        assert_eq!(status, Status::Success, "{row:?}");
+    }
+    let folder =
+        std::env::temp_dir().join(format!("dive-quantifier-enabled-{}", std::process::id()));
+    std::fs::create_dir_all(&folder)?;
+    let module = folder.join("Walked.tla");
+    let config = folder.join("Walked.cfg");
+    std::fs::write(
+        &module,
+        r"---- MODULE Walked ----
+EXTENDS Integers
+VARIABLES x, y
+TypeOK == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Flip == x' = 1 - x /\ y' = y
+Guarded == (\A m \in {0, 1, 3} : 6 \div (3 - m) = 2) /\ Flip
+Disabled == ~ENABLED Guarded
+====
+",
+    )?;
+    std::fs::write(
+        &config,
+        "INIT Init\nNEXT Flip\nINVARIANT TypeOK\nINVARIANT Disabled\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let core = dive_api::check_file(&dive_api::CheckRequest {
+        file: module.clone(),
+        config: Some(config.clone()),
+        workers: Some(1),
+        ..dive_api::CheckRequest::default()
+    });
+    let symbolic = answers(&module, &config);
+    std::fs::remove_dir_all(&folder)?;
+    let core = core?.to_json();
+    assert_eq!(core["verdict"], "evaluation-error", "{core}");
+    for (status, row) in symbolic? {
+        assert_eq!(status, Status::Success, "{row:?}");
     }
     Ok(())
 }
