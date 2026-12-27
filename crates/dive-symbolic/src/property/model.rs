@@ -648,6 +648,7 @@ impl Dialect for Property {
         // outside an assignment's right side, where a CHOOSE in it is
         // checked against the assignment's path condition only.
         if !cx.model.reading_init
+            && !cx.model.init_query
             && cx.model.choose_guard.is_none()
             && env.no_locals()
             && !cx.model.priming

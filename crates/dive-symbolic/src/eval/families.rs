@@ -41,7 +41,7 @@ pub(super) fn expr(cx: &mut Cx<'_>, expr: &Expr, env: &Env, assigned: &Assigned)
     control::expr(cx, expr, env, assigned)
         .or_else(|| instances::expr(cx, expr, env, assigned))
         .or_else(|| recursion::expr(cx, expr, env, assigned))
-        .or_else(|| enabled::expr(cx, expr, env))
+        .or_else(|| enabled::expr(cx, expr, env, assigned))
 }
 
 /// A builtin operator, asked before [`super::core::builtin`].

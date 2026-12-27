@@ -125,9 +125,9 @@ pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Re
     }
     if cx.model.reading_init {
         let value = assigned.get(&var).filter(|_| !primed);
-        return value.cloned().ok_or_else(|| {
-            Error::refusal(format!("unbound state read in Init or layout: {name}"))
-        });
+        return value
+            .cloned()
+            .ok_or_else(|| Error::refusal(format!("{UNBOUND}: {name}")));
     }
     if primed {
         assigned
@@ -135,12 +135,13 @@ pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Re
             .cloned()
             .ok_or_else(|| Error::refusal(format!("primed state read before assignment: {name}")))
     } else {
-        let mut value = cx
-            .model
-            .state
-            .get(&var)
-            .cloned()
-            .ok_or_else(|| Error::refusal(format!("state read outside the layout: {name}")))?;
+        let mut value = cx.model.state.get(&var).cloned().ok_or_else(|| {
+            Error::refusal(if cx.model.init_query {
+                format!("{UNBOUND}: {name}")
+            } else {
+                format!("state read outside the layout: {name}")
+            })
+        })?;
         // A set operation that the action enumerates yields each member of a
         // state's set once. TLC can hold such a set unnormalized and count a
         // repeated successor, which dive does not (D-028).
@@ -166,13 +167,19 @@ pub fn prime(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
-    require(!cx.model.reading_init, "prime in Init or layout")?;
+    require(!cx.model.reading_init, INIT_PRIME)?;
     require(!cx.model.priming, "prime inside a primed expression")?;
     cx.model.priming = true;
     let result = eval::eval(cx, operand, env, assigned);
     cx.model.priming = false;
     result
 }
+
+/// What the refusal of a variable `Init` has not assigned yet says.
+pub const UNBOUND: &str = "unbound state read in Init or layout";
+
+/// The refusal of `e'` in `Init`, outside `ENABLED`.
+pub const INIT_PRIME: &str = "prime in Init or layout";
 
 /// What the refusal of a primed variable read before its assignment says.
 pub const FREE_PRIME: &str = "primed state read before assignment";
@@ -261,10 +268,11 @@ fn force(cx: &mut Cx<'_>, lazy: &Lazy, assigned: &Assigned) -> Result<Value, Err
         cx.model.reading_init,
         cx.model.priming,
     );
+    let initial = cx.model.init_query.then(|| cx.model.state.clone());
     let earlier = lazy.memo.borrow().get(&key).and_then(|readings| {
         readings
             .iter()
-            .find(|forced| forced.assigned == *assigned)
+            .find(|forced| forced.assigned == *assigned && forced.initial == initial)
             .cloned()
     });
     if let Some(forced) = earlier {
@@ -291,6 +299,7 @@ fn force(cx: &mut Cx<'_>, lazy: &Lazy, assigned: &Assigned) -> Result<Value, Err
     let value = value?;
     lazy.memo.borrow_mut().entry(key).or_default().push(Forced {
         assigned: assigned.clone(),
+        initial,
         value: value.clone(),
         recorded,
     });

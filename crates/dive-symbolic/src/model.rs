@@ -411,6 +411,9 @@ impl Eq for Lazy {}
 pub struct Forced {
     /// The use's assignments.
     pub assigned: Assigned,
+    /// The state it was read in, inside an `ENABLED` of `Init`
+    /// ([`Model::init_query`]).
+    pub initial: Option<Assigned>,
     /// The value read.
     pub value: Value,
     /// The partial operator states recorded while it was read.
@@ -499,6 +502,10 @@ pub struct Model {
     /// Whether `Init` or the layout is being read: state reads must come
     /// from the branch's assignments.
     pub reading_init: bool,
+    /// Whether an `ENABLED` of `Init` is being read. [`Model::state`] then
+    /// holds what the branch of `Init` has assigned, and changes with it, so
+    /// no value read from it may be kept for another branch.
+    pub init_query: bool,
     /// Whether the set of `x' \in S` is being read, whose members the action
     /// enumerates one by one, as `Init` does.
     pub enumerating: bool,
@@ -650,6 +657,7 @@ impl Model {
             names,
             state: OrderedMap::new(),
             reading_init: true,
+            init_query: false,
             enumerating: false,
             priming: false,
             query: 0,

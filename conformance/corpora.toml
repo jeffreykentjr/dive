@@ -763,6 +763,13 @@ path = "conformance/corpus/symbolic-enabled-arguments"
 license = "MIT"
 layout = "examples-manifest"
 
+# ENABLED in Init, over the state its other conjuncts have assigned.
+[[corpus]]
+id = "symbolic-enabled-init"
+path = "conformance/corpus/symbolic-enabled-init"
+license = "MIT"
+layout = "examples-manifest"
+
 # Invariant evaluation errors over function-, sequence- and record-valued
 # states, and a set-valued state that stays refused, pinned from TLC (#1769).
 [[corpus]]

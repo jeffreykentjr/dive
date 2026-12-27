@@ -73,6 +73,11 @@ An operator argument or `LET` value that contains a prime refers, inside
 TLC. A bound variable keeps its value: `\E i \in {x'} : Op(i)` is true when
 the step assigns 5 to `x`.
 
+In `Init`, the unprimed variables of an `ENABLED` are the ones the conjuncts to
+its left have assigned: `Init == x \in 0..2 /\ ENABLED (x' = 1 /\ x = 1)` has
+one initial state. An `ENABLED` that reads a variable `Init` assigns only later
+is refused by name, where TLC stops with an error.
+
 A recursive Boolean expression can stop at a short-circuiting operand.
 For example, `R(k) == k = 0 \/ R(k - 1)` ends at zero when read as an
 invariant. A disjunction used to generate successors still explores every
