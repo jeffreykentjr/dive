@@ -44,6 +44,12 @@ repository `LICENSE`, which the publisher checks.
    alongside the archive build. To build and smoke the archives alone, on a
    commit whose version is already on crates.io for example, dispatch it
    with `-f archives_only=true`.
+
+   For 0.3.0, check the first-publication status of `dive-bdd`,
+   `dive-symbolic` and `dive-smt`. The dry run checks versions. A missing
+   version can be an update to an existing name. If any name is new,
+   include the [owner publication step](#initial-publication) in the
+   release checklist. The workflow token has only publish-update scope.
 3. **Check the docs surfaces** on the commit to be tagged. This must print
    `clean`:
 
@@ -74,6 +80,12 @@ repository `LICENSE`, which the publisher checks.
 
    A release created by hand in the GitHub UI starts the workflow through its
    `release: published` trigger instead.
+
+   For a new name, let the dispatched job finish before the owner runs
+   the [initial publication](#initial-publication) from the same tag.
+   After the owner confirms the new names and updates the workflow
+   token's crate list, rerun the job on that tag and commit. Check that
+   every package is present with the expected checksum before verification.
 6. **Verify** the published crates (see [Verification](#verification)).
 7. **Update the docs surfaces after publication** (see
    [After the tag and publication](#after-the-tag-and-publication)).
@@ -218,12 +230,19 @@ repository settings) needs the owner's approval before it goes out.
 
 ## Initial publication
 
-The first publication of each crate name is done by the owner from a local
-clean checkout of the tagged commit, with a crates.io API token in a file
-(never in arguments, the environment of other commands or the repository):
+The owner publishes new crate names from a clean local checkout of the
+tagged commit, after the GitHub Release exists. For 0.3.0 this includes
+any new names among `dive-bdd`, `dive-symbolic` and `dive-smt`. The
+publisher selects **all pending workspace packages** together so Cargo
+can resolve their dependencies. It skips matching, non-yanked versions
+from an earlier attempt. Stop on a checksum mismatch or a yanked version.
+
+For the first 0.3.0 publication, the owner uses the following command
+with a local token file authorized for the pending names. Keep the file
+outside the repository and the token value out of the command line.
 
 ```sh
-python3 scripts/publish-crates.py --version 0.1.0 --token-file PATH
+python3 scripts/publish-crates.py --version 0.3.0 --token-file PATH
 ```
 
 The publishing account needs a verified email address. crates.io limits how
