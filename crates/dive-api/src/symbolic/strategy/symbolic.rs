@@ -19,19 +19,16 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::Instant;
 
-use dive_eval::AssumptionOutcome;
 use dive_symbolic::limits::on_engine_stack;
-use dive_symbolic::report::Ending;
 use dive_symbolic::temporal::Refuted;
 use dive_symbolic::{
-    Error, Finding, Flow, InputFormat, Json, Mode, Options, Row, Session, Step, StopReason,
-    formats, pyjson, pyrepr,
+    Error, Finding, Flow, InputFormat, Mode, Options, Row, Session, Step, StopReason, formats,
+    pyjson, pyrepr,
 };
 
 use super::super::budget;
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
 use super::super::{Applies, ExportError, files, keyfile, read_and_bind, startup, validate};
-use crate::trace::{Report, Validation};
 
 /// The prefix of an exporter refusal, as `engine.py` labels its exporter.
 pub(in crate::symbolic) const FRONTEND: &str = "Dive frontend: ";
@@ -294,24 +291,12 @@ fn validated(
     finding: &Finding,
 ) -> Result<(), Error> {
     let mut trace = validate::candidate(revision, finding.trace.to_json());
-    let failed =
-        |text: String| Error::Bug(format!("{}{}", validate::FAILED, validate::tail(&text)));
-    loop {
-        let document = validate::to_value(&trace).map_err(failed)?;
-        let replay = Replay::of(request.profile());
-        let report = validate::replay_report(revision, &document, replay, None, Some(&mut trace))
-            .map_err(failed)?;
-        let Err(text) = validate::accepted(&report) else {
-            break;
-        };
-        if named(&mut trace, &text) {
-            continue;
-        }
-        return Err(match undecided(&finding.trace.ending, &report) {
-            Some(reason) => Error::refusal(reason),
-            None => validate::rejected(&report, text).quoted(),
-        });
-    }
+    validate::complete(
+        revision,
+        &mut trace,
+        Some(&finding.trace.ending),
+        Replay::of(request.profile()),
+    )?;
     match request.trace.as_deref() {
         Some(path) if finding.first => {
             let mut raw = pyjson::dumps(&trace)?;
@@ -327,33 +312,6 @@ fn validated(
     Ok(())
 }
 
-/// Why replay neither confirms nor contradicts a temporal counterexample. The
-/// search can decide `ENABLED` by projection where the validator, which looks
-/// for a successor, cannot evaluate it. A counterexample the validator rejects
-/// and a bug the evaluator reports in itself give no reason: both remain an
-/// internal error.
-fn undecided(ending: &Ending, report: &Report) -> Option<String> {
-    let (Ending::Lasso { property, .. } | Ending::Stuttering { property }) = ending else {
-        return None;
-    };
-    let Validation::Unsupported(reason) = &report.validation else {
-        return None;
-    };
-    // Replay's own words for such a bug, and `EvalError`'s, which an `ENABLED`
-    // search passes on.
-    let bug = |text: &String| {
-        text.contains("internal evaluator error (a bug)") || text.contains("internal error: ")
-    };
-    if bug(reason) || report.notes.iter().any(bug) {
-        return None;
-    }
-    Some(format!(
-        "the search found a counterexample to {property}, and independent trace replay cannot \
-         decide it: {}",
-        validate::tail(reason)
-    ))
-}
-
 /// The error that a step's refusal stands for. A property that the search
 /// could not read may have no value on an initial state. That ends the check
 /// whatever a search finds, once every `ASSUME` holds.
@@ -366,16 +324,10 @@ fn explained(
     first: bool,
 ) -> Result<Option<Row>, Error> {
     let row = super::diagnosis(request, revision, bound, error, watch, first)?;
-    if row.is_some()
-        || !error.is_unsupported()
-        || bound.input.temporal.is_empty()
-        || !bound.source.as_deref().is_some_and(|model| {
-            !bound.effectful && matches!(model.check_assumptions(), AssumptionOutcome::AllTrue)
-        })
-    {
+    if row.is_some() {
         return Ok(row);
     }
-    startup::before_finding(bound, watch)
+    startup::behind_refusal(bound, error, watch)
 }
 
 /// What [`attempt`] ends with.
@@ -429,9 +381,7 @@ fn attempt(
     {
         return Ok(Attempt::Error(row));
     }
-    if !matches!(finding.trace.ending, Ending::BadPrefix { .. })
-        || refutes(request, revision, finding)
-    {
+    if !validate::unproved_prefix(revision, &finding.trace, Replay::of(request.profile())) {
         return Ok(Attempt::Done(step));
     }
     for property in &mut bound.input.temporal {
@@ -441,35 +391,6 @@ fn attempt(
     engine
         .step(&bound.input, options)
         .map(|step| Attempt::Done(Box::new(step)))
-}
-
-/// Whether the validator proves that the finite prefix of `finding` refutes
-/// its property.
-fn refutes(request: &CheckRequest, revision: &Revision, finding: &Finding) -> bool {
-    let mut trace = validate::candidate(revision, finding.trace.to_json());
-    validate::generated(revision, &mut trace, Replay::of(request.profile())).is_ok()
-}
-
-/// Adds to a lasso's `properties` the one the validator's `report` says the
-/// word also violates, so that the trace names every one (ADR 0126).
-fn named(trace: &mut Json, report: &str) -> bool {
-    let Some(name) = report
-        .split_once("violated temporal property ")
-        .and_then(|(_, rest)| rest.split_once(" was omitted"))
-        .map(|(name, _)| Json::from(name))
-    else {
-        return false;
-    };
-    let Json::Object(members) = trace else {
-        return false;
-    };
-    match members.get_mut(&"properties".to_owned()) {
-        Some(Json::Array(names)) if !names.contains(&name) => {
-            names.push(name);
-            true
-        }
-        _ => false,
-    }
 }
 
 /// `str(Path(path))`: empty and `.` names dropped, separators collapsed, a
@@ -499,56 +420,7 @@ pub(in crate::symbolic) fn python_path(path: &Path) -> String {
 mod tests {
     use std::path::Path;
 
-    use dive_symbolic::report::Ending;
-
-    use super::{os_error, printed, python_path, undecided};
-    use crate::trace::{Report, Validation};
-
-    #[test]
-    fn only_an_undecided_temporal_replay_is_a_refusal() {
-        let report = |reason: &str, notes: &[&str]| Report {
-            validation: Validation::Unsupported(reason.to_owned()),
-            notes: notes.iter().map(|&note| note.to_owned()).collect(),
-            length: 1,
-        };
-        let stuttering = Ending::Stuttering {
-            property: "Live".to_owned(),
-        };
-        let lasso = Ending::Lasso {
-            back_to: 0,
-            property: "Live".to_owned(),
-        };
-        let refusal = "unsupported temporal validation: fairness ENABLED";
-        for ending in [&stuttering, &lasso] {
-            let reason = undecided(ending, &report(refusal, &[]));
-            assert!(
-                reason.is_some_and(|text| text.contains("Live") && text.ends_with(refusal)),
-                "{ending:?}"
-            );
-        }
-        let invariant = Ending::Invariant {
-            name: "Safe".to_owned(),
-        };
-        for ending in [&invariant, &Ending::Deadlock] {
-            assert_eq!(undecided(ending, &report(refusal, &[])), None, "{ending:?}");
-        }
-        for (reason, note) in [
-            ("internal evaluator error (a bug): a slot", ""),
-            ("fairness ENABLED: internal error: a slot", ""),
-            (refusal, "internal error: a slot"),
-        ] {
-            assert_eq!(
-                undecided(&lasso, &report(reason, &[note])),
-                None,
-                "{reason}"
-            );
-        }
-        let valid = Report {
-            validation: Validation::Valid,
-            ..report(refusal, &[])
-        };
-        assert_eq!(undecided(&lasso, &valid), None);
-    }
+    use super::{os_error, printed, python_path};
 
     #[test]
     fn paths_print_as_pathlib_prints_them() {

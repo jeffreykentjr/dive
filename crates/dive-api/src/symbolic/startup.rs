@@ -7,7 +7,7 @@
 //! and 2214), which only the TLC profile reports (D-048). The rule is Core's,
 //! read on the source model, so every route reports the same error first.
 
-use dive_eval::{EvalError, Interrupted};
+use dive_eval::{AssumptionOutcome, EvalError, Interrupted};
 use dive_liveness::initial::{self, InitialEvent};
 use dive_model::{BindError, Ec, ErrorKind, Model};
 use dive_runtime::CheckOptions;
@@ -152,4 +152,27 @@ pub(super) fn before_finding(bound: &BoundInput, watch: &Watch) -> Result<Option
             .insert("left_on_queue", found.distinct);
     }
     Ok(Some(row))
+}
+
+/// The row for a search that ended with `error`, a refusal. A property that the
+/// search could not read may have no value on an initial state. That ends the
+/// check whatever a search finds, once every `ASSUME` holds.
+///
+/// # Errors
+///
+/// A stop.
+pub(super) fn behind_refusal(
+    bound: &BoundInput,
+    error: &Error,
+    watch: &Watch,
+) -> Result<Option<Row>, Error> {
+    if !error.is_unsupported()
+        || bound.input.temporal.is_empty()
+        || !bound.source.as_deref().is_some_and(|model| {
+            !bound.effectful && matches!(model.check_assumptions(), AssumptionOutcome::AllTrue)
+        })
+    {
+        return Ok(None);
+    }
+    before_finding(bound, watch)
 }

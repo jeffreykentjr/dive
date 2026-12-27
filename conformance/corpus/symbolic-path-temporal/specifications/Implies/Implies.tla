@@ -1,0 +1,9 @@
+---- MODULE Implies ----
+EXTENDS Integers
+VARIABLE x
+Init == x = 0
+Next == x' \in {0, 1}
+Spec == Init /\ [][Next]_x
+Kept == ([]<>(x = 1)) => ([]<>(x > 0))
+Lost == ([]<>(x = 1)) => (<>[](x = 1))
+====

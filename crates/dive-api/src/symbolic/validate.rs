@@ -23,10 +23,11 @@
 
 use serde_json::Value;
 
+use dive_symbolic::report::Ending;
 use dive_symbolic::{Error, Json, Profile};
 
 use super::request::{Replay, Revision};
-use crate::trace::{SpecModel, TraceDoc, TraceOptions, Validation, report_json};
+use crate::trace::{Report, SpecModel, TraceDoc, TraceOptions, Validation, report_json};
 
 /// The prefix of the refusal of the symbolic engine's route when the
 /// validator rejects a candidate.
@@ -119,6 +120,102 @@ pub(super) fn generated(
     replay_checks(revision, &value, replay, None, Some(trace))
 }
 
+/// Confirms a candidate, a counterexample that ends as `ending` if any, for every route that checks
+/// temporal properties. The validator requires each property its word violates
+/// by name (ADR 0126), so each name its report misses joins the word's
+/// `properties`.
+///
+/// # Errors
+///
+/// A refusal when replay cannot decide the counterexample, an internal error
+/// when it rejects it.
+pub(super) fn complete(
+    revision: &Revision,
+    trace: &mut Json,
+    ending: Option<&Ending>,
+    replay: Replay,
+) -> Result<(), Error> {
+    let failed = |text: String| Error::Bug(format!("{FAILED}{}", tail(&text)));
+    loop {
+        let document = to_value(trace).map_err(failed)?;
+        let report =
+            replay_report(revision, &document, replay, None, Some(&mut *trace)).map_err(failed)?;
+        let Err(text) = accepted(&report) else {
+            return Ok(());
+        };
+        if named(trace, &text) {
+            continue;
+        }
+        return Err(match undecided(ending, &report) {
+            Some(reason) => Error::refusal(reason),
+            None => rejected(&report, text).quoted(),
+        });
+    }
+}
+
+/// Why replay neither confirms nor contradicts a temporal counterexample. The
+/// search can decide `ENABLED` by projection where the validator, which looks
+/// for a successor, cannot evaluate it. A counterexample the validator rejects
+/// and a bug the evaluator reports in itself give no reason: both remain an
+/// internal error.
+fn undecided(ending: Option<&Ending>, report: &Report) -> Option<String> {
+    let Some(Ending::Lasso { property, .. } | Ending::Stuttering { property }) = ending else {
+        return None;
+    };
+    let Validation::Unsupported(reason) = &report.validation else {
+        return None;
+    };
+    // Replay's own words for such a bug, and `EvalError`'s, which an `ENABLED`
+    // search passes on.
+    let bug = |text: &String| {
+        text.contains("internal evaluator error (a bug)") || text.contains("internal error: ")
+    };
+    if bug(reason) || report.notes.iter().any(bug) {
+        return None;
+    }
+    Some(format!(
+        "the search found a counterexample to {property}, and independent trace replay cannot \
+         decide it: {}",
+        tail(reason)
+    ))
+}
+
+/// Adds to a word's `properties` the one the validator's `report` says it
+/// also violates.
+fn named(trace: &mut Json, report: &str) -> bool {
+    let Some(name) = report
+        .split_once("violated temporal property ")
+        .and_then(|(_, rest)| rest.split_once(" was omitted"))
+        .map(|(name, _)| Json::from(name))
+    else {
+        return false;
+    };
+    let Json::Object(members) = trace else {
+        return false;
+    };
+    match members.get_mut(&"properties".to_owned()) {
+        Some(Json::Array(names)) if !names.contains(&name) => {
+            names.push(name);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Whether `trace` ends as a finite refutation of a temporal property that the
+/// validator does not prove. The violation then needs its infinite word, as on
+/// Core (D-055).
+pub(super) fn unproved_prefix(
+    revision: &Revision,
+    trace: &dive_symbolic::witness::Trace,
+    replay: Replay,
+) -> bool {
+    matches!(trace.ending, Ending::BadPrefix { .. }) && {
+        let mut trace = candidate(revision, trace.to_json());
+        generated(revision, &mut trace, replay).is_err()
+    }
+}
+
 /// [`validate_trace`] against `invariant` alone, for the counterexample of
 /// a proof of that one invariant: other configured invariants may fail earlier
 /// on the same behavior.
@@ -177,7 +274,7 @@ pub(super) fn replay_report(
     replay: Replay,
     only: Option<&str>,
     generated: Option<&mut Json>,
-) -> Result<crate::trace::Report, String> {
+) -> Result<Report, String> {
     let options = TraceOptions {
         compat_tlc: replay.profile() == Profile::Tlc,
         run: match replay {
@@ -210,7 +307,7 @@ pub(super) fn replay_report(
         .map_err(|error| error.to_string())
 }
 
-pub(super) fn accepted(report: &crate::trace::Report) -> Result<(), String> {
+pub(super) fn accepted(report: &Report) -> Result<(), String> {
     if matches!(report.validation, Validation::Valid) {
         Ok(())
     } else {
@@ -398,7 +495,9 @@ mod tests {
 
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use super::{FAILED, FORGED, QUOTED, from_value, tail, to_value};
+    use super::{
+        Ending, FAILED, FORGED, QUOTED, Report, Validation, from_value, tail, to_value, undecided,
+    };
     use dive_symbolic::{Json, Row, Status};
 
     use super::super::check;
@@ -580,6 +679,56 @@ Safe == x # 2
         assert!(reason.starts_with(FAILED), "{row:?}");
         assert!(row.get("counterexamples").is_none());
         assert!(row.get("trace").is_none());
+    }
+
+    #[test]
+    fn only_an_undecided_temporal_replay_is_a_refusal() {
+        let report = |reason: &str, notes: &[&str]| Report {
+            validation: Validation::Unsupported(reason.to_owned()),
+            notes: notes.iter().map(|&note| note.to_owned()).collect(),
+            length: 1,
+        };
+        let stuttering = Ending::Stuttering {
+            property: "Live".to_owned(),
+        };
+        let lasso = Ending::Lasso {
+            back_to: 0,
+            property: "Live".to_owned(),
+        };
+        let refusal = "unsupported temporal validation: fairness ENABLED";
+        for ending in [&stuttering, &lasso] {
+            let reason = undecided(Some(ending), &report(refusal, &[]));
+            assert!(
+                reason.is_some_and(|text| text.contains("Live") && text.ends_with(refusal)),
+                "{ending:?}"
+            );
+        }
+        let invariant = Ending::Invariant {
+            name: "Safe".to_owned(),
+        };
+        for ending in [&invariant, &Ending::Deadlock] {
+            assert_eq!(
+                undecided(Some(ending), &report(refusal, &[])),
+                None,
+                "{ending:?}"
+            );
+        }
+        for (reason, note) in [
+            ("internal evaluator error (a bug): a slot", ""),
+            ("fairness ENABLED: internal error: a slot", ""),
+            (refusal, "internal error: a slot"),
+        ] {
+            assert_eq!(
+                undecided(Some(&lasso), &report(reason, &[note])),
+                None,
+                "{reason}"
+            );
+        }
+        let valid = Report {
+            validation: Validation::Valid,
+            ..report(refusal, &[])
+        };
+        assert_eq!(undecided(Some(&lasso), &valid), None);
     }
 
     #[test]

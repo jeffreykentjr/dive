@@ -6,10 +6,10 @@
 use std::sync::Arc;
 
 use dive_eval::{Evaluator, Scope, SlotView};
-use dive_ir::{ExprId, Ir, LocalRef, Slot};
+use dive_ir::{Expr, ExprId, Ir, LocalRef, Slot};
 use dive_liveness::analyze;
 use dive_liveness::formula::{self, AtomKind};
-use dive_liveness::plan::AtomTest;
+use dive_liveness::plan::{AtomTest, PredicateAtom};
 use dive_symbolic::temporal as out;
 
 use super::{ExportError, unsupported};
@@ -222,6 +222,25 @@ fn plan(
     lower(&m, claims)
 }
 
+/// What `atom` asks, and of which expression. The planner keeps a written
+/// `<<A>>_v`, as in `[]<><<A>>_v`, whole. It asks what `WF` and `SF` ask of a
+/// step: whether it is an `A` step that changes `v`.
+fn asked(ir: &Ir, atom: &PredicateAtom) -> (out::Test, ExprId) {
+    let expr = atom.pred.expr;
+    let test = match atom.test {
+        AtomTest::Predicate => {
+            if let Expr::StepAngle { action, sub } = ir.expr(expr) {
+                return (out::Test::Nonstuttering(*sub), *action);
+            }
+            out::Test::Predicate
+        }
+        AtomTest::Enabled { sub } => out::Test::Enabled(sub),
+        AtomTest::NegatedEnabled { action } => out::Test::NegatedEnabled(action),
+        AtomTest::Nonstuttering { sub } => out::Test::Nonstuttering(sub),
+    };
+    (test, expr)
+}
+
 fn lower<'a>(
     m: &dive_model::Model,
     claims: impl IntoIterator<Item = (&'a String, &'a dive_model::Pred)>,
@@ -238,15 +257,11 @@ fn lower<'a>(
             .atoms
             .iter()
             .map(|atom| {
+                let (test, expr) = asked(&m.ir, atom);
                 Ok(out::Atom {
                     action: atom.kind == AtomKind::Action,
-                    test: match atom.test {
-                        AtomTest::Predicate => out::Test::Predicate,
-                        AtomTest::Enabled { sub } => out::Test::Enabled(sub),
-                        AtomTest::NegatedEnabled { action } => out::Test::NegatedEnabled(action),
-                        AtomTest::Nonstuttering { sub } => out::Test::Nonstuttering(sub),
-                    },
-                    expr: atom.pred.expr,
+                    test,
+                    expr,
                     slots: slots(&m.evaluator, &m.ir, &atom.pred.scope)?,
                 })
             })

@@ -164,6 +164,8 @@ mod symbolic_partial;
 mod symbolic_path_layout;
 #[path = "../symbolic_path_sequences.rs"]
 mod symbolic_path_sequences;
+#[path = "../symbolic_path_temporal.rs"]
+mod symbolic_path_temporal;
 #[path = "../symbolic_power.rs"]
 mod symbolic_power;
 #[path = "../symbolic_predicates.rs"]

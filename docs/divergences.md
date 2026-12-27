@@ -2078,8 +2078,10 @@ finds it at any model size, and reports the counts of the level Core stops
 at. It looks for one only after the whole safety search: a deadlock, an
 invariant violation or a violated `[][A]_v` deeper than the prefix is
 reported in place of the property, the last with exit 13. A path the
-validator does not prove refuting gives way to the lasso. When symbolic
-splits one property into parts that it checks separately, such as
+validator does not prove refuting gives way to the lasso. `--strategy
+symbolic-path` applies the same rule to the states within its bound and
+reports no counts. When either splits one property into parts that it checks
+separately, such as
 `x = 0 /\ [](x = 1 => [](x = 1)) /\ <>(x = 5)`, it does not apply the rule
 and reports a lasso with exit 13, where TLC and Core exit 12 (#2530). See
 [the user explanation](tlc-differences.md#d-055-early-stop-on-a-safety-only-property).
