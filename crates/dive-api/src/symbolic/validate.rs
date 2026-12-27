@@ -165,12 +165,12 @@ fn undecided(ending: Option<&Ending>, report: &Report) -> Option<String> {
     let Validation::Unsupported(reason) = &report.validation else {
         return None;
     };
-    // Replay's own words for such a bug, and `EvalError`'s, which an `ENABLED`
-    // search passes on.
-    let bug = |text: &String| {
-        text.contains("internal evaluator error (a bug)") || text.contains("internal error: ")
-    };
-    if bug(reason) || report.notes.iter().any(bug) {
+    if dive_trace::reports_bug(reason)
+        || report
+            .notes
+            .iter()
+            .any(|note| dive_trace::reports_bug(note))
+    {
         return None;
     }
     Some(format!(
@@ -419,6 +419,7 @@ pub(super) const FORGED: &str = "ForgedCandidate";
 /// state, so its ending no longer holds and the validator rejects it.
 /// `ForgedLater` loses a state only on the second, longer path, and
 /// `ForgedPrefix` only when its ending is a finite refutation.
+/// `ForgedClaim` names the property `P` alone, whatever the search found.
 #[cfg(test)]
 pub(super) fn candidate(revision: &Revision, mut trace: Json) -> Json {
     let name = revision.module.file_stem();
@@ -434,6 +435,11 @@ pub(super) fn candidate(revision: &Revision, mut trace: Json) -> Json {
             || (name == Some("ForgedLater".as_ref()) && states.len() > 3))
     {
         states.pop();
+    }
+    if name == Some("ForgedClaim".as_ref())
+        && let Json::Object(members) = &mut trace
+    {
+        members.insert("properties".to_owned(), Json::Array(vec![Json::from("P")]));
     }
     trace
 }
@@ -514,6 +520,23 @@ Safe == x # 2
 ====
 ";
     const CFG: &str = "INIT Init\nNEXT Next\nINVARIANTS TypeOK Safe\nCHECK_DEADLOCK FALSE\n";
+
+    const UNDECIDED: &str = r"EXTENDS Naturals
+VARIABLES x, y
+vars == <<x, y>>
+Init == x = 0 /\ y = 0
+Next == x < 2 /\ x' = x + 1 /\ y' = y
+TypeOK == x \in 0..3 /\ y \in 0..1
+Done == x = 3
+Act ==
+  /\ y = 0
+  /\ Done' = TRUE
+  /\ UNCHANGED <<y>>
+Q == WF_<<y, Done>>(Act)
+P == <>(x # 3)
+Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
+====
+";
 
     /// The status and row of `strategy` on `MODEL` saved as module `name`.
     fn route(name: &str, strategy: Strategy) -> (Status, Row) {
@@ -665,6 +688,68 @@ Safe == x # 2
             reason.contains("independent trace replay cannot decide it"),
             "{row:?}"
         );
+    }
+
+    /// The status and rows of both strategies that check temporal properties.
+    fn temporal(name: &str, body: &str, configuration: &str) -> [(Status, Vec<Row>); 2] {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let path = Strategy::symbolic_path(vec![3], None, PathReceipt::default());
+        [Strategy::Symbolic, path].map(|strategy| {
+            let folder = std::env::temp_dir().join(format!(
+                "dive-temporal-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir_all(&folder).expect("a test directory");
+            let module = folder.join(format!("{name}.tla"));
+            let config = folder.join(format!("{name}.cfg"));
+            std::fs::write(&module, format!("---- MODULE {name} ----\n{body}"))
+                .expect("the module");
+            std::fs::write(&config, configuration).expect("the configuration");
+            let request = CheckRequest::new(module, config, strategy);
+            let mut rows = Vec::new();
+            let outcome = check(&request, &mut |row| rows.push(row.clone())).expect("an outcome");
+            std::fs::remove_dir_all(&folder).expect("the test directory");
+            let Outcome::Done(status) = outcome else {
+                unreachable!("{outcome:?} {rows:?}")
+            };
+            (status, rows)
+        })
+    }
+
+    /// Replay cannot decide `Q` (#2521), and `P` holds on every behavior: a
+    /// search that claimed `P` is an internal error, not a refusal (#2561).
+    #[test]
+    fn a_false_claim_beside_an_undecided_property_is_an_error() {
+        for (name, expected) in [
+            ("HonestClaim", Status::Unsupported),
+            ("ForgedClaim", Status::Error),
+        ] {
+            for properties in ["Q P", "P Q"] {
+                let configuration = format!(
+                    "SPECIFICATION Spec\nINVARIANT TypeOK\nPROPERTIES {properties}\n\
+                     CHECK_DEADLOCK FALSE\n"
+                );
+                for (status, rows) in temporal(name, UNDECIDED, &configuration) {
+                    assert_eq!(status, expected, "{name} {properties}: {rows:?}");
+                }
+            }
+        }
+    }
+
+    /// `P` is false on every behavior. `N` is not a Boolean at `x = 0`, so
+    /// replay cannot say which properties the word violates (#2518).
+    #[test]
+    fn a_property_that_is_not_boolean_is_a_refusal() {
+        let body = "EXTENDS Naturals\nVARIABLE x\n\
+                    Init == x \\in {0, 1, 2}\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n\
+                    P == <>(x = 5)\nN == []<>(IF x = 0 THEN x ELSE TRUE)\n====\n";
+        for properties in ["N P", "P N"] {
+            let configuration = format!("SPECIFICATION Spec\nPROPERTIES {properties}\n");
+            for (status, rows) in temporal("NotBoolean", body, &configuration) {
+                assert_eq!(status, Status::Unsupported, "{properties}: {rows:?}");
+            }
+        }
     }
 
     #[test]

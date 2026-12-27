@@ -1261,7 +1261,7 @@ impl<'a> Run<'a> {
         let back = match trace.ending {
             Ending::Lasso { back_to } => back_to,
             Ending::Stuttering => last,
-            _ => return Err(Stop::Unsupported("internal nonperiodic ending".into())),
+            _ => return Err(refused(&EvalError::bug("a nonperiodic ending"))),
         };
         let shift_stop = |e| match e {
             crate::temporal::shift::ShiftError::Invalid(why) => invalid(last, Check::Ending, why),
@@ -1349,15 +1349,11 @@ impl<'a> Run<'a> {
     fn view_periodic_end(&mut self, trace: &Trace) -> Result<(), Stop> {
         let n = trace.states.len();
         let Ending::Lasso { back_to } = trace.ending else {
-            return Err(Stop::Unsupported(
-                "internal VIEW closure without a lasso".into(),
-            ));
+            return Err(refused(&EvalError::bug("a VIEW closure without a lasso")));
         };
         let closing = &trace.states[n - 1];
         let Some(view) = &self.model.view else {
-            return Err(Stop::Unsupported(
-                "internal VIEW closure without a VIEW".into(),
-            ));
+            return Err(refused(&EvalError::bug("a VIEW closure without a VIEW")));
         };
         let ev = &self.model.evaluator;
         let key =
@@ -1396,21 +1392,31 @@ impl<'a> Run<'a> {
         back: usize,
         view: Option<(&State, crate::temporal::LoopProof<'_>)>,
     ) -> Result<(), Stop> {
+        // A conjunct or claim that cannot be decided does not end the replay:
+        // a later one can still show that the trace is wrong.
+        let mut undecided = None;
         for p in &self.model.temporals {
-            if !self.temporal_truth(&p.pred, trace, back, view)? {
-                return Err(invalid(
-                    0,
-                    Check::Fairness,
-                    format!(
-                        "behavior temporal conjunct {} is false on this word",
-                        p.name
-                    ),
-                ));
+            let truth = self.temporal_truth(&p.pred, trace, back, view);
+            match decided(truth, &mut undecided)? {
+                Some(true) => self.passed += 1,
+                Some(false) => {
+                    return Err(invalid(
+                        0,
+                        Check::Fairness,
+                        format!(
+                            "behavior temporal conjunct {} is false on this word",
+                            p.name
+                        ),
+                    ));
+                }
+                None => {}
             }
-            self.passed += 1;
         }
         for p in self.model.property_claims() {
-            let holds = self.temporal_truth(&p.pred, trace, back, view)?;
+            let truth = self.temporal_truth(&p.pred, trace, back, view);
+            let Some(holds) = decided(truth, &mut undecided)? else {
+                continue;
+            };
             let claimed = trace.properties.contains(&p.name);
             if claimed && holds {
                 return Err(invalid(
@@ -1428,7 +1434,7 @@ impl<'a> Run<'a> {
             }
             self.passed += 1;
         }
-        Ok(())
+        undecided.map_or(Ok(()), |reason| Err(Stop::Unsupported(reason)))
     }
 
     /// A `bad-prefix` ending: every state and step passed the safety checks
@@ -1480,7 +1486,7 @@ impl<'a> Run<'a> {
             Ok(values) => values
                 .first()
                 .copied()
-                .ok_or_else(|| Stop::Unsupported("internal empty temporal truth vector".into())),
+                .ok_or_else(|| refused(&EvalError::bug("an empty temporal truth vector"))),
             Err(TemporalError::Invalid(detail)) => Err(invalid(0, Check::Temporal, detail)),
             Err(TemporalError::Unsupported(detail)) => Err(Stop::Unsupported(detail)),
             Err(TemporalError::Interrupted(error)) => {
@@ -2472,6 +2478,42 @@ fn invalid(state: usize, check: Check, detail: impl Into<String>) -> Stop {
     })
 }
 
+/// The truth value of a temporal check, or `None` when it cannot be decided;
+/// `undecided` keeps the first reason. A bug or an interruption ends the
+/// replay at once.
+fn decided(
+    truth: Result<bool, Stop>,
+    undecided: &mut Option<String>,
+) -> Result<Option<bool>, Stop> {
+    match truth {
+        Ok(holds) => Ok(Some(holds)),
+        Err(Stop::Unsupported(reason)) if !reports_bug(&reason) => {
+            undecided.get_or_insert(reason);
+            Ok(None)
+        }
+        Err(stop) => Err(stop),
+    }
+}
+
+/// How a refusal names an error of the evaluator that is its own bug.
+const EVALUATOR_BUG: &str = "internal evaluator error (a bug)";
+
+/// Whether `reason`, the text of [`Validation::Unsupported`] or a note of a
+/// [`Report`], reports a bug in the validator or the evaluator. Any other
+/// text names something the validator cannot check.
+///
+/// ```
+/// let bug = dive_eval::EvalError::bug("a slot");
+/// assert!(dive_trace::reports_bug(&format!("fairness ENABLED: {bug}")));
+/// let feature = dive_eval::EvalError::unsupported("a feature");
+/// assert!(!dive_trace::reports_bug(&feature.to_string()));
+/// ```
+#[must_use]
+pub fn reports_bug(reason: &str) -> bool {
+    // The second is `EvalError`'s own text.
+    reason.contains(EVALUATOR_BUG) || reason.contains("internal error: ")
+}
+
 fn refused(e: &EvalError) -> Stop {
     if e.class() == ErrorClass::Interrupted {
         return Stop::Interrupted {
@@ -2483,7 +2525,7 @@ fn refused(e: &EvalError) -> Stop {
     Stop::Unsupported(match e.class() {
         ErrorClass::Unsupported => format!("the evaluator refuses: {}", e.message()),
         ErrorClass::ResourceLimit => format!("resource limit: {}", e.message()),
-        _ => format!("internal evaluator error (a bug): {e}"),
+        _ => format!("{EVALUATOR_BUG}: {e}"),
     })
 }
 

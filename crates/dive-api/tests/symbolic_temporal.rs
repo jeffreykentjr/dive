@@ -781,3 +781,35 @@ fn only_one_unfair_property_ends_at_a_finite_refutation() {
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+/// A violation of `V` beside a property whose predicate is a number: replay
+/// asks which properties the word violates, and `P` has no answer. TLC stops
+/// with an error (exit 255).
+#[test]
+fn a_violation_beside_a_non_boolean_predicate_is_refused_by_name() {
+    let directory =
+        std::env::temp_dir().join(format!("dive-non-boolean-atom-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let (module, config) = (directory.join("M.tla"), directory.join("M.cfg"));
+    for property in ["[]<>x", "<>[]x", "[]<><<x'>>_x"] {
+        std::fs::write(
+            &module,
+            format!(
+                "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == x' = 1 - x\n\
+                 Spec == Init /\\ [][Next]_x /\\ WF_x(Next)\nV == <>(x = 5)\nP == {property}\n====\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(&config, "SPECIFICATION Spec\nPROPERTY V P\n").unwrap();
+        let (row, exit) = finite(&module, &config);
+        assert_eq!(exit, 3, "{property}: {row:?}");
+        let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
+        assert!(
+            reason.starts_with("the search found a counterexample to V")
+                && reason.contains("is integer, not boolean"),
+            "{property}: {row:?}"
+        );
+        assert!(row.get("trace").is_none(), "{property}: {row:?}");
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}

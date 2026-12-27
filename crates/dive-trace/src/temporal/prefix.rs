@@ -207,7 +207,7 @@ impl Word<'_> {
             .ir
             .nodes()
             .get(expr.index())
-            .ok_or_else(|| TemporalError::Unsupported("missing temporal expression".into()))?;
+            .ok_or_else(|| TemporalError::bug("missing temporal expression"))?;
         if ev.source_may_have_effects(expr) || ev.scope_shares_side_effects(scope) {
             return Err(TemporalError::Unsupported(
                 "side effects or dynamically bound constants in temporal validation".into(),
