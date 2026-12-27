@@ -383,3 +383,56 @@ fn substitutions_overflow_in_the_tlc_profile_as_core_does() -> Checked {
     );
     Ok(())
 }
+
+/// `Next` is enabled in every state, since the level is never 0 there. Core
+/// and TLC find `x = 2`. Read once at start-up the constant would be FALSE.
+const LEVEL: &str = "---- MODULE Level ----
+EXTENDS Integers, TLC
+CONSTANT C
+VARIABLE x
+Direct == TLCGet(\"level\") > 0
+Below == TLCGet(\"level\") < 2
+Through == Direct
+TypeOK == x \\in 0..2
+Init == x = 0
+Next == C /\\ x' = (x + 1) % 3
+Small == x < 2
+====
+";
+
+#[test]
+fn a_constant_that_reads_the_level_is_refused() -> Checked {
+    let folder = folder("level", &[])?;
+    std::fs::write(folder.0.join("Level.tla"), LEVEL)?;
+    for (target, verdict) in [
+        ("Direct", "invariant-violation"),
+        ("Through", "invariant-violation"),
+        ("Below", "success"),
+    ] {
+        let config = format!("{target}.cfg");
+        std::fs::write(
+            folder.0.join(&config),
+            format!(
+                "CONSTANT C <- {target}\nINIT Init\nNEXT Next\nINVARIANT TypeOK\n\
+                 INVARIANT Small\nCHECK_DEADLOCK FALSE\n"
+            ),
+        )?;
+        for profile in [Profile::Default, Profile::Tlc] {
+            let core = core_in(&folder.0, "Level.tla", &config, profile)?;
+            assert_eq!(core["verdict"], verdict, "{core}");
+            for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+                let mut request = symbolic_in(&folder.0, "Level.tla", &config, profile);
+                request.strategy = strategy;
+                let (status, row) = run(&request)?;
+                assert_eq!(status, Status::Unsupported, "{target}: {row:?}");
+                assert!(
+                    row.get("reason")
+                        .and_then(Json::as_str)
+                        .is_some_and(|reason| reason.contains("constant substitution C <- ")),
+                    "{row:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

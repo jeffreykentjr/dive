@@ -472,6 +472,11 @@ fn named(
         .collect()
 }
 
+/// The effects of a definition that need not have one value for a whole run.
+const NOT_FIXED: dive_ir::Effects = dive_ir::Effects::IMPURE
+    .union(dive_ir::Effects::LIVE_TLCGET)
+    .union(dive_ir::Effects::READS_LEVEL);
+
 /// The constant operator of `decl` and the definition the configuration
 /// replaces it with (`Op <- D`), when the engines can apply `D` wherever
 /// `Op` is applied: `D` is a top-level constant-level pure definition of a
@@ -487,13 +492,12 @@ fn operator_constant(m: &dive_model::Model, decl: DeclId) -> Option<(ConstId, De
     };
     let target = m.evaluator.redirected(target);
     let def = m.ir.def(target);
-    let forbidden = dive_ir::Effects::IMPURE.union(dive_ir::Effects::LIVE_TLCGET);
     let applies = u32::try_from(def.params.len()) == Ok(declared.arity)
         && def.params.iter().all(|param| param.arity == 0)
         && def.scope == dive_ir::DefScope::TopLevel
         && def.std.is_none()
         && def.level == dive_ir::Level::Constant
-        && !def.effects.intersects(forbidden)
+        && !def.effects.intersects(NOT_FIXED)
         && !m.ir.module(def.module).instantiated;
     applies.then_some((id, target))
 }
@@ -562,9 +566,9 @@ fn constants(m: &dive_model::Model, orbits: bool) -> Result<Vec<Constant>, Expor
 ///
 /// Exact only when that value is one fixed value: `D` is an ordinary
 /// zero-arity top-level definition of a module that is not instantiated,
-/// it is constant-level and pure, and so is every definition the
-/// configuration binds any constant or definition to (so that the
-/// constants `D` reads are fixed too). Anything else is refused by name,
+/// it is constant-level, pure and does not read `TLCGet("level")`, and so
+/// is every definition the configuration binds any constant or definition
+/// to (so that the constants `D` reads are fixed too). Anything else is refused by name,
 /// as are a `D` the configuration also assigns a value, an evaluation
 /// error and output.
 ///
@@ -577,10 +581,9 @@ fn substituted(
     target: DefId,
 ) -> Result<serde_json::Value, ExportError> {
     let ir = &m.ir;
-    let forbidden = dive_ir::Effects::IMPURE.union(dive_ir::Effects::LIVE_TLCGET);
     let fixed = |id: DefId| {
         let def = ir.def(m.evaluator.redirected(id));
-        def.level == dive_ir::Level::Constant && !def.effects.intersects(forbidden)
+        def.level == dive_ir::Level::Constant && !def.effects.intersects(NOT_FIXED)
     };
     let id = m.evaluator.redirected(target);
     let def = ir.def(id);

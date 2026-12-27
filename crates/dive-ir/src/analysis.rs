@@ -148,8 +148,14 @@ fn std_effects(op: StdOp, key: Option<&Expr>) -> Effects {
         if live {
             e |= Effects::IMPURE | Effects::LIVE_TLCGET;
         }
+        if !matches!(key, Some(Expr::Str(s)) if s.as_ref() != "level") {
+            e |= Effects::READS_LEVEL;
+        }
     } else if op.impure() {
         e |= Effects::IMPURE;
+    }
+    if op == StdOp::TlcExtTLCGetOrDefault {
+        e |= Effects::READS_LEVEL;
     }
     e
 }
