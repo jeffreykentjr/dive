@@ -1937,6 +1937,21 @@ with `CONSTANT m1 = T_a` causes an evaluation error in TLC and in Core's
 default profile. With `--compat=tlc`, Core reports `unsupported` for the
 membership test of a typed model value among strings.
 
+## D-078: EXCEPT on an empty tuple
+
+`[<<>> EXCEPT !.a = 5]` is `<<>>` in TLA+: the domain of `<<>>` is empty, so
+no key is in it. TLC stops with "Attempted to access tuple at a non integral
+index" at a key that is no integer. It also stops on a function over an empty
+interval, such as `[i \in 1..0 |-> 0]`, and leaves `[s \in {} |-> 0]`
+unchanged.
+
+| Mode | Behavior |
+|---|---|
+| **Default** and `--compat=tlc` | Core and trace replay leave the empty function unchanged at every key. Symbolic checking does the same or reports `unsupported`, as for `<<>>` at a string. |
+
+To find an update that never applies, check that the key is in the function's
+`DOMAIN`.
+
 ## D-071: A constant that is both substituted and a target
 
 ```tla
