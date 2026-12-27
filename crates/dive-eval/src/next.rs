@@ -3007,7 +3007,7 @@ impl Evaluator {
         let mut env = scope.env.clone();
         env.dynamic.branch();
         let acts = sub.and_then(|sub| cons(&None, Kind::Changed, sub, &env));
-        let en = Enab {
+        let mut en = Enab {
             core: self.core.clone(),
             s0: StateRef::Vals(state),
             fairness: sub.is_some(),
@@ -3016,9 +3016,30 @@ impl Evaluator {
                 action,
                 sub,
             }),
+            kleene: false,
         };
-        let successor = crate::NamedState::empty(&self.core);
-        Ok(en.enabled(action, &acts, &env, successor)?.is_some())
+        let empty = || crate::NamedState::empty(&self.core);
+        match en.enabled(action, &acts, &env, empty()) {
+            Ok(found) => Ok(found.is_some()),
+            // The search stopped at a comparison TLA+ leaves open. Search
+            // again with each test decided as a whole, then under each
+            // reading, as an ENABLED inside an expression is (ADR 0172).
+            Err(error) if crate::eq3::is_open(&error) => {
+                en.kleene = true;
+                let search = || {
+                    en.enabled(action, &acts, &env, empty())
+                        .map(|found| Value::Bool(found.is_some()))
+                };
+                let found = match search() {
+                    Err(error) if crate::eq3::is_open(&error) => {
+                        self.core.settle_jointly(error, search)?
+                    }
+                    found => found?,
+                };
+                Ok(found == Value::Bool(true))
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -3044,6 +3065,7 @@ impl Core {
                 action: a,
                 sub: None,
             }),
+            kleene: false,
         };
         let found = en.enabled(a, &None, &env1, s1)?;
         Ok(Ev::V(Value::Bool(found.is_some())))
@@ -3078,6 +3100,10 @@ struct Enab {
     /// The `ENABLED` itself, for [`Outer::captures_substitution`]. `None`
     /// when no variable can be free.
     outer: Option<Outer>,
+    /// Whether a part of the action that assigns nothing is evaluated as one
+    /// strong-Kleene test, so that a false conjunct decides it whatever an
+    /// earlier open one is. Set once a search has met an open comparison.
+    kleene: bool,
 }
 
 /// An `ENABLED` about to be decided.
@@ -3476,6 +3502,15 @@ impl Enab {
     ) -> Result<Option<EnabledState>> {
         let core = &self.core;
         let _g = core.enter(e)?;
+        if self.kleene
+            && matches!(
+                core.ir.node(e).level,
+                dive_ir::Level::Constant | dive_ir::Level::State
+            )
+        {
+            let v = self.eval(env, &s1, e)?;
+            return self.after_bool(&v, acts, s1, e);
+        }
         match &core.ir.node(e).expr {
             Expr::Let { defs, body } => {
                 let env1 = core.bind_let(env, defs, true);

@@ -266,6 +266,44 @@ fn auto_core_fallback_reports_what_core_reports() -> Result<(), Box<dyn std::err
     Ok(())
 }
 
+/// A deadlock Core decides although a comparison in `Next` is unspecified
+/// (D-062) is reported, and its trace validated, in JSON as in text (#2533).
+#[test]
+fn auto_validates_a_deadlock_past_an_open_comparison() -> Result<(), Box<dyn std::error::Error>> {
+    for (test, next, length) in [
+        ("open-first", "x = \"a\" /\\ x > 0 /\\ x' = x", 1),
+        (
+            "open-disjunct",
+            "(x = \"a\" /\\ x > 1) \\/ (x < 1 /\\ x' = x + 1)",
+            2,
+        ),
+        (
+            "open-if",
+            "(IF x = \"a\" THEN x > 0 ELSE x > 1) /\\ x' = x",
+            1,
+        ),
+        (
+            "open-bindings",
+            "\\E y \\in 1..100 : y = \"a\" /\\ x > 0 /\\ x' = y",
+            1,
+        ),
+    ] {
+        let module = format!(
+            "---- MODULE Auto ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == {next}\n===="
+        );
+        let model = Model::new(test, &module, "INIT Init NEXT Next")?;
+        let row = same_as_core(&model.0, "Auto.tla", 11)?;
+        assert_eq!(row["verdict"], "deadlock", "{test}: {row}");
+        let trace = &row["counterexample"];
+        assert_eq!(trace["validation"], "valid", "{test}: {row}");
+        let states = trace["trace"]["states"].as_array().map(Vec::len);
+        assert_eq!(states, Some(length), "{test}: {row}");
+        let text = model.check(&["--strategy", "auto", "--workers", "1"])?;
+        assert_eq!(text.status.code(), Some(11), "{test}: {text:?}");
+    }
+    Ok(())
+}
+
 /// `--type-invariant` selects auto's finite layout and stays out of the Core
 /// fallback, in both spellings.
 #[test]
