@@ -150,6 +150,41 @@ impl<'a> Eval<'a> {
         out
     }
 
+    /// The SMT integer quantifier used by state predicates and action
+    /// enabledness. Undefinedness is always existential. In particular
+    /// a true instance does not hide a fault in another instance.
+    pub(crate) fn integer_quantifier(
+        &mut self,
+        bind: BindId,
+        domain: Infinite,
+        all: bool,
+        body: impl FnOnce(&mut Self) -> Outcome<Name>,
+    ) -> Outcome<Name> {
+        let variable = self.script.begin_integer();
+        let valid = if domain == Infinite::Nat {
+            let zero = self.script.int(&BigInt::from(0));
+            self.script.compare(Some(CmpOp::Ge), &variable, &zero)
+        } else {
+            Script::truth(true)
+        };
+        let outer = std::mem::replace(&mut self.bad, Script::truth(false));
+        let value = Rc::new(Value::int(variable.clone()));
+        let answer = self.under(&valid, |e| e.with(bind, value, body));
+        let fault = std::mem::replace(&mut self.bad, outer);
+        let guarded = answer.map(|holds| {
+            if all {
+                let outside = self.script.not(&valid);
+                self.script.or(&outside, &holds)
+            } else {
+                self.script.and(&valid, &holds)
+            }
+        });
+        self.script.end_integer();
+        let fault = self.script.quantify(&variable, false, &fault);
+        self.bad = self.script.or(&self.bad, &fault);
+        Ok(self.script.quantify(&variable, all, &guarded?))
+    }
+
     pub(crate) fn truth(&mut self, id: TermId) -> Outcome<Name> {
         let value = self.eval(id)?;
         Ok(if let Some((guard, truth)) = &value.boolean {
@@ -1264,6 +1299,10 @@ impl<'a> Eval<'a> {
                 body,
             } => {
                 let all = *kind == QuantKind::Forall;
+                if let Term::Infinite(set @ (Infinite::Nat | Infinite::Int)) = self.term(*domain)? {
+                    let holds = self.integer_quantifier(*bind, *set, all, |e| e.truth(*body))?;
+                    return Ok(Value::boolean(holds));
+                }
                 let mut out = Script::truth(all);
                 for elem in self.members(*domain)? {
                     let present = elem.guard.clone();

@@ -8,6 +8,7 @@ are in git history.
 - `--strategy symbolic` could report that a temporal property holds when no type invariant declares the layout and a fairness action takes a variable to a value that no reached state has. Such a step no longer counts as taken.
 - The symbolic strategies evaluate `ENABLED` in `Init` in the initial state being built. A test after an assignment, as in `ENABLED (x' = 1 /\ x = 1)`, read the successor's value, so `--strategy symbolic` and `compiled` admitted initial states that TLC rejects.
 - `dive validate-trace` and the symbolic strategies replay an `EXCEPT` on an empty function at a key of any kind, such as `[r EXCEPT !.a = 5]` with `r = [s \in {} |-> 0]`. A violation found after such a step ended with exit 4 and no trace.
+- `dive validate-trace` and the symbolic strategies replay a violation that depends on `IsFiniteSet` of a product, a function set, a union or a difference built from a literal such as `{0, TRUE}`, whose elements TLA+ does not compare. Such a finding ended with exit 4 and no trace.
 
 - `dive check` and `dive validate-trace` decide `WF`, `SF` and `ENABLED <<A>>_v` correctly in an instantiated module when `INSTANCE` renames a variable of `v`, as in `INSTANCE Abs WITH v <- x`. In the default profile, `dive check` could report success for a violated property or a violation for a property that holds, and `dive validate-trace` could accept a wrong counterexample.
 - `--strategy symbolic` reports a temporal property that is a tautology, such as `([]<>P) => TRUE`, before it checks an `ASSUME` or an initial state, with exit 77. It reported a false `ASSUME` or a violated initial invariant first. With `--compat=tlc` it also reports the temporal formulas TLC refuses at start-up.
@@ -15,6 +16,8 @@ are in git history.
 - `--strategy symbolic-path` checks symmetric models with a configured finite layout and replays violations with the original process names.
 - Trace replay can confirm an ordered Next error after an earlier successor in the same action, including a symbolic `CHOOSE` with no witness.
 - Symbolic, compiled and bounded path checks report confirmed action assertion failures with exit 14 and an independently validated trace.
+- Direct symbolic temporal claims can use configured replacements for guards, targets and actions.
+
 - Symbolic fairness checking can read a scalar assignment that leaves other variables free.
 
 - Symbolic fairness checking can verify an abstract Boolean update mapped to a concrete state predicate.
@@ -32,7 +35,13 @@ are in git history.
 - Symbolic checks can read an action guard when the field initially has just one possible Boolean value.
 
 - Core keeps standard integer comparisons passed as arguments when splitting actions such as `Step(<)`.
+- Symbolic invariants can prove finiteness and counts of zero or one for local products with literal factors and finite function spaces.
+- Symbolic checks evaluate SetToSeqs, SetToBag and BagUnion on provably empty sets.
 
+- Symbolic checks can use a local literal with mixed elements for an exact membership match or a provably empty Cartesian product in a default invariant.
+
+- Symbolic checks can prove `TRUE \in {1, TRUE}` and similar direct tuple memberships by default while still checking every element for errors.
+- In symbolic invariants, the default profile counts a record and a tuple of different domain sizes as distinct members of a two-element set literal.
 - Symbolic, path and compiled checks can report a confirmed evaluation error when counting two incomparable literal elements in an invariant.
 - Symbolic and compiled searches can report a confirmed error reached on an inferred layout, including an out-of-bounds function or sequence read.
 - Compiled search reports a confirmed evaluation error with its TLC exit status. A canceled check leaves the trace destination untouched.
@@ -139,10 +148,19 @@ are in git history.
 - A symbolic counterexample replays when `Init` assigns a variable in the conclusion of an implication. `--strategy auto` could stop with an internal error on such a violation.
 
 - Transition lowering preserves the choices of configured action guards and accepts finite function entries with nonsequence keys.
+- Symbolic checks can skip an invalid Boolean operand when no legal state needs its value.
+- Symbolic and compiled searches can copy a sequence from a lookup when
+  the assigning action excludes every non-sequence result.
+- A compiled check interrupted while syncing a trace now removes the temporary file and preserves the requested destination.
+- Symbolic checks can test whether a finite set belongs to a powerset
+  over natural numbers, sequences or records containing sequences.
+
 - Symbolic and compiled searches count each true alternative of a constant disjunction or bounded existential in `Init` until the last variable is assigned. They test an indexed replacement such as `K[1]` once in `Init`.
 - The symbolic strategies count witnesses of a replaced existential or indexed guard in `Next` and detect a division by zero in a later witness.
 - Symbolic, compiled and bounded checks could report success when a primed argument such as `x'` in `Op(x')`, or a `LET` value that contains a prime, was read inside `ENABLED`. They used the value from the enclosing step; it now refers to the successor that `ENABLED` looks for, as in TLC.
 - Symbolic checks can update a record with `EXCEPT` when a guard rules out an initial integer or model value.
+- The SMT strategy checks quantified integer predicates and actions. Trace replay independently checks linear comparisons over one integer witness.
+- The SMT strategy answers `inconclusive` (exit 3) where independent replay cannot decide the solver's counterexample, such as a deadlock of `x' \in Nat /\ x' < x` or a last state where a `CONSTRAINT` divides by zero. The second case exited 4.
 
 - Symbolic search accepts a Boolean field of a literal record as an action guard, such as `[a |-> TRUE, b |-> 2].a`.
 
@@ -167,6 +185,9 @@ are in git history.
 - An `EXCEPT` update on a symbolic map with changing integer keys now skips the replacement expression for absent keys.
 - A symbolic check can choose between two integer maps with different keys, including a reset to the empty map.
 - A symbolic map that stays fixed for the first steps can start growing when a later step enables an update.
+- Symbolic searches can store a sequence at a changing integer key and
+  read that snapshot after the source sequence changes.
+
 - Symbolic checks can infer storage for an integer map with gaps, preserving absent keys as the domain changes.
 - Symbolic checks can read functions built with `:>` and `@@` when an integer key depends on the state, including a log that grows one entry at a time.
 - Symbolic checks support functions on `1..n` when `n` varies with the state, including maps that grow by one position per step.

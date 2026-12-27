@@ -287,6 +287,14 @@ pub fn deferred_filter_normalization_operand(provider: &dyn DeferredSet) -> Opti
     }
 }
 
+/// The kind and operands of a lazy set operation that this evaluator owns,
+/// without calling any provider method or evaluating either set.
+pub(crate) fn set_op(set: &dive_value::Set) -> Option<(DeferredKind, &Value, &Value)> {
+    let any: &dyn std::any::Any = set.as_deferred()?.as_ref();
+    any.downcast_ref::<SetOp>()
+        .map(|op| (op.kind, &op.a, &op.b))
+}
+
 impl SetOp {
     /// Membership in `S \cup T`, `S \cap T` or `S \ T` under TLA+
     /// comparisons (ADR 0172): each operand's membership through the

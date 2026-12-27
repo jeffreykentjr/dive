@@ -1,0 +1,110 @@
+//! Replay decides `IsFiniteSet` without comparing the elements of a literal
+//! such as `{0, TRUE}`, whose equality TLA+ leaves open (#2494).
+use dive_eval::Options;
+use dive_model::Recipe;
+use dive_trace::{Ending, Session, TraceDoc, Validation};
+use serde_json::json;
+use std::sync::Arc;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+/// Replays `x = 0`, `x = 1` as a violation of `Inv`.
+fn replay(invariant: &str) -> Result<Validation, Box<dyn std::error::Error>> {
+    replay_with(invariant, Options::dive())
+}
+
+fn replay_with(
+    invariant: &str,
+    options: Options,
+) -> Result<Validation, Box<dyn std::error::Error>> {
+    let source = format!(
+        r"---- MODULE Open ----
+EXTENDS Integers, FiniteSets
+VARIABLE x
+s == {{x, TRUE}}
+Init == x = 0
+Next == x' = 1 - x
+Inv == ({invariant}) => x = 0
+====
+"
+    );
+    let analysis = dive_sema::analyze_source("Open.tla", &source, &dive_sema::Options::default());
+    assert!(analysis.accepted(), "{analysis:?}");
+    let config = dive_config::parse("INIT Init\nNEXT Next\nINVARIANT Inv\n")
+        .into_config()
+        .ok_or("config")?;
+    let recipe = Recipe::new(Arc::new(dive_ir::lower(&analysis)?), config, options, true);
+    let doc = TraceDoc::behavior(vec![json!({"x": 0}), json!({"x": 1})])?
+        .with_ending(Ending::Invariant("Inv".into()));
+    Ok(Session::new(recipe, None).try_read(&doc)?.0.validation)
+}
+
+#[test]
+fn finiteness_is_decided_and_its_negation_rejected() -> TestResult {
+    for (set, finite) in [
+        (r"s \X {x}", true),
+        (r"{x} \X s", true),
+        (r"[s -> {x}]", true),
+        (r"[a : s, b : {x}]", true),
+        (r"SUBSET s", true),
+        (r"(s \X {}) \cup {x}", true),
+        (r"(s \X {x}) \cup (s \X {2})", true),
+        (r"((s \X {}) \cup {}) \X Nat", true),
+        (r"(s \X {}) \ {x}", true),
+        (r"((s \X {}) \ {x}) \X Nat", true),
+        (r"(s \X {}) \cap Nat", true),
+        (r"s \X Nat", false),
+        (r"Nat \X s", false),
+        (r"[a : s, b : Nat]", false),
+        (r"(s \X Nat) \cup {x}", false),
+        (r"(s \X {x}) \cup (Nat \X {x})", false),
+    ] {
+        let (yes, no) = (
+            format!("IsFiniteSet({set})"),
+            format!("~IsFiniteSet({set})"),
+        );
+        let (violated, held) = if finite { (yes, no) } else { (no, yes) };
+        assert_eq!(replay(&violated)?, Validation::Valid, "{violated}");
+        let read = replay(&held)?;
+        assert!(matches!(read, Validation::Invalid(_)), "{held}: {read:?}");
+    }
+    Ok(())
+}
+
+/// Whether these sets are empty takes a comparison of their elements. Its
+/// error says nothing about the trace: TLC reports the last three as violations.
+#[test]
+fn an_undecided_operand_is_a_refusal() -> TestResult {
+    let union = r"((s \X {x}) \cup ({3} \X {x}))";
+    let functions = r"[({} \X s) -> Nat]";
+    for (claim, options) in [
+        (
+            format!(r"~IsFiniteSet(({union} \cap {union}) \X Nat)"),
+            Options::dive(),
+        ),
+        (format!(r"IsFiniteSet([Nat -> {union}])"), Options::dive()),
+        (
+            format!(r"~IsFiniteSet([Nat -> ({union} \X {{x}})])"),
+            Options::dive(),
+        ),
+        (
+            format!(r"~IsFiniteSet([Nat -> SUBSET ({functions} \cap {functions})])"),
+            Options::tlc(),
+        ),
+        (
+            format!(r"~IsFiniteSet(({functions} \cap {functions}) \X Nat)"),
+            Options::tlc(),
+        ),
+        (
+            format!(r"IsFiniteSet(({functions} \ {functions}) \X Nat)"),
+            Options::tlc(),
+        ),
+    ] {
+        let read = replay_with(&claim, options)?;
+        assert!(
+            matches!(read, Validation::Unsupported(_)),
+            "{claim}: {read:?}"
+        );
+    }
+    Ok(())
+}

@@ -14,7 +14,11 @@ pub(crate) type Name = String;
 #[derive(Default)]
 pub(crate) struct Script {
     text: String,
-    nodes: HashMap<String, Name>,
+    nodes: HashMap<(usize, String), Name>,
+    /// Active integer binders, outermost first. A shared expression must
+    /// be applied to these arguments wherever it is referenced.
+    parameters: Vec<Name>,
+    quantified: bool,
     literals: HashMap<Name, BigInt>,
     fresh: usize,
 }
@@ -39,13 +43,52 @@ impl Script {
     }
 
     fn node(&mut self, sort: &str, expression: String) -> Name {
-        if let Some(name) = self.nodes.get(&expression) {
+        let key = (self.parameters.len(), expression);
+        if let Some(name) = self.nodes.get(&key) {
             return name.clone();
         }
-        let name = format!("n{}", self.nodes.len());
-        let _ = writeln!(self.text, "(define-fun {name} () {sort} {expression})");
-        self.nodes.insert(expression, name.clone());
+        let symbol = format!("n{}", self.nodes.len());
+        let mut formals = String::new();
+        for parameter in &self.parameters {
+            let _ = write!(formals, "({parameter} Int)");
+        }
+        let _ = writeln!(
+            self.text,
+            "(define-fun {symbol} ({formals}) {sort} {})",
+            key.1
+        );
+        let name = if self.parameters.is_empty() {
+            symbol
+        } else {
+            format!("({symbol} {})", self.parameters.join(" "))
+        };
+        self.nodes.insert(key, name.clone());
         name
+    }
+
+    pub(crate) fn begin_integer(&mut self) -> Name {
+        self.quantified = true;
+        let variable = format!("q{}", self.parameters.len());
+        self.parameters.push(variable.clone());
+        variable
+    }
+
+    pub(crate) fn end_integer(&mut self) {
+        self.parameters.pop();
+    }
+
+    /// Close a predicate after leaving the binder. Any surrounding
+    /// binders remain parameters of this expression.
+    pub(crate) fn quantify(&mut self, variable: &str, all: bool, body: &str) -> Name {
+        if Self::known(body).is_some() {
+            return body.to_owned();
+        }
+        let op = if all { "forall" } else { "exists" };
+        self.node("Bool", format!("({op} (({variable} Int)) {body})"))
+    }
+
+    pub(crate) fn logic(&self) -> &'static str {
+        if self.quantified { "NIA" } else { "QF_NIA" }
     }
 
     pub(crate) fn truth(value: bool) -> Name {

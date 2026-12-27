@@ -1,0 +1,26 @@
+{
+  "sources": [
+    "docs/divergences.md"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "symbolic"
+  ],
+  "modules": [
+    {
+      "path": "specifications/NatViolation/NatViolation.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/NatViolation/NatViolation.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}

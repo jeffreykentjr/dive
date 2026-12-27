@@ -119,6 +119,11 @@ pub fn apply_std(
                     return Err(arity(StdOp::FiniteSetsCardinality));
                 };
                 let set = operand(set)?;
+                if let Some(n) = super::core::local_product(cx, set, env, assigned)?
+                    .and_then(super::comprehension::ProductSize::exact)
+                {
+                    return Ok(Value::Bool(cx.manager.constant(n <= bound)));
+                }
                 let members = count_operand(cx, set, env, assigned)?;
                 let truth = cardinality_bound(cx, &members, bound)?;
                 return Ok(Value::Bool(truth));
@@ -128,13 +133,22 @@ pub fn apply_std(
     if op == StdOp::FiniteSetsCardinality
         && let [set] = args
     {
-        let members = count_operand(cx, operand(set)?, env, assigned)?;
+        let set = operand(set)?;
+        if let Some(n) = super::core::local_product(cx, set, env, assigned)?
+            .and_then(super::comprehension::ProductSize::exact)
+        {
+            return ops::atom(cx, &Key::Int(n));
+        }
+        let members = count_operand(cx, set, env, assigned)?;
         return cardinality(cx, &members);
     }
     let mut values = Vec::with_capacity(args.len());
     for arg in args {
         let expr = operand(arg)?;
         values.push(eval::eval(cx, expr, env, assigned)?);
+    }
+    if let Some(converted) = empty_conversion(cx, op, &values) {
+        return Ok(converted);
     }
     numeric(cx, op, &values)
 }
@@ -150,11 +164,22 @@ fn count_operand(
     if cx.model.doc.profile == Profile::Default
         && cx.model.deferring == Some(Deferred::Invariants)
         && let Expr::SetEnum(items) = &eval::node(cx.ir, expr)?.expr
-        && items.len() == 2
+        && let [left, right] = items.as_ref()
     {
         return cx.nested(|cx| {
             let out = super::core::literal_items(cx, items, env, assigned)?;
-            ops::counted_members(cx, &out)?;
+            // Both terms have been evaluated, including their partial
+            // operators. A record and a tuple with different domain sizes
+            // are unequal without comparing field names with indices.
+            let left = &eval::node(cx.ir, *left)?.expr;
+            let right = &eval::node(cx.ir, *right)?.expr;
+            if !matches!(
+                (left, right),
+                (Expr::Record(fields), Expr::Tuple(slots))
+                | (Expr::Tuple(slots), Expr::Record(fields)) if fields.len() != slots.len()
+            ) {
+                ops::counted_members(cx, &out)?;
+            }
             Ok(Members::new(out, Enumeration::Reducible).into())
         });
     }
@@ -397,6 +422,28 @@ pub(crate) fn comparison(op: StdOp) -> bool {
             | StdOp::IntegersLt
             | StdOp::IntegersGt
     )
+}
+
+/// The empty set has one ordering, the empty tuple. Converting
+/// it to a bag or taking its bag union gives the empty function.
+/// Every operand was evaluated before testing for emptiness.
+fn empty_conversion(cx: &Cx<'_>, op: StdOp, args: &[Value]) -> Option<Value> {
+    let [Value::Members(set)] = args else {
+        return None;
+    };
+    if !matches!(
+        op,
+        StdOp::SequencesExtSetToSeqs | StdOp::BagsSetToBag | StdOp::BagsBagUnion
+    ) || !set.items.values().all(|when| cx.manager.is_false(when))
+    {
+        return None;
+    }
+    if op == StdOp::SequencesExtSetToSeqs {
+        let empty = (Key::Tuple(Vec::new()), cx.manager.constant(true));
+        Some(Members::new([empty], Enumeration::Unique).into())
+    } else {
+        Some(crate::value::Function::default().into())
+    }
 }
 
 /// `op` on evaluated operands: the Python engine's `numeric`.

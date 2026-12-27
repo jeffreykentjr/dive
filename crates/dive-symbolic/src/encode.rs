@@ -154,7 +154,7 @@ fn visit(
         }
         Value::Sequence(layout) => {
             let value = crate::eval::records::tuple_of(cx, value.clone())?;
-            let attempt = structural::as_sequence(cx, &value);
+            let attempt = structural::as_sequence_where(cx, &value, guard);
             if guard.is_some()
                 && !matches!(&attempt, Ok(Some(_)))
                 && matches!(value, Value::Function(_) | Value::Sparse(_))

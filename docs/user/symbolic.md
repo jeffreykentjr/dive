@@ -67,7 +67,8 @@ source guard `G`. A step may change those variables too. A direct
 assignment can witness enabledness even for a target outside the finite
 layout. If a refinement mapping replaces `x` with a state expression,
 the search needs a witness for that expression. The same rules apply
-to `SF`.
+to `SF`. Direct temporal claims use the definitions selected by the
+configuration, including a replacement for a guard, target or action.
 
 For example, take the EWD998 module and configuration from the
 [pinned ring model](../../conformance/reports/perf/2026-11-21-ewd998-fair-ring.json).
@@ -270,6 +271,27 @@ by name.
 Intervals whose ends depend on the state, such as `0..n`, may appear in
 invariants, Init and actions.
 
+By default, membership in a direct set literal can be proved by an exact
+match for every possible value of the candidate. For example,
+`TRUE \in {1, TRUE}` holds without deciding whether `1 = TRUE`.
+The same rule covers tuples of integers, strings and Booleans. Every
+element must still be defined. Without a matching element, a comparison
+across kinds may be undecided. The nominal TLC profile can refuse these
+literals ([D-062](../tlc-differences.md#d-062-values-tla-leaves-unspecified)).
+
+In a default invariant, a local literal containing variables and scalar
+constants can also supply a matching element or a factor of an empty
+product. For example, with an integer variable `x`, `LET s == {x, TRUE} IN x \in s`
+holds, and `{} \X s` is empty. Every factor must still be a defined set.
+Counting `s \X {0}` can require comparing the elements of `s` and may be refused.
+
+For a local product built from such literals, you can also check
+`IsFiniteSet(p)` without knowing the exact size of each factor.
+For example, `LET s == {x, TRUE} p == [s -> {x}] \X {x} IN Cardinality(p) = 1`
+holds because there is exactly one function from any set to a singleton.
+The set of functions on an empty domain also has one member.
+A nonempty domain has no function to an empty range.
+
 A model value such as `A_1` has type `A`. It can be compared with `A_2` or
 an untyped model value such as `none`. Comparing it with `B_1`, a string
 or an integer is refused by name. Membership of a typed model value in a
@@ -284,6 +306,12 @@ the sorted prefix. The comparison can read the state or close over a
 local value. For example, `SortSeq(<<x, 0, 2>>, LAMBDA a, b : a < b)`
 equals `<<0, x, 2>>` for `x` in `0..2`. A strict comparison preserves
 the input order of equal elements.
+
+When a set is provably empty, the symbolic strategies can apply
+`SetToSeqs` to get `{<<>>}`, the set containing the one ordering
+of the empty set. `SetToBag` and `BagUnion` each give the empty function
+`<<>>`. These operations may be refused if the set can have a member.
+The expression producing the set must still be defined.
 
 Supported state values are integers, strings, model values, records and
 tuples over them, subsets and functions with a fixed finite domain. A record
@@ -399,7 +427,9 @@ conditional can replace the whole domain. For example,
 `f' = IF reset THEN <<>> ELSE f @@ (i :> v)` removes every key on reset.
 An `EXCEPT` clause such as `![i] = @ + 1` only updates an existing key.
 If `i` is absent, the result keeps the same domain and the checker skips
-that clause's replacement expression. The layout holds at most 256 integer keys with up to 255 scalar results
+that clause's replacement expression.
+To save the current sequence `q`, use `f' = (i :> q) @@ f`. Later
+changes to `q` leave the saved tuple unchanged. The layout holds at most 256 integer keys with up to 255 scalar results
 per key, subject to the usual inference limits. Noninteger keys in a
 changing domain still give a named refusal.
 
@@ -481,6 +511,12 @@ so is an `IF` between a set or function and a scalar.
 `node` set and an `edge` set of ordered pairs. Nodes and edges can depend
 on the current state. Each present node must be able to reach every other
 present node. An empty graph satisfies this test.
+
+A finite set can be checked against a powerset without listing all
+subsets. For example, `seen \in SUBSET [ext : Seq(Nat)]` checks each
+member of `seen` as a record and each entry of its `ext` sequence as a
+natural number. Even when `seen` is empty, an error evaluating a set
+operand still stops the check.
 
 A quantifier or set builder may range over `SUBSET S` for a finite set of
 scalars `S`, even one that depends on the state, as in `\E S \in SUBSET
@@ -703,6 +739,12 @@ for results.
 
 ### Partial operators in reached states
 
+In a Boolean expression such as `i=0 \/ log[i]`, the right operand
+needs a Boolean result only in states where `i` differs from zero.
+This also applies to conjunction and implication. The checker can
+prove from the layout that no state needs that operand. A disjunction
+of actions still counts the transitions of each enabled arm.
+
 An expression can yield a model value such as `Nil` or an integer such
 as `0` until a record is available. For example, if
 `r == IF x=0 THEN Nil ELSE [id |-> x]`, the checker can verify
@@ -729,8 +771,12 @@ For an invariant that takes the cardinality of a set written with two terms,
 the default profile can confirm an error such as
 `Cardinality({TRUE, 1}) = 2`. This also works for pairs with integer
 first fields. In `Cardinality({<<x, TRUE>>, <<1, 3>>}) = 2`, only `x = 1`
-requires comparing the incompatible second fields. The TLC profile
-can still refuse these mixed sets.
+requires comparing the incompatible second fields. A record and a tuple
+with different domain sizes are always distinct. For example,
+`Cardinality({[a |-> 1, b |-> 2], <<1>>})` is two. Both terms still
+have to be defined. Reversing their order does not change the count
+([D-009](../tlc-differences.md#d-009-comparisons-that-tlc-refuses-although-tla-answers-them)). The TLC profile
+can refuse these mixed sets.
 
 For a pure search, Core checks the original model up to the
 failing layer and its outgoing steps. A confirmed failure gives
@@ -1104,6 +1150,11 @@ first, or found by an exact Core search for a deadlock or several failing
 invariants; `witness_strategy` says which, and the trace is validated either
 way.
 
+For a compiled check with `--trace`, dive stages the validated trace beside
+the requested file. If a deadline or interrupt stops the check during the
+write or sync, dive removes the temporary file and leaves the destination
+unchanged. Only an accepted result replaces the destination.
+
 ## Population counts
 
 ```sh
@@ -1273,7 +1324,10 @@ assigns and grows the layout, one trial at a time, by the values a reachable
 step leaves it for. A variable or function cell that holds
 sequences is laid out as a length and one field per position, so a sequence
 of length L over E elements takes about L times the bits of one element
-instead of one alternative per whole sequence. Each trial can add one to the
+instead of one alternative per whole sequence. A guarded update can copy a
+sequence from a lookup that returns a marker such as `Nil` on other branches.
+The guard must exclude every non-sequence result on all legal states of
+the layout. Each trial can add one to the
 longest length; past 16 positions, or when trials run out, the check is
 refused by name. `Head`, `Tail`, `s[i]` and other partial operators are
 refused only when a reached state takes the bad branch. In an action, the
@@ -1361,6 +1415,23 @@ the selected checks on the selected prefixes. It carries
 `model_proved: false` even if all questions were skipped. If replay finds
 an earlier invariant failure, the answer is `inconclusive` and no trace
 is written. Filters require a bounded SMT search.
+
+The SMT strategy can quantify over the integers and natural numbers in a
+predicate, for example `\A i \in Int : \E j \in Nat : j > i`. It can also
+check actions such as `\E n \in Nat : n > x /\ x' = n`. Each step can
+choose a different integer. Checking for deadlock considers every possible
+choice, including values the trace has never visited. A list of bounds
+over integers can be written together, as in `\E i, j \in Nat : i + j = x`.
+This does not make an infinite set enumerable for other operations.
+
+A quantified formula can exhaust the solver's resources. A solver witness
+also needs [independent replay](traces.md#integer-quantifiers). When replay
+cannot decide an infinite bound, the result is `inconclusive`. The same
+holds for a deadlock of an action such as `x' \in Nat /\ x' < x`, which replay
+could confirm only by enumerating `Nat`, and for a counterexample that ends in
+a state where a `CONSTRAINT` cannot be evaluated. TLC stops with an error at
+these infinite sets
+([D-077](../tlc-differences.md#d-077-smt-decides-formulas-over-infinite-sets)).
 
 With `--prove-inductive`, dive checks that the initial states satisfy the
 configured invariants and that no step leaves them. Each variable needs a type
@@ -1602,12 +1673,22 @@ the search up to that depth to rebuild the trace.
 | --- | --- |
 | Search and predicate layouts | 512 state bits |
 | Direct induction (`--prove-inductive`) | 2,048 state bits |
+| Allocated layout | 16,384 fields |
+| Explicit expansion of `Next` | 100,000 action witnesses |
+| Explicit enumeration by a quantifier | 100,000 bindings |
+| Integer intervals enumerated as sets | 16,384 members |
+| Enumerated record or tuple domains | 16,384 alternatives |
+| Set-domain refinement | 512 learned members across all refined fields |
+| Inferred layout growth | 256 alternatives per field |
+| Inferred layout trials | 8 for property proofs, 256 for inferred search, and the longest path or induction bound plus 2 (minimum 8, maximum 256) for paths |
+| Finite induction API | 100,000 distinct candidate states, 100,000 distinct boundary states and 5,000,000 generated states including initial states |
 | Compiled layouts | 63 state bits |
 | Symmetry | Up to six model values per group |
 | Occupancy | 8 statuses, 8,192 processes, `--max-orbits` default 1,000,000 |
 | Portable predicate files | 100,000 nodes and 16 MiB |
 | `SUBSET` binders | 12 possible members |
-| Property proofs | 12 members per `SUBSET` choice, 16,384 tuples per expression, 65,536 functions per Init choice |
+| Property proofs | 12 members per `SUBSET` choice, 16,384 tuples per expression |
+| `Init` functions in property proofs | 65,536 functions per choice, up to 16 domain elements or 1,024 for a codomain of size 0 or 1 |
 | Initial states | 100,000 Init witnesses expanded explicitly |
 
 Time and memory depend on the size of intermediate decision diagrams, not on

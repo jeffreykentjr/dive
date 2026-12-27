@@ -267,13 +267,20 @@ pub(super) fn supervise<T: Send + 'static>(
     report: Option<&mut dyn FnMut(&str)>,
     run: impl FnOnce(&CheckRequest, &mut dyn FnMut(&Row)) -> Result<T, Error> + Send + 'static,
 ) -> Result<T, Error> {
-    supervise_job(request.budget.clone(), rows, report, || {
+    let mut budget = request.budget.clone();
+    let stage = super::files::TraceStage::default();
+    budget.trace_stage = stage.clone();
+    let result = supervise_job(budget, rows, report, || {
         let mut request = request.clone();
         Ok(move |budget, rows: &mut dyn FnMut(&Row)| {
             request.budget = budget;
             run(&request, rows)
         })
-    })
+    });
+    if result.is_err() {
+        stage.discard();
+    }
+    result
 }
 
 /// Watches the budget of a job whose inputs are owned by its worker thread.

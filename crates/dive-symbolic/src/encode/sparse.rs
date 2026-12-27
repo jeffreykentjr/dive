@@ -33,7 +33,11 @@ pub(super) fn sparse_field(
     for (key, (present, value)) in &assigned.0 {
         let mut inner = path.clone();
         inner.push(key.clone());
-        let atom = structural::scalar(cx, value)?;
+        // A snapshot stores the tuple selected by the source state. Keep
+        // its length and entries correlated, including the empty tuple,
+        // which is a present value distinct from an absent key.
+        let whole = structural::whole(cx, value)?;
+        let atom = structural::scalar(cx, &whole)?;
         let mut codes = Atom::default();
         for (item, when) in &atom.0 {
             if !item.is_padding() {
