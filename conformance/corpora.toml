@@ -1127,6 +1127,14 @@ path = "conformance/corpus/let-constant-action"
 license = "MIT"
 layout = "examples-manifest"
 
+# Primed operator arguments read through LET values, recursive operators and
+# nested recursive definitions (#2508).
+[[corpus]]
+id = "primed-arguments"
+path = "conformance/corpus/primed-arguments"
+license = "MIT"
+layout = "examples-manifest"
+
 # A cfg substitution naming a standard operator that has a scoped entry (#2213).
 [[corpus]]
 id = "substitution-standard-target"

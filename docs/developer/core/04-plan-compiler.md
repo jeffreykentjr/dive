@@ -379,11 +379,20 @@ call, is `Maybe`. Folding keeps the expression's value.
   recursive functions.
 - **Recursive operators.** TLC passes their arguments lazily. The core
   evaluates them at the call, so a non-trivial argument is speculative.
+  An argument that reads a primed variable is passed unevaluated when the
+  operator's body reaches `ENABLED` (`Node::Late`, `Fun::late`). Inside the
+  query it stands for its expression and reads the query's successor. The
+  body evaluates it in the caller's frame, and keeps the value only for the
+  query the call was made in. `p = e` assigns `x` when `p` is `x'` passed
+  through (`GNode::LateTarget`). An argument that is the query's action, as in
+  `ENABLED p`, generates in the caller's frame, so that it can assign
+  variables (`GNode::LateAction`, `Code::late_actions`).
 - **Nested recursive definitions.** A recursive `LET` operator is
   lambda-lifted. Its references to enclosing locals become captures, passed by
   every call after the arguments and by the recursive calls inside it
   (`Lift`, `Fun::caps`). A captured thunk is forced at the call, so it is
-  speculative. Mutually recursive nested definitions, and captures under a
+  speculative. A capture that can read a primed variable is passed
+  unevaluated, as an argument is, when the body reaches `ENABLED`. Mutually recursive nested definitions, and captures under a
   prime, are refused.
   Top-level functions also retain frame boundaries for substitution safety,
   but their boundaries have no lexical parent or captures. Mutual back-edges
@@ -964,7 +973,10 @@ fixtures in `crates/dive-api/tests/fixtures/core-m0`. Measurements are in
 - **Inlining.** Every non-recursive operator is inlined. An argument that is a
   literal, a constant, a bound variable or a state read is substituted. A
   state-level argument becomes a thunk slot, and an argument that reads primed
-  variables is passed by name. Zero-arity `LET` definitions are thunks.
+  variables is passed by name. A zero-arity `LET` definition is a thunk unless
+  its compiled body reads a primed variable, directly or through an argument,
+  outside a step predicate: one evaluation of its scope then meets several
+  successors, so it is passed by name too (`Compiler::let_by_name`).
 - **Caching.** A zero-arity top-level definition of state level is evaluated
   at most once per frame activation (for example `sc` in GameOfLife).
 - **Recursive operators.** They are compiled once per definition, Init mode,

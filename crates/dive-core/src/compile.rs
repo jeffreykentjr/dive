@@ -269,6 +269,10 @@ enum Mode {
 /// Recursive compilation identity: definition, mode, Init, owner and substitutions.
 type RecKey = (DefId, Mode, bool, Option<usize>, Option<u32>);
 
+/// A recursive operator's compilation: its identity, and which of its
+/// parameters, as bits, are lazy operands (`Node::Late`).
+type OpKey = (RecKey, u64);
+
 /// What a thunk of `Compiler::def_cache` stands for: a zero-arity
 /// definition, or a substitution used by name, in a mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -316,8 +320,16 @@ enum Sb {
         def: DefId,
         env: usize,
         thunk: Option<(u32, P)>,
+        /// The body, once found to read the successor being built
+        /// (`Compiler::let_by_name`).
+        by_name: Option<P>,
         owner: usize,
         origin: ThunkOrigin,
+    },
+    /// A lazy operand of the function being compiled (`Node::Late`).
+    Late {
+        slot: u32,
+        arg: u32,
     },
     /// The function name inside a recursive function definition.
     RecSelf(DefId, u32, Mode),
@@ -347,8 +359,14 @@ struct Lift {
     parent: Option<usize>,
     /// The function.
     fun: u32,
-    /// Captures: frames out from `parent`, slot there, capture slot.
-    caps: Vec<(u32, usize, u32)>,
+    /// Captures: frames out from `parent`, slot there, capture slot, and
+    /// whether the capture is a lazy operand (`Node::Late`).
+    caps: Vec<(u32, usize, u32, bool)>,
+    /// Parameters that are lazy operands, as bits.
+    late: u64,
+    /// The body reaches `ENABLED` and an enclosing local can read the
+    /// successor: such a capture is a lazy operand too.
+    late_caps: bool,
     /// Recursive calls inside the body, completed with the captures.
     self_calls: Vec<P>,
     /// The mode the body is compiled in. A next-state variant reads every
@@ -390,6 +408,7 @@ fn push_operands(n: &Node, out: &mut Vec<P>) {
     match n {
         Node::Const(_)
         | Node::Slot(_)
+        | Node::Late { .. }
         | Node::Var(_)
         | Node::Primed(_)
         | Node::Enabled { .. }
@@ -999,11 +1018,13 @@ fn compile_once(
         recfuns: HashMap::new(),
         primed_funs: std::collections::HashSet::new(),
         next_funs: std::collections::HashSet::new(),
+        late_actions: std::collections::HashSet::new(),
         open_funs: std::collections::HashSet::new(),
         reentered_funs: std::collections::HashSet::new(),
         fun_reads: HashMap::new(),
         recursive_action_predicate: false,
         instance_query_calls: false,
+        late_calls: false,
         composition: composition::State::Absent,
         frame: 0,
         frames: 0,
@@ -1077,6 +1098,11 @@ fn compile_once(
     {
         return Err(Error::unsupported(
             "recursive Boolean action predicates in a compiled plan with effects or unproved calls",
+        ));
+    }
+    if c.late_calls && c.effects.any {
+        return Err(Error::unsupported(
+            "a recursive definition capturing a value with calls in a plan with effects (M1 core)",
         ));
     }
     // An instance ENABLED query may read compiled calls only when no call
@@ -1209,7 +1235,7 @@ struct Compiler<'a> {
     /// `TLCGet("duration")` read whose value can only choose when to stop.
     exit_read: Option<ExprId>,
     /// Recursive operators use the same context identity as function definitions.
-    funs: HashMap<RecKey, u32>,
+    funs: HashMap<OpKey, u32>,
     /// Recursive function definitions `f[x \in S] == e` compiled as
     /// functions of their argument.
     recfuns: HashMap<RecKey, u32>,
@@ -1223,6 +1249,9 @@ struct Compiler<'a> {
     /// is compiled), and plain variants whose compiled body reads primed
     /// variables. A call of one is never passed as a thunk.
     next_funs: std::collections::HashSet<u32>,
+    /// The lazy operands compiled functions use as actions: the function, and
+    /// the operand's index among a call's arguments.
+    late_actions: std::collections::HashSet<(u32, u32)>,
     /// The functions whose body is being compiled.
     open_funs: std::collections::HashSet<u32>,
     /// The open functions called from inside their own compilation, before
@@ -1237,6 +1266,9 @@ struct Compiler<'a> {
     /// Whether an `ENABLED` query in an instance reads a compiled call
     /// (`Node::Call`), whose body facts `Info` does not follow.
     instance_query_calls: bool,
+    /// A lazy capture calls a compiled function or runs a query: it can be
+    /// evaluated more than once, so the plan must have no effect.
+    late_calls: bool,
     /// Whether source-changing composition is present or being compiled.
     composition: composition::State,
     /// The runtime frame being compiled: a role's frame, a compiled
@@ -1256,7 +1288,7 @@ struct Compiler<'a> {
     substs: Vec<SubstEntry>,
     /// Each lifted function's captures: frames out from the definition's
     /// lexical parent, and slot there.
-    fun_caps: HashMap<u32, Vec<(u32, usize)>>,
+    fun_caps: HashMap<u32, Vec<(u32, usize, bool)>>,
     /// Zero-arity top-level definitions of state level, and in a step
     /// predicate any zero-arity definition or substitution used by name,
     /// cached once per frame activation: their thunk slot and body.
@@ -1552,6 +1584,12 @@ impl Compiler<'_> {
         match n {
             Node::Const(_) => {}
             Node::Slot(s) => i.free.push(*s),
+            // The operand reads what its caller gave it.
+            Node::Late { slot, .. } => {
+                i.free.push(*slot);
+                i.vars = u64::MAX;
+                i.primed = u64::MAX;
+            }
             Node::Lazy { body, .. }
             | Node::Scope { body, .. }
             | Node::Memo { body, .. }
@@ -2327,6 +2365,7 @@ impl Compiler<'_> {
             frame: 1,
             body: 0,
             caps: Box::new([]),
+            late: Box::new([]),
         });
         self.recfuns.insert(key, id);
         self.open_fun(id, mode, def.level);
@@ -2651,7 +2690,12 @@ impl Compiler<'_> {
         }
         let foldable = !matches!(
             n,
-            Node::Const(_) | Node::Slot(_) | Node::Var(_) | Node::Primed(_) | Node::Memo { .. }
+            Node::Const(_)
+                | Node::Slot(_)
+                | Node::Late { .. }
+                | Node::Var(_)
+                | Node::Primed(_)
+                | Node::Memo { .. }
         );
         #[allow(clippy::cast_possible_truncation, reason = "bounded by MAX_NODES")]
         let id = self.code.nodes.len() as P;
@@ -3060,6 +3104,12 @@ impl Compiler<'_> {
                     inner |= self.g_free(*o, out, depth + 1, instance)?;
                 }
             }
+            GNode::LateTarget { arms, other, .. } => {
+                for &g in arms.iter().chain([other]) {
+                    inner |= self.g_free(g, out, depth + 1, instance)?;
+                }
+            }
+            GNode::LateAction { value, .. } => p(*value, out),
             GNode::Implies { lhs, rhs } => {
                 p(*lhs, out);
                 inner |= self.g_free(*rhs, out, depth + 1, instance)?;
@@ -3179,6 +3229,7 @@ impl Compiler<'_> {
                     def: d,
                     env,
                     thunk: None,
+                    by_name: None,
                     owner,
                     origin,
                 };
@@ -4330,6 +4381,7 @@ impl Compiler<'_> {
                         def: d,
                         env: target,
                         thunk: None,
+                        by_name: None,
                         owner,
                         origin,
                     };
@@ -4364,6 +4416,7 @@ impl Compiler<'_> {
             .unwrap_or(Sb::Unset);
         match sb {
             Sb::Flat(f) => self.push(Node::Slot(f)),
+            Sb::Late { slot, arg } => self.push(Node::Late { slot, arg }),
             // The argument was a constant before the role's substitutions.
             Sb::SplitConstant(d) => self.outside(0, |c| c.def_use(d, fe, Mode::Plain)),
             Sb::SplitFilter { expr, env } => self.outside(0, |c| c.p(expr, env, Mode::Plain)),
@@ -4393,39 +4446,7 @@ impl Compiler<'_> {
                     self.p(expr, aenv, mode)
                 }
             },
-            Sb::LetVal {
-                def,
-                env: lenv,
-                thunk,
-                owner,
-                origin,
-            } => {
-                let d = self.ir.def(def);
-                if mode == Mode::Primed || d.level >= Level::Action {
-                    return self.p(d.body, lenv, mode);
-                }
-                let (slot, body) = if let Some(t) = thunk {
-                    t
-                } else {
-                    let body = self.p(d.body, lenv, Mode::Plain)?;
-                    let slot = self.alloc();
-                    self.thunk_origins.insert((self.frame, slot), origin);
-                    if let Some(Sb::LetVal { thunk, .. }) =
-                        self.envs[fe].slots.get_mut(r.slot.index())
-                    {
-                        *thunk = Some((slot, body));
-                    }
-                    if let Some(list) = self.reset_stack.get_mut(owner) {
-                        list.push(slot);
-                    }
-                    (slot, body)
-                };
-                if self.is_trivial(body) {
-                    return Ok(body);
-                }
-                self.effect_thunk_use(slot, body, false, self.ir.def(def).body)?;
-                self.push(Node::Lazy { slot, body })
-            }
+            Sb::LetVal { .. } => self.let_value(fe, r.slot.index(), &sb, mode),
             Sb::RecSelf(..) => Err(Error::unsupported(
                 "a recursive function used other than applied (M1 core)",
             )),
@@ -4440,6 +4461,255 @@ impl Compiler<'_> {
                     .map_or("?", |s| s.name.as_str()),
                 self.ir.def(self.envs[fe].def).name
             ))),
+        }
+    }
+
+    /// A use of the `LET` value `sb`, bound in slot `at` of `fe`: a thunk, or
+    /// its body when that reads a successor still being built.
+    fn let_value(&mut self, fe: usize, at: usize, sb: &Sb, mode: Mode) -> Result<P, Error> {
+        let &Sb::LetVal {
+            def,
+            env: lenv,
+            thunk,
+            by_name,
+            owner,
+            origin,
+        } = sb
+        else {
+            return Err(Error::internal("a LET value of another binding"));
+        };
+        let d = self.ir.def(def);
+        if mode == Mode::Primed || d.level >= Level::Action {
+            return self.p(d.body, lenv, mode);
+        }
+        // A step predicate reads a finished pair; anything else
+        // may still be building the successor.
+        let fixed = |c: &Self, body: P| c.step || c.info[body as usize].primed == 0;
+        let (slot, body) = if let Some(t) = thunk.filter(|t| fixed(self, t.1)) {
+            t
+        } else {
+            if let Some(body) = by_name.filter(|_| !self.step && !self.init_mode) {
+                return self.let_by_name(def, body, false);
+            }
+            let body = self.p(d.body, lenv, Mode::Plain)?;
+            if !fixed(self, body) {
+                let body = self.let_by_name(def, body, true)?;
+                if !self.init_mode
+                    && let Some(Sb::LetVal { by_name, .. }) = self.envs[fe].slots.get_mut(at)
+                {
+                    *by_name = Some(body);
+                }
+                return Ok(body);
+            }
+            let slot = self.alloc();
+            self.thunk_origins.insert((self.frame, slot), origin);
+            if let Some(Sb::LetVal { thunk, .. }) = self.envs[fe].slots.get_mut(at) {
+                *thunk = Some((slot, body));
+            }
+            if let Some(list) = self.reset_stack.get_mut(owner) {
+                list.push(slot);
+            }
+            (slot, body)
+        };
+        if self.is_trivial(body) {
+            return Ok(body);
+        }
+        self.effect_thunk_use(slot, body, false, self.ir.def(def).body)?;
+        self.push(Node::Lazy { slot, body })
+    }
+
+    /// A `LET` value whose `body` reads the successor being built, through
+    /// an operator argument for instance. One evaluation of its scope meets
+    /// several successors: the candidates of `x' \in S`, and those of an
+    /// `ENABLED` query. So the body is evaluated at each use, as TLC does,
+    /// behind a memo site keyed on what it reads where it can have one.
+    fn let_by_name(&mut self, def: DefId, body: P, first: bool) -> Result<P, Error> {
+        if !first {
+            if self.info[body as usize].effect {
+                return Err(Error::unsupported(
+                    "a LET-bound definition with an effect (Print, PrintT, RandomElement) that reads the next state, used more than once (M1 core)",
+                ));
+            }
+            return Ok(body);
+        }
+        self.stats.by_name += 1;
+        if self.init_mode {
+            return Ok(body);
+        }
+        self.primed_site(def, Mode::Plain, body)
+    }
+
+    /// Whether the definition `d`, compiled now, can evaluate `ENABLED`
+    /// while its operands' successor is not the query's. An initial state
+    /// is complete where a query reads it, and a primed variant holds no
+    /// query.
+    fn queries(&self, d: DefId, mode: Mode) -> bool {
+        mode == Mode::Plain
+            && !self.init_mode
+            && self
+                .ir
+                .def(d)
+                .effects
+                .intersects(dive_ir::Effects::USES_ENABLED)
+    }
+
+    /// Whether a local bound in `env` can read the successor.
+    fn slot_reads_next(&self, env: usize, slot: usize) -> bool {
+        match self.envs[env].slots.get(slot) {
+            Some(Sb::Late { .. }) => true,
+            Some(Sb::Enclosing { env, slot }) => self.slot_reads_next(*env, *slot),
+            Some(Sb::Arg { how, .. }) => match how {
+                ArgHow::Alias(p) | ArgHow::Thunk(_, p) => self.info[*p as usize].primed != 0,
+                ArgHow::ByName => true,
+            },
+            Some(Sb::LetVal { def, .. }) => self.reads_next(self.ir.def(*def).level),
+            _ => false,
+        }
+    }
+
+    /// Whether a local of `env` or of a frame enclosing it can read the
+    /// successor. A `LET` value reads it through one that can.
+    fn scope_reads_next(&self, mut env: Option<usize>) -> bool {
+        while let Some(e) = env {
+            if (0..self.envs[e].slots.len()).any(|slot| self.slot_reads_next(e, slot)) {
+                return true;
+            }
+            env = self.envs[e].parent;
+        }
+        false
+    }
+
+    /// Whether the capture of `slot` of `env` is a lazy operand of the
+    /// innermost lifted function.
+    fn late_capture(&self, mut env: usize, mut slot: usize) -> bool {
+        if !self.lifts.last().is_some_and(|l| l.late_caps) {
+            return false;
+        }
+        while let Some(&Sb::Enclosing { env: e, slot: s }) = self.envs[env].slots.get(slot) {
+            (env, slot) = (e, s);
+        }
+        matches!(self.envs[env].slots.get(slot), Some(Sb::LetVal { .. }))
+            || self.slot_reads_next(env, slot)
+    }
+
+    /// Compiles a lazy operand. It is evaluated inside a query too, so it
+    /// must not share the caller's thunks of a step predicate's pair.
+    fn late_operand(&mut self, f: impl FnOnce(&mut Self) -> Result<P, Error>) -> Result<P, Error> {
+        let p = self.beside_step(f)?;
+        // Refuses an effect, which would be repeated.
+        if self.info[p as usize].effect {
+            return self.push(Node::Spec(p));
+        }
+        Ok(p)
+    }
+
+    /// Compiles what is not evaluated on a step predicate's pair.
+    fn beside_step<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let step = std::mem::replace(&mut self.step, false);
+        let cache = std::mem::take(&mut self.def_cache);
+        let r = f(self);
+        self.step = step;
+        self.def_cache = cache;
+        r
+    }
+
+    /// Compiles the lazy operand `value`, argument `arg` of a call of `fun`,
+    /// as an action too when `fun` uses it as one (`GNode::LateAction`).
+    /// Whether an unfinished function does is not known yet: then it may.
+    fn late_generator(
+        &mut self,
+        fun: u32,
+        arg: u32,
+        value: P,
+        f: impl FnOnce(&mut Self) -> Result<G, Error>,
+    ) -> Result<(), Error> {
+        let unfinished = self.lifts.iter().any(|l| l.fun == fun);
+        if !unfinished && !self.late_actions.contains(&(fun, arg)) {
+            return Ok(());
+        }
+        // An operand passed on: the search goes on in the caller's caller.
+        if let Some(&Node::Late { arg: passed, .. }) = self.code.nodes.get(value as usize) {
+            if let Some(l) = self.lifts.last()
+                && (l.fun, passed) != (fun, arg)
+            {
+                let caller = l.fun;
+                self.late_actions.insert((caller, passed));
+            }
+            return Ok(());
+        }
+        // An effect would be repeated; its value is refused.
+        if self.info[value as usize].effect || self.code.late_actions.contains_key(&value) {
+            return Ok(());
+        }
+        let g = self.beside_step(f)?;
+        if !matches!(self.code.gnodes.get(g as usize), Some(GNode::Guard(_))) {
+            self.code.late_actions.insert(value, g);
+        }
+        Ok(())
+    }
+
+    /// Whether `slot` of `env` belongs to a frame outside the innermost
+    /// lifted function, which reads it as a capture.
+    fn outside_lift(&self, env: usize, slot: usize) -> bool {
+        self.lifts.last().is_some_and(|l| env < l.floor)
+            || matches!(self.envs[env].slots.get(slot), Some(Sb::Enclosing { .. }))
+    }
+
+    /// Whether `env` is a lexical environment of the innermost lifted
+    /// function's definition.
+    fn encloses(&self, env: usize) -> bool {
+        let mut at = self.lifts.last().and_then(|l| l.parent);
+        while let Some(e) = at {
+            if e == env {
+                return true;
+            }
+            at = self.envs[e].parent;
+        }
+        false
+    }
+
+    /// The local `r` used as an action.
+    fn g_local(&mut self, r: LocalRef, env: usize) -> Result<G, Error> {
+        let fe = self.frame_env(env, r.up)?;
+        let slot = r.slot.index();
+        let binding = self.envs[fe].slots.get(slot).cloned();
+        let outside = self.outside_lift(fe, slot);
+        // An expression of an enclosing definition is inlined; one of its
+        // caller has no meaning here, but its capture has.
+        let inlined = match binding {
+            Some(Sb::Arg { env, .. } | Sb::LetVal { env, .. }) => !outside || self.encloses(env),
+            _ => false,
+        };
+        let late = !inlined
+            && (matches!(binding, Some(Sb::Late { .. }))
+                || (outside && self.late_capture(fe, slot)));
+        match binding {
+            Some(Sb::Arg {
+                expr, env: aenv, ..
+            }) if !late => {
+                self.stats.by_name += 1;
+                self.g(expr, aenv)
+            }
+            Some(Sb::LetVal { def, env: lenv, .. }) if !late => {
+                let body = self.ir.def(def).body;
+                self.g(body, lenv)
+            }
+            _ => {
+                let value = self.local(r, env, Mode::Plain)?;
+                if let Some(&Node::Late { arg, .. }) = self.code.nodes.get(value as usize)
+                    && let Some(l) = self.lifts.last()
+                {
+                    let fun = l.fun;
+                    self.late_actions.insert((fun, arg));
+                    // The operand can have several successors.
+                    self.branch();
+                    return Ok(self.gpush(GNode::LateAction { arg, value }));
+                }
+                self.guard(value)
+            }
         }
     }
 
@@ -4485,14 +4755,38 @@ impl Compiler<'_> {
                 }
             }
         }
-        if let Some(&(_, _, c)) = l.caps.iter().find(|c| c.0 == k && c.1 == slot) {
-            return self.push(Node::Slot(c));
+        let (at, c, late) = if let Some((i, &(_, _, c, late))) = l
+            .caps
+            .iter()
+            .enumerate()
+            .find(|(_, c)| c.0 == k && c.1 == slot)
+        {
+            (i, c, late)
+        } else {
+            let (at, late) = (l.caps.len(), self.late_capture(fe, slot));
+            let c = self.alloc();
+            if let Some(l) = self.lifts.last_mut() {
+                l.caps.push((k, slot, c, late));
+            }
+            (at, c, late)
+        };
+        self.push(self.captured(c, at, late))
+    }
+
+    /// The node of the innermost lifted function's capture number `at`, in
+    /// slot `slot`.
+    fn captured(&self, slot: u32, at: usize, late: bool) -> Node {
+        if !late {
+            return Node::Slot(slot);
         }
-        let c = self.alloc();
-        if let Some(l) = self.lifts.last_mut() {
-            l.caps.push((k, slot, c));
-        }
-        self.push(Node::Slot(c))
+        let params = self
+            .lifts
+            .last()
+            .and_then(|l| self.code.funs.get(l.fun as usize))
+            .map_or(0, |f| f.params);
+        #[allow(clippy::cast_possible_truncation, reason = "frame slots are u32")]
+        let arg = params + at as u32;
+        Node::Late { slot, arg }
     }
 
     /// A call of a compiled function: the arguments, then the captures
@@ -4530,24 +4824,35 @@ impl Compiler<'_> {
             let Some(parent) = parent else {
                 return Err(Error::internal("captures of a top-level definition"));
             };
-            for (k, slot) in caps {
+            for (k, slot, late) in caps {
                 #[allow(clippy::cast_possible_truncation, reason = "frame slots are u32")]
                 let r = LocalRef {
                     up: k,
                     slot: dive_ir::Slot(slot as u32),
                 };
-                let v = self.local(r, parent, mode)?;
-                if self.info[v as usize].calls {
+                let v = if late {
+                    self.late_operand(|c| c.local(r, parent, mode))?
+                } else {
+                    self.local(r, parent, mode)?
+                };
+                if late {
+                    self.late_calls |= self.info[v as usize].calls;
+                } else if self.info[v as usize].calls {
                     return Err(Error::unsupported(
                         "a recursive definition capturing a value with unproved recursive calls (M1 core)",
                     ));
                 }
-                let v = if self.is_trivial(v) {
+                let v = if late || self.is_trivial(v) {
                     v
                 } else {
                     self.stats.speculative += 1;
                     self.push(Node::Spec(v))?
                 };
+                if late {
+                    #[allow(clippy::cast_possible_truncation, reason = "frame slots are u32")]
+                    let arg = ps.len() as u32;
+                    self.late_generator(fun, arg, v, |c| c.g_local(r, parent))?;
+                }
                 ps.push(v);
             }
         }
@@ -4566,14 +4871,18 @@ impl Compiler<'_> {
         fun: u32,
         env: usize,
         mode: Mode,
+        late: u64,
     ) -> Result<(usize, bool), Error> {
         let parent = self.lexical_parent(d, env)?;
+        let late_caps = self.late_captures(d, fun, parent, mode);
         let inner = self.new_env(d, parent);
         self.lifts.push(Lift {
             floor: inner,
             parent,
             fun,
             caps: Vec::new(),
+            late,
+            late_caps,
             self_calls: Vec::new(),
             mode,
         });
@@ -4590,22 +4899,36 @@ impl Compiler<'_> {
         mode: Mode,
     ) -> Result<(usize, bool), Error> {
         if !matches!(self.ir.def(d).scope, DefScope::LetValue { .. }) {
-            return self.begin_fun(d, fun, env, mode);
+            return self.begin_fun(d, fun, env, mode, 0);
         }
         let owner = owner.ok_or_else(|| Error::internal("recursive LET function owner"))?;
         let inner = self.new_env(self.envs[owner].def, self.envs[owner].parent);
         for (slot, binding) in self.envs[inner].slots.iter_mut().enumerate() {
             *binding = Sb::Enclosing { env: owner, slot };
         }
+        let late_caps = self.late_captures(d, fun, Some(owner), mode);
         self.lifts.push(Lift {
             floor: inner,
             parent: Some(owner),
             fun,
             caps: Vec::new(),
+            late: 0,
+            late_caps,
             self_calls: Vec::new(),
             mode,
         });
         Ok((inner, true))
+    }
+
+    /// Whether captures of `fun`, compiled from `d`, can be lazy operands.
+    /// Its calls then read the successor, which one compiled inside its own
+    /// body must know.
+    fn late_captures(&mut self, d: DefId, fun: u32, parent: Option<usize>, mode: Mode) -> bool {
+        let late = self.queries(d, mode) && self.scope_reads_next(parent);
+        if late {
+            self.next_funs.insert(fun);
+        }
+        late
     }
 
     /// Ends `begin_fun`: records the captures and completes the recursive
@@ -4614,14 +4937,23 @@ impl Compiler<'_> {
         if !lifted {
             return Ok(());
         }
-        let Some(l) = self.lifts.pop() else {
+        let Some(l) = self.lifts.last() else {
             return Err(Error::internal("unbalanced lifted function"));
         };
         let slots: Vec<u32> = l.caps.iter().map(|c| c.2).collect();
+        let nodes: Vec<Node> = l
+            .caps
+            .iter()
+            .enumerate()
+            .map(|(at, c)| self.captured(c.2, at, c.3))
+            .collect();
+        let Some(l) = self.lifts.pop() else {
+            return Err(Error::internal("unbalanced lifted function"));
+        };
         for &call in &l.self_calls {
             let mut extra = Vec::with_capacity(slots.len());
-            for &c in &slots {
-                extra.push(self.push(Node::Slot(c))?);
+            for n in &nodes {
+                extra.push(self.push(n.clone())?);
             }
             if let Some(Node::Call { args, .. }) = self.code.nodes.get_mut(call as usize) {
                 let mut v = args.to_vec();
@@ -4631,9 +4963,16 @@ impl Compiler<'_> {
         }
         if let Some(f) = self.code.funs.get_mut(fun as usize) {
             f.caps = slots.clone().into();
+            let late: Vec<bool> = (0..f.params)
+                .map(|i| l.late.checked_shr(i).is_some_and(|bits| bits & 1 != 0))
+                .chain(l.caps.iter().map(|c| c.3))
+                .collect();
+            if late.contains(&true) {
+                f.late = late.into();
+            }
         }
         self.fun_caps
-            .insert(fun, l.caps.iter().map(|c| (c.0, c.1)).collect());
+            .insert(fun, l.caps.iter().map(|c| (c.0, c.1, c.3)).collect());
         Ok(())
     }
 
@@ -5669,16 +6008,33 @@ impl Compiler<'_> {
     /// `ENABLED` inside that body stays refused (a doubly primed expression,
     /// a primed `ENABLED`).
     fn call(&mut self, d: DefId, args: &[Arg], env: usize, mode: Mode) -> Result<P, Error> {
-        let fun = self.fun(d, env, mode)?;
+        // Inside `ENABLED` an operand that reads the successor reads the
+        // query's, not the one its caller has built. An operator that can
+        // ask gets such an operand unevaluated.
+        let queries = self.queries(d, mode);
+        let eager = if queries {
+            None
+        } else {
+            Some(self.fun(d, env, mode, 0)?)
+        };
+        let mut late = 0u64;
         let mut ps = Vec::with_capacity(args.len());
-        for a in args {
+        for (i, a) in args.iter().enumerate() {
             let Arg::Expr { expr, .. } = a else {
                 return Err(Error::unsupported("operator arguments (M0 core)"));
             };
             // TLC passes a recursive operator's arguments lazily; the core
             // evaluates them at the call, speculatively.
             let a = self.p(*expr, env, mode)?;
-            let a = if self.is_trivial(a) {
+            let a = if queries && self.info[a as usize].primed != 0 {
+                if i >= 64 {
+                    return Err(Error::unsupported(
+                        "a recursive operator of more than 64 parameters (M1 core)",
+                    ));
+                }
+                late |= 1 << i;
+                self.late_operand(|c| c.p(*expr, env, mode))?
+            } else if self.is_trivial(a) {
                 a
             } else {
                 self.stats.speculative += 1;
@@ -5686,16 +6042,32 @@ impl Compiler<'_> {
             };
             ps.push(a);
         }
+        let fun = match eager {
+            Some(fun) => fun,
+            None => self.fun(d, env, mode, late)?,
+        };
+        for (i, a) in (0u32..).zip(args) {
+            if late.checked_shr(i).is_some_and(|bits| bits & 1 != 0)
+                && let Arg::Expr { expr, .. } = a
+            {
+                self.late_generator(fun, i, ps[i as usize], |c| c.g(*expr, env))?;
+            }
+        }
         self.fun_call(d, fun, ps, env)
     }
 
-    fn fun(&mut self, d: DefId, call_env: usize, mode: Mode) -> Result<u32, Error> {
+    /// The function of the recursive operator `d` whose parameters `late`,
+    /// as bits, are lazy operands.
+    fn fun(&mut self, d: DefId, call_env: usize, mode: Mode, late: u64) -> Result<u32, Error> {
         let key = (
-            d,
-            mode,
-            self.init_mode,
-            self.lexical_parent(d, call_env)?,
-            self.substs.last().map(|s| s.id),
+            (
+                d,
+                mode,
+                self.init_mode,
+                self.lexical_parent(d, call_env)?,
+                self.substs.last().map(|s| s.id),
+            ),
+            late,
         );
         if let Some(&f) = self.funs.get(&key) {
             return Ok(self.reenter(f));
@@ -5714,16 +6086,20 @@ impl Compiler<'_> {
             frame: params,
             body: 0,
             caps: Box::new([]),
+            late: Box::new([]),
         });
         self.funs.insert(key, id);
         self.open_fun(id, mode, def.level);
+        if late != 0 {
+            self.next_funs.insert(id);
+        }
         let saved_slot = self.next_slot;
         let saved_resets = std::mem::take(&mut self.reset_stack);
         let saved_cache = std::mem::take(&mut self.def_cache);
         let saved_at = std::mem::take(&mut self.at_stack);
         self.next_slot = params;
         let saved_frame = self.new_frame();
-        let (env, lifted) = match self.begin_fun(d, id, call_env, mode) {
+        let (env, lifted) = match self.begin_fun(d, id, call_env, mode, late) {
             Ok(x) => x,
             Err(e) => {
                 self.frame = saved_frame;
@@ -5739,7 +6115,14 @@ impl Compiler<'_> {
                 clippy::cast_possible_truncation,
                 reason = "parameter counts are small"
             )]
-            let s = Sb::Flat(i as u32);
+            let s = if late.checked_shr(i as u32).is_some_and(|bits| bits & 1 != 0) {
+                Sb::Late {
+                    slot: i as u32,
+                    arg: i as u32,
+                }
+            } else {
+                Sb::Flat(i as u32)
+            };
             if let Some(x) = self.envs[env].slots.get_mut(i) {
                 *x = s;
             }
@@ -6560,6 +6943,10 @@ impl Compiler<'_> {
                     };
                     return Ok(self.gpush(GNode::Assign { var, rhs }));
                 }
+                if let Some(arg) = self.late_target(args[0], env)? {
+                    let rhs = self.p(args[1], env, Mode::Plain)?;
+                    return self.late_assign(e, env, arg, |var| GNode::Assign { var, rhs });
+                }
                 self.guard_expr(e, env)
             }
             Expr::Builtin {
@@ -6583,6 +6970,11 @@ impl Compiler<'_> {
                     }
                     return Ok(self.gpush(GNode::AssignIn { var, set }));
                 }
+                if let Some(arg) = self.late_target(args[0], env)? {
+                    let set = self.p(args[1], env, Mode::Plain)?;
+                    let set = self.unspec(set);
+                    return self.late_assign(e, env, arg, |var| GNode::AssignIn { var, set });
+                }
                 self.guard_expr(e, env)
             }
             Expr::Builtin {
@@ -6596,6 +6988,11 @@ impl Compiler<'_> {
                     let set = self.push(Node::Powerset(base))?;
                     self.branch();
                     return Ok(self.gpush(GNode::AssignIn { var, set }));
+                }
+                if let Some(arg) = self.late_target(args[0], env)? {
+                    let base = self.p(args[1], env, Mode::Plain)?;
+                    let set = self.push(Node::Powerset(base))?;
+                    return self.late_assign(e, env, arg, |var| GNode::AssignIn { var, set });
                 }
                 self.guard_expr(e, env)
             }
@@ -6791,24 +7188,70 @@ impl Compiler<'_> {
                 }
                 self.g_apply_op(&op, args, e, env, aenv)
             }
-            Expr::Local(r) => {
-                let fe = self.frame_env(env, r.up)?;
-                match self.envs[fe].slots.get(r.slot.index()).cloned() {
-                    Some(Sb::Arg {
-                        expr, env: aenv, ..
-                    }) => {
-                        self.stats.by_name += 1;
-                        self.g(expr, aenv)
-                    }
-                    Some(Sb::LetVal { def, env: lenv, .. }) => {
-                        let body = self.ir.def(def).body;
-                        self.g(body, lenv)
-                    }
-                    _ => self.guard_expr(e, env),
-                }
-            }
+            Expr::Local(r) => self.g_local(*r, env),
             _ => self.guard_expr(e, env),
         }
+    }
+
+    /// The lazy operand an assignment's left side names, by its index among
+    /// the running call's arguments (`GNode::LateTarget`).
+    fn late_target(&mut self, e: ExprId, env: usize) -> Result<Option<u32>, Error> {
+        if self.lifts.is_empty() {
+            return Ok(None);
+        }
+        let (mut e, mut env) = (e, env);
+        loop {
+            match self.ir.node(e).expr {
+                Expr::Label { body, .. } | Expr::Selected(body) => e = body,
+                Expr::Local(r) => {
+                    let fe = self.frame_env(env, r.up)?;
+                    let slot = r.slot.index();
+                    // A capture stands for whatever the local leads to.
+                    let late = self.outside_lift(fe, slot) && self.late_capture(fe, slot);
+                    match self.envs[fe].slots.get(slot) {
+                        _ if late => {}
+                        Some(Sb::Late { .. }) => {}
+                        Some(&Sb::Arg {
+                            expr, env: aenv, ..
+                        }) => {
+                            (e, env) = (expr, aenv);
+                            continue;
+                        }
+                        Some(&Sb::LetVal { def, env: lenv, .. }) => {
+                            (e, env) = (self.ir.def(def).body, lenv);
+                            continue;
+                        }
+                        _ => return Ok(None),
+                    }
+                    let p = self.local(r, env, Mode::Plain)?;
+                    return Ok(match self.code.nodes.get(p as usize) {
+                        Some(Node::Late { arg, .. }) => Some(*arg),
+                        _ => None,
+                    });
+                }
+                _ => return Ok(None),
+            }
+        }
+    }
+
+    /// The assignment or test `e` of the lazy operand `arg`.
+    fn late_assign(
+        &mut self,
+        e: ExprId,
+        env: usize,
+        arg: u32,
+        assign: impl Fn(u16) -> GNode,
+    ) -> Result<G, Error> {
+        #[allow(clippy::cast_possible_truncation, reason = "at most 64 variables")]
+        let vars = self.ir.vars().len() as u16;
+        let arms: Vec<G> = (0..vars).map(|var| self.gpush(assign(var))).collect();
+        let other = self.guard_expr(e, env)?;
+        self.branch();
+        Ok(self.gpush(GNode::LateTarget {
+            arg,
+            arms: arms.into(),
+            other,
+        }))
     }
 
     /// The variable an assignment's left side names (TLC's `getPrimedVar`,

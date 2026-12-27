@@ -203,7 +203,9 @@ pub fn read_binding(
             Node::Const(value) => Some(*value),
             Node::Var(index) => machine.s0.get(usize::from(*index)).copied(),
             Node::Primed(index) => machine.s1.get(usize::from(*index)).copied(),
-            Node::Slot(index) | Node::Lazy { slot: index, .. } => slot(*index),
+            Node::Slot(index) | Node::Lazy { slot: index, .. } | Node::Late { slot: index, .. } => {
+                slot(*index)
+            }
             _ => None,
         },
         Binding::Unavailable => None,
@@ -250,7 +252,11 @@ pub(crate) fn reachable(plan: &crate::plan::Plan) -> Vec<Instruction> {
             Instruction::Value(index) => {
                 if let Some(node) = plan.code.nodes.get(index as usize) {
                     match node {
-                        Node::Const(_) | Node::Slot(_) | Node::Var(_) | Node::Primed(_) => {}
+                        Node::Const(_)
+                        | Node::Slot(_)
+                        | Node::Late { .. }
+                        | Node::Var(_)
+                        | Node::Primed(_) => {}
                         Node::Not(a)
                         | Node::Neg(a)
                         | Node::Powerset(a)
@@ -310,6 +316,8 @@ pub(crate) fn reachable(plan: &crate::plan::Plan) -> Vec<Instruction> {
                         }
                         Node::Call { fun, args } => {
                             values.extend(args.iter().copied());
+                            generators
+                                .extend(args.iter().filter_map(|p| plan.code.late_actions.get(p)));
                             if let Some(fun) = plan.code.funs.get(*fun as usize) {
                                 values.push(fun.body);
                             }
@@ -379,6 +387,11 @@ pub(crate) fn reachable(plan: &crate::plan::Plan) -> Vec<Instruction> {
                             }
                             generators.extend(*other);
                         }
+                        GNode::LateTarget { arms, other, .. } => {
+                            generators.extend(arms.iter().copied());
+                            generators.push(*other);
+                        }
+                        GNode::LateAction { value, .. } => values.push(*value),
                         GNode::Implies { lhs, rhs } => {
                             values.push(*lhs);
                             generators.push(*rhs);

@@ -6,6 +6,8 @@
 //! operator applications are inlined, with their arguments substituted,
 //! cached in thunk slots, or re-evaluated by name.
 
+use std::collections::HashMap;
+
 use crate::handle::Handle;
 
 /// A value node id.
@@ -166,6 +168,16 @@ pub enum Node {
         slot: u32,
         /// The argument.
         body: P,
+    },
+    /// A lazy operand of the running call ([`Fun::late`]): argument `arg` of
+    /// the call, evaluated in the caller's frame. Its value is kept in `slot`
+    /// for the `ENABLED` query the call was made in; a deeper query has a
+    /// successor of its own and evaluates the operand again.
+    Late {
+        /// The operand's slot.
+        slot: u32,
+        /// The operand's index among the call's arguments.
+        arg: u32,
     },
     /// An unprimed state variable.
     Var(u16),
@@ -487,6 +499,27 @@ pub enum GNode {
         /// The set.
         set: P,
     },
+    /// `p = e` or `p \in S` for a lazy operand `p` ([`Node::Late`]). The
+    /// operand names a primed variable only at run time, and then the
+    /// variable is assigned as `x' = e` does; otherwise this is a test.
+    LateTarget {
+        /// The operand's index among the call's arguments.
+        arg: u32,
+        /// The assignment of each variable, by its index.
+        arms: Box<[G]>,
+        /// The test.
+        other: G,
+    },
+    /// A lazy operand ([`Node::Late`]) used as an action: the caller's
+    /// expression generates in the caller's frame, so that it can assign
+    /// variables.
+    LateAction {
+        /// The operand's index among the call's arguments.
+        arg: u32,
+        /// The operand as a value: a guard when [`Code::late_actions`] has
+        /// no generator for it.
+        value: P,
+    },
     /// `x' \in S` where TLC's `elements()` of `S` may list an element more
     /// than once (a lazy union): `raw`
     /// reproduces TLC's multiplicity, and the run refuses when it differs
@@ -610,6 +643,10 @@ pub struct Fun {
     /// recursive `LET` operator's free locals, lambda-lifted): a call
     /// passes them after the parameters.
     pub caps: Box<[u32]>,
+    /// Which of a call's arguments, captures included, read the successor
+    /// and are read inside `ENABLED` by this body: they are passed
+    /// unevaluated ([`Node::Late`]). Empty when none is.
+    pub late: Box<[bool]>,
 }
 
 /// A memoization site.
@@ -662,6 +699,9 @@ pub struct Code {
     pub funs: Vec<Fun>,
     /// Memo sites.
     pub sites: Vec<MemoSite>,
+    /// The generators of the lazy operands a callee uses as actions
+    /// ([`GNode::LateAction`]), by the operand's value node.
+    pub late_actions: HashMap<P, G>,
 }
 
 /// An initial predicate or next-state action.

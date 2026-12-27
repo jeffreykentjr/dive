@@ -11,7 +11,7 @@ use crate::int::{IntMode, IntOp};
 use crate::memo::{MAX_KEY, Memo};
 use crate::node::{Kind, View};
 use crate::opts::Opts;
-use crate::plan::{Arith, Bind, Cmp, Code, LibArg, Node, P, Quant, SetOp, StdFn, Update};
+use crate::plan::{Arith, Bind, Cmp, Code, G, LibArg, Node, P, Quant, SetOp, StdFn, Update};
 use crate::store::Store;
 
 /// The refusal for comparing a function, or a set of functions, over an
@@ -124,6 +124,8 @@ pub struct Machine {
     /// `ENABLED` queries being evaluated, innermost last: a simulation
     /// stream refuses to draw inside one.
     pub(crate) in_enabled: u32,
+    /// The running calls with lazy operands, innermost last.
+    activations: Vec<Activation>,
     /// Draws members of sets a generator cannot enumerate, in simulation
     /// only (`crate::unbounded`); `None` keeps the "not enumerable" error.
     pub unbounded: Option<crate::unbounded::Unbounded>,
@@ -262,6 +264,19 @@ fn one_arg(op: &str, what: &str) -> Error {
         2283,
         &format!("The argument of {op} should be a {what}, but instead it is not"),
     )
+}
+
+/// A running call with lazy operands (`Node::Late`).
+#[derive(Clone, Copy, Debug)]
+struct Activation {
+    /// The callee's frame.
+    base: usize,
+    /// The caller's frame, where the operands are evaluated.
+    caller: usize,
+    /// The `Node::Call`.
+    call: P,
+    /// The `ENABLED` queries running when the call was made.
+    query: u32,
 }
 
 /// An error raised inside `Node::Spec`: an evaluation error TLC might not
@@ -527,6 +542,7 @@ impl Machine {
             draws: 0,
             random_log: None,
             in_enabled: 0,
+            activations: Vec::new(),
             unbounded: None,
             level: 0,
             conts: Vec::new(),
@@ -1172,6 +1188,7 @@ impl Machine {
                 }
                 Ok(v)
             }
+            Node::Late { slot, arg } => self.late(code, *slot, *arg),
             Node::Lazy { slot, body } => {
                 let v = self.slot(*slot);
                 if !v.is_empty() {
@@ -1614,7 +1631,7 @@ impl Machine {
                 }
                 self.eval(code, *body)
             }
-            Node::Call { fun, args } => self.call(code, *fun, args),
+            Node::Call { fun, args } => self.call(code, p, *fun, args),
             Node::Std(f, args) => self.std(code, *f, args),
             Node::Lib {
                 op,
@@ -2083,7 +2100,7 @@ impl Machine {
         self.memo.charge_kept(site, bytes);
     }
 
-    fn call(&mut self, code: &Code, fun: u32, args: &[P]) -> Result<Handle, Error> {
+    fn call(&mut self, code: &Code, p: P, fun: u32, args: &[P]) -> Result<Handle, Error> {
         self.charge(1)?;
         if self.depth >= MAX_CALL_DEPTH {
             return Err(Error::unsupported(
@@ -2093,17 +2110,21 @@ impl Machine {
         // Arguments can recursively call the same function too. Count their
         // activations and restore the counter on every success/error path.
         self.depth += 1;
-        let result = self.call_inner(code, fun, args);
+        let result = self.call_inner(code, p, fun, args);
         self.depth -= 1;
         result
     }
 
-    fn call_inner(&mut self, code: &Code, fun: u32, args: &[P]) -> Result<Handle, Error> {
+    fn call_inner(&mut self, code: &Code, p: P, fun: u32, args: &[P]) -> Result<Handle, Error> {
         let Some(f) = code.funs.get(fun as usize) else {
             return Err(Error::internal("call of an unknown function"));
         };
         let mut vals = self.take_scratch();
-        for &a in args {
+        for (i, &a) in args.iter().enumerate() {
+            if f.late.get(i) == Some(&true) {
+                vals.push(Handle::EMPTY);
+                continue;
+            }
             match self.eval_norm(code, a) {
                 Ok(v) => vals.push(v),
                 Err(e) => {
@@ -2113,7 +2134,7 @@ impl Machine {
             }
         }
         let cached = match &mut self.calls {
-            Some(cache) if !self.heap.speculative => {
+            Some(cache) if !self.heap.speculative && f.late.is_empty() => {
                 let revision = self.heap.arena.cache_revision();
                 if cache.revision != revision {
                     cache.results.clear();
@@ -2145,7 +2166,18 @@ impl Machine {
             self.set_slot(s, v);
         }
         self.give_scratch(vals);
+        if !f.late.is_empty() {
+            self.activations.push(Activation {
+                base: self.base,
+                caller: old,
+                call: p,
+                query: self.in_enabled,
+            });
+        }
         let r = self.eval(code, f.body);
+        if !f.late.is_empty() {
+            self.activations.pop();
+        }
         self.leave(old);
         if let (Some(key), Ok(h), Some(cache)) = (cached, &r, &mut self.calls)
             && cache.revision == self.heap.arena.cache_revision()
@@ -2156,6 +2188,111 @@ impl Machine {
             cache.results.insert(key, *h);
         }
         r
+    }
+
+    /// The call with lazy operands whose frame is current.
+    fn activation(&self) -> Result<Activation, Error> {
+        self.activation_at(self.base)
+    }
+
+    fn activation_at(&self, base: usize) -> Result<Activation, Error> {
+        self.activations
+            .iter()
+            .rev()
+            .find(|a| a.base == base)
+            .copied()
+            .ok_or_else(|| Error::internal("a lazy operand outside its call"))
+    }
+
+    /// The expression of the running call's argument `arg`.
+    fn operand(code: &Code, call: P, arg: u32) -> Result<P, Error> {
+        match code.nodes.get(call as usize) {
+            Some(Node::Call { args, .. }) => args.get(arg as usize).copied(),
+            _ => None,
+        }
+        .ok_or_else(|| Error::internal("a lazy operand without its argument"))
+    }
+
+    /// `Node::Late`: the operand, evaluated in the caller's frame. The
+    /// successor is fixed while a call runs, except inside the `ENABLED`
+    /// queries of its body, so only a value read outside those is kept.
+    fn late(&mut self, code: &Code, slot: u32, arg: u32) -> Result<Handle, Error> {
+        let a = self.activation()?;
+        let kept = a.query == self.in_enabled;
+        if kept {
+            let v = self.slot(slot);
+            if !v.is_empty() {
+                return Ok(v);
+            }
+        }
+        let operand = Self::operand(code, a.call, arg)?;
+        self.base = a.caller;
+        let r = self.eval_norm(code, operand);
+        self.base = a.base;
+        let v = r?;
+        if kept {
+            if v.is_transient() {
+                self.transient_slots.push(self.base + slot as usize);
+            }
+            self.set_slot(slot, v);
+        }
+        Ok(v)
+    }
+
+    /// The generator of the lazy operand `arg` of the call running in the
+    /// frame `base`, and the frame it runs in: that of the caller which wrote
+    /// the operand, when several calls passed it on. `None` when it only
+    /// tests.
+    pub(crate) fn late_action(
+        &self,
+        code: &Code,
+        mut base: usize,
+        mut arg: u32,
+    ) -> Result<Option<(usize, G)>, Error> {
+        loop {
+            let a = self.activation_at(base)?;
+            let p = Self::operand(code, a.call, arg)?;
+            base = a.caller;
+            match code.nodes.get(p as usize) {
+                Some(Node::Late { arg: next, .. }) => arg = *next,
+                _ => return Ok(code.late_actions.get(&p).map(|&g| (base, g))),
+            }
+        }
+    }
+
+    /// The variable `x` when the lazy operand is `x'` itself, possibly
+    /// passed on through several calls.
+    pub(crate) fn late_variable(
+        &mut self,
+        code: &Code,
+        mut arg: u32,
+    ) -> Result<Option<u16>, Error> {
+        let base = self.base;
+        let found = loop {
+            let a = match self.activation() {
+                Ok(a) => a,
+                Err(e) => break Err(e),
+            };
+            let operand = Self::operand(code, a.call, arg).map(|mut p| {
+                loop {
+                    match code.nodes.get(p as usize) {
+                        Some(Node::Scope { body, .. } | Node::Memo { body, .. }) => p = *body,
+                        node => break node,
+                    }
+                }
+            });
+            match operand {
+                Ok(Some(Node::Primed(var))) => break Ok(Some(*var)),
+                Ok(Some(Node::Late { arg: next, .. })) => {
+                    self.base = a.caller;
+                    arg = *next;
+                }
+                Ok(_) => break Ok(None),
+                Err(e) => break Err(e),
+            }
+        };
+        self.base = base;
+        found
     }
 
     // ------------------------------------------------------------------
@@ -5486,6 +5623,7 @@ mod recursive_call_bounds {
                 frame: 0,
                 body: 0,
                 caps: Box::new([]),
+                late: Box::new([]),
             }],
             ..Default::default()
         };
