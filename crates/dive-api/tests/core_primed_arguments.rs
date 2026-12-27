@@ -213,6 +213,59 @@ R(n, p) == IF n = 0 THEN Op(p /\ x' # 0) ELSE R(n - 1, p)",
          IN  ENABLED (x' \in 0..2 /\ v = 1 /\ ENABLED (x' = 2 /\ v = 2) /\ v = 1)",
         "Op(x')"
     ),
+    // The action binds locals of its own (issue #2540).
+    holds!(
+        "BinderInLetAction",
+        r"Op(p) == LET v == \E j \in 0..1 : p /\ j = 1
+ IN LET RECURSIVE L(_)
+      L(m) == IF m = 0 THEN ENABLED v ELSE L(m - 1) IN L(1)",
+        "Op(x' = 1)"
+    ),
+    fails!(
+        "BinderInLetActionFalse",
+        r"Op(p) == LET v == \E j \in 0..1 : p /\ x' = j /\ j = 0
+ IN LET RECURSIVE L(_)
+      L(m) == IF m = 0 THEN ENABLED v ELSE L(m - 1) IN L(1)",
+        "Op(x' = 1)"
+    ),
+    holds!(
+        "LetInLetAction",
+        r"Op(p) == LET v == LET w == p IN w /\ y' = 1 /\ w
+ IN LET RECURSIVE L(_)
+      L(m) == IF m = 0 THEN ENABLED v ELSE L(m - 1) IN L(1)",
+        "Op(x' = 1)"
+    ),
+    fails!(
+        "LetInLetActionFalse",
+        r"Op(p) == LET v == LET w == x' + 1 IN p /\ w = 3
+ IN LET RECURSIVE L(_)
+      L(m) == IF m = 0 THEN ENABLED v ELSE L(m - 1) IN L(1)",
+        "Op(x' = 1)"
+    ),
+    holds!(
+        "OperatorInLetAction",
+        r"Op(p) == LET v == LET H(q) == \E j \in {q} : x' = j IN H(2) /\ p
+ IN LET RECURSIVE L(_)
+      L(m) == IF m = 0 THEN ENABLED v ELSE L(m - 1) IN L(1)",
+        "Op(x' = 2)"
+    ),
+    holds!(
+        "NestedInLetAction",
+        r"Op(p) == LET v == \E j \in 0..2 : x' = j /\ LET RECURSIVE K(_)
+        K(i) == IF i = 0 THEN j = 2 /\ p ELSE K(i - 1) IN K(1)
+ IN LET RECURSIVE L(_)
+      L(m) == IF m = 0 THEN ENABLED v ELSE L(m - 1) IN L(1)",
+        "Op(x' = 2)"
+    ),
+    holds!(
+        "BinderInCaller",
+        r"RECURSIVE R(_, _)
+R(n, p) == IF n = 0 THEN LET v == \E j \in 0..1 : p /\ j = 1
+    IN LET RECURSIVE L(_)
+         L(m) == IF m = 0 THEN ENABLED v ELSE L(m - 1) IN L(1)
+ ELSE R(n - 1, p)",
+        "R(1, x' = 1)"
+    ),
     // Bound values keep the enclosing step's value, x' = 5.
     fails!(
         "BoundValue",

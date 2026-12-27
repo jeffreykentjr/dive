@@ -551,7 +551,7 @@ impl Compiler<'_> {
             }
             Expr::Local(r) => {
                 let fe = self.frame_env(env, r.up)?;
-                if self.lifts.last().is_some_and(|l| fe < l.floor) {
+                if self.foreign(fe, r.slot.index()) {
                     return Ok(());
                 }
                 return match self.envs[fe].slots.get(r.slot.index()).cloned() {

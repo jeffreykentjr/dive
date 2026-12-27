@@ -392,7 +392,9 @@ call, is `Maybe`. Folding keeps the expression's value.
   every call after the arguments and by the recursive calls inside it
   (`Lift`, `Fun::caps`). A captured thunk is forced at the call, so it is
   speculative. A capture that can read a primed variable is passed
-  unevaluated, as an argument is, when the body reaches `ENABLED`. Mutually recursive nested definitions, and captures under a
+  unevaluated, as an argument is, when the body reaches `ENABLED`. An enclosing
+  `LET` value or argument used as an action is inlined instead, and the locals
+  it binds belong to the function (`Lift::own`). Mutually recursive nested definitions, and captures under a
   prime, are refused.
   Top-level functions also retain frame boundaries for substitution safety,
   but their boundaries have no lexical parent or captures. Mutual back-edges
