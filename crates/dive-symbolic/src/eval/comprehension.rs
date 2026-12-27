@@ -105,7 +105,7 @@ pub fn read_or_defer(
     if !ahead
         && let Err(error) = &value
         && error.is_unsupported()
-        && error.to_string().contains(core::FREE_PRIME)
+        && unread_prime(cx, &error.to_string())
         && reads_successor(cx, body, env)
     {
         return Ok(None);
@@ -120,6 +120,14 @@ pub fn read_or_defer(
         return Ok(None);
     }
     Ok(Some(value))
+}
+
+/// Whether the refusal `text` can be that of a successor not assigned yet. In
+/// `Init` only an `ENABLED` has one, so any prime outside it is refused.
+fn unread_prime(cx: &Cx<'_>, text: &str) -> bool {
+    text.contains(core::FREE_PRIME)
+        || cx.model.reading_init
+            && (text.contains(core::UNBOUND) || text.contains(core::INIT_PRIME))
 }
 
 /// The environment extended by the values of `LET` definitions, each

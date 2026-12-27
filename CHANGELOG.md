@@ -6,6 +6,7 @@ are in git history.
 ## Unreleased
 
 - `--strategy symbolic` could report that a temporal property holds when no type invariant declares the layout and a fairness action takes a variable to a value that no reached state has. Such a step no longer counts as taken.
+- The symbolic strategies evaluate `ENABLED` in `Init` in the initial state being built. A test after an assignment, as in `ENABLED (x' = 1 /\ x = 1)`, read the successor's value, so `--strategy symbolic` and `compiled` admitted initial states that TLC rejects.
 - `dive check` and `dive validate-trace` decide `WF`, `SF` and `ENABLED <<A>>_v` correctly in an instantiated module when `INSTANCE` renames a variable of `v`, as in `INSTANCE Abs WITH v <- x`. In the default profile, `dive check` could report success for a violated property or a violation for a property that holds, and `dive validate-trace` could accept a wrong counterexample.
 - `--strategy symbolic` reports a temporal property that is a tautology, such as `([]<>P) => TRUE`, before it checks an `ASSUME` or an initial state, with exit 77. It reported a false `ASSUME` or a violated initial invariant first. With `--compat=tlc` it also reports the temporal formulas TLC refuses at start-up.
 

@@ -1,5 +1,8 @@
 //! `ENABLED A`: the states from which the branch walk of `A` finds a
 //! successor. Successors are compared as values, never through the layout.
+//!
+//! In `Init` the current state is what the conjuncts to the left of
+//! `ENABLED` have assigned, as TLC reads it.
 
 use dive_ir::{Expr, ExprId, JunctionKind};
 
@@ -15,11 +18,40 @@ use crate::ops;
 use crate::step_box;
 use crate::value::Value;
 
-pub(super) fn expr(cx: &mut Cx<'_>, expr: &Expr, env: &Env) -> Taken {
+pub(super) fn expr(cx: &mut Cx<'_>, expr: &Expr, env: &Env, assigned: &Assigned) -> Taken {
     let Expr::Enabled(action) = expr else {
         return None;
     };
-    Some(literal(cx, *action, env).map(Value::Bool))
+    let holds = if cx.model.reading_init {
+        initially(cx, *action, env, assigned)
+    } else {
+        literal(cx, *action, env)
+    };
+    Some(holds.map(Value::Bool))
+}
+
+/// Whether `action` is enabled in the initial state `assigned` gives. The
+/// walk's own assignments are the successor's, so the state they start from
+/// takes the place of the layout's while it runs.
+///
+/// # Errors
+///
+/// The refusal of a read of a variable `Init` has not assigned yet, and
+/// those of [`enabled`].
+fn initially(
+    cx: &mut Cx<'_>,
+    action: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    let layout = std::mem::replace(&mut cx.model.state, assigned.clone());
+    cx.model.reading_init = false;
+    cx.model.init_query = true;
+    let holds = enabled(cx, action, env, None);
+    cx.model.init_query = false;
+    cx.model.reading_init = true;
+    cx.model.state = layout;
+    holds
 }
 
 #[derive(Clone, Copy)]

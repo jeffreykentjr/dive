@@ -57,6 +57,10 @@ pub(super) fn unchanged(
             return Err(Error::refusal("UNCHANGED of non-variable"));
         };
         let current = cx.model.state.get(&var).cloned().ok_or_else(|| {
+            if cx.model.init_query {
+                let name = name(cx, var).unwrap_or("?");
+                return Error::refusal(format!("{}: {name}", core::UNBOUND));
+            }
             Error::Bug(format!(
                 "state variable {} has no layout value",
                 name(cx, var).unwrap_or("?")
