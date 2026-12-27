@@ -3001,9 +3001,9 @@ success (exit 0), where TLC and Core exit 75.
 If the search then finds a violation or a deadlock, `dive` replays it before
 reporting it, and the replay reads elements in TLC's order. When it does not
 meet `m = 3`, the finding is reported, for example a violated invariant with
-exit 12. When it does, `symbolic`, `compiled` and `symbolic-path` refuse and
-name the evaluation error (exit 3), and `auto` runs Core, which reports TLC's
-error.
+exit 12. When it does, `symbolic`, `compiled` and `symbolic-path` refuse (exit 3).
+They say that they found a counterexample they could not confirm, and name the
+evaluation error. `auto` runs Core, which reports TLC's error.
 
 The difference needs an element that makes the guard FALSE. Over `{0, 3}`, where
 only `m = 3` could decide it, the symbolic strategies do not answer. For TLC's error,

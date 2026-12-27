@@ -2252,8 +2252,9 @@ verdict, exit status, error class, counts and depth can then differ from TLC's.
 
 A violation or deadlock found after such a guard is reported only when
 independent replay confirms it. Replay reads the elements in TLC's order. When
-it stops at one without a value, an explicit strategy refuses and names the
-error, and `auto` runs Core. Tests:
+it stops at one without a value, an explicit strategy refuses, says that it
+found a counterexample it could not confirm, and names the error. `auto` runs
+Core. Tests:
 `crates/dive-api/tests/symbolic_replay_no_value.rs`.
 
 The entry covers only a walked `\A`, in an action or in `Init`, that an element
