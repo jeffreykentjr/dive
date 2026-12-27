@@ -47,7 +47,8 @@ impl Compiler<'_> {
         {
             return Ok(None);
         }
-        let Some(Node::Enabled { g, free }) = self.code.nodes.get(p as usize).cloned() else {
+        let Some(Node::Enabled { g, free, initial }) = self.code.nodes.get(p as usize).cloned()
+        else {
             return Ok(None);
         };
         let action = match self.code.gnodes.get(g as usize) {
@@ -57,7 +58,11 @@ impl Compiler<'_> {
         let Some((prefix, reads)) = self.leading_source(action, 0) else {
             return Ok(None);
         };
-        let predicate = self.push(Node::Enabled { g: prefix, free })?;
+        let predicate = self.push(Node::Enabled {
+            g: prefix,
+            free,
+            initial,
+        })?;
         Ok(Some((predicate, reads)))
     }
 

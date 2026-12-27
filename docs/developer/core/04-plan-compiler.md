@@ -795,12 +795,16 @@ stripped:
   the one queried action and follows its helpers to exclude caller captures.
   The fresh successor buffer then has a separate slot for each hidden name.
   Primed reads use the current candidate (B2 and B4, D-027).
+- **In an initial predicate** the current state is the one being built, which
+  the predicate itself reads from the successor buffer as `Node::Primed`.
+  `Machine::enabled` makes it the current state while the query runs
+  (`Node::Enabled { initial: true, .. }`), and the action compiles an argument
+  bound outside the query again (`Compiler::built`). One evaluation of `Init`
+  meets several states, so what the action caches about the state is reset for
+  each query. A variable without a value yet is an evaluation error, as in TLC.
 - **Refused:**
   - Other nonidentity variable substitutions, including aliases and nested
     queries. The nominal TLC profile retains the name requirement.
-  - Instance queries in an initial predicate: the current query buffer requires
-    an established source state. This is a static refusal, allowing `auto` to
-    select the reference engine before search.
   - State-dependent configuration operator bindings or definition redirects:
     configuration overrides can bypass the source-level constant constraint.
     This is conservative even for an unrelated state-dependent override.
@@ -828,8 +832,9 @@ with seed 0, fingerprint 0, one worker and final liveness checking gives:
 The lazy case leaves `1 \div 0` undemanded; the error case demands it only
 at the second state. Independent trace validation accepts both failing words
 and rejects forged state/error endings. The corpus tests check the default
-answers and the named refusals for aliases, nested queries and initial
-contexts. Seven rejected source controls additionally pin the frontend boundary:
+answers and the named refusals for aliases and nested queries.
+`EnabConstInstanceInit` asks the same query in `Init`: success, 4/5/4.
+Seven rejected source controls additionally pin the frontend boundary:
 constant and operator actuals that capture root state, primed state or hidden
 state fail SANY's level-zero requirement (TLC code 3002, exit 150). Forwarding
 through an instance formal retains the constraint at its application. Both

@@ -362,6 +362,9 @@ pub enum Node {
         g: G,
         /// The slots read from outside the action.
         free: Box<[u32]>,
+        /// Whether the current state is the initial state being built, which
+        /// the initial predicate itself reads from the successor buffer.
+        initial: bool,
     },
     /// An expression the core evaluates eagerly where TLC evaluates it
     /// lazily: an evaluation error inside it

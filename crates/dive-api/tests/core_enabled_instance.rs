@@ -131,6 +131,38 @@ fn parameter_instances_preserve_query_results_and_demand_order() {
     check_case("EnabConstInstanceError", false, true, 2);
 }
 
+/// The same graph as `EnabConstInstance`, whose `Init` asks nothing. The
+/// retired reference engine refused this one, so it has no agreed record.
+#[test]
+fn an_instance_query_in_init_reads_the_state_being_built() {
+    let file = fixture("EnabConstInstanceInit");
+    for compat_tlc in [false, true] {
+        for workers in [1, 4, 8] {
+            let req = CheckRequest {
+                config: Some(file.with_extension("cfg")),
+                file: file.clone(),
+                compat_tlc,
+                workers: Some(workers),
+                seed: Some(0),
+                fp: Some(0),
+                ..CheckRequest::default()
+            };
+            for switches in ["", "-eager", "-memo", "-step-memo", "-memo,-step-memo"] {
+                let report = check_file_core_opts(&req, switches).expect("core");
+                let actual = observed(&report);
+                let at = format!("compat={compat_tlc} {workers} {switches}: {actual}");
+                assert_eq!(actual["exit"], 0, "{at}");
+                assert_eq!(actual["code"], 2193, "{at}");
+                assert_eq!(
+                    [&actual["distinct"], &actual["generated"], &actual["depth"]],
+                    [4, 5, 4],
+                    "{at}"
+                );
+            }
+        }
+    }
+}
+
 fn check_fresh_case(root: &Path, file: &Path, actual: &Value) {
     let case = file
         .strip_prefix(root.join("conformance/corpus"))
@@ -203,10 +235,7 @@ fn check_fresh_case(root: &Path, file: &Path, actual: &Value) {
 #[test]
 fn only_isolated_hidden_queries_use_fresh_bindings() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut files = vec![
-        fixture("EnabNonidentityInstance"),
-        fixture("EnabConstInstanceInit"),
-    ];
+    let mut files = vec![fixture("EnabNonidentityInstance")];
     for corpus in [
         "lazy-enabled-capture",
         "lazy-enabled-cache",
@@ -253,12 +282,6 @@ fn only_isolated_hidden_queries_use_fresh_bindings() {
                 file.display()
             );
             assert!(value.to_string().contains("INSTANCE"));
-            if file
-                .file_stem()
-                .is_some_and(|s| s == "EnabConstInstanceInit")
-            {
-                assert!(value.to_string().contains("initial predicate"));
-            }
         }
     }
 }

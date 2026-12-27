@@ -227,12 +227,10 @@ fn primed_step_definitions_and_outer_actuals_remain_distinct() {
 #[test]
 fn unproved_query_contexts_remain_explicit_refusals() {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/core-m0");
-    for name in ["EnabNonidentityInstance", "EnabConstInstanceInit"] {
-        for compat in [false, true] {
-            let req = request(fixtures.join(format!("{name}.tla")), compat, 1);
-            let report = check_file(&req).expect("refusal");
-            assert_eq!(report.to_json()["verdict"], "unsupported");
-            assert_eq!(report.exit_code(), 3);
-        }
+    for compat in [false, true] {
+        let req = request(fixtures.join("EnabNonidentityInstance.tla"), compat, 1);
+        let report = check_file(&req).expect("refusal");
+        assert_eq!(report.to_json()["verdict"], "unsupported");
+        assert_eq!(report.exit_code(), 3);
     }
 }

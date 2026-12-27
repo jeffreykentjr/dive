@@ -1013,6 +1013,7 @@ fn compile_once(
         reset_stack: Vec::new(),
         at_stack: Vec::new(),
         init_mode: false,
+        init_query: None,
         exit_read: None,
         funs: HashMap::new(),
         recfuns: HashMap::new(),
@@ -1230,6 +1231,10 @@ struct Compiler<'a> {
     reset_stack: Vec<Vec<u32>>,
     at_stack: Vec<u32>,
     init_mode: bool,
+    /// The frame and the number of open `LET` scopes around the outermost
+    /// `ENABLED` query of an initial predicate whose action is being
+    /// compiled.
+    init_query: Option<(u32, usize)>,
     /// The `"duration"` literal of the `TLCGet` that the `TLCSet("exit",
     /// ...)` being compiled compares (`exit_condition_read`): the one
     /// `TLCGet("duration")` read whose value can only choose when to stop.
@@ -1743,11 +1748,15 @@ impl Compiler<'_> {
             }
             // The action's reads are not tracked variable by variable: it
             // reads every variable, so it is never folded or skipped.
-            Node::Enabled { free, .. } => {
+            Node::Enabled { free, initial, .. } => {
                 union(&mut i.free, free);
                 i.calls = true;
                 i.nested_query = true;
                 i.vars = u64::MAX;
+                // An initial predicate's query reads the state being built.
+                if *initial {
+                    i.primed = u64::MAX;
+                }
             }
             Node::Composition { free, .. } => {
                 union(&mut i.free, free);
@@ -2922,11 +2931,6 @@ impl Compiler<'_> {
         if mode == Mode::Primed {
             return Err(Error::unsupported("a primed ENABLED (M1 core)"));
         }
-        if self.init_mode && !self.substs.is_empty() {
-            return Err(Error::unsupported(
-                "ENABLED in an INSTANCE inside an initial predicate (M1 core)",
-            ));
-        }
         let instance = !self.substs.is_empty();
         let first_slot = self.next_slot;
         // ENABLED evaluates its action on successors of its own, so its body
@@ -2934,6 +2938,10 @@ impl Compiler<'_> {
         let init = std::mem::replace(&mut self.init_mode, false);
         let step = std::mem::replace(&mut self.step, false);
         let cache = std::mem::take(&mut self.def_cache);
+        let outer = self.init_query;
+        if init {
+            self.init_query = Some((self.frame, self.reset_stack.len()));
+        }
         let g = (|| {
             self.enabled_substs(a)?;
             let action = self.g(a, env)?;
@@ -2952,14 +2960,52 @@ impl Compiler<'_> {
         self.init_mode = init;
         self.step = step;
         self.def_cache = cache;
+        self.init_query = outer;
         let g = g?;
         let mut free = Vec::new();
         self.instance_query_calls |= self.g_free(g, &mut free, 0, instance)?;
         free.retain(|&s| s < first_slot);
-        self.push(Node::Enabled {
+        let query = self.push(Node::Enabled {
             g,
             free: free.into(),
+            initial: init,
+        })?;
+        if !init {
+            return Ok(query);
+        }
+        // One evaluation of an initial predicate asks about several states:
+        // what the action caches about the state is good for one query. A
+        // `LET` value of an enclosing scope is reset with that scope, and a
+        // capture of the enclosing function is bound by its caller.
+        let captures = self.lifts.last().map_or(&[][..], |l| &l.caps);
+        let reset: Vec<u32> = (first_slot..self.next_slot)
+            .filter(|slot| {
+                !self.reset_stack.iter().any(|list| list.contains(slot))
+                    && !captures.iter().any(|c| c.2 == *slot)
+            })
+            .collect();
+        if reset.is_empty() {
+            return Ok(query);
+        }
+        self.push(Node::Scope {
+            reset: reset.into(),
+            body: query,
         })
+    }
+
+    /// Whether the `LET` scope `owner` is around the `ENABLED` query of an
+    /// initial predicate that is being compiled.
+    fn queried(&self, owner: usize) -> bool {
+        self.init_query
+            .is_some_and(|(frame, scopes)| frame == self.frame && owner < scopes)
+    }
+
+    /// Whether `p`, bound outside an `ENABLED` query of an initial predicate
+    /// that is being compiled, may read the state being built. An initial
+    /// predicate reads that state as the successor, and the query's action
+    /// as the current state, so the action compiles the expression again.
+    fn built(&self, p: P) -> bool {
+        self.init_query.is_some() && !self.init_mode && self.info[p as usize].primed != 0
     }
 
     /// Proves that each hidden variable has its own slot. The query
@@ -4425,6 +4471,7 @@ impl Compiler<'_> {
                 env: aenv,
                 how,
             } => match (how, mode) {
+                (ArgHow::Alias(p), Mode::Plain) if self.built(p) => self.p(expr, aenv, mode),
                 (ArgHow::Alias(p), Mode::Plain) => Ok(p),
                 (ArgHow::Alias(p), Mode::Primed) => match self.code.nodes.get(p as usize) {
                     Some(Node::Var(i)) => {
@@ -4495,6 +4542,7 @@ impl Compiler<'_> {
             if !fixed(self, body) {
                 let body = self.let_by_name(def, body, true)?;
                 if !self.init_mode
+                    && !self.queried(owner)
                     && let Some(Sb::LetVal { by_name, .. }) = self.envs[fe].slots.get_mut(at)
                 {
                     *by_name = Some(body);
@@ -4503,11 +4551,18 @@ impl Compiler<'_> {
             }
             let slot = self.alloc();
             self.thunk_origins.insert((self.frame, slot), origin);
-            if let Some(Sb::LetVal { thunk, .. }) = self.envs[fe].slots.get_mut(at) {
-                *thunk = Some((slot, body));
-            }
-            if let Some(list) = self.reset_stack.get_mut(owner) {
-                list.push(slot);
+            // An `ENABLED` query of an initial predicate and the scope around
+            // it read the state being built differently, and the scope meets
+            // several such states: a value that depends on the state is the
+            // query's own (`Self::enabled` resets it).
+            let own = self.info[body as usize].vars != 0 && self.queried(owner);
+            if !own {
+                if let Some(Sb::LetVal { thunk, .. }) = self.envs[fe].slots.get_mut(at) {
+                    *thunk = Some((slot, body));
+                }
+                if let Some(list) = self.reset_stack.get_mut(owner) {
+                    list.push(slot);
+                }
             }
             (slot, body)
         };
@@ -5143,6 +5198,9 @@ impl Compiler<'_> {
             return Ok(body);
         }
         match (how, mode) {
+            (ArgHow::Alias(p), Mode::Plain) if self.built(p) => {
+                self.outside(depth, |c| c.p(expr, env, mode))
+            }
             (ArgHow::Alias(p), Mode::Plain) => Ok(p),
             (ArgHow::Alias(p), Mode::Primed) => match self.code.nodes.get(p as usize) {
                 Some(Node::Var(v)) => {

@@ -244,14 +244,15 @@ impl Machine {
         self.run_action(code, g, &mut Constructive { sink, choose })
     }
 
-    /// `ENABLED A` in the current state `s0` (TLC's `Tool.enabled`): runs
+    /// `ENABLED A` in the current state `s0`, or in the `initial` state being
+    /// built in `s1` (TLC's `Tool.enabled`): runs
     /// `A` with a fresh successor buffer and stops at the first successor,
     /// complete or not. The buffer and the continuation stack of an
     /// enclosing generation are saved and restored around it.
     ///
     /// # Errors
     /// Evaluation errors and refusals inside `A`.
-    pub(crate) fn enabled(&mut self, code: &Code, g: G) -> Result<Handle, Error> {
+    pub(crate) fn enabled(&mut self, code: &Code, g: G, initial: bool) -> Result<Handle, Error> {
         struct First(bool);
         impl Sink for First {
             fn emit(&mut self, _: &mut Machine, _: &Code) -> Result<(), Error> {
@@ -259,13 +260,19 @@ impl Machine {
                 Err(Error::stop())
             }
         }
-        let saved = std::mem::take(&mut self.s1);
+        let mut saved = std::mem::take(&mut self.s1);
         self.s1 = vec![Handle::EMPTY; saved.len()];
+        if initial {
+            std::mem::swap(&mut self.s0, &mut saved);
+        }
         let assigned = self.assigned;
         let mut first = First(false);
         self.in_enabled += 1;
         let r = self.run_action(code, g, &mut first);
         self.in_enabled -= 1;
+        if initial {
+            std::mem::swap(&mut self.s0, &mut saved);
+        }
         self.s1 = saved;
         self.assigned = assigned;
         match r {
@@ -676,6 +683,11 @@ impl Machine {
                     .copied()
                     .unwrap_or(Handle::EMPTY);
                 if cur.is_empty() {
+                    // `ENABLED` in an initial predicate, before the variable
+                    // has a value.
+                    if old.is_empty() {
+                        return Err(crate::eval::eval_err("read of an unassigned variable"));
+                    }
                     self.bind_var(var, old);
                     let r = self.cont(code, next, sink);
                     self.unbind_var(var);
