@@ -16,12 +16,11 @@
 //! State-level binders, `LET` and recursive functions are ordinary values of
 //! that body. Admission uses semantic levels and effects, not expression shape.
 //! Its arguments are still analyzed in the caller's context; the
-//! call itself is a leaf that the core evaluator computes. Planning refuses
-//! action-level recursive operators by name.
-//!
-//! The trace validator evaluates an action on a given pair of states, so it
-//! also admits action-level bodies
-//! ([`Evaluator::recursive_action_leaf`]), with the same exclusions.
+//! call itself is a leaf that the core evaluator computes. An atom of a
+//! temporal formula and a step of a trace are evaluated on a given pair of
+//! states, so action-level bodies are leaves there too
+//! ([`Evaluator::recursive_action_leaf`]), and they may use `ENABLED`,
+//! operator arguments and configured definitions.
 
 use std::collections::BTreeSet;
 
@@ -71,7 +70,8 @@ impl Evaluator {
     /// function of the step it is evaluated on: as [`Self::recursive_leaf`],
     /// but its body may be an action, may use `ENABLED`, and may read
     /// configured definitions and operator parameters, though `def` itself
-    /// must not be configured. The caller checks the operators it passes. Action composition is not admitted.
+    /// must not be configured. The caller checks the operators it passes.
+    /// Action composition is not admitted.
     ///
     /// ```
     /// use std::sync::Arc;

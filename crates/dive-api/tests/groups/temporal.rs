@@ -49,6 +49,8 @@ mod liveness_solutions;
 mod nested_enabled;
 #[path = "../product_vertex_limits.rs"]
 mod product_vertex_limits;
+#[path = "../recursive_fairness.rs"]
+mod recursive_fairness;
 #[path = "../recursive_temporal.rs"]
 mod recursive_temporal;
 #[path = "../state_atom_evidence.rs"]

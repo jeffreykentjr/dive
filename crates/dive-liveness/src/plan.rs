@@ -446,11 +446,22 @@ impl Lower<'_> {
         }
     }
 
-    /// Whether a call of `def` in `scope` is a state-level recursive leaf
-    /// ([`dive_eval::Evaluator::recursive_leaf`]) outside any INSTANCE
-    /// substitution, so that its arguments alone carry the caller's context.
+    /// Whether a call of `def` in `scope` is a recursive leaf, on a state or
+    /// a step ([`dive_eval::Evaluator::recursive_action_leaf`]), outside any
+    /// INSTANCE substitution, so that its arguments alone carry the caller's
+    /// context.
     fn recursive_leaf(&self, scope: &Scope, def: DefId) -> bool {
-        !scope.has_substitutions() && self.model.evaluator.recursive_leaf(def)
+        !scope.has_substitutions() && self.model.evaluator.recursive_action_leaf(def)
+    }
+
+    /// The level of a recursive leaf's own body. Only a proof that it is a
+    /// state predicate makes it less than an action.
+    fn leaf_level(&self, def: DefId) -> Level {
+        if self.model.evaluator.recursive_leaf(def) {
+            self.model.ir.def(def).level
+        } else {
+            Level::Action
+        }
     }
 
     // Constants remain value-bound. Pure state/action arguments stay lazy so priming
@@ -1092,10 +1103,14 @@ impl Lower<'_> {
                 if leaf {
                     // Its body reaches no substitution, so its own level is
                     // static; the actuals carry the caller's context.
-                    let mut level = ir.def(d).level;
+                    let mut level = self.leaf_level(d);
                     for arg in args {
-                        let Arg::Expr { expr: actual, .. } = arg else {
-                            return Err(self.refused(expr, "operator argument in recursive call"));
+                        let actual = match arg {
+                            Arg::Expr { expr: actual, .. } => actual,
+                            Arg::Op { op, .. } => {
+                                self.operator_context(expr, op, scope, depth + 1)?;
+                                continue;
+                            }
                         };
                         level = level.max(self.scoped_level_mode(
                             *actual,
@@ -1115,7 +1130,7 @@ impl Lower<'_> {
                 let leaf = self.recursive_leaf(scope, *d);
                 let d = self.checked_definition(expr, *d)?;
                 if leaf {
-                    return Ok(ir.def(d).level);
+                    return Ok(self.leaf_level(d));
                 }
                 if ir.def(d).std.is_none() && !ev.is_value_override(d) && !ev.startup_fixed(d) {
                     let sc = self.scoped_call(expr, scope, d, &[], depth + 1)?;
@@ -1577,13 +1592,15 @@ impl Lower<'_> {
                                 ev.scope_apply(&scope, d, args)
                                     .map_err(|error| self.refused_evaluation(e, error, ""))?
                             } else if leaf {
-                                // A state-level recursive operator is an
-                                // evaluation leaf; only its actuals are checked.
+                                // A recursive leaf is evaluated whole; only
+                                // its actuals are checked.
                                 for arg in args {
-                                    let Arg::Expr { expr, .. } = arg else {
-                                        return Err(
-                                            self.refused(e, "operator argument in recursive call")
-                                        );
+                                    let expr = match arg {
+                                        Arg::Expr { expr, .. } => expr,
+                                        Arg::Op { op, .. } => {
+                                            self.operator_context(e, op, &scope, depth + 1)?;
+                                            continue;
+                                        }
                                     };
                                     todo.push((
                                         *expr,
@@ -1773,7 +1790,7 @@ impl Lower<'_> {
             let leaf = self.recursive_leaf(scope, *d);
             let d = self.checked_definition(expr, *d)?;
             // TLC does not expand a recursive call at most action level
-            // (`Liveness.astToLive`); a state-level leaf is an atom below.
+            // (`Liveness.astToLive`); a leaf is an atom below.
             if ir.def(d).std.is_none() && !ev.is_value_override(d) && !ev.startup_fixed(d) && !leaf
             {
                 let sc = self.scoped_call(expr, scope, d, args, depth + 1)?;
