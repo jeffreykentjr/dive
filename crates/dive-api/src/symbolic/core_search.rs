@@ -276,7 +276,8 @@ pub(super) fn core_witness(
     if verdict == "evaluation-error" {
         let message = checked.report.get("message").and_then(Value::as_str);
         return Err(Error::refusal(format!(
-            "Core stops with an evaluation error before the compiled finding: {}",
+            "the compiled search found a counterexample that Core could not confirm, because \
+             Core stops with an evaluation error first: {}",
             message.unwrap_or(verdict)
         )));
     }

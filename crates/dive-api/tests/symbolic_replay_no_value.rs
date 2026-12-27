@@ -97,7 +97,14 @@ fn a_replay_that_meets_a_missing_value_is_refused_by_name() -> Checked {
                     "{name}: {outcome:?} {row:?}"
                 );
                 let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
-                assert!(reason.contains("evaluation error"), "{name}: {row:?}");
+                // The finding is named, so that nobody reads "nothing found".
+                for part in [
+                    "found a counterexample",
+                    "could not confirm",
+                    "evaluation error",
+                ] {
+                    assert!(reason.contains(part), "{name}: {part}: {row:?}");
+                }
             }
             let request = request(&dir.0, Strategy::auto(1), compat_tlc);
             let outcome = symbolic::check(&request, &mut |_| ())?;

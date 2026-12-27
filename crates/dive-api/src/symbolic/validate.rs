@@ -34,8 +34,8 @@ pub(super) const FAILED: &str = "independent trace validation failed: ";
 
 /// The prefix of the refusal of a finding whose replay reads an expression
 /// that has no value.
-pub(super) const NO_VALUE: &str =
-    "independent replay of the counterexample stops with an evaluation error: ";
+pub(super) const NO_VALUE: &str = "the search found a counterexample that independent replay could \
+     not confirm, because replay stops with an evaluation error: ";
 
 /// Why the validator did not accept a candidate.
 #[derive(Debug, PartialEq)]
