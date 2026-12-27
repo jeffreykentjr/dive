@@ -112,6 +112,11 @@ pub enum Ending {
         /// The violated property.
         property: String,
     },
+    /// Every behavior that starts this way breaks this temporal property.
+    BadPrefix {
+        /// The property's configured name.
+        name: String,
+    },
 }
 
 impl Ending {
@@ -123,7 +128,9 @@ impl Ending {
             Self::Property { .. } => "action-property-violation",
             Self::Initial { .. } => "property-violation",
             Self::Deadlock => "deadlock",
-            Self::Lasso { .. } | Self::Stuttering { .. } => "liveness-violation",
+            Self::Lasso { .. } | Self::Stuttering { .. } | Self::BadPrefix { .. } => {
+                "liveness-violation"
+            }
         }
     }
 
@@ -155,6 +162,10 @@ impl Ending {
                 ("back_to", Json::from(*back_to as u64)),
             ]),
             Self::Stuttering { .. } => Json::object([("kind", Json::from("stuttering"))]),
+            Self::BadPrefix { name } => Json::object([
+                ("kind", Json::from("bad-prefix")),
+                ("name", Json::from(name.as_str())),
+            ]),
         }
     }
 }

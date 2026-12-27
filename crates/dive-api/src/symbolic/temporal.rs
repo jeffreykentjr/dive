@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use dive_eval::{Evaluator, Scope, SlotView};
 use dive_ir::{ExprId, Ir, LocalRef, Slot};
+use dive_liveness::analyze;
 use dive_liveness::formula::{self, AtomKind};
 use dive_liveness::plan::AtomTest;
 use dive_symbolic::temporal as out;
@@ -224,6 +225,7 @@ fn lower<'a>(
 ) -> Result<Vec<out::Property>, ExportError> {
     let limits = formula::Limits::default();
     let mut found = Vec::new();
+    let mut finite = Vec::new();
     for (name, pred) in claims {
         let plan = dive_liveness::plan::lower_violation(m, pred, limits)
             .map_err(|e| unsupported(e.to_string()))?;
@@ -290,7 +292,45 @@ fn lower<'a>(
             atoms,
             components,
             pairs,
+            refuted: out::Refuted::Never,
         });
+        finite.push(completing(&split));
+    }
+    // Core's rule for the properties a finite prefix refutes, and TLC's exit
+    // status for them (D-055): one claim without fairness.
+    let options = dive_runtime::CheckOptions::tlc(0, 0);
+    let limits = crate::temporal::core_file_configuration().limits;
+    if analyze::only_temporal_claim(m).is_some()
+        && analyze::startup_every_behavior_violates(m, &options, limits)
+    {
+        if let Some(property) = found.first_mut() {
+            property.refuted = out::Refuted::Always;
+        }
+    } else if let [property] = found.as_mut_slice()
+        && analyze::one_unfair_claim(m)
+    {
+        property.refuted = out::Refuted::At(finite.swap_remove(0));
     }
     Ok(found)
+}
+
+/// The nodes of each component at which a finite path completes the
+/// violation, whatever follows it.
+fn completing(split: &formula::Decomposed) -> Vec<Vec<usize>> {
+    split
+        .components
+        .iter()
+        .map(|component| {
+            let unconditional = split.pairs.is_empty()
+                && component
+                    .alternatives
+                    .iter()
+                    .any(|a| a.always.is_empty() && a.recurring.is_empty());
+            (0..component.tableau.nodes.len())
+                .filter(|&node| {
+                    unconditional && analyze::completes_violation(&component.tableau, node)
+                })
+                .collect()
+        })
+        .collect()
 }

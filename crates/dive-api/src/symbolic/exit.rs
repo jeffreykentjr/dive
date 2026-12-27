@@ -26,6 +26,9 @@ const TLC_ASSUMPTION: u8 = 10;
 enum Ending {
     Invariant,
     Property,
+    /// A temporal property refuted by a finite prefix, which TLC records as a
+    /// safety error (D-055).
+    BadPrefix,
     Deadlock,
     Assumption,
     /// An evaluation error, with Core's status for it under the TLC
@@ -45,6 +48,7 @@ enum Ending {
 /// | [`Status::Success`] | 0 |
 /// | [`Status::Violation`], an invariant | 12 (TLC convention) or 10 (native) |
 /// | [`Status::Violation`], an action or temporal property | 13 (TLC convention) or 10 (native) |
+/// | [`Status::Violation`], a temporal property refuted by a finite prefix | 12 (TLC convention) or 10 (native) |
 /// | [`Status::Violation`], a deadlock | 11 |
 /// | [`Status::Violation`], a failed assumption | 10 (TLC convention) or 12 (native) |
 /// | [`Status::Violation`], an evaluation error | TLC's status for it (TLC convention) or 13 (native) |
@@ -83,6 +87,16 @@ impl ExitStatus {
         }
         self.first = match row.get("verdict") {
             Some(Json::Str(verdict)) if verdict == "invariant-violation" => Some(Ending::Invariant),
+            Some(Json::Str(verdict))
+                if verdict == "liveness-violation"
+                    && row
+                        .get("ending")
+                        .and_then(|ending| ending.get("kind"))
+                        .and_then(Json::as_str)
+                        == Some("bad-prefix") =>
+            {
+                Some(Ending::BadPrefix)
+            }
             Some(Json::Str(verdict))
                 if verdict == "action-property-violation"
                     || verdict == "property-violation"
@@ -164,6 +178,18 @@ mod tests {
         }
         assert_eq!(exit.code(Status::Violation, Tlc), 11);
         assert_eq!(exit.code(Status::Violation, Native), 11);
+    }
+
+    #[test]
+    fn a_finite_refutation_exits_as_a_safety_error() {
+        for (kind, status) in [("bad-prefix", 12), ("lasso", 13), ("stuttering", 13)] {
+            let mut first = row("liveness-violation");
+            first.insert("ending", super::Json::object([("kind", kind.into())]));
+            let mut exit = ExitStatus::default();
+            exit.observe(&first);
+            assert_eq!(exit.code(Status::Violation, Tlc), status, "{kind}");
+            assert_eq!(exit.code(Status::Violation, Native), 10, "{kind}");
+        }
     }
 
     #[test]

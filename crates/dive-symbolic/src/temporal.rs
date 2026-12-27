@@ -19,6 +19,7 @@ use std::cell::{Cell, RefCell};
 mod projected;
 
 use dive_ir::{ExprId, Slot};
+use num_bigint::BigUint;
 
 use crate::bdd::{Bdd, Bit};
 use crate::branches::Call;
@@ -30,7 +31,7 @@ use crate::ops;
 use crate::partition;
 use crate::pyjson::Json;
 use crate::pyrepr::Key;
-use crate::report::{Ending, Row};
+use crate::report::{Count, Ending, Row};
 use crate::search;
 use crate::step_box;
 use crate::value::{Atom as Scalar, Value};
@@ -128,6 +129,20 @@ pub struct Component {
     pub alternatives: Vec<Alternative>,
 }
 
+/// Which finite prefixes refute a property: every behavior that starts with
+/// one violates it. TLC ends such a check with a finite trace and the exit
+/// status of a safety error (D-055).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refuted {
+    /// None that the planner knows of.
+    Never,
+    /// Every one: the property is false of every behavior.
+    Always,
+    /// A path that ends in one of these nodes of the tableau, listed for each
+    /// component.
+    At(Vec<Vec<usize>>),
+}
+
 /// The negation of one property under the behavior's fairness.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Property {
@@ -139,6 +154,8 @@ pub struct Property {
     pub components: Vec<Component>,
     /// Strong fairness pairs `(persistent, recurring)`.
     pub pairs: Vec<(Cond, Cond)>,
+    /// The finite prefixes that refute the property.
+    pub refuted: Refuted,
 }
 
 /// A violating behavior.
@@ -548,6 +565,29 @@ fn closure(
     Ok(seen)
 }
 
+/// `walk`, whose last point is in the last of `layers`, continued back to the
+/// first layer and turned around.
+fn walk_back(
+    cx: &mut Cx<'_>,
+    product: &Product<'_>,
+    layers: &[Set],
+    t: &[Vec<Bdd>],
+    mut walk: Vec<Point>,
+) -> Result<Vec<Point>, Error> {
+    for layer in layers.iter().rev().skip(1) {
+        let at = walk[walk.len() - 1].clone();
+        let goal = single(cx, product, &at)?;
+        let before = product.pre(cx, &goal, t)?;
+        let before = intersect(cx, &before, layer)?;
+        walk.push(
+            pick(cx, &before)?
+                .ok_or_else(|| Error::Bug("a layer without a predecessor".to_owned()))?,
+        );
+    }
+    walk.reverse();
+    Ok(walk)
+}
+
 /// The shortest walk from a state of `from` whose last step is an edge of
 /// `goal`, staying in `within`: the states after the first, the first state.
 fn path(
@@ -590,19 +630,7 @@ fn path(
             let target =
                 pick(cx, &targets)?.ok_or_else(|| Error::Bug("an empty target".to_owned()))?;
             // Walk back through the layers to the start.
-            let mut walk = vec![target, source];
-            for depth in (0..layers.len() - 1).rev() {
-                let at = walk[walk.len() - 1].clone();
-                let goal_set = single(cx, product, &at)?;
-                let before = product.pre(cx, &goal_set, t)?;
-                let before = intersect(cx, &before, &layers[depth])?;
-                walk.push(
-                    pick(cx, &before)?
-                        .ok_or_else(|| Error::Bug("a layer without a predecessor".to_owned()))?,
-                );
-            }
-            walk.reverse();
-            return Ok(walk);
+            return walk_back(cx, product, &layers, t, vec![target, source]);
         }
         let next = product.post(cx, &layer, t)?;
         let next = intersect(cx, &next, within)?;
@@ -616,12 +644,16 @@ fn path(
     }
 }
 
-/// A behavior violating `property` among the states of a closed search.
-///
-/// # Errors
-///
-/// A refusal of an atom, or a stop.
-pub fn check(cx: &mut Cx<'_>, property: &Property) -> Result<Option<Lasso>, Error> {
+/// The graph of a closed search, and a property's atoms on it.
+struct Graph {
+    states: Bdd,
+    initial: Bdd,
+    /// The last edge is stuttering.
+    edges: Vec<Edge>,
+    atoms: Vec<Truth>,
+}
+
+fn graph(cx: &mut Cx<'_>, property: &Property) -> Result<Graph, Error> {
     let reached = cx
         .model
         .complete
@@ -667,14 +699,27 @@ pub fn check(cx: &mut Cx<'_>, property: &Property) -> Result<Option<Lasso>, Erro
             ops::narrowed(cx, &states, |cx| atom(cx, a, &states, &edges))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    for component in &property.components {
+    Ok(Graph {
+        states,
+        initial,
+        edges,
+        atoms,
+    })
+}
+
+impl Graph {
+    fn product<'a>(
+        &'a self,
+        cx: &mut Cx<'_>,
+        component: &'a Component,
+    ) -> Result<Product<'a>, Error> {
         let mut label = Vec::with_capacity(component.nodes.len());
         for node in &component.nodes {
-            let mut per = Vec::with_capacity(edges.len());
-            for (e, edge) in edges.iter().enumerate() {
+            let mut per = Vec::with_capacity(self.edges.len());
+            for (e, edge) in self.edges.iter().enumerate() {
                 let mut holds = edge.guard.clone();
                 for &(a, positive) in &node.literals {
-                    let mut f = atoms[a].on(e).clone();
+                    let mut f = self.atoms[a].on(e).clone();
                     if !positive {
                         f = cx.manager.not(&f)?;
                     }
@@ -684,16 +729,37 @@ pub fn check(cx: &mut Cx<'_>, property: &Property) -> Result<Option<Lasso>, Erro
             }
             label.push(per);
         }
-        let product = Product {
-            edges: &edges,
+        Ok(Product {
+            edges: &self.edges,
             nodes: &component.nodes,
             label,
-        };
+        })
+    }
+
+    fn start(&self, cx: &Cx<'_>, product: &Product<'_>, component: &Component) -> Set {
         let mut start = product.empty(cx);
         for &root in &component.roots {
-            start[root] = initial.clone();
+            start[root] = self.initial.clone();
         }
-        let whole = vec![states.clone(); component.nodes.len()];
+        start
+    }
+}
+
+/// A behavior violating `property` among the states of a closed search.
+///
+/// # Errors
+///
+/// A refusal of an atom, or a stop.
+pub fn check(cx: &mut Cx<'_>, property: &Property) -> Result<Option<Lasso>, Error> {
+    let graph = graph(cx, property)?;
+    fair_cycle(cx, property, &graph)
+}
+
+fn fair_cycle(cx: &mut Cx<'_>, property: &Property, graph: &Graph) -> Result<Option<Lasso>, Error> {
+    for component in &property.components {
+        let product = graph.product(cx, component)?;
+        let start = graph.start(cx, &product, component);
+        let whole = vec![graph.states.clone(); component.nodes.len()];
         let all = closure(cx, &product, &start, &whole, &product.label, false)?;
         for alternative in &component.alternatives {
             let found = fair(
@@ -702,7 +768,7 @@ pub fn check(cx: &mut Cx<'_>, property: &Property) -> Result<Option<Lasso>, Erro
                 &product,
                 component,
                 alternative,
-                &atoms,
+                &graph.atoms,
                 &all,
             )?;
             if let Some(found) = found {
@@ -711,6 +777,135 @@ pub fn check(cx: &mut Cx<'_>, property: &Property) -> Result<Option<Lasso>, Erro
         }
     }
     Ok(None)
+}
+
+/// A finite prefix that refutes a property, with the counts of the search
+/// that has expanded every state as deep as its last one: where TLC stops.
+struct Prefix {
+    states: Vec<StateValues>,
+    distinct: BigUint,
+    generated: BigUint,
+    depth: usize,
+}
+
+/// The shortest finite prefix that refutes `property`, if one does.
+fn refuting(cx: &mut Cx<'_>, property: &Property, graph: &Graph) -> Result<Option<Prefix>, Error> {
+    let points = match &property.refuted {
+        Refuted::Never => return Ok(None),
+        // TLC stops once it has expanded one initial state.
+        Refuted::Always => {
+            let bits: Vec<Bit> = cx.model.variables().collect();
+            let Some(bits) = cx.manager.pick(&graph.initial, &bits)? else {
+                return Ok(None);
+            };
+            let expanded = cube(cx, &bits)?;
+            let mut seen = graph.initial.clone();
+            for edge in &graph.edges {
+                if let Some(parts) = &edge.parts {
+                    let next = search::image(cx, &expanded, &edge.guard, parts)?;
+                    seen = cx.manager.or(&seen, &next)?;
+                }
+            }
+            let depth = if seen == graph.initial { 1 } else { 2 };
+            let states = vec![dialect::decode(cx, &bits)?];
+            return prefix_counts(cx, states, &expanded, &seen, depth).map(Some);
+        }
+        Refuted::At(nodes) => {
+            let mut shortest: Option<Vec<Point>> = None;
+            for (component, ends) in property.components.iter().zip(nodes) {
+                if ends.is_empty() {
+                    continue;
+                }
+                let found = completing(cx, graph, component, ends)?;
+                if let Some(found) = found
+                    && shortest.as_ref().is_none_or(|s| found.len() < s.len())
+                {
+                    shortest = Some(found);
+                }
+            }
+            match shortest {
+                Some(points) => points,
+                None => return Ok(None),
+            }
+        }
+    };
+    let layers = cx
+        .model
+        .complete
+        .as_ref()
+        .map(|complete| complete.layers.clone())
+        .ok_or_else(|| Error::Bug("a temporal search without its layers".to_owned()))?;
+    let mut expanded = cx.manager.constant(false);
+    let mut seen = cx.manager.constant(false);
+    let mut depth = 0;
+    for (index, layer) in layers.iter().take(points.len() + 1).enumerate() {
+        let layer = cx.manager.and(layer, &graph.states)?;
+        if !cx.manager.is_false(&layer) {
+            depth = index + 1;
+        }
+        seen = cx.manager.or(&seen, &layer)?;
+        if index < points.len() {
+            expanded = cx.manager.or(&expanded, &layer)?;
+        }
+    }
+    let states = points
+        .iter()
+        .map(|point| dialect::decode(cx, &point.bits))
+        .collect::<Result<_, _>>()?;
+    prefix_counts(cx, states, &expanded, &seen, depth).map(Some)
+}
+
+fn prefix_counts(
+    cx: &mut Cx<'_>,
+    states: Vec<StateValues>,
+    expanded: &Bdd,
+    seen: &Bdd,
+    depth: usize,
+) -> Result<Prefix, Error> {
+    let symmetry = cx.model.symmetry;
+    let initial = cx.model.initial_generated.clone();
+    let generated = dialect::counts(cx, expanded, symmetry, &initial)?.generated;
+    let distinct = dialect::counts(cx, seen, symmetry, &initial)?.distinct;
+    Ok(Prefix {
+        states,
+        distinct,
+        generated,
+        depth,
+    })
+}
+
+/// The shortest walk of the product from an initial state to a node of
+/// `ends` whose literals hold there.
+fn completing(
+    cx: &mut Cx<'_>,
+    graph: &Graph,
+    component: &Component,
+    ends: &[usize],
+) -> Result<Option<Vec<Point>>, Error> {
+    let product = graph.product(cx, component)?;
+    let mut goal = product.empty(cx);
+    for &node in ends {
+        // The literals of such a node read the state alone, and stuttering is
+        // possible everywhere.
+        goal[node] = product.label[node][graph.edges.len() - 1].clone();
+    }
+    let mut layers = vec![graph.start(cx, &product, component)];
+    let mut seen = layers[0].clone();
+    loop {
+        cx.limits.check()?;
+        let layer = layers[layers.len() - 1].clone();
+        let done = intersect(cx, &layer, &goal)?;
+        if let Some(point) = pick(cx, &done)? {
+            return walk_back(cx, &product, &layers, &product.label, vec![point]).map(Some);
+        }
+        let next = product.post(cx, &layer, &product.label)?;
+        let next = minus(cx, &next, &seen)?;
+        if Product::is_empty(cx, &next) {
+            return Ok(None);
+        }
+        seen = union(cx, &seen, &next)?;
+        layers.push(next);
+    }
 }
 
 /// A set of sources per tableau node and edge.
@@ -959,7 +1154,23 @@ pub(crate) fn step(
     row: &mut Row,
 ) -> Result<Option<Trace>, Error> {
     for property in properties {
-        let Some(lasso) = check(cx, property)? else {
+        let graph = graph(cx, property)?;
+        if let Some(prefix) = refuting(cx, property, &graph)? {
+            let ending = Ending::BadPrefix {
+                name: property.name.clone(),
+            };
+            row.insert("verdict", ending.verdict())
+                .insert("distinct", Count(prefix.distinct))
+                .insert("generated", Count(prefix.generated))
+                .insert("depth", prefix.depth)
+                .insert("ending", ending.to_json());
+            return Ok(Some(Trace {
+                variables: cx.model.names.clone(),
+                states: prefix.states,
+                ending,
+            }));
+        }
+        let Some(lasso) = fair_cycle(cx, property, &graph)? else {
             continue;
         };
         let ending = if lasso.stuttering {

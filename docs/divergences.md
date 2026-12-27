@@ -2030,18 +2030,20 @@ It takes the shortest such path once `dive-trace`, on a freshly bound model,
 proves that no extension of it satisfies the property; any other outcome
 leaves the run on its ordinary lasso path. The run continues until every
 state at the depth of the path's last state has been expanded and its
-successors checked, which is where TLC stops, so a deadlock, `Next` error,
-`Assert` or invariant violation that TLC reaches first is reported first, by
-the ordinary path. Core then stops at that completed level, or at the end of
-the search if nothing is left, and reports the path as a `bad-prefix` word:
-2116, exit 12 under the TLC convention, with the counters there. Up to 4096
-distinct states the verdict, property, error class, exit code and finite
-ending match TLC, and the trace can be shorter than the one TLC prints. On
-a model larger than 4096 states the search runs only when the count
-doubles, so the stop can come at a later level than TLC's, with larger
-counts, and a deadlock, `Next` error, `Assert` or invariant violation found
-in between is reported in place of the property: the verdict, error class,
-property and exit code then differ from TLC's:
+successors checked, so a deadlock, `Next` error, `Assert` or invariant
+violation that TLC reaches first is reported first, by the ordinary path.
+TLC can stop earlier, inside that level, so dive's counts can be larger than
+TLC's on a model of any size. Core then stops at that completed level, or at
+the end of the search if nothing is left, and reports the path as a
+`bad-prefix` word: 2116, exit 12 under the TLC convention, with the counters
+there. Up to 4096 distinct states the verdict, property, error class, exit
+code and finite ending match TLC, unless a safety error follows TLC's stop
+within the level (below), and the trace can be shorter than the one TLC
+prints. On a model larger than 4096 states the search runs only when the
+count doubles, so the stop can come at a later level than TLC's, and a
+deadlock, `Next` error, `Assert` or invariant violation found in between is
+reported in place of the property: the verdict, error class, property and
+exit code then differ from TLC's:
 
 | Model | TLC | Core (both profiles) |
 |---|---|---|
@@ -2060,7 +2062,18 @@ shows it). `--compat=tlc` takes the same stop, since TLC also ends this
 class with a finite trace; the trace-length difference is a documented gap
 there. A property whose violation is `TRUE` outright, such as
 `\E i \in {} : []TRUE`, stops at the first expanded state in both profiles,
-as TLC does. See
+as TLC does.
+
+`--strategy symbolic` uses the same rule (`dive_liveness::analyze`) and exit
+status. It searches the closed graph for the shortest refuting path, so it
+finds it at any model size, and reports the counts of the level Core stops
+at. It looks for one only after the whole safety search: a deadlock, an
+invariant violation or a violated `[][A]_v` deeper than the prefix is
+reported in place of the property, the last with exit 13. A path the
+validator does not prove refuting gives way to the lasso. When symbolic
+splits one property into parts that it checks separately, such as
+`x = 0 /\ [](x = 1 => [](x = 1)) /\ <>(x = 5)`, it does not apply the rule
+and reports a lasso with exit 13, where TLC and Core exit 12 (#2530). See
 [the user explanation](tlc-differences.md#d-055-early-stop-on-a-safety-only-property).
 
 ## D-053: A later Next error under a temporal property
