@@ -61,6 +61,17 @@ pub fn effect(change: &Bits) -> Effect {
         .into()
 }
 
+/// Equal enumerated witnesses of `Next`: a guard with its bits' changes, and
+/// how many there are.
+pub struct Update {
+    /// The states that take the step.
+    pub guard: Bdd,
+    /// The new value of each bit the step changes.
+    pub change: Bits,
+    /// The number of equal witnesses.
+    pub copies: u64,
+}
+
 /// Merges the enumerated witnesses into the model's `action_effects` and
 /// `effects`: witnesses with the same change, keyed by its bits in the
 /// string order of their names, share a guard when their guards are
@@ -69,38 +80,63 @@ pub fn effect(change: &Bits) -> Effect {
 /// # Errors
 ///
 /// A stop.
-pub fn merge(cx: &mut Cx<'_>, updates: Vec<(Bdd, Bits)>) -> Result<(), Error> {
-    let mut merged: OrderedMap<Effect, Vec<Bdd>> = OrderedMap::new();
-    for (guard, change) in updates {
+pub fn merge(cx: &mut Cx<'_>, updates: Vec<Update>) -> Result<(), Error> {
+    // Each group holds runs of equal guards, so that equal witnesses are
+    // placed together, where one at a time would put them.
+    let mut merged: OrderedMap<Effect, Vec<(Bdd, u64)>> = OrderedMap::new();
+    for Update {
+        guard,
+        change,
+        copies,
+    } in updates
+    {
+        cx.manager.check()?;
         let key = effect(&change);
         let group = merged.get_or_insert_with(key, Vec::new);
         // A new guard is appended only when it overlaps every earlier
         // guard. Unions can only grow them, so any two entries still
-        // overlap. With at least two entries the last is also nonempty.
-        // Another copy therefore has no disjoint fit. Keep the witness
-        // (and its multiplicity) without repeating the entire scan.
-        if group.len() >= 2 && group.last() == Some(&guard) {
-            cx.manager.check()?;
-            group.push(guard);
+        // overlap, and with at least two the last is nonempty. More copies
+        // of it therefore have no disjoint fit.
+        if let Some((last, count)) = group.last_mut()
+            && *last == guard
+            && !cx.manager.is_false(&guard)
+        {
+            *count += copies;
             continue;
         }
-        let mut placed = false;
-        for other in group.iter_mut() {
-            let overlap = cx.manager.and(&guard, other)?;
-            if cx.manager.is_false(&overlap) {
-                *other = cx.manager.or(other, &guard)?;
-                placed = true;
-                break;
+        // A guard no state meets fits anywhere, however many copies of it.
+        let mut left = if cx.manager.is_false(&guard) {
+            copies.min(1)
+        } else {
+            copies
+        };
+        let mut placed = Vec::with_capacity(group.len() + 2);
+        for (other, count) in group.drain(..) {
+            if left > 0 {
+                let overlap = cx.manager.and(&guard, &other)?;
+                if cx.manager.is_false(&overlap) {
+                    let joined = left.min(count);
+                    placed.push((cx.manager.or(&other, &guard)?, joined));
+                    left -= joined;
+                    if count > joined {
+                        placed.push((other, count - joined));
+                    }
+                    continue;
+                }
             }
+            placed.push((other, count));
         }
-        if !placed {
-            group.push(guard);
+        if left > 0 {
+            placed.push((guard, left));
         }
+        *group = placed;
     }
     let mut action_effects = Vec::new();
     for (change, guards) in merged.iter() {
-        for guard in guards {
-            action_effects.push((guard.clone(), Rc::clone(change)));
+        for (guard, count) in guards {
+            for _ in 0..*count {
+                action_effects.push((guard.clone(), Rc::clone(change)));
+            }
         }
     }
     let mut effects: OrderedMap<(Bdd, Effect), u64> = OrderedMap::new();
@@ -211,11 +247,15 @@ pub fn effect_parts(cx: &mut Cx<'_>, effect: &Effect) -> Result<Parts, Error> {
 
 /// Keeps the steps an `ACTION_CONSTRAINT` rejects, as [`merge`] keeps the
 /// others.
-pub fn exclude(cx: &mut Cx<'_>, updates: Vec<(Bdd, Bits)>) {
-    cx.model.excluded_effects = updates
-        .into_iter()
-        .map(|(guard, change)| (guard, effect(&change)))
-        .collect();
+pub fn exclude(cx: &mut Cx<'_>, updates: Vec<Update>) {
+    let mut excluded = Vec::with_capacity(updates.len());
+    for update in updates {
+        let change = effect(&update.change);
+        for _ in 0..update.copies {
+            excluded.push((update.guard.clone(), Rc::clone(&change)));
+        }
+    }
+    cx.model.excluded_effects = excluded;
 }
 
 /// Every rejected step: its guard with its effect's partitions.

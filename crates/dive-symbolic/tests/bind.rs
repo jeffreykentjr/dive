@@ -473,11 +473,19 @@ fn repeated_guards_preserve_the_order_and_count_of_witnesses() -> Outcome<()> {
         let mut updates = Vec::new();
         for pos in 0..5 {
             let mask = (sequence >> (2 * pos)) & 3;
-            updates.push((guards[mask].clone(), Bits::new()));
-            if let Some(fit) = expected.iter_mut().find(|other| **other & mask == 0) {
-                *fit |= mask;
-            } else {
-                expected.push(mask);
+            // Equal witnesses given together are placed as if one by one.
+            let copies = [1, 2, 1, 3, 2][pos];
+            updates.push(partition::Update {
+                guard: guards[mask].clone(),
+                change: Bits::new(),
+                copies,
+            });
+            for _ in 0..copies {
+                if let Some(fit) = expected.iter_mut().find(|other| **other & mask == 0) {
+                    *fit |= mask;
+                } else {
+                    expected.push(mask);
+                }
             }
         }
         partition::merge(&mut cx, updates).map_err(text)?;

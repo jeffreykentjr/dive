@@ -1,19 +1,36 @@
-//! A record chosen as one value, stored field by field.
+//! A record or tuple chosen as one value, stored field by field.
 
 use std::rc::Rc;
 
 use crate::bdd::Bdd;
+use crate::branches::legal_codes;
 use crate::dialect;
 use crate::error::Error;
 use crate::model::{Cx, Path};
 use crate::ordered::OrderedMap;
+use crate::path::InferredPathDialect;
 use crate::pyrepr::Key;
 use crate::value::{Atom, Enumeration, Function, Members, Value};
 
-/// A scalar choice among records, as the function on the fields that the
-/// record layout `fields` expects. `None` when `value` is not such a choice:
-/// another kind of value, or a record whose fields are not exactly those of
-/// the layout.
+/// Every layout key must select an entry of an alternative of the
+/// same size. Distinct integer keys that all index a tuple of that size
+/// are exactly 1..n, regardless of the order in the layout.
+fn component<'a>(key: &'a Key, name: &Key, size: usize) -> Option<&'a Key> {
+    match (key, name) {
+        (Key::Tuple(items), Key::Int(index)) if items.len() == size => {
+            items.get(usize::try_from(*index).ok()?.checked_sub(1)?)
+        }
+        (Key::Record(record), Key::Str(wanted)) if record.len() == size => record
+            .iter()
+            .find(|(field, _)| field == wanted)
+            .map(|(_, item)| item),
+        _ => None,
+    }
+}
+
+/// Split a choice among records or tuples into the fields of a function
+/// on exactly their keys. Keep the condition of each alternative on all
+/// its fields. Return `None` when a choice has a different domain or kind.
 pub(super) fn split(
     cx: &mut Cx<'_>,
     fields: &Function,
@@ -38,6 +55,23 @@ pub(super) fn split(
             })
             .map(|(key, when)| (key.clone(), when.clone()))
             .collect();
+        // Over an inferred layout a tuple can still get a wider layout: the
+        // caller asks for one when it is told that this layout cannot hold
+        // the value. Ask only for a tuple that an enabled step assigns.
+        if let Some(guard) = guard
+            && InferredPathDialect::can_retry(cx, path)
+            && atom.0.keys().all(|key| matches!(key, Key::Tuple(_)))
+        {
+            let assigned = cx.manager.any(outside.values())?;
+            let mut taken = cx.manager.and(guard, &assigned)?;
+            if !cx.manager.is_false(&taken) {
+                let legal = legal_codes(cx)?;
+                taken = cx.manager.and(&taken, &legal)?;
+            }
+            if !cx.manager.is_false(&taken) {
+                return Ok(None);
+            }
+        }
         // As for every other field, a value outside the layout matters
         // only where the action takes it.
         dialect::layout_escape(cx, path, &outside, guard, "function domain mismatch")?;
@@ -47,19 +81,10 @@ pub(super) fn split(
     }
     let mut out = OrderedMap::new();
     for (name, schema) in fields.0.iter() {
-        let Key::Str(wanted) = name else {
-            return Ok(None);
-        };
         let set = matches!(schema, Value::Members(_));
         let mut choices: OrderedMap<Key, Bdd> = OrderedMap::new();
         for (key, condition) in atom.0.iter() {
-            let Key::Record(record) = key else {
-                return Ok(None);
-            };
-            if record.len() != fields.0.len() {
-                return Ok(None);
-            }
-            let Some((_, item)) = record.iter().find(|(field, _)| field == wanted) else {
+            let Some(item) = component(key, name, fields.0.len()) else {
                 return Ok(None);
             };
             let items: Vec<&Key> = match item {
@@ -87,5 +112,7 @@ pub(super) fn split(
         };
         out.insert(name.clone(), item);
     }
+    let covered = cx.manager.any(atom.0.values())?;
+    super::require_total(cx, &covered, path, guard)?;
     Ok(Some(Value::Function(Rc::new(Function(out)))))
 }

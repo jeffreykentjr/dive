@@ -1,0 +1,26 @@
+{
+  "sources": [
+    "docs/user/checking.md"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "budget"
+  ],
+  "modules": [
+    {
+      "path": "specifications/EmptyRecordBeforeNonSet/EmptyRecordBeforeNonSet.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/EmptyRecordBeforeNonSet/EmptyRecordBeforeNonSet.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        }
+      ]
+    }
+  ]
+}

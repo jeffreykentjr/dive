@@ -1,0 +1,107 @@
+{
+  "schema": "dive-emergencycall-solution-v1",
+  "date": "2026-12-26",
+  "source": "64d8e9f69141aede29666a7ce1886b41055220fa",
+  "host": "Shared Linux x86_64, one worker per checker, two configurations at a time. Correctness checks only.",
+  "model": {
+    "repository": "https://github.com/FormalCellular/EmergencyCall",
+    "commit": "093684f1bb02d733cae95d50f1690f1cb792296a",
+    "directory": "model/solution",
+    "module": "EmergencyCall_Model_sol_auto.tla",
+    "sha256": "098d6baad3f54f5402b808e30749eeed29cee7f19f0440b72ac062987864c21d"
+  },
+  "oracle": {
+    "id": "tlc-2026.10.06.014338",
+    "jar_sha256": "7beec0f04818732a62fa193731711a99aa4f11279499b2360a7d156c519ea78d",
+    "jre": "Temurin 17.0.20.1+1",
+    "jre_archive_sha256": "0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62"
+  },
+  "method": "Copy the unchanged module and each file in config/ to a fresh directory. Run both checkers there. Agreement includes the initial, generated and distinct counts and depth. The invalid configuration has no counts.",
+  "commands": {
+    "build": "cargo build --locked --release -p dive-cli",
+    "dive": "dive check EmergencyCall_Model_sol_auto.tla --config {config} --strategy symbolic --workers 1 --max-memory 6g --time-limit 90s --output json",
+    "tlc": "java -XX:+UseParallelGC -XX:ActiveProcessorCount=2 -Xmx6g -cp {jar} tlc2.TLC -workers 1 -fp 0 -seed 0 -metadir meta -config {config} EmergencyCall_Model_sol_auto.tla"
+  },
+  "limits": {
+    "dive": {
+      "address_space_gib": 10,
+      "timeout_seconds": 110
+    },
+    "tlc": {
+      "address_space_gib": 14,
+      "timeout_seconds": 480
+    }
+  },
+  "results": [
+    {
+      "config": "attack1_sol.cfg",
+      "sha256": "5be593959c4caa73688038fed33bf70aa2b5fc424a67840ef0628167de55f4c2",
+      "dive_exit": 0,
+      "tlc_exit": 0,
+      "generated": 77044992,
+      "distinct": 12160768,
+      "depth": 33,
+      "verdict": "success",
+      "agreement": true,
+      "initial": 32768
+    },
+    {
+      "config": "attack2_sol.cfg",
+      "sha256": "0c7b16b56889908d5d37e6602f4ec326328f753464899f59359f3bfd9bb8c2e0",
+      "dive_exit": 3,
+      "tlc_exit": 151,
+      "error": "undefined invariant Attacks2",
+      "dive_verdict": "unsupported",
+      "agreement": false,
+      "tlc_verdict": "configuration error"
+    },
+    {
+      "config": "f1_sol.cfg",
+      "sha256": "33613fe475e53acadc79ba56a66f595b1091b019cc89352cb7a1f965950b7d94",
+      "dive_exit": 0,
+      "tlc_exit": 0,
+      "generated": 9492992,
+      "distinct": 1570816,
+      "depth": 28,
+      "verdict": "success",
+      "agreement": true,
+      "initial": 8192
+    },
+    {
+      "config": "f2_sol.cfg",
+      "sha256": "0caa3e366670bfca3acd60e9d90c0a8c56fbfef2e473022c4e70145b6dbf3bc4",
+      "dive_exit": 0,
+      "tlc_exit": 0,
+      "generated": 8958976,
+      "distinct": 1457152,
+      "depth": 26,
+      "verdict": "success",
+      "agreement": true,
+      "initial": 6144
+    },
+    {
+      "config": "f3_sol.cfg",
+      "sha256": "4c8b225478f5c1dab70587801271c04f4f5863bfae16f02067572e3b0a3fe381",
+      "dive_exit": 0,
+      "tlc_exit": 0,
+      "generated": 33841408,
+      "distinct": 5307904,
+      "depth": 33,
+      "verdict": "success",
+      "agreement": true,
+      "initial": 12288
+    },
+    {
+      "config": "f4_sol.cfg",
+      "sha256": "1c90b8ce1d4161026e4f55ea10b7f9e4cc6f96e23acd4e86105cbf7ae6b19703",
+      "dive_exit": 0,
+      "tlc_exit": 0,
+      "generated": 13134080,
+      "distinct": 2060416,
+      "depth": 33,
+      "verdict": "success",
+      "agreement": true,
+      "initial": 6144
+    }
+  ]
+}

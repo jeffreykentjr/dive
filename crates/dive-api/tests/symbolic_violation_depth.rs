@@ -94,13 +94,7 @@ fn empty_literal_axes_preserve_the_initial_word() -> Checked {
         assert_eq!(expected["verdict"], "safety-violation");
         assert_eq!(expected["exit_code"], 12);
         for strategy in [Strategy::Symbolic, Strategy::compiled(1), paths()] {
-            // The layout with only the empty set has no state bits.
-            let zero_width = name == "EmptyBase" && matches!(strategy, Strategy::Compiled { .. });
             let (status, row) = check(corpus, name, strategy, false)?;
-            if zero_width {
-                assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
-                continue;
-            }
             assert_eq!(status, Status::Violation, "{name}: {row:?}");
             assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
             let trace = row.get("trace").ok_or("missing initial word")?;

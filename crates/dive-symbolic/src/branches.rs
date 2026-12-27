@@ -50,6 +50,7 @@ use guard::guard_builtin;
 use guard::one_path;
 use guard::plain_guard;
 use junction::junction;
+pub(crate) use quantifier::counted;
 use quantifier::exists;
 use quantifier::state_quantifier;
 use unchanged::unchanged;

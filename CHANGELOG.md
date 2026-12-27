@@ -63,6 +63,13 @@ are in git history.
 - Symbolic searches can take the union, intersection or difference of a finite powerset and another set of sets.
 - Symbolic search can infer a set assignment to a temporary variable initialized with an untyped model value.
 
+- Symbolic filters and quantifiers can range over records with fields such as `voters : SUBSET Voters`.
+- A symbolic message set can declare a field as `SUBSET Voters` without listing every possible quorum.
+- Symbolic checks can use a message with a set field as the index of an `EXCEPT` update.
+- Symbolic checks can look up a function by a message record with set fields such as votes.
+- When a symbolic message includes a changing set such as the current votes, it keeps the members present when sent.
+- A symbolic action can test all pairs of sent messages, as in `\A m, n \in msgs : m.src = n.src => m.votes = n.votes`, for 24 or more possible messages. It stopped at 100,000 expanded action witnesses, and `--strategy auto` spent that work before it ran Core.
+- Symbolic checks can send, collect and filter messages whose fields include a set chosen from a finite family of quorums.
 - A symbolic or compiled search can read a variable ranging over a finite family of sets and assign a set computed from the current state.
 - `dive test FILE.tla BEFORE ACTION ASSERTION` checks a named action from every prepared state. It reports a deadlock or a false postcondition with a validated trace.
 
@@ -105,13 +112,23 @@ are in git history.
 - The symbolic strategies count witnesses of a replaced existential or indexed guard in `Next` and detect a division by zero in a later witness.
 - Symbolic, compiled and bounded checks could report success when a primed argument such as `x'` in `Op(x')`, or a `LET` value that contains a prime, was read inside `ENABLED`. They used the value from the enclosing step; it now refers to the successor that `ENABLED` looks for, as in TLC.
 - `--run-dir DIR` writes each counterexample of a symbolic strategy as a TLA+ module, TLC `-tool` output, ITF and the trace `dive validate-trace` reads.
+- Symbolic checks report undefined configuration names as model errors (exit 151). Start-up diagnostics from Core respect `--exit-codes native`.
 - Occupancy proofs can check a table with more than 65,536 concrete action instances, including the million-manager Transaction Commit model.
+- Compiled search supports a layout with no state bits, such as a variable that can only hold the empty set, when no symmetry is configured.
 - Symbolic searches can skip comparisons between unlike literal elements when an empty factor leaves no initial tuple or record to enumerate.
+- Whole-value symbolic searches can read a primed variable already assigned on the current action branch.
+- Property proofs check membership in `Nat` and `Int` even when the variable has a single possible value. They also accept the empty sequence as an initial value.
+- Core and independent replay now recognize an empty initial choice before a later non-set in a product or record domain.
+
 - The symbolic strategies read a guard that applies a function defined at the top level, such as `CanServe[e, c]`, and count a lookup in a function computed at start-up as one test.
 - Core and the symbolic strategies can check a closed `ENABLED` action in an instance whose variables have distinct root names. Each candidate now supplies its own primed values to lazy arguments and local definitions.
 
 - Symbolic checks accept local and anonymous `SelectSeq` tests, including tests passed through an operator parameter.
 
+- Symbolic checks support functions on `1..n` when `n` varies with the state, including maps that grow by one position per step.
+- Symbolic searches can infer a growing or shrinking sequence layout when a variable starts as a function on `1..n` and a step assigns a tuple.
+- Symbolic checks can build tuples from functions on `1..n`, including rows read from a matrix.
+- Symbolic checks accept a tuple assignment to a fixed function when the domain is exactly the tuple's positions.
 - Symbolic, compiled and bounded checks could report success after assigning a nonempty tuple, a nonempty record or a number to a function with an empty domain. They now check each such assignment.
 - The symbolic strategies can find the first or last matching sequence position with `SelectInSeq` and `SelectLastInSeq`, including when the predicate depends on state.
 - Symbolic checks can evaluate `SortSeq` with a comparison operator that depends on the state. A failing comparison is checked only where the sort calls it.
@@ -146,6 +163,7 @@ are in git history.
 - Symbolic checks can finish recursive predicates whose base case uses short-circuit disjunction, conjunction or implication.
 - Symbolic search accepts local Boolean action guards and counts the branches of a `LET` or an operator argument where it is used.
 - Symbolic and compiled searches test a repeated assignment in `Init` even when the model stores a record.
+- Symbolic searches of filtered record layouts can use arithmetic on fields, quantified tuple patterns and single-variable frames.
 
 - `dive check` keeps a large named, inline, or configured filter lazy when passed to a split action such as `Step(Big)`. This includes a pure inline filter capturing only scalar parameters when the action has several branches. Each action label can show the name or source location of the set without listing its elements.
 - Symbolic searches and bounded paths can now infer small layouts even when unreachable combinations of fields would generate too many values.

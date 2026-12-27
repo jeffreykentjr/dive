@@ -60,7 +60,7 @@ impl Forward {
 /// Adjacent witnesses with the same guard and shared partitions give
 /// the very same image for every source set. Keep one copy for union
 /// only. In particular, counting still uses all the original witnesses.
-fn expansion(cx: &mut Cx<'_>) -> Result<Vec<(Bdd, Parts)>, Error> {
+pub(crate) fn expansion(cx: &mut Cx<'_>) -> Result<Vec<(Bdd, Parts)>, Error> {
     let mut actions = search::actions(cx)?;
     if cx.model.effects.len() < actions.len() {
         actions.dedup_by(|a, b| a.0 == b.0 && std::rc::Rc::ptr_eq(&a.1, &b.1));

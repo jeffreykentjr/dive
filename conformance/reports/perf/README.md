@@ -24,6 +24,8 @@ The scripts that produced the records are in
 
 [Published symbolic targets at c2dee129](2026-12-23-published-targets-c2dee129.json) times dive against the authors' published figure and a control on the same c7i.4xlarge: pinned TLC for the seven EmergencyCall model configurations and five PaxosLease searches, Recomp-Verify's own portfolio for 30 of its configurations (12 with deadlock checking turned off in dive). Only the cases that complete are included.
 
+[EmergencyCall solution checks](2026-12-26-emergencycall-solution-64d8e9f69.json) compare the six separate solution configurations with pinned TLC at one worker. All five valid configurations agree on verdict, initial states, generated and distinct counts, and depth. The sixth names an undefined invariant, which the tested build rejected with a different exit code from TLC.
+
 [The bounded peer panel at 12879e637](2026-12-23-bounded-peer-panel-12879e637.json) reruns the 46 configurations with Manyan, Apalache and dive `symbolic-path` on one c7i.4xlarge, three passes each.
 
 [Seven-key KVS at one and eight workers](2026-12-23-kvs-3tx-7-workers-12879e637.json) times `kvs-3tx-7` at 12879e637 on one c7i.4xlarge; eight workers take 2.91 times as long as one.

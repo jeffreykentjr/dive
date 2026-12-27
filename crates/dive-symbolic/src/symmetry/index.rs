@@ -18,18 +18,19 @@ use dive_bdd::Var;
 
 use crate::bdd::{Bdd, Bit};
 use crate::error::{Error, require};
-use crate::model::{Bits, Cx};
+use crate::model::Cx;
+use crate::partition::Update;
 
 /// A witness as a multiset element: its guard and its change in bit order.
 type Witness = (Bdd, Vec<(Bit, Bdd)>);
 
 /// How often each witness occurs: Python's `Counter` of
 /// `(guard, frozenset(change.items()))`.
-fn multiset(witnesses: impl IntoIterator<Item = Witness>) -> HashMap<Witness, usize> {
+fn multiset(witnesses: impl IntoIterator<Item = (Witness, u64)>) -> HashMap<Witness, u64> {
     let mut counts = HashMap::new();
-    for (guard, mut change) in witnesses {
+    for ((guard, mut change), copies) in witnesses {
         change.sort_by_key(|(bit, _)| *bit);
-        *counts.entry((guard, change)).or_insert(0) += 1;
+        *counts.entry((guard, change)).or_insert(0) += copies;
     }
     counts
 }
@@ -41,16 +42,17 @@ fn multiset(witnesses: impl IntoIterator<Item = Witness>) -> HashMap<Witness, us
 ///
 /// The refusals `asymmetric Init, constraint or invariant` and `asymmetric
 /// action witnesses`, or a stop.
-pub fn check_equivariance(cx: &mut Cx<'_>, updates: &[(Bdd, Bits)]) -> Result<(), Error> {
+pub fn check_equivariance(cx: &mut Cx<'_>, updates: &[Update]) -> Result<(), Error> {
     // The swaps are proved on every legal state, where a recorded partial
     // operator leaves the relation undefined.
     cx.model.require_no_partials(cx.manager, "symmetry")?;
-    let before = multiset(updates.iter().map(|(guard, change)| {
-        let items = change
+    let before = multiset(updates.iter().map(|update| {
+        let items = update
+            .change
             .iter()
             .map(|(bit, value)| (*bit, value.clone()))
             .collect();
-        (guard.clone(), items)
+        ((update.guard.clone(), items), update.copies)
     }));
     let roles = cx.model.roles.clone();
     for pair in roles.windows(2) {
@@ -82,14 +84,14 @@ pub fn check_equivariance(cx: &mut Cx<'_>, updates: &[(Bdd, Bits)]) -> Result<()
         }
         require(symmetric, "asymmetric Init, constraint or invariant")?;
         let mut permuted = Vec::with_capacity(updates.len());
-        for (guard, change) in updates {
-            let guard = cx.manager.rename(guard, &renaming)?;
-            let mut items = Vec::with_capacity(change.len());
-            for (bit, value) in change.iter() {
+        for update in updates {
+            let guard = cx.manager.rename(&update.guard, &renaming)?;
+            let mut items = Vec::with_capacity(update.change.len());
+            for (bit, value) in update.change.iter() {
                 let target = swap.get(bit).copied().unwrap_or(*bit);
                 items.push((target, cx.manager.rename(value, &renaming)?));
             }
-            permuted.push((guard, items));
+            permuted.push(((guard, items), update.copies));
         }
         require(multiset(permuted) == before, "asymmetric action witnesses")?;
     }

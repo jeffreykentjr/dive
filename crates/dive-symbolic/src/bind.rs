@@ -35,7 +35,7 @@ use crate::input::{InputFormat, SymbolicInput, Symmetry, VIEW_OBLIGATION};
 use crate::limits::Limits;
 use crate::model::{Assigned, Bits, Bound, Cx, Deferred, Env, Model};
 use crate::ops;
-use crate::partition;
+use crate::partition::{self, Update};
 use crate::refine;
 use crate::spec;
 use crate::step_box;
@@ -51,7 +51,7 @@ pub const SEARCH_BIT_LIMIT: u32 = 512;
 pub const DIRECT_INDUCTION_BIT_LIMIT: u32 = 2048;
 
 /// The most witnesses the enumeration of `Next` may expand.
-pub const WITNESS_LIMIT: usize = 100_000;
+pub const WITNESS_LIMIT: u64 = 100_000;
 
 /// What to bind.
 #[derive(Clone, Copy, Debug)]
@@ -221,7 +221,7 @@ fn formulas(
     doc: &SymbolicInput,
     env: &Env,
     unassigned: &Assigned,
-) -> Result<Vec<(Bdd, Bits)>, Error> {
+) -> Result<Vec<Update>, Error> {
     // TLC reads the constraints of every state it reaches, before its
     // invariants: their partial operators are recorded with the
     // invariants', ahead of them, and checked against the same states.
@@ -258,9 +258,9 @@ fn formulas(
     }
 
     cx.model.deferring = defers.then_some(Deferred::Actions);
-    let mut updates: Vec<(Bdd, Bits)> = Vec::new();
-    let mut excluded: Vec<(Bdd, Bits)> = Vec::new();
-    let mut expanded = 0_usize;
+    let mut updates: Vec<Update> = Vec::new();
+    let mut excluded: Vec<Update> = Vec::new();
+    let mut expanded = 0_u64;
     let mut broken = step_box::Found::new();
     let properties = doc.step_properties.as_deref().unwrap_or_default();
     let next = branches::Call {
@@ -271,12 +271,13 @@ fn formulas(
         assigned: unassigned,
         action_conjunct: false,
     };
-    dialect::branches(cx, &next, &mut |cx, guard, assigned| {
+    let mut read = |cx: &mut Cx<'_>, guard: Bdd, assigned: &Assigned| {
+        let copies = cx.model.multiplicity.unwrap_or(1);
+        expanded = expanded.saturating_add(copies);
         require(
-            expanded < WITNESS_LIMIT,
+            expanded <= WITNESS_LIMIT,
             "transition exceeds 100000 expanded action witnesses",
         )?;
-        expanded += 1;
         let bits = dialect::encode(cx, assigned, Some(&guard))?;
         let mut change = Bits::new();
         for (bit, value) in bits.iter() {
@@ -291,13 +292,22 @@ fn formulas(
         let (guard, rejected) =
             permitted(cx, &doc.action_constraints, env, assigned, &change, guard)?;
         if rejected != cx.manager.constant(false) {
-            excluded.push((rejected, change.clone()));
+            excluded.push(Update {
+                guard: rejected,
+                change: change.clone(),
+                copies,
+            });
         }
         if guard != cx.manager.constant(false) {
-            updates.push((guard, change));
+            updates.push(Update {
+                guard,
+                change,
+                copies,
+            });
         }
         Ok(())
-    })?;
+    };
+    branches::counted(cx, Some(1), |cx| dialect::branches(cx, &next, &mut read))?;
     partition::exclude(cx, excluded);
     cx.model.step_violations = broken
         .iter()

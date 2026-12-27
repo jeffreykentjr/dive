@@ -240,16 +240,20 @@ impl Property {
         let Value::Atom(atom) = value else {
             return Err(Error::refusal(message));
         };
+        // A spare bit pattern in the layout is not a value of the
+        // variable, even for a singleton like x = 0. It belongs to
+        // neither Nat nor Int.
         require(
             atom.0
                 .keys()
-                .all(|key| matches!(key, Key::Int(_) | Key::BigInt(_))),
+                .all(|key| key.is_padding() || matches!(key, Key::Int(_) | Key::BigInt(_))),
             message,
         )?;
         let signed = set == StdOp::IntegersInt;
         let terms: Vec<Bdd> = atom
             .0
             .iter()
+            .filter(|(key, _)| !key.is_padding())
             .filter(|(key, _)| {
                 signed
                     || matches!(key, Key::Int(value) if *value >= 0)
@@ -274,6 +278,9 @@ impl Property {
         env: &Env,
         assigned: &Assigned,
     ) -> Result<Value, Error> {
+        if !cartesian && items.is_empty() {
+            return Ok(ground(cx, Key::Tuple(Vec::new())));
+        }
         let mut values = Vec::with_capacity(items.len());
         for &item in items {
             values.push(eval::eval(cx, item, env, assigned)?);

@@ -68,7 +68,7 @@ pub fn closure(cx: &mut Cx<'_>, relevant: &BTreeSet<Var>) -> Result<Closure, Err
             cx.manager.exist(states, &omitted)
         }
     };
-    let actions = search::actions(cx)?;
+    let actions = crate::schedule::expansion(cx)?;
     let constraint = cx.model.constraint.clone();
     let initial = cx.model.initial.clone();
     let mut reached = project(cx, &initial)?;
@@ -106,7 +106,7 @@ pub fn closure(cx: &mut Cx<'_>, relevant: &BTreeSet<Var>) -> Result<Closure, Err
 /// The admission refusal of [`search::first_violation`], the witness's
 /// refusal, or a stop.
 pub fn deadlock(cx: &mut Cx<'_>) -> Result<Option<Trace>, Error> {
-    let actions = search::actions(cx)?;
+    let actions = crate::schedule::expansion(cx)?;
     let enabled = cx.manager.any(actions.iter().map(|(guard, _)| guard))?;
     let disabled = cx.manager.not(&enabled)?;
     let constraint = cx.model.constraint.clone();
