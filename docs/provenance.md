@@ -2073,17 +2073,18 @@ created when reached, not during cover inspection. The query memo's weak
 function capture follows ADR0101; lazy functions retain the originally forced
 partial states and shared work without retaining the memo itself.
 
-## State-level recursive temporal evaluation leaves
+## Recursive temporal evaluation leaves
 
 `dive_eval::Evaluator::recursive_leaf` and the temporal planners in
 `dive-liveness` and independent `dive-trace` follow
 `tlc2/tool/liveness/Liveness.java::astToLiveAppl` at pinned MIT revision
 `94d0c5070852b37b801bb8998c436383ab7ee37b`: recursive calls at most action
-level are left to `Tool.eval` rather than recursively expanded. This increment
-admits the pure state-level subset, with caller arguments checked separately.
+level are left to `Tool.eval` rather than recursively expanded. Pure state and
+action bodies are admitted (`recursive_action_leaf`), with caller arguments
+checked separately.
 The conservative level/effect/binding proof is native analysis; no TLC code
-structure or termination heuristic is copied. Dynamic substitutions,
-operator-valued bindings, callbacks and runtime effects remain unproved.
+structure or termination heuristic is copied. `INSTANCE` substitutions,
+`LET`-local recursion and runtime effects remain unproved.
 
 Pinned TLC was run on the consumed `recursive-temporal/Rec.tla` API fixture
 with worker 1, seed 0, fingerprint 0, `-Xmx1g` and the jar SHA-256 recorded in

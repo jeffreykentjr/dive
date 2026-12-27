@@ -493,11 +493,10 @@ predicate targets and dynamic callback contexts. Unused captured bodies are
 checked too, so an empty domain cannot hide an effect or a primed source.
 Other higher-order standard operators refuse.
 
-## State-level recursive operators
+## Recursive operators
 
-Temporal properties and fairness actions can call pure top-level `RECURSIVE`
-operators whose bodies and reached definitions are at most state level, such
-as `Sum(s) == IF s = <<>> THEN 0 ELSE Head(s) + Sum(Tail(s))` in
+Temporal properties and fairness actions can call top-level `RECURSIVE`
+operators, such as `Sum(s) == IF s = <<>> THEN 0 ELSE Head(s) + Sum(Tail(s))` in
 `<>(Sum(s) = 0)` or in a fair action's finite binder domain. Quantifiers,
 `CHOOSE`, constructors, recursive function values and `LET` inside them keep
 their usual meaning, and arguments are checked in the caller's scope, including
@@ -510,17 +509,17 @@ dive check crates/dive-api/tests/fixtures/recursive-temporal/Rec.tla --config cr
 ```
 
 From a source checkout, this succeeds with 3 distinct and 7 generated states in
-both profiles. Action or temporal bodies, `ENABLED`, runtime effects, operator
-arguments, configured bindings and overrides, dynamic `INSTANCE` contexts and
-local recursive operators refuse; value-bound constants work. An evaluation
-error inside an atom refuses by name.
+both profiles.
 
-These limits apply to the formula. `Next` and the other configured predicates
-may call recursive actions, such as `Next == A(1)` with
-`A(k) == IF k = 0 THEN x' = 0 ELSE A(k - 1)`: the validator evaluates the call
-on each step of a counterexample, with operator arguments, `ENABLED` and
-configured definitions in it. A recursive action that prints, or one from an
-`INSTANCE` with substitutions, refuses.
+The body may also be an action, in the formula and in `Next`, and it may use
+`ENABLED`, operator arguments and configured definitions. With
+`A(k) == IF k = 0 THEN x' = 0 ELSE A(k - 1)`, `WF_x(A(x))`,
+`[]<><<A(x)>>_x` and `<>[](~ENABLED <<A(x)>>_x)` are checked as for any other
+action, and the validator evaluates the call on each step of a counterexample.
+
+Temporal bodies, runtime effects such as `PrintT`, a recursive operator
+defined in a `LET`, and one from an `INSTANCE` with substitutions refuse. An
+evaluation error inside an atom refuses by name.
 
 ## Finite local recursive functions
 
