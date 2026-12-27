@@ -10,6 +10,9 @@ truncated cross-root word.
 Primary capture directs TLC metadata into a temporary directory and records
 that transient path as `<temporary-metadata>`; no state-store files belong in
 this fixture directory.
+The recorded streams are packed, byte for byte, in `raw/runs.json` and
+`secondary-raw/runs.json` (`scripts/oracle_runs.py`). The manifests hash each
+stream under the path it unpacks to; `verify.py` checks them.
 Both capture scripts run TLC from this directory and replace host paths in the
 raw output with the harness placeholders: `$CWD` (this directory), `$TMP` (the
 capture's temporary directory, also the JVM's `java.io.tmpdir`) and

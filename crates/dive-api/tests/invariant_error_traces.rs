@@ -103,9 +103,10 @@ fn named_invariant_word_survives_a_different_diagnostic_replay_error() {
     // The authoritative clean pinned run reports the original invariant
     // error, then a separate nested replay error. This is not a claim that
     // the canonical oracle classifier certifies the whole mixed stream.
-    let pinned =
-        std::fs::read_to_string(root.join("tlc-2026.10.06.014338/ErInvReplayError.stdout"))
-            .expect("pinned clean TLC transcript");
+    let pinned = crate::tlc_runs::read_to_string(
+        &root.join("tlc-2026.10.06.014338/ErInvReplayError.stdout"),
+    )
+    .expect("pinned clean TLC transcript");
     assert!(
         pinned.find("STARTMSG 2111:1").expect("first error")
             < pinned.find("STARTMSG 2103:1").expect("replay error")

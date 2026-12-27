@@ -11,6 +11,8 @@
 #![allow(clippy::panic, clippy::expect_used, reason = "test code")]
 
 mod harness;
+#[path = "../../dive-api/tests/support/tlc_runs.rs"]
+mod tlc_runs;
 
 use std::path::{Path, PathBuf};
 
@@ -198,7 +200,7 @@ fn run_set(root: &Path, known: &[(&str, &str)], refused: &[(&str, &str)]) -> usi
     let mut failures = Vec::new();
     let mut agree = 0;
     for name in &names {
-        let stdout = std::fs::read_to_string(root.join(ORACLE).join(format!("{name}.stdout")))
+        let stdout = tlc_runs::read_to_string(&root.join(ORACLE).join(format!("{name}.stdout")))
             .expect("transcript");
         let tlc = parse(&stdout);
         let dive = run(&specs, name);

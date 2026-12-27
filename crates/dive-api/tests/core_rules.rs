@@ -16,6 +16,7 @@
 //! an exact registered generated-count difference (D-028).
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
 use crate::agreed;
+use crate::tlc_runs;
 const AGREED: &str = include_str!("fixtures/agreed/core_rules.json");
 
 use std::path::{Path, PathBuf};
@@ -111,7 +112,7 @@ fn observed(v: &Value) -> Value {
 /// Only for a run TLC completes too: where the default profile does better
 /// (for example, no overflow, D-008), TLC stops early.
 fn tlc_counts(transcript: &Path) -> Option<(u64, u64, u64)> {
-    let text = std::fs::read_to_string(transcript).ok()?;
+    let text = tlc_runs::read_to_string(transcript).expect("TLC transcript");
     if !text.contains("No error has been found") {
         return None;
     }
@@ -293,7 +294,7 @@ fn library_fixtures_match_the_reference_and_tlc() {
 /// What TLC printed (`Print`, `PrintT`): the transcript's lines outside
 /// its tool-mode messages, after SANY's own output.
 fn tlc_printed(transcript: &Path) -> Vec<String> {
-    let text = std::fs::read_to_string(transcript).expect("transcript");
+    let text = tlc_runs::read_to_string(transcript).expect("transcript");
     let mut out = Vec::new();
     let mut in_message = false;
     let mut started = false;
