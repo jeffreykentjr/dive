@@ -280,6 +280,7 @@ fn shift_children(node: &mut GNode, offset: G) {
         | GNode::StepAngle { action: body, .. } => *body += offset,
         GNode::Guard(_)
         | GNode::LateAction { .. }
+        | GNode::Call(_)
         | GNode::LabelGuard(_, _)
         | GNode::Assign { .. }
         | GNode::AssignIn { .. }

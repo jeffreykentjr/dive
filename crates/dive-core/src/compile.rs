@@ -272,9 +272,10 @@ enum Mode {
 /// Recursive compilation identity: definition, mode, Init, owner and substitutions.
 type RecKey = (DefId, Mode, bool, Option<usize>, Option<u32>);
 
-/// A recursive operator's compilation: its identity, and which of its
-/// parameters, as bits, are lazy operands (`Node::Late`).
-type OpKey = (RecKey, u64);
+/// A recursive operator's compilation: its identity, which of its
+/// parameters, as bits, are lazy operands (`Node::Late`), and whether it is
+/// compiled as an action too (`Fun::action`).
+type OpKey = (RecKey, u64, bool);
 
 /// What a thunk of `Compiler::def_cache` stands for: a zero-arity
 /// definition, or a substitution used by name, in a mode.
@@ -362,13 +363,17 @@ struct Lift {
     parent: Option<usize>,
     /// The function.
     fun: u32,
+    /// The definition the function compiles.
+    def: DefId,
+    /// The function is compiled as an action too (`Fun::action`).
+    action: bool,
     /// Captures: frames out from `parent`, slot there, capture slot, and
     /// whether the capture is a lazy operand (`Node::Late`).
     caps: Vec<(u32, usize, u32, bool)>,
     /// Parameters that are lazy operands, as bits.
     late: u64,
-    /// The body reaches `ENABLED` and an enclosing local can read the
-    /// successor: such a capture is a lazy operand too.
+    /// The body reaches `ENABLED` or is an action, and an enclosing local
+    /// can read the successor: such a capture is a lazy operand too.
     late_caps: bool,
     /// Slots of enclosing frames that the function itself has bound: those
     /// of the binders and `LET`s inside an enclosing expression it uses as
@@ -1027,6 +1032,7 @@ fn compile_once(
         primed_funs: std::collections::HashSet::new(),
         next_funs: std::collections::HashSet::new(),
         late_actions: std::collections::HashSet::new(),
+        assigning: std::collections::HashSet::new(),
         open_funs: std::collections::HashSet::new(),
         reentered_funs: std::collections::HashSet::new(),
         fun_reads: HashMap::new(),
@@ -1264,6 +1270,9 @@ struct Compiler<'a> {
     /// The lazy operands compiled functions use as actions: the function, and
     /// the operand's index among a call's arguments.
     late_actions: std::collections::HashSet<(u32, u32)>,
+    /// The completed functions whose action can assign a variable
+    /// (`Compiler::assigns`).
+    assigning: std::collections::HashSet<u32>,
     /// The functions whose body is being compiled.
     open_funs: std::collections::HashSet<u32>,
     /// The open functions called from inside their own compilation, before
@@ -2380,6 +2389,7 @@ impl Compiler<'_> {
             params: 1,
             frame: 1,
             body: 0,
+            action: None,
             caps: Box::new([]),
             late: Box::new([]),
         });
@@ -3179,7 +3189,6 @@ impl Compiler<'_> {
                     inner |= self.g_free(g, out, depth + 1, instance)?;
                 }
             }
-            GNode::LateAction { value, .. } => p(*value, out),
             GNode::Implies { lhs, rhs } => {
                 p(*lhs, out);
                 inner |= self.g_free(*rhs, out, depth + 1, instance)?;
@@ -3206,7 +3215,10 @@ impl Compiler<'_> {
                 union(out, reset);
                 inner |= self.g_free(*body, out, depth + 1, instance)?;
             }
-            GNode::Guard(x) | GNode::LabelGuard(x, _) => p(*x, out),
+            GNode::Guard(x)
+            | GNode::LabelGuard(x, _)
+            | GNode::LateAction { value: x, .. }
+            | GNode::Call(x) => p(*x, out),
         }
         if unproved {
             return Err(Error::unsupported(
@@ -4956,14 +4968,17 @@ impl Compiler<'_> {
         env: usize,
         mode: Mode,
         late: u64,
+        action: bool,
     ) -> Result<(usize, bool), Error> {
         let parent = self.lexical_parent(d, env)?;
-        let late_caps = self.late_captures(d, fun, parent, mode);
+        let late_caps = self.late_captures(d, fun, parent, mode, action);
         let inner = self.new_env(d, parent);
         self.lifts.push(Lift {
             floor: inner,
             parent,
             fun,
+            def: d,
+            action,
             caps: Vec::new(),
             late,
             late_caps,
@@ -4984,18 +4999,20 @@ impl Compiler<'_> {
         mode: Mode,
     ) -> Result<(usize, bool), Error> {
         if !matches!(self.ir.def(d).scope, DefScope::LetValue { .. }) {
-            return self.begin_fun(d, fun, env, mode, 0);
+            return self.begin_fun(d, fun, env, mode, 0, false);
         }
         let owner = owner.ok_or_else(|| Error::internal("recursive LET function owner"))?;
         let inner = self.new_env(self.envs[owner].def, self.envs[owner].parent);
         for (slot, binding) in self.envs[inner].slots.iter_mut().enumerate() {
             *binding = Sb::Enclosing { env: owner, slot };
         }
-        let late_caps = self.late_captures(d, fun, Some(owner), mode);
+        let late_caps = self.late_captures(d, fun, Some(owner), mode, false);
         self.lifts.push(Lift {
             floor: inner,
             parent: Some(owner),
             fun,
+            def: d,
+            action: false,
             caps: Vec::new(),
             late: 0,
             late_caps,
@@ -5009,8 +5026,15 @@ impl Compiler<'_> {
     /// Whether captures of `fun`, compiled from `d`, can be lazy operands.
     /// Its calls then read the successor, which one compiled inside its own
     /// body must know.
-    fn late_captures(&mut self, d: DefId, fun: u32, parent: Option<usize>, mode: Mode) -> bool {
-        let late = self.queries(d, mode) && self.scope_reads_next(parent);
+    fn late_captures(
+        &mut self,
+        d: DefId,
+        fun: u32,
+        parent: Option<usize>,
+        mode: Mode,
+        action: bool,
+    ) -> bool {
+        let late = (action || self.queries(d, mode)) && self.scope_reads_next(parent);
         if late {
             self.next_funs.insert(fun);
         }
@@ -5497,7 +5521,7 @@ impl Compiler<'_> {
             )));
         }
         if def.recursive {
-            return self.call(d, &[], env, mode);
+            return self.call(d, &[], env, mode, false);
         }
         let key = Cached::Def(d, mode, self.substs.last().map(|s| s.id));
         if self.step && !self.init_mode && def.scope == DefScope::TopLevel {
@@ -5643,7 +5667,7 @@ impl Compiler<'_> {
                     return self.def_use(d, env, mode);
                 }
                 if def.recursive {
-                    return self.call(d, args, env, mode);
+                    return self.call(d, args, env, mode, false);
                 }
                 self.inline_apply(d, args, env, env, mode)
             }
@@ -5783,8 +5807,16 @@ impl Compiler<'_> {
         };
         let d = self.redirect(d);
         let def = self.ir.def(d);
-        if self.h.overrides.contains(&d) || def.std.is_some() || def.recursive || args.is_empty() {
+        if self.h.overrides.contains(&d) || def.std.is_some() || args.is_empty() {
             return self.guard_expr(e, env);
+        }
+        if def.recursive {
+            // A nested one is refused as an operator argument.
+            return if def.scope == DefScope::TopLevel {
+                self.g_call(d, args, e, env)
+            } else {
+                self.guard_expr(e, env)
+            };
         }
         let def_env = if def.scope == DefScope::TopLevel {
             env
@@ -6096,15 +6128,28 @@ impl Compiler<'_> {
     /// next-state variant, whose body is compiled primed. A prime or
     /// `ENABLED` inside that body stays refused (a doubly primed expression,
     /// a primed `ENABLED`).
-    fn call(&mut self, d: DefId, args: &[Arg], env: usize, mode: Mode) -> Result<P, Error> {
+    ///
+    /// An `action` is compiled as one too (`GNode::Call`), as is every call
+    /// of `d` inside its own action.
+    fn call(
+        &mut self,
+        d: DefId,
+        args: &[Arg],
+        env: usize,
+        mode: Mode,
+        action: bool,
+    ) -> Result<P, Error> {
+        let action =
+            action || (mode == Mode::Plain && self.lifts.iter().any(|l| l.action && l.def == d));
         // Inside `ENABLED` an operand that reads the successor reads the
-        // query's, not the one its caller has built. An operator that can
-        // ask gets such an operand unevaluated.
-        let queries = self.queries(d, mode);
-        let eager = if queries {
+        // query's, not the one its caller has built, and an action reads the
+        // one it is building. An operator that can ask or assign gets such
+        // an operand unevaluated.
+        let lazy = action || self.queries(d, mode);
+        let eager = if lazy {
             None
         } else {
-            Some(self.fun(d, env, mode, 0)?)
+            Some(self.fun(d, env, mode, 0, false)?)
         };
         let mut late = 0u64;
         let mut ps = Vec::with_capacity(args.len());
@@ -6115,7 +6160,7 @@ impl Compiler<'_> {
             // TLC passes a recursive operator's arguments lazily; the core
             // evaluates them at the call, speculatively.
             let a = self.p(*expr, env, mode)?;
-            let a = if queries && self.info[a as usize].primed != 0 {
+            let a = if lazy && self.info[a as usize].primed != 0 {
                 if i >= 64 {
                     return Err(Error::unsupported(
                         "a recursive operator of more than 64 parameters (M1 core)",
@@ -6133,7 +6178,7 @@ impl Compiler<'_> {
         }
         let fun = match eager {
             Some(fun) => fun,
-            None => self.fun(d, env, mode, late)?,
+            None => self.fun(d, env, mode, late, action)?,
         };
         for (i, a) in (0u32..).zip(args) {
             if late.checked_shr(i).is_some_and(|bits| bits & 1 != 0)
@@ -6145,9 +6190,109 @@ impl Compiler<'_> {
         self.fun_call(d, fun, ps, env)
     }
 
+    /// A recursive operator used as an action: the expression `e` applies
+    /// `d` to `args`. One whose body assigns nothing is a predicate, tested
+    /// once.
+    fn g_call(&mut self, d: DefId, args: &[Arg], e: ExprId, env: usize) -> Result<G, Error> {
+        let def = self.ir.def(d);
+        // `ENABLED` in an initial predicate reads the state being built
+        // as complete, which an operand read there cannot follow.
+        if self.init_mode && def.effects.intersects(dive_ir::Effects::USES_ENABLED) {
+            return self.guard_expr(e, env);
+        }
+        let parent = self.lexical_parent(d, env)?;
+        let mut acts = self.reads_next(def.level) || self.scope_reads_next(parent);
+        for a in args {
+            if acts {
+                break;
+            }
+            if let Arg::Expr { expr, .. } = a {
+                let p = self.twin(*expr, env)?;
+                acts = self.info[p as usize].primed != 0;
+            }
+        }
+        if !acts {
+            return self.guard_expr(e, env);
+        }
+        let call = self.call(d, args, env, Mode::Plain, true)?;
+        let Some(&Node::Call { fun, .. }) = self.code.nodes.get(call as usize) else {
+            return Err(Error::internal("a recursive call that is not one"));
+        };
+        if !self.open_funs.contains(&fun) && !self.assigning.contains(&fun) {
+            // An operand it does not read may read a variable that has no
+            // value yet.
+            let lazy = self
+                .code
+                .funs
+                .get(fun as usize)
+                .is_some_and(|f| !f.late.is_empty());
+            return if lazy {
+                self.guard(call)
+            } else {
+                self.guard_expr(e, env)
+            };
+        }
+        // It can have several successors.
+        self.branch();
+        Ok(self.gpush(GNode::Call(call)))
+    }
+
+    /// Whether the action `g` of `fun` can assign a variable. A call of a
+    /// function still being compiled may.
+    fn assigns(&self, fun: u32, g: G) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut stack = vec![g];
+        while let Some(g) = stack.pop() {
+            if !seen.insert(g) {
+                continue;
+            }
+            match self.code.gnodes.get(g as usize) {
+                None | Some(GNode::Guard(_) | GNode::LabelGuard(..)) => {}
+                Some(GNode::Conj(items) | GNode::LabelArm(items, _)) => {
+                    stack.extend(items.iter().map(|&(g, _)| g));
+                }
+                Some(GNode::Disj(items)) => stack.extend(items.iter().copied()),
+                Some(GNode::If { then, other, .. }) => stack.extend([*then, *other]),
+                Some(GNode::Case { arms, other }) => {
+                    stack.extend(arms.iter().map(|&(_, g)| g).chain(*other));
+                }
+                Some(
+                    GNode::Exists { body, .. }
+                    | GNode::Forall { body, .. }
+                    | GNode::FcnAction { body, .. }
+                    | GNode::Scope { body, .. }
+                    | GNode::Implies { rhs: body, .. },
+                ) => stack.push(*body),
+                Some(GNode::Call(call)) => match self.code.nodes.get(*call as usize) {
+                    Some(&Node::Call { fun: f, .. }) if f == fun => {}
+                    _ => return true,
+                },
+                Some(
+                    GNode::Composition { .. }
+                    | GNode::LateTarget { .. }
+                    | GNode::LateAction { .. }
+                    | GNode::Assign { .. }
+                    | GNode::AssignIn { .. }
+                    | GNode::AssignInRaw { .. }
+                    | GNode::Unchanged(_)
+                    | GNode::StepBox { .. }
+                    | GNode::StepAngle { .. },
+                ) => return true,
+            }
+        }
+        false
+    }
+
     /// The function of the recursive operator `d` whose parameters `late`,
-    /// as bits, are lazy operands.
-    fn fun(&mut self, d: DefId, call_env: usize, mode: Mode, late: u64) -> Result<u32, Error> {
+    /// as bits, are lazy operands, compiled as an `action` too or not.
+    fn fun(
+        &mut self,
+        d: DefId,
+        call_env: usize,
+        mode: Mode,
+        late: u64,
+        action: bool,
+    ) -> Result<u32, Error> {
         let key = (
             (
                 d,
@@ -6157,6 +6302,7 @@ impl Compiler<'_> {
                 self.substs.last().map(|s| s.id),
             ),
             late,
+            action,
         );
         if let Some(&f) = self.funs.get(&key) {
             return Ok(self.reenter(f));
@@ -6174,6 +6320,7 @@ impl Compiler<'_> {
             params,
             frame: params,
             body: 0,
+            action: None,
             caps: Box::new([]),
             late: Box::new([]),
         });
@@ -6188,7 +6335,7 @@ impl Compiler<'_> {
         let saved_at = std::mem::take(&mut self.at_stack);
         self.next_slot = params;
         let saved_frame = self.new_frame();
-        let (env, lifted) = match self.begin_fun(d, id, call_env, mode, late) {
+        let (env, lifted) = match self.begin_fun(d, id, call_env, mode, late, action) {
             Ok(x) => x,
             Err(e) => {
                 self.frame = saved_frame;
@@ -6216,7 +6363,7 @@ impl Compiler<'_> {
                 *x = s;
             }
         }
-        let body = self.p(def.body, env, mode);
+        let body = self.fun_body(def.body, env, mode, action);
         let ended = self.end_fun(id, lifted);
         self.frame = saved_frame;
         let frame = self.next_slot;
@@ -6225,7 +6372,7 @@ impl Compiler<'_> {
         self.def_cache = saved_cache;
         self.at_stack = saved_at;
         self.open_funs.remove(&id);
-        let body = body?;
+        let (action, body) = body?;
         ended?;
         self.note_next_reads(id, &[body])?;
         if mode == Mode::Primed && self.info[body as usize].effect {
@@ -6233,8 +6380,37 @@ impl Compiler<'_> {
                 "an effectful recursive operator under a prime (M1 core)",
             ));
         }
+        if let Some(g) = action {
+            self.complete_action(id, g);
+        }
         self.complete_fun(id, body, frame);
         Ok(id)
+    }
+
+    /// A recursive operator's body, as an `action` too or not.
+    fn fun_body(
+        &mut self,
+        body: ExprId,
+        env: usize,
+        mode: Mode,
+        action: bool,
+    ) -> Result<(Option<G>, P), Error> {
+        if action {
+            let g = self.g(body, env)?;
+            Ok((Some(g), self.twin(body, env)?))
+        } else {
+            Ok((None, self.p(body, env, mode)?))
+        }
+    }
+
+    /// Records the completed action of `fun`, and whether it assigns.
+    fn complete_action(&mut self, fun: u32, action: G) {
+        if self.assigns(fun, action) {
+            self.assigning.insert(fun);
+        }
+        if let Some(f) = self.code.funs.get_mut(fun as usize) {
+            f.action = Some(action);
+        }
     }
 
     /// Records the completed body and frame size of `fun`, and its
@@ -7230,11 +7406,13 @@ impl Compiler<'_> {
                 if self.has_startup_value(d)
                     || self.h.unevaluated.contains(&d)
                     || def.std.is_some()
-                    || def.recursive
                     || !def.params.is_empty()
                     || matches!(def.scope, DefScope::LetValue { .. })
                 {
                     return self.guard_expr(e, env);
+                }
+                if def.recursive {
+                    return self.g_call(d, &[], e, env);
                 }
                 let parent = self.lexical_parent(d, env)?;
                 let inner = self.new_env(d, parent);
@@ -7260,6 +7438,13 @@ impl Compiler<'_> {
                         let parent = self.lexical_parent(d, env)?;
                         let inner = self.new_env(d, parent);
                         return self.g(def.body, inner);
+                    }
+                    if def.recursive
+                        && def.std.is_none()
+                        && !args.is_empty()
+                        && !self.h.overrides.contains(&d)
+                    {
+                        return self.g_call(d, args, e, env);
                     }
                     return self.guard_expr(e, env);
                 }
@@ -7287,6 +7472,9 @@ impl Compiler<'_> {
             } => {
                 let (op, aenv, enclosing) = self.resolve_param(*r, env)?;
                 if enclosing {
+                    if self.lifts.last().is_some_and(|l| l.action) {
+                        return self.guard_expr(e, env);
+                    }
                     return Err(Error::unsupported(
                         "an enclosing operator parameter used as an action inside a recursive function (M1 core)",
                     ));

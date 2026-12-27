@@ -11,7 +11,7 @@ use crate::int::{IntMode, IntOp};
 use crate::memo::{MAX_KEY, Memo};
 use crate::node::{Kind, View};
 use crate::opts::Opts;
-use crate::plan::{Arith, Bind, Cmp, Code, G, LibArg, Node, P, Quant, SetOp, StdFn, Update};
+use crate::plan::{Arith, Bind, Cmp, Code, Fun, G, LibArg, Node, P, Quant, SetOp, StdFn, Update};
 use crate::store::Store;
 
 /// The refusal for comparing a function, or a set of functions, over an
@@ -145,7 +145,7 @@ pub struct Machine {
     /// evaluated ([`Self::open_if`]): an operator with an effect refuses
     /// there before it runs.
     pub(crate) open_branches: u32,
-    depth: usize,
+    pub(crate) depth: usize,
     /// Nested generator rules on the stack.
     pub(crate) gen_depth: u32,
     /// The stack address of the outermost generator rule.
@@ -275,8 +275,14 @@ struct Activation {
     caller: usize,
     /// The `Node::Call`.
     call: P,
-    /// The `ENABLED` queries running when the call was made.
-    query: u32,
+    /// The number of `ENABLED` queries running when the call was made, when
+    /// the successor its operands read is settled for the whole call: a
+    /// value read outside later queries then holds until it returns.
+    settled: Option<u32>,
+}
+
+fn call_depth_limit() -> Error {
+    Error::unsupported("Core recursive-call depth limit (64 activations)")
 }
 
 /// An error raised inside `Node::Spec`: an evaluation error TLC might not
@@ -2103,9 +2109,7 @@ impl Machine {
     fn call(&mut self, code: &Code, p: P, fun: u32, args: &[P]) -> Result<Handle, Error> {
         self.charge(1)?;
         if self.depth >= MAX_CALL_DEPTH {
-            return Err(Error::unsupported(
-                "Core recursive-call depth limit (64 activations)",
-            ));
+            return Err(call_depth_limit());
         }
         // Arguments can recursively call the same function too. Count their
         // activations and restore the counter on every success/error path.
@@ -2119,20 +2123,7 @@ impl Machine {
         let Some(f) = code.funs.get(fun as usize) else {
             return Err(Error::internal("call of an unknown function"));
         };
-        let mut vals = self.take_scratch();
-        for (i, &a) in args.iter().enumerate() {
-            if f.late.get(i) == Some(&true) {
-                vals.push(Handle::EMPTY);
-                continue;
-            }
-            match self.eval_norm(code, a) {
-                Ok(v) => vals.push(v),
-                Err(e) => {
-                    self.give_scratch(vals);
-                    return Err(e);
-                }
-            }
-        }
+        let vals = self.arguments(code, f, args)?;
         let cached = match &mut self.calls {
             Some(cache) if !self.heap.speculative && f.late.is_empty() => {
                 let revision = self.heap.arena.cache_revision();
@@ -2152,6 +2143,46 @@ impl Machine {
             }
             _ => None,
         };
+        let old = self.enter_call(p, f, vals, Some(self.in_enabled));
+        let r = self.eval(code, f.body);
+        if !f.late.is_empty() {
+            self.activations.pop();
+        }
+        self.leave(old);
+        if let (Some(key), Ok(h), Some(cache)) = (cached, &r, &mut self.calls)
+            && cache.revision == self.heap.arena.cache_revision()
+        {
+            if cache.results.len() >= CALL_CACHE_ENTRIES {
+                cache.results.clear();
+            }
+            cache.results.insert(key, *h);
+        }
+        r
+    }
+
+    /// The values of a call's arguments; a lazy operand has none.
+    fn arguments(&mut self, code: &Code, f: &Fun, args: &[P]) -> Result<Vec<Handle>, Error> {
+        let mut vals = self.take_scratch();
+        for (i, &a) in args.iter().enumerate() {
+            if f.late.get(i) == Some(&true) {
+                vals.push(Handle::EMPTY);
+                continue;
+            }
+            match self.eval_norm(code, a) {
+                Ok(v) => vals.push(v),
+                Err(e) => {
+                    self.give_scratch(vals);
+                    return Err(e);
+                }
+            }
+        }
+        Ok(vals)
+    }
+
+    /// Enters the frame of the call `p` of `f` with the argument values
+    /// `vals`, returning the caller's base. `settled` is
+    /// [`Activation::settled`].
+    fn enter_call(&mut self, p: P, f: &Fun, vals: Vec<Handle>, settled: Option<u32>) -> usize {
         let old = self.enter(f.frame);
         for (i, &v) in vals.iter().enumerate() {
             #[allow(
@@ -2171,22 +2202,49 @@ impl Machine {
                 base: self.base,
                 caller: old,
                 call: p,
-                query: self.in_enabled,
+                settled,
             });
         }
-        let r = self.eval(code, f.body);
-        if !f.late.is_empty() {
-            self.activations.pop();
+        old
+    }
+
+    /// Runs `generate` on the body, as an action, of the recursive operator
+    /// the `Node::Call` `p` calls, in the frame of that call. `generate`
+    /// also gets the caller's frame and call depth, to which the rest of the
+    /// action belongs.
+    pub(crate) fn in_action_call(
+        &mut self,
+        code: &Code,
+        p: P,
+        generate: impl FnOnce(&mut Self, G, usize, usize) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let Some(Node::Call { fun, args }) = code.nodes.get(p as usize) else {
+            return Err(Error::internal("an action call of another node"));
+        };
+        let Some((f, action)) = code
+            .funs
+            .get(*fun as usize)
+            .and_then(|f| Some((f, f.action?)))
+        else {
+            return Err(Error::internal("an action call of a predicate"));
+        };
+        self.charge(1)?;
+        if self.depth >= MAX_CALL_DEPTH {
+            return Err(call_depth_limit());
         }
-        self.leave(old);
-        if let (Some(key), Ok(h), Some(cache)) = (cached, &r, &mut self.calls)
-            && cache.revision == self.heap.arena.cache_revision()
-        {
-            if cache.results.len() >= CALL_CACHE_ENTRIES {
-                cache.results.clear();
+        let depth = self.depth;
+        self.depth += 1;
+        let r = self.arguments(code, f, args).and_then(|vals| {
+            // The body assigns the successor its operands read.
+            let old = self.enter_call(p, f, vals, None);
+            let r = generate(self, action, old, depth);
+            if !f.late.is_empty() {
+                self.activations.pop();
             }
-            cache.results.insert(key, *h);
-        }
+            self.leave(old);
+            r
+        });
+        self.depth = depth;
         r
     }
 
@@ -2213,12 +2271,11 @@ impl Machine {
         .ok_or_else(|| Error::internal("a lazy operand without its argument"))
     }
 
-    /// `Node::Late`: the operand, evaluated in the caller's frame. The
-    /// successor is fixed while a call runs, except inside the `ENABLED`
-    /// queries of its body, so only a value read outside those is kept.
+    /// `Node::Late`: the operand, evaluated in the caller's frame. Its value
+    /// is kept while the successor is settled ([`Activation::settled`]).
     fn late(&mut self, code: &Code, slot: u32, arg: u32) -> Result<Handle, Error> {
         let a = self.activation()?;
-        let kept = a.query == self.in_enabled;
+        let kept = a.settled == Some(self.in_enabled);
         if kept {
             let v = self.slot(slot);
             if !v.is_empty() {
@@ -5683,6 +5740,7 @@ mod recursive_call_bounds {
                 args: Box::new([]),
             }],
             funs: vec![crate::plan::Fun {
+                action: None,
                 name: "loop".into(),
                 params: 0,
                 frame: 0,

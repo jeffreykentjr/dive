@@ -526,6 +526,10 @@ pub enum GNode {
         /// no generator for it.
         value: P,
     },
+    /// A recursive operator used as an action, by its [`Node::Call`]: its
+    /// body generates in its own frame ([`Fun::action`]), so that it can
+    /// assign variables.
+    Call(P),
     /// `x' \in S` where TLC's `elements()` of `S` may list an element more
     /// than once (a lazy union): `raw`
     /// reproduces TLC's multiplicity, and the run refuses when it differs
@@ -645,13 +649,17 @@ pub struct Fun {
     pub frame: u32,
     /// The body.
     pub body: P,
+    /// The body as an action, when a call can use it as one
+    /// ([`GNode::Call`]).
+    pub action: Option<G>,
     /// The slots of the values captured from enclosing definitions (a
     /// recursive `LET` operator's free locals, lambda-lifted): a call
     /// passes them after the parameters.
     pub caps: Box<[u32]>,
-    /// Which of a call's arguments, captures included, read the successor
-    /// and are read inside `ENABLED` by this body: they are passed
-    /// unevaluated ([`Node::Late`]). Empty when none is.
+    /// Which of a call's arguments, captures included, read a successor
+    /// that is not settled where the body reads them, because the body asks
+    /// `ENABLED` or assigns variables: they are passed unevaluated
+    /// ([`Node::Late`]). Empty when none is.
     pub late: Box<[bool]>,
 }
 
