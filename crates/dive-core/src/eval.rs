@@ -22,6 +22,7 @@ const OPEN_DOMAIN_FUNCTIONS: &str =
 
 #[path = "eval_product.rs"]
 mod product;
+use product::Extent;
 #[path = "eval_work.rs"]
 mod work;
 
@@ -2890,6 +2891,13 @@ impl Machine {
                 Ok(data.first().and_then(|v| v.as_int()) < Some(lo))
             }
             Kind::Nat | Kind::Int | Kind::Subset | Kind::SeqSet => Ok(false),
+            Kind::Minus => match self.minus_extent(h, 0)? {
+                Extent::Empty => Ok(true),
+                Extent::Infinite => Ok(false),
+                Extent::Unknown => Err(crate::eq3::undecided(
+                    "the emptiness of a difference of infinite sets",
+                )),
+            },
             Kind::FcnSet => Ok(!self.member_set_empty(data[0], depth + 1)?
                 && self.member_set_empty(data[1], depth + 1)?),
             Kind::Product | Kind::RecSet => {
@@ -2964,8 +2972,11 @@ impl Machine {
             // TLC compares the domains with `equals`, which may fail.
             if self.heap.store().semantics().tlc_comparisons {
                 compare::equals(&self.heap, d, dom)?;
+                return Ok(None);
             }
-            return Ok(None);
+            if self.difference_domain(d, dom)? != Some(true) {
+                return Ok(None);
+            }
         }
         Ok(Some(self.heap.view(x).values().to_vec()))
     }
@@ -3223,7 +3234,11 @@ impl Machine {
                         return Err(Error::unsupported(OPEN_DOMAIN_FUNCTIONS));
                     }
                     let dom_n = self.work_norm(dom)?;
-                    if !self.heap.eq(d, dom_n) {
+                    let apart = !self.heap.eq(d, dom_n);
+                    if apart && self.difference_domain(d, dom_n)? == Some(false) {
+                        return Ok(false);
+                    }
+                    if apart && !self.heap.mentions_minus(dom_n) {
                         let names = self.work_elements(dom_n)?;
                         return self.open_fcn_member(x, &names, &|_| rng, "a set of functions");
                     }
@@ -3341,6 +3356,16 @@ impl Machine {
                 let (a, b) = (v.data[0], v.data[1]);
                 Ok(self.member(x, a)? || self.member(x, b)?)
             }
+            // TLC's `SetDiffValue.member`: the left side first.
+            Kind::Minus => {
+                let (a, b) = (v.data[0], v.data[1]);
+                if self.heap.store().semantics().tlc_comparisons {
+                    return Ok(self.member(x, a)? && !self.member(x, b)?);
+                }
+                self.kleene_and(&mut |m| m.member(x, a), &mut |m| {
+                    m.member(x, b).map(|found| !found)
+                })
+            }
             Kind::SetPred => Err(Error::unsupported(
                 "membership in a lazy set predicate (the evaluator side is not built)",
             )),
@@ -3420,7 +3445,7 @@ impl Machine {
             }
             SetOp::Minus => {
                 if !fx {
-                    return Err(Error::unsupported("difference of an infinite set"));
+                    return self.minus_symbolic(x, y);
                 }
                 if let Some(r) = self.minus_small(x, y)? {
                     return Ok(r);
@@ -3434,6 +3459,34 @@ impl Machine {
                 Ok(self.heap.set_sorted(&out))
             }
         }
+    }
+
+    /// Why the set `s` the heap cannot enumerate has no cardinality: a
+    /// difference may be finite, so only it refuses.
+    fn not_counted(&self, s: Handle) -> Error {
+        if self.heap.holds_minus(s) {
+            crate::heap::minus_enumerated()
+        } else {
+            cardinality_error()
+        }
+    }
+
+    /// `x \ y` for an `x` that is not enumerable: TLC's `SetDiffValue`,
+    /// which only answers membership.
+    fn minus_symbolic(&mut self, x: Handle, y: Handle) -> Result<Handle, Error> {
+        for h in [x, y] {
+            if !h.is_compound() && compare::class(&self.heap, h) != compare::Class::Set
+                || h.is_compound() && !self.heap.view(h).kind.is_set()
+            {
+                return Err(eval_err("a set difference with a value that is not a set"));
+            }
+            if self.heap.is_lazy(h) {
+                return Err(Error::unsupported(
+                    "the difference of an infinite set and a filter of an infinite set",
+                ));
+            }
+        }
+        Ok(self.heap.minus(x, y))
     }
 
     /// `UNION x` where `x` or one of its members is an unbuilt enumeration
@@ -3494,7 +3547,7 @@ impl Machine {
             SetOp::Cap if fy => (true, y, x),
             SetOp::Cap => return Err(Error::unsupported("intersection of infinite sets")),
             SetOp::Minus if fx => (false, x, y),
-            SetOp::Minus => return Err(Error::unsupported("difference of an infinite set")),
+            SetOp::Minus => return self.minus_symbolic(x, y),
         };
         let mut out = Vec::new();
         for e in self.written_elements(a)? {
@@ -4650,6 +4703,15 @@ impl Machine {
         }
     }
 
+    /// Refuses a key that a lookup by how it is written missed, but that may
+    /// equal a key of the function because it mentions a [`Kind::Minus`].
+    fn require_key(&self, key: Handle) -> Result<(), Error> {
+        if self.heap.mentions_minus(key) {
+            compare::require_materialized(&self.heap, &[key])?;
+        }
+        Ok(())
+    }
+
     /// `f[a]`.
     ///
     /// # Errors
@@ -4674,6 +4736,7 @@ impl Machine {
             // TLC compares the argument with the domain on the way: a value
             // of another class fails that comparison first.
             Kind::Fcn => {
+                self.require_key(a)?;
                 compare::miss(&self.heap, a, v.keys())?;
                 Err(general(msg))
             }
@@ -4952,6 +5015,7 @@ impl Machine {
                     ));
                 }
             } else {
+                self.require_key(key)?;
                 compare::miss(&self.heap, key, v.keys())?;
             }
             self.heap.store().note_missing_update();
@@ -5240,7 +5304,7 @@ impl Machine {
                     Some(Kind::SeqSet) => {
                         return Err(Error::unsupported("Cardinality of Seq(S) (M1 core)"));
                     }
-                    Some(_) if !self.heap.is_finite(s) => return Err(cardinality_error()),
+                    Some(_) if !self.heap.is_finite(s) => return Err(self.not_counted(s)),
                     Some(_) => {}
                 }
                 if let Some(n) = self.range_cardinality(s) {

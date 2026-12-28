@@ -140,6 +140,9 @@ impl Machine {
     /// # Errors
     /// A set with no supported distribution, or, in probe mode, any draw.
     pub(crate) fn sample_member(&mut self, set: Handle) -> Result<Option<Handle>, Error> {
+        if self.heap.holds_minus(set) {
+            return Err(crate::heap::minus_enumerated());
+        }
         let Some(unbounded) = &mut self.unbounded else {
             return Ok(None);
         };

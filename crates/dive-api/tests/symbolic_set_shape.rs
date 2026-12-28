@@ -121,7 +121,6 @@ fn a_reached_factor_that_is_not_a_set_is_refused() -> Checked {
 #[test]
 fn a_set_of_sets_is_tested_against_a_nested_powerset() -> Checked {
     const SETS: &str = r"{s \in SUBSET (0..2) : Cardinality(s) = x}";
-    // Core refuses the last one, where TLC reports the same violation.
     for (space, expected, by_core) in [
         (r"\in SUBSET SUBSET (0..2)", Status::Success, "success"),
         (r"\subseteq SUBSET (0..19)", Status::Success, "success"),
@@ -140,7 +139,7 @@ fn a_set_of_sets_is_tested_against_a_nested_powerset() -> Checked {
         (
             r"\in SUBSET SUBSET (Nat \ {2})",
             Status::Violation,
-            "unsupported",
+            "invariant-violation",
         ),
     ] {
         let invariant = format!("{SETS} {space}");

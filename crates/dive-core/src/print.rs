@@ -471,6 +471,9 @@ fn symbolic_value(
                 .collect::<Result<_, _>>()?;
             Value::record_set(fields, ctx).map_err(|e| e.to_string())
         }
+        Kind::Minus => {
+            Err("the difference of an infinite set, which the core cannot report".into())
+        }
         _ => Err(format!("an infinite {kind:?} the core cannot report")),
     }
 }

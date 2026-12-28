@@ -17,6 +17,28 @@ fn too_large() -> Error {
     Error::unsupported("Cardinality of a set of more than 2^(2^20) elements")
 }
 
+/// What is known of the size of a difference of an infinite set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Extent {
+    /// It has no element.
+    Empty,
+    /// It has infinitely many.
+    Infinite,
+    /// Neither is proved.
+    Unknown,
+}
+
+/// The size of the domain of a function or a set of functions, as far as it
+/// is known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DomainSize {
+    Empty,
+    /// Finite, listed and not empty.
+    Listed,
+    Infinite,
+    Unknown,
+}
+
 fn refused() -> Error {
     Error::unsupported("Cardinality/IsFiniteSet of a Product with an unproved factor shape or size")
 }
@@ -54,6 +76,7 @@ impl Machine {
                     | Kind::RecSet
                     | Kind::SeqSet
                     | Kind::Union
+                    | Kind::Minus
             )
         ) {
             self.factor_finiteness(h, 0)
@@ -115,6 +138,15 @@ impl Machine {
                 let right_finite = self.factor_finiteness(right, depth + 1)?;
                 Ok(left_finite && right_finite)
             }
+            Kind::Minus if len == 2 => {
+                let left = view.data[0];
+                match self.minus_extent(h, depth + 1)? {
+                    Extent::Infinite => Ok(false),
+                    Extent::Empty => Ok(true),
+                    Extent::Unknown if self.factor_finiteness(left, depth + 1)? => Ok(true),
+                    Extent::Unknown => Err(refused()),
+                }
+            }
             Kind::SeqSet if len == 1 => {
                 let range = view.data[0];
                 if !self.factor_finiteness(range, depth + 1)? {
@@ -162,6 +194,122 @@ impl Machine {
             _ if self.finite_factor(h, depth)? => Ok(true),
             _ => Err(refused()),
         }
+    }
+
+    /// How large the [`Kind::Minus`] `h` is: `A \ B1 \ ... \ Bn` for an `A`
+    /// that is no difference is empty when some `Bi` contains `A`, and
+    /// infinite when `A` is and each `Bi` is finite, or lies in `Nat` while
+    /// `A` is `Int`.
+    pub(super) fn minus_extent(&mut self, h: Handle, depth: u8) -> Result<Extent, Error> {
+        self.charge(1)?;
+        let (mut base, mut removed) = (h, Vec::new());
+        while self.heap.kind(base) == Some(Kind::Minus) {
+            self.charge(1)?;
+            let [a, b] = *self.heap.view(base).data else {
+                return Err(Error::internal("a set difference without its two sets"));
+            };
+            removed.push(b);
+            base = a;
+        }
+        let kind = self.heap.kind(base);
+        let tlc = self.heap.store().semantics().tlc_comparisons;
+        let mut all_leave_infinite = true;
+        for b in removed {
+            let within = self.heap.kind(b);
+            if self.heap.is_finite(b) {
+                continue;
+            }
+            // TLC does not size the difference of two infinite sets.
+            if tlc {
+                return Ok(Extent::Unknown);
+            }
+            if within == kind && matches!(kind, Some(Kind::Nat | Kind::Int))
+                || kind == Some(Kind::Nat) && within == Some(Kind::Int)
+            {
+                return Ok(Extent::Empty);
+            }
+            all_leave_infinite &= kind == Some(Kind::Int) && self.within_naturals(b);
+        }
+        if !all_leave_infinite || self.factor_finiteness(base, depth + 1)? {
+            return Ok(Extent::Unknown);
+        }
+        Ok(Extent::Infinite)
+    }
+
+    /// Whether the domain `d` of a function is `dom`, the domain of a set of
+    /// functions, for two sets that are not written alike and of which one
+    /// mentions a [`Kind::Minus`]; `None` when neither does. How a difference
+    /// is written does not tell it from another set (`Nat \ (Nat \ {1})` is
+    /// `{1}`), so the answer comes from their sizes or from an element that
+    /// only one of them has.
+    ///
+    /// # Errors
+    /// A named refusal when neither decides.
+    pub(super) fn difference_domain(
+        &mut self,
+        d: Handle,
+        dom: Handle,
+    ) -> Result<Option<bool>, Error> {
+        use DomainSize::{Empty, Infinite, Listed};
+        let lazy = self.heap.mentions_minus(d);
+        if !lazy && !self.heap.mentions_minus(dom) {
+            return Ok(None);
+        }
+        let (left, right) = (self.domain_size(d)?, self.domain_size(dom)?);
+        match (left, right) {
+            (Empty, Listed | Infinite)
+            | (Listed, Empty | Infinite)
+            | (Infinite, Empty | Listed) => {
+                return Ok(Some(false));
+            }
+            (Empty, Empty) if !lazy => return Ok(Some(true)),
+            _ => {}
+        }
+        for (size, listed, other) in [(left, d, dom), (right, dom, d)] {
+            if size == Listed {
+                for element in self.work_elements(listed)? {
+                    if !self.member(element, other)? {
+                        return Ok(Some(false));
+                    }
+                }
+            }
+        }
+        Err(Error::unsupported(
+            "comparing the domain of a function with a difference of infinite sets",
+        ))
+    }
+
+    fn domain_size(&mut self, h: Handle) -> Result<DomainSize, Error> {
+        if !h.is_compound() {
+            return Ok(DomainSize::Empty);
+        }
+        Ok(match self.heap.kind(h) {
+            Some(Kind::Minus) => match self.minus_extent(h, 0)? {
+                Extent::Empty => DomainSize::Empty,
+                Extent::Infinite => DomainSize::Infinite,
+                Extent::Unknown => DomainSize::Unknown,
+            },
+            Some(Kind::Nat | Kind::Int) => DomainSize::Infinite,
+            Some(Kind::Set | Kind::Interval) if !self.heap.mentions_minus(h) => {
+                if self.member_set_empty(h, 0)? {
+                    DomainSize::Empty
+                } else {
+                    DomainSize::Listed
+                }
+            }
+            _ => DomainSize::Unknown,
+        })
+    }
+
+    /// Whether `h` is `Nat` or a difference that starts from it.
+    fn within_naturals(&self, mut h: Handle) -> bool {
+        while self.heap.kind(h) == Some(Kind::Minus) {
+            let Some(&a) = self.heap.view(h).data.first() else {
+                return false;
+            };
+            h = a;
+        }
+        self.heap.kind(h) == Some(Kind::Nat)
     }
 
     pub(super) fn finite_product(&mut self, h: Handle) -> Result<(), Error> {
@@ -233,6 +381,11 @@ impl Machine {
         let (kind, lo, len) = (view.kind, view.lo, view.data.len());
         match kind {
             Kind::Nat | Kind::Int if len == 0 => Ok(false),
+            Kind::Minus => match self.minus_extent(h, depth + 1)? {
+                Extent::Infinite => Ok(false),
+                Extent::Empty => Ok(true),
+                Extent::Unknown => Err(refused()),
+            },
             Kind::Set | Kind::SetEnum => Ok(len == 0),
             Kind::Interval => Ok(view
                 .data

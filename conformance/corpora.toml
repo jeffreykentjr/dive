@@ -444,6 +444,13 @@ path = "conformance/corpus/constant-retry-lazy"
 license = "MIT"
 layout = "examples-manifest"
 
+# Membership in the difference of an infinite set, inside larger sets (#2642).
+[[corpus]]
+id = "infinite-set-difference"
+path = "conformance/corpus/infinite-set-difference"
+license = "MIT"
+layout = "examples-manifest"
+
 # Finite generator errors before completed-row temporal analysis (#737).
 [[corpus]]
 id = "next-error-temporal"

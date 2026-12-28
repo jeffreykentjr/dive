@@ -1937,6 +1937,7 @@ impl Compiler<'_> {
                     | Kind::Subset
                     | Kind::Nat
                     | Kind::Int
+                    | Kind::Minus
                     | Kind::SeqSet => Red::No,
                     _ => Red::Yes,
                 }

@@ -384,7 +384,10 @@ pub(crate) fn shape(kind: Kind, fl: u8, lo: i64, data: &[Handle]) -> Result<(), 
         || kind.is_lazy()
         || matches!(kind, Kind::Fcn | Kind::RecSet) && !len.is_multiple_of(2)
         || matches!(kind, Kind::Interval | Kind::Subset | Kind::SeqSet) && len != 1
-        || matches!(kind, Kind::FcnSet | Kind::Union | Kind::BigRange) && len != 2
+        || matches!(
+            kind,
+            Kind::FcnSet | Kind::Union | Kind::BigRange | Kind::Minus
+        ) && len != 2
         || matches!(kind, Kind::Nat | Kind::Int) && len != 0
         || kind == Kind::SetEnum && fl & flags::UNNORM == 0
         || fl & flags::TUPLE != 0 && (kind != Kind::IntFcn || lo != 1)
@@ -420,6 +423,7 @@ pub(crate) fn kind(byte: u8) -> Result<Kind, Error> {
         14 => Kind::BigInt,
         15 => Kind::SetEnum,
         16 => Kind::BigRange,
+        17 => Kind::Minus,
         _ => return Err(invalid("unknown or lazy node kind")),
     })
 }

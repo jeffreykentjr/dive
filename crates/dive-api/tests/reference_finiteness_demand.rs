@@ -175,22 +175,19 @@ fn original_finite_and_empty_method_order_keeps_demanded_errors_and_receivers() 
     }
 }
 
+/// `IsFiniteSet((Nat \ {x}) \X {})`: the infinite difference comes before the
+/// empty axis that decides.
 #[test]
-fn an_unproved_provider_finiteness_method_still_refuses_before_a_later_empty_axis() {
+fn an_infinite_difference_before_an_empty_axis_matches_the_pinned_success() {
     let g = golden("ProviderBeforeEmpty");
-    assert_eq!(g["result"]["verdict"], "success");
+    let r = &g["result"];
+    assert_eq!(r["verdict"], "success");
+    let expected = json!({"verdict": "success", "code": r["verdict_code"], "verified": true,
+        "distinct": r["counts"]["distinct_states"], "generated": r["counts"]["states_generated"],
+        "depth": r["counts"]["depth"], "property": r["violated_property"], "exit": r["exit_code"]});
     for compat in [false, true] {
-        let report =
-            check_file(&request("ProviderBeforeEmpty", compat)).expect("Core provider refusal");
-        let d = report.to_json();
-        assert_eq!(d["verdict"], "unsupported");
-        assert_eq!(report.exit_code_for(ExitConvention::Tlc), 3);
-        assert!(
-            d["message"]
-                .as_str()
-                .is_some_and(|s| s.contains("difference of an infinite set")),
-            "{d}"
-        );
+        let report = check_file(&request("ProviderBeforeEmpty", compat)).expect("Core report");
+        assert_eq!(facts(&report), expected);
     }
 }
 

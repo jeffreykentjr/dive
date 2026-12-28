@@ -72,6 +72,12 @@ pub enum Kind {
     /// [`Kind::BigInt`], and `lo <= hi` (an empty interval is the empty
     /// set). Built only by [`crate::heap::Heap::interval_of`].
     BigRange,
+    /// `A \ B` for an `A` the heap cannot enumerate, such as `Nat \ {0}`:
+    /// `data = [A, B]`. Membership is `A`'s and not `B`'s. It may still be
+    /// finite or empty (`Nat \ Int`), so only
+    /// `Machine::symbolic_finiteness` and `Machine::member_set_empty` say
+    /// whether it is, and enumerating it is refused.
+    Minus,
 }
 
 /// [`View::flags`] bits. They describe a value's representation, never its

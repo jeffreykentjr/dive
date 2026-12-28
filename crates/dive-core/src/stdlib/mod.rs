@@ -347,6 +347,9 @@ fn enumerable(m: &mut Machine, op: StdOp, s: Handle) -> Result<Option<Vec<Handle
                 | Kind::Int
                 | Kind::SeqSet
         );
+    if set && m.heap.holds_minus(s) {
+        return Err(crate::heap::minus_enumerated());
+    }
     if !set || !m.heap.is_finite(s) {
         return Ok(None);
     }
