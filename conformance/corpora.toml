@@ -1170,6 +1170,14 @@ path = "conformance/corpus/symbolic-constant-invariant"
 license = "MIT"
 layout = "examples-manifest"
 
+# Subscripts of `[][Next]_v` that leave out a variable, under the symbolic
+# strategies.
+[[corpus]]
+id = "symbolic-subscript"
+path = "conformance/corpus/symbolic-subscript"
+license = "MIT"
+layout = "examples-manifest"
+
 # Action properties, `[][A]_v`, in the symbolic strategies (#1972).
 [[corpus]]
 id = "symbolic-step"

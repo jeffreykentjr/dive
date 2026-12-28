@@ -986,14 +986,7 @@ fn bind(
         return Err(unsupported("symmetry startup warning"));
     }
     check_features(&m, applies.temporal)?;
-    // An invariant that is the constant TRUE is a warning and nothing else;
-    // every other diagnostic is still refused.
-    if !m.output.iter().all(is_constant_invariant) {
-        return Err(unsupported(format!(
-            "unsupported startup diagnostic {:?}",
-            m.output
-        )));
-    }
+    check_output(&m, applies)?;
     if applies.temporal {
         startup::before_assumptions(&m)?;
     }
@@ -1056,7 +1049,13 @@ fn bind(
         next,
         overrides,
         profile,
-        specification: cfg.specification.as_ref().map(|n| n.text.clone()),
+        // The engine refuses a subscript that leaves a variable out. A run
+        // that does not take the steps of `Next` was refused above.
+        specification: cfg
+            .specification
+            .as_ref()
+            .filter(|_| !m.output.iter().any(is_subscript_warning))
+            .map(|n| n.text.clone()),
         init_properties: named(&m, &exported, &refined.inits)?,
         step_properties,
         symmetry,
@@ -1192,11 +1191,46 @@ fn lower(analysis: &dive_sema::Analysis) -> Result<Arc<Ir>, ExportError> {
     ))
 }
 
-fn is_constant_invariant(message: &dive_model::Message) -> bool {
+/// Refuses a model whose binding printed anything but a
+/// [startup warning](is_startup_warning), and a subscript that leaves out a
+/// variable in a run that does not take the steps of `Next`.
+fn check_output(m: &dive_model::Model, applies: Applies) -> Result<(), ExportError> {
+    if !m.output.iter().all(is_startup_warning) {
+        return Err(unsupported(format!(
+            "unsupported startup diagnostic {:?}",
+            m.output
+        )));
+    }
+    if !applies.steps_of_next && m.output.iter().any(is_subscript_warning) {
+        return Err(unsupported("stuttering subscript omits variables"));
+    }
+    Ok(())
+}
+
+/// Whether `message` is a warning after which TLC checks the model as it
+/// would without it: of an invariant that is the constant TRUE, or of a
+/// variable that the subscript of `[][Next]_v` leaves out or may leave out,
+/// since TLC takes its steps from `Next` alone. Anything else the binder
+/// prints is refused.
+fn is_startup_warning(message: &dive_model::Message) -> bool {
+    is_subscript_warning(message)
+        || matches!(
+            message,
+            dive_model::Message::Warning {
+                code: dive_model::Ec::TlcInvariantConstantLevel,
+                ..
+            }
+        )
+}
+
+/// Whether `message` is TLC's warning that the subscript of `[][Next]_v`
+/// leaves out a variable, or may.
+fn is_subscript_warning(message: &dive_model::Message) -> bool {
     matches!(
         message,
         dive_model::Message::Warning {
-            code: dive_model::Ec::TlcInvariantConstantLevel,
+            code: dive_model::Ec::TlcSubscriptContainNoStateVar
+                | dive_model::Ec::TlcCouldNotDetermineSubscript,
             ..
         }
     )
@@ -1206,7 +1240,8 @@ fn is_constant_invariant(message: &dive_model::Message) -> bool {
 /// strategies report themselves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Startup {
-    /// TLC's warnings for invariants that are the constant TRUE.
+    /// TLC's warnings for invariants that are the constant TRUE and for
+    /// variables the subscript of `[][Next]_v` leaves out.
     Warnings(Vec<String>),
     /// A configured name is undefined or has an invalid constant value.
     /// `dive check` reports the binding error.
@@ -1264,7 +1299,7 @@ fn startup_for(revision: &Revision, profile: Profile, applies: Applies) -> Start
             model
                 .output
                 .iter()
-                .filter(|message| is_constant_invariant(message))
+                .filter(|message| is_startup_warning(message))
                 .filter_map(|message| match message {
                     dive_model::Message::Warning { message, .. } => Some(message.clone()),
                     dive_model::Message::Print(_) => None,
@@ -1441,6 +1476,11 @@ pub(in crate::symbolic) struct Applies {
     /// It is `symbolic-path`, which reports no counts that a reduction would
     /// change: with a property it searches the states without `SYMMETRY`.
     pub(in crate::symbolic) unreduced: bool,
+    /// It takes the steps of `Next` from the initial states, as TLC does, so
+    /// `[][Next]_v` may leave a variable out of `v`. An inductive proof is
+    /// about the formula, which then lets that variable take any value while
+    /// `v` keeps its own, and refuses it.
+    pub(in crate::symbolic) steps_of_next: bool,
 }
 
 /// [`export_revision`], for a caller that also [`Applies`] what the engines
