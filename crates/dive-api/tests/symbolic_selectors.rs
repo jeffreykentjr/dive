@@ -22,6 +22,9 @@ fn a_selected_part_is_read_as_its_expression() {
         ("SelectedAction", "ByLabel"),
         ("SelectedAction", "ByNumber"),
         ("SelectedAction", "Mutant"),
+        ("SelectedGuard", "Implied"),
+        ("SelectedGuard", "Either"),
+        ("SelectedGuard", "Mutant"),
         ("SelectedInvariant", "Holds"),
         ("SelectedInvariant", "Broken"),
     ] {

@@ -15,10 +15,19 @@ use dive_api::symbolic::{
     self, CheckRequest, ExitStatus, Outcome, PathReceipt, ProofKey, Strategy,
 };
 
-/// Checks `case`, a configuration of the corpus, with `symbolic`,
-/// `compiled` and `symbolic-path`: TLC's exit code and distinct states, and for a violation
-/// a trace that independent replay accepts.
+/// Checks a configuration of the corpus with `symbolic`, `compiled` and
+/// `symbolic-path`: TLC's exit code and distinct states, and for a violation a
+/// trace that independent replay accepts.
 fn agrees(corpus: &str, model: &str, config: &str) {
+    let path = format!("conformance/corpus/{corpus}/specifications/{model}/{model}.tla");
+    let module = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(path);
+    agrees_as(&module, corpus, model, config);
+}
+
+/// [`agrees`] for `module`, another way to write the corpus model.
+fn agrees_as(module: &Path, corpus: &str, model: &str, config: &str) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance");
     let case = format!("{corpus}/specifications/{model}/{config}.cfg");
     let file = root.join(format!("golden/tlc-2026.10.06.014338/{case}.json"));
@@ -26,7 +35,6 @@ fn agrees(corpus: &str, model: &str, config: &str) {
         serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
     let golden = &golden["result"];
     let config = root.join("corpus").join(&case);
-    let module = config.with_file_name(format!("{model}.tla"));
     for strategy in [
         Strategy::Symbolic,
         Strategy::compiled(1),
@@ -34,7 +42,7 @@ fn agrees(corpus: &str, model: &str, config: &str) {
     ] {
         let counted = !matches!(strategy, Strategy::SymbolicPath { .. });
         let at = format!("{case} {}", strategy.name());
-        let mut request = CheckRequest::new(module.clone(), config.clone(), strategy);
+        let mut request = CheckRequest::new(module.to_path_buf(), config.clone(), strategy);
         request.proof_key = ProofKey::None;
         let mut exit = ExitStatus::default();
         let mut last = None;
@@ -76,6 +84,26 @@ fn a_property_is_checked_under_every_assumption() {
     ] {
         agrees("symbolic-assumptions", "Settle", config);
     }
+}
+
+/// `Init` written out in the specification is not the next-state relation, and
+/// `[][Next]_vars` after it is not an assumption.
+#[test]
+fn an_initial_predicate_written_out_is_not_an_assumption() {
+    let source = include_str!(
+        "../../../conformance/corpus/symbolic-assumptions/specifications/Settle/Settle.tla"
+    );
+    let named = "Base == Init /\\ [][Next]_vars";
+    let written = "Base == x = 0 /\\ y = 0 /\\ [][Next]_vars";
+    assert_eq!(source.matches(named).count(), 1);
+    let directory = std::env::temp_dir().join(format!("dive-assumptions-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let module = directory.join("Settle.tla");
+    std::fs::write(&module, source.replace(named, written)).unwrap();
+    for config in ["Settled", "Unsettled"] {
+        agrees_as(&module, "symbolic-assumptions", "Settle", config);
+    }
+    std::fs::remove_dir_all(&directory).unwrap();
 }
 
 /// `P'` in an action is one test of the next state.
