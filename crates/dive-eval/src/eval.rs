@@ -3416,12 +3416,6 @@ impl Core {
         if let Some(v) = f.materialized.get(self.expression_cache()) {
             return self.select(&Ev::V(v), arg);
         }
-        if f.arity() != 1 || f.bounds[0].tuple {
-            return Err(EvalError::unsupported(
-                "EXCEPT on a lazy function of several arguments",
-            ));
-        }
-        let b = &f.bounds[0];
         let mut rest: Vec<Except> = Vec::new();
         for ex in f.excepts.iter().rev() {
             if tlc::equals(ex.current(), arg, self.ctx)? {
@@ -3436,11 +3430,9 @@ impl Core {
                 rest.push(ex.advanced());
             }
         }
-        if !self.member(arg, &b.domain)? {
+        let Some(mut env) = self.entry_env(f, arg)? else {
             return Ok(None);
-        }
-        let mut env = f.body_env();
-        env.bind(b.slots[0], Sv::Val(arg.clone()));
+        };
         let _g = self.enter(f.node)?;
         let mut v = self.eval(&mut env, &f.st, f.body)?;
         rest.reverse();
@@ -3448,6 +3440,35 @@ impl Core {
             v = self.take_except_ev(v, &r.path[r.idx..], r.value.clone())?;
         }
         Ok(Some(v))
+    }
+
+    /// The environment of `f`'s body at the entry `arg`, or `None` outside
+    /// the domain. A function of several arguments is applied to their tuple.
+    fn entry_env(self: &Arc<Self>, f: &Arc<LazyFcn>, arg: &Value) -> Result<Option<Env>> {
+        let arguments = match arg {
+            _ if f.arity() == 1 => std::slice::from_ref(arg),
+            Value::Fcn(t) => match t.as_tuple() {
+                Some(items) if items.len() == f.arity() => items,
+                _ => return Ok(None),
+            },
+            _ => return Ok(None),
+        };
+        let mut env = f.body_env();
+        let mut arguments = arguments.iter();
+        for b in &f.bounds {
+            let groups = if b.tuple { 1 } else { b.slots.len() };
+            for (j, x) in arguments.by_ref().take(groups).enumerate() {
+                if !self.member(x, &b.domain)? {
+                    return Ok(None);
+                }
+                if b.tuple {
+                    self.bind_one(&mut env, &b.slots, true, x, f.node)?;
+                } else {
+                    env.bind(b.slots[j], Sv::Val(x.clone()));
+                }
+            }
+        }
+        Ok(Some(env))
     }
 
     /// The fields `path` (innermost last) of `e`, without computing the
@@ -3653,7 +3674,12 @@ impl Core {
     }
 
     /// `takeExcept` along a path whose every step exists.
-    fn take_except_ev(self: &Arc<Self>, base: Ev, path: &[Value], new: Ev) -> Result<Ev> {
+    pub(crate) fn take_except_ev(
+        self: &Arc<Self>,
+        base: Ev,
+        path: &[Value],
+        new: Ev,
+    ) -> Result<Ev> {
         if path.is_empty() {
             return Ok(new);
         }

@@ -362,7 +362,7 @@ fn a_conjunction_answers_alike_in_every_grouping() -> Result<(), Box<dyn std::er
 /// violations whose replay needs the run's own settings, and ones the
 /// validator cannot decide. Auto runs Core on each, because the body declares
 /// no layout or because replay cannot confirm what the finite strategy found.
-const REPLAYS: [(&str, &str, &str, i32, i32, &str); 8] = [
+const REPLAYS: [(&str, &str, &str, i32, i32, &str); 7] = [
     (
         "level-constant",
         "CONSTANT C\nD == TLCGet(\"level\") > 0\nInit == x = 0\nNext == C /\\ x' = (x + 1) % 3\nSmall == x < 2",
@@ -398,22 +398,14 @@ const REPLAYS: [(&str, &str, &str, i32, i32, &str); 8] = [
         255,
         "undecided",
     ),
-    // #2586: the replay refuses an EXCEPT function applied as an action.
-    (
-        "applied-except",
-        "TypeOK == x \\in 0..2\nInit == x = 1\nNext == x' = x /\\ [[k \\in 0..1 |-> x < 2] EXCEPT ![x] = FALSE][x]",
-        "INVARIANT TypeOK",
-        11,
-        11,
-        "undecided",
-    ),
+    // #2586: an EXCEPT function applied as an action.
     (
         "applied-except-in-enabled",
         "TypeOK == x \\in 0..2\nInit == x \\in 0..1\nNext == x' = 1 - x\nInv == ENABLED (x' = 1 - x /\\ [[k \\in {0, 1} |-> x < 2] EXCEPT ![x] = x = 0][x]) \\/ x = 0",
         "INVARIANTS TypeOK Inv",
         12,
         12,
-        "undecided",
+        "valid",
     ),
     // D-083: f[3] has no value, and the finite strategy does not read it.
     (
@@ -509,7 +501,7 @@ fn a_string_that_reads_like_a_bug_changes_nothing() -> Result<(), Box<dyn std::e
             "INVARIANT TypeOK",
         ),
         (
-            "undecided",
+            "applied-except",
             "TypeOK == x \\in 0..2\nInit == x = 1\nNext == x' = x /\\ [[k \\in 0..1 |-> IF k = 5 THEN Assert(FALSE, \"@\") ELSE x < 2] EXCEPT ![x] = FALSE][x]"
                 .to_owned(),
             "INVARIANT TypeOK",
