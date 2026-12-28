@@ -75,6 +75,11 @@ fn no_value(report: &crate::trace::Report) -> Option<String> {
         Validation::Invalid(failure) if failure.detail.starts_with("evaluating ") => {
             Some(failure.detail.clone())
         }
+        Validation::Unsupported(reason)
+            if reason.starts_with(dive_trace::LAZY_ELEMENTS_UNSUPPORTED) =>
+        {
+            Some(reason.clone())
+        }
         Validation::Unsupported(reason) if reason == dive_trace::DEADLOCK_UNSUPPORTED => report
             .notes
             .iter()

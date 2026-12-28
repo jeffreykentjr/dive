@@ -127,8 +127,9 @@ pub use session::Session;
 pub use trace::{ShapeError, ShiftClosure, State, Trace, variables};
 pub use validate::{
     COMPOSITION_UNSUPPORTED, Check, DEADLOCK_UNSUPPORTED, DRAWN_DEADLOCK_UNSUPPORTED, Failure,
-    RANDOM_UNSUPPORTED, REGISTERS_UNSUPPORTED, RUNTIME_NAMES_UNSUPPORTED, Report, Validation,
-    ValidationProgress, ValidationRunError, reports_bug, validate, validate_controlled,
+    LAZY_ELEMENTS_UNSUPPORTED, RANDOM_UNSUPPORTED, REGISTERS_UNSUPPORTED,
+    RUNTIME_NAMES_UNSUPPORTED, Report, Validation, ValidationProgress, ValidationRunError,
+    reports_bug, validate, validate_controlled,
 };
 
 /// Reads a document in either format against `model` and validates it.

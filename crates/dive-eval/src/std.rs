@@ -627,7 +627,7 @@ impl Core {
                     let n = hi.sub(lo, IntMode::Big)?.add(&Int::ONE, IntMode::Big)?;
                     return Ok(Value::int(n));
                 }
-                let n = set.size(self.ctx)?;
+                let n = self.compared(&[s], set.size(self.ctx).map_err(EvalError::from))?;
                 Ok(Value::int(Int::from(n)))
             }
             StdOp::FiniteSetsIsFiniteSet => self.is_finite_set(v(0)?).map(Value::Bool),
@@ -1377,7 +1377,7 @@ impl Core {
                     return Ok(false);
                 }
                 let Value::Set(rs) = r else { return Ok(false) };
-                self.counted(rs, rs.size(self.ctx))? == 1
+                self.counted(r, rs.size(self.ctx))? == 1
             }
             SetKind::RcdSet | SetKind::Product => {
                 let mut all = true;
@@ -1402,60 +1402,67 @@ impl Core {
     }
 
     /// An answer that had to compare the elements of `set`. TLC may never
-    /// compare those of a lazy set operation, in `set` or in a set it is built
-    /// from, so its comparison error is a refusal here. An open equality stays
-    /// one: the judgment is then run under each reading (ADR 0172).
-    fn counted<T>(&self, set: &Set, answer: dive_value::Result<T>) -> Result<T> {
-        match answer.map_err(EvalError::from) {
-            Err(error)
-                if error.is_eval()
-                    && !crate::eq3::is_open(&error)
-                    && self.holds_lazy_operation(set)? =>
-            {
-                Err(EvalError::unsupported(
-                    "IsFiniteSet of a lazily evaluated set",
-                ))
-            }
+    /// compare those of a lazy set it holds, so an error in doing so is a
+    /// refusal here ([`Self::compared`]).
+    fn counted<T>(&self, set: &Value, answer: dive_value::Result<T>) -> Result<T> {
+        match self.compared(&[set], answer.map_err(EvalError::from)) {
+            Err(error) if error.is_in_lazy_elements() => Err(EvalError::unsupported(
+                "IsFiniteSet of a lazily evaluated set",
+            )),
             answer => answer,
         }
     }
 
-    /// Whether `set` is a lazy set operation or is built from one, as
-    /// `SUBSET (A \cap B)` and `{A \cap B, C}` are.
-    fn holds_lazy_operation(&self, set: &Set) -> Result<bool> {
-        self.loop_work()?;
-        if crate::lazy::set_op(set).is_some() {
-            return Ok(true);
+    /// The answer of a comparison of `values` or of their elements. An error
+    /// is marked ([`EvalError::is_in_lazy_elements`]) when a value holds a lazy
+    /// set. An open equality is not: the judgment is then run under each
+    /// reading (ADR 0172).
+    pub(crate) fn compared<T>(&self, values: &[&Value], answer: Result<T>) -> Result<T> {
+        let error = match answer {
+            Err(error) if error.is_eval() => error,
+            answer => return answer,
+        };
+        if crate::eq3::is_open(&error) {
+            return Err(error.in_lazy_elements(false));
         }
-        for (_, part) in self.finiteness_components(set)? {
-            if self.reads_lazy_operation(&part)? {
-                return Ok(true);
-            }
+        let mut lazy = error.is_in_lazy_elements();
+        for value in values {
+            lazy = lazy || self.holds_lazy_set(value)?;
         }
-        for element in set.stored_elements().unwrap_or_default() {
-            if self.reads_lazy_operation(element)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        Err(error.in_lazy_elements(lazy))
     }
 
-    /// [`Self::holds_lazy_operation`] of a value: a set, or a tuple, record
-    /// or function that holds one.
-    fn reads_lazy_operation(&self, value: &Value) -> Result<bool> {
+    /// Whether `value` is a lazy set operation or filter, or is built from
+    /// one, as `SUBSET (A \cap B)`, `{A \cap B, C}` and a function on
+    /// `{A \cap B}` are.
+    fn holds_lazy_set(&self, value: &Value) -> Result<bool> {
+        self.loop_work()?;
         match value {
-            Value::Set(set) => self.holds_lazy_operation(set),
-            Value::Fcn(function) => {
-                self.loop_work()?;
-                for held in function.values() {
-                    if self.reads_lazy_operation(held)? {
+            Value::Set(set) => {
+                if set.kind() == SetKind::Deferred && crate::tla_cmp::unbuilt_raw(set).is_none() {
+                    return Ok(true);
+                }
+                for (_, part) in set.components() {
+                    if self.holds_lazy_set(&part)? {
                         return Ok(true);
                     }
                 }
-                Ok(false)
+                for element in set.stored_elements().unwrap_or_default() {
+                    if self.holds_lazy_set(element)? {
+                        return Ok(true);
+                    }
+                }
             }
-            _ => Ok(false),
+            Value::Fcn(function) => {
+                for (key, held) in function.iter() {
+                    if self.holds_lazy_set(&key)? || self.holds_lazy_set(held)? {
+                        return Ok(true);
+                    }
+                }
+            }
+            _ => {}
         }
+        Ok(false)
     }
 
     /// Compound `Value.isEmpty` demand made by `IsFiniteSet`, after a true
@@ -1505,7 +1512,7 @@ impl Core {
         }
         let empty = tlc::is_empty(value, self.ctx);
         match value {
-            Value::Set(set) => self.counted(set, empty),
+            Value::Set(_) => self.counted(value, empty),
             _ => Ok(empty?),
         }
     }

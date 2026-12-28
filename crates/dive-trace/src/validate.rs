@@ -223,6 +223,11 @@ impl std::error::Error for ValidationRunError {}
 /// The reason given for a deadlock ending whose `ENABLED` cannot be decided.
 pub const DEADLOCK_UNSUPPORTED: &str = "deadlock: ENABLED of the next-state relation could not be decided on the last state; every other check passed";
 
+/// How the reason begins when a check fails on the elements of a set that TLC
+/// may never compute, such as `S \cap T` held by another set.
+pub const LAZY_ELEMENTS_UNSUPPORTED: &str =
+    "replay cannot compute the elements of a lazily evaluated set";
+
 /// The reason given when the trace or a check created a name after the
 /// model was bound, under an order where names compare by encounter.
 pub const RUNTIME_NAMES_UNSUPPORTED: &str = "runtime string encounter order: decoding the trace or checking it created a string or model value that was not interned when the model was bound, and its order relative to other names depends on evaluations outside the trace";
@@ -339,7 +344,15 @@ pub(crate) struct Run<'a> {
     /// The simulation trace's number, or -1 ([`Trace::trace_number`]).
     trace_number: i64,
     /// The evaluation error that made the last predicate check fail, if any.
-    raised: Option<dive_eval::Ec>,
+    raised: Option<Raised>,
+}
+
+/// An evaluation error that made a predicate check fail.
+#[derive(Clone, Copy)]
+struct Raised {
+    ec: dive_eval::Ec,
+    /// [`EvalError::is_in_lazy_elements`].
+    lazily: bool,
 }
 
 impl<'a> Run<'a> {
@@ -454,10 +467,20 @@ impl<'a> Run<'a> {
         let claimed = match &trace.ending {
             Ending::Error { ec } => ec.as_deref(),
             Ending::Assertion => Some(dive_eval::Ec::AssertFailed.name()),
+            // TLC computes those elements only where it needs them, so the
+            // error does not refute the trace.
+            _ if self.raised.is_some_and(|raised| raised.lazily)
+                && failure.detail.starts_with("evaluating ") =>
+            {
+                return Ok(Validation::Unsupported(format!(
+                    "{LAZY_ELEMENTS_UNSUPPORTED}: {}",
+                    failure.detail
+                )));
+            }
             _ => return Err(Stop::Invalid(failure)),
         };
         let last = trace.states.len() - 1;
-        let raised = claimed.is_some() && claimed == self.raised.map(dive_eval::Ec::name);
+        let raised = claimed.is_some() && claimed == self.raised.map(|raised| raised.ec.name());
         // TLC evaluates the constraints and the action properties on every
         // successor, and the invariants only on one it has not recorded.
         let mode = match failure.check {
@@ -2421,7 +2444,10 @@ impl<'a> Run<'a> {
             .as_ref()
             .err()
             .filter(|error| error.class() == ErrorClass::Eval)
-            .map(EvalError::ec);
+            .map(|error| Raised {
+                ec: error.ec(),
+                lazily: error.is_in_lazy_elements(),
+            });
         match result {
             Ok(Value::Bool(b)) => Ok(b),
             Ok(v) => Err(invalid(

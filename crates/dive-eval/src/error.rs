@@ -265,6 +265,19 @@ impl ValueMethodFailure {
     }
 }
 
+/// The refusals a caller may retry another way. Typed, so that an unrelated
+/// refusal with the same text never authorizes a retry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refusal {
+    /// A static-analysis binder, which is no runtime value.
+    AnalysisOnly,
+    /// A stored function: a selected field may be asked for without the
+    /// functions stored beside it.
+    StoredFunction,
+    /// Any other error.
+    Other,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Inner {
     class: ErrorClass,
@@ -275,9 +288,7 @@ struct Inner {
     /// override) rather than as a `TLCRuntimeException`.
     eval_exception: bool,
     exception_kind: Option<ExceptionKind>,
-    /// Static-analysis binders are not runtime values. Keep this typed so an
-    /// unrelated refusal with the same text can never authorize lazy retry.
-    analysis_only: bool,
+    refusal: Refusal,
     /// Only the evaluation stack guard sets this. As its error unwinds,
     /// retain which lazy arguments actually demanded the stack.
     depth_path: Option<Vec<(dive_ir::DefId, ExprId)>>,
@@ -287,9 +298,8 @@ struct Inner {
     override_cause: Option<(dive_ir::StdOp, Ec)>,
     value_method: Option<ValueMethodFailure>,
     receiver: Option<dive_value::ReceiverFailure>,
-    /// Typed, as `analysis_only`: only this refusal may ask for a selected
-    /// field without the functions stored beside it.
-    stored_function: bool,
+    /// See [`EvalError::is_in_lazy_elements`].
+    lazy_elements: bool,
 }
 
 const ANALYSIS_ONLY: &str = "analysis-only binder has no runtime value";
@@ -308,13 +318,13 @@ impl EvalError {
             origin: None,
             eval_exception,
             exception_kind: None,
-            analysis_only: false,
+            refusal: Refusal::Other,
             depth_path: None,
             interruption: None,
             override_cause: None,
             value_method: None,
             receiver: None,
-            stored_function: false,
+            lazy_elements: false,
         }))
     }
 
@@ -404,6 +414,7 @@ impl EvalError {
     ) -> Self {
         let mut error = Self::coded(Ec::JavaMethodOverride, message);
         error.0.override_cause = Some((operator, cause.ec()));
+        error.0.lazy_elements = cause.0.lazy_elements;
         error
     }
 
@@ -434,7 +445,7 @@ impl EvalError {
     #[must_use]
     pub fn analysis_only() -> Self {
         let mut error = Self::unsupported(ANALYSIS_ONLY);
-        error.0.analysis_only = true;
+        error.0.refusal = Refusal::AnalysisOnly;
         error
     }
 
@@ -444,13 +455,28 @@ impl EvalError {
         let mut error = Self::unsupported(format!(
             "a lazily evaluated function (TLC's FcnLambdaValue) stored inside another value, which TLC would not compute here (computing it fails: {cause})"
         ));
-        error.0.stored_function = true;
+        error.0.refusal = Refusal::StoredFunction;
         error
     }
 
     /// Whether this is the [`Self::stored_function`] refusal.
     pub(crate) fn is_stored_function(&self) -> bool {
-        self.0.stored_function
+        self.0.refusal == Refusal::StoredFunction
+    }
+
+    /// Records whether the error is one of [`Self::is_in_lazy_elements`].
+    pub(crate) fn in_lazy_elements(mut self, raised: bool) -> Self {
+        self.0.lazy_elements = raised && self.is_eval();
+        self
+    }
+
+    /// Whether the error comes from comparing the elements of a lazy set
+    /// (`S \cap T`, `S \cup T`, `S \ T`, `UNION S` or a filter), or of a value
+    /// that holds one. TLC computes those elements only where it needs them, so
+    /// it may not raise the error at all.
+    #[must_use]
+    pub fn is_in_lazy_elements(&self) -> bool {
+        self.0.lazy_elements
     }
 
     /// Whether this is the [`Self::analysis_only`] refusal: the evaluated
@@ -458,7 +484,7 @@ impl EvalError {
     /// keep such an argument lazy instead of freezing a value.
     #[must_use]
     pub fn is_analysis_only(&self) -> bool {
-        self.0.analysis_only
+        self.0.refusal == Refusal::AnalysisOnly
     }
 
     /// Cooperative host control flow. The driver retains the stop evidence.
