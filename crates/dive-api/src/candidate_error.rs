@@ -343,6 +343,7 @@ pub(super) fn certify_initial_temporal(
             length: Some(1),
             source: dive_trace::Source::Dive,
             properties: Vec::new(),
+            occurrence: None,
             concrete_closure: false,
             shift: None,
             trace_number: None,

@@ -155,12 +155,17 @@ pub fn check_file(request: &Request) -> Result<Report, ApiError> {
             document["path_exists_at_bound"] = json!(false);
             ("executions-too-short", None, 0)
         }
-        ResultKind::Failed(Outcome::Violation { kind, name, .. }) => {
+        ResultKind::Failed(Outcome::Violation {
+            kind,
+            name,
+            occurrence,
+            ..
+        }) => {
             match crate::trace::finite_witness(
                 &source,
                 &run.witness,
                 kind,
-                name.as_deref(),
+                (name.as_deref(), occurrence),
                 &budget.budget,
                 control,
             ) {

@@ -340,6 +340,7 @@ pub fn dfid_file(req: &DfidRequest) -> Result<DfidReport, crate::ApiError> {
     if let Outcome::Violation {
         kind: violation_kind,
         name,
+        occurrence,
         ..
     } = &report.outcome
     {
@@ -347,7 +348,7 @@ pub fn dfid_file(req: &DfidRequest) -> Result<DfidReport, crate::ApiError> {
             &model,
             &report.trace,
             violation_kind,
-            name.as_deref(),
+            (name.as_deref(), *occurrence),
             &run_budget.budget,
             control.clone(),
         ) {

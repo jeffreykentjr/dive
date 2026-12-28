@@ -468,6 +468,9 @@ pub struct CheckResult {
     pub predecessor: PredecessorUsage,
     /// The verdict.
     pub verdict: Verdict,
+    /// Which of the checks that share the verdict's property name failed,
+    /// from 1 in the order checked; `None` when its name is its own.
+    pub occurrence: Option<usize>,
     /// Whether a model error originated during binding or symmetry preparation,
     /// before the engine started. Engine model errors leave this false.
     pub binding_model_error: bool,

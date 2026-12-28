@@ -56,6 +56,14 @@ registers and caches. It then checks:
 - every configured safety obligation along the way, and the claimed ending;
 - for a lasso, the closing edge, the complete property claims and fairness.
 
+Several checks can have one name: `Inv` of two instances of a module, a root
+`INVARIANT Inv` beside an instance's, or the copies of a quantified property.
+An ending with such a name carries `occurrence`, the failing check's position
+among the checks of that name in the order they are checked, from 1:
+`{"kind": "invariant", "name": "Inv", "occurrence": 2}`. The validator checks
+that one. Without the field, as in TLC's own traces, the claim is only that
+the first check to fail at the end has this name.
+
 A lasso found on a `VIEW`'s classes closes on the `VIEW`: the last state's
 successor has the `VIEW` of the state the loop goes back to, but may differ
 in the data the `VIEW` drops. Such a word carries `"closure": "view"`, and its

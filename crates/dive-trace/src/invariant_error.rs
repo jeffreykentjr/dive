@@ -205,7 +205,7 @@ pub(crate) fn stage(
 pub(crate) fn replay(
     model: &Model,
     state: &State,
-    name: &str,
+    (name, occurrence): (&str, Option<usize>),
     ec: &str,
     host: &crate::validate::TraceHost,
     control: Option<&dyn HostControl>,
@@ -222,7 +222,11 @@ pub(crate) fn replay(
     if let Some(refusal) = crate::next_error::preflight(model, true, control)? {
         return Ok((refusal, None));
     }
-    let Some(first) = model.invariants.first().filter(|first| first.name == name) else {
+    let Some(first) = model
+        .invariants
+        .first()
+        .filter(|first| first.name == name && occurrence.is_none_or(|n| n == 1))
+    else {
         return Ok(refused(
             "initial receiver replay requires the first configured invariant",
         ));

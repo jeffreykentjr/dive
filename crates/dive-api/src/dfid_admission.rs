@@ -60,6 +60,9 @@ pub enum Outcome {
         kind: &'static str,
         /// Configured property name.
         name: Option<String>,
+        /// Which of the checks that share `name` failed, from 1 in the order
+        /// checked; `None` when the name is its own.
+        occurrence: Option<usize>,
         /// Pinned TLC deciding code.
         code: u32,
     },

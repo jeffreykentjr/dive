@@ -253,6 +253,9 @@ pub struct Outcome {
     pub ending_draws: Vec<Vec<Handle>>,
     /// Where the search failed ([`Verdict::Failed`]).
     pub failure: Option<Failure>,
+    /// Which check failed, as its index in the plan's invariants, implied
+    /// initial predicates or implied actions (the list the verdict is about).
+    pub violated: Option<usize>,
     /// Whether the run stopped while generating the initial states.
     pub in_init: bool,
     /// Whether the run expanded a level after `Init`.
@@ -577,6 +580,8 @@ struct Explorer<'p> {
     expanded: bool,
     opts: Opts,
     stop: Option<Verdict>,
+    /// [`Outcome::violated`] of `stop`.
+    violated: Option<usize>,
     /// The index of the action being run (`None` for initial predicates).
     action: Option<usize>,
     /// Actual Init action currently generating a candidate.
@@ -900,6 +905,7 @@ impl Explorer<'_> {
                 }
             };
             if !holds {
+                self.violated = Some(i);
                 self.stop = Some(Verdict::InvariantViolated {
                     property: c.name.clone(),
                     initial: self.initial,
@@ -921,6 +927,7 @@ impl Explorer<'_> {
                     }
                 };
                 if !holds {
+                    self.violated = Some(i);
                     self.stop = Some(Verdict::PropertyViolatedInitially {
                         property: c.name.clone(),
                     });
@@ -1066,6 +1073,7 @@ impl Explorer<'_> {
                 }
             };
             if !holds {
+                self.violated = Some(i);
                 self.stop = Some(Verdict::ActionPropertyViolated {
                     property: c.name.clone(),
                 });
@@ -1973,6 +1981,7 @@ fn explore_inner<'p>(
         expanded: false,
         opts: config.opts,
         stop: None,
+        violated: None,
         action: None,
         init_action: None,
         log: PredecessorLog::new(
@@ -2269,6 +2278,7 @@ fn explore_inner<'p>(
         trace,
         ending_draws,
         failure: ex.failure,
+        violated: ex.violated,
         in_init: ex.initial,
         expanded: ex.expanded,
         replayed,

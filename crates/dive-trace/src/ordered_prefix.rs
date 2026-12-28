@@ -44,7 +44,13 @@ pub(crate) fn invariant(
         control,
         |site, error, role, candidate| {
             site == Site::Invariant
-                && role == Some(name.as_str())
+                && role.is_some_and(|at| {
+                    let names = || model.invariants.iter().map(|check| check.name.as_str());
+                    names().nth(at) == Some(name.as_str())
+                        && trace
+                            .occurrence
+                            .is_none_or(|n| dive_model::occurrence(names(), at).unwrap_or(1) == n)
+                })
                 && error.ec().name() == ec
                 && candidate == trace.states.last()
         },
@@ -250,7 +256,7 @@ fn replay(
     trace: &Trace,
     host: &TraceHost,
     control: Option<&dyn HostControl>,
-    matches: impl Fn(Site, &EvalError, Option<&str>, Option<&State>) -> bool,
+    matches: impl Fn(Site, &EvalError, Option<usize>, Option<&State>) -> bool,
 ) -> Result<(Validation, Option<u32>), EvalError> {
     let refuse = |reason| (Validation::Unsupported(reason), None);
     let invariant = matches!(trace.ending, Ending::InvariantError { .. });
@@ -357,12 +363,12 @@ fn replay(
         site,
         error,
         candidate,
-        name,
+        invariant: role,
     } = event
     else {
         return Ok((event_validation(event), None));
     };
-    if !matches(site, &error, name.as_deref(), candidate.as_ref()) {
+    if !matches(site, &error, role, candidate.as_ref()) {
         return Ok((
             invalid(
                 "the first actual terminal error differs in site, role, cause, source or candidate",
@@ -384,9 +390,9 @@ fn replay(
             site,
             error,
             candidate,
-            name,
+            invariant: role,
         } => {
-            if next && !matches(site, &error, name.as_deref(), candidate.as_ref()) {
+            if next && !matches(site, &error, role, candidate.as_ref()) {
                 return Ok((
                     invalid("Next diagnostic differs from the primary source or error"),
                     None,

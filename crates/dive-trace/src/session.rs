@@ -649,7 +649,7 @@ impl Session {
         let replay = crate::invariant_error::replay(
             &model,
             &trace.states[0],
-            name,
+            (name, trace.occurrence),
             ec,
             &host,
             control.as_deref(),

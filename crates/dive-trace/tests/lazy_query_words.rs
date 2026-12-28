@@ -206,6 +206,7 @@ fn check_words(cases: &[(&str, &str, bool)]) {
                 ending: Ending::Invariant("Inv".into()),
                 length: Some(1),
                 properties: Vec::new(),
+                occurrence: None,
                 concrete_closure: false,
                 shift: None,
                 trace_number: None,

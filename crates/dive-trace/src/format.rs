@@ -536,6 +536,13 @@ pub struct TraceDoc {
     pub labels: Vec<Option<Label>>,
     /// What the trace claims, if the document says.
     pub ending: Option<Ending>,
+    /// Which of the model's checks that share the ending's name the claim
+    /// is about, from 1 in the order they are checked (`"occurrence"` in the
+    /// ending, for example `{"kind": "invariant", "name": "Inv",
+    /// "occurrence": 2}`). Two instances of one module give their invariants
+    /// one name. Without it the claim is about the name only: the first
+    /// check that fails at the end has it.
+    pub occurrence: Option<usize>,
     /// The claimed number of states, if the document says.
     pub length: Option<usize>,
     /// The format.
@@ -776,6 +783,7 @@ impl TraceDoc {
             length: None,
             source: Source::Dive,
             properties: Vec::new(),
+            occurrence: None,
             concrete_closure: false,
             shift: None,
             trace_number: None,
@@ -793,7 +801,18 @@ impl TraceDoc {
     /// This document with its ending replaced.
     #[must_use]
     pub fn with_ending(mut self, ending: Ending) -> Self {
+        // The number belongs to the claim it was given with.
+        if self.ending.as_ref() != Some(&ending) {
+            self.occurrence = None;
+        }
         self.ending = Some(ending);
+        self
+    }
+
+    /// This document with [`Self::occurrence`] replaced.
+    #[must_use]
+    pub const fn with_occurrence(mut self, occurrence: Option<usize>) -> Self {
+        self.occurrence = occurrence;
         self
     }
 
@@ -1059,6 +1078,7 @@ impl TraceDoc {
             None | Some(J::Null) => None,
             Some(e) => Some(Ending::from_json(e)?),
         };
+        let occurrence = occurrence_claim(j, ending.as_ref())?;
         check_ending_version(version, ending.as_ref())?;
         let shift = shift_claim(j, version, ending.as_ref())?;
         let length = match j.get("length") {
@@ -1076,6 +1096,7 @@ impl TraceDoc {
             states,
             labels,
             ending,
+            occurrence,
             length,
             source: Source::Dive,
             properties: property_names(j)?,
@@ -1180,6 +1201,7 @@ impl TraceDoc {
             length: None,
             source: Source::Tlc,
             properties: Vec::new(),
+            occurrence: None,
             concrete_closure: false,
             shift: None,
             trace_number: None,
@@ -1247,6 +1269,9 @@ impl TraceDoc {
             "variables": self.variables,
             "ending": self.ending.as_ref().map(Ending::to_json),
         });
+        if let (Some(_), Some(n)) = (&self.ending, self.occurrence) {
+            j["ending"]["occurrence"] = J::from(n);
+        }
         j["states"] = states;
         if let Some(n) = self.length {
             j["length"] = J::from(n);
@@ -1313,6 +1338,28 @@ fn property_names(j: &J) -> Result<Vec<String>, String> {
             strings(Some(names)).ok_or_else(|| "`properties` must be a list of names".into())
         }
     }
+}
+
+/// The ending's `occurrence`: a count from 1, for an ending that names an
+/// invariant or a property.
+fn occurrence_claim(j: &J, ending: Option<&Ending>) -> Result<Option<usize>, String> {
+    let n = match j.get("ending").and_then(|e| e.get("occurrence")) {
+        None | Some(J::Null) => return Ok(None),
+        Some(n) => n,
+    };
+    if !matches!(
+        ending,
+        Some(Ending::Invariant(_) | Ending::Property(_) | Ending::InvariantError { .. })
+    ) {
+        return Err(
+            "`ending.occurrence` needs an ending that names an invariant or a property".into(),
+        );
+    }
+    n.as_u64()
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|n| *n > 0)
+        .map(Some)
+        .ok_or_else(|| "`ending.occurrence` must be a count from 1".into())
 }
 
 /// The document's shift claim, which needs exactly version

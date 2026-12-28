@@ -105,6 +105,7 @@ fn trace(states: &[i64]) -> Trace {
         ending: Ending::Behavior,
         length: None,
         properties: Vec::new(),
+        occurrence: None,
         concrete_closure: false,
         shift: None,
         trace_number: None,

@@ -79,6 +79,46 @@ pub(crate) fn state_text(model: &Model, s: &[Option<Value>]) -> String {
     out
 }
 
+/// Records which check `r`'s verdict is about when several share its name:
+/// `violated` is the failed check's index, and `failure` where an invariant
+/// did not evaluate. The note keeps TLC's name and adds the instance.
+pub(crate) fn identify(
+    model: &Model,
+    r: &mut dive_runtime::CheckResult,
+    violated: Option<usize>,
+    failure: Option<&dive_explore::Failure>,
+) {
+    let (list, what, index) = match (&r.verdict, failure.map(|f| &f.site)) {
+        (Verdict::InvariantViolated { .. }, _) => (&model.invariants, "invariants", violated),
+        (Verdict::PropertyViolatedInitially { .. }, _) => {
+            (&model.implied_inits, "initial predicates", violated)
+        }
+        (Verdict::ActionPropertyViolated { .. }, _) => {
+            (&model.implied_actions, "action properties", violated)
+        }
+        (Verdict::EvaluationError { .. }, Some(Site::Invariant(i))) => {
+            (&model.invariants, "invariants", Some(*i))
+        }
+        _ => return,
+    };
+    let names = || list.iter().map(|check| check.name.as_str());
+    let Some(index) = index else { return };
+    let Some(number) = dive_model::occurrence(names(), index) else {
+        return;
+    };
+    let check = &list[index];
+    let shared = names().filter(|name| *name == check.name).count();
+    let which = check
+        .qualified
+        .as_ref()
+        .map_or_else(String::new, |name| format!(": {name}"));
+    r.occurrence = Some(number);
+    r.notes.push(format!(
+        "{} is number {number} of the {shared} {what} of that name, in the order checked{which}.",
+        check.name
+    ));
+}
+
 /// The check at a site, with its `dive_runtime::ErrorSite`.
 fn check_of(model: &Model, site: Site) -> Option<(&Named, ErrorSite)> {
     match site {

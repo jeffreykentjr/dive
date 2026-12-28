@@ -41,8 +41,32 @@ pub struct Named {
     /// The name: the configuration's name for `INVARIANT` and the
     /// constraints, TLC's derived name for parts of a `PROPERTY`.
     pub name: String,
+    /// The name with the instances it was reached through (`J!Inv`), when
+    /// the configured property reaches it through one: TLC's name leaves
+    /// them out.
+    pub qualified: Option<String>,
     /// The predicate.
     pub pred: Pred,
+}
+
+/// The position, from 1, of entry `index` of a list of checks among the
+/// entries that share its name, or `None` when no other entry does.
+///
+/// Two instances of one module, a root invariant beside an instance's, or a
+/// quantified property give several checks one name, so the name alone does
+/// not say which one failed.
+///
+/// ```
+/// let checks = ["Inv", "Safe", "Inv"];
+/// assert_eq!(dive_model::occurrence(checks, 2), Some(2));
+/// assert_eq!(dive_model::occurrence(checks, 1), None);
+/// ```
+#[must_use]
+pub fn occurrence<'a>(names: impl IntoIterator<Item = &'a str>, index: usize) -> Option<usize> {
+    let names: Vec<&str> = names.into_iter().collect();
+    let name = names.get(index)?;
+    let shared = |list: &[&str]| list.iter().filter(|other| *other == name).count();
+    (shared(&names) > 1).then(|| shared(&names[..=index]))
 }
 
 /// An initial predicate (`getInitStateSpec`).

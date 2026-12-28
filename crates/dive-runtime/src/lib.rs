@@ -149,6 +149,7 @@ pub fn bare(verdict: Verdict, opts: &CheckOptions, ir: &Ir) -> CheckResult {
         seen: None,
         predecessor: crate::PredecessorUsage::default(),
         verdict,
+        occurrence: None,
         binding_model_error: false,
         stats: None,
         tlc_prints_stats: false,

@@ -798,7 +798,7 @@ pub(crate) fn finite_witness(
     model: &SpecModel,
     states: &[dive_eval::next::StateVals],
     kind: &str,
-    name: Option<&str>,
+    (name, occurrence): (Option<&str>, Option<usize>),
     budget: &dive_runtime::budget::Budget,
     control: std::sync::Arc<dyn dive_eval::HostControl>,
 ) -> Result<(TraceDoc, crate::trace::Report), String> {
@@ -826,6 +826,7 @@ pub(crate) fn finite_witness(
     };
     let document = TraceDoc::behavior(objects)?
         .with_ending(ending)
+        .with_occurrence(occurrence)
         .with_java_time(recorded_java_time(model.model()));
     let validation = model
         .validate_mode(&document, control)

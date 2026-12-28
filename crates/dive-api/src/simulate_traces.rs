@@ -26,6 +26,10 @@ pub(crate) struct SimStates<'a> {
     stop: &'a (dyn Fn() -> bool + Sync),
 }
 
+/// What a trace claims of its end, and which of the checks that share the
+/// ending's name it is about ([`TraceDoc::occurrence`]).
+pub(crate) type Claim = (Ending, Option<usize>);
+
 impl<'a> SimStates<'a> {
     pub(crate) fn new(
         model: &'a dive_model::Model,
@@ -56,7 +60,7 @@ impl<'a> SimStates<'a> {
     ///
     /// # Errors
     /// A start-up draw with no JSON form.
-    pub(crate) fn header(&self, ending: Ending) -> Result<TraceDoc, String> {
+    pub(crate) fn header(&self, (ending, occurrence): Claim) -> Result<TraceDoc, String> {
         let ctx = self.model.evaluator.options().ctx;
         let startup = self
             .startup
@@ -66,6 +70,7 @@ impl<'a> SimStates<'a> {
         let mut header = TraceDoc::behavior(Vec::new())
             .unwrap_or_else(|_| unreachable!("an empty behavior is a document"))
             .with_ending(ending)
+            .with_occurrence(occurrence)
             .with_startup_draws(startup)
             .with_java_time(crate::trace::recorded_java_time(self.model))
             // TLC's simulator reads a state's position as its level.
@@ -225,34 +230,46 @@ fn values_at(
 /// How `trace`, number `number` of the report, ends under the run's
 /// `outcome`: a trace that decided nothing is a `terminal` word when it
 /// stopped at a state with no admitted successor, else a `behavior`.
-pub(crate) fn ending(outcome: &Outcome, number: usize, trace: &dive_sim::Trace) -> Ending {
+pub(crate) fn ending(outcome: &Outcome, number: usize, trace: &dive_sim::Trace) -> Claim {
     match outcome {
         _ if trace.temporal.is_some() => deciding_ending(outcome, trace),
         Outcome::Violation {
             trace: deciding, ..
         } if *deciding == number => deciding_ending(outcome, trace),
-        _ if trace.terminal => Ending::Terminal,
-        _ => Ending::Behavior,
+        _ if trace.terminal => (Ending::Terminal, None),
+        _ => (Ending::Behavior, None),
     }
 }
 
 /// How `trace`, which decided `outcome`, ends: its temporal word, its
 /// violation, or a behavior.
-pub(crate) fn deciding_ending(outcome: &Outcome, trace: &dive_sim::Trace) -> Ending {
+pub(crate) fn deciding_ending(outcome: &Outcome, trace: &dive_sim::Trace) -> Claim {
     if let Some((ending, _)) = &trace.temporal {
-        return match ending {
+        let ending = match ending {
             dive_sim::TemporalEnding::Lasso { back_to } => Ending::Lasso { back_to: *back_to },
             dive_sim::TemporalEnding::Stuttering => Ending::Stuttering,
             dive_sim::TemporalEnding::BadPrefix(name) => Ending::BadPrefix(name.clone()),
         };
+        return (ending, None);
     }
     match outcome {
-        Outcome::Violation { kind, name, .. } => match *kind {
-            "invariant" => Ending::Invariant(name.clone().unwrap_or_default()),
-            "property" => Ending::Property(name.clone().unwrap_or_default()),
-            _ => Ending::Deadlock,
+        Outcome::Violation {
+            kind,
+            name,
+            occurrence,
+            ..
+        } => match *kind {
+            "invariant" => (
+                Ending::Invariant(name.clone().unwrap_or_default()),
+                *occurrence,
+            ),
+            "property" => (
+                Ending::Property(name.clone().unwrap_or_default()),
+                *occurrence,
+            ),
+            _ => (Ending::Deadlock, None),
         },
-        _ => Ending::Behavior,
+        _ => (Ending::Behavior, None),
     }
 }
 

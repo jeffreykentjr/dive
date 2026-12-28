@@ -882,6 +882,7 @@ fn validate_row(
         states,
         ending: Ending::Behavior,
         properties: Vec::new(),
+        occurrence: None,
         concrete_closure: false,
         shift: None,
         trace_number: None,

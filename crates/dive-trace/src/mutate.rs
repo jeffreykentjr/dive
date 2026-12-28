@@ -148,6 +148,22 @@ pub fn mutants_with_mode(model: &Model, trace: &Trace, mode: ControlMode) -> Vec
     }
     let names =
         |list: &[dive_model::Named]| list.iter().map(|x| x.name.clone()).collect::<Vec<_>>();
+    let checks = match &trace.ending {
+        Ending::Property(_) if n == 1 => &model.implied_inits,
+        Ending::Property(_) => &model.implied_actions,
+        _ => &model.invariants,
+    };
+    // The same claim about each other check that shares its name.
+    if let (Some(claimed), Ending::Invariant(p) | Ending::Property(p)) =
+        (trace.occurrence, &trace.ending)
+    {
+        let shared = checks.iter().filter(|check| check.name == *p).count();
+        for other in (1..=shared + 1).filter(|&other| other != claimed) {
+            let mut t = base.clone();
+            t.occurrence = Some(other);
+            push(format!("claim-{p}-number-{other}"), t);
+        }
+    }
     let claims: Vec<Ending> = match &trace.ending {
         Ending::InvariantError { name, ec } => names(&model.invariants)
             .into_iter()
@@ -205,6 +221,7 @@ pub fn mutants_with_mode(model: &Model, trace: &Trace, mode: ControlMode) -> Vec
             format!("claim-{label}"),
             Trace {
                 ending: c,
+                occurrence: None,
                 ..base.clone()
             },
         );

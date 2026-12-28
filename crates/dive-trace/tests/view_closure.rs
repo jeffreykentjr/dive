@@ -80,6 +80,7 @@ fn word(model: &dive_model::Model, values: &[(i64, i64)], property: &str) -> Tra
         states,
         ending: Ending::Lasso { back_to: 0 },
         properties: vec![property.into()],
+        occurrence: None,
         concrete_closure: false,
         view_closure: true,
         shift: None,

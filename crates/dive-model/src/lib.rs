@@ -101,7 +101,7 @@ pub use bind::{BindOptions, HANOI_BITS_CLASS_SHA256, local_java_class_digests};
 pub use control::ControlledBindError;
 pub use error::{BindError, Ec, ErrorKind, Failure, Message};
 pub use java_time::reads_java_time;
-pub use model::{Init, Model, Named, Pred, Settings, Unsupported, UnsupportedKind};
+pub use model::{Init, Model, Named, Pred, Settings, Unsupported, UnsupportedKind, occurrence};
 pub use randomness::transformed_randomness;
 pub use reach::TLC_CDOT;
 pub use symmetry::{SymmetryLiveness, SymmetryLivenessResolution};

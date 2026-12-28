@@ -86,6 +86,7 @@ pub(crate) fn result(verdict: Verdict, opts: &CheckOptions, ir: &Ir) -> CheckRes
         frontier: dive_runtime::FrontierUsage::default(),
         predecessor: dive_runtime::PredecessorUsage::default(),
         verdict,
+        occurrence: None,
         binding_model_error: false,
         stats: None,
         tlc_prints_stats: false,
@@ -1741,6 +1742,7 @@ pub(crate) fn safety_result(
     }
     let prints = !in_init || matches!(verdict, Verdict::EvaluationError { .. });
     let mut r = searched_result(verdict);
+    crate::core_ending::identify(model, &mut r, out.violated, out.failure.as_ref());
     r.predecessor = dive_runtime::PredecessorUsage {
         storage: out.metrics.storage.predecessor,
         failures: out.metrics.storage.predecessor_failures.clone(),
