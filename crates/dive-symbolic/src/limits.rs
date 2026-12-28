@@ -45,6 +45,10 @@ pub const ALTERNATIVES: usize = 16_384;
 /// The default of [`Limits::large_values`].
 pub const LARGE_VALUES: u64 = 1 << 25;
 
+/// The units one binding of a binder with too many of them costs: its scope,
+/// its guard and the reading of its body.
+const BINDING_UNITS: u64 = 32;
+
 /// The units one alternative of a layout field with too many of them costs
 /// each time the layout grows, since the check starts again over it. A check
 /// can pay for 1024 of them, over all its growths.
@@ -198,9 +202,11 @@ pub struct Limits {
     pub initial_predicate_above: usize,
     /// What values with more than [`ALTERNATIVES`] alternatives may cost, all
     /// together, in one check: a unit for each combination tried and for each
-    /// component of an alternative kept. Inferred layout fields
-    /// with more than [`FIELD_LIMIT`](crate::property::infer::FIELD_LIMIT)
-    /// alternatives draw on it too. With zero there are none.
+    /// component of an alternative kept. Binders with more than
+    /// [`BINDING_LIMIT`](crate::eval::core::BINDING_LIMIT) bindings and inferred
+    /// layout fields with more than
+    /// [`FIELD_LIMIT`](crate::property::infer::FIELD_LIMIT) alternatives draw on
+    /// it too. With zero there are none.
     pub large_values: u64,
     /// The units used, shared by clones.
     large_used: Arc<AtomicU64>,
@@ -326,6 +332,23 @@ impl Limits {
     /// budget; a stop once the check is canceled.
     pub(crate) fn large_value(&self, units: usize, too_many: &str) -> Result<(), Error> {
         self.spend(u64::try_from(units).unwrap_or(u64::MAX), too_many)
+    }
+
+    /// Counts the `total` bindings of one binder, which cost nothing up to
+    /// [`BINDING_LIMIT`](crate::eval::core::BINDING_LIMIT).
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Limits::large_value`].
+    pub(crate) fn bindings(&self, total: u128) -> Result<(), Error> {
+        if total <= crate::eval::core::BINDING_LIMIT {
+            return Ok(());
+        }
+        let total = u64::try_from(total).unwrap_or(u64::MAX);
+        self.spend(
+            total.saturating_mul(BINDING_UNITS),
+            "quantifier exceeds 100000 bindings",
+        )
     }
 
     /// Counts the growth of an inferred layout field to `alternatives`, which

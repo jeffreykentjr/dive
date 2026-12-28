@@ -553,7 +553,7 @@ NEXT Next
 INVARIANT TypeInvariant
 '''
 
-# More than 100000 bindings.
+# More than 100000 bindings, which draw on the budget for larger values.
 [[entry]]
 id = "assume-bindings"
 kind = "source"

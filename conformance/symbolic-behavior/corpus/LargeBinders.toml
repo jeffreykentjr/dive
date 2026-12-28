@@ -1,0 +1,52 @@
+# Quantifiers with more than 100000 bindings, and a broken
+# twin.
+
+# 132651 bindings, evaluated in four states.
+[[entry]]
+id = "large-binder"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x < 3 /\ x' = x + 1
+Safe == \A a, b, c \in 0..50 : a + b + c + x <= 153
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeInvariant Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# The last binding is unsafe in the last state.
+[[entry]]
+id = "large-binder-broken"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+TypeInvariant == x \in 0..3
+Init == x = 0
+Next == x < 3 /\ x' = x + 1
+Safe == \A a, b, c \in 0..50 : a + b + c + x <= 152
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeInvariant Safe
+CHECK_DEADLOCK FALSE
+'''

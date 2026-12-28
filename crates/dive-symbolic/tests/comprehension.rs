@@ -448,7 +448,11 @@ fn an_unbounded_filter_is_refused() -> Outcome<()> {
 
 #[test]
 fn a_filter_over_too_many_bindings_is_refused() -> Outcome<()> {
-    with_defs("Filter == {v \\in x : TRUE}\nMap == {v : v \\in x}", |cx| {
+    let doc = document(lower(&module(
+        "Filter == {v \\in x : TRUE}\nMap == {v : v \\in x}",
+    ))?)?;
+    let limits = Limits::default().with_large_values(32 * 100_001 - 1);
+    with_limits(&doc, &Base, 2, &limits, |cx| {
         cx.model.reading_init = false;
         let truth = cx.manager.constant(true);
         let domain = Members::new(
@@ -459,7 +463,7 @@ fn a_filter_over_too_many_bindings_is_refused() -> Outcome<()> {
         for name in ["Filter", "Map"] {
             assert_eq!(
                 refusal(value(cx, name))?,
-                "quantifier exceeds 100000 bindings",
+                "quantifier exceeds 100000 bindings and the budget for larger values",
                 "{name}"
             );
         }
@@ -799,24 +803,29 @@ fn bind_wide(cx: &mut Cx<'_>, size: i64) {
 }
 
 /// The shortcut costs `2n` bindings where the general quantifier costs
-/// `n^2`, and the limit applies to that cost.
+/// `n^2`, and past 100000 the budget is charged for that cost.
 #[test]
 fn the_shortcut_limit_is_on_two_scans() -> Outcome<()> {
     let doc = document(lower(PAIR_TRUTH)?)?;
-    let limit = "quantifier exceeds 100000 bindings";
+    let limit = "quantifier exceeds 100000 bindings and the budget for larger values";
     // 400^2 = 160000 pairs, 800 scanned entries.
-    with_doc(&doc, &Cartesian, 0, |cx| {
+    let limits = Limits::default().with_large_values(32 * 160_000 - 1);
+    with_limits(&doc, &Cartesian, 0, &limits, |cx| {
         bind_wide(cx, 400);
         assert_eq!(refusal(value(cx, "Separate"))?, limit);
         Ok(())
     })?;
-    with_doc(&doc, &Base, 0, |cx| {
+    let limits = Limits::default().with_large_values(32 * 100_002);
+    with_limits(&doc, &Base, 0, &limits, |cx| {
         bind_wide(cx, 400);
         assert!(truth(cx, "Separate")?);
-        // 2 * 50000 is the limit itself.
+        // 2 * 50000 bindings cost nothing.
         bind_wide(cx, 50_000);
         assert!(truth(cx, "Separate")?);
+        assert_eq!(cx.limits.large_values_used(), 0);
         bind_wide(cx, 50_001);
+        assert!(truth(cx, "Separate")?);
+        assert_eq!(cx.limits.large_values_used(), 32 * 100_002);
         assert_eq!(refusal(value(cx, "Separate"))?, limit);
         Ok(())
     })
@@ -827,12 +836,13 @@ fn the_shortcut_limit_is_on_two_scans() -> Outcome<()> {
 #[test]
 fn the_shortcut_is_not_tried_while_init_is_read() -> Outcome<()> {
     let doc = document(lower(PAIR_TRUTH)?)?;
-    with_doc(&doc, &Base, 0, |cx| {
+    let limits = Limits::default().with_large_values(32 * 160_000 - 1);
+    with_limits(&doc, &Base, 0, &limits, |cx| {
         bind_wide(cx, 400);
         cx.model.reading_init = true;
         assert_eq!(
             refusal(value(cx, "Separate"))?,
-            "quantifier exceeds 100000 bindings"
+            "quantifier exceeds 100000 bindings and the budget for larger values"
         );
         Ok(())
     })
