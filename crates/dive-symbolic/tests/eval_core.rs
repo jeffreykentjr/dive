@@ -1241,6 +1241,18 @@ fn a_specification_is_init_and_a_stuttering_next() -> Outcome<()> {
             "",
         ),
         (r"Init /\ [][Next]_vars /\ Fair", "Fair == WF_vars(x' = y)"),
+        // State predicates join the document's `Init`.
+        (r"x = 0 /\ (Init /\ [][Next]_vars)", ""),
+        (r"(Init /\ [][Next]_vars) /\ x = 0", ""),
+        (r"Init /\ ([][Next]_vars /\ WF_vars(x' = y))", ""),
+        (
+            r"TRUE /\ Whole",
+            r"Whole == Init /\ [][Next]_vars /\ WF_vars(x' = y)",
+        ),
+        (
+            "\n /\\ Init\n /\\ x = 0\n /\\ [][Next]_vars\n /\\ y = 0",
+            "",
+        ),
     ] {
         assert_eq!(check(spec, extra)?, Ok(()), "{spec}");
     }
@@ -1263,6 +1275,21 @@ fn a_specification_is_init_and_a_stuttering_next() -> Outcome<()> {
         (r"Init", "", "expected Init and a stuttering Next action"),
         (r"Init /\ Next", "", "expected always-action specification"),
         (r"Init /\ []Init", "", "unsupported stuttering action"),
+        (
+            r"x = 0 /\ (Init /\ []Init)",
+            "",
+            "unsupported stuttering action",
+        ),
+        (
+            r"x = 0 /\ x' = y",
+            "",
+            "expected always-action specification",
+        ),
+        (
+            "\n /\\ [][Next]_vars",
+            "",
+            "expected Init and a stuttering Next action",
+        ),
         (
             r"Init /\ [][Other]_vars",
             "Other == x' = x /\\ y' = y",

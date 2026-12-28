@@ -1425,3 +1425,11 @@ id = "symbolic-recursive-functions"
 path = "conformance/corpus/symbolic-recursive-functions"
 license = "MIT"
 layout = "examples-manifest"
+
+# State predicates beside `Init` in a `SPECIFICATION`, in the symbolic
+# strategies.
+[[corpus]]
+id = "symbolic-extra-init"
+path = "conformance/corpus/symbolic-extra-init"
+license = "MIT"
+layout = "examples-manifest"
