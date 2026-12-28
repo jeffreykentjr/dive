@@ -11,9 +11,9 @@
 //! A bound variable of a quantifier, a set or a function is a value, the
 //! same inside the query as outside.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use dive_ir::{DefId, DefScope, Expr, ExprId, Level, OpRef};
+use dive_ir::{DefId, DefScope, Expr, ExprId, Ir, Level, OpRef};
 
 use crate::model::{Cx, Env};
 
@@ -42,11 +42,10 @@ pub fn reads_successor(cx: &Cx<'_>, expr: ExprId, env: &Env) -> bool {
         if matches!(node.expr, Expr::Enabled(_)) {
             continue;
         }
-        if node.level >= Level::Action
-            || ir
-                .walked(expr)
-                .is_some_and(|def| ir.def(def).level >= Level::Action)
-        {
+        let successor = |def: DefId| {
+            ir.def(def).level >= Level::Action || cx.model.successor_definitions.contains(&def)
+        };
+        if node.level >= Level::Action || ir.walked(expr).is_some_and(successor) {
             return true;
         }
         // The frame `up` frames out, when it was bound outside `expr`.
@@ -80,7 +79,7 @@ pub fn reads_successor(cx: &Cx<'_>, expr: ExprId, env: &Env) -> bool {
                         continue;
                     };
                     let definition = ir.def(closure.def);
-                    if definition.level >= Level::Action {
+                    if successor(closure.def) {
                         return true;
                     }
                     if let Some(parent) = closure.parent.as_deref() {
@@ -92,7 +91,7 @@ pub fn reads_successor(cx: &Cx<'_>, expr: ExprId, env: &Env) -> bool {
         }
         for def in defs {
             let definition = ir.def(def);
-            if definition.level >= Level::Action {
+            if successor(def) {
                 return true;
             }
             // A top-level body names nothing of this frame; its arguments
@@ -109,4 +108,53 @@ pub fn reads_successor(cx: &Cx<'_>, expr: ExprId, env: &Env) -> bool {
             .for_each_child(|child| pending.push((child, depth, env)));
     }
     false
+}
+
+/// The definitions of `ir` whose bodies name a primed variable outside
+/// `ENABLED`, themselves or through the definitions they use. SANY's level
+/// misses those that do so only as an operand of `*`, which its module
+/// defines without using them.
+#[must_use]
+pub fn successor_definitions(ir: &Ir) -> HashSet<DefId> {
+    let ids = || (0..ir.defs().len()).filter_map(|id| u32::try_from(id).ok().map(DefId));
+    let mut found = HashSet::new();
+    let mut users: HashMap<DefId, Vec<DefId>> = HashMap::new();
+    let mut changed = Vec::new();
+    for id in ids().filter(|&id| ir.def(id).std.is_none()) {
+        let mut seen = HashSet::new();
+        let mut pending = vec![ir.def(id).body];
+        let mut direct = ir.def(id).level >= Level::Action;
+        while let Some(expr) = pending.pop() {
+            let node = ir.node(expr);
+            if matches!(node.expr, Expr::Enabled(_)) || !seen.insert(expr) {
+                continue;
+            }
+            direct |= node.level >= Level::Action;
+            if let Expr::Def(def) = &node.expr {
+                users.entry(*def).or_default().push(id);
+            }
+            if let Expr::Let { defs, .. } = &node.expr {
+                for def in defs {
+                    users.entry(*def).or_default().push(id);
+                }
+            }
+            for op in node.expr.op_refs() {
+                if let OpRef::Def(def) = op {
+                    users.entry(*def).or_default().push(id);
+                }
+            }
+            node.expr.for_each_child(|child| pending.push(child));
+        }
+        if direct && found.insert(id) {
+            changed.push(id);
+        }
+    }
+    while let Some(id) = changed.pop() {
+        for &user in users.get(&id).into_iter().flatten() {
+            if found.insert(user) {
+                changed.push(user);
+            }
+        }
+    }
+    found
 }
