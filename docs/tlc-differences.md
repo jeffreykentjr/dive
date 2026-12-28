@@ -3164,6 +3164,27 @@ from `Init == x = 0`. dive takes no step, in both profiles. TLC gives the right
 answer for `[F EXCEPT ![1] = FALSE][1] = TRUE`. See
 [compat gaps](#compat-gaps).
 
+## D-087: Temporal properties after the whole search
+
+| | |
+|---|---|
+| **Kind** | Which of several violations is reported |
+| **Default** | `--strategy symbolic` and `compiled` report a deadlock, an invariant or an action property that fails anywhere in the model before a temporal property |
+| **TLC behavior** | None; `--compat=tlc` does the same in these strategies |
+| **Status** | default |
+
+```tla
+Init == x = 0
+Next == x < 3 /\ x' = x + 1
+Kept == [](x = 1 => [](x = 1))
+```
+
+**What TLC does.** TLC also checks temporal properties while it searches. The step from 1 to 2 refutes `Kept`, so it stops with exit 12 before it looks for the successors of `x = 3`.
+
+**What dive does.** These strategies look for a temporal violation when they know every reached state. They stop at the deadlock first (exit 11). Fix it, or turn the deadlock check off, and the check reports `Kept`. A model with a violation never passes, and `dive check` without a strategy follows TLC here.
+
+**Reproduce.** `temporal-after-search` `Deadlock.cfg` and `Alone.cfg`.
+
 ## D-088: Actions held in a record or tuple
 
 | | |

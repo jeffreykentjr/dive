@@ -1433,3 +1433,10 @@ id = "symbolic-extra-init"
 path = "conformance/corpus/symbolic-extra-init"
 license = "MIT"
 layout = "examples-manifest"
+
+# A temporal property that fails before a deadlock or invariant violation (D-087).
+[[corpus]]
+id = "temporal-after-search"
+path = "conformance/corpus/temporal-after-search"
+license = "MIT"
+layout = "examples-manifest"

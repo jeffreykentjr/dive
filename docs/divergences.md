@@ -18,6 +18,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Another fault beside a temporal property with no value in some state (D-076) | Stops with the property's evaluation error (255, or 75 when it fails on two initial states) | Core and symbolic checking can report the model's deadlock or violation instead, with a trace that independent replay confirms, and Core a failed `ASSUME` | `--compat=tlc` does the same; a documented gap | changing | default (standing correct-by-default ruling) | `temporal-fault-order` (`FaultDeadlock`, `FaultInvariant`, `FaultProperty`, `FaultInitialInvariant`, `FaultAssumption`); `crates/dive-api/tests/temporal_fault_order.rs`; D-076 |
 | `--property-proof` with `SYMMETRY` (D-075) | Checking one representative per symmetry class can hide an asymmetric invariant violation | The proof and its search for the first failure use the unreduced states | Same under `--compat=tlc` where supported | changing | default (standing correct-by-default ruling) | `symbolic-proof-symmetry`, `crates/dive-api/tests/symbolic_property_others.rs`, [D-075](tlc-differences.md#d-075-property-proofs-check-unreduced-states) |
 | Primed arguments under `ENABLED` in a renamed instance (D-081) | With `INSTANCE M WITH v <- x`, an argument, `LET` value or operator bound outside the `ENABLED` keeps the substitution, so its `v'` and the action's own `v'` are two unknowns and `ENABLED (v' = 0 /\ A)` is true for `A` = `v' = 1` | `ENABLED` binds the instance's own `v'`, also in an argument written in that module. An `ENABLED` over primed variables of two module levels is refused by name if its answer can depend on whether two of them are one variable | `--compat=tlc` keeps TLC's answer | changing | default (standing correct-by-default ruling) | `instance-enabled-argument`; `crates/dive-eval/tests/enabled_instances.rs`; `crates/dive-api/tests/core_free_primes.rs`; D-081 |
+| Temporal properties after the whole search (D-087) | Checks temporal properties during the search too, so a temporal violation can end the check before a deadlock or an invariant violation is reached | The symbolic strategies (`symbolic`, `compiled`) check them once the search has ended without another violation, and report the deadlock, invariant or action property that fails | Same under `--compat=tlc` | permanent | default (standing correct-by-default ruling) | `temporal-after-search` `Deadlock.cfg`; `crates/dive-api/tests/compiled_temporal.rs`; [D-087](tlc-differences.md#d-087-temporal-properties-after-the-whole-search) |
 | Actions held in a record or tuple (D-088) | `ENABLED` or fairness of an action selected from a record, tuple or function, as in `ENABLED ([a |-> A].a)`, stops with an evaluation error, exit 255 | The formula means what it means with the action written in its place | `--compat=tlc` stops as TLC does or refuses by name | changing | default (standing correct-by-default ruling) | `temporal-action-argument`; `crates/dive-api/tests/action_arguments.rs`; [D-088](tlc-differences.md#d-088-actions-held-in-a-record-or-tuple) |
 | Initial function guard errors (D-074) | Diagnostic replay gives 2147 | Core reports 2103 with exit 75 and the original division error | The same under `--compat=tlc` | changing | default (standing owner ruling) | `indexed-init-guard` (`PartialInit/Before`, `PartialInit/Direct`, `PartialInit/Finite`, `PartialInit/EagerUnion`) |
 | A level read through an operator argument (D-086) | A definition that reads `TLCGet("level")` only through an operator argument is evaluated once, at level 1, and keeps that value | The definition is evaluated where it is used, at the level of the state | Same under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `level-operator-argument`; `crates/dive-api/tests/symbolic_substitution.rs`; [D-086](tlc-differences.md#d-086-a-level-read-through-an-operator-argument) |
@@ -2408,6 +2409,17 @@ D-047.
 
 Only the generated count changes, in both profiles. See
 [the user explanation](tlc-differences.md#d-079-a-function-built-inside-a-cached-argument).
+
+## D-087: Temporal properties after the whole search
+
+`symbolic` and `compiled` decide a temporal property on the graph of all
+reached states, so they do not start before the search has ended without a
+violation. TLC also checks the steps found so far. In
+`temporal-after-search`, `Deadlock.cfg` ends with the temporal violation in TLC
+(exit 12) and with the deadlock in these strategies (exit 11). `Alone.cfg` is
+the same model without the deadlock check, where both report the property. A
+model that passes has no violation of either kind. See
+[the user explanation](tlc-differences.md#d-087-temporal-properties-after-the-whole-search).
 
 ## D-088: Actions held in a record or tuple
 
