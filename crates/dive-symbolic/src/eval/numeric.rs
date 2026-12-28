@@ -472,8 +472,8 @@ pub fn numeric(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Value, Erro
         return cardinality(cx, members);
     }
     let name = python_name(op);
-    if op == StdOp::BitsAnd {
-        return bits_and(cx, args);
+    if let Some(bitwise) = Bitwise::of(op) {
+        return bitwise.apply(cx, args, &format!("integer operands for {name}"));
     }
     if op == StdOp::IntegersNeg {
         let [value] = args else {
@@ -618,52 +618,93 @@ fn interval_pair(
     Ok(None)
 }
 
-/// `Bits.And(x, y, n, m)` of the pinned Hanoi class: `x & y` on 32-bit
-/// two's-complement integers. The method takes four integers, so TLC fails
-/// on any other argument, although it reads only the first two.
-fn bits_and(cx: &mut Cx<'_>, args: &[Value]) -> Result<Value, Error> {
-    let [x, y, n, m] = args else {
-        return Err(arity(StdOp::BitsAnd));
+/// A Java method on 32-bit two's-complement integers: the ones of
+/// `CommunityModules`' `Bitwise` and `Bits.And` of the pinned Hanoi class.
+enum Bitwise {
+    /// `And`, `Or` and `Xor` take four integers and read the first two, so
+    /// TLC fails on any other argument.
+    Pair(fn(i32, i32) -> i32),
+    /// `shiftR(n, pos)`.
+    Shift,
+    /// `Not(x)`.
+    Not,
+}
+
+impl Bitwise {
+    fn of(op: StdOp) -> Option<Self> {
+        Some(match op {
+            StdOp::BitsAnd | StdOp::BitwiseAnd => Self::Pair(|x, y| x & y),
+            StdOp::BitwiseOr => Self::Pair(|x, y| x | y),
+            StdOp::BitwiseXor => Self::Pair(|x, y| x ^ y),
+            StdOp::BitwiseShiftR => Self::Shift,
+            StdOp::BitwiseNot => Self::Not,
+            _ => return None,
+        })
+    }
+
+    /// The method on `x` and `y`; `Not` reads only `x`.
+    fn call(&self, x: i32, y: i32) -> i32 {
+        match self {
+            Self::Pair(method) => method(x, y),
+            // `n >>> pos`, whose distance is the low five bits of `pos`.
+            Self::Shift => (x.cast_unsigned() >> (y.cast_unsigned() & 31)).cast_signed(),
+            // `~x & (Integer.MAX_VALUE >> Integer.numberOfLeadingZeros(x) - 1)`.
+            Self::Not => !x & (i32::MAX >> (x.leading_zeros().wrapping_sub(1) & 31)),
+        }
+    }
+
+    fn apply(&self, cx: &mut Cx<'_>, args: &[Value], operands: &str) -> Result<Value, Error> {
+        let arity = match self {
+            Self::Pair(_) => 4,
+            Self::Shift => 2,
+            Self::Not => 1,
+        };
+        require(args.len() == arity, operands)?;
+        let mut ints = Vec::with_capacity(arity);
+        for value in args {
+            ints.push(java_ints(cx, value, operands)?);
+        }
+        let unread = vec![(0, cx.manager.constant(true))];
+        let mut result = Atom::default();
+        for (left, lg) in ints.first().into_iter().flatten() {
+            for (right, rg) in ints.get(1).unwrap_or(&unread) {
+                let guard = cx.manager.and(lg, rg)?;
+                if cx.manager.is_false(&guard) {
+                    continue;
+                }
+                let value = BigInt::from(self.call(*left, *right));
+                let key = ops::integer(&value, cx.model.doc.profile)?;
+                let before = match result.0.get(&key) {
+                    Some(before) => before.clone(),
+                    None => cx.manager.constant(false),
+                };
+                let after = cx.manager.or(&before, &guard)?;
+                result.0.insert(key, after);
+            }
+        }
+        Ok(result.into())
+    }
+}
+
+/// The alternatives of a scalar as Java `int`s, each under its condition.
+fn java_ints(cx: &Cx<'_>, value: &Value, operands: &str) -> Result<Vec<(i32, Bdd)>, Error> {
+    let Value::Atom(atom) = value else {
+        return Err(Error::refusal(operands));
     };
-    let operands = "integer operands for BitsAnd";
-    let mut ints = Vec::with_capacity(4);
-    for value in [x, y, n, m] {
-        let Value::Atom(atom) = value else {
+    let mut alternatives = Vec::with_capacity(atom.0.len());
+    for (key, guard) in atom.0.iter() {
+        if cx.manager.is_false(guard) || key.is_padding() {
+            continue;
+        }
+        let Some(number) = key.as_integer() else {
             return Err(Error::refusal(operands));
         };
-        let mut alternatives = Vec::with_capacity(atom.0.len());
-        for (key, guard) in atom.0.iter() {
-            if cx.manager.is_false(guard) || key.is_padding() {
-                continue;
-            }
-            let Some(number) = key.as_integer() else {
-                return Err(Error::refusal(operands));
-            };
-            let Some(number) = number.to_i32() else {
-                return Err(Error::refusal(ops::OUTSIDE_TLC));
-            };
-            alternatives.push((number, guard.clone()));
-        }
-        ints.push(alternatives);
+        let Some(number) = number.to_i32() else {
+            return Err(Error::refusal(ops::OUTSIDE_TLC));
+        };
+        alternatives.push((number, guard.clone()));
     }
-    let mut result = Atom::default();
-    for (left, lg) in ints.first().into_iter().flatten() {
-        for (right, rg) in ints.get(1).into_iter().flatten() {
-            let guard = cx.manager.and(lg, rg)?;
-            if cx.manager.is_false(&guard) {
-                continue;
-            }
-            let value = BigInt::from(left & right);
-            let key = ops::integer(&value, cx.model.doc.profile)?;
-            let before = match result.0.get(&key) {
-                Some(before) => before.clone(),
-                None => cx.manager.constant(false),
-            };
-            let after = cx.manager.or(&before, &guard)?;
-            result.0.insert(key, after);
-        }
-    }
-    Ok(result.into())
+    Ok(alternatives)
 }
 
 /// `-x` of each alternative of a scalar, spare bit patterns left out.

@@ -1,0 +1,6 @@
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"the Bitwise operators are evaluated","slice":"Bitwise","entries":[
+{"answers":[{"depth":1,"distinct":64,"generated":128,"invariants":["TypeInvariant","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"bitwise-xor","tlc":[{"depth":1,"distinct":64,"generated":128,"verdict":"success"}]},
+{"answers":[{"depth":2,"ending":{"kind":"invariant","name":"Safe"},"length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"bitwise-xor-broken","tlc":[{"depth":2,"distinct":65,"generated":73,"length":2,"property":"Safe","verdict":"safety-violation"}]},
+{"answers":[{"depth":1,"distinct":64,"generated":128,"invariants":["TypeInvariant","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"bitwise-others","tlc":[{"depth":1,"distinct":64,"generated":128,"verdict":"success"}]},
+{"answers":[{"depth":1,"ending":{"kind":"invariant","name":"Safe"},"length":1,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"bitwise-others-broken","tlc":[{"length":1,"property":"Safe","verdict":"safety-violation"}]}
+]}
