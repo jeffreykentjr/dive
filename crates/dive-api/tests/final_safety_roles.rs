@@ -306,11 +306,7 @@ fn genuine_temporal_startup_print_is_not_certified_by_the_validator() -> TestRes
         let stop = core_final::check(source(body), "INIT Init\nNEXT Next\nPROPERTY P\n", &opts)
             .err()
             .ok_or("side effects must remain uncertified by the independent validator")?;
-        refused::assert_refused(
-            &stop.json(),
-            stop.exit_code(),
-            refused::TEMPORAL_VALIDATION_FAILURE_REPORT,
-        );
+        refused::assert_refused(&stop.json(), stop.exit_code(), refused::UNCONFIRMED_WORD);
     }
     Ok(())
 }

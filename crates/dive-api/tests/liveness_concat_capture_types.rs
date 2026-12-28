@@ -92,7 +92,7 @@ fn string_only_native_name_creation_stays_a_named_refusal() {
         refused::assert_refused(
             &report.to_json(),
             report.exit_code(),
-            refused::TEMPORAL_VALIDATION_FAILURE_REPORT,
+            "Sequences!\\o, which can create a string",
         );
     }
 }

@@ -238,7 +238,7 @@ fn pinned_paired_forwarding_controls_keep_full_census_and_reference_refusals() {
                             refused::assert_refused(
                                 &stop.json(),
                                 stop.exit_code(),
-                                refused::TEMPORAL_VALIDATION_FAILURE_REPORT,
+                                "temporal argument inside INSTANCE context",
                             );
                             let bind = if base.profile == dive_eval::Profile::Tlc {
                                 BindOptions::tlc()

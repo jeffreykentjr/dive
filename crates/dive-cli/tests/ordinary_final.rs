@@ -40,8 +40,8 @@ fn actual_ordinary_compat_statuses_and_schema_match_the_selected_backend()
     std::fs::create_dir(&directory)?;
     let spec = Spec(directory);
     let file = spec.0.join("Ordinary.tla");
-    // TLC reports `<>1` as an evaluation error (exit 255); Core does not
-    // build that temporal failure report yet and refuses it by name.
+    // TLC reports `<>1` as an evaluation error (exit 255); Core
+    // refuses, and its message names that error.
     for (property, status) in [("[]<>(x<=2)", 0), ("<>(x=3)", 13), ("<>1", 3)] {
         std::fs::write(
             &file,
@@ -67,9 +67,11 @@ fn actual_ordinary_compat_statuses_and_schema_match_the_selected_backend()
                 assert_eq!(json["counterexample"]["validation"], "valid");
             }
             if status == 3 {
-                assert_eq!(
-                    json["message"],
-                    "a temporal validation failure (core): its report is not implemented on Core"
+                assert!(
+                    json["message"].as_str().is_some_and(|m| m
+                        .contains("TLC expected a boolean value, but did not find one.")
+                        && m.contains(" of module Ordinary")),
+                    "{json}"
                 );
             } else {
                 assert_eq!(json["execution"]["exhausted"], true);

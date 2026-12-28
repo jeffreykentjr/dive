@@ -54,9 +54,11 @@ fn selected_original_action_error_is_refused_and_function_first_has_zero()
         assert_eq!(output.status.code(), Some(status), "{value}");
         assert_eq!(value["exit_code"], status);
         if status == 3 {
-            assert_eq!(
-                value["message"],
-                "a temporal failure (core): its report is not implemented on Core"
+            assert!(
+                value["message"]
+                    .as_str()
+                    .is_some_and(|m| m.contains("Attempted to check equality of record")),
+                "{value}"
             );
         } else {
             assert_eq!(value["verdict"], "success");

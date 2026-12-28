@@ -88,7 +88,7 @@ fn pinned_zero_solution_startup_precedes_assumptions_init_and_invariants() -> Te
                 assert_eq!(actual["output"], serde_json::json!([]), "{at}");
                 assert_core_refusal(
                     &request(name, tlc, refused::Mode::FinalShort, workers),
-                    refused::TEMPORAL_VALIDATION_FAILURE_REPORT,
+                    refused::FINAL_SHORT,
                 )?;
             }
         }

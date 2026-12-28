@@ -1,7 +1,6 @@
 //! A configured user wrapper of a property's constant operator holds on Core,
 //! and a configured native operator target stays a named refusal (the reference
-//! analysis named "configured predicate operator target"; Core refuses the
-//! temporal validation failure's report). These ran
+//! analysis named "configured predicate operator target" and so does Core). These ran
 //! on the retired reference final analysis until #791, with a caller-installed
 //! evaluator host Core does not accept.
 #![allow(clippy::expect_used, clippy::panic, reason = "boundary assertions")]
@@ -39,7 +38,7 @@ fn configured_native_target_is_a_named_refusal() {
         refused::assert_refused(
             &stop.json(),
             stop.exit_code(),
-            refused::TEMPORAL_VALIDATION_FAILURE_REPORT,
+            "configured predicate operator target (at line 8, col 7",
         );
     }
 }

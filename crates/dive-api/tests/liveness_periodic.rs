@@ -133,7 +133,7 @@ fn selected_original_constructor_error_keeps_typed_cause_on_prefix() {
     // typed action error (General); Core refuses that failure report by name.
     let body = "Init == x=[k \\in {\"a\"} |-> 0]\nNext == x'=[a |-> 0] \\/ x'=0\nP == <>[][~(x' = <<0,0>>)]_x";
     let (report, json) = core(body, "PROPERTY P\n", &CheckOptions::tlc(0, 0));
-    refused::assert_refused(&json, report.exit_code(), refused::TEMPORAL_FAILURE_REPORT);
+    refused::assert_refused(&json, report.exit_code(), refused::RECORD_WITH_TUPLE);
 }
 
 #[test]

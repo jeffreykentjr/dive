@@ -191,7 +191,7 @@ fn composed_fairness_is_a_named_refusal() -> TestResult {
     refused::assert_refused(
         &report.to_json(),
         report.exit_code(),
-        refused::TEMPORAL_FAILURE_REPORT,
+        "action composition `A \\cdot B`",
     );
     Ok(())
 }

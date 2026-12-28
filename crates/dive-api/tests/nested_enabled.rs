@@ -135,7 +135,7 @@ fn true_query_guard_preserves_final_selected_target_error_and_function_control()
                 refused::assert_refused(
                     &report.to_json(),
                     report.exit_code(),
-                    refused::TEMPORAL_FAILURE_REPORT,
+                    refused::RECORD_WITH_TUPLE,
                 );
                 continue;
             }

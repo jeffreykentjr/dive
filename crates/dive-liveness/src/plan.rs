@@ -152,18 +152,21 @@ pub struct Source {
 
 impl Source {
     pub(crate) fn new(model: &Model, expr: ExprId) -> Self {
+        // The source position also of a numeral, which the evaluator's
+        // location names by its value, as TLC does.
+        let (origin, location) = model.ir.nodes().get(expr.index()).map_or_else(
+            || {
+                (
+                    Origin::NONE,
+                    format!("unchecked expression reference {}", expr.index()),
+                )
+            },
+            |node| (node.origin, model.ir.location(&node.origin)),
+        );
         Self {
             expr,
-            origin: model
-                .ir
-                .nodes()
-                .get(expr.index())
-                .map_or(Origin::NONE, |n| n.origin),
-            location: if model.ir.nodes().get(expr.index()).is_some() {
-                model.evaluator.location(expr)
-            } else {
-                format!("unchecked expression reference {}", expr.index())
-            },
+            origin,
+            location,
         }
     }
 }
@@ -249,6 +252,7 @@ impl std::fmt::Display for PlanningError {
 }
 impl std::error::Error for PlanningError {}
 
+mod blocker;
 mod memo;
 
 struct Lower<'a> {
@@ -259,6 +263,7 @@ struct Lower<'a> {
     atoms: Vec<PredicateAtom>,
     steps: usize,
     root_expr: ExprId,
+    root_scope: Option<Scope>,
     /// The first temporal-level `<=>` met, in conversion order. TLC's
     /// `astToLive` has no case for it (error 2213); dive expands it.
     equivalence: Option<ExprId>,
@@ -309,6 +314,17 @@ impl FrozenAtom {
     }
 }
 
+/// Whether planning refuses the native operator `op` in a temporal formula's
+/// operator argument.
+fn unforwarded(op: StdOp) -> bool {
+    op.impure()
+        || op.creates_runtime_names()
+        || matches!(
+            op.support(),
+            dive_ir::StdSupport::Io | dive_ir::StdSupport::Introspection
+        )
+}
+
 impl Lower<'_> {
     fn refused(&self, expr: ExprId, detail: impl Into<String>) -> PlanningError {
         PlanningError::Unsupported(Box::new(Refusal {
@@ -316,6 +332,26 @@ impl Lower<'_> {
             cause: Source::new(self.model, expr),
             detail: detail.into(),
         }))
+    }
+
+    /// [`Self::refused`] naming the operator or construct in the source that
+    /// planning cannot admit; `detail` when the source alone does not show it.
+    fn refused_use(&self, expr: ExprId, detail: &str) -> PlanningError {
+        self.refused_use_in(expr, false, detail)
+    }
+
+    /// [`Self::refused_use`] for a use inside an `INSTANCE` with
+    /// substitutions when `instance` is set.
+    fn refused_use_in(&self, expr: ExprId, instance: bool, detail: &str) -> PlanningError {
+        match self.blocker(expr, instance) {
+            Some((cause, feature)) => self.refused(cause, feature),
+            None => self.refused(expr, detail),
+        }
+    }
+
+    /// The refusal of a native operator reached through an operator argument.
+    fn refused_native(&self, expr: ExprId, op: StdOp) -> PlanningError {
+        self.refused_use(expr, &blocker::creates_string(op))
     }
 
     // Only an absent substitution falls back to its original declaration.
@@ -447,6 +483,8 @@ impl Lower<'_> {
                 error,
                 source: Box::new(Source::new(self.model, expr)),
             }
+        } else if let Some((cause, feature)) = self.unsupported_use(expr, &error) {
+            self.refused(cause, feature)
         } else {
             self.refused(expr, format!("{context}{error}"))
         }
@@ -492,7 +530,11 @@ impl Lower<'_> {
         let def = self.checked_definition(expr, def)?;
         let d = self.model.ir.def(def);
         if d.recursive || d.std.is_some() || ev.is_value_override(def) {
-            return Err(self.refused(expr, "recursive/overridden/higher-order temporal call"));
+            return Err(self.refused_use_in(
+                expr,
+                scope.has_substitutions(),
+                "recursive/overridden/higher-order temporal call",
+            ));
         }
         let mut constant = true;
         for arg in args {
@@ -603,7 +645,7 @@ impl Lower<'_> {
             || target.level > Level::Action
             || target.params.iter().any(|p| p.arity != 0)
         {
-            return Err(self.refused(expr, "configured predicate operator target"));
+            return Err(self.refused_use(expr, "configured predicate operator target"));
         }
         let called = ev
             .scope_apply(scope, def, args)
@@ -648,7 +690,7 @@ impl Lower<'_> {
                 .scope_operator_analysis(scope, operator)
                 .map_err(|e| self.refused_evaluation(expr, e, ""))?
                 .ok_or_else(|| {
-                    self.refused(expr, "opaque/recursive/higher-order operator capture")
+                    self.refused_use(expr, "opaque/recursive/higher-order operator capture")
                 })?;
             (Some(def), analysis)
         };
@@ -660,7 +702,7 @@ impl Lower<'_> {
         self.steps = self.limits.expansion_steps - remaining;
         let captures = captures
             .map_err(|e| self.refused_evaluation(expr, e, ""))?
-            .ok_or_else(|| self.refused(expr, "opaque captured operator context"))?;
+            .ok_or_else(|| self.refused_use(expr, "opaque captured operator context"))?;
         for (body, captured) in captures {
             self.forwarded_context(body, &captured, depth + 1)?;
         }
@@ -776,7 +818,7 @@ impl Lower<'_> {
                 || ev.impure_after_startup_in(e, &sc)
                 || ev.scope_shares_side_effects(&sc)
             {
-                return Err(self.refused(e, "effectful forwarded temporal context"));
+                return Err(self.refused_use(e, "effectful forwarded temporal context"));
             }
             if !temporal_actual && n.effects.contains(Effects::USES_ENABLED) {
                 return Err(self.refused(e, "ENABLED in forwarded operator capture"));
@@ -882,7 +924,7 @@ impl Lower<'_> {
                         let def = ir.def(d);
                         if def.recursive || ev.is_value_override(d) {
                             return Err(
-                                self.refused(e, "recursive/overridden forwarded temporal call")
+                                self.refused_use(e, "recursive/overridden forwarded temporal call")
                             );
                         }
                         if def.std.is_none() {
@@ -894,38 +936,22 @@ impl Lower<'_> {
                             ));
                             continue;
                         }
-                        if def.std.is_some_and(|op| {
-                            op.impure()
-                                || op.creates_runtime_names()
-                                || matches!(
-                                    op.support(),
-                                    dive_ir::StdSupport::Io | dive_ir::StdSupport::Introspection
-                                )
-                        }) {
-                            return Err(
-                                self.refused(e, "native callback/runtime-name operator capture")
-                            );
+                        if let Some(op) = def.std.filter(|op| unforwarded(*op)) {
+                            return Err(self.refused_native(e, op));
                         }
                         if def.std == Some(StdOp::TlcTLCGet) {
                             return Err(
-                                self.refused(e, "checker introspection in temporal argument")
+                                self.refused_use(e, "checker introspection in temporal argument")
                             );
                         }
                     }
-                    OpRef::Std(op)
-                        if op.impure()
-                            || op.creates_runtime_names()
-                            || matches!(
-                                op.support(),
-                                dive_ir::StdSupport::Io | dive_ir::StdSupport::Introspection
-                            ) =>
-                    {
-                        return Err(
-                            self.refused(e, "native callback/runtime-name operator capture")
-                        );
+                    OpRef::Std(op) if unforwarded(op) => {
+                        return Err(self.refused_native(e, op));
                     }
                     OpRef::Std(StdOp::TlcTLCGet) | OpRef::Const(_) | OpRef::Subst(_) => {
-                        return Err(self.refused(e, "opaque/checker forwarded temporal operator"));
+                        return Err(
+                            self.refused_use(e, "opaque/checker forwarded temporal operator")
+                        );
                     }
                     _ => {}
                 }
@@ -1377,7 +1403,7 @@ impl Lower<'_> {
                 || ev.impure_after_startup_in(e, &scope)
                 || ev.scope_shares_side_effects(&scope)
             {
-                return Err(self.refused(
+                return Err(self.refused_use(
                     e,
                     "effectful, temporal or ENABLED operand in a pure predicate atom",
                 ));
@@ -1586,8 +1612,10 @@ impl Lower<'_> {
                                 if def.recursive
                                     || args.iter().any(|arg| matches!(arg, Arg::Op { .. }))
                                 {
-                                    return Err(self
-                                        .refused(e, "recursive/higher-order configured argument"));
+                                    return Err(self.refused_use(
+                                        e,
+                                        "recursive/higher-order configured argument",
+                                    ));
                                 }
                                 todo.extend(args.iter().filter_map(|arg| match arg {
                                     Arg::Expr { expr, .. } => {
@@ -1661,7 +1689,7 @@ impl Lower<'_> {
                     _ => None,
                 };
                 if standard == Some(StdOp::TlcTLCGet) {
-                    return Err(self.refused(e, "TLCGet requires the liveness search host"));
+                    return Err(self.refused_use(e, "TLCGet requires the liveness search host"));
                 }
                 if inspect_only && args.iter().any(|arg| matches!(arg, Arg::Op { .. })) {
                     return Err(self.refused(e, "higher-order configured predicate argument"));
@@ -1761,7 +1789,7 @@ impl Lower<'_> {
             .ok_or_else(|| self.refused(expr, "missing scoped expression"))?;
         // A start-up-fixed definition is a value here (`impure_after_startup`).
         if ev.impure_after_startup_in(expr, scope) || ev.scope_shares_side_effects(scope) {
-            return Err(self.refused(expr, "effects or dynamic bindings in temporal planning"));
+            return Err(self.refused_use(expr, "effects or dynamic bindings in temporal planning"));
         }
         if let Expr::Subst { body, .. } = &node.expr {
             let sc = ev
@@ -1977,7 +2005,7 @@ impl Lower<'_> {
             Expr::Def(d) => {
                 let d = self.checked_definition(expr, *d)?;
                 if ev.is_value_override(d) || ir.def(d).recursive || !ir.def(d).params.is_empty() {
-                    return Err(self.refused(
+                    return Err(self.refused_use(
                         expr,
                         "overridden, recursive or parameterized temporal definition",
                     ));
@@ -2097,6 +2125,7 @@ fn lower_role(
         atoms: Vec::new(),
         steps: 0,
         root_expr: pred.expr,
+        root_scope: Some(pred.scope.clone()),
         equivalence: None,
     };
     model
@@ -2165,14 +2194,17 @@ pub fn lower_violation(
         atoms: Vec::new(),
         steps: 0,
         root_expr: property.expr,
+        root_scope: Some(property.scope.clone()),
         equivalence: None,
     };
     let mut conjuncts = Vec::new();
     for behavior in &model.temporals {
         cx.root_expr = behavior.pred.expr;
+        cx.root_scope = Some(behavior.pred.scope.clone());
         conjuncts.push(cx.expr(behavior.pred.expr, &behavior.pred.scope, 0)?);
     }
     cx.root_expr = property.expr;
+    cx.root_scope = Some(property.scope.clone());
     let property = cx.expr(property.expr, &property.scope, 0)?;
     conjuncts.push(cx.push(Node::Not(property))?);
     let root = cx.push(Node::And(conjuncts))?;
@@ -2221,11 +2253,13 @@ fn lower_frozen_claims(
         atoms: Vec::new(),
         steps: 0,
         root_expr: properties.first().map_or(ExprId(0), |p| p.expr),
+        root_scope: properties.first().map(|p| p.scope.clone()),
         equivalence: None,
     };
     let mut fairness = Vec::new();
     for behavior in &model.temporals {
         cx.root_expr = behavior.pred.expr;
+        cx.root_scope = Some(behavior.pred.scope.clone());
         fairness.push(cx.expr(behavior.pred.expr, &behavior.pred.scope, 0)?);
     }
     // Only an actual behavior prefix receives a token; property-owned atoms
@@ -2256,6 +2290,7 @@ fn lower_frozen_claims(
                 atoms: cx.atoms.clone(),
                 steps: cx.steps,
                 root_expr: property.expr,
+                root_scope: Some(property.scope.clone()),
                 equivalence: None,
             };
             let property = claim.expr(property.expr, &property.scope, 0)?;

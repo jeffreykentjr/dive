@@ -530,9 +530,9 @@ fn a_drawing_redirect_admits_fairness_over_bound_variables() -> Result {
                     "{name} {compat_tlc}: {report}"
                 );
                 assert!(
-                    report["message"].as_str().is_some_and(
-                        |m| m.contains("effects or dynamic bindings in temporal planning")
-                    ),
+                    report["message"]
+                        .as_str()
+                        .is_some_and(|m| m.contains("TLC!RandomElement, which has effects")),
                     "{report}"
                 );
             }

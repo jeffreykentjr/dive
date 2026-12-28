@@ -887,7 +887,7 @@ pub(crate) fn prepare(
         match early {
             Early::Result(r) => r,
             Early::StartupTautology { .. } => Box::new(result(
-                unsupported(crate::core_temporal::VALIDATION_FAILURE),
+                unsupported(crate::core_temporal::STARTUP_TAUTOLOGY),
                 options,
                 ir,
             )),

@@ -519,8 +519,9 @@ action, and the validator evaluates the call on each step of a counterexample.
 
 Temporal bodies, runtime effects such as `PrintT`, action composition
 (`\cdot`), a recursive operator defined in a `LET`, and one from an `INSTANCE`
-with substitutions refuse. An
-evaluation error inside an atom refuses by name.
+with substitutions refuse. The message names
+the operator and gives its position. An evaluation error inside an atom refuses
+with the error and the position of the atom.
 
 ## Finite local recursive functions
 

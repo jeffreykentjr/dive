@@ -253,7 +253,10 @@ fn unreached_binder_domain_errors_are_not_atom_failures() {
     let reached = "SPECIFICATION Spec\nPROPERTY Reached\nCHECK_DEADLOCK FALSE\n";
     for (source, cause) in [
         (src, "liveness atom for Reached"),
-        (outside.as_str(), refused::TEMPORAL_FAILURE_REPORT),
+        (
+            outside.as_str(),
+            "applying a multi-argument lazy function outside its domain",
+        ),
     ] {
         for opts in [CheckOptions::tlc(0, 0), CheckOptions::dive(0)] {
             refuses(source, reached, &opts, cause);
@@ -411,7 +414,7 @@ fn quantifier_limits_and_hidden_constant_effects_are_not_success() {
             "Numbers",
             "DIVE-L0021 at line 9, col 6 to line 9, col 26 of module M: temporal formula resource limit: temporal quantifier expansion storage",
         ),
-        ("Hidden", refused::TEMPORAL_VALIDATION_FAILURE_REPORT),
+        ("Hidden", "TLC!TLCGet, which reads checker state"),
     ] {
         let cfg = format!("INIT Init\nNEXT Next\nCONSTANT S <- {constant}\nPROPERTY P\n");
         refuses(src, &cfg, &CheckOptions::dive(0), reason);
@@ -430,7 +433,7 @@ fn quantifier_limits_and_hidden_constant_effects_are_not_success() {
         src,
         "INIT Init\nNEXT Next\nCONSTANT C <- Hidden\nPROPERTY P\n",
         &CheckOptions::dive(0),
-        refused::TEMPORAL_VALIDATION_FAILURE_REPORT,
+        "TLC!PrintT, which has effects (at line 7, col 11",
     );
 }
 
@@ -581,12 +584,15 @@ fn pinned_temporal_conditionals_match_oracle_counts_in_both_profiles_and_stores(
 #[test]
 fn incomplete_cases_and_effectful_conditional_branches_are_refused() {
     let source = "---- MODULE M ----\nEXTENDS TLC\nVARIABLE x\nInit == x = FALSE\nNext == x' = ~x\nP == CASE x -> []<>x\nQ == IF x THEN []<>x ELSE []PrintT(\"hidden\")\n====\n";
-    for name in ["P", "Q"] {
+    for (name, reason) in [
+        ("P", "temporal constructor Case (at line 6, col 6"),
+        ("Q", "TLC!PrintT, which has effects (at line 7, col 29"),
+    ] {
         refuses(
             source,
             &format!("INIT Init\nNEXT Next\nPROPERTY {name}\n"),
             &CheckOptions::dive(0),
-            refused::TEMPORAL_VALIDATION_FAILURE_REPORT,
+            reason,
         );
     }
 }
@@ -595,7 +601,14 @@ fn incomplete_cases_and_effectful_conditional_branches_are_refused() {
 fn oracle_rejected_temporal_conditionals_remain_named_refusals() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/temporal-conditionals");
-    for (name, deciding_code) in [("CdAction", 2214), ("CdCaseOverlap", 2213)] {
+    for (name, deciding_code, reason) in [
+        (
+            "CdAction",
+            2214,
+            "TLC liveness rejects action-level conditional guards",
+        ),
+        ("CdCaseOverlap", 2213, "temporal constructor Case"),
+    ] {
         let source =
             std::fs::read_to_string(root.join(format!("specs/{name}/{name}.tla"))).expect("source");
         let config =
@@ -608,12 +621,7 @@ fn oracle_rejected_temporal_conditionals_remain_named_refusals() {
             "{name}: {stdout}"
         );
         for opts in [CheckOptions::tlc(0, 0), CheckOptions::dive(0)] {
-            refuses(
-                &source,
-                &config,
-                &opts,
-                refused::TEMPORAL_VALIDATION_FAILURE_REPORT,
-            );
+            refuses(&source, &config, &opts, reason);
         }
     }
 }
@@ -670,7 +678,13 @@ fn constant_temporal_calls_keep_scopes_and_match_direct_word_semantics() {
 #[test]
 fn effectful_arguments_refuse_while_pure_state_arguments_keep_their_truth() {
     let source = "---- MODULE M ----\nEXTENDS TLC, Naturals\nVARIABLE x\nInit == x=0\nNext == x'=1-x\nVisit(i) == []<>(x=i)\nHidden(i) == TLCGet(\"level\")+i\nWrap(i) == Visit(i)\nP == Wrap(Hidden(0)) /\\ Wrap(0)\nQ == Visit(x)\nR == Visit(PrintT(\"hidden\"))\n====\n";
-    for name in ["P", "R"] {
+    for (name, reason) in [
+        (
+            "P",
+            "TLC!TLCGet, which reads checker state (at line 7, col 14",
+        ),
+        ("R", "TLC!PrintT, which has effects (at line 11, col 12"),
+    ] {
         let (src_text, cfg_text) =
             text(source, &format!("INIT Init\nNEXT Next\nPROPERTY {name}\n"));
         let (ir, cfg) = input(source, &format!("INIT Init\nNEXT Next\nPROPERTY {name}\n"));
@@ -694,12 +708,7 @@ fn effectful_arguments_refuse_while_pure_state_arguments_keep_their_truth() {
             ),
             "{name}"
         );
-        refuses(
-            &src_text,
-            &cfg_text,
-            &CheckOptions::dive(0),
-            refused::TEMPORAL_VALIDATION_FAILURE_REPORT,
-        );
+        refuses(&src_text, &cfg_text, &CheckOptions::dive(0), reason);
     }
     let (src_text, cfg_text) = text(source, "INIT Init\nNEXT Next\nPROPERTY Q\n");
     let report = core_final::check(&src_text, &cfg_text, &CheckOptions::dive(0))
