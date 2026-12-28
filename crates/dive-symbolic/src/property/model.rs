@@ -666,6 +666,8 @@ impl Dialect for Property {
             && assigned.is_empty()
             && self.closed_state_predicates.contains(&expr)
         {
+            // A retained value was read from the current state too.
+            core::read_current(cx);
             return self.closed_guard(cx, expr, env, assigned);
         }
         Ok(None)

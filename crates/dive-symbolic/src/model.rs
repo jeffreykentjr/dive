@@ -16,7 +16,7 @@
 //! only by a PR of its own.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use dive_bdd::ImagePart;
@@ -475,6 +475,8 @@ pub struct Forced {
     pub initial: Option<Assigned>,
     /// The value read.
     pub value: Value,
+    /// Whether the reading read the current state ([`Model::stale_reads`]).
+    pub current: bool,
     /// The partial operator states recorded while it was read.
     pub recorded: Vec<Recorded>,
 }
@@ -579,14 +581,19 @@ pub struct Model {
     pub(crate) multiplicity: Option<u64>,
     /// Whether the specification contains `ENABLED`.
     pub has_queries: bool,
+    /// The definitions whose value can depend on the successor, in a
+    /// specification with `ENABLED`
+    /// ([`crate::eval::queries::successor_definitions`]).
+    pub successor_definitions: HashSet<DefId>,
     /// Whether the value of a binding is being read before its use
     /// ([`crate::eval::comprehension::read_or_defer`]).
     pub reading_ahead: bool,
     /// Whether the reading in progress is repeated another way when it meets
     /// a partial operator ([`crate::eval::comprehension::Checkpoint`]).
     pub(crate) repeatable: bool,
-    /// How many reads of a stale binding ([`Env::is_stale`]) have been made:
-    /// a binding whose reading moved it holds a current-state value too.
+    /// How many reads of the current state have been made, directly or by a
+    /// stale binding ([`Env::is_stale`]): a binding whose reading moved it
+    /// holds a current-state value.
     pub stale_reads: u64,
     /// How many `EXCEPT` updates have been read: the number of the next
     /// one's `@` binding ([`Env::at_update`]).
@@ -718,6 +725,11 @@ impl Model {
             .nodes()
             .iter()
             .any(|node| matches!(node.expr, dive_ir::Expr::Enabled(_)));
+        let successor_definitions = if has_queries {
+            crate::eval::queries::successor_definitions(&doc.ir)
+        } else {
+            HashSet::new()
+        };
         Self {
             doc,
             width: 0,
@@ -734,6 +746,7 @@ impl Model {
             query: 0,
             multiplicity: None,
             has_queries,
+            successor_definitions,
             reading_ahead: false,
             repeatable: false,
             stale_reads: 0,

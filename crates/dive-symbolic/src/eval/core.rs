@@ -116,6 +116,9 @@ pub fn boolean(cx: &mut Cx<'_>, flag: bool) -> Result<Value, Error> {
 ///
 /// A refusal of a read the model cannot answer.
 pub fn var(cx: &mut Cx<'_>, var: VarId, primed: bool, assigned: &Assigned) -> Result<Value, Error> {
+    if !primed && !cx.model.priming {
+        read_current(cx);
+    }
     let Some(name) = cx.model.names.get(var.index()) else {
         return Err(Error::Bug(format!(
             "state variable {} is outside the specification",
@@ -202,8 +205,9 @@ pub const AT_HIDDEN: &str = "@ in a LET operator or LAMBDA applied under another
 /// `e'` must not read: `expr` is read outside `e'`, and it is above
 /// constant level or its reading, which began when
 /// [`Model::stale_reads`](crate::model::Model::stale_reads) was `before`,
-/// read a stale binding. The IR levels a parameter reference as constant,
-/// so the second test carries the mark through each call and `LET`. A lazy
+/// read the current state or a stale binding. The level alone does not
+/// settle it: the IR levels a parameter as constant, and also `x * 2`, since
+/// SANY reads the module's `a*b == TRUE`. A lazy
 /// `LET` value is marked by its first, eager reading in the same way, so
 /// one forced inside `e'` is refused unless its definition is constant.
 /// Bound variables range over constant members and are never stale.
@@ -219,9 +223,14 @@ pub fn stale(cx: &Cx<'_>, expr: ExprId, before: u64) -> bool {
 pub(crate) fn read_stale(cx: &mut Cx<'_>, stale: bool) -> Result<(), Error> {
     if stale {
         require(!cx.model.priming, STALE_PRIME)?;
-        cx.model.stale_reads = cx.model.stale_reads.wrapping_add(1);
+        read_current(cx);
     }
     Ok(())
+}
+
+/// Counts a read of the current state, for [`stale`].
+pub(crate) fn read_current(cx: &mut Cx<'_>) {
+    cx.model.stale_reads = cx.model.stale_reads.wrapping_add(1);
 }
 
 /// A bound variable, operator argument or `LET` value (`Local`), of the
@@ -281,13 +290,16 @@ fn force(cx: &mut Cx<'_>, lazy: &Lazy, assigned: &Assigned) -> Result<Value, Err
     }
     lazy.readings.set(lazy.readings.get() + 1);
     cx.model.partial_logs.push(OrderedMap::new());
+    let before = cx.model.stale_reads;
     let value = eval::eval(cx, lazy.body, &lazy.env, assigned);
+    let current = cx.model.stale_reads != before;
     let recorded = recorded(cx);
     let value = value?;
     lazy.memo.borrow_mut().entry(key).or_default().push(Forced {
         assigned: assigned.clone(),
         initial,
         value: value.clone(),
+        current,
         recorded,
     });
     Ok(value)
@@ -306,12 +318,15 @@ pub(crate) fn reading_key(cx: &Cx<'_>) -> ReadingKey {
 }
 
 /// The value of an earlier reading, with the partial operator states it
-/// recorded joined again.
+/// recorded joined again and its read of the current state counted.
 ///
 /// # Errors
 ///
 /// A stop.
 fn replay(cx: &mut Cx<'_>, forced: Forced) -> Result<Value, Error> {
+    if forced.current {
+        read_current(cx);
+    }
     rejoin(cx, &forced.recorded)?;
     Ok(forced.value)
 }
@@ -630,6 +645,8 @@ fn call_frame(
                         }
                         let value = read_or_defer(cx, *expr, env, assigned)?;
                         frame.mark_stale(Slot(slot), stale(cx, *expr, before));
+                        // Binding a value is not reading it.
+                        cx.model.stale_reads = before;
                         match value {
                             Some(value) => {
                                 if reads_successor(cx, *expr, env) {

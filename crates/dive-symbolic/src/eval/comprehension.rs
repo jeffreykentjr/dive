@@ -217,6 +217,7 @@ pub fn let_scope(
         let before = cx.model.stale_reads;
         if product_size(cx, definition.body, &local, assigned)?.is_some() {
             local.mark_stale(slot, core::stale(cx, definition.body, before));
+            cx.model.stale_reads = before;
             let lazy = Lazy::new(definition.body, local.clone());
             local.bind_lazy(slot, lazy);
             continue;
@@ -246,6 +247,8 @@ pub fn let_scope(
         // Eager or lazy, a value bound here outside `e'` to a current-state
         // reading is refused inside `e'` (`core::stale`).
         local.mark_stale(slot, core::stale(cx, definition.body, before));
+        // Binding a value is not reading it.
+        cx.model.stale_reads = before;
         if let Some(value) = value {
             if reads_successor(cx, definition.body, &local) {
                 let source = Lazy::new(definition.body, local.clone());

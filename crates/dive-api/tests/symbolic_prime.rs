@@ -338,15 +338,53 @@ Inv == y = 0
 ====
 ";
 
-/// What `e'` may read: a constant argument, and a `LET` value bound
+/// `LET v == x * 1 IN y' = v'`. SANY gives `x * 1` the constant level, since
+/// its `Naturals` module defines `a*b` as `TRUE`.
+const PRODUCT: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeOK == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = (x + 1) % 2 /\ LET v == x * 1 IN y' = v'
+Inv == ~(x = 1 /\ y = 1)
+====
+";
+
+/// `F(a) == a'` applied to `x * 1`.
+const PRODUCT_ARGUMENT: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+F(a) == a'
+TypeOK == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = (x + 1) % 2 /\ y' = F(x * 1)
+Inv == ~(x = 1 /\ y = 1)
+====
+";
+
+/// `LET v == G(0) IN v'`, where the operator argument `G` reads `x`.
+const THROUGH_OPERATOR: &str = r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+Read(G(_)) == LET v == G(0) IN v'
+TypeOK == x \in 0..1 /\ y \in 0..1
+Init == x = 0 /\ y = 0
+Next == x' = (x + 1) % 2 /\ y' = Read(LAMBDA z : x)
+Inv == ~(x = 1 /\ y = 1)
+====
+";
+
+/// What `e'` may read: a constant argument, even one computed by an operator
+/// that is given the state and ignores it, and a `LET` value bound
 /// inside the prime.
 const INSIDE: &str = r"---- MODULE Model ----
 EXTENDS Naturals
 VARIABLES x, y, z
 G(c) == ((x + c) % 2)'
+One(a) == 1
 TypeOK == x \in 0..1 /\ y \in 0..1 /\ z \in 0..1
 Init == x = 0 /\ y = 0 /\ z = 1
-Next == x' = (x + 1) % 2 /\ y' = (LET v == x IN v)' /\ z' = G(1)
+Next == x' = (x + 1) % 2 /\ y' = (LET v == x IN v)' /\ z' = G(One(x))
 Follow == y = x /\ z # x
 Never == x = 0
 ====
@@ -448,6 +486,9 @@ fn a_prime_over_a_state_level_argument_or_let_value_is_refused() -> Checked {
         LET_VALUE,
         PARAMETER,
         CHANGED,
+        PRODUCT,
+        PRODUCT_ARGUMENT,
+        THROUGH_OPERATOR,
         HOP_CALL,
         HOP_SUM,
         HOP_LET,

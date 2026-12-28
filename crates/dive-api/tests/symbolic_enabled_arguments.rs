@@ -13,6 +13,7 @@ const MODELS: &[&str] = &[
     "EnabledArgumentStep",
     "EnabledArgumentNoStep",
     "EnabledArgumentForms",
+    "EnabledArgumentProduct",
 ];
 
 type Failure = Box<dyn std::error::Error>;
