@@ -66,6 +66,44 @@ fn smt_takes_one_bound_or_induction_and_only_smt_takes_a_solver() {
     );
 }
 
+/// The transition form follows dive's default profile, where the two differ
+/// in the value of an expression (D-063), so it never answers for TLC's.
+#[test]
+fn smt_refuses_the_tlc_profile_by_name() {
+    let analysis = dive_api::dive_sema::analyze_source(
+        "Ladder.tla",
+        SOURCE,
+        &dive_api::dive_sema::Options::default(),
+    );
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Low\n";
+    let refused = |profile| {
+        let input = symbolic::export(&analysis, cfg, InputFormat::Safety, profile)
+            .unwrap_or_else(|error| panic!("{}", error.message()));
+        dive_symbolic::lower::lower(&input)
+            .err()
+            .map(|unsupported| unsupported.detail)
+    };
+    assert_eq!(refused(Profile::Default), None);
+    assert_eq!(
+        refused(Profile::Tlc),
+        Some("the TLC-compatible profile".to_owned())
+    );
+
+    // The TLC golden of this model is a violation that dive does not have.
+    let model = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/except-lexical-at/specifications/AtLet");
+    let mut request = CheckRequest::new(
+        model.join("AtLet.tla"),
+        model.join("AtLet.cfg"),
+        Strategy::smt(Some(1), None),
+    );
+    request.compat_tlc = true;
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()));
+    let told = format!("{outcome:?} {rows:?}");
+    assert!(told.contains("smt: the TLC-compatible profile"), "{told}");
+}
+
 /// TLC exits 75 on the first group. An ordinary empty set map has no
 /// membership type check, even if its body constructs the same record.
 #[test]
