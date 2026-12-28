@@ -199,6 +199,9 @@ fails on a disagreement, a `dive-error` and a missing or stale golden. `--out`
 writes the tally, naming the obligation that decided each row; the committed one
 is `conformance/studies/apalache-lane.json`.
 
+For occupancy, finite induction, named induction and property proofs, the lane
+judges the model, not that route's answer.
+
 ## Corpora
 
 `conformance/corpora.toml` pins each corpus and its `layout`:
@@ -277,6 +280,7 @@ is not reinterpreted by this feature.
 - `symbolic-record-store` (`conformance/corpus/symbolic-record-store/`, `examples-manifest` layout): chosen records stored in a function of records. Run it with `--corpus symbolic-record-store --tier all`.
 - `apalache-temporal` (`conformance/corpus/apalache-temporal/`, `examples-manifest` layout) holds the temporal models that are also asked of Apalache. Run it with `--corpus apalache-temporal --tier all`.
 - `symbolic-whole-proof` (`conformance/corpus/symbolic-whole-proof/`, `examples-manifest` layout) checks a record transition and a faulty edit against TLC. Run it with `--corpus symbolic-whole-proof --tier all`.
+- `symbolic-proof-edits` (`conformance/corpus/symbolic-proof-edits/`, `examples-manifest` layout): safe edits of the proof models, which the saved-proof tests check after a faulty one. Run it with `--corpus symbolic-proof-edits --tier all`.
 - `symbolic-nested-specification` (`conformance/corpus/symbolic-nested-specification/`, `examples-manifest` layout): a `SPECIFICATION` that names other definitions. Run it with `--corpus symbolic-nested-specification --tier all`.
 - `symbolic-action-partials` (`conformance/corpus/symbolic-action-partials/`, `examples-manifest` layout) checks when an action constraint is read and which excluded successors still violate an invariant. Run it with `--corpus symbolic-action-partials --tier all`.
 - `symbolic-step` (`conformance/corpus/symbolic-step/`, `examples-manifest` layout): action properties in the symbolic strategies. Run it with `--corpus symbolic-step --tier all`.
