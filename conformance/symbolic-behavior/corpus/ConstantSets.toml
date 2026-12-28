@@ -1,0 +1,329 @@
+# Definitions that denote a constant set, which is read once.
+
+# A constant set with an undefined member test, which no reached state reads.
+[[entry]]
+id = "constant-set-unread"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Divisors == {d \in 0..3 : 6 % d = 0}
+Init == x = 1
+Next == x' = IF x = 0 THEN 1 ELSE x
+Safe == x = 0 => x \in Divisors
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# The same set, read by the initial state.
+[[entry]]
+id = "constant-set-undefined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Divisors == {d \in 0..3 : 6 % d = 0}
+Init == x = 1
+Next == x' = IF x = 0 THEN 1 ELSE x
+Safe == x = 0 => x \in Divisors
+Read == x \in Divisors
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS Safe Read
+CHECK_DEADLOCK FALSE
+'''
+
+# No witness, so the set is undefined where the action reads it. The invariant
+# reads it only for codes that are no value of x.
+[[entry]]
+id = "constant-set-no-witness"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+A == {CHOOSE v \in 0..3 : v > 3}
+Init == x = 1
+Next == x' = x \/ (x \in A /\ x' = x)
+Safe == x < 5 \/ A = {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# A witness.
+[[entry]]
+id = "constant-set-witness"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+A == {CHOOSE v \in 0..3 : v > 2}
+Init == x = 1
+Next == x' = x \/ (x \in A /\ x' = x)
+Safe == x < 5 \/ A = {}
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# A comparison TLA+ leaves open (D-062), which no reached state makes.
+[[entry]]
+id = "constant-set-open-unread"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Open == {v \in {1, 2} : v = "a"}
+Init == x = 1
+Next == x' = IF x = 0 THEN 1 ELSE x
+Safe == x = 0 => x \in Open
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# The same comparison, made in the initial state.
+[[entry]]
+id = "constant-set-open"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Open == {v \in {1, 2} : v = "a"}
+Init == x = 1
+Next == x' = IF x = 0 THEN 1 ELSE x
+Safe == x \in Open \/ x = 2
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# A union that a guard reads before an assignment draws from it.
+[[entry]]
+id = "constant-set-union"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+A == {1, 2} \cup {2, 3}
+Init == x = 1
+Next == 2 \in A /\ x' \in A
+Safe == x < 4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# Its last member is unsafe.
+[[entry]]
+id = "constant-set-union-broken"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+A == {1, 2} \cup {2, 3}
+Init == x = 1
+Next == 2 \in A /\ x' \in A
+Safe == x < 3
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# A replacement that uses the set it replaces.
+[[entry]]
+id = "constant-set-self-replacement"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+A == {1, 2}
+B == IF 1 = 1 THEN {1, 3} ELSE A
+Init == x = 1
+Next == 3 \in A /\ x' \in A
+Safe == x < 4
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANT A <- B
+INIT Init
+NEXT Next
+INVARIANTS Safe
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "constant-set-self-replacement-broken"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+A == {1, 2}
+B == IF 1 = 1 THEN {1, 3} ELSE A
+Init == x = 1
+Next == 3 \in A /\ x' \in A
+Safe == x < 3
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+CONSTANT A <- B
+INIT Init
+NEXT Next
+INVARIANTS Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# One definition under two instances with different constants.
+[[entry]]
+id = "constant-set-instances"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."N.tla"]
+text = '''
+---- MODULE N ----
+EXTENDS Naturals
+CONSTANT C
+Chosen == {v \in 0..4 : v \in C}
+Copy == Chosen
+====
+'''
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+First == INSTANCE N WITH C <- {1, 2}
+Second == INSTANCE N WITH C <- {3}
+Init == x = 1
+Next == x' \in First!Copy \/ x' \in Second!Copy
+Safe == x < 4
+Apart == \/ x \in First!Copy /\ x \notin Second!Copy
+         \/ x = 3 /\ x \in Second!Copy /\ x \notin First!Copy
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS Safe Apart
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "constant-set-instances-broken"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."N.tla"]
+text = '''
+---- MODULE N ----
+EXTENDS Naturals
+CONSTANT C
+Chosen == {v \in 0..4 : v \in C}
+Copy == Chosen
+====
+'''
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+First == INSTANCE N WITH C <- {1, 2}
+Second == INSTANCE N WITH C <- {3}
+Init == x = 1
+Next == x' \in First!Copy \/ x' \in Second!Copy
+Safe == x < 3
+Apart == \/ x \in First!Copy /\ x \notin Second!Copy
+         \/ x = 3 /\ x \in Second!Copy /\ x \notin First!Copy
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS Safe Apart
+CHECK_DEADLOCK FALSE
+'''

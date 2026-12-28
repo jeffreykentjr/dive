@@ -129,6 +129,9 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
         let value = ops::literal(cx, value)?;
         cx.model.overrides.insert(def, value);
     }
+    // A set read before every constant had its value is read again.
+    cx.model.constant_defs.clear();
+    cx.model.constant_sets.clear();
     let names: BTreeSet<&str> = cx.model.names.iter().map(String::as_str).collect();
     require(
         names.len() == cx.model.names.len(),

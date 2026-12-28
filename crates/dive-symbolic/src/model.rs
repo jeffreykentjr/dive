@@ -531,6 +531,16 @@ pub struct Refined {
     pub counts: Counts,
 }
 
+/// What the reading of a constant set depends on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reading {
+    /// Nothing.
+    Same,
+    /// Whether the set is enumerated: how a set operation enumerates is
+    /// worked out only then.
+    ByMode,
+}
+
 /// One bound model: the fields of the Python engine's `SourceModel`.
 #[derive(Clone, Debug)]
 #[allow(
@@ -553,6 +563,12 @@ pub struct Model {
     pub constants: Vec<Option<Value>>,
     /// Definitions the configuration replaces by a value.
     pub overrides: OrderedMap<DefId, Value>,
+    /// Whether each definition read so far denotes a constant
+    /// ([`crate::eval::core::def`]): `None` when it has to be read each time.
+    pub(crate) constant_defs: HashMap<DefId, Option<Reading>>,
+    /// The sets such definitions denote, once read; the flag is whether the
+    /// reading was one that works out how a set operation enumerates.
+    pub(crate) constant_sets: HashMap<(DefId, bool), Value>,
     /// The state variables' names, by [`VarId`].
     pub names: Vec<String>,
     /// The current-state value of each variable over the layout.
@@ -737,6 +753,8 @@ impl Model {
             layout: OrderedMap::new(),
             constants: Vec::new(),
             overrides: OrderedMap::new(),
+            constant_defs: HashMap::new(),
+            constant_sets: HashMap::new(),
             names,
             state: OrderedMap::new(),
             reading_init: true,
