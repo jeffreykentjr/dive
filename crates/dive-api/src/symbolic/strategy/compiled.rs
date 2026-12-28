@@ -27,15 +27,17 @@ use dive_symbolic::bdd::Manager;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::model::Cx;
 use dive_symbolic::packed::checked::CheckedProgram;
-use dive_symbolic::packed::lower;
 use dive_symbolic::packed::search::{Failed, Outcome as Found, PropertyFinding, Violation};
 use dive_symbolic::packed::witness::Target;
+use dive_symbolic::packed::{graph, lower};
 
 use dive_symbolic::path::INFERRED_LAYOUT;
 use dive_symbolic::report::Ending;
 use dive_symbolic::temporal::Explicit;
 use dive_symbolic::witness::Trace;
-use dive_symbolic::{Error, InputFormat, Json, Row, Status, formats, over_packed_layouts, pyjson};
+use dive_symbolic::{
+    Error, InputFormat, Json, Row, Status, StopReason, formats, over_packed_layouts, pyjson,
+};
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
@@ -139,6 +141,15 @@ fn failure(error: &Error) -> Row {
     let mut row = Row::new();
     row.insert("verdict", verdict)
         .insert("reason", error.to_string());
+    if let Error::Stopped(StopReason::LongCounterexample {
+        violated, states, ..
+    }) = error
+    {
+        row.insert("unconfirmed_violation", violated.as_str());
+        if let Some(states) = states {
+            row.insert("depth", *states);
+        }
+    }
     row
 }
 
@@ -349,7 +360,9 @@ pub(super) fn search_bound(
             if let Some(row) = undefined_first(source, watch)? {
                 return Ok((row, Status::Violation, None));
             }
-            let (mut row, trace, strategy) = safety(request, revision, cx, program, &found)?;
+            let longest = graph::longest(watch.graph(program.bitset_bytes()), cx.model);
+            let (mut row, trace, strategy) =
+                safety(request, revision, cx, program, &found, longest)?;
             cx.limits.check()?;
             let staged = stage_trace(request, &mut row, trace)?;
             row.insert("witness_strategy", strategy)
@@ -418,13 +431,15 @@ fn temporal(
     Ok(Temporal::Violated(document))
 }
 
-/// The row, the word and its source for the first layer with a finding.
+/// The row, the word and its source for the first layer with a finding. A
+/// word decoded here has at most `longest` states.
 fn safety(
     request: &CheckRequest,
     revision: &Revision,
     cx: &mut Cx<'_>,
     program: &CheckedProgram,
     found: &Found,
+    longest: u64,
 ) -> Result<(Row, Json, &'static str), Error> {
     let found = match *found {
         Found::Property(found) => found,
@@ -468,7 +483,8 @@ fn safety(
         .next()
         .ok_or_else(|| Error::Bug("a compiled finding of nothing".to_owned()))?;
     if (first.2 && shown.next().is_none()) || !cx.model.doc.temporal.is_empty() {
-        let trace = compiled_witness(cx, program, layer(Some(first.1))?, first.0)?;
+        let depth = layer(Some(first.1))?;
+        let trace = compiled_witness(cx, program, depth, first.0, longest)?;
         let mut document = trace.to_json();
         validate::generated(revision, &mut document, Replay::of(request.profile()))
             .map_err(|rejected| rejected.error(|_| NOT_VALIDATED.to_owned()))?;
@@ -522,19 +538,16 @@ fn layer(depth: Option<u64>) -> Result<usize, Error> {
 
 /// `compiled_witness` and `decode_rows`: the packed witness of a finding of
 /// the kind `target` on layer `depth`, decoded as the trace of the bound
-/// model.
+/// model, when it has at most `longest` states.
 fn compiled_witness(
     cx: &mut Cx<'_>,
     program: &CheckedProgram,
     depth: usize,
     target: Target,
+    longest: u64,
 ) -> Result<Trace, Error> {
     let (rows, property) = program.finding(depth, target, cx.limits)?;
     same_layer(&rows, depth)?;
-    let states = rows
-        .iter()
-        .map(|&row| program.decode(cx, row))
-        .collect::<Result<_, _>>()?;
     let model = &*cx.model;
     let mut steps = model.doc.step_properties.iter().flatten();
     let name = match target {
@@ -547,6 +560,16 @@ fn compiled_witness(
         Target::Deadlock => Some(String::new()),
     }
     .ok_or_else(|| Error::Bug("a compiled finding of no checked property".to_owned()))?;
+    let violated = match target {
+        Target::Invariant => format!("invariant {name}"),
+        Target::Initial | Target::Step => format!("property {name}"),
+        Target::Deadlock => "deadlock freedom".to_owned(),
+    };
+    graph::fits(&violated, rows.len(), longest)?;
+    let states = rows
+        .iter()
+        .map(|&row| program.decode(cx, row))
+        .collect::<Result<_, _>>()?;
     Ok(Trace {
         variables: cx.model.names.clone(),
         states,
