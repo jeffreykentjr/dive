@@ -248,6 +248,11 @@ fn allowed(
     Ok(true)
 }
 
+/// [`dive_model::occurrence`] of entry `index` of `checks`.
+fn occurrence(checks: &[Check], index: usize) -> Option<usize> {
+    dive_model::occurrence(checks.iter().map(|check| check.name.as_str()), index)
+}
+
 fn roles(
     machine: &mut Machine,
     plan: &Plan,
@@ -257,13 +262,14 @@ fn roles(
     code: u32,
     error_code: u32,
 ) -> Option<Outcome> {
-    for check in checks {
+    for (index, check) in checks.iter().enumerate() {
         match predicate(machine, &plan.code, check, step) {
             Ok(true) => {}
             Ok(false) => {
                 return Some(Outcome::Violation {
                     kind,
                     name: Some(check.name.clone()),
+                    occurrence: occurrence(checks, index),
                     code,
                     trace: 0,
                 });
@@ -407,13 +413,14 @@ fn assumptions(model: &Model) -> Option<Outcome> {
 /// The first implied initial predicate (`PROPERTY` part) the initial state in
 /// `machine.s1` violates, as `dive check` reports it (2108).
 fn implied_initial(machine: &mut Machine, plan: &Plan) -> Option<Outcome> {
-    for check in &plan.implied_inits {
+    for (index, check) in plan.implied_inits.iter().enumerate() {
         match predicate(machine, &plan.code, check, false) {
             Ok(true) => {}
             Ok(false) => {
                 return Some(Outcome::Violation {
                     kind: "property",
                     name: Some(check.name.clone()),
+                    occurrence: occurrence(&plan.implied_inits, index),
                     code: 2108,
                     trace: 0,
                 });

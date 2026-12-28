@@ -105,6 +105,7 @@ impl Binder<'_> {
                     self.props(name.clone(), &name, body, scope.clone(), None)?;
                     self.configured_properties.push(Named {
                         name,
+                        qualified: None,
                         pred: Pred::new(body, scope),
                     });
                 }
@@ -211,7 +212,11 @@ impl Binder<'_> {
                             self.eval_error(e, |e| BindError::unsupported(e.to_string()))
                         })?,
                     );
-                    self.invariants.push(Named { name, pred });
+                    self.invariants.push(Named {
+                        name,
+                        qualified: None,
+                        pred,
+                    });
                 }
                 None => {
                     return Err(BindError::tlc(
@@ -303,6 +308,7 @@ impl Binder<'_> {
                     );
                     out.push(Named {
                         name: name.clone(),
+                        qualified: None,
                         pred,
                     });
                 }
@@ -350,7 +356,11 @@ impl Binder<'_> {
                         self.eval_error(e, |e| BindError::unsupported(e.to_string()))
                     })?,
                 );
-                Ok(Some(Named { name, pred }))
+                Ok(Some(Named {
+                    name,
+                    qualified: None,
+                    pred,
+                }))
             }
             Some(_) => Err(BindError::tlc(
                 Ec::TlcConfigIdMustNotBeConstant,
@@ -387,6 +397,7 @@ impl Binder<'_> {
                 }
                 Ok(Named {
                     name: name.to_owned(),
+                    qualified: None,
                     pred: Pred::new(
                         self.ir().def(d).body,
                         self.ev().scope(d).map_err(|e| {
@@ -649,7 +660,11 @@ impl Binder<'_> {
                     if let Some(w) = wrap {
                         pred.location = w;
                     }
-                    self.temporals.push(Named { name, pred });
+                    self.temporals.push(Named {
+                        name,
+                        qualified: None,
+                        pred,
+                    });
                 }
                 return Ok(());
             }
@@ -665,7 +680,11 @@ impl Binder<'_> {
             0 | 1 => self.init.push(Init { pred, def: None }),
             3 => {
                 let name = self.node_string(e);
-                self.temporals.push(Named { name, pred });
+                self.temporals.push(Named {
+                    name,
+                    qualified: None,
+                    pred,
+                });
             }
             _ => {
                 return Err(
@@ -862,6 +881,37 @@ impl Binder<'_> {
         result
     }
 
+    /// [`Self::props`] of the body of the operator `name`, inside the
+    /// instances its name goes through.
+    fn props_in(
+        &mut self,
+        name: String,
+        config_name: &str,
+        body: ExprId,
+        scope: Scope,
+        wrap: Option<ExprId>,
+    ) -> R<()> {
+        let outer = self.instances.clone();
+        if let Some(end) = name.rfind('!') {
+            // A name that starts at the root module repeats what is around it.
+            let inner = &name[..=end];
+            if inner.starts_with(&outer) {
+                self.instances.clear();
+            }
+            self.instances.push_str(inner);
+        }
+        let result = self.props(name, config_name, body, scope, wrap);
+        self.instances = outer;
+        result
+    }
+
+    /// `name`, an operator's, with the instances around it.
+    fn qualified(&self, name: &str) -> Option<String> {
+        let base = name.rsplit('!').next().unwrap_or(name);
+        let operator = base.chars().all(|c| c.is_alphanumeric() || c == '_');
+        (operator && !self.instances.is_empty()).then(|| format!("{}{base}", self.instances))
+    }
+
     #[allow(clippy::too_many_lines, reason = "one arm per case of TLC's method")]
     fn props_of(
         &mut self,
@@ -890,7 +940,7 @@ impl Binder<'_> {
                     if !ir.def(d).params.is_empty() {
                         return Err(BindError::tlc(Ec::TlcConfigOpNoArgs, &[&op_name]).into());
                     }
-                    return self.props(op_name, config_name, ir.def(d).body, s, wrap);
+                    return self.props_in(op_name, config_name, ir.def(d).body, s, wrap);
                 }
                 Found::Value(Value::Bool(true)) => return Ok(()),
                 Found::Value(Value::Bool(false)) => {
@@ -935,7 +985,7 @@ impl Binder<'_> {
                 if wrap.is_none()
                     && let Some((d, s, op_name)) = self.inline_scope(callee, args, &scope)?
                 {
-                    return self.props(op_name, config_name, ir.def(d).body, s, wrap);
+                    return self.props_in(op_name, config_name, ir.def(d).body, s, wrap);
                 }
             }
             Expr::Quant {
@@ -995,19 +1045,35 @@ impl Binder<'_> {
                     pred.location = w;
                 }
                 if matches!(ir.expr(a), Expr::StepBox { .. }) {
-                    self.implied_actions.push(Named { name, pred });
+                    {
+                        let qualified = self.qualified(&name);
+                        self.implied_actions.push(Named {
+                            name,
+                            qualified,
+                            pred,
+                        });
+                    }
                 } else if self.level(a, &scope)? < 2 {
                     let n = match self.lookup_zero(a, &scope)? {
                         Some((op_name, _)) => op_name,
                         None => name,
                     };
-                    self.invariants.push(Named { name: n, pred });
+                    let qualified = self.qualified(&n);
+                    self.invariants.push(Named {
+                        name: n,
+                        qualified,
+                        pred,
+                    });
                 } else {
                     let mut pred = Pred::new(e, scope);
                     if let Some(w) = wrap {
                         pred.location = w;
                     }
-                    self.implied_temporals.push(Named { name, pred });
+                    self.implied_temporals.push(Named {
+                        name,
+                        qualified: None,
+                        pred,
+                    });
                     self.implied_temporal_action_names
                         .push(config_name.to_owned());
                 }
@@ -1022,9 +1088,20 @@ impl Binder<'_> {
             pred.location = w;
         }
         match level {
-            0 | 1 => self.implied_inits.push(Named { name, pred }),
+            0 | 1 => {
+                let qualified = self.qualified(&name);
+                self.implied_inits.push(Named {
+                    name,
+                    qualified,
+                    pred,
+                });
+            }
             3 => {
-                self.implied_temporals.push(Named { name, pred });
+                self.implied_temporals.push(Named {
+                    name,
+                    qualified: None,
+                    pred,
+                });
                 self.implied_temporal_action_names
                     .push(config_name.to_owned());
             }

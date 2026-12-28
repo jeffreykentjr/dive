@@ -705,7 +705,7 @@ impl<'a> Run<'a> {
         } else {
             n - 1
         };
-        let goal = self.goal(&trace.ending, last)?;
+        let goal = self.goal(trace, last)?;
         let terminal_before_exclusion = matches!(
             goal,
             Goal::Invariant(_)
@@ -879,7 +879,8 @@ impl<'a> Run<'a> {
                 && self.view_recorded(trace, k)?;
             match (&goal, is_last) {
                 (Goal::Invariant(i), true) => {
-                    self.claimed(&m.invariants, *i, &here, k, Check::Invariant, "invariant")?;
+                    let i = self.meant(&m.invariants, *i, trace, &here, k, Check::Invariant)?;
+                    self.claimed(&m.invariants, i, &here, k, Check::Invariant, "invariant")?;
                 }
                 (Goal::ImpliedAction(_), true) if view_seen => {}
                 (Goal::ImpliedAction(_), true) if m.view.is_some() => {
@@ -896,7 +897,12 @@ impl<'a> Run<'a> {
                     }
                 }
                 (Goal::InvariantError(i, ec), true) => {
-                    self.invariant_error(*i, ec, &here, k)?;
+                    let i = if trace.occurrence.is_some() {
+                        *i
+                    } else {
+                        self.first_unevaluated(*i, &here, k)?
+                    };
+                    self.invariant_error(i, ec, &here, k)?;
                     // An invariant evaluation error decides before implied
                     // properties or later invariants are checked.
                     if path_level.as_ref().is_some_and(LevelWatch::read) {
@@ -954,7 +960,7 @@ impl<'a> Run<'a> {
                 (Goal::Invariant(_), _, true) => {}
                 (Goal::ImpliedInit(i), None, _) => {
                     let i =
-                        self.first_failing(&m.implied_inits, *i, &here, k, Check::ImpliedInit)?;
+                        self.meant(&m.implied_inits, *i, trace, &here, k, Check::ImpliedInit)?;
                     self.claimed(
                         &m.implied_inits,
                         i,
@@ -966,7 +972,7 @@ impl<'a> Run<'a> {
                 }
                 (Goal::ImpliedAction(i), Some(step), true) => {
                     let i =
-                        self.first_failing(&m.implied_actions, *i, step, k, Check::ImpliedAction)?;
+                        self.meant(&m.implied_actions, *i, trace, step, k, Check::ImpliedAction)?;
                     self.claimed(
                         &m.implied_actions,
                         i,
@@ -1495,17 +1501,26 @@ impl<'a> Run<'a> {
         }
     }
 
-    fn goal(&self, ending: &Ending, last: usize) -> Result<Goal, Stop> {
+    fn goal(&self, trace: &Trace, last: usize) -> Result<Goal, Stop> {
         let m = self.model;
-        let find =
-            |list: &[dive_model::Named], name: &str| list.iter().position(|n| n.name == name);
+        // The numbered check of that name, or the first.
+        let find = |list: &[dive_model::Named], name: &str| {
+            let number = trace.occurrence.unwrap_or(1);
+            let mut same = list.iter().enumerate().filter(|(_, n)| n.name == name);
+            same.nth(number.checked_sub(1)?).map(|(i, _)| i)
+        };
+        let ending = &trace.ending;
+        let named = |name: &str| match trace.occurrence {
+            None => format!("named `{name}`"),
+            Some(n) => format!("number {n} named `{name}`"),
+        };
         Ok(match ending {
             Ending::Invariant(name) => Goal::Invariant(find(&m.invariants, name).ok_or_else(|| {
-                invalid(last, Check::Ending, format!("the model has no invariant named `{name}`"))
+                invalid(last, Check::Ending, format!("the model has no invariant {}", named(name)))
             })?),
             Ending::InvariantError { name, ec } => Goal::InvariantError(
                 find(&m.invariants, name).ok_or_else(|| {
-                    invalid(last, Check::Ending, format!("the model has no invariant named `{name}`"))
+                    invalid(last, Check::Ending, format!("the model has no invariant {}", named(name)))
                 })?,
                 ec.clone(),
             ),
@@ -1514,12 +1529,12 @@ impl<'a> Run<'a> {
                     invalid(
                         last,
                         Check::Ending,
-                        format!("the model has no implied initial predicate named `{name}`, and a one-state trace cannot violate an action property"),
+                        format!("the model has no implied initial predicate {}, and a one-state trace cannot violate an action property", named(name)),
                     )
                 })?)
             }
             Ending::Property(name) => Goal::ImpliedAction(find(&m.implied_actions, name).ok_or_else(|| {
-                invalid(last, Check::Ending, format!("the model has no action property named `{name}`"))
+                invalid(last, Check::Ending, format!("the model has no action property {}", named(name)))
             })?),
             Ending::Deadlock => {
                 if !m.settings.check_deadlock {
@@ -1787,19 +1802,23 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// The claimed invariant or property: those listed before it hold, it
-    /// does not.
-    /// The entry a claim about `list[i]`'s name is about: the first of that
-    /// name that fails at `st`, or `i` when none does. Two instances of one
-    /// module give their step formulas one name.
-    fn first_failing(
+    /// The entry the claim is about: `i` when the trace numbers it. Otherwise
+    /// the trace gives only a name, as TLC's documents do, and claims that
+    /// the check the search stops at has it: the first of that name that
+    /// fails at `st`, or `i` when none does. [`Self::claimed`] then requires
+    /// every earlier check to hold, so no other entry can be meant.
+    fn meant(
         &mut self,
         list: &[dive_model::Named],
         i: usize,
+        trace: &Trace,
         st: &St,
         k: usize,
         check: Check,
     ) -> Result<usize, Stop> {
+        if trace.occurrence.is_some() {
+            return Ok(i);
+        }
         for (j, p) in list.iter().enumerate().skip(i) {
             if p.name == list[i].name && !self.holds(&p.pred, st, k, check)? {
                 return Ok(j);
@@ -1808,6 +1827,32 @@ impl<'a> Run<'a> {
         Ok(i)
     }
 
+    /// [`Self::meant`] for an evaluation error of the invariant named as
+    /// `i` is: the first of that name that has no Boolean value at `st`.
+    fn first_unevaluated(&mut self, i: usize, st: &St, k: usize) -> Result<usize, Stop> {
+        let m = self.model;
+        let list = &m.invariants;
+        let mut same = (i..list.len()).filter(|&j| list[j].name == list[i].name);
+        if same.clone().count() == 1 {
+            return Ok(i);
+        }
+        self.host
+            .level
+            .store(i64::try_from(k + 1).unwrap_or(i64::MAX), Ordering::Relaxed);
+        for j in same.by_ref() {
+            match self.model.eval(&list[j].pred, st) {
+                Ok(Value::Bool(_)) => {}
+                Err(error) if error.class() != ErrorClass::Eval => {
+                    return Err(self.evaluation_refusal(&error, Some(k), Check::Invariant));
+                }
+                Ok(_) | Err(_) => return Ok(j),
+            }
+        }
+        Ok(i)
+    }
+
+    /// The claimed invariant or property: those listed before it hold, it
+    /// does not.
     fn claimed(
         &mut self,
         list: &[dive_model::Named],

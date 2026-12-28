@@ -54,8 +54,17 @@ pub(crate) fn empty(outcome: Outcome) -> Report {
 fn outcome(value: dive_sim::Outcome) -> Outcome {
     match value {
         dive_sim::Outcome::Violation {
-            kind, name, code, ..
-        } => Outcome::Violation { kind, name, code },
+            kind,
+            name,
+            occurrence,
+            code,
+            ..
+        } => Outcome::Violation {
+            kind,
+            name,
+            occurrence,
+            code,
+        },
         dive_sim::Outcome::Error { code, message } => Outcome::Error { code, message },
         dive_sim::Outcome::Unsupported(message) => Outcome::Unsupported(message),
         dive_sim::Outcome::Internal(message) => Outcome::Internal(message),
@@ -576,6 +585,7 @@ impl Search<'_> {
                 Outcome::Violation {
                     kind: "deadlock",
                     name: None,
+                    occurrence: None,
                     code: 2114,
                 },
             )?;

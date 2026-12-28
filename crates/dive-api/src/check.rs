@@ -2348,6 +2348,7 @@ impl CheckReport {
                         length: Some(1),
                         source: dive_trace::Source::Dive,
                         properties: Vec::new(),
+                        occurrence: None,
                         concrete_closure: false,
                         shift: None,
                         trace_number: None,
@@ -2766,6 +2767,12 @@ fn trace_header(
         variables: r.var_names.clone(),
         states: Vec::new(),
         labels: Vec::new(),
+        occurrence: r.occurrence.filter(|_| {
+            matches!(
+                ending,
+                Ending::Invariant(_) | Ending::Property(_) | Ending::InvariantError { .. }
+            )
+        }),
         ending: Some(ending),
         length: Some(length),
         source: dive_trace::Source::Dive,

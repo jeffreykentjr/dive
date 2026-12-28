@@ -331,6 +331,9 @@ pub enum Outcome {
         kind: &'static str,
         /// Configured property name, if any.
         name: Option<String>,
+        /// Which of the checks that share `name` failed, from 1 in the order
+        /// checked; `None` when the name is its own.
+        occurrence: Option<usize>,
         /// TLC's deciding message code.
         code: u32,
         /// Index into the report's traces.

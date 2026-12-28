@@ -68,6 +68,7 @@ fn replay_primary(case: &str) {
             ending: Ending::Invariant("P".to_owned()),
             length: Some(1),
             properties: Vec::new(),
+            occurrence: None,
             concrete_closure: false,
             shift: None,
             trace_number: None,

@@ -25,7 +25,8 @@ pub(crate) enum Event {
         site: Site,
         error: EvalError,
         candidate: Option<State>,
-        name: Option<String>,
+        /// The invariant that raised it, by its index in the model.
+        invariant: Option<usize>,
     },
     Partial {
         state: State,
@@ -654,8 +655,12 @@ impl Driver<'_> {
         match self.model.eval_boolean(&named.pred, state) {
             Ok(value) => Ok(Ok(value)),
             Err(error) => execution_error(site, error).map(|mut event| {
-                if let Event::Error { name, .. } = &mut event {
-                    *name = Some(named.name.clone());
+                if let Event::Error { invariant, .. } = &mut event {
+                    *invariant = self
+                        .model
+                        .invariants
+                        .iter()
+                        .position(|other| std::ptr::eq(other, named));
                 }
                 Err(event)
             }),
@@ -817,7 +822,7 @@ fn execution_error(site: Site, error: EvalError) -> Result<Event, EvalError> {
             site,
             error,
             candidate: None,
-            name: None,
+            invariant: None,
         }),
         ErrorClass::Unsupported => Ok(Event::Refused(error.to_string())),
         _ => Err(error),
@@ -827,11 +832,14 @@ fn execution_error(site: Site, error: EvalError) -> Result<Event, EvalError> {
 fn with_candidate(event: Event, values: &[Option<Value>]) -> Result<Event, EvalError> {
     Ok(match event {
         Event::Error {
-            site, error, name, ..
+            site,
+            error,
+            invariant,
+            ..
         } => Event::Error {
             site,
             error,
-            name,
+            invariant,
             candidate: Some(slots(values)?),
         },
         other => other,

@@ -35,6 +35,8 @@ pub struct Trace {
     pub labels: Vec<Option<Label>>,
     /// What the trace claims.
     pub ending: Ending,
+    /// Which check of the ending's name it is about ([`TraceDoc::occurrence`]).
+    pub occurrence: Option<usize>,
     /// The claimed number of states, if given.
     pub length: Option<usize>,
     /// All temporal properties claimed false on a periodic word.
@@ -177,6 +179,7 @@ impl Trace {
             states,
             labels: doc.labels.clone(),
             ending,
+            occurrence: doc.occurrence,
             length: doc.length,
             properties: doc.properties.clone(),
             concrete_closure: doc.concrete_closure,
@@ -273,6 +276,7 @@ impl Trace {
             states,
             labels,
             ending,
+            occurrence: header.occurrence,
             length: header.length,
             properties: header.properties.clone(),
             concrete_closure: header.concrete_closure,
@@ -324,6 +328,7 @@ impl Trace {
             states,
             labels: self.labels.clone(),
             ending: Some(self.ending.clone()),
+            occurrence: self.occurrence,
             length: self.length,
             source: Source::Dive,
             properties: self.properties.clone(),

@@ -1429,6 +1429,7 @@ fn finish_temporal(
             Ok(Some(Outcome::Violation {
                 kind: "temporal",
                 name: Some(name),
+                occurrence: None,
                 code: 2116,
                 trace: 0,
             }))
@@ -1668,6 +1669,7 @@ fn sample_into(
                 return End::Deciding(Outcome::Violation {
                     kind: "deadlock",
                     name: None,
+                    occurrence: None,
                     code: 2114,
                     trace: 0,
                 });

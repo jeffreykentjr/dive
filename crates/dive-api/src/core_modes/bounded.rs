@@ -81,6 +81,7 @@ impl Run {
                 return ResultKind::Failed(Outcome::Violation {
                     kind: "invariant",
                     name: Some(search.native.plan.invariants[0].name.clone()),
+                    occurrence: super::occurrence(&search.native.plan.invariants, 0),
                     code: 2107,
                     trace: 0,
                 });

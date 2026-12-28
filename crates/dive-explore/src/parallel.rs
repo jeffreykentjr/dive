@@ -894,6 +894,7 @@ impl crate::Explorer<'_> {
                     .get(*i)
                     .map(|c| c.name.clone())
                     .unwrap_or_default();
+                self.violated = Some(*i);
                 self.stop = Some(crate::Verdict::ActionPropertyViolated { property });
                 self.end_here(m)?;
                 Err(Error::stop())
@@ -1083,6 +1084,7 @@ impl crate::Explorer<'_> {
                                 .get(*i)
                                 .map(|c| c.name.clone())
                                 .unwrap_or_default();
+                            self.violated = Some(*i);
                             self.stop = Some(crate::Verdict::InvariantViolated {
                                 property,
                                 initial: false,

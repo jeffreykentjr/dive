@@ -179,7 +179,7 @@ impl Program {
                 if rows.counts(id) != out.stats {
                     return Err(miss("producer prefix counters differ"));
                 }
-                self.certify(&rows, id, property)?
+                self.certify(&rows, id, property, out.violated)?
             }
             verdict => return Err(miss(format!("ineligible search ending: {verdict:?}"))),
         };
@@ -199,7 +199,13 @@ impl Program {
         ))
     }
 
-    fn certify(&self, rows: &Rows, id: usize, property: &str) -> Result<Decision, Miss> {
+    fn certify(
+        &self,
+        rows: &Rows,
+        id: usize,
+        property: &str,
+        violated: Option<usize>,
+    ) -> Result<Decision, Miss> {
         let mut states = Vec::new();
         let mut labels = Vec::new();
         let mut cursor = Some(id);
@@ -246,6 +252,10 @@ impl Program {
             ending: Some(Ending::Invariant(property.to_owned())),
             source: dive_trace::Source::Dive,
             properties: Vec::new(),
+            occurrence: violated.and_then(|index| {
+                let checks = &self.prepared.plan.invariants;
+                dive_model::occurrence(checks.iter().map(|check| check.name.as_str()), index)
+            }),
             concrete_closure: false,
             shift: None,
             trace_number: None,
@@ -385,7 +395,8 @@ impl Artifact {
                 return Err(miss("current invariant emitted a warning or output"));
             }
             if let Some(index) = hit {
-                return program.certify(&self.rows, id, &prepared.plan.invariants[index].name);
+                let property = &prepared.plan.invariants[index].name;
+                return program.certify(&self.rows, id, property, Some(index));
             }
         }
         if self.complete {

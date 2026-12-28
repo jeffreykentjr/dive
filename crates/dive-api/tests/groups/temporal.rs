@@ -53,6 +53,8 @@ mod product_vertex_limits;
 mod recursive_fairness;
 #[path = "../recursive_temporal.rs"]
 mod recursive_temporal;
+#[path = "../shared_check_names.rs"]
+mod shared_check_names;
 #[path = "../state_atom_evidence.rs"]
 mod state_atom_evidence;
 #[path = "../symmetry_liveness.rs"]

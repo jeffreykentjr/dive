@@ -260,11 +260,14 @@ impl crate::core_modes::sample::TraceExport for TraceDir<'_> {
         };
         let header = source
             .header(deciding.map_or(
-                if trace.terminal {
-                    dive_trace::Ending::Terminal
-                } else {
-                    dive_trace::Ending::Behavior
-                },
+                (
+                    if trace.terminal {
+                        dive_trace::Ending::Terminal
+                    } else {
+                        dive_trace::Ending::Behavior
+                    },
+                    None,
+                ),
                 |outcome| crate::simulate_traces::deciding_ending(outcome, trace),
             ))
             .map_err(|why| refused("a start-up draw", why))?;

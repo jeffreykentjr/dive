@@ -61,6 +61,7 @@ fn constant_fallback_words_check_behavior_and_reject_false_property_claims() {
                 states,
                 ending: Ending::Lasso { back_to: 0 },
                 properties: vec!["P".into()],
+                occurrence: None,
                 concrete_closure: false,
                 shift: None,
                 trace_number: None,
