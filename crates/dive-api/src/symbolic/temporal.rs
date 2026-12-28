@@ -3,10 +3,11 @@
 //! claim with an initial predicate is split by the original binder. Its
 //! temporal atoms follow the same substitutions as the safety predicates.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use dive_eval::{Evaluator, Scope, SlotView};
-use dive_ir::{Expr, ExprId, Ir, LocalRef, Slot};
+use dive_ir::{Arg, DefId, Expr, ExprId, Ir, LocalRef, OpRef, Slot};
 use dive_liveness::analyze;
 use dive_liveness::formula::{self, AtomKind};
 use dive_liveness::plan::{AtomTest, PredicateAtom};
@@ -136,9 +137,119 @@ fn redirected(m: &dive_model::Model) -> bool {
         .any(|p| super::reaches_substitution(m, &m.ir, p.pred.expr))
 }
 
+/// What evaluating `root` reaches: whether `found` accepts one of its nodes.
+fn reaches(ir: &Ir, root: ExprId, found: impl Fn(&Expr) -> bool) -> bool {
+    let mut seen = HashSet::new();
+    let mut exprs = vec![root];
+    while let Some(e) = exprs.pop() {
+        if seen.insert(e) {
+            let node = ir.expr(e);
+            if found(node) {
+                return true;
+            }
+            successors(ir, node, &mut |e| exprs.push(e));
+        }
+    }
+    false
+}
+
+/// The children of `node` and the bodies of the definitions it uses.
+fn successors(ir: &Ir, node: &Expr, visit: &mut dyn FnMut(ExprId)) {
+    let mut body = |d: DefId| {
+        let def = ir.def(d);
+        if def.std.is_none() {
+            visit(def.body);
+        }
+    };
+    match node {
+        Expr::Def(d) => body(*d),
+        Expr::Let { defs, .. } => defs.iter().copied().for_each(&mut body),
+        _ => {}
+    }
+    for reference in node.op_refs() {
+        if let OpRef::Def(d) = reference {
+            body(*d);
+        }
+    }
+    node.for_each_child(visit);
+}
+
+/// Whether a claim reads a variable an instance binds to an expression, so
+/// that its atoms have to carry the substitution. Enabledness does not
+/// commute with a substitution, so a claim with `ENABLED` or fairness is
+/// left to the engines' refusal.
+fn substituted(m: &dive_model::Model) -> bool {
+    let bound = |ir: &Ir, e| {
+        reaches(ir, e, |node| {
+            matches!(node, Expr::SubstRef { .. })
+                || node
+                    .op_refs()
+                    .into_iter()
+                    .any(|reference| matches!(reference, OpRef::Subst(_)))
+        })
+    };
+    let claims = || m.implied_temporals.iter().map(|p| p.pred.expr);
+    if !claims().any(|e| bound(&m.ir, e)) {
+        return false;
+    }
+    let resolved = if m.evaluator.options().is_tlc() {
+        m.ir.with_renamings_resolved()
+    } else {
+        m.ir.with_query_renamings()
+    };
+    claims().any(|e| bound(&resolved, e))
+        && !claims().any(|e| {
+            reaches(&resolved, e, |node| {
+                matches!(node, Expr::Enabled(_) | Expr::Wf { .. } | Expr::Sf { .. })
+            })
+        })
+        && !m
+            .temporals
+            .iter()
+            .any(|a| super::reaches_substitution(m, &m.ir, a.pred.expr))
+}
+
+/// The one substitution `part` of the claim `root` is read under, when it is
+/// read nowhere else.
+fn substitution(ir: &Ir, root: ExprId, part: ExprId) -> Option<ExprId> {
+    let mut found = None;
+    let mut seen = HashSet::new();
+    let mut exprs = vec![(root, None)];
+    while let Some((e, around)) = exprs.pop() {
+        if !seen.insert((e, around)) {
+            continue;
+        }
+        if e == part {
+            if found.is_some_and(|other| Some(other) != around) {
+                return None;
+            }
+            found = Some(around?);
+        }
+        let node = ir.expr(e);
+        let Expr::Subst { bindings, body } = node else {
+            successors(ir, node, &mut |e| exprs.push((e, around)));
+            continue;
+        };
+        for binding in bindings {
+            if let Arg::Expr { expr, .. } = binding.value {
+                exprs.push((expr, around));
+            }
+        }
+        if around.is_none() {
+            exprs.push((*body, Some(e)));
+        } else if reaches(ir, *body, |node| std::ptr::eq(node, ir.expr(part))) {
+            // Under two substitutions.
+            return None;
+        }
+    }
+    found
+}
+
 pub(super) fn mixed(m: &dive_model::Model, ir: &mut Ir) -> Result<Mixed, ExportError> {
     let mut mixed = Mixed::default();
-    if m.implied_temporals.is_empty() || (m.implied_inits.is_empty() && !redirected(m)) {
+    if m.implied_temporals.is_empty()
+        || (m.implied_inits.is_empty() && !redirected(m) && !substituted(m))
+    {
         return Ok(mixed);
     }
     let names = m.implied_temporal_action_names();
@@ -163,8 +274,13 @@ pub(super) fn mixed(m: &dive_model::Model, ir: &mut Ir) -> Result<Mixed, ExportE
             if let Some(written) = wrappers.get(expr) {
                 *expr = *written;
             } else if super::reaches_substitution(m, &m.ir, *expr) {
-                let (next, wrapped) = ir
-                    .with_substitution(role.pred.location, *expr)
+                let around = if role.pred.location == role.pred.expr {
+                    substitution(&m.ir, role.pred.expr, *expr)
+                } else {
+                    Some(role.pred.location)
+                };
+                let (next, wrapped) = around
+                    .and_then(|around| ir.with_substitution(around, *expr))
                     .ok_or_else(|| unsupported("unsupported temporal refinement substitution"))?;
                 *ir = next;
                 wrappers.insert(*expr, wrapped);

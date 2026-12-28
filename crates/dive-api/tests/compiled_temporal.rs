@@ -47,6 +47,10 @@ fn goldens(corpus: &str) -> Vec<(String, Value)> {
 }
 
 fn request(corpus: &str, model: &str, workers: u8) -> CheckRequest {
+    request_with(corpus, model, Strategy::compiled(workers))
+}
+
+fn request_with(corpus: &str, model: &str, strategy: Strategy) -> CheckRequest {
     let (folder, config) = model.split_once('/').unwrap();
     let directory = repository(&format!(
         "conformance/corpus/{corpus}/specifications/{folder}"
@@ -54,7 +58,7 @@ fn request(corpus: &str, model: &str, workers: u8) -> CheckRequest {
     CheckRequest::new(
         directory.join(format!("{folder}.tla")),
         directory.join(format!("{config}.cfg")),
-        Strategy::compiled(workers),
+        strategy,
     )
 }
 
@@ -100,9 +104,13 @@ fn named(row: &Row) -> BTreeSet<String> {
 /// Compares every model of `corpus` with its golden, except those `refused`,
 /// which must be refused with the given words.
 fn agrees(corpus: &str, refused: &[(&str, &str)]) {
+    agrees_with(&Strategy::compiled(1), corpus, refused);
+}
+
+fn agrees_with(strategy: &Strategy, corpus: &str, refused: &[(&str, &str)]) {
     let mut seen = 0;
     for (model, expected) in goldens(corpus) {
-        let (row, status, code) = run(&request(corpus, &model, 1));
+        let (row, status, code) = run(&request_with(corpus, &model, strategy.clone()));
         if let Some((_, words)) = refused.iter().find(|(name, _)| *name == model) {
             seen += 1;
             assert_eq!(status, Status::Unsupported, "{model}: {row:?}");
@@ -171,6 +179,12 @@ fn the_symbolic_searchs_models_agree_with_tlc() {
         "symbolic-refinement",
         &[("RefineRejectedStep/RefineRejectedStep", "ACTION_CONSTRAINT")],
     );
+}
+
+#[test]
+fn an_instance_that_binds_a_function_of_a_bound_name_agrees_with_tlc() {
+    agrees("symbolic-instance-binding", &[]);
+    agrees_with(&Strategy::Symbolic, "symbolic-instance-binding", &[]);
 }
 
 /// The word of a finite refutation ends the check with exit 12, and its

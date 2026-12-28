@@ -1186,6 +1186,13 @@ path = "conformance/corpus/symbolic-refinement"
 license = "MIT"
 layout = "examples-manifest"
 
+# Instances that bind a variable to an expression with a bound name.
+[[corpus]]
+id = "symbolic-instance-binding"
+path = "conformance/corpus/symbolic-instance-binding"
+license = "MIT"
+layout = "examples-manifest"
+
 # Guards that TLC walks along several paths.
 [[corpus]]
 id = "symbolic-quantified-guard"

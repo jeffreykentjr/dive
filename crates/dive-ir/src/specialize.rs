@@ -190,6 +190,11 @@ struct Specializer<'a> {
     exprs: HashMap<(ExprId, Vec<(DeclId, Bound)>), ExprId>,
     /// The definition each body is the body of.
     owners: HashMap<ExprId, DefId>,
+    /// The definition whose frame each value bound by an instance reads. A
+    /// substitution written around a part of an instantiated formula
+    /// ([`Ir::with_substitution`]) is no definition's body and has the
+    /// values of the one it copies.
+    binders: HashMap<ExprId, DefId>,
     /// The source of each primed variable's prime in `original`, the first
     /// recorded one where a node has several, so a copy keeps its origin
     /// without a scan per node.
@@ -401,6 +406,7 @@ impl Specializer<'_> {
                 let owner = self
                     .owners
                     .get(&instance)
+                    .or_else(|| self.binders.get(&expr))
                     .and_then(|d| self.original.defs.get(d.index()))
                     .filter(|d| !self.reads_parameter(value, d))
                     .ok_or_else(|| Unspecialized::ExpressionBinding(self.decl_name(decl)))?;
@@ -703,6 +709,24 @@ fn children_mut(expr: &mut Expr, visit: &mut dyn FnMut(&mut ExprId)) {
 }
 
 impl Ir {
+    /// The definition around the instance that binds each value.
+    fn binders(&self) -> HashMap<ExprId, DefId> {
+        let mut out = HashMap::new();
+        for (i, def) in self.defs.iter().enumerate() {
+            let Some(Expr::Subst { bindings, .. }) =
+                self.exprs.get(def.body.index()).map(|node| &node.expr)
+            else {
+                continue;
+            };
+            for binding in bindings {
+                if let Arg::Expr { expr, .. } = &binding.value {
+                    out.entry(*expr).or_insert(DefId::from_index(i));
+                }
+            }
+        }
+        out
+    }
+
     /// A copy in which evaluating each of `roots` from the root module's
     /// context reads no instance substitution of a plain variable or
     /// constant, with the root each one now is, in order. Existing nodes and
@@ -769,6 +793,7 @@ impl Ir {
                 .enumerate()
                 .map(|(i, d)| (d.body, DefId::from_index(i)))
                 .collect(),
+            binders: self.binders(),
             prime_origins: HashMap::new(),
             cloned: 0,
         };
