@@ -43,6 +43,8 @@ pub(super) fn admit_guard(ir: &dive_ir::Ir, node: &dive_ir::Node) -> Result<(), 
         | Expr::Equiv(..)
         | Expr::Const(_)
         | Expr::Enabled(_)
+        // TLC evaluates `P'` in the successor and tests its value.
+        | Expr::Prime(_)
         | Expr::Var { primed: false, .. } => true,
         // TLC walks the conclusion of `A => B` as an action where A holds,
         // so B could count several witnesses; a single test counts one.

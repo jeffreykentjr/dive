@@ -77,3 +77,11 @@ fn a_property_is_checked_under_every_assumption() {
         agrees("symbolic-assumptions", "Settle", config);
     }
 }
+
+/// `P'` in an action is one test of the next state.
+#[test]
+fn a_primed_predicate_guards_a_step() {
+    for config in ["Holds", "Broken"] {
+        agrees("symbolic-primed-guard", "Bound", config);
+    }
+}

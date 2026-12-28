@@ -1207,6 +1207,13 @@ path = "conformance/corpus/symbolic-assumptions"
 license = "MIT"
 layout = "examples-manifest"
 
+# A primed predicate as a guard.
+[[corpus]]
+id = "symbolic-primed-guard"
+path = "conformance/corpus/symbolic-primed-guard"
+license = "MIT"
+layout = "examples-manifest"
+
 # A specification used as a property: refinement in the symbolic strategies.
 [[corpus]]
 id = "symbolic-refinement"
