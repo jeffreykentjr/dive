@@ -1875,7 +1875,8 @@ the search up to that depth to rebuild the trace.
 
 Record, tuple and sequence values with more than 16,384 alternatives share a
 budget of 33,554,432 units per check: one for each combination of components
-the checker tries and one for each component it keeps. Any one value may take
+the checker tries, one for each component it keeps, and one for each alternative
+read when a value is compared, chosen or taken apart. Any one value may take
 512 MiB, or half of `--max-memory` if that is less, estimated from the
 components at every level of its alternatives. This applies whatever the number
 of alternatives. An inferred field with more than 256 alternatives takes 32,768

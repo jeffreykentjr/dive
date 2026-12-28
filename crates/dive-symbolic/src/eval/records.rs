@@ -335,6 +335,7 @@ pub fn record_select(
         return Err(Error::refusal("field selection on a non-record"));
     };
     let mut result: OrderedMap<Key, Bdd> = OrderedMap::new();
+    cx.limits.reading(&records.0)?;
     for (key, guard) in records.0.iter() {
         if key.is_padding() {
             continue;
@@ -598,6 +599,7 @@ pub(crate) fn check_product_member(
 /// (`function application`), and of an index outside an alternative's domain.
 pub fn component(cx: &mut Cx<'_>, tuples: &Atom, index: &Key) -> Result<Value, Error> {
     let mut result: OrderedMap<Key, Bdd> = OrderedMap::new();
+    cx.limits.reading(&tuples.0)?;
     for (key, guard) in tuples.0.iter() {
         if key.is_padding() {
             continue;
