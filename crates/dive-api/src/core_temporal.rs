@@ -66,9 +66,10 @@ fn unconfirmed(error: &crate::temporal::Error) -> String {
             let found = "the search found a temporal counterexample that independent replay";
             match &report.validation {
                 Validation::Unsupported(reason) => format!("{found} could not confirm: {reason}"),
+                // A rejected word is an internal error, so this one does not
+                // read back.
                 Validation::Invalid(failure) => format!(
-                    "{found} rejected at its {} check: {}",
-                    failure.check.name(),
+                    "{found} could not confirm: the trace does not read back: {}",
                     failure.detail
                 ),
                 _ => error.to_string(),

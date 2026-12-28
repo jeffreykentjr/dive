@@ -285,6 +285,23 @@ impl Error {
         }
     }
 
+    /// The check at which the replay of a counterexample rejects it. A word
+    /// that does not read back says nothing about the behavior.
+    pub(crate) fn rejection(&self) -> Option<&dive_trace::Failure> {
+        match self {
+            Self::NativeValidation { report, .. }
+            | Self::Validation { report, .. }
+            | Self::PrefixValidation { report, .. }
+            | Self::EndpointValidation { report } => match &report.validation {
+                Validation::Invalid(failure) if failure.check != dive_trace::Check::Shape => {
+                    Some(failure)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// Stable diagnostic code. An invalid independent result, or a bug the
     /// replay met, has a separate internal-error code from an unsupported
     /// validation result.
@@ -314,6 +331,16 @@ impl Error {
 }
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(failure) = self.rejection() {
+            return write!(
+                f,
+                "{}: the search found a temporal counterexample, but independent validation refutes it: state {} (numbered from 1), check `{}`: {}",
+                self.code(),
+                failure.state.saturating_add(1),
+                failure.check.name(),
+                failure.detail
+            );
+        }
         match self {
             Self::Binding(e) => e.fmt(f),
             Self::Analysis(e) => e.fmt(f),
@@ -416,9 +443,10 @@ pub(crate) fn analysis_bug(error: &AnalysisError) -> bool {
 
 impl Failure {
     /// Whether dive reports a bug in itself, in the analysis or in the replay
-    /// of the counterexample.
+    /// of the counterexample, or the replay contradicts the search.
     pub(crate) fn is_bug(&self) -> bool {
         self.error.replay_bug().is_some()
+            || self.error.rejection().is_some()
             || evaluator_bug(self.state_evaluation(), self.action_evaluation())
             || match &*self.error {
                 Error::Analysis(error) => analysis_bug(error),
