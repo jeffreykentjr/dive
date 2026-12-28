@@ -106,10 +106,11 @@ fn an_initial_predicate_written_out_is_not_an_assumption() {
     std::fs::remove_dir_all(&directory).unwrap();
 }
 
-/// `P'` in an action is one test of the next state.
+/// `P'` in an action is one test of the next state, and so is the comparison an
+/// implication ends in.
 #[test]
 fn a_primed_predicate_guards_a_step() {
-    for config in ["Holds", "Broken"] {
+    for config in ["Holds", "Broken", "Implied", "ImpliedFails"] {
         agrees("symbolic-primed-guard", "Bound", config);
     }
 }

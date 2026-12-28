@@ -77,7 +77,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:af8eb84f2819203b014a305c8091b62b6390f46ba4fabc3b63c57560e3354413",
+    "corpus_commit": "sha256:2663a7ca1195af32ff3b79c716af43b1c22366692065ae3edd6c8c26af8f69dd",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -108,9 +108,9 @@
       "$TMP/states"
     ],
     "timeout_seconds": 300,
-    "reason": "temporal assumptions, action composition and primed guards",
+    "reason": "instance fairness, implied guards and products",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-28T03:52:30Z",
-    "elapsed_ms": 418
+    "generated_at": "2026-12-28T13:46:57Z",
+    "elapsed_ms": 443
   }
 }

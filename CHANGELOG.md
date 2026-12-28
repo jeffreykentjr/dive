@@ -52,6 +52,7 @@ are in git history.
 - The symbolic strategies accept a specification with temporal conjuncts other than `WF` and `SF`, such as `<>[][A]_v` or `c => WF_v(A)`, and check temporal properties under them. They refused such a specification.
 - The symbolic strategies read a primed predicate, such as `Safe'`, as a guard of an action. They refused it as `unsupported action guard: Prime`.
 - The symbolic strategies refuse a name that stands for a product of the state and is read in the next state, as in `LET v == x * 2 IN y' = v'` or `F(x * 2)` with `F(a) == a'`. They read the current state's value, and could miss states and report success.
+- The symbolic strategies read an implication that ends in a comparison, such as `x' > 0 => y < 2`, as a guard of an action. They refused it as `unsupported action guard: Implies`.
 - `--strategy symbolic` and `--strategy symbolic-path` check properties that name a step, such as `[]<><<Tick>>_hr`. They refused them.
 - `--strategy compiled` checks temporal properties under `WF` and `SF`, action properties `[][A]_v` and specifications used as properties. It refused every model with one of these.
 - The symbolic strategies refuse a property such as `x < 9 /\ I!Fair`, where `Fair` is `WF_v(A)` and `I` binds two variables of `A` to one, or one to an expression. They reported that a violated one holds. A plain renaming and an action that reads only one of the variables in the next state are answered as before.
