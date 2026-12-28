@@ -62,9 +62,18 @@ pub enum Test {
     Nonstuttering(ExprId),
 }
 
+/// The refusal of a question about enabledness whose expression asks
+/// something else ([`Atom::merged`]).
+pub const MERGED: &str = "ENABLED, WF or SF inside an instance that binds a variable of the action to an expression, or two to one variable";
+
 /// An atom of the plan.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Atom {
+    /// Whether it asks for enabledness inside an instance and writing the
+    /// instance out made two unknowns one, or one an expression. The
+    /// expression then holds in no more states than the question does. Only
+    /// a projected update shows that it holds in all of them.
+    pub merged: bool,
     /// Whether it reads a step.
     pub action: bool,
     /// What it asks.
@@ -297,6 +306,7 @@ fn same_effect(
 }
 
 fn atom(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<Truth, Error> {
+    require(!atom.merged, MERGED)?;
     cx.reading(atom.expr, |cx| truth(cx, atom, states, edges))
 }
 

@@ -11,7 +11,9 @@
 use std::path::{Path, PathBuf};
 
 use dive_api::ExitConvention;
-use dive_api::symbolic::{self, CheckRequest, ExitStatus, Json, Outcome, Row, Status, Strategy};
+use dive_api::symbolic::{
+    self, CheckRequest, ExitStatus, Json, Outcome, PathReceipt, Row, Status, Strategy,
+};
 
 fn repository(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -927,6 +929,117 @@ fn a_property_false_of_every_behavior_comes_before_a_deeper_error() {
                 Some(&Json::from(true)),
                 "{row:?}"
             );
+        }
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// The instantiated module of
+/// [`fairness_inside_an_instance_keeps_its_unknowns_apart`].
+const UNKNOWNS: &str = r"---- MODULE G ----
+EXTENDS Integers
+VARIABLES v, w
+A == v' \in 0..2 /\ w' \in 0..2 /\ v' # w'
+E == v' \in 0..2 /\ w' \in 0..2 /\ v' = w'
+Turn == v' = 1 - v
+Read == w = w /\ v' = 1 - v
+Flip(p) == p' = 1 - p /\ w' = w
+Fact == v < 9
+FairA == v < 9 /\ WF_v(A)
+FairE == v < 9 /\ WF_v(E)
+CanA == v < 9 /\ []<>(ENABLED A)
+Step == v = 0 /\ v' = 1 /\ w' = w
+Stays == v < 9 /\ <>[](ENABLED Step)
+Turns == v < 9 /\ WF_v(Turn)
+Reads == v < 9 /\ SF_v(Read)
+Passed == v < 9 /\ WF_v(Flip(v))
+Weak(p) == Fact /\ WF_v(v' = 1 - v /\ p)
+Later(p) == Fact /\ WF_v(v' = 1 - v /\ p' = p)
+====
+";
+
+/// Inside an instance `v'` and `w'` are two unknowns. An answer is kept when
+/// they are bound to two variables, or the action leaves one of them out, and
+/// refused when writing the instance out makes them one (#2671). The verdicts
+/// are those TLC gives with `ENABLED` written as `\E` over the next values.
+#[test]
+fn fairness_inside_an_instance_keeps_its_unknowns_apart() {
+    let directory = std::env::temp_dir().join(format!("dive-unknowns-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("G.tla"), UNKNOWNS).unwrap();
+    let two = "v <- x, w <- y";
+    let one = "v <- x, w <- x";
+    let written = r"v <- x, w <- (x + 1) % 2";
+    let (holds, fails, refused) = ("success", "liveness-violation", "unsupported");
+    for (bound, claim, verdict) in [
+        (two, "FairA", holds),
+        (two, "CanA", holds),
+        (two, "Stays", fails),
+        (one, "FairA", refused),
+        (one, "CanA", refused),
+        (one, "Stays", refused),
+        (one, "Passed", refused),
+        (one, "Turns", holds),
+        (one, "Reads", holds),
+        (two, "Weak(x' = x)", refused),
+        (two, "Later(x)", refused),
+        (two, "Weak(x = 0)", holds),
+        (written, "FairE", refused),
+        (written, "Turns", holds),
+        (written, "Reads", holds),
+    ] {
+        std::fs::write(
+            directory.join("M.tla"),
+            format!(
+                r"---- MODULE M ----
+EXTENDS Integers
+VARIABLES x, y
+I == INSTANCE G WITH {bound}
+TypeInvariant == x \in 0..2 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+Next == x' = 1 - x /\ y' = y
+Spec == Init /\ [][Next]_<<x, y>> /\ WF_<<x, y>>(Next)
+Prop == I!{claim}
+====
+"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            directory.join("M.cfg"),
+            "SPECIFICATION Spec\nINVARIANT TypeInvariant\nPROPERTY Prop\n",
+        )
+        .unwrap();
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![4], None, PathReceipt::default()),
+        ] {
+            let request =
+                CheckRequest::new(directory.join("M.tla"), directory.join("M.cfg"), strategy);
+            let mut rows = Vec::new();
+            let ended = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+            let row = rows.pop().unwrap();
+            if verdict == holds {
+                // A search of bounded paths ends so without proving it.
+                assert!(
+                    matches!(ended, Outcome::Done(Status::Success)),
+                    "{bound} {claim} {row:?}"
+                );
+                continue;
+            }
+            assert_eq!(
+                row.get("verdict").and_then(Json::as_str),
+                Some(verdict),
+                "{bound} {claim} {row:?}"
+            );
+            if verdict == refused {
+                let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
+                assert!(
+                    reason.contains("ENABLED, WF or SF inside an instance"),
+                    "{bound} {claim} {row:?}"
+                );
+            }
         }
     }
     std::fs::remove_dir_all(directory).unwrap();
