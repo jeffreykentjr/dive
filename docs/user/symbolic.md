@@ -125,8 +125,10 @@ in TLC decides which initial state comes first. Without a deadlock or violation
 the check reports the evaluation error in the same cases and refuses the
 property in the others. It also refuses a property when one of its predicates is
 undefined only in a later state, such as a sequence index out of range there,
-where TLC stops with an error, and when an action in it leaves a variable
-without a primed value.
+where TLC stops with an error, and when the subscript of a fairness condition
+reads a variable to which its action gives no primed value. `WF_x(x' = x + 1)`
+beside a variable `y` is checked: a step that also changes `y` is a step of
+that action.
 A property can name a step, as in `[]<><<Tick>>_hr`. Another action in a temporal
 formula, such as `[]<>(x' = 1)`, is refused.
 
