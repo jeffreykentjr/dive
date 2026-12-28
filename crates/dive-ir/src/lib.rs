@@ -1058,6 +1058,25 @@ impl Ir {
         Some(out)
     }
 
+    /// A copy of this IR with the constant `value` as a new expression, placed
+    /// where `at` is in the source. `None` when this IR has no `at`.
+    #[must_use]
+    pub fn with_boolean(&self, value: bool, at: ExprId) -> Option<(Self, ExprId)> {
+        let origin = self.exprs.get(at.index())?.origin;
+        let mut out = self.clone();
+        let new = ExprId::from_index(out.exprs.len());
+        out.exprs.push(Node {
+            expr: Expr::Bool(value),
+            origin,
+            level: Level::Constant,
+            effects: Effects::default(),
+        });
+        if let Some(&sema) = self.sema_nodes.get(at.index()) {
+            out.sema_nodes.push(sema);
+        }
+        Some((out, new))
+    }
+
     /// Points every use of the standard operator `op` at `to`: applied,
     /// passed as an operator, or named in `WITH`.
     fn redirect_std(&mut self, op: StdOp, to: DefId) {

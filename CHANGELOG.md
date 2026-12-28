@@ -6,6 +6,7 @@ are in git history.
 ## Unreleased
 
 - A `.cfg` file can list the values of a constant operator, as in `Cost(a) = 1` and `Cost(b) = 2` for `CONSTANT Cost(_)`, in every engine. It was refused. See [the checking guide](docs/user/checking.md#select-a-closed-model-input-in-the-cfg).
+- `dive test` accepts the literals `TRUE` and `FALSE` as the assertion, as in `dive test M.tla Init Next TRUE`. It rejected them.
 - `dive simulate` reports the error of a `PROPERTY` that is checked on the initial states and has no value there, such as `6 \div (x - 1) # 99` with `x = 1`, as `dive check` does. It refused the simulation.
 - `dive check --compat=tlc` stops with TLC's error, exit 75, when a value is tested against an empty set that TLC keeps lazy, as in `(({x, 2} \X {}) \cup {}) \cap {x}` or `x \in ({1} \X {}) \cup {}`. Core took the set for `{}`: it ended with exit 4, or reported success.
 - The symbolic strategies accept a `SPECIFICATION` with state predicates beside `Init`, before or after `[][Next]_v`, as in `TestSpec == PrintT(N) /\ Spec`. They refused it with `expected Init and a stuttering Next action` or `expected always-action specification`.
