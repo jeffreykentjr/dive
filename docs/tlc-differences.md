@@ -1165,6 +1165,7 @@ dive refuses by name where it cannot match TLC. These are the refusals.
   - the random operators when the evaluator runs without a model checker providing a random stream (for example `ASSUME`s evaluated on their own);
   - a function that TLC keeps unevaluated (`[x \in S |-> e]` over an infinite domain, or a recursive function) stored inside another value, when computing it could fail or has side effects;
   - enumerating `S \X T` or `[a : S]` with an infinite component, a set too large to count when it is enumerated lazily, and `IsFiniteSet` of a lazily evaluated set, or of a set built from one, where the answer depends on comparing elements;
+  - in `dive validate-trace`, a check of the trace that fails while comparing a lazily evaluated set, such as `S \cap T`, or a value that holds one: TLC may never make that comparison. The default profile refuses it too;
   - applying a function of 32 or more arguments to a value TLC cannot compare with its domain.
 
   An evaluation nested deeper than the depth limit is a resource limit, as TLC's stack overflow is.

@@ -120,10 +120,46 @@ fn an_undecided_operand_is_a_refusal() -> TestResult {
     Ok(())
 }
 
-/// A comparison error between elements that are not lazy stays one.
+/// The elements of a lazy set matter only where the check needs them, so an
+/// error in computing them does not refute a trace (#2580). TLC reports each
+/// claim over `F` as a violation. Over `[Nat -> Nat]` it reports the first
+/// five, and stops with an error on the last three.
+#[test]
+fn an_error_in_the_elements_of_a_lazy_set_is_a_refusal() -> TestResult {
+    let functions = r"[({} \X s) -> Nat]";
+    let infinite = "[Nat -> Nat]";
+    for set in [functions, infinite] {
+        let lazy = format!(r"{set} \cap {set}");
+        for claim in [
+            format!("IsFiniteSet({{{lazy}, {set}}})"),
+            format!("IsFiniteSet({{<<1, {lazy}>>, <<1, {set}>>}})"),
+            format!("IsFiniteSet({{[a |-> {lazy}], [a |-> {set}]}})"),
+            format!("IsFiniteSet({{{{{lazy}}}, {{{set}}}}})"),
+            format!(r"IsFiniteSet({{[q \in {{{lazy}}} |-> 1], [q \in {{{set}}} |-> 1]}})"),
+            format!(r"IsFiniteSet([Nat -> {{[q \in {{{lazy}}} |-> 1], [q \in {{{set}}} |-> 1]}}])"),
+            format!(r"IsFiniteSet({{{lazy}}} \cap {{{lazy}}})"),
+            format!(r"IsFiniteSet({{{lazy}}} \ {{{lazy}}})"),
+        ] {
+            for options in [Options::dive(), Options::tlc()] {
+                let read = replay_with(&claim, options)?;
+                assert!(!matches!(read, Validation::Invalid(_)), "{claim}: {read:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A comparison error between elements that are not lazy stays one, and so
+/// does an error in the elements a quantifier ranges over.
 #[test]
 fn elements_that_are_not_lazy_keep_their_error() -> TestResult {
-    let read = replay_with(r#"IsFiniteSet([Nat -> {1, "a"}])"#, Options::tlc())?;
-    assert!(matches!(read, Validation::Invalid(_)), "{read:?}");
+    for claim in [
+        r#"IsFiniteSet([Nat -> {1, "a"}])"#,
+        r"\A f \in [Nat -> Nat] \cap [Nat -> Nat] : TRUE",
+        r"\A y \in {z \in {0, 1} : 1 \div z = 1} : TRUE",
+    ] {
+        let read = replay_with(claim, Options::tlc())?;
+        assert!(matches!(read, Validation::Invalid(_)), "{claim}: {read:?}");
+    }
     Ok(())
 }

@@ -3805,10 +3805,11 @@ impl Core {
 
     /// TLC's `Value.equals`, or TLA+'s answer under `--comparisons=tla`.
     pub(crate) fn equals(&self, a: &Value, b: &Value) -> Result<bool> {
-        match self.opts.comparisons {
-            Comparisons::Tlc => Ok(tlc::equals(a, b, self.ctx)?),
+        let equal = match self.opts.comparisons {
+            Comparisons::Tlc => tlc::equals(a, b, self.ctx).map_err(EvalError::from),
             Comparisons::Tla => crate::tla_cmp::equals(self, a, b),
-        }
+        };
+        self.compared(&[a, b], equal)
     }
 
     /// TLC's `set.member(elem)`, or TLA+'s answer under `--comparisons=tla`.
@@ -4175,16 +4176,19 @@ impl Core {
             }
             BuiltinOp::Cap => {
                 if is_reducible(&a) {
-                    ops::intersect(&a, &b, self.ctx)?
+                    let both = ops::intersect(&a, &b, self.ctx).map_err(EvalError::from);
+                    self.compared(&[&a, &b], both)?
                 } else if is_reducible(&b) {
-                    ops::intersect(&b, &a, self.ctx)?
+                    let both = ops::intersect(&b, &a, self.ctx).map_err(EvalError::from);
+                    self.compared(&[&a, &b], both)?
                 } else {
                     lazy(DeferredKind::Cap, a, b)
                 }
             }
             _ => {
                 if is_reducible(&a) {
-                    ops::difference(&a, &b, self.ctx)?
+                    let rest = ops::difference(&a, &b, self.ctx).map_err(EvalError::from);
+                    self.compared(&[&a, &b], rest)?
                 } else {
                     lazy(DeferredKind::Diff, a, b)
                 }
@@ -4288,7 +4292,8 @@ impl Core {
             return Ok(b);
         }
         if is_reducible(&b) {
-            return Ok(ops::union(&a, &b, self.ctx)?);
+            let union = ops::union(&a, &b, self.ctx).map_err(EvalError::from);
+            return self.compared(&[&a, &b], union);
         }
         Ok(lazy(DeferredKind::Cup, a, b))
     }

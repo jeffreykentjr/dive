@@ -225,7 +225,9 @@ impl DeferredSet for Filter {
     }
 
     fn elements(&self, _ctx: Ctx) -> VResult<Vec<Value>> {
-        self.core.filter_elements(self).map_err(to_value_error)
+        self.core
+            .filter_elements(self)
+            .map_err(|error| to_value_error(error.in_lazy_elements(true)))
     }
 
     fn member(&self, elem: &Value, _ctx: Ctx) -> Option<VResult<bool>> {
@@ -361,7 +363,9 @@ impl DeferredSet for SetOp {
     }
 
     fn elements(&self, _ctx: Ctx) -> VResult<Vec<Value>> {
-        self.core.setop_elements(self).map_err(to_value_error)
+        self.core
+            .setop_elements(self)
+            .map_err(|error| to_value_error(error.in_lazy_elements(true)))
     }
 
     fn defer_hash(&self) -> bool {
