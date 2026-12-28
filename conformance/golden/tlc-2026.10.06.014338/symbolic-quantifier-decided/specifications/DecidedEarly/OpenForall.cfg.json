@@ -89,7 +89,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:ede7903e1cd8f03c64d991b7279f55372d39ce477a21d39616a188df9348eb8f",
+    "corpus_commit": "sha256:1dabf92fd4117e0712692c20b5002c50ac19482010b54e5d33e2c5cb9032dfe6",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -152,9 +152,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "quantifiers beside an element without a value (D-083)",
+    "reason": "the corpus gained a specification for the order in which a walked universal guard takes its elements (D-083)",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-27T10:08:54Z",
-    "elapsed_ms": 423
+    "generated_at": "2026-12-27T22:05:23Z",
+    "elapsed_ms": 392
   }
 }

@@ -1706,6 +1706,28 @@ fields = ["verdict", "trace.length", "trace.ending"]
 justification = "Nominal compat gap (ADR 0153): D-083 under --compat=tlc. The symbolic strategies take the walked guard as FALSE from the element 1, where it has a value; TLC reads the element 3 first and stops dividing by zero. Counts and depth agree."
 link = "docs/tlc-differences.md#d-083-a-walked-universal-guard-that-one-element-makes-false"
 
+[[divergence]]
+id = "d083-written-dive"
+pattern = "specifications/DecidedOrder/Written.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 255, actual = 0 }
+error_class_pair = { expected = "TLC_MODULE_DIVISION_BY_ZERO", actual = "TLC_SUCCESS" }
+fields = ["verdict", "trace.length", "trace.ending"]
+justification = "D-083: the symbolic strategies take the elements of the literal set as written and the walked guard as FALSE from the element 1; TLC reads the element 0 first and stops dividing by zero."
+link = "docs/divergences.md#d-083-a-walked-universal-guard-that-one-element-makes-false"
+
+[[divergence]]
+id = "d083-written-tlc"
+pattern = "specifications/DecidedOrder/Written.cfg"
+profile = "tlc"
+expected_verdict = "success"
+exit_code_pair = { expected = 255, actual = 0 }
+error_class_pair = { expected = "TLC_MODULE_DIVISION_BY_ZERO", actual = "TLC_SUCCESS" }
+fields = ["verdict", "trace.length", "trace.ending"]
+justification = "Nominal compat gap (ADR 0153): D-083 under --compat=tlc. The symbolic strategies take the elements of the literal set as written and the walked guard as FALSE from the element 1; TLC reads the element 0 first and stops dividing by zero."
+link = "docs/tlc-differences.md#d-083-a-walked-universal-guard-that-one-element-makes-false"
+
 # D-076: the model has two faults, one of them a temporal property with no value
 # in a state. TLC reports that error and dive the other fault: a deadlock or
 # violation whose trace the validator confirms, or a failed ASSUME, which has

@@ -2248,29 +2248,40 @@ be assigned, TLC walks such a guard as a conjunction. It reads the first
 element of `S`, then the others from last to first, and stops with an error if
 it meets an element without a value before the FALSE one. Core reports TLC's
 error. In both profiles `--strategy symbolic`, `compiled` and `symbolic-path`,
-and `auto` where it selects one of them, read the elements from first to last.
-They take the guard as FALSE when they meet the FALSE element first, and
-answer for the rest of the model, with success when nothing else fails. The
-verdict, exit status, error class, counts and depth can then differ from TLC's.
+and `auto` where it selects one of them, take the elements in the order in
+which the set lists them: a literal set as written, an interval from its lower
+end. They take the guard as FALSE when they meet the FALSE element before any
+without a value, even where TLC reads that one first: `\A m \in {1, 2, 0} :
+~(2 \div m > 1)` is FALSE from 1, and TLC stops at 0. Only a guard whose body
+is one `=`, `#`, `\in`, `\notin` or `\subseteq`, such as `2 \div m = 1`, is
+read from the smallest element.
+They answer for the rest of the model, with success when nothing else fails.
+The verdict, exit status, error class, counts and depth can then differ from
+TLC's.
 
 A violation or deadlock found after such a guard is reported only when
 independent replay confirms it. Replay reads the elements in TLC's order. When
 it stops at one without a value, an explicit strategy refuses, says that it
 found a counterexample it could not confirm, and names the error. `auto` runs
-Core. Tests:
+Core. A wrong trace can end in the same refusal, when a wrong state has no
+value for an expression that replay reads. It is never reported as a
+violation. Tests:
 `crates/dive-api/tests/symbolic_replay_no_value.rs`.
 
-The entry covers only a walked `\A`, in an action or in `Init`, that an element
-with a value makes FALSE. When no element with a value decides the quantifier,
+The entry covers only a walked `\A` that an element with a value makes FALSE:
+in an action, in `Init`, or in an action inside `ENABLED`, which TLC and dive
+walk in an invariant too. When no element with a value decides the quantifier,
 or one without a value comes before the FALSE one, the symbolic strategies
 report TLC's error or refuse. A walked `\E` gives a step for each element,
-so TLC and dive read them all. Once every variable is assigned, and in
-invariants, TLC reads both quantifiers from first to last, as dive does.
+so TLC and dive read them all. Once every variable is assigned, and in an
+invariant outside `ENABLED`, TLC reads both quantifiers from first to last, as
+dive does.
 
 Corpus: `symbolic-quantifier-decided`, whose goldens hold TLC's results.
-`Forall` and `Middle` differ; the other models are controls. Core agrees with
-TLC on all of them. `conformance/expected-divergences.toml` registers the two
-in both profiles. Tests:
+`Forall`, `Middle` and `Written` differ; the other models are controls. Core
+agrees with TLC on all of them. `conformance/expected-divergences.toml`
+registers the three in both profiles.
+Tests:
 `crates/dive-api/tests/symbolic_quantifier_decided.rs`. See
 [the user explanation](tlc-differences.md#d-083-a-walked-universal-guard-that-one-element-makes-false).
 

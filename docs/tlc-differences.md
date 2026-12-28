@@ -3009,12 +3009,23 @@ the same error. The symbolic strategies (`symbolic`, `compiled`,
 guard as FALSE and continue the check. If nothing else fails they report
 success (exit 0), where TLC and Core exit 75.
 
+The symbolic strategies start from the smallest element when the condition is
+one `=`, `#`, `\in`, `\notin` or `\subseteq`, as here. They take the elements
+of a literal set as written when it is anything else, such as a negation or
+`<`. Over `{1, 2, 0}` the condition
+`~(2 \div m > 1)` is then FALSE at 1, while TLC sorts the set and stops at 0.
+
+The same difference appears in an invariant that asks `ENABLED` about such an
+action, because `ENABLED` reads the guard as a step does.
+
 If the search then finds a violation or a deadlock, `dive` replays it before
 reporting it, and the replay reads elements in TLC's order. When it does not
 meet `m = 3`, the finding is reported, for example a violated invariant with
 exit 12. When it does, `symbolic`, `compiled` and `symbolic-path` refuse (exit 3).
 They say that they found a counterexample they could not confirm, and name the
-evaluation error. `auto` runs Core, which reports TLC's error.
+evaluation error. `auto` runs Core, which reports TLC's error. A wrong trace can
+end in the same refusal, when one of its states has no value for an expression
+that replay reads. It is never reported as a violation.
 
 The difference needs an element that makes the guard FALSE. Over `{0, 3}`, where
 only `m = 3` could decide it, the symbolic strategies do not answer. For TLC's error,
