@@ -1,0 +1,6 @@
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"SUBSET of a powerset is enumerated","slice":"NestedSubset","entries":[
+{"answers":[{"depth":4,"distinct":208,"generated":418,"invariants":["Safe"],"layout":"inferred","reused":false,"verdict":"success"}],"exit":0,"id":"nested-subset-walk","tlc":[{"depth":4,"distinct":208,"generated":418,"verdict":"success"}]},
+{"answers":[{"depth":3,"ending":{"kind":"invariant","name":"Safe"},"layout":"inferred","length":3,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"nested-subset-walk-broken","tlc":[{"depth":3,"distinct":162,"generated":171,"length":3,"property":"Safe","verdict":"safety-violation"}]},
+{"answers":[{"depth":2,"distinct":512,"generated":286546,"invariants":["Inv"],"layout":"inferred","reused":false,"verdict":"success"}],"exit":0,"id":"nested-subset-state","tlc":[{"depth":2,"distinct":512,"generated":286546,"verdict":"success"}]},
+{"answers":[{"reason":"expected a configured finite layout invariant named TypeInvariant","verdict":"unsupported"}],"exit":3,"id":"nested-subset-undefined"}
+]}

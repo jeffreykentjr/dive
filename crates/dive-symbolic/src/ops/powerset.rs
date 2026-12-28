@@ -21,6 +21,15 @@ pub const SUBSET_ALPHABET: usize = 12;
 /// The refusals `expected a finite powerset alphabet`, `powerset binder
 /// exceeds 4096 subsets`, incomparable members, or a stop.
 pub fn subset_choices(cx: &mut Cx<'_>, members: &Value) -> Result<Value, Error> {
+    // The subsets of `SUBSET S`, whose members are the subsets of `S`.
+    let inner;
+    let members = match members {
+        Value::PowerSet(power) => {
+            inner = cx.nested(|cx| subset_choices(cx, &power.domain))?;
+            &inner
+        }
+        other => other,
+    };
     let Value::Members(members) = members else {
         return Err(Error::refusal("expected a finite powerset alphabet"));
     };
