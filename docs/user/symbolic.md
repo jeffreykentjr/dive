@@ -218,8 +218,8 @@ dive check Receipts.tla --strategy symbolic --output human
 ```
 
 Both formats use the same [exit codes](#exit-codes). With `--trace FILE`,
-the report gives the path and the file holds the JSON trace. Asking `auto`
-for human output selects Core.
+the report gives the path and the file holds the JSON trace. `auto` prints
+text by default, as `dive check` does, and text selects Core.
 
 ## The finite layout
 
@@ -1610,6 +1610,10 @@ over non-integers, and `\o`, `SubSeq` and `SelectSeq`.
 dive check Model.tla --strategy auto --workers 8 --output json
 ```
 
+Pass `--output json` to let `auto` choose a finite strategy. Without it, or
+with `--output human`, `auto` runs Core and prints the text report of
+`dive check`.
+
 `--strategy auto` binds the model and picks occupancy when the processes of a
 status table are interchangeable, compiled for an eligible packed layout of
 22 to 32 state bits, and otherwise the symbolic search. The search can use
@@ -1634,7 +1638,7 @@ checks one configuration exhaustively. `--type-invariant NAME` selects the
 finite layout; Core checks every configured invariant and does not read it.
 `auto` refuses, by name, the options only another strategy reads, such as
 `--trace`, `--recheck`, predicates, `--refine-domains`, `--max-orbits` and
-`--path-bound`. Options owned by Core, such as `--store`, `--seed`, human
+`--path-bound`. Options owned by Core, such as `--store`, `--seed`, text
 output and the TLC profile (`--compat=tlc` or `DIVE_COMPAT=tlc`), route
 directly to Core. That route prints `dive: auto selected Core` and uses the
 ordinary Core report.

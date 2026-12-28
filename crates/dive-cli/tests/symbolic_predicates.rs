@@ -42,11 +42,20 @@ fn every_route_reads_the_named_predicates() -> std::io::Result<()> {
     std::fs::create_dir_all(&folder)?;
     std::fs::write(folder.join("Roles.tla"), MODULE)?;
     std::fs::write(folder.join("Roles.cfg"), CONFIG)?;
-    let routes: [&[&str]; 5] = [
+    let routes: [&[&str]; 6] = [
         &["--strategy", "symbolic", "--type-invariant", "TypeOK"],
         &["--strategy", "compiled", "--type-invariant", "TypeOK"],
-        &["--strategy", "auto", "--type-invariant", "TypeOK"],
-        // Without a layout invariant `auto` may run Core.
+        &[
+            "--strategy",
+            "auto",
+            "--output",
+            "json",
+            "--type-invariant",
+            "TypeOK",
+        ],
+        // Without a layout invariant `auto` may run Core, and for a text
+        // report it does.
+        &["--strategy", "auto", "--output", "json"],
         &["--strategy", "auto"],
         &[],
     ];

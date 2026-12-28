@@ -26,8 +26,12 @@ pub(super) fn without_auto(args: &[String]) -> Option<Vec<String>> {
 }
 
 // Core owns every other option, including non-JSON reporting, compatibility,
-// limits on state counts and changes to the model's search path.
+// limits on state counts and changes to the model's search path. Without
+// `--output` the report is text, as for `dive check`.
 pub(super) fn finite_request(args: &[String]) -> bool {
+    if !json_output(args) {
+        return false;
+    }
     if std::env::vars_os().any(|(key, _)| {
         matches!(
             key.to_str(),

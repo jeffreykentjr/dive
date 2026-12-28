@@ -27,7 +27,7 @@ fn int(option: &str, value: &str) -> Result<i64, String> {
     reason = "the common options and the strategy they make"
 )]
 fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention, bool), String> {
-    let mut human = false;
+    let mut human = None;
     let mut flags = Flags::default();
     let mut convention = ExitConvention::Tlc;
     let mut module = None;
@@ -70,11 +70,11 @@ fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention, bool), String
                 flags.workers = Some(workers);
             }
             "--output" => {
-                human = match argument.value()? {
+                human = Some(match argument.value()? {
                     "json" => false,
                     "human" => true,
                     _ => return Err("--output expects json or human".to_owned()),
-                };
+                });
             }
             "--compat" => compat = Some(argument.value()?.to_owned()),
             "--exit-codes" => {
@@ -103,6 +103,8 @@ fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention, bool), String
             );
         }
     };
+    // `auto` reports as `dive check` does. A named strategy prints JSON rows.
+    let human = human.unwrap_or(flags.strategy == StrategyKind::Auto);
     let module = module.ok_or_else(|| "missing TLA+ module".to_owned())?;
     let config = config.unwrap_or_else(|| module.with_extension("cfg"));
     // Symbolic workers tune BDD images. Packed searches use a separate worker count.
