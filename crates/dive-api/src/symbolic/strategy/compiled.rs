@@ -174,6 +174,7 @@ fn check(
             action_properties: true,
             temporal: true,
             unreduced: false,
+            steps_of_next: true,
         },
         request.budget.cancel.as_ref(),
     ) {

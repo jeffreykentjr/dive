@@ -414,6 +414,15 @@ fn export(request: &CheckRequest, revision: &Revision) -> Result<BoundInput, Exp
             // One sampled or several enumerated paths are finite.
             temporal: request.simulation_seed.is_none() && request.max_error.is_none(),
             unreduced: true,
+            // An induction step is about the formula, not the steps of `Next`.
+            steps_of_next: request.mode == dive_symbolic::Mode::Search
+                && matches!(
+                    request.strategy,
+                    Strategy::SymbolicPath {
+                        k_induction: None,
+                        ..
+                    }
+                ),
         },
         request.budget.cancel.as_ref(),
     )

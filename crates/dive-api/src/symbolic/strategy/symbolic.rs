@@ -215,6 +215,9 @@ fn bound(
             action_properties: searches && matches!(request.strategy, Strategy::Symbolic),
             temporal: searches && matches!(request.strategy, Strategy::Symbolic),
             unreduced: false,
+            steps_of_next: request.mode == Mode::Search
+                && request.write_predicate.is_none()
+                && request.verify_predicate.is_none(),
         },
         request.budget.cancel.as_ref(),
     )

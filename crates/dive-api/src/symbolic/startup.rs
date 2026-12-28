@@ -46,7 +46,7 @@ pub(super) fn before_assumptions(m: &Model) -> Result<(), ExportError> {
 /// The binder's own finding of a tautology, an empty bounded `\A` property,
 /// when it printed nothing before it that the check would refuse.
 pub(super) fn while_binding(failure: &dive_model::Failure) -> Option<ExportError> {
-    (failure.output.iter().all(super::is_constant_invariant)
+    (failure.output.iter().all(super::is_startup_warning)
         && failure.error.code() == Some(Ec::TlcLiveFormulaTautology.code()))
     .then(|| reported(&failure.error))
     .flatten()
