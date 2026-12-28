@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive simulate` reports the error of a `PROPERTY` that is checked on the initial states and has no value there, such as `6 \div (x - 1) # 99` with `x = 1`, as `dive check` does. It refused the simulation.
 - A model that reads an environment variable or a file, or runs a program, is refused with what it does, as in "IOUtils!IOEnv reads environment variables, which Core does not support". The message suggested `--allow-io`, which Core refuses as well.
 - Core checks a property quantified over a state or step formula, such as `P == \A i \in 1..2 : x < i + 4` or `P == \A i \in S : [](x # i)`, as one check for each element. It refused them.
 - `dive check` reports a violation of an invariant that shares its name with another checked one, such as `Inv` of two instances in `Prop == I!Box /\ J!Box`, or a root `INVARIANT Inv` beside an instance's. When the first of them held, the run ended with an internal error (exit 4). The report keeps TLC's name and a note says which check failed, such as `J!Inv`. In the trace file, `"occurrence": 2` in the ending gives its position among the checks of that name, and `dive validate-trace` checks that one.

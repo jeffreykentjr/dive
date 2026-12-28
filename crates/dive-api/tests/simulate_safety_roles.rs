@@ -220,6 +220,41 @@ fn implied_initial_properties_are_checked() -> Result {
     Ok(())
 }
 
+/// An initial property that has no value in an initial state is TLC's error
+/// 2102, as in `dive check`: a plain one, and a copy of a quantified one. A
+/// copy that is false before it is the violation.
+#[test]
+fn an_initial_property_without_a_value_is_an_error() -> Result {
+    let cases = [
+        ("6 \\div (x - 1) # 99", "evaluation-error", 2102),
+        (
+            "\\A i \\in 1..2 : 6 \\div (x - i) # 99",
+            "evaluation-error",
+            2102,
+        ),
+        (
+            "\\A i \\in 1..2 : 6 \\div (x + 1 - i) # 6",
+            "violation",
+            2108,
+        ),
+    ];
+    for (property, result, code) in cases {
+        let text = format!(
+            "---- MODULE Undefined ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 1\n\
+             Next == x' = x\nSpec == Init /\\ [][Next]_x\nP == {property}\n====\n"
+        );
+        let (_scratch, file) = written("Undefined", &text, "SPECIFICATION Spec\nPROPERTY P\n")?;
+        for compat in [false, true] {
+            let report = run(&file, compat, 3, 5)?;
+            validated(&report);
+            assert_eq!(report["result"], result, "{property}: {report}");
+            assert_eq!(report["tlc_code"], code, "{property}: {report}");
+            assert_eq!(report["statistics"]["traces_started"], 0, "{report}");
+        }
+    }
+    Ok(())
+}
+
 /// U13, U14 and `SimConstrainedAction`: an action property or invariant is
 /// checked on a candidate before the constraint excludes it, as TLC does; the
 /// validator accepts the excluded last state.
