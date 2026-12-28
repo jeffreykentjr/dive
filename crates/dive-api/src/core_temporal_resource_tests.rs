@@ -531,22 +531,34 @@ pub(crate) fn with_bug(ir: &Ir) -> Arc<Ir> {
     Arc::new(serde_json::from_value(ir).expect("the same shape"))
 }
 
-/// The outcome of Core's search on `property`. With `bug`, the
-/// evaluator reports a bug in itself where the replay reads 424242.
-fn replayed(property: &str, tlc: bool, bug: bool) -> (String, String) {
+/// The IR of the counter modulo 4 with this `Next` and `P`.
+fn counter(next: &str, property: &str) -> Arc<Ir> {
     let source = format!(
-        "---- MODULE Capacity ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == x' = (x + 1) % 4\nP == {property}\n====\n"
+        "---- MODULE Capacity ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == {next}\nP == {property}\n====\n"
     );
     let analysis =
         dive_sema::analyze_source("Capacity.tla", &source, &dive_sema::Options::default());
-    let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+    Arc::new(dive_ir::lower(&analysis).expect("IR"))
+}
+
+const STEP: &str = "x' = (x + 1) % 4";
+
+/// The outcome of Core's search on `property`. With `bug`, the
+/// evaluator reports a bug in itself where the replay reads 424242.
+fn replayed(property: &str, tlc: bool, bug: bool) -> (String, String) {
+    let ir = counter(STEP, property);
+    let actual = if bug { with_bug(&ir) } else { ir.clone() };
+    replayed_as(&ir, &actual, tlc)
+}
+
+/// The outcome of Core's search on `searched` when the replay reads `actual`.
+fn replayed_as(searched: &Arc<Ir>, actual: &Arc<Ir>, tlc: bool) -> (String, String) {
     let (_, config, options) = inputs(tlc);
     let opts = (tlc, dive_core::Opts::default());
-    let prepared =
-        crate::core_engine::prepare(&ir, &config, &options, tlc, opts.1, true).expect("prepared");
-    let replayed = if bug { with_bug(&ir) } else { ir };
+    let prepared = crate::core_engine::prepare(searched, &config, &options, tlc, opts.1, true)
+        .expect("prepared");
     let outcome = check(
-        &replayed,
+        actual,
         &config,
         &options,
         opts,
@@ -554,6 +566,10 @@ fn replayed(property: &str, tlc: bool, bug: bool) -> (String, String) {
         None,
         &mut CoreRun::default(),
     );
+    kind(outcome)
+}
+
+fn kind(outcome: CoreOutcome) -> (String, String) {
     match outcome {
         CoreOutcome::Temporal(report) => {
             assert!(matches!(
@@ -591,4 +607,64 @@ fn a_bug_in_the_replay_of_a_temporal_counterexample_is_an_internal_error() {
     let (kind, text) = replayed(property, false, true);
     assert_eq!(kind, "unsupported", "{text}");
     assert!(text.contains("could not confirm"), "{text}");
+}
+
+/// A replay that rejects a temporal counterexample contradicts the search,
+/// which is an internal error (#2566).
+#[test]
+fn a_temporal_counterexample_that_replay_rejects_is_an_internal_error() {
+    // The search finds a behavior that stops at 1.
+    let searched = counter(STEP, "[]<>(x = 0)");
+    for tlc in [false, true] {
+        assert_eq!(replayed_as(&searched, &searched, tlc).0, "violation");
+        for (next, property, check) in [
+            ("x' = (x + 2) % 4", "[]<>(x = 0)", "`next`"),
+            (STEP, "[]<>(x = 1)", "`temporal`"),
+        ] {
+            let (kind, text) = replayed_as(&searched, &counter(next, property), tlc);
+            assert_eq!(kind, "internal-error", "{next} {property}: {text}");
+            assert!(
+                text.contains("DIVE-A0031") && text.contains(check),
+                "{text}"
+            );
+        }
+    }
+}
+
+/// A word that does not read back, or that replay cannot decide, says nothing
+/// about the behavior.
+#[test]
+fn a_temporal_counterexample_that_replay_cannot_read_is_a_refusal() {
+    use dive_trace::{Check, Failure, Report, Validation};
+    let (ir, _, options) = inputs(false);
+    let invalid = |check| {
+        Validation::Invalid(Failure {
+            state: 0,
+            check,
+            detail: "why".into(),
+        })
+    };
+    for (validation, expected) in [
+        (invalid(Check::Shape), "unsupported"),
+        (Validation::Unsupported("why".into()), "unsupported"),
+        (invalid(Check::Init), "internal-error"),
+        (invalid(Check::Fairness), "internal-error"),
+    ] {
+        let error = crate::temporal::Error::EndpointValidation {
+            report: Box::new(Report {
+                validation: validation.clone(),
+                notes: Vec::new(),
+                length: 1,
+                fault: None,
+            }),
+        };
+        let failure = crate::temporal::Failure::before(error, crate::temporal::Stage::Validation);
+        let (kind, text) = kind(report_outcome(Err(failure), &options, &ir));
+        assert_eq!(kind, expected, "{validation:?}: {text}");
+        assert_eq!(
+            text.contains("could not confirm: "),
+            expected == "unsupported",
+            "{text}"
+        );
+    }
 }

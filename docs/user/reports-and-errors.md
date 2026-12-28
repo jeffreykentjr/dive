@@ -78,6 +78,11 @@ If the replay meets a bug in dive itself, the verdict is `internal-error` and
 the exit code is 4. `message` names the bug. The states and `trace` of a finite
 counterexample are kept, and `validation` is `undecided`.
 
+A temporal counterexample is replayed too. One that the replay rejects is a bug
+in dive: the verdict is `internal-error`, the exit code is 4, and `message` gives
+`DIVE-A0031` with the state and the failed check. One that the replay cannot
+decide is `unsupported` with exit 3, and `message` gives the reason.
+
 An evaluation error is `valid` when a `CONSTRAINT` of the last state raises it.
 One that another check or `Next` raises can be `undecided`.
 
