@@ -23,7 +23,7 @@ pub(in crate::symbolic) fn run(request: &CheckRequest, out: Output<'_>) -> Resul
         .revisions
         .first()
         .ok_or_else(|| Error::Bug("an auto check without a revision".to_owned()))?;
-    let watch = budget::limits(&request.budget)?;
+    let watch = budget::limits(&request.budget)?.without_large_values();
     let started = Instant::now();
     let checked =
         on_engine_stack(|| check(request, revision, workers, &watch)).and_then(|checked| checked);

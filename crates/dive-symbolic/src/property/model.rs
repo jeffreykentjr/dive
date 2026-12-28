@@ -79,9 +79,6 @@ pub const DEFAULT_LAYOUT: &str = "TypeInvariant";
 /// The most components of a tuple or Cartesian product.
 pub const TUPLE_COMPONENTS: usize = 16;
 
-/// The most alternatives of a tuple or members of a Cartesian product.
-pub const TUPLE_LIMIT: u128 = 16_384;
-
 /// The most members of a powerset alphabet a binder ranges over: 4096
 /// subsets.
 pub use crate::ops::SUBSET_ALPHABET;
@@ -316,38 +313,8 @@ impl Property {
                 _ => return Err(Error::refusal(message)),
             }
         }
-        let total = components.iter().fold(1_u128, |product, component| {
-            product.saturating_mul(u128::try_from(component.len()).unwrap_or(u128::MAX))
-        });
-        require(
-            total <= TUPLE_LIMIT,
-            "tuple domain exceeds 16384 alternatives",
-        )?;
-        let mut result = OrderedMap::new();
-        if total > 0 {
-            let sizes: Vec<usize> = components.iter().map(|component| component.len()).collect();
-            let mut positions = vec![0_usize; sizes.len()];
-            loop {
-                let mut keys = Vec::with_capacity(sizes.len());
-                let mut terms = Vec::with_capacity(sizes.len());
-                for (component, &position) in components.iter().zip(&positions) {
-                    let Some((key, when)) = component.get_index(position) else {
-                        return Err(Error::Bug(
-                            "a tuple choice outside its component".to_owned(),
-                        ));
-                    };
-                    keys.push(key.clone());
-                    terms.push(when.clone());
-                }
-                let active = cx.manager.conjunction(&terms)?;
-                if !cx.manager.is_false(&active) {
-                    result.insert(Key::Tuple(keys), active);
-                }
-                if !advance(&mut positions, &sizes) {
-                    break;
-                }
-            }
-        }
+        let result =
+            eval::records::product(cx, &components, eval::records::TUPLE_SIZE, Key::Tuple)?;
         Ok(if cartesian {
             let enumeration = if certified {
                 Enumeration::Unique

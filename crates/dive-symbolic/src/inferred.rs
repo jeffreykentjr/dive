@@ -32,7 +32,7 @@ use crate::witness::Trace;
 /// emitting them. Several fields can leave on the same guard.
 #[derive(Debug, Default)]
 pub(crate) struct Growth {
-    by_source: OrderedMap<Bdd, Vec<(String, Key)>>,
+    by_source: OrderedMap<Bdd, OrderedMap<(String, Key), ()>>,
 }
 
 impl Growth {
@@ -57,14 +57,13 @@ impl Growth {
             if cx.manager.is_false(&sources) {
                 continue;
             }
-            let entries = self.by_source.get_or_insert_with(sources.clone(), Vec::new);
+            let entries = self
+                .by_source
+                .get_or_insert_with(sources.clone(), OrderedMap::new);
             if entries.is_empty() {
                 cx.model.record_escaped(cx.manager, sources);
             }
-            let value = (name.clone(), infer::escape_key(cx, path, key));
-            if !entries.contains(&value) {
-                entries.push(value);
-            }
+            entries.insert((name.clone(), infer::escape_key(cx, path, key)), ());
         }
         Ok(())
     }
@@ -72,20 +71,22 @@ impl Growth {
     /// Collect every escaped value at the first layer needing a wider
     /// layout, including those of steps whose destination is excluded.
     pub(crate) fn at(&self, manager: &mut Manager, layer: &Bdd) -> Result<infer::Escapes, Error> {
-        let mut alternatives = infer::Escapes::new();
+        let mut alternatives: OrderedMap<String, OrderedMap<Key, ()>> = OrderedMap::new();
         for (sources, values) in self.by_source.iter() {
             let hit = manager.and(layer, sources)?;
             if manager.is_false(&hit) {
                 continue;
             }
-            for (name, key) in values {
-                let keys = alternatives.get_or_insert_with(name.clone(), Vec::new);
-                if !keys.contains(key) {
-                    keys.push(key.clone());
-                }
+            for (name, key) in values.keys() {
+                alternatives
+                    .get_or_insert_with(name.clone(), OrderedMap::new)
+                    .insert(key.clone(), ());
             }
         }
-        Ok(alternatives)
+        Ok(alternatives
+            .iter()
+            .map(|(name, keys)| (name.clone(), keys.keys().cloned().collect()))
+            .collect())
     }
 }
 

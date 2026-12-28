@@ -335,6 +335,7 @@ impl Session {
             progress.clear();
         }
         self.limits.check()?;
+        self.limits.reset_large_values();
         if let Mode::PropertyProof { property } = &options.mode {
             let mut step = property::session::step(self, input, options, property)?;
             step.row.serial_workers(options.image_threads);

@@ -334,11 +334,6 @@ fn every_refusal_carries_python_text() -> Outcome<()> {
         ),
         (
             "x' = x /\\ n' = n",
-            "<<x, x>> \\in (0..200) \\X (0..200)",
-            "tuple domain exceeds 16384 alternatives",
-        ),
-        (
-            "x' = x /\\ n' = n",
             "{x} \\in {1, 2}",
             "set membership requires a finite family of sets",
         ),

@@ -6,6 +6,8 @@
 //! `--time-limit` and `--max-memory` into these.
 
 use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use dive_bdd::{CancelHook, Config};
 
@@ -35,6 +37,44 @@ pub const DEFAULT_DEPTH_LIMIT: usize = 512;
 /// evaluator also refuses, with [`CALLER_STACK_REFUSAL`], once it has used
 /// [`CALLER_STACK_BUDGET`] of the caller's stack, so no caller overflows.
 pub const EVAL_DEPTH_LIMIT: usize = 2048;
+
+/// The alternatives any one record, tuple or sequence value may have. A value
+/// with more draws on the check's [`Limits::large_values`].
+pub const ALTERNATIVES: usize = 16_384;
+
+/// The default of [`Limits::large_values`].
+pub const LARGE_VALUES: u64 = 1 << 25;
+
+/// About the bytes one component of an alternative costs, at any level, with
+/// its share of the alternative's key and table entry. One value may hold
+/// [`Limits::memory_estimate`] of them.
+const COMPONENT_BYTES: usize = 64;
+
+/// How the refusal of a value past [`Limits::large_values`] ends.
+pub const LARGE_VALUES_SPENT: &str = " and the budget for larger values";
+
+/// How the refusal of a value too large for [`Limits::memory_estimate`] ends.
+pub const VALUE_MEMORY: &str = " exceeds the memory one value may take";
+
+/// What one value being built has so far.
+#[derive(Default)]
+pub(crate) struct Held {
+    alternatives: usize,
+    components: usize,
+    /// Whether every alternative draws on [`Limits::large_values`], because
+    /// what the value is built from is large.
+    large: bool,
+}
+
+impl Held {
+    /// The count of a value built from large ones.
+    pub(crate) fn large() -> Self {
+        Self {
+            large: true,
+            ..Self::default()
+        }
+    }
+}
 
 /// The stack the evaluator uses on a thread other than
 /// [`on_engine_stack`]'s before it refuses: half of the 2 MiB a spawned
@@ -151,6 +191,12 @@ pub struct Limits {
     /// are built as the predicate. Both forms give the same states and
     /// counts; zero always takes the predicate, which A/B tests use.
     pub initial_predicate_above: usize,
+    /// What values with more than [`ALTERNATIVES`] alternatives may cost, all
+    /// together, in one check: a unit for each combination tried and for each
+    /// component of an alternative kept. With zero there are none.
+    pub large_values: u64,
+    /// The units used, shared by clones.
+    large_used: Arc<AtomicU64>,
     pub(crate) search_progress: Option<crate::search::Progress>,
     pub(crate) path_progress: Option<crate::path::Progress>,
 }
@@ -163,6 +209,8 @@ impl Default for Limits {
             cancel: None,
             depth_limit: EVAL_DEPTH_LIMIT,
             initial_predicate_above: crate::encode::INIT_LIMIT,
+            large_values: LARGE_VALUES,
+            large_used: Arc::default(),
             search_progress: None,
             path_progress: None,
         }
@@ -243,6 +291,89 @@ impl Limits {
         self
     }
 
+    /// Let values with more than [`ALTERNATIVES`] alternatives cost `units`
+    /// in one check.
+    #[must_use]
+    pub fn with_large_values(mut self, units: u64) -> Self {
+        self.large_values = units;
+        self
+    }
+
+    /// The units large values have used so far. The count reads no clock and
+    /// repeats from run to run.
+    #[must_use]
+    pub fn large_values_used(&self) -> u64 {
+        self.large_used.load(Ordering::Relaxed)
+    }
+
+    /// Starts a new check's count.
+    pub(crate) fn reset_large_values(&self) {
+        self.large_used.store(0, Ordering::Relaxed);
+    }
+
+    /// Counts `units` of a large value.
+    ///
+    /// # Errors
+    ///
+    /// A refusal that starts with `too_many` once the check has used its
+    /// budget; a stop once the check is canceled.
+    pub(crate) fn large_value(&self, units: usize, too_many: &str) -> Result<(), Error> {
+        let units = u64::try_from(units).unwrap_or(u64::MAX);
+        let used = self.large_used.fetch_add(units, Ordering::Relaxed);
+        if used.saturating_add(units) > self.large_values {
+            return Err(too_large(too_many));
+        }
+        self.check()
+    }
+
+    /// Counts the combinations of the `left` alternatives of one operand with
+    /// the `right` ones of another, which cost nothing while each has at most
+    /// [`ALTERNATIVES`]. Call it before they are tried.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Limits::large_value`].
+    pub(crate) fn combinations(
+        &self,
+        left: usize,
+        right: usize,
+        too_many: &str,
+    ) -> Result<(), Error> {
+        if left.max(right) <= ALTERNATIVES {
+            return Ok(());
+        }
+        self.large_value(left.saturating_mul(right), too_many)
+    }
+
+    /// Counts one more alternative of `components` components
+    /// ([`Key::components`](crate::pyrepr::Key::components)) in the value
+    /// that has `held` so far. Call it before the alternative is built.
+    ///
+    /// # Errors
+    ///
+    /// A refusal, whatever the number of alternatives, of a value too large
+    /// for [`Limits::memory_estimate`]; those of [`Limits::large_value`] for
+    /// an alternative past [`ALTERNATIVES`].
+    pub(crate) fn keep(
+        &self,
+        held: &mut Held,
+        components: usize,
+        too_many: &str,
+    ) -> Result<(), Error> {
+        held.alternatives = held.alternatives.saturating_add(1);
+        held.components = held.components.saturating_add(components);
+        if held.components.saturating_mul(COMPONENT_BYTES) > self.memory_estimate {
+            let value = too_many
+                .split_once(" exceeds ")
+                .map_or(too_many, |(value, _)| value);
+            return Err(Error::refusal(format!("{value}{VALUE_MEMORY}")));
+        }
+        if held.large || held.alternatives > ALTERNATIVES {
+            self.large_value(components, too_many)?;
+        }
+        Ok(())
+    }
+
     /// The manager configuration these limits ask for.
     ///
     /// ```
@@ -284,6 +415,11 @@ impl Limits {
     }
 }
 
+/// The refusal of a value past the budget for large ones.
+fn too_large(too_many: &str) -> Error {
+    Error::refusal(format!("{too_many}{LARGE_VALUES_SPENT}"))
+}
+
 impl fmt::Debug for Limits {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Limits")
@@ -294,6 +430,8 @@ impl fmt::Debug for Limits {
             .field("path_progress", &self.path_progress.is_some())
             .field("depth_limit", &self.depth_limit)
             .field("initial_predicate_above", &self.initial_predicate_above)
+            .field("large_values", &self.large_values)
+            .field("large_used", &self.large_used)
             .finish()
     }
 }

@@ -80,6 +80,13 @@ impl Watch {
         &self.limits
     }
 
+    /// The same budget with no value past the size every check allows. A
+    /// caller with another engine to ask leaves such a model to it.
+    pub(super) fn without_large_values(mut self) -> Self {
+        self.limits = self.limits.with_large_values(0);
+        self
+    }
+
     /// Whether the deadline has passed.
     pub(super) fn timed_out(&self) -> bool {
         self.timed_out.load(Ordering::Relaxed)

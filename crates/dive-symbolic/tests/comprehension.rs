@@ -17,9 +17,9 @@ use std::sync::Arc;
 use dive_ir::{Expr, ExprId, Ir, VarId};
 use dive_symbolic::bdd::{Bdd, Bit, Manager};
 use dive_symbolic::dialect::{Base, Dialect};
-use dive_symbolic::eval::sequences::SEQUENCE_LIMIT;
 use dive_symbolic::eval::{self, pair_exclusion};
 use dive_symbolic::input::{InputFormat, SymbolicInput};
+use dive_symbolic::limits::{ALTERNATIVES, LARGE_VALUES, LARGE_VALUES_SPENT};
 use dive_symbolic::model::{Assigned, Cx, Env, Model};
 use dive_symbolic::pyrepr::Key;
 use dive_symbolic::value::{Atom, Enumeration, Function, Members, Sequence, Value};
@@ -91,11 +91,20 @@ fn with_doc<T>(
     bits: usize,
     test: impl FnOnce(&mut Cx<'_>) -> Outcome<T>,
 ) -> Outcome<T> {
-    let limits = Limits::default();
+    with_limits(doc, dialect, bits, &Limits::default(), test)
+}
+
+fn with_limits<T>(
+    doc: &SymbolicInput,
+    dialect: &dyn Dialect,
+    bits: usize,
+    limits: &Limits,
+    test: impl FnOnce(&mut Cx<'_>) -> Outcome<T>,
+) -> Outcome<T> {
     let names: Vec<String> = (0..bits).map(|bit| format!("b{bit}")).collect();
-    let mut manager = Manager::with_bits(names, &limits).map_err(text)?;
+    let mut manager = Manager::with_bits(names, limits).map_err(text)?;
     let mut model = Model::new(doc.clone(), &manager);
-    let mut cx = Cx::new(&doc.ir, &mut manager, &mut model, dialect, &limits);
+    let mut cx = Cx::new(&doc.ir, &mut manager, &mut model, dialect, limits);
     test(&mut cx)
 }
 
@@ -869,28 +878,34 @@ Empty == <<>> \in Lengths
     })
 }
 
-/// The tuple alternatives of one element are limited to
-/// [`SEQUENCE_LIMIT`]: `Append(x, 0)` over a first position of `n` values
-/// has `n` alternatives.
+/// An element with more than [`ALTERNATIVES`] tuple alternatives draws on the
+/// check's budget for large values: `Append(x, 0)` over a first position of
+/// `n` values has `n` alternatives.
 #[test]
-fn a_set_map_element_is_limited_to_16384_alternatives() -> Outcome<()> {
-    assert_eq!(SEQUENCE_LIMIT, 16_384);
+fn a_set_map_element_past_16384_alternatives_draws_on_the_budget() -> Outcome<()> {
+    assert_eq!(ALTERNATIVES, 16_384);
     let module = sequence_module(r"Mapped == {Append(x, 0) : v \in {1}}");
     let doc = document(lower(&module)?)?;
-    for n in [16_383_i64, 16_384, 16_385] {
-        with_doc(&doc, &Base, 2, |cx| {
+    for (n, budget) in [
+        (16_383_i64, 0),
+        (16_384, 0),
+        (16_385, 0),
+        (16_385, LARGE_VALUES),
+    ] {
+        let limits = Limits::default().with_large_values(budget);
+        with_limits(&doc, &Base, 2, &limits, |cx| {
             cx.model.reading_init = false;
             let truth = cx.manager.constant(true);
             let values: Vec<i64> = (0..n).collect();
             let x = structural(cx, &[(1, truth)], &[&values]);
             cx.model.state.insert(VarId(0), x);
-            if n <= 16_384 {
+            if n <= 16_384 || budget > 0 {
                 let expected = usize::try_from(n).map_err(|error| error.to_string())?;
                 assert_eq!(members(cx, "Mapped")?.items.len(), expected);
             } else {
                 assert_eq!(
                     refusal(value(cx, "Mapped"))?,
-                    "sequence operator exceeds 16384 alternatives"
+                    format!("sequence operator exceeds 16384 alternatives{LARGE_VALUES_SPENT}")
                 );
             }
             Ok(())
