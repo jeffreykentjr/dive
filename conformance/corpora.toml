@@ -1200,6 +1200,13 @@ path = "conformance/corpus/symbolic-path-symmetry"
 license = "MIT"
 layout = "examples-manifest"
 
+# Specifications that assume more than fairness of whole behaviors.
+[[corpus]]
+id = "symbolic-assumptions"
+path = "conformance/corpus/symbolic-assumptions"
+license = "MIT"
+layout = "examples-manifest"
+
 # A specification used as a property: refinement in the symbolic strategies.
 [[corpus]]
 id = "symbolic-refinement"

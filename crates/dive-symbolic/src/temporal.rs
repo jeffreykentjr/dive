@@ -22,7 +22,7 @@ mod projected;
 
 pub use explicit::{EXACT_STATES, Explicit, NODE_LIMIT};
 
-use dive_ir::{ExprId, Slot};
+use dive_ir::{Expr, ExprId, Slot};
 use num_bigint::BigUint;
 
 use crate::bdd::{Bdd, Bit};
@@ -312,10 +312,20 @@ fn atom(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<Tr
 fn truth(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<Truth, Error> {
     let env = environment(cx, &atom.slots)?;
     Ok(match atom.test {
-        Test::Predicate => {
-            require(!atom.action, "temporal action predicate atom")?;
-            Truth::State(predicate(cx, atom.expr, &env)?)
+        Test::Predicate if atom.action => {
+            let Expr::StepBox { action, sub } = *cx.ir.expr(atom.expr) else {
+                return Err(Error::refusal("temporal action predicate atom"));
+            };
+            // `[A]_v` is `<<A>>_v` or a step that leaves `v` unchanged.
+            let taken = steps(cx, action, sub, &env, states, edges)?;
+            let kept = keeping(cx, sub, edges)?;
+            let mut per = Vec::with_capacity(edges.len());
+            for (taken, kept) in taken.iter().zip(&kept) {
+                per.push(cx.manager.or(taken, kept)?);
+            }
+            Truth::Action(per)
         }
+        Test::Predicate => Truth::State(predicate(cx, atom.expr, &env)?),
         Test::Enabled(sub) => Truth::State(enabled::enabled(cx, atom.expr, &env, sub)?),
         Test::NegatedEnabled(action) => {
             let on = enabled::enabled(cx, action, &env, None)?;
@@ -323,38 +333,77 @@ fn truth(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<T
         }
         Test::Nonstuttering(sub) => {
             require(atom.action, "a state atom over a step")?;
-            let mut witnesses = Vec::new();
-            let empty = Assigned::default();
-            let call = Call {
-                expr: atom.expr,
-                env: &env,
-                init: false,
-                guard: states.clone(),
-                assigned: &empty,
-                action_conjunct: false,
-            };
-            dialect::branches(cx, &call, &mut |cx, guard, values| {
-                let same = step_box::unchanged(cx, sub, &env, values)?;
-                let changed = cx.manager.not(&same)?;
-                let guard = cx.manager.and(&guard, &changed)?;
-                if !cx.manager.is_false(&guard) {
-                    witnesses.push(witness(cx, &guard, values)?);
-                }
-                Ok(())
-            })?;
-            let mut per = Vec::with_capacity(edges.len());
-            for edge in edges {
-                let mut holds = cx.manager.constant(false);
-                for allowed in &witnesses {
-                    let same = same_effect(cx, &edge.change, &allowed.effect, &allowed.free)?;
-                    let both = cx.manager.and(&allowed.guard, &same)?;
-                    holds = cx.manager.or(&holds, &both)?;
-                }
-                per.push(holds);
-            }
-            Truth::Action(per)
+            Truth::Action(steps(cx, atom.expr, sub, &env, states, edges)?)
         }
     })
+}
+
+/// Where each edge is an `action` step that changes `sub`.
+fn steps(
+    cx: &mut Cx<'_>,
+    action: ExprId,
+    sub: ExprId,
+    env: &Env,
+    states: &Bdd,
+    edges: &[Edge],
+) -> Result<Vec<Bdd>, Error> {
+    let mut witnesses = Vec::new();
+    let empty = Assigned::default();
+    let call = Call {
+        expr: action,
+        env,
+        init: false,
+        guard: states.clone(),
+        assigned: &empty,
+        action_conjunct: false,
+    };
+    dialect::branches(cx, &call, &mut |cx, guard, values| {
+        let same = step_box::unchanged(cx, sub, env, values)?;
+        let changed = cx.manager.not(&same)?;
+        let guard = cx.manager.and(&guard, &changed)?;
+        if !cx.manager.is_false(&guard) {
+            witnesses.push(witness(cx, &guard, values)?);
+        }
+        Ok(())
+    })?;
+    let mut per = Vec::with_capacity(edges.len());
+    for edge in edges {
+        let mut holds = cx.manager.constant(false);
+        for allowed in &witnesses {
+            let same = same_effect(cx, &edge.change, &allowed.effect, &allowed.free)?;
+            let both = cx.manager.and(&allowed.guard, &same)?;
+            holds = cx.manager.or(&holds, &both)?;
+        }
+        per.push(holds);
+    }
+    Ok(per)
+}
+
+/// Where each edge leaves `sub`, a tuple of variables, unchanged.
+fn keeping(cx: &mut Cx<'_>, sub: ExprId, edges: &[Edge]) -> Result<Vec<Bdd>, Error> {
+    let mut vars = BTreeSet::new();
+    crate::spec::variables(cx, sub, &mut vars)?;
+    let mut bits = BTreeSet::new();
+    for (path, leaf) in cx.model.layout.iter() {
+        let owner = |&var: &usize| match (path.first(), cx.model.names.get(var)) {
+            (Some(Key::Model(name)), Some(var)) => name == var,
+            _ => false,
+        };
+        if vars.iter().any(owner) {
+            bits.extend(leaf.bits.iter().map(|bit| bit.0));
+        }
+    }
+    let mut per = Vec::with_capacity(edges.len());
+    for edge in edges {
+        let written: Vec<(Bit, Bdd)> = edge
+            .change
+            .iter()
+            .filter(|(bit, _)| bits.contains(&bit.0))
+            .cloned()
+            .collect();
+        per.push(same_effect(cx, &written, &[], &BTreeSet::new())?);
+    }
+    Ok(per)
 }
 
 /// The step to `values` where `guard` holds, without the sources from which

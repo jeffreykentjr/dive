@@ -92,7 +92,8 @@ depth 28. From the repository root, export both variables and run
 three-node counts against the published record with `target/release/dive`
 or a binary specified by `DIVE_BIN`.
 
-Temporal properties, with `WF`, `SF` and `ENABLED`, are checked by the
+Temporal properties, with `WF`, `SF`, `ENABLED` and any other temporal
+conjunct of the specification, such as `<>[][A]_v`, are checked by the
 exhaustive `symbolic` search of one revision and by `compiled`
 ([how it searches](#temporal-properties-in-the-compiled-search)), both without
 symmetry, once the search has found no invariant, action-property or deadlock
@@ -100,7 +101,7 @@ violation. A violation is
 `verdict: "liveness-violation"`, exit 13, with a validated trace that ends in
 a lasso or in stuttering and names every property its word violates. When a
 property is already violated by a finite prefix and the specification has no
-fairness, the trace is that prefix (`ending.kind: "bad-prefix"`), the exit
+fairness or other such conjunct, the trace is that prefix (`ending.kind: "bad-prefix"`), the exit
 code is 12 as in TLC, and the counts are those of the search up to that depth.
 A deadlock or invariant violation anywhere in the model is reported first,
 unless no behavior satisfies one of the properties (`~<>TRUE`). A
@@ -1233,8 +1234,8 @@ When the search has reached every state and found no other violation, the
 compiled strategy checks each temporal property on the graph of those states:
 the ones that satisfy the `CONSTRAINT`, with the steps between them and a
 stuttering step at each. It looks for a cycle that violates the property and
-is fair under the specification's `WF` and `SF` conditions, in the product of
-the graph with a tableau of the property. The reported trace takes a shortest
+satisfies the specification's `WF`, `SF` and other temporal conjuncts, in the
+product of the graph with a tableau of the property. The reported trace takes a shortest
 path to that cycle, or to a state no farther away where stuttering forever
 violates the property. As in the `symbolic` search, a finite prefix that refutes
 one of the properties is reported before any cycle, and a property that no
@@ -1344,8 +1345,9 @@ the model or issues a path receipt for the unfinished query.
 
 ### Temporal properties within a bound
 
-`symbolic-path` also checks temporal properties, with the `WF` and `SF`
-conditions of the specification. At each `--path-bound N`, once no path of
+`symbolic-path` also checks temporal properties, under every temporal conjunct
+of the specification: `WF` and `SF`, and others such as `<>[][A]_v` or
+`c => WF_v(A)`. At each `--path-bound N`, once no path of
 length N or less has a safety violation, it looks for a violating behavior that
 stays in the states at most N steps from an initial state.
 

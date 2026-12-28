@@ -2,9 +2,9 @@
 //!
 //! A configuration that names a specification is admitted only when the
 //! formula is `Init /\ [][Next]_v` with `v` covering every state variable,
-//! conjoined with any number of `WF`/`SF` conditions: the implicit stutter
-//! then preserves every state invariant, and fairness does not change the
-//! reachable states.
+//! conjoined with any number of assumptions about whole behaviors, such as
+//! `WF` and `SF`: the implicit stutter then preserves every state invariant,
+//! and TLC checks the states without them.
 //!
 //! Ported from `scripts/symbolic/engine.py` (`check_specification`), with
 //! its refusals in its order.
@@ -23,7 +23,7 @@ use crate::model::{Assigned, Cx, Env};
 /// # Errors
 ///
 /// A refusal unless `name` is a top-level definition of the root module, its
-/// body is `Init /\ [][A]_v`, possibly conjoined with fairness conditions,
+/// body is `Init /\ [][A]_v`, possibly conjoined with temporal assumptions,
 /// with `A` the document's `Next`, and `v` is a
 /// tuple of unprimed state variables, nested through definitions without
 /// arguments, that names every state variable.
@@ -38,9 +38,9 @@ pub fn check_specification(cx: &mut Cx<'_>, name: &str) -> Result<(), Error> {
     else {
         return Err(Error::refusal("ambiguous specification definition"));
     };
-    // Fairness constrains infinite behaviors only: the states reachable in
-    // any number of steps, and so every invariant answer, are those of
-    // `Init /\ [][Next]_v`. Trailing fairness conjuncts are set aside.
+    // TLC checks invariants and deadlock on the states of
+    // `Init /\ [][Next]_v`, whatever else the specification assumes of
+    // whole behaviors. Those trailing conjuncts are set aside.
     let Some(always) = always_conjunct(cx, definition.body, 0) else {
         return Err(Error::refusal("expected Init and a stuttering Next action"));
     };
@@ -60,8 +60,8 @@ pub fn check_specification(cx: &mut Cx<'_>, name: &str) -> Result<(), Error> {
     )
 }
 
-/// The second conjunct of `Init /\ [][Next]_v`, once the fairness
-/// conditions after it are set aside: those of a bulleted list, or of
+/// The second conjunct of `Init /\ [][Next]_v`, once the temporal
+/// assumptions after it are set aside: those of a bulleted list, or of
 /// nested binary conjunctions such as `Init /\ [][Next]_v /\ WF_v(Next)`.
 /// A conjunct that names a definition is read as its body, as in
 /// `LiveSpec == Spec /\ WF_v(Next)`.
@@ -83,12 +83,12 @@ fn always_conjunct(cx: &Cx<'_>, expr: ExprId, depth: usize) -> Option<ExprId> {
     let mut items: &[ExprId] = items;
     while let [rest @ .., last] = items
         && rest.len() >= 2
-        && fairness(ir, *last, 0, &mut HashMap::new())
+        && assumption(ir, *last, 0, &mut HashMap::new())
     {
         items = rest;
     }
     match *items {
-        [first, second] if depth < 64 && fairness(ir, second, 0, &mut HashMap::new()) => {
+        [first, second] if depth < 64 && assumption(ir, second, 0, &mut HashMap::new()) => {
             always_conjunct(cx, first, depth + 1).or(Some(unfolded(cx, second)))
         }
         [_, second] => Some(unfolded(cx, second)),
@@ -116,12 +116,14 @@ fn unfolded(cx: &Cx<'_>, mut expr: ExprId) -> ExprId {
     expr
 }
 
-/// Whether `expr` is a fairness condition: `WF_v(A)` or `SF_v(A)`, under
-/// conjunctions, universal quantifiers, labels and top-level definitions.
+/// Whether `expr` is an assumption about whole behaviors, such as
+/// `WF_v(A)`, `<>[][A]_v` or `c => SF_v(A)`: a temporal formula other than
+/// the `[][A]_v` of the next-state relation, under conjunctions, universal
+/// quantifiers, labels and top-level definitions.
 ///
 /// `seen` holds the definitions already decided, so a definition shared by
 /// several conjuncts is walked once.
-fn fairness(
+fn assumption(
     ir: &dive_ir::Ir,
     expr: ExprId,
     depth: usize,
@@ -135,36 +137,41 @@ fn fairness(
             return known;
         }
         let definition = ir.def(def);
-        let fair = definition.std.is_none() && fairness(ir, definition.body, depth + 1, seen);
-        seen.insert(def, fair);
-        fair
+        let assumed = definition.std.is_none() && assumption(ir, definition.body, depth + 1, seen);
+        seen.insert(def, assumed);
+        assumed
     };
     match ir.expr(expr) {
-        Expr::Wf { .. } | Expr::Sf { .. } => true,
         Expr::Quant {
             kind: QuantKind::Forall,
             body: inner,
             ..
         }
-        | Expr::Label { body: inner, .. } => fairness(ir, *inner, depth + 1, seen),
+        | Expr::Label { body: inner, .. }
+        | Expr::Selected(inner) => assumption(ir, *inner, depth + 1, seen),
         Expr::Junction {
             kind: JunctionKind::And,
             items,
             ..
         } => items
             .iter()
-            .all(|&item| fairness(ir, item, depth + 1, seen)),
+            .all(|&item| assumption(ir, item, depth + 1, seen)),
         Expr::Def(def)
         | Expr::Apply {
             callee: OpRef::Def(def),
             ..
         } => body(*def),
-        _ => false,
+        Expr::Always(inner) => ir.node(*inner).level == Level::Temporal,
+        _ => ir.node(expr).level == Level::Temporal,
     }
 }
 
 /// Adds the state variables the subscript `expr` names to `found`.
-fn variables(cx: &mut Cx<'_>, expr: ExprId, found: &mut BTreeSet<usize>) -> Result<(), Error> {
+pub(crate) fn variables(
+    cx: &mut Cx<'_>,
+    expr: ExprId,
+    found: &mut BTreeSet<usize>,
+) -> Result<(), Error> {
     cx.nested(|cx| {
         let ir = cx.ir;
         match &eval::node(ir, expr)?.expr {

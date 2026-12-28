@@ -992,7 +992,7 @@ fn bind(
     }
     // TLC's liveness under a `VIEW` is not the engine's.
     let temporal = applies.temporal && cfg.view.is_none();
-    safety_only(ir, &m, orbits, applies.action_properties, temporal)?;
+    safety_only(&m, orbits, applies.action_properties, temporal)?;
     if m.init.is_empty() {
         return Err(unsupported("no initial predicate"));
     }
