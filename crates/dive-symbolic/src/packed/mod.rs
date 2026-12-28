@@ -5,6 +5,8 @@
 //! and `packed_worker.rs.in`.
 
 pub mod checked;
+pub(crate) mod cycle;
+pub mod graph;
 pub mod lower;
 mod mask;
 mod permutation;

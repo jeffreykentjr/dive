@@ -6,6 +6,8 @@
 #[path = "../support/alone.rs"]
 mod alone;
 
+#[path = "../compiled_temporal.rs"]
+mod compiled_temporal;
 #[path = "../symbolic_action_agreement.rs"]
 mod symbolic_action_agreement;
 #[path = "../symbolic_action_constraint.rs"]

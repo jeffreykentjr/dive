@@ -267,6 +267,7 @@ is not reinterpreted by this feature.
 - `symbolic-function-guard` (`conformance/corpus/symbolic-function-guard/`, `examples-manifest` layout): guards that apply a function. Run it with `--corpus symbolic-function-guard --tier all`.
 - `symbolic-let-level` (`conformance/corpus/symbolic-let-level/`, `examples-manifest` layout): guard definitions with unused `LET` values. Run it with `--corpus symbolic-let-level --tier all`.
 - `symbolic-temporal` (`conformance/corpus/symbolic-temporal/`, `examples-manifest` layout): temporal properties and fairness in the symbolic strategy. Run it with `--corpus symbolic-temporal --tier all`.
+- `compiled-temporal` (`conformance/corpus/compiled-temporal/`, `examples-manifest` layout): temporal properties in the compiled strategy, one model that holds and one that fails for each form, and the forms it refuses. Run it with `--corpus compiled-temporal --tier all`.
 - `symbolic-refinement` (`conformance/corpus/symbolic-refinement/`, `examples-manifest` layout): specifications used as properties in the symbolic strategies. Run it with `--corpus symbolic-refinement --tier all`.
 - `symbolic-let-field` (`conformance/corpus/symbolic-let-field/`, `examples-manifest` layout): a field of a `LET` value as an action guard. Run it with `--corpus symbolic-let-field --tier all`.
 - `symbolic-quantified-guard` (`conformance/corpus/symbolic-quantified-guard/`, `examples-manifest` layout): guards with several paths. Run it with `--corpus symbolic-quantified-guard --tier all`.

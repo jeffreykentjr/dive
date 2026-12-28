@@ -5,12 +5,15 @@
 //! predicate only applies when expanding a row.
 
 use super::lower::{self, WeightedProgram};
-use super::program::{Action, Dag, Edge, Program};
+use super::program::{Action, Dag, Edge, Program, Property};
+use super::witness::Target;
 use super::{search, witness};
 use crate::bdd::Bit;
+use crate::dialect;
 use crate::error::Error;
 use crate::limits::Limits;
-use crate::model::Cx;
+use crate::model::{Cx, Point};
+use crate::witness::StateValues;
 
 #[derive(Debug)]
 pub(super) struct Failure {
@@ -40,6 +43,13 @@ pub(super) struct Checks {
     pub(super) permutations: Vec<Action>,
     pub(super) invariant: Vec<Failure>,
     pub(super) action: Vec<Failure>,
+    /// The implied initial predicates.
+    pub(super) initial: Vec<Property>,
+    /// Per action property that some step breaks, that no step from a row
+    /// breaks it.
+    pub(super) unbroken: Vec<Property>,
+    /// The steps that break an action property, with its position.
+    pub(super) breaking: Vec<(usize, Action)>,
 }
 
 /// A packed program that checks partial operators as it searches. The
@@ -101,6 +111,20 @@ impl CheckedProgram {
         search::bitset_bytes(&self.weighted.program)
     }
 
+    pub(crate) fn program(&self) -> &Program {
+        &self.weighted.program
+    }
+
+    /// The generated successors the action at `position` stands for.
+    pub(crate) fn weight(&self, position: usize) -> u64 {
+        self.weighted.weights.get(position).copied().unwrap_or(1)
+    }
+
+    /// Whether a row can stand for other states of its orbit.
+    pub(crate) fn reduced(&self) -> bool {
+        self.program().roles > 1 || !self.checks.permutations.is_empty()
+    }
+
     /// Reconstructs a finding of [`Self::search_within`]. The search
     /// already checked the rows through the reported layer.
     ///
@@ -119,5 +143,38 @@ impl CheckedProgram {
             property,
             limits,
         )
+    }
+
+    /// The first path of `depth` rows that ends in a finding of the kind
+    /// `target`, with the position of the property it breaks, 0 for a
+    /// deadlock.
+    ///
+    /// # Errors
+    /// As [`witness::witness`].
+    pub fn finding(
+        &self,
+        depth: usize,
+        target: Target,
+        limits: &Limits,
+    ) -> Result<(Vec<u64>, usize), Error> {
+        witness::find(&self.weighted.program, &self.checks, depth, target, limits)
+    }
+
+    /// The values of the state `row`.
+    ///
+    /// # Errors
+    /// A refusal of a value the layout cannot decode, or a stop.
+    pub fn decode(&self, cx: &mut Cx<'_>, row: u64) -> Result<StateValues, Error> {
+        let width = usize::try_from(cx.model.width)
+            .map_err(|_| Error::Bug("a model wider than the address space".to_owned()))?;
+        let mut point: Point = vec![false; width];
+        for (position, bit) in self.bits().iter().enumerate() {
+            let slot = usize::try_from(bit.0)
+                .ok()
+                .and_then(|index| point.get_mut(index))
+                .ok_or_else(|| Error::Bug(format!("b{} is not a state bit", bit.0)))?;
+            *slot = (row >> position) & 1 == 1;
+        }
+        dialect::decode(cx, &point)
     }
 }

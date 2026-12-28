@@ -127,23 +127,21 @@ fn the_search_agrees_with_tlc() {
     }
 }
 
-/// These strategies do not search for cycles: neither reports success.
+/// `auto` does not search for cycles: it reports no success.
 #[test]
-fn other_strategies_leave_temporal_properties_to_core() {
-    for strategy in [Strategy::auto(1), Strategy::compiled(1)] {
-        let mut rows: Vec<Row> = Vec::new();
-        let outcome = symbolic::check(&request("FairCounter", strategy), &mut |row| {
-            rows.push(row.clone());
-        })
-        .unwrap();
-        assert!(
-            matches!(
-                outcome,
-                Outcome::UseCore { .. } | Outcome::Done(Status::Unsupported)
-            ),
-            "{outcome:?} {rows:?}"
-        );
-    }
+fn auto_leaves_temporal_properties_to_core() {
+    let mut rows: Vec<Row> = Vec::new();
+    let outcome = symbolic::check(&request("FairCounter", Strategy::auto(1)), &mut |row| {
+        rows.push(row.clone());
+    })
+    .unwrap();
+    assert!(
+        matches!(
+            outcome,
+            Outcome::UseCore { .. } | Outcome::Done(Status::Unsupported)
+        ),
+        "{outcome:?} {rows:?}"
+    );
 }
 
 /// TLC stops when it evaluates an atom that is undefined in a state; the
@@ -518,11 +516,16 @@ fn a_violation_replay_cannot_decide_is_refused_by_name() {
             "SPECIFICATION Spec\nINVARIANT TypeInvariant\nPROPERTY Prop\nCHECK_DEADLOCK FALSE\n",
         )
         .unwrap();
-        for compat_tlc in [false, true] {
+        for (compat_tlc, strategy) in [
+            (false, Strategy::Symbolic),
+            (true, Strategy::Symbolic),
+            (false, Strategy::compiled(1)),
+            (true, Strategy::compiled(1)),
+        ] {
             let mut request = CheckRequest::new(
                 directory.join("Fair.tla"),
                 directory.join("Fair.cfg"),
-                Strategy::Symbolic,
+                strategy,
             );
             request.compat_tlc = compat_tlc;
             let mut rows = Vec::new();

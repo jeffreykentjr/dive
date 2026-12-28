@@ -16,7 +16,10 @@
 
 use std::cell::{Cell, RefCell};
 
+mod explicit;
 mod projected;
+
+pub use explicit::{EXACT_STATES, Explicit, NODE_LIMIT};
 
 use dive_ir::{ExprId, Slot};
 use num_bigint::BigUint;
@@ -687,24 +690,33 @@ fn graph(cx: &mut Cx<'_>, property: &Property) -> Result<Graph, Error> {
         change: Vec::new(),
         parts: None,
     });
-    // An atom is read in the states of the graph only: one may be undefined
-    // in a state of the layout that no behavior reaches.
-    let atoms = property
-        .atoms
-        .iter()
-        .map(|a| {
-            if let Some(truth) = projected::read(cx, a, &states, &edges)? {
-                return Ok(truth);
-            }
-            ops::narrowed(cx, &states, |cx| atom(cx, a, &states, &edges))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let atoms = atoms(cx, property, &states, &edges)?;
     Ok(Graph {
         states,
         initial,
         edges,
         atoms,
     })
+}
+
+/// The atoms of `property`, read in `states` only: one may be undefined in a
+/// state of the layout that no behavior reaches.
+fn atoms(
+    cx: &mut Cx<'_>,
+    property: &Property,
+    states: &Bdd,
+    edges: &[Edge],
+) -> Result<Vec<Truth>, Error> {
+    property
+        .atoms
+        .iter()
+        .map(|a| {
+            if let Some(truth) = projected::read(cx, a, states, edges)? {
+                return Ok(truth);
+            }
+            ops::narrowed(cx, states, |cx| atom(cx, a, states, edges))
+        })
+        .collect()
 }
 
 impl Graph {
@@ -1232,16 +1244,7 @@ fn step(cx: &mut Cx<'_>, properties: &[Property], row: &mut Row) -> Result<Optio
         let Some(lasso) = fair_cycle(cx, property, &graph)? else {
             continue;
         };
-        let ending = if lasso.stuttering {
-            Ending::Stuttering {
-                property: lasso.property,
-            }
-        } else {
-            Ending::Lasso {
-                back_to: lasso.back_to,
-                property: lasso.property,
-            }
-        };
+        let ending = cycle_ending(&lasso);
         row.insert("verdict", ending.verdict())
             .insert("ending", ending.to_json());
         return Ok(Some(Trace {
@@ -1250,6 +1253,24 @@ fn step(cx: &mut Cx<'_>, properties: &[Property], row: &mut Row) -> Result<Optio
             ending,
         }));
     }
+    row.insert("temporal_properties", held(properties));
+    Ok(None)
+}
+
+fn cycle_ending(lasso: &Lasso) -> Ending {
+    let property = lasso.property.clone();
+    if lasso.stuttering {
+        Ending::Stuttering { property }
+    } else {
+        Ending::Lasso {
+            back_to: lasso.back_to,
+            property,
+        }
+    }
+}
+
+/// The names of `properties`, each once.
+fn held(properties: &[Property]) -> Json {
     // One refinement property can have several temporal conjuncts.
     let mut listed = std::collections::BTreeSet::new();
     let names = properties
@@ -1257,6 +1278,5 @@ fn step(cx: &mut Cx<'_>, properties: &[Property], row: &mut Row) -> Result<Optio
         .filter(|property| listed.insert(&property.name))
         .map(|property| Json::from(property.name.as_str()))
         .collect();
-    row.insert("temporal_properties", Json::Array(names));
-    Ok(None)
+    Json::Array(names)
 }

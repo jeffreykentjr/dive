@@ -39,8 +39,8 @@ an action constraint. A rejected step can still violate an invariant.
 Proofs and domain refinement refuse action constraints.
 
 Action properties, `PROPERTY [][A]_v`, are checked by that exhaustive
-`symbolic` search, without symmetry, and by `symbolic-path` within its bounds
-and in its induction step. As in TLC, every step is checked, also one to a
+`symbolic` search and by `compiled`, both without symmetry, and by
+`symbolic-path` within its bounds and in its induction step. As in TLC, every step is checked, also one to a
 state already reached, one that leaves the `CONSTRAINT` and one an
 `ACTION_CONSTRAINT` rejects. A violation is `verdict:
 "action-property-violation"`, exit 13, with a validated trace that ends on the
@@ -51,8 +51,9 @@ A specification used as a property, `PROPERTY Abs!Spec` of an `INSTANCE` or a
 formula `Init /\ [][A]_v`, is checked the same way: its initial predicate on
 every initial state (`verdict: "property-violation"` with a one-state trace)
 and its steps as an action property. If the specification also requires
-fairness or another temporal condition, the exhaustive `symbolic` search, or
-`symbolic-path` within its bound, checks each of those conditions after the initial states and steps pass.
+fairness or another temporal condition, the exhaustive `symbolic` search,
+`compiled`, or `symbolic-path` within its bound, checks each of those conditions
+after the initial states and steps pass.
 It reports the configured property name once even when that property
 has several temporal conjuncts.
 
@@ -92,8 +93,10 @@ three-node counts against the published record with `target/release/dive`
 or a binary specified by `DIVE_BIN`.
 
 Temporal properties, with `WF`, `SF` and `ENABLED`, are checked by the
-exhaustive `symbolic` search of one revision without symmetry, once it has
-found no invariant, action-property or deadlock violation. A violation is
+exhaustive `symbolic` search of one revision and by `compiled`
+([how it searches](#temporal-properties-in-the-compiled-search)), both without
+symmetry, once the search has found no invariant, action-property or deadlock
+violation. A violation is
 `verdict: "liveness-violation"`, exit 13, with a validated trace that ends in
 a lasso or in stuttering and names every property its word violates. When the
 only property is already violated by a finite prefix and the specification has
@@ -103,7 +106,7 @@ A deadlock or invariant violation anywhere in the model is reported first. A
 successful row lists the checked names in `temporal_properties`.
 `symbolic-path` checks the same properties within its path bound
 ([below](#temporal-properties-within-a-bound)). The other strategies refuse
-temporal properties, and `auto` runs Core. The search keeps every layer and
+temporal properties, and `auto` runs Core. The symbolic search keeps every layer and
 repeats images until it reaches a fixed point, so it can take much longer than
 the reachability search. As in plain `dive check`, a property that is a tautology, such as `([]<>P) => TRUE`,
 ends the check before any `ASSUME` or initial state is evaluated (exit 77).
@@ -1170,8 +1173,9 @@ beyond it. Under `SYMMETRY`, a model value can appear in a scalar field or
 inside a set used as a function key. When swapping index lanes cannot
 represent the symmetry, the checker verifies each generator and uses
 the smallest packed state among all its images as the orbit key. A
-counterexample keeps the actual states connected by each step. It needs complete `Init` and `Next` and supports configured invariants,
-deadlock and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
+counterexample keeps the actual states connected by each step. It needs
+complete `Init` and `Next` and supports configured invariants, deadlock,
+action and temporal properties, and `CONSTRAINT`, with TLC's meaning: a state that fails a constraint
 is generated and has its invariants checked, and is neither counted as distinct
 nor expanded. No compiler or toolchain is used.
 
@@ -1192,15 +1196,41 @@ checks each pair once per state and counts every enabled witness. The
 
 The row adds `state_bits`, `membership_bits` and `workers_requested`. Its
 `compile_seconds` field is zero. A
-counterexample is rebuilt by the compiled search when one invariant fails
-first, or found by an exact Core search for a deadlock or several failing
-invariants; `witness_strategy` says which, and the trace is validated either
-way.
+counterexample is rebuilt by the compiled search when one invariant or
+property fails first, or found by an exact Core search for a deadlock or
+several failures on one layer; `witness_strategy` says which, and the trace is
+validated either way. With a temporal property the compiled search rebuilds
+every counterexample.
 
 For a compiled check with `--trace`, dive stages the validated trace beside
 the requested file. If a deadline or interrupt stops the check during the
 write or sync, dive removes the temporary file and leaves the destination
 unchanged. Only an accepted result replaces the destination.
+
+### Temporal properties in the compiled search
+
+When the search has reached every state and found no other violation, the
+compiled strategy checks each temporal property on the graph of those states:
+the ones that satisfy the `CONSTRAINT`, with the steps between them and a
+stuttering step at each. It looks for a cycle that violates the property and
+is fair under the specification's `WF` and `SF` conditions, in the product of
+the graph with a tableau of the property. The reported trace takes a shortest
+path to that cycle, or to a state no farther away where stuttering forever
+violates the property.
+
+No step is stored; the steps out of a state are computed again when they are
+needed. The tables take 4 bytes for each pair of a state and a tableau node,
+28 more for each pair on the current search path, and 1 bit for each pair when
+a cycle must keep some condition on every step. Numbering the states takes a
+sixteenth of the bitset, or 8 bytes a state above 32 state bits. These tables
+share the bitset's half of `--max-memory`, and the check stops with `memory
+exhausted` when they do not fit. It stops by name at 2^32 pairs. This part
+uses one thread whatever `--workers` says, and `temporal_seconds` is its time.
+
+A state predicate or action of a property is read on every state of the layout
+that satisfies the constraint and the invariants. If one is undefined in such
+a state, it is read again on exactly the reached states when there are at most
+131,072 of them. A property that is undefined in a reached state is refused.
 
 ## Population counts
 
@@ -1777,6 +1807,7 @@ the search up to that depth to rebuild the trace.
 | Inferred layout trials | 8 for property proofs, 256 for inferred search, and the longest path or induction bound plus 2 (minimum 8, maximum 256) for paths |
 | Finite induction API | 100,000 distinct candidate states, 100,000 distinct boundary states and 5,000,000 generated states including initial states |
 | Compiled layouts | 63 state bits |
+| Compiled temporal checks | 2^32 pairs of a state and a tableau node, 1,048,576 decision nodes per property |
 | Symmetry | Up to six model values per group |
 | Occupancy | 8 statuses, 8,192 processes, `--max-orbits` default 1,000,000 |
 | Portable predicate files | 100,000 nodes and 16 MiB |
@@ -1794,7 +1825,7 @@ These end with `verdict: "unsupported"`, exit 3, and a reason naming the
 feature:
 
 - temporal properties outside an exhaustive `symbolic` check of one revision
-  or a `symbolic-path` check, both without symmetry or `VIEW`, `VIEW` under `--compat=tlc`, in proofs and path
+  a `compiled` check or a `symbolic-path` check, all without symmetry or `VIEW`, `VIEW` under `--compat=tlc`, in proofs and path
   queries a `VIEW` that is more than state variables and literals in tuples and
   records after applying configuration redirects and value assignments,
   `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one

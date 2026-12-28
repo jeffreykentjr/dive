@@ -2083,7 +2083,12 @@ symbolic-path` applies the same rule to the states within its bound and
 reports no counts. When either splits one property into parts that it checks
 separately, such as
 `x = 0 /\ [](x = 1 => [](x = 1)) /\ <>(x = 5)`, it does not apply the rule
-and reports a lasso with exit 13, where TLC and Core exit 12 (#2530). See
+and reports a lasso with exit 13, where TLC and Core exit 12 (#2530).
+`--strategy compiled` follows symbolic in all of this.
+
+With several configured properties TLC can still stop at a finite trace, exit
+12. Core, symbolic and compiled keep the lasso, exit 13, with the counts of the
+whole graph. See
 [the user explanation](tlc-differences.md#d-055-early-stop-on-a-safety-only-property).
 
 ## D-053: A later Next error under a temporal property

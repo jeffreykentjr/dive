@@ -1,0 +1,476 @@
+//! Temporal properties over the states a packed search reached.
+//!
+//! The atoms of a property are read as the symbolic search reads them, over
+//! the program's (guard, effect) pairs. Every predicate is then lowered to
+//! one shared decision diagram on packed rows, and
+//! [`cycle`](crate::packed::cycle) searches the explicit graph.
+//!
+//! An atom is read over a set of states that holds the graph: the states of
+//! the layout that satisfy the constraint and the invariants, which the
+//! search has checked. An operator that is undefined in one of those states
+//! need not be so in a reached one. A refusal is therefore tried again over
+//! exactly the reached states when there are at most [`EXACT_STATES`].
+
+use std::cell::Cell;
+use std::collections::{BTreeSet, HashSet};
+
+use super::{
+    Component, Cond, Edge, Lasso, Property, Refuted, Truth, atoms, condition, cycle_ending, held,
+};
+use crate::bdd::{Bdd, Bit};
+use crate::error::{Error, require};
+use crate::model::{Cx, Effect};
+use crate::ordered::OrderedMap;
+use crate::packed::checked::CheckedProgram;
+use crate::packed::cycle::{self, Moves, Obligation, Search, Word};
+use crate::packed::graph::{Graph, Reached, Room};
+use crate::packed::lower::Lowering;
+use crate::packed::program::{Action, Dag, Edge as Root};
+use crate::property::infer;
+use crate::report::{Ending, Row};
+use crate::witness::Trace;
+
+/// The most decision nodes one property is lowered to.
+pub const NODE_LIMIT: usize = 1 << 20;
+
+const TOO_MANY_NODES: &str = "generated temporal decision DAG exceeds 1048576 nodes";
+
+/// The most reached states whose exact set a refused atom is read over.
+pub const EXACT_STATES: u32 = 1 << 17;
+
+/// An invariant stays out of the set of states an atom is read over when it
+/// would grow the diagram of that set past this.
+const DOMAIN_NODES: usize = 100_000;
+
+/// The graph of a closed packed search, for its temporal properties.
+pub struct Explicit<'a> {
+    program: &'a CheckedProgram,
+    graph: Graph,
+    initial: Vec<u32>,
+    effects: Vec<(Bdd, Effect)>,
+    actions: Vec<Action>,
+    room: Room,
+}
+
+/// A set of states with the edges between them.
+struct Domain {
+    states: Bdd,
+    edges: Vec<Edge>,
+}
+
+impl<'a> Explicit<'a> {
+    /// The graph of the states `reached` by a search of `program`, the
+    /// lowering of `cx`. Its tables take at most `bytes`.
+    ///
+    /// # Errors
+    ///
+    /// A refusal of a reduced or incomplete graph, or a stop.
+    ///
+    /// ```
+    /// # use dive_symbolic::{Error, Row, model::Cx};
+    /// # use dive_symbolic::{packed::checked::CheckedProgram, temporal::Explicit};
+    /// # fn run(cx: &mut Cx<'_>) -> Result<(), Error> {
+    /// let program = CheckedProgram::lower(cx)?;
+    /// let (outcome, reached) = program.search_graph(1, 100_000, cx.limits)?;
+    /// if let Some(reached) = reached {
+    ///     let mut row = outcome.row();
+    ///     let mut graph = Explicit::new(cx, &program, reached, 1 << 30)?;
+    ///     let violation = graph.check(cx, &mut row, true)?;
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn new(
+        cx: &mut Cx<'_>,
+        program: &'a CheckedProgram,
+        reached: Reached,
+        bytes: u64,
+    ) -> Result<Self, Error> {
+        require(
+            !cx.model.symmetry && !program.reduced(),
+            "temporal properties under symmetry",
+        )?;
+        cx.model.doc.require_unconstrained_actions()?;
+        let mut room = Room(bytes);
+        let graph = Graph::new(reached, &mut room)?;
+        cx.limits.check()?;
+        let initial = graph.initial(program.program())?;
+        let effects: Vec<_> = cx.model.effects.keys().cloned().collect();
+        let mut lowering = Lowering::over(program.program(), (NODE_LIMIT, TOO_MANY_NODES))?;
+        let actions = effects
+            .iter()
+            .map(|(guard, effect)| lowering.action(cx.manager, guard, effect))
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            program,
+            graph,
+            initial,
+            effects,
+            actions,
+            room,
+        })
+    }
+
+    /// Searches the graph for a behavior that violates one of the
+    /// document's temporal properties, in their order, as
+    /// `--strategy symbolic` does: `row` then reports it, and the trace is
+    /// its candidate. A row without one names the properties that hold.
+    /// Without `prefixes` a violation is always an infinite behavior.
+    ///
+    /// # Errors
+    ///
+    /// A refusal of an atom, or a stop.
+    pub fn check(
+        &mut self,
+        cx: &mut Cx<'_>,
+        row: &mut Row,
+        prefixes: bool,
+    ) -> Result<Option<Trace>, Error> {
+        // An operator undefined in a state an atom is read in refuses the
+        // property: the search has already checked the reads it recorded.
+        cx.model.deferring = None;
+        let properties = cx.model.doc.temporal.clone();
+        let near = self.near(cx)?;
+        let mut exact = None;
+        for property in &properties {
+            let obligation = match self.lower(cx, property, &near) {
+                Err(refusal) if refusal.is_unsupported() && self.graph.len() <= EXACT_STATES => {
+                    if exact.is_none() {
+                        exact = Some(self.exact(cx)?);
+                    }
+                    self.lower(cx, property, exact.as_ref().unwrap_or(&near))?
+                }
+                lowered => lowered?,
+            };
+            let moves = Moves::new(self.program.program(), &self.actions);
+            let search = Search {
+                graph: &self.graph,
+                moves: &moves,
+                initial: &self.initial,
+                obligation: &obligation,
+                limits: cx.limits,
+                ticks: Cell::new(0),
+            };
+            let left = self.room.0;
+            if prefixes {
+                let prefix = match &property.refuted {
+                    Refuted::Never => None,
+                    Refuted::Always => return self.always(cx, property, row).map(Some),
+                    Refuted::At(ends) => search.prefix(ends, &mut self.room)?,
+                };
+                if let Some(rows) = prefix {
+                    self.count(row, rows.len());
+                    return self.refuted(cx, property, row, &rows).map(Some);
+                }
+            }
+            let word = search.violation(&mut self.room)?;
+            self.room.0 = left;
+            if let Some(word) = word {
+                return self.violated(cx, property, row, &word).map(Some);
+            }
+        }
+        row.insert("temporal_properties", held(&properties));
+        Ok(None)
+    }
+
+    fn domain(&self, cx: &mut Cx<'_>, states: Bdd) -> Result<Domain, Error> {
+        let mut edges = Vec::with_capacity(self.effects.len() + 1);
+        for (guard, effect) in &self.effects {
+            edges.push(Edge {
+                guard: cx.manager.and(guard, &states)?,
+                range: None,
+                change: effect.to_vec(),
+                parts: None,
+            });
+        }
+        edges.push(Edge {
+            guard: states.clone(),
+            range: None,
+            change: Vec::new(),
+            parts: None,
+        });
+        Ok(Domain { states, edges })
+    }
+
+    /// The states of the layout that satisfy the constraint and the
+    /// invariants.
+    fn near(&self, cx: &mut Cx<'_>) -> Result<Domain, Error> {
+        let layout = infer::layout_domain(cx)?;
+        let mut states = cx.manager.and(&layout, &cx.model.constraint)?;
+        for index in 0..cx.model.properties.len() {
+            let next = cx.manager.and(&states, &cx.model.properties[index].1)?;
+            if cx.manager.dag_size(&next)? <= DOMAIN_NODES {
+                states = next;
+            }
+        }
+        self.domain(cx, states)
+    }
+
+    /// The reached states.
+    fn exact(&self, cx: &mut Cx<'_>) -> Result<Domain, Error> {
+        let rows = (0..self.graph.len())
+            .map(|state| self.graph.row(state))
+            .collect::<Result<Vec<_>, _>>()?;
+        let bits: Vec<Bit> = self.program.bits().to_vec();
+        let states = union(cx, &bits, bits.len(), &rows)?;
+        self.domain(cx, states)
+    }
+
+    fn lower(
+        &self,
+        cx: &mut Cx<'_>,
+        property: &Property,
+        domain: &Domain,
+    ) -> Result<Obligation, Error> {
+        let atoms = atoms(cx, property, &domain.states, &domain.edges)?;
+        let mut predicates = Predicates {
+            lowering: Lowering::over(self.program.program(), (NODE_LIMIT, TOO_MANY_NODES))?,
+            dag: Dag::default(),
+            memo: OrderedMap::new(),
+            domain,
+            atoms: &atoms,
+        };
+        let components = property
+            .components
+            .iter()
+            .map(|component| predicates.component(cx, component))
+            .collect::<Result<_, _>>()?;
+        let pairs = property
+            .pairs
+            .iter()
+            .map(|(persistent, recurring)| {
+                Ok((
+                    predicates.per_move(cx, &[persistent])?,
+                    predicates.per_move(cx, &[recurring])?,
+                ))
+            })
+            .collect::<Result<_, Error>>()?;
+        Ok(Obligation {
+            dag: predicates.dag,
+            components,
+            pairs,
+        })
+    }
+
+    fn trace(&self, cx: &mut Cx<'_>, rows: &[u64], ending: Ending) -> Result<Trace, Error> {
+        let states = rows
+            .iter()
+            .map(|&row| self.program.decode(cx, row))
+            .collect::<Result<_, _>>()?;
+        Ok(Trace {
+            variables: cx.model.names.clone(),
+            states,
+            ending,
+        })
+    }
+
+    fn violated(
+        &self,
+        cx: &mut Cx<'_>,
+        property: &Property,
+        row: &mut Row,
+        word: &Word,
+    ) -> Result<Trace, Error> {
+        let ending = cycle_ending(&Lasso {
+            property: property.name.clone(),
+            states: Vec::new(),
+            back_to: word.back_to,
+            stuttering: word.stuttering,
+        });
+        row.insert("verdict", ending.verdict())
+            .insert("ending", ending.to_json());
+        self.trace(cx, &word.rows, ending)
+    }
+
+    fn refuted(
+        &self,
+        cx: &mut Cx<'_>,
+        property: &Property,
+        row: &mut Row,
+        rows: &[u64],
+    ) -> Result<Trace, Error> {
+        let ending = Ending::BadPrefix {
+            name: property.name.clone(),
+        };
+        row.insert("verdict", ending.verdict())
+            .insert("ending", ending.to_json());
+        self.trace(cx, rows, ending)
+    }
+
+    /// Puts in `row` the counts of the search that has expanded every state
+    /// of the first `expanded` layers: where TLC stops.
+    fn count(&self, row: &mut Row, expanded: usize) {
+        let seen = self.graph.layers.iter().take(expanded + 1);
+        let distinct: u64 = seen.clone().map(|layer| layer.distinct).sum();
+        let generated: u128 = seen.clone().map(|layer| layer.generated).sum();
+        let depth = seen.filter(|layer| layer.distinct > 0).count();
+        row.insert("distinct", distinct)
+            .insert("generated", u64::try_from(generated).unwrap_or(u64::MAX))
+            .insert("depth", depth);
+    }
+
+    /// The finite trace of a property that is false of every behavior: TLC
+    /// stops once it has expanded one initial state.
+    fn always(&self, cx: &mut Cx<'_>, property: &Property, row: &mut Row) -> Result<Trace, Error> {
+        let missing = || Error::Bug("no initial state to refute a property".to_owned());
+        let program = self.program.program();
+        let initial = cx.manager.and(&cx.model.initial, &cx.model.constraint)?;
+        // The state the symbolic search takes.
+        let bits: Vec<Bit> = cx.model.variables().collect();
+        let point = cx.manager.pick(&initial, &bits)?.ok_or_else(missing)?;
+        let mut state = 0_u64;
+        for (position, bit) in program.bits.iter().enumerate() {
+            if bits.iter().zip(&point).any(|(at, set)| at == bit && *set) {
+                state |= 1 << position;
+            }
+        }
+        let mut seen: HashSet<u64> = program
+            .initials
+            .iter()
+            .copied()
+            .filter(|&row| program.admits(row))
+            .collect();
+        let initially = seen.len();
+        let mut generated = u128::from(program.initial_generated);
+        for (at, action) in program.actions.iter().enumerate() {
+            if let Some(next) = action.successor(state, program.word) {
+                generated += u128::from(self.program.weight(at));
+                if program.admits(next) {
+                    seen.insert(next);
+                }
+            }
+        }
+        row.insert("distinct", seen.len())
+            .insert("generated", u64::try_from(generated).unwrap_or(u64::MAX))
+            .insert("depth", if seen.len() == initially { 1_u64 } else { 2 });
+        self.refuted(cx, property, row, &[state])
+    }
+}
+
+/// The set of `rows`, which agree above the lowest `free` positions.
+fn union(cx: &mut Cx<'_>, bits: &[Bit], free: usize, rows: &[u64]) -> Result<Bdd, Error> {
+    if rows.is_empty() {
+        return Ok(cx.manager.constant(false));
+    }
+    let Some(position) = free.checked_sub(1) else {
+        return Ok(cx.manager.constant(true));
+    };
+    // The numbers of the graph ascend with their rows.
+    let split = rows.partition_point(|row| row >> position & 1 == 0);
+    let (low, high) = rows.split_at(split);
+    let low = union(cx, bits, position, low)?;
+    let high = union(cx, bits, position, high)?;
+    let bit = cx.manager.current(bits[position])?;
+    cx.manager.ite(&bit, &high, &low)
+}
+
+/// The predicates of one property as they are lowered to one diagram.
+struct Predicates<'a> {
+    lowering: Lowering,
+    dag: Dag,
+    memo: OrderedMap<Bdd, u32>,
+    domain: &'a Domain,
+    atoms: &'a [Truth],
+}
+
+impl Predicates<'_> {
+    /// `f`, or a constant that equals it on every row of `care`.
+    fn root(&mut self, cx: &mut Cx<'_>, f: &Bdd, care: &Bdd) -> Result<Root, Error> {
+        let both = cx.manager.and(f, care)?;
+        if cx.manager.is_false(&both) {
+            return Ok(Root::Const(false));
+        }
+        if both == *care {
+            return Ok(Root::Const(true));
+        }
+        self.lowering
+            .edge(cx.manager, f, &mut self.memo, &mut self.dag)
+    }
+
+    /// The conjunction of `conditions` on each move.
+    fn per_move(&mut self, cx: &mut Cx<'_>, conditions: &[&Cond]) -> Result<Vec<Root>, Error> {
+        let domain = self.domain;
+        let mut roots = Vec::with_capacity(domain.edges.len());
+        for (at, edge) in domain.edges.iter().enumerate() {
+            cx.limits.check()?;
+            let mut holds = cx.manager.constant(true);
+            for &term in conditions {
+                let term = condition(cx, term, self.atoms, at)?;
+                holds = cx.manager.and(&holds, &term)?;
+            }
+            roots.push(self.root(cx, &holds, &edge.guard)?);
+        }
+        Ok(roots)
+    }
+
+    /// The conjunction of the literals `chosen`, on move `at`.
+    fn literals(&self, cx: &mut Cx<'_>, chosen: &[(usize, bool)], at: usize) -> Result<Bdd, Error> {
+        let mut holds = cx.manager.constant(true);
+        for &(atom, positive) in chosen {
+            let truth = self.atoms[atom].on(at).clone();
+            let truth = if positive {
+                truth
+            } else {
+                cx.manager.not(&truth)?
+            };
+            holds = cx.manager.and(&holds, &truth)?;
+        }
+        Ok(holds)
+    }
+
+    fn component(
+        &mut self,
+        cx: &mut Cx<'_>,
+        component: &Component,
+    ) -> Result<cycle::Component, Error> {
+        let domain = self.domain;
+        let small = |node: &usize| {
+            u16::try_from(*node)
+                .map_err(|_| Error::refusal("a temporal tableau of more than 65535 nodes"))
+        };
+        let mut nodes = Vec::with_capacity(component.nodes.len());
+        for node in &component.nodes {
+            cx.limits.check()?;
+            let (states, steps): (Vec<_>, Vec<_>) = node
+                .literals
+                .iter()
+                .partition(|(atom, _)| matches!(self.atoms[*atom], Truth::State(_)));
+            let holds = self.literals(cx, &states, 0)?;
+            let holds = self.root(cx, &holds, &domain.states)?;
+            let mut per_move = Vec::with_capacity(domain.edges.len());
+            for (at, edge) in domain.edges.iter().enumerate() {
+                let taken = self.literals(cx, &steps, at)?;
+                per_move.push(self.root(cx, &taken, &edge.guard)?);
+            }
+            let successors: BTreeSet<usize> = node.successors.iter().copied().collect();
+            nodes.push(cycle::Node {
+                holds,
+                steps: per_move,
+                successors: successors.iter().map(small).collect::<Result<_, _>>()?,
+                fulfilled: node.fulfilled.clone(),
+            });
+        }
+        let mut alternatives = Vec::with_capacity(component.alternatives.len());
+        for alternative in &component.alternatives {
+            let always: Vec<&Cond> = alternative.always.iter().collect();
+            alternatives.push(cycle::Fairness {
+                always: self.per_move(cx, &always)?,
+                recurring: alternative
+                    .recurring
+                    .iter()
+                    .map(|condition| self.per_move(cx, &[condition]))
+                    .collect::<Result<_, _>>()?,
+            });
+        }
+        Ok(cycle::Component {
+            nodes,
+            roots: component
+                .roots
+                .iter()
+                .map(small)
+                .collect::<Result<_, _>>()?,
+            promises: component.promises,
+            alternatives,
+        })
+    }
+}

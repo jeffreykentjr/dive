@@ -1171,6 +1171,14 @@ path = "conformance/corpus/symbolic-path-temporal"
 license = "MIT"
 layout = "examples-manifest"
 
+# Temporal properties in the compiled strategy: one that holds and one that
+# fails for each form, and the forms it refuses.
+[[corpus]]
+id = "compiled-temporal"
+path = "conformance/corpus/compiled-temporal"
+license = "MIT"
+layout = "examples-manifest"
+
 # A specification used as a property: refinement in the symbolic strategies.
 [[corpus]]
 id = "symbolic-refinement"
