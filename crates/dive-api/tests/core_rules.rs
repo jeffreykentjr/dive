@@ -154,16 +154,6 @@ const REFERENCE_ONLY: &[&str] = &[
     "ErPrintNonBoolIf",
     "ErPrintNonEnum",
     "ErPrintTypeErr",
-    "ErPropInitAssert",
-    "ErPropInitChoose",
-    "ErPropInitDivZero",
-    "ErPropInitDomain",
-    "ErPropInitEnabled",
-    "ErPropInitNonBool",
-    "ErPropInitNonBoolIf",
-    "ErPropInitNonEnum",
-    "ErPropInitOverflow",
-    "ErPropInitTypeErr",
 ];
 
 fn check_dir(dir: &str) -> usize {
@@ -198,6 +188,27 @@ fn check_dir(dir: &str) -> usize {
                 core["message"].as_str().is_some_and(|m| m.contains(word)),
                 "{name}: {core:#}"
             );
+            continue;
+        }
+        if name.starts_with("ErPropInit") {
+            // The retired reference engine refused these, so TLC's record is
+            // the one to match: exit 75 on the one initial state.
+            let exit = transcript.with_extension("exit");
+            let exit = tlc_runs::read_to_string(&exit).expect("TLC exit");
+            assert_eq!(exit.trim(), "75", "{name}");
+            // 2147483647 + 2 has a value in the default profile (D-004).
+            let overflow = name == "ErPropInitOverflow";
+            let (verdict, exit, expected) = if overflow {
+                ("success", 0, [15, 8, 5, 0])
+            } else {
+                ("evaluation-error", 13, [1; 4])
+            };
+            assert_eq!(core["verdict"], verdict, "{name}: {core:#}");
+            assert_eq!(core["exit"], exit, "{name}");
+            let counts = ["generated", "distinct", "depth", "left_on_queue"]
+                .map(|key| core["statistics"][key].as_u64());
+            assert_eq!(counts, expected.map(Some), "{name}");
+            agreed += 1;
             continue;
         }
         let reference = run(&spec);
@@ -266,9 +277,8 @@ fn error_fixtures_match_the_reference() {
     let agreed = check_dir("crates/dive-api/tests/fixtures/checker/errors");
     // 175 fixtures: 130 or more agree, `ErFpInfinite`, the implied action
     // errors (`ErProp*`), the `ErAlias*` and the `ErView*` fixtures among
-    // them; the rest use POSTCONDITION, Print, ENABLED, non-constant split
-    // arguments, ASSUME errors or recursive functions, which the core does
-    // not run yet.
+    // them; the rest use POSTCONDITION, Print, ENABLED, ASSUME errors or
+    // recursive functions, which the core does not run yet.
     assert!(agreed >= 130, "only {agreed} error fixtures agreed");
 }
 

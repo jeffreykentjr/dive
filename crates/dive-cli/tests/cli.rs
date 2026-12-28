@@ -1691,7 +1691,10 @@ fn recursive_state_property_final_mode_matches_ordinary_evaluation()
                 assert_eq!(a[key], b[key], "{initial}/{profile}/{key}");
             }
             assert_eq!(b["verdict"], "unsupported");
-            assert_eq!(b["message"], "a split binding the M0 core cannot read");
+            assert_eq!(
+                b["message"],
+                "a property that passes an operator to one of its operators (core)"
+            );
             assert!(b["execution"].is_null(), "{b}");
             assert_eq!(b["options"]["workers"]["requested"], 1);
             assert_eq!(b["options"]["seed"], 0);

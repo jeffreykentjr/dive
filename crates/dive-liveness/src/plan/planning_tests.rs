@@ -196,7 +196,6 @@ fn unsupported_planning_never_executes_effects_or_guesses_a_scope() {
         "known forwarding must not print"
     );
     for (name, reason) in [
-        ("Fair", "action/temporal operator argument"),
         ("Effect", "effects"),
         ("Read", "TLCGet"),
         ("Higher", "recursive"),
@@ -216,6 +215,8 @@ fn unsupported_planning_never_executes_effects_or_guesses_a_scope() {
             "planning printed for {name}"
         );
     }
+    lower(&model, &pred(&model, "Fair"), Limits::default()).expect("an action as an argument");
+    assert!(model.take_output().is_empty(), "planning printed for Fair");
     let error = lower(&model, &pred(&model, "Bad"), Limits::default()).expect_err("Bad");
     assert_eq!(error.code(), "DIVE-L0023");
     let crate::plan::PlanningError::Evaluation { error, source } = error else {

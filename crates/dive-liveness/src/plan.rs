@@ -587,12 +587,8 @@ impl Lower<'_> {
             };
             let level = self.scoped_level(*arg, scope, depth + 1)?;
             // A pure value/action helper may read an action argument in
-            // the actual edge. Temporal helper arguments remain state-level.
-            let maximum = if d.level == Level::Temporal {
-                Level::State
-            } else {
-                Level::Action
-            };
+            // the actual edge, and so may a temporal one that applies
+            // fairness or `[_]_v` to it.
             if level == Level::Temporal {
                 self.memo.demands += 1;
                 if scope.has_substitutions() {
@@ -600,9 +596,6 @@ impl Lower<'_> {
                 }
                 self.forwarded_context_mode(*arg, scope, depth + 1, true)?;
             } else {
-                if level > maximum {
-                    return Err(self.refused(*arg, "action/temporal operator argument"));
-                }
                 self.pure_scoped(*arg, scope, depth + 1)?;
             }
             constant &= level == Level::Constant;

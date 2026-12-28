@@ -194,9 +194,14 @@ impl SourceObserve<'_> {
         if !failed.core || !general(&failed.cause) {
             // A refusal names its feature itself.
             return if failed.cause.class() == ErrorClass::Eval {
-                Err(EvalError::unsupported(
-                    "singleton temporal source-row primary constructor is not certified",
-                ))
+                Err(EvalError::unsupported(format!(
+                    "a temporal property that cannot be evaluated in a state of the model: {}{}",
+                    failed.cause.message(),
+                    failed.cause.origin().map_or_else(String::new, |at| format!(
+                        " ({})",
+                        self.model.evaluator.location(at)
+                    )),
+                )))
             } else {
                 Err(failed.cause)
             };

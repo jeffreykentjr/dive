@@ -9,6 +9,8 @@ mod core_final;
 #[path = "../support/refused.rs"]
 mod refused;
 
+#[path = "../action_arguments.rs"]
+mod action_arguments;
 #[path = "../cold_fair.rs"]
 mod cold_fair;
 #[path = "../enabled_false_prefix.rs"]

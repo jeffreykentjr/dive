@@ -133,6 +133,16 @@ pub enum RoleSubst {
         /// The unmodified standard comparison.
         op: StdOp,
     },
+    /// A state or action passed to an operator that splitting entered, as in
+    /// `Box(A) == [][A]_v`.
+    Argument {
+        /// The enclosing definition that declares the parameter.
+        def: DefId,
+        /// The parameter's frame slot.
+        slot: Slot,
+        /// The expression passed.
+        value: RoleArg,
+    },
     /// An operator bound to an uncaptured top-level definition.
     Operator {
         /// The substituted declaration.
@@ -140,17 +150,13 @@ pub enum RoleSubst {
         /// The actual definition, with no retained lexical/dynamic closure.
         def: DefId,
     },
-    /// `decl <- expr`, with `expr` evaluated in the frame of `def` with
-    /// `slots` bound, outside any substitution.
+    /// `decl <- value`, evaluated in the frame it was written in, outside any
+    /// substitution.
     Expr {
         /// The substituted declaration.
         decl: dive_ir::DeclId,
         /// The expression.
-        expr: ExprId,
-        /// The definition whose frame it is evaluated in.
-        def: DefId,
-        /// That frame's bound slots.
-        slots: Vec<(Slot, Value)>,
+        value: RoleArg,
     },
     /// `decl` bound to a value.
     Value {
@@ -159,6 +165,20 @@ pub enum RoleSubst {
         /// The value.
         value: Value,
     },
+}
+
+/// An expression passed to an operator or substituted for a declaration, with
+/// the frame it was written in.
+#[derive(Clone, Debug)]
+pub struct RoleArg {
+    /// The expression.
+    pub expr: ExprId,
+    /// The definition whose frame it is evaluated in.
+    pub def: DefId,
+    /// That frame's bound slots.
+    pub slots: Vec<(Slot, Value)>,
+    /// That frame's own arguments of this kind.
+    pub args: Vec<(Slot, RoleArg)>,
 }
 
 /// A configured constant.
@@ -1047,6 +1067,7 @@ fn compile_once(
         reset_stack: Vec::new(),
         at_stack: Vec::new(),
         init_mode: false,
+        held: false,
         init_query: None,
         exit_read: None,
         funs: HashMap::new(),
@@ -1269,6 +1290,8 @@ struct Compiler<'a> {
     reset_stack: Vec<Vec<u32>>,
     at_stack: Vec<u32>,
     init_mode: bool,
+    /// In an `ENABLED` query that finds the action a value holds (D-088).
+    held: bool,
     /// The frame and the number of open `LET` scopes around the outermost
     /// `ENABLED` query of an initial predicate whose action is being
     /// compiled.
@@ -3021,6 +3044,8 @@ impl Compiler<'_> {
         // must not reuse a step predicate's primed thunks or memo sites.
         let init = std::mem::replace(&mut self.init_mode, false);
         let step = std::mem::replace(&mut self.step, false);
+        let decides = self.m.heap.store().semantics().free_primes;
+        let held = std::mem::replace(&mut self.held, decides);
         let cache = std::mem::take(&mut self.def_cache);
         let outer = self.init_query;
         if init {
@@ -3043,6 +3068,7 @@ impl Compiler<'_> {
         })();
         self.init_mode = init;
         self.step = step;
+        self.held = held;
         self.def_cache = cache;
         self.init_query = outer;
         let g = g?;
@@ -3503,7 +3529,7 @@ impl Compiler<'_> {
         }
         let env = parent.ok_or_else(|| Error::internal("a role without a frame"))?;
         self.reset_stack.push(Vec::new());
-        for (frame, def) in frames {
+        for &(frame, def) in &frames {
             self.bind_role_lets(frame, def);
         }
         // Substitutions around the role: values are evaluated by name in
@@ -3513,6 +3539,13 @@ impl Compiler<'_> {
         for rs in &r.substs {
             let mut entry = match rs {
                 RoleSubst::Comparison { .. } => continue,
+                RoleSubst::Argument { def, slot, value } => {
+                    let Some(&(frame, _)) = frames.iter().find(|(_, d)| d == def) else {
+                        return Err(Error::internal("a split argument outside its frames"));
+                    };
+                    self.bind_role_argument(frame, *slot, value, &mut preset)?;
+                    continue;
+                }
                 RoleSubst::Operator { decl, def } => SubstEntry {
                     id: self.subst_id(),
                     decl: *decl,
@@ -3538,26 +3571,19 @@ impl Compiler<'_> {
                         depth: 0,
                     }
                 }
-                RoleSubst::Expr {
-                    decl,
-                    expr,
-                    def,
-                    slots,
-                } => {
-                    if self.ir.def(*def).depth != 0 {
+                RoleSubst::Expr { decl, value } => {
+                    if self.ir.def(value.def).depth != 0 {
                         return Err(Error::unsupported(
                             "an INSTANCE substitution inside a LET or LAMBDA (M1 core)",
                         ));
                     }
-                    let senv = self.new_env(*def, None);
-                    self.bind_role_slots(senv, slots, false, &mut preset)?;
-                    self.bind_role_lets(senv, *def);
+                    let senv = self.role_arg_env(value, &mut preset)?;
                     SubstEntry {
                         id: self.subst_id(),
                         decl: *decl,
                         bound: 0,
                         value: Ok(Arg::Expr {
-                            expr: *expr,
+                            expr: value.expr,
                             pass: dive_ir::Pass::Lazy,
                         }),
                         env: senv,
@@ -3570,6 +3596,47 @@ impl Compiler<'_> {
             self.substs.push(entry);
         }
         Ok((env, preset))
+    }
+
+    /// The frame that `value` was written in.
+    fn role_arg_env(
+        &mut self,
+        value: &RoleArg,
+        preset: &mut Vec<(u32, Handle)>,
+    ) -> Result<usize, Error> {
+        let env = self.new_env(value.def, None);
+        self.bind_role_slots(env, &value.slots, false, preset)?;
+        for (slot, value) in &value.args {
+            self.bind_role_argument(env, *slot, value, preset)?;
+        }
+        self.bind_role_lets(env, value.def);
+        Ok(env)
+    }
+
+    /// Binds `slot` of `env` to an expression evaluated by name in the frame
+    /// it was written in, as a call binds one.
+    fn bind_role_argument(
+        &mut self,
+        env: usize,
+        slot: Slot,
+        value: &RoleArg,
+        preset: &mut Vec<(u32, Handle)>,
+    ) -> Result<(), Error> {
+        if self.ir.def(value.def).depth != 0 {
+            return Err(Error::unsupported(
+                "an argument written inside a LET or LAMBDA of a split property (core)",
+            ));
+        }
+        let caller = self.role_arg_env(value, preset)?;
+        let Some(binding @ Sb::Unset) = self.envs[env].slots.get_mut(slot.index()) else {
+            return Err(Error::internal("a missing or already bound split argument"));
+        };
+        *binding = Sb::Arg {
+            expr: value.expr,
+            env: caller,
+            how: ArgHow::ByName,
+        };
+        Ok(())
     }
 
     fn action(&mut self, r: &Role, init: bool) -> Result<Action, Error> {
@@ -7515,8 +7582,16 @@ impl Compiler<'_> {
                     // function bodies and roles have been compiled.
                     if self.rec_target(fcn, env, Mode::Plain)?.is_some() {
                         self.recursive_action_predicate = true;
-                    } else if let Some(g) = self.selected_action(e, env)? {
-                        return Ok(g);
+                    } else {
+                        if let Some(g) = self.held_action(e, env)? {
+                            return Ok(g);
+                        }
+                        let held = std::mem::replace(&mut self.held, false);
+                        let g = self.selected_action(e, env);
+                        self.held = held;
+                        if let Some(g) = g? {
+                            return Ok(g);
+                        }
                     }
                     return self.guard_expr(e, env);
                 };
@@ -7540,6 +7615,10 @@ impl Compiler<'_> {
                     body: b,
                 }))
             }
+            Expr::RecordSelect { .. } => match self.held_action(e, env)? {
+                Some(g) => Ok(g),
+                None => self.guard_expr(e, env),
+            },
             Expr::Let { defs, body } => {
                 let body = *body;
                 let defs = defs.clone();

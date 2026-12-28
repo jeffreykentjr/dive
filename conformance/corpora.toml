@@ -1388,3 +1388,11 @@ id = "instance-enabled-argument"
 path = "conformance/corpus/instance-enabled-argument"
 license = "MIT"
 layout = "examples-manifest"
+
+# An action passed to an operator that applies WF, SF or ENABLED to it, and one
+# held in a record (D-088).
+[[corpus]]
+id = "temporal-action-argument"
+path = "conformance/corpus/temporal-action-argument"
+license = "MIT"
+layout = "examples-manifest"

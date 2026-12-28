@@ -3620,11 +3620,12 @@ impl Enab {
                     ..self.st(&s1)
                 };
                 let f = core.eval(&mut env.clone(), &st, *fcn);
-                let f = match core.selected_body(env, &self.st(&s1), *fcn, *arg, f)? {
-                    Ok((inner, body)) => {
+                let f = match core.selected_body(env, &self.st(&s1), *fcn, *arg, f) {
+                    Ok(Ok((inner, body))) => {
                         return self.enabled(body, acts, &self.captured(&inner), s1);
                     }
-                    Err(value) => value,
+                    Ok(Err(value)) => value,
+                    Err(error) => return self.held(error, e, acts, env, s1),
                 };
                 let fv = match f {
                     Ev::F(lf) => {
@@ -3705,10 +3706,37 @@ impl Enab {
                 op: op @ (BuiltinOp::Eq | BuiltinOp::In | BuiltinOp::Subseteq),
                 args,
             } if args.len() == 2 => self.assign(*op, args[0], args[1], e, acts, env, s1),
+            Expr::RecordSelect { .. } => match self.eval(env, &s1, e) {
+                Ok(v) => self.after_bool(&v, acts, s1, e),
+                Err(error) => self.held(error, e, acts, env, s1),
+            },
             _ => {
                 let v = self.eval(env, &s1, e)?;
                 self.after_bool(&v, acts, s1, e)
             }
+        }
+    }
+
+    /// Searches the action that the selection `e` takes out of a record,
+    /// tuple or function, whose value failed with `error` (D-088).
+    fn held(
+        &self,
+        error: EvalError,
+        e: ExprId,
+        acts: &Acts,
+        env: &Env,
+        s1: EnabledState,
+    ) -> Result<Option<EnabledState>> {
+        if self.core.opts.free_primes != crate::FreePrimes::Decide
+            || !error.is_eval()
+            || crate::eq3::is_open(&error)
+        {
+            return Err(error);
+        }
+        match self.core.held_action(env, &self.st(&s1), e) {
+            Ok(Some((inner, body))) => self.enabled(body, acts, &self.captured(&inner), s1),
+            Err(stop) if !stop.is_eval() => Err(stop),
+            _ => Err(error),
         }
     }
 

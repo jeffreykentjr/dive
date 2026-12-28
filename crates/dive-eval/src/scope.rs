@@ -46,6 +46,17 @@ impl Scope {
         self.env.dynamic.subst.is_some()
     }
 
+    /// Whether `other` is under the same `INSTANCE` substitutions, by
+    /// identity. A negative answer does not prove that they differ.
+    #[must_use]
+    pub fn shares_substitutions(&self, other: &Self) -> bool {
+        match (&self.env.dynamic.subst, &other.env.dynamic.subst) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+
     /// Whether two scopes retain the same analysis environment owners.
     ///
     /// This is an identity test for active-walk cycle detection only. It is not

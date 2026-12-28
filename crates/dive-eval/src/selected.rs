@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use dive_ir::{Bound, DefId, DefKind, DefScope, Effects, ExceptUpdate, Expr, ExprId, Level, OpRef};
+use dive_ir::{DefId, DefKind, DefScope, Effects, ExceptUpdate, Expr, ExprId, Level, OpRef};
 use dive_value::Value;
 
 use crate::Result;
@@ -48,7 +48,7 @@ impl Core {
         }
         let found = self
             .eval_v(&mut env.clone(), st, arg)
-            .and_then(|key| self.unbuilt_body(env, st, fcn, &[key]));
+            .and_then(|key| self.unbuilt_body(false, env, st, fcn, &[key]));
         match (value, found) {
             (_, Ok(Some(body))) => Ok(Ok(body)),
             (Ok(value), _) => Ok(Err(value)),
@@ -58,10 +58,34 @@ impl Core {
         }
     }
 
+    /// The action that a record, tuple or function holds under the selection
+    /// `e`, as in `[step |-> A].step` or `<<A>>[1]`. TLC builds the value
+    /// instead, which fails where `A` assigns a variable (D-088).
+    pub(crate) fn held_action(
+        self: &Arc<Self>,
+        env: &Env,
+        st: &St,
+        e: ExprId,
+    ) -> Result<Option<Body>> {
+        if self.ir.node(e).effects.intersects(Effects::IMPURE) || self.impure_redirect() {
+            return Ok(None);
+        }
+        let (from, key) = match self.ir.expr(e) {
+            Expr::RecordSelect { record, .. } => {
+                (*record, Value::Str(self.field_atoms(e)?[0].clone()))
+            }
+            Expr::FcnApply { fcn, arg } => (*fcn, self.eval_v(&mut env.clone(), st, *arg)?),
+            _ => return Ok(None),
+        };
+        self.unbuilt_body(true, env, st, from, &[key])
+    }
+
     /// The body of the constructor that `e` holds under the keys `path`, the
     /// next key to apply last, or `None` when it is a built value.
+    /// With `whole`, what `e` holds there need not be a function's body.
     fn unbuilt_body(
         self: &Arc<Self>,
+        whole: bool,
         env: &Env,
         st: &St,
         e: ExprId,
@@ -69,39 +93,37 @@ impl Core {
     ) -> Result<Option<Body>> {
         let _g = self.enter(e)?;
         let Some((key, rest)) = path.split_last() else {
-            return Ok(None);
+            return Ok(whole.then(|| (env.clone(), e)));
         };
         match self.ir.expr(e) {
             Expr::Label { body, .. } | Expr::Selected(body) => {
-                self.unbuilt_body(env, st, *body, path)
+                self.unbuilt_body(whole, env, st, *body, path)
             }
             Expr::FcnApply { fcn, arg } => {
                 let mut path = path.to_vec();
                 path.push(self.eval_v(&mut env.clone(), st, *arg)?);
-                self.unbuilt_body(env, st, *fcn, &path)
+                self.unbuilt_body(whole, env, st, *fcn, &path)
             }
             Expr::RecordSelect { record, .. } => {
                 let mut path = path.to_vec();
                 path.push(Value::Str(self.field_atoms(e)?[0].clone()));
-                self.unbuilt_body(env, st, *record, &path)
+                self.unbuilt_body(whole, env, st, *record, &path)
             }
-            Expr::FcnCons { bounds, body } => {
-                self.applied_constructor(env, st, e, bounds, *body, path)
-            }
+            Expr::FcnCons { .. } => self.applied_constructor(whole, env, st, e, path),
             Expr::Record(fields) => {
                 let Value::Str(name) = key else {
                     return Ok(None);
                 };
                 let at = self.field_atoms(e)?.iter().position(|atom| atom == name);
                 let parts: Vec<ExprId> = fields.iter().map(|f| f.value).collect();
-                self.component(env, st, &parts, at, rest)
+                self.component(whole, env, st, &parts, at, rest)
             }
             Expr::Tuple(items) => {
                 let at = match key {
                     Value::Int(i) => usize::try_from(*i).ok().and_then(|i| i.checked_sub(1)),
                     _ => None,
                 };
-                self.component(env, st, items, at, rest)
+                self.component(whole, env, st, items, at, rest)
             }
             Expr::If { cond, then, other } => {
                 let taken = match self.eval_v(&mut env.clone(), st, *cond)? {
@@ -109,27 +131,29 @@ impl Core {
                     Value::Bool(false) => *other,
                     _ => return Ok(None),
                 };
-                self.unbuilt_body(env, st, taken, path)
+                self.unbuilt_body(whole, env, st, taken, path)
             }
             Expr::Case { arms, other } => {
                 for arm in arms {
                     match self.eval_v(&mut env.clone(), st, arm.guard)? {
-                        Value::Bool(true) => return self.unbuilt_body(env, st, arm.value, path),
+                        Value::Bool(true) => {
+                            return self.unbuilt_body(whole, env, st, arm.value, path);
+                        }
                         Value::Bool(false) => {}
                         _ => return Ok(None),
                     }
                 }
-                other.map_or(Ok(None), |o| self.unbuilt_body(env, st, o, path))
+                other.map_or(Ok(None), |o| self.unbuilt_body(whole, env, st, o, path))
             }
             Expr::Let { defs, body } => {
-                self.unbuilt_body(&self.bind_let_uncached(env, defs), st, *body, path)
+                self.unbuilt_body(whole, &self.bind_let_uncached(env, defs), st, *body, path)
             }
             Expr::Subst { bindings, body } => {
                 let inner = self.bind_subst(env, st, bindings, false)?;
-                self.unbuilt_body(&inner, st, *body, path)
+                self.unbuilt_body(whole, &inner, st, *body, path)
             }
             Expr::Except { base, updates } => {
-                self.updated_constructor(env, st, *base, updates, path)
+                self.updated_constructor(whole, env, st, *base, updates, path)
             }
             Expr::Def(d)
             | Expr::Apply {
@@ -145,9 +169,9 @@ impl Core {
             | Expr::Local(_)
             | Expr::Const(_)
             | Expr::SubstRef { primed: false, .. } => match self.op_target(env, st, e)? {
-                OpTarget::Body(inner, body) => self.unbuilt_body(&inner, st, body, path),
+                OpTarget::Body(inner, body) => self.unbuilt_body(whole, &inner, st, body, path),
                 OpTarget::Thunk(t) => {
-                    self.unbuilt_body(&self.captured(st, &t.env), st, t.expr, path)
+                    self.unbuilt_body(whole, &self.captured(st, &t.env), st, t.expr, path)
                 }
                 OpTarget::Value(_) => Ok(None),
             },
@@ -187,13 +211,15 @@ impl Core {
     /// constructor that its body holds.
     fn applied_constructor(
         self: &Arc<Self>,
+        whole: bool,
         env: &Env,
         st: &St,
         e: ExprId,
-        bounds: &[Bound],
-        body: ExprId,
         path: &[Value],
     ) -> Result<Option<Body>> {
+        let Expr::FcnCons { bounds, body } = self.ir.expr(e) else {
+            return Ok(None);
+        };
         let Some((key, rest)) = path.split_last() else {
             return Ok(None);
         };
@@ -205,15 +231,37 @@ impl Core {
         };
         let inner = self.fcn_context(&function, key, e)?;
         if rest.is_empty() {
-            return Ok(Some((inner, body)));
+            return Ok(Some((inner, *body)));
         }
-        self.unbuilt_body(&inner, st, body, rest)
+        self.unbuilt_body(whole, &inner, st, *body, rest)
+    }
+
+    /// Evaluates `part` of a value whose selected part is another one, for its
+    /// errors. With `whole`, a part that reads a primed variable without a
+    /// value is an action, which nothing asks for.
+    fn unselected(self: &Arc<Self>, whole: bool, env: &Env, st: &St, part: ExprId) -> Result<()> {
+        if !whole {
+            return self.construct_uncomputed(env, st, part);
+        }
+        match self.ir.expr(part) {
+            Expr::Record(fields) => fields
+                .iter()
+                .try_for_each(|field| self.unselected(whole, env, st, field.value)),
+            Expr::Tuple(items) => items
+                .iter()
+                .try_for_each(|&item| self.unselected(whole, env, st, item)),
+            _ => match self.construct_uncomputed(env, st, part) {
+                Err(error) if error.undefined_identifier().is_some() => Ok(()),
+                done => done,
+            },
+        }
     }
 
     /// `path` applied to component `at` of a tuple or record. The others are
     /// evaluated for their errors.
     fn component(
         self: &Arc<Self>,
+        whole: bool,
         env: &Env,
         st: &St,
         parts: &[ExprId],
@@ -223,11 +271,11 @@ impl Core {
         let Some(at) = at.filter(|&at| at < parts.len()) else {
             return Ok(None);
         };
-        let found = self.unbuilt_body(env, st, parts[at], path)?;
+        let found = self.unbuilt_body(whole, env, st, parts[at], path)?;
         if found.is_some() {
             for (i, &part) in parts.iter().enumerate() {
                 if i != at {
-                    self.construct_uncomputed(env, &st.keep_lazy(), part)?;
+                    self.unselected(whole, env, &st.keep_lazy(), part)?;
                 }
             }
         }
@@ -236,9 +284,10 @@ impl Core {
 
     /// `path` applied to `[base EXCEPT updates]`. The last update of the
     /// selected entry counts; an update of the applied entry itself is a
-    /// Boolean (D-080).
+    /// Boolean (D-080), or with `whole` the action it holds.
     fn updated_constructor(
         self: &Arc<Self>,
+        whole: bool,
         env: &Env,
         st: &St,
         base: ExprId,
@@ -256,25 +305,53 @@ impl Core {
             }
             if hit {
                 let rest = &path[..path.len() - u.path.len()];
-                if rest.is_empty() || u.at_slot.is_some() {
+                if rest.is_empty() && !whole || u.at_slot.is_some() {
                     return Ok(None);
                 }
                 taken = (u.value, rest);
             }
         }
-        let found = self.unbuilt_body(env, st, taken.0, taken.1)?;
+        let found = self.unbuilt_body(whole, env, st, taken.0, taken.1)?;
+        if taken.0 != base && taken.1.is_empty() && !self.holds_entry(env, st, base, path)? {
+            return Ok(None);
+        }
         if found.is_some() {
             // The parts that the new value does not keep fail as they would
             // in TLC. An update that reads `@` was evaluated with the value.
             if taken.0 != base {
-                self.construct_uncomputed(env, &st.keep_lazy(), base)?;
+                self.unselected(whole, env, &st.keep_lazy(), base)?;
             }
             for u in updates {
                 if u.value != taken.0 && u.at_slot.is_none() {
-                    self.construct_uncomputed(env, &st.keep_lazy(), u.value)?;
+                    self.unselected(whole, env, &st.keep_lazy(), u.value)?;
                 }
             }
         }
         Ok(found)
+    }
+
+    /// Whether `path` selects an entry of `base`, which an `EXCEPT` of it can
+    /// then replace.
+    fn holds_entry(
+        self: &Arc<Self>,
+        env: &Env,
+        st: &St,
+        base: ExprId,
+        path: &[Value],
+    ) -> Result<bool> {
+        if self.unbuilt_body(true, env, st, base, path)?.is_some() {
+            return Ok(true);
+        }
+        let mut value = self.eval_v(&mut env.clone(), st, base)?;
+        for key in path.iter().rev() {
+            let Value::Fcn(function) = &value else {
+                return Ok(false);
+            };
+            let Some(entry) = function.apply(key).cloned() else {
+                return Ok(false);
+            };
+            value = entry;
+        }
+        Ok(true)
     }
 }
