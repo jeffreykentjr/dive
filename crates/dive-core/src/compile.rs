@@ -66,6 +66,9 @@ mod split;
 #[path = "compile_composition.rs"]
 mod composition;
 
+#[path = "compile_contexts.rs"]
+mod contexts;
+
 /// The largest plan the compiler builds (inlining blow-up guard).
 const MAX_NODES: usize = 4_000_000;
 const MAX_GUARD_DEPTH: usize = 32;
@@ -269,7 +272,8 @@ enum Mode {
     Primed,
 }
 
-/// Recursive compilation identity: definition, mode, Init, owner and substitutions.
+/// Recursive compilation identity: definition, mode, Init, owner and
+/// substitutions ([`Compiler::context`]).
 type RecKey = (DefId, Mode, bool, Option<usize>, Option<u32>);
 
 /// A recursive operator's compilation: its identity, which of its
@@ -408,6 +412,9 @@ struct SubstEntry {
     /// Unique among the compiler's substitution entries (`Cached::Subst`).
     id: u32,
     decl: dive_ir::DeclId,
+    /// What it binds: equal for entries that bind the same
+    /// ([`Compiler::bound`]).
+    bound: u32,
     /// The value: an argument, or a constant (`RoleSubst::Value`).
     value: Result<Arg, P>,
     /// The environment outside the substitution.
@@ -1063,6 +1070,7 @@ fn compile_once(
         def_slots: std::collections::HashSet::new(),
         lifts: Vec::new(),
         substs: Vec::new(),
+        contexts: contexts::Contexts::default(),
         fun_caps: HashMap::new(),
         def_cache: HashMap::new(),
         step: false,
@@ -1327,6 +1335,8 @@ struct Compiler<'a> {
     lifts: Vec<Lift>,
     /// The active `INSTANCE` substitutions, innermost last.
     substs: Vec<SubstEntry>,
+    /// Which of them bind the same.
+    contexts: contexts::Contexts,
     /// Each lifted function's captures: frames out from the definition's
     /// lexical parent, and slot there.
     fun_caps: HashMap<u32, Vec<(u32, usize, bool)>>,
@@ -2378,16 +2388,11 @@ impl Compiler<'_> {
             }
             _ => self.lexical_parent(d, call_env)?,
         };
-        let key = (
-            d,
-            mode,
-            self.init_mode,
-            owner,
-            self.substs.last().map(|s| s.id),
-        );
+        let key = (d, mode, self.init_mode, owner, self.context());
         if let Some(&f) = self.recfuns.get(&key) {
             return Ok(self.reenter(f));
         }
+        self.nest(d)?;
         let id = self.recfun_for(d, call_env, key, false)?;
         if self.discarded(id).is_some() {
             return self.recfun_for(d, call_env, key, true);
@@ -3506,11 +3511,12 @@ impl Compiler<'_> {
         // them uncached: B5).
         self.substs.clear();
         for rs in &r.substs {
-            let entry = match rs {
+            let mut entry = match rs {
                 RoleSubst::Comparison { .. } => continue,
                 RoleSubst::Operator { decl, def } => SubstEntry {
                     id: self.subst_id(),
                     decl: *decl,
+                    bound: 0,
                     value: Ok(Arg::Op {
                         op: OpRef::Def(*def),
                         level: self.ir.def(*def).level,
@@ -3525,6 +3531,7 @@ impl Compiler<'_> {
                     SubstEntry {
                         id: self.subst_id(),
                         decl: *decl,
+                        bound: 0,
                         value: Err(p),
                         env,
                         how: ArgHow::Alias(p),
@@ -3548,6 +3555,7 @@ impl Compiler<'_> {
                     SubstEntry {
                         id: self.subst_id(),
                         decl: *decl,
+                        bound: 0,
                         value: Ok(Arg::Expr {
                             expr: *expr,
                             pass: dive_ir::Pass::Lazy,
@@ -3558,6 +3566,7 @@ impl Compiler<'_> {
                     }
                 }
             };
+            entry.bound = self.role_bound(&entry.value, entry.env);
             self.substs.push(entry);
         }
         Ok((env, preset))
@@ -5185,9 +5194,11 @@ impl Compiler<'_> {
                 Arg::Op { .. } => ArgHow::ByName,
             };
             let id = self.subst_id();
+            let bound = self.bound(b, bindings, env);
             entries.push(SubstEntry {
                 id,
                 decl: b.decl,
+                bound,
                 value: Ok(b.value.clone()),
                 env,
                 how,
@@ -6289,7 +6300,7 @@ impl Compiler<'_> {
             mode,
             self.init_mode,
             self.lexical_parent(d, env)?,
-            self.substs.last().map(|s| s.id),
+            self.context(),
         );
         if self.funs.get(&(key, has.0, has.1)) != Some(&fun) {
             return Ok(None);
@@ -6424,7 +6435,7 @@ impl Compiler<'_> {
                 mode,
                 self.init_mode,
                 self.lexical_parent(d, call_env)?,
-                self.substs.last().map(|s| s.id),
+                self.context(),
             ),
             late,
             action,
@@ -6432,6 +6443,7 @@ impl Compiler<'_> {
         if let Some(&f) = self.funs.get(&key) {
             return Ok(self.reenter(f));
         }
+        self.nest(d)?;
         let mut needs = Needs {
             late,
             action,

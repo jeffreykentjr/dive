@@ -158,12 +158,25 @@ pub fn inline(
     module: &str,
     config: &str,
 ) -> Result<(serde_json::Value, Status, Row), Box<dyn std::error::Error>> {
+    inline_with(name, &[], module, config)
+}
+
+/// [`inline`] beside the named modules that the model instantiates.
+pub fn inline_with(
+    name: &str,
+    others: &[(&str, &str)],
+    module: &str,
+    config: &str,
+) -> Result<(serde_json::Value, Status, Row), Box<dyn std::error::Error>> {
     let folder = std::env::temp_dir().join(format!("dive-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder)?;
     let file = folder.join("Model.tla");
     let cfg = folder.join("Model.cfg");
     std::fs::write(&file, module)?;
     std::fs::write(&cfg, config)?;
+    for (other, text) in others {
+        std::fs::write(folder.join(format!("{other}.tla")), text)?;
+    }
     let core = dive_api::check_file(&dive_api::CheckRequest {
         file: file.clone(),
         config: Some(cfg.clone()),

@@ -22,6 +22,10 @@
 //! non-recursive top-level one without `LET` or `LAMBDA` definitions. Anything
 //! else is an [`Unspecialized`] reason, and at most
 //! [`MAX_SPECIALIZED_DEFINITIONS`] definitions are cloned.
+//!
+//! A configured replacement can make a definition call itself without
+//! `RECURSIVE`: `Op <- B`, where `B` calls `I!Get` and `Get` calls `Op`. Its
+//! clone then calls the clone.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -34,6 +38,10 @@ use crate::{
 /// gives up.
 pub const MAX_SPECIALIZED_DEFINITIONS: usize = 1024;
 
+/// How deep a definition may be written out inside itself, each time under
+/// other bindings, before the recursion is refused.
+const MAX_NESTED_BINDINGS: usize = 32;
+
 /// Why [`Ir::with_instances_specialized`] left a substitution in place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unspecialized {
@@ -45,7 +53,8 @@ pub enum Unspecialized {
     /// A substituted read sits under an `ENABLED` outside of which it is
     /// bound.
     Enabled,
-    /// A definition to clone is `RECURSIVE`.
+    /// A definition to clone is `RECURSIVE`, or calls itself under a new
+    /// binding each time.
     Recursive(String),
     /// A definition to clone has `LET` or `LAMBDA` definitions, is one, or
     /// is one the configuration replaces by another definition.
@@ -105,6 +114,13 @@ struct Bound {
 
 type Env = BTreeMap<DeclId, Bound>;
 
+/// A definition and the bindings it is written out under.
+type DefKey = (DefId, Vec<(DeclId, Bound)>);
+
+/// An instance, what it binds a declaration to, and the bindings in force
+/// around it that evaluating the value can read.
+type ValueKey = (ExprId, DeclId, ExprId, Vec<(DeclId, Bound)>);
+
 /// What evaluating a definition can read: the substituted declarations it
 /// or anything it uses names, and whether a substitution node is among them.
 #[derive(Debug, Clone, Default)]
@@ -126,6 +142,35 @@ fn referenced(expr: &Expr, out: &mut Vec<DefId>) {
             out.push(*d);
         }
     }
+}
+
+/// The substituted declarations that evaluating the tree at `e` can read,
+/// given those of each definition it uses.
+fn tree_reads<'a>(
+    ir: &Ir,
+    e: ExprId,
+    definition: impl Fn(DefId) -> Option<&'a BTreeSet<DeclId>>,
+) -> BTreeSet<DeclId> {
+    let mut out = BTreeSet::new();
+    let mut used = Vec::new();
+    let mut stack = vec![e];
+    while let Some(e) = stack.pop() {
+        let Some(node) = ir.exprs.get(e.index()) else {
+            continue;
+        };
+        if let Expr::SubstRef { decl, .. } = &node.expr {
+            out.insert(*decl);
+        }
+        for r in node.expr.op_refs() {
+            if let OpRef::Subst(d) = r {
+                out.insert(*d);
+            }
+        }
+        referenced(&node.expr, &mut used);
+        node.expr.for_each_child(|child| stack.push(child));
+    }
+    out.extend(used.into_iter().filter_map(definition).flatten());
+    out
 }
 
 /// Every definition's [`Reads`], to a fixed point over the definitions it
@@ -184,10 +229,16 @@ struct Specializer<'a> {
     out: Ir,
     reads: Vec<Reads>,
     fixed: &'a BTreeSet<DefId>,
-    defs: HashMap<(DefId, Vec<(DeclId, Bound)>), DefId>,
+    defs: HashMap<DefKey, DefId>,
+    /// The definitions being written out, each with its clone once a call
+    /// inside its own body needs it.
+    open: HashMap<DefKey, Option<DefId>>,
     /// Each tree already written out under an environment, so a tree
     /// reached twice under the same bindings is written out once.
     exprs: HashMap<(ExprId, Vec<(DeclId, Bound)>), ExprId>,
+    /// Each bound value already written out. A recursion that passes through
+    /// an instance binds it again, and is seen to repeat by its one target.
+    values: HashMap<ValueKey, Target>,
     /// The definition each body is the body of.
     owners: HashMap<ExprId, DefId>,
     /// The definition whose frame each value bound by an instance reads. A
@@ -282,9 +333,25 @@ impl Specializer<'_> {
         if key.1.iter().any(|(_, b)| b.cut) {
             return Err(Unspecialized::Enabled);
         }
+        if let Some(&clone) = self.open.get(&key) {
+            // The bindings are the same, so the call is of the clone itself.
+            let id = clone.unwrap_or_else(|| {
+                let id = DefId::from_index(self.out.defs.len());
+                self.out.defs.push(d.clone());
+                id
+            });
+            self.open.insert(key, Some(id));
+            return Ok(id);
+        }
+        if self.open.keys().filter(|(open, _)| *open == def).count() >= MAX_NESTED_BINDINGS {
+            return Err(Unspecialized::Recursive(d.name.clone()));
+        }
         let inner: Env = key.1.iter().copied().collect();
-        let body = self.expr(d.body, &inner)?;
-        if body == d.body {
+        self.open.insert(key.clone(), None);
+        let body = self.expr(d.body, &inner);
+        let called = self.open.remove(&key).flatten();
+        let body = body?;
+        if body == d.body && called.is_none() {
             self.defs.insert(key, def);
             return Ok(def);
         }
@@ -301,8 +368,13 @@ impl Specializer<'_> {
         if matches!(self.original.exprs[d.body.index()].expr, Expr::Subst { .. }) {
             clone.source = None;
         }
-        let id = DefId::from_index(self.out.defs.len());
-        self.out.defs.push(clone);
+        let id = if let Some(id) = called {
+            self.out.defs[id.index()] = clone;
+            id
+        } else {
+            self.out.defs.push(clone);
+            DefId::from_index(self.out.defs.len() - 1)
+        };
         self.defs.insert(key, id);
         Ok(id)
     }
@@ -383,12 +455,43 @@ impl Specializer<'_> {
         Ok(done)
     }
 
+    /// The bindings of `env` that evaluating the original tree at `e` can
+    /// read.
+    fn relevant_to(&self, e: ExprId, env: &Env) -> Vec<(DeclId, Bound)> {
+        let read = tree_reads(self.original, e, |def| {
+            self.reads.get(def.index()).map(|reads| &reads.decls)
+        });
+        env.iter()
+            .filter(|(d, _)| read.contains(d))
+            .map(|(d, b)| (*d, *b))
+            .collect()
+    }
+
+    /// [`Self::written_value`], once for each value and what it reads.
+    fn value(
+        &mut self,
+        instance: ExprId,
+        decl: DeclId,
+        expr: ExprId,
+        env: &Env,
+    ) -> Result<Target, Unspecialized> {
+        let relevant = self.relevant_to(expr, env);
+        let inner: Env = relevant.iter().copied().collect();
+        let key = (instance, decl, expr, relevant);
+        if let Some(&target) = self.values.get(&key) {
+            return Ok(target);
+        }
+        let target = self.written_value(instance, decl, expr, &inner)?;
+        self.values.insert(key, target);
+        Ok(target)
+    }
+
     /// What `decl` is written as when the instance at `instance` binds it
     /// to `expr`. A variable or a constant is written in place. Another
     /// expression is too, unless it binds names: those live in the frame of
     /// the definition around the instance, so it becomes a definition with
     /// that frame.
-    fn value(
+    fn written_value(
         &mut self,
         instance: ExprId,
         decl: DeclId,
@@ -786,7 +889,9 @@ impl Ir {
             reads: reads(self),
             fixed,
             defs: HashMap::new(),
+            open: HashMap::new(),
             exprs: HashMap::new(),
+            values: HashMap::new(),
             owners: self
                 .defs
                 .iter()
