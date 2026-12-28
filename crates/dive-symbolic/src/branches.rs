@@ -272,8 +272,8 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
         Expr::Junction { kind, items, .. } => {
             return junction(cx, call, node.level, *kind, items, emit);
         }
-        // `lab :: e` is `e`, in action position too.
-        Expr::Label { body, .. } => {
+        // `lab :: e` is `e`, in action position too, and so is `Op!1`.
+        Expr::Label { body, .. } | Expr::Selected(body) => {
             return recurse(cx, call, *body, call.env, call.action_conjunct, emit);
         }
         // `CHOOSE` names a value, not a choice of successors: TLC evaluates

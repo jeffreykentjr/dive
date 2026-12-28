@@ -13,12 +13,12 @@ pub(super) fn guard_builtin(op: BuiltinOp) -> bool {
     )
 }
 
-/// `node` without the labels around it.
+/// `node` without the labels and selectors around it.
 fn unlabeled<'a>(
     ir: &'a dive_ir::Ir,
     mut node: &'a dive_ir::Node,
 ) -> Result<&'a dive_ir::Node, Error> {
-    while let Expr::Label { body, .. } = &node.expr {
+    while let Expr::Label { body, .. } | Expr::Selected(body) = &node.expr {
         node = eval::node(ir, *body)?;
     }
     Ok(node)
