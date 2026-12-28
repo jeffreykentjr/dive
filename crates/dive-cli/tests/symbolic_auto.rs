@@ -625,6 +625,35 @@ fn compiled_refuses_a_finding_that_an_assertion_failure_precedes()
 
 /// `--type-invariant` selects auto's finite layout and stays out of the Core
 /// fallback, in both spellings.
+/// A state of 46 bits, which auto gives to `compiled`. Its deadlock lies past
+/// a guard that fails in Core, so auto must end with Core's answer (#2566).
+#[test]
+fn auto_ends_with_cores_answer_where_compiled_refuses() -> Result<(), Box<dyn std::error::Error>> {
+    let guard = "(\\A m \\in {0, 1, 2, 3} : IF m = 3 THEN Assert(FALSE, \"stop\") ELSE m = 0)";
+    for (test, guard, code) in [("wide-assert", guard, 14), ("wide-false", "FALSE", 11)] {
+        let module = format!(
+            "---- MODULE Auto ----\nEXTENDS Integers, TLC\nVARIABLES x, y\nTypeInvariant == x \\in 0..3 /\\ y \\in [1..22 -> BOOLEAN]\nInit == x = 0 /\\ y = [i \\in 1..22 |-> FALSE]\nNext == (x < 1 /\\ x' = x + 1 /\\ y' = [y EXCEPT ![1] = TRUE, ![2] = TRUE])\n  \\/ (x = 1 /\\ {guard} /\\ x' = 2 /\\ y' = y)\n===="
+        );
+        let model = Model::new(test, &module, "INIT Init NEXT Next INVARIANT TypeInvariant")?;
+        let named = model.check(&["--strategy", "compiled", "--output", "json"])?;
+        let named_code = if code == 14 { 3 } else { code };
+        assert_eq!(named.status.code(), Some(named_code), "{test}: {named:?}");
+        let auto = model.check(&["--strategy", "auto", "--output", "json"])?;
+        assert_eq!(auto.status.code(), Some(code), "{test}: {auto:?}");
+        let said = String::from_utf8_lossy(&auto.stderr);
+        let row: serde_json::Value = serde_json::from_slice(&auto.stdout)?;
+        if code == 14 {
+            let named: serde_json::Value = serde_json::from_slice(&named.stdout)?;
+            let reason = named["reason"].as_str().ok_or("no reason")?;
+            assert!(said.contains(reason), "{test}: {said} {reason}");
+            assert_eq!(row["verdict"], "assertion-failure", "{test}: {row}");
+        } else {
+            assert_eq!(row["strategy"], "compiled", "{test}: {row}");
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn auto_takes_the_type_invariant_through_a_fallback() -> Result<(), Box<dyn std::error::Error>> {
     let next = "Next == x' = (x + 1) % 3";

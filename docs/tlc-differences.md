@@ -2557,7 +2557,8 @@ depth counts only states that satisfy `CONSTRAINT`, so when the violating
 state lies outside the constraint, TLC and `dive check` report one less: with
 `Init == x = 0`, `Next == x' = (x + 1) % 6`, `CONSTRAINT x < 3` and
 `INVARIANT x # 3`, both report depth 3 for the four-state counterexample
-ending in `x = 3`, and `--strategy symbolic` reports depth 4. When another
+ending in `x = 3`, and `--strategy symbolic` reports depth 4. The same holds
+when the last step fails an `ACTION_CONSTRAINT`. When another
 state of the same layer satisfies the constraint, TLC's depth depends on
 which state it inserts first, so the symbolic search does not try to
 reproduce it. The occupancy strategy

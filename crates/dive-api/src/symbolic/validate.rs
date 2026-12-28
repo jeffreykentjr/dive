@@ -72,27 +72,6 @@ impl Rejected {
     }
 }
 
-/// The evaluation error that stopped the replay of a step, a predicate or
-/// the claim that a state has no successor.
-fn no_value(report: &crate::trace::Report) -> Option<String> {
-    match &report.validation {
-        Validation::Invalid(failure) if failure.detail.starts_with("evaluating ") => {
-            Some(failure.detail.clone())
-        }
-        Validation::Unsupported(reason)
-            if reason.starts_with(dive_trace::LAZY_ELEMENTS_UNSUPPORTED) =>
-        {
-            Some(reason.clone())
-        }
-        Validation::Unsupported(reason) if reason == dive_trace::DEADLOCK_UNSUPPORTED => report
-            .notes
-            .iter()
-            .find(|note| note.starts_with("DIVE-T0021: "))
-            .cloned(),
-        _ => None,
-    }
-}
-
 /// The most characters of the validator's report a refusal quotes, as
 /// `engine.py` quotes the tail of its output.
 pub(super) const QUOTED: usize = 1500;
@@ -290,7 +269,9 @@ pub(super) fn rejected(
     report: &Report,
     text: String,
 ) -> Rejected {
-    let mut refusal = no_value(report).map(|detail| format!("{NO_VALUE}{detail}"));
+    let mut refusal = report
+        .no_value()
+        .map(|detail| format!("{NO_VALUE}{detail}"));
     if refusal.is_none()
         && let Some(reason) = open(report)
     {
@@ -308,7 +289,7 @@ pub(super) fn rejected(
                     Validation::Unsupported(_) if open(&alone).is_some() => {}
                     _ => {
                         return Rejected {
-                            refusal: no_value(&alone).map(|detail| format!("{NO_VALUE}{detail}")),
+                            refusal: alone.no_value().map(|detail| format!("{NO_VALUE}{detail}")),
                             report: format!("{}\n", report_json(&alone)),
                         };
                     }

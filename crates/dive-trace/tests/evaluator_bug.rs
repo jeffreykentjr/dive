@@ -15,7 +15,8 @@ const MARK: &str = "424242";
 /// itself where it reads [`MARK`]: an `@` outside `EXCEPT`, which no
 /// specification can write.
 fn bound(body: &str, cfg: &str, bug: bool) -> Model {
-    let source = format!("---- MODULE Planted ----\nEXTENDS Integers, TLC\n{body}\n====");
+    let source =
+        format!("---- MODULE Planted ----\nEXTENDS Integers, FiniteSets, TLC\n{body}\n====");
     let analysis =
         dive_sema::analyze_source("Planted.tla", &source, &dive_sema::Options::default());
     assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
@@ -88,7 +89,17 @@ fn only_the_class_of_an_error_makes_it_a_bug() {
             let body = body.replace('@', &format!("({MARK} = 0 \\/ Assert(FALSE, \"{text}\"))"));
             let model = bound(&body, &cfg, false);
             let read = report(&model, &states, ending.clone(), property);
-            assert_eq!(read.fault, None, "{body}: {read:?}");
+            assert_eq!(read.bug(), None, "{body}: {read:?}");
+            assert!(
+                !matches!(read.fault, Some(Fault::NotEnumerable(_))),
+                "{body}: {read:?}"
+            );
+            if property.is_none() {
+                assert!(
+                    read.no_value().is_some_and(|why| why.contains(text)),
+                    "{body}: {read:?}"
+                );
+            }
             assert!(!read.validation.is_valid(), "{body}");
         }
         let body = body.replace('@', &format!("{MARK} = 0"));
@@ -125,13 +136,22 @@ fn a_bug_in_a_loop_that_closes_on_the_view_is_a_bug() {
     }
 }
 
+/// The class of the error says why a check decided nothing, whatever words a
+/// specification prints.
 #[test]
-fn only_a_set_that_cannot_be_enumerated_is_reported_as_one() {
+fn an_undecided_check_says_what_stopped_it() {
     let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\n";
-    for (guard, fault) in [
-        ("\\A n \\in Nat : n * n >= n", Some(Fault::NotEnumerable)),
-        ("Assert(FALSE, \"Nat is not enumerable\")", None),
-        ("Assert(FALSE, \"non-enumerable quantifier bound\")", None),
+    for (guard, kind) in [
+        ("\\A n \\in Nat : n * n >= n", "not enumerable"),
+        ("Assert(FALSE, \"Nat is not enumerable\")", "no value"),
+        ("Assert(FALSE, \" is not a boolean here: \")", "no value"),
+        ("1 \\div 0 = 1", "no value"),
+        (
+            "IsFiniteSet({[Nat -> Nat] \\cap [Nat -> Nat]} \\cap {[Nat -> Nat] \\cap [Nat -> Nat]})",
+            "lazy",
+        ),
+        ("x = 1", "false"),
+        ("x = 1 /\\ Assert(FALSE, \"evaluating x\")", "false"),
     ] {
         let body = format!(
             "VARIABLE x\nInit == x = 0\nNext == {MARK} > 0 /\\ {guard} /\\ x' = x + 1\nInv == x < 1"
@@ -142,7 +162,28 @@ fn only_a_set_that_cannot_be_enumerated_is_reported_as_one() {
             Ending::Invariant("Inv".into()),
             None,
         );
-        assert_eq!(read.fault, fault, "{guard}: {read:?}");
+        let found = match &read.fault {
+            None => "false",
+            Some(Fault::NotEnumerable(_)) => "not enumerable",
+            Some(Fault::NoValue(_)) => "no value",
+            Some(Fault::LazyElements(_)) => "lazy",
+            Some(_) => "another fault",
+        };
+        assert_eq!(found, kind, "{guard}: {read:?}");
+        assert_eq!(
+            read.no_value().is_some(),
+            matches!(kind, "not enumerable" | "no value" | "lazy"),
+            "{guard}: {read:?}"
+        );
         assert!(!read.validation.is_valid(), "{guard}: {read:?}");
     }
+    let body = format!(
+        "VARIABLE x\nInit == x = 0\nNext == x' = {MARK}\nInv == x < 1\nCon == IF x = 0 THEN 5 ELSE TRUE"
+    );
+    let model = bound(&body, &format!("{cfg}CONSTRAINT Con\n"), false);
+    let read = report(&model, &[0, 424_242], Ending::Invariant("Inv".into()), None);
+    assert!(
+        matches!(read.fault, Some(Fault::NotBoolean(_))) && read.no_value().is_none(),
+        "{read:?}"
+    );
 }

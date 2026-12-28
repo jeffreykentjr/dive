@@ -460,6 +460,21 @@ mod tests {
         compat_tlc: bool,
         options: impl FnOnce(&mut CheckOptions),
     ) -> CheckReport {
+        settled_on(&module(reported), &lowered(actual), compat_tlc, options)
+    }
+
+    fn lowered(module: &str) -> Arc<dive_ir::Ir> {
+        let analysis = dive_sema::analyze_source("M.tla", module, &dive_sema::Options::default());
+        Arc::new(dive_ir::lower(&analysis).expect("IR"))
+    }
+
+    /// Core's report on the module `reported`, replayed against `actual`.
+    fn settled_on(
+        reported: &str,
+        actual: &Arc<dive_ir::Ir>,
+        compat_tlc: bool,
+        options: impl FnOnce(&mut CheckOptions),
+    ) -> CheckReport {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let directory = std::env::temp_dir().join(format!(
             "dive-replay-{}-{}",
@@ -468,7 +483,7 @@ mod tests {
         ));
         std::fs::create_dir_all(&directory).expect("directory");
         let file = directory.join("M.tla");
-        std::fs::write(&file, module(reported)).expect("module");
+        std::fs::write(&file, reported).expect("module");
         std::fs::write(file.with_extension("cfg"), CFG).expect("configuration");
         let request = CheckRequest {
             file,
@@ -482,13 +497,11 @@ mod tests {
                 .expect("report");
         let _ = std::fs::remove_dir_all(&directory);
         assert_eq!(report.to_json()["counterexample"]["validation"], "valid");
-        let analysis = dive_sema::analyze_source("M.tla", actual, &dive_sema::Options::default());
-        let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
         let config = dive_config::parse(CFG).into_config().expect("config");
         report.replay = None;
         let mut settings = report.opts.clone();
         options(&mut settings);
-        settle(&mut report, &ir, &config, &settings);
+        settle(&mut report, actual, &config, &settings);
         report
     }
 
@@ -630,6 +643,26 @@ mod tests {
             let text = report.render_human();
             assert!(text.contains("x = 2") && text.contains(FAULT), "{text}");
         }
+    }
+
+    /// The replay of a deadlock runs `Next` again with the recorded draws.
+    #[test]
+    fn a_bug_met_with_the_recorded_draws_is_an_internal_error() {
+        let source = "---- MODULE M ----\nEXTENDS Integers, TLC\nVARIABLE x\nInit == x = 0\nNext == 424242 > 0 /\\ LET r == RandomElement({1, 2}) IN r = 0 /\\ x' = x + 1\nInv == x < 2\n====\n";
+        let ir = lowered(source);
+        let planted = crate::core_temporal::resource_tests::with_bug(&ir);
+        let report = settled_on(source, &ir, true, |_| {});
+        let json = report.to_json();
+        assert_eq!(json["verdict"], "deadlock", "{json}");
+        assert_eq!(json["counterexample"]["validation"], "valid", "{json}");
+        let draws = &json["counterexample"]["trace"]["ending_draws"];
+        assert_eq!(draws[0].as_array().map(Vec::len), Some(1), "{json}");
+        let report = settled_on(source, &planted, true, |_| {});
+        let json = report.to_json();
+        assert_eq!(report.exit_code(), 4, "{json}");
+        assert_eq!(json["verdict"], "internal-error", "{json}");
+        let message = json["message"].as_str().expect("message");
+        assert!(message.contains("@ outside EXCEPT"), "{message}");
     }
 
     #[test]

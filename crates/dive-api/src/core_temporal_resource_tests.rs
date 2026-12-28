@@ -668,3 +668,23 @@ fn a_temporal_counterexample_that_replay_cannot_read_is_a_refusal() {
         );
     }
 }
+
+/// An analysis that contradicts itself is an internal error, except under a
+/// `VIEW`, which may merge unlike states.
+#[test]
+fn an_inconsistent_analysis_is_an_internal_error_without_a_view() {
+    let (ir, _, options) = inputs(false);
+    let inconsistent = AnalysisError::Inconsistent("a row");
+    let refused = AnalysisError::Unsupported("a feature");
+    assert!(contradicts(&inconsistent, false));
+    assert!(!contradicts(&inconsistent, true));
+    assert!(!contradicts(&refused, false));
+    for (error, expected) in [(inconsistent, "internal-error"), (refused, "unsupported")] {
+        let failure = crate::temporal::Failure::before(
+            crate::temporal::Error::Analysis(error),
+            crate::temporal::Stage::Analysis(Stage::Atoms),
+        );
+        let (kind, text) = kind(report_outcome(Err(failure), &options, &ir));
+        assert_eq!(kind, expected, "{text}");
+    }
+}
