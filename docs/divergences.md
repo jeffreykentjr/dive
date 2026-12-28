@@ -212,6 +212,8 @@ unclassified; no deciding oracle class is inferred for registry entries.
   and its differing verdict/class/distinct/depth fields. It supplies no trace
   permission or strict-profile waiver and never counts as agreement. This does
   not specify the answer to arbitrary mixed-type comparisons.
+  A second entry covers `--strategy symbolic-path`, which gives the same answer
+  and reports no counts.
 
 - **Receiver comparison controls (D-062).** Ten exact models in
   `comparison-receiver-primary` compare a tuple with a record of the same

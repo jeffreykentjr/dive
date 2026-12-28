@@ -233,6 +233,19 @@ fields = ["verdict", "error_class", "counts.distinct_states", "counts.depth"]
 justification = "D-009: reflexive a \\in {1,a} succeeds in the default profile despite TLC's earlier typed-model comparison refusal; pinned TLC fingerprint exception2147 stops at 1 distinct/1 generated/depth1, while default completes at 2/2/depth2. No trace or TLC-profile differences are authorized."
 link = "docs/divergences.md#registry"
 
+# `--strategy symbolic-path` gives the same answer and reports no state counts,
+# so the pair above has no count to match. An answer with counts never matches.
+[[divergence]]
+id = "d009-modelbadprefix-reflexive-membership-path"
+pattern = "specifications/ModelBadPrefix/ModelBadPrefix.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_SUCCESS" }
+expected_verdict = "success"
+fields = ["verdict"]
+justification = "D-009 in a bounded path search: a \\in {1,a} is TRUE by reflexivity whatever 1 = a is; TLC compares 1 with the model value first and stops. The search reports no state counts."
+link = "docs/divergences.md#registry"
+
 # D-023: established native exit statuses previously omitted by comparison.
 # Exact measured model paths only; no wildcard for future liveness outcomes.
 # Every other compared field and independent trace validation must still agree.
