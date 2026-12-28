@@ -892,6 +892,16 @@ fields = ["trace.length"]
 justification = "Nominal compat gap (ADR 0153): under --compat=tlc Core takes the same D-055 stop. Core and TLC end with the same counts (3 distinct, 4 generated, depth 3) and exit 12; Core reports the validated 3-state bad prefix x = 0, 1, 2, where TLC prints the 4-state finite trace x = 0, 1, 2, 0 that its tableau bookkeeping records."
 link = "docs/tlc-differences.md#compat-gaps"
 
+# The same model and property as TfpSafetyTableau.
+[[divergence]]
+id = "d055-path-prefix"
+pattern = "specifications/Prefix/Broken.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+fields = ["trace.length"]
+justification = "D-055: the validated 3-state bad prefix x = 0, 1, 2 refutes Once, with TLC's exit 12. TLC prints the 4-state finite trace x = 0, 1, 2, 0 that its tableau bookkeeping records."
+link = "docs/divergences.md#d-055-early-stop-on-a-safety-only-property"
+
 # D-050: the default profile reads a LET-bound draw once; --compat=tlc refuses the model.
 [[divergence]]
 id = "d050-let-draw-default"
@@ -1989,6 +1999,16 @@ exit_code_pair = { expected = 255, actual = 13 }
 fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_generated", "counts.depth", "trace.ending"]
 justification = "D-076, a compat gap (ADR 0153): P divides by zero on x = 1, which TLC reports. dive reports that V is false on the behavior that stays at x = 0. Independent trace validation still applies."
 link = "docs/tlc-differences.md#d-076-two-faults-one-in-a-temporal-property"
+
+[[divergence]]
+id = "d076-later-tableau-path"
+pattern = "specifications/LaterTableauNextError/LaterTableauNextError.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 255, actual = 13 }
+fields = ["verdict", "error_class", "trace.ending"]
+justification = "D-076 in a bounded path search: Live divides by zero on x = 0, which TLC reports. The behavior that stays at x = 3 violates Live without reaching x = 0. Independent trace validation still applies."
+link = "docs/divergences.md#d-076-two-faults-one-in-a-temporal-property"
 
 [[divergence]]
 id = "d076-fault-assumption"
