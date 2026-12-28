@@ -23,7 +23,7 @@ use crate::model::{Cx, Effect};
 use crate::ordered::OrderedMap;
 use crate::packed::checked::CheckedProgram;
 use crate::packed::cycle::{self, Moves, Obligation, Search, Word};
-use crate::packed::graph::{Graph, Reached, Room};
+use crate::packed::graph::{Graph, Reached, Room, longest};
 use crate::packed::lower::Lowering;
 use crate::packed::program::{Action, Dag, Edge as Root};
 use crate::property::infer;
@@ -37,6 +37,9 @@ const TOO_MANY_NODES: &str = "generated temporal decision DAG exceeds 1048576 no
 
 /// The most reached states whose exact set a refused atom is read over.
 pub const EXACT_STATES: u32 = 1 << 17;
+
+/// The most states of a behavior that the independent validator replays.
+const WORD_LIMIT: u64 = 1_000_000;
 
 /// An invariant stays out of the set of states an atom is read over when it
 /// would grow the diagram of that set past this.
@@ -143,12 +146,15 @@ impl<'a> Explicit<'a> {
                 lowered => lowered?,
             };
             let moves = Moves::new(self.program.program(), &self.actions);
+            let violated = format!("property {}", property.name);
             let search = Search {
                 graph: &self.graph,
                 moves: &moves,
                 initial: &self.initial,
                 obligation: &obligation,
                 limits: cx.limits,
+                violated: &violated,
+                longest: longest(self.room.0, cx.model).min(WORD_LIMIT),
                 ticks: Cell::new(0),
             };
             let left = self.room.0;

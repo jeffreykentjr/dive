@@ -41,6 +41,16 @@ pub enum StopReason {
     Canceled,
     /// A named size budget of one strategy was reached.
     Budget(String),
+    /// A violation was found, but its counterexample is longer than the
+    /// limit. It was not built, so nothing confirms the violation.
+    LongCounterexample {
+        /// What is violated, such as `invariant Safe`.
+        violated: String,
+        /// The states the counterexample has at least, when that is known.
+        states: Option<usize>,
+        /// The most states it may have.
+        limit: u64,
+    },
 }
 
 impl fmt::Display for StopReason {
@@ -49,6 +59,21 @@ impl fmt::Display for StopReason {
             Self::NodeBudget { .. } => f.write_str("memory exhausted"),
             Self::Canceled => f.write_str("interrupted"),
             Self::Budget(reason) => f.write_str(reason),
+            Self::LongCounterexample {
+                violated,
+                states,
+                limit,
+            } => {
+                write!(f, "found a violation of {violated}")?;
+                if let Some(states) = states {
+                    write!(f, " with a counterexample of at least {states} states")?;
+                }
+                write!(
+                    f,
+                    ", more than the limit of {limit} states; no trace is shown and the \
+                     violation is not confirmed by a replay"
+                )
+            }
         }
     }
 }

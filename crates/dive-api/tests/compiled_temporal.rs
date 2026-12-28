@@ -323,6 +323,69 @@ Arrives == <>(x = 255 /\ y = 255)
     std::fs::remove_dir_all(directory).unwrap();
 }
 
+/// A long behavior that ends in a cycle is reported when it fits the memory
+/// limit. Otherwise the check stops and names the limit.
+#[test]
+fn a_long_counterexample_is_reported_or_stops_by_name() {
+    let directory = std::env::temp_dir().join(format!("dive-compiled-long-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let (module, config) = (directory.join("Long.tla"), directory.join("Long.cfg"));
+    std::fs::write(
+        &module,
+        r"---- MODULE Long ----
+EXTENDS Integers
+VARIABLES x, on
+TypeInvariant == x \in 0..4095 /\ on \in BOOLEAN
+Init == x = 0 /\ on = FALSE
+Next == \/ x < 4095 /\ x' = x + 1 /\ on' = on
+        \/ x = 4095 /\ on' = ~on /\ x' = x
+Spec == Init /\ [][Next]_<<x, on>> /\ WF_<<x, on>>(Next)
+Settles == <>[](~on)
+Off == ~on
+====
+",
+    )
+    .unwrap();
+    for (check, named, exit) in [
+        ("PROPERTY Settles", "property Settles", 13),
+        ("INVARIANT Off", "invariant Off", 12),
+    ] {
+        std::fs::write(
+            &config,
+            format!("SPECIFICATION Spec\nINVARIANT TypeInvariant\n{check}\nCHECK_DEADLOCK FALSE\n"),
+        )
+        .unwrap();
+        let mut request = CheckRequest::new(module.clone(), config.clone(), Strategy::compiled(1));
+        let (row, _, code) = run(&request);
+        assert_eq!(code, exit, "{row:?}");
+        let states = row.get("trace").and_then(|trace| trace.get("states"));
+        assert!(
+            matches!(states, Some(Json::Array(states)) if states.len() == 4097),
+            "{check}"
+        );
+        // Half of this holds fewer states than the behavior has.
+        request.budget.max_memory = Some(32 << 20);
+        let (row, outcome, _) = run(&request);
+        assert_eq!(outcome, Status::Stopped, "{row:?}");
+        let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
+        assert!(
+            reason.starts_with(&format!(
+                "found a violation of {named} with a counterexample of at least 40"
+            )) && reason.ends_with(
+                " states; no trace is shown and the violation is not confirmed by a replay"
+            ),
+            "{check}: {reason}"
+        );
+        assert_eq!(
+            row.get("unconfirmed_violation").and_then(Json::as_str),
+            Some(named)
+        );
+        assert!(number(&row, "depth") >= Some(4096), "{row:?}");
+        assert!(row.get("trace").is_none() && row.get("trace_validated").is_none());
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
 /// The graph is the same at every worker count, and so is the word.
 #[test]
 fn eight_workers_give_the_same_answer() {

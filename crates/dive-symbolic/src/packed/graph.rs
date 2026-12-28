@@ -13,9 +13,60 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use super::program::Program;
 use super::search::{Seen, out_of_memory};
 use crate::error::{Error, StopReason};
+use crate::model::Model;
 
 /// The stop of a graph with too many states to number.
 pub const TOO_MANY_VERTICES: &str = "the temporal search exceeds 2^32 product states";
+
+/// The bytes a state of a counterexample takes while it is decoded, replayed
+/// and written, and what each field of the layout adds.
+const STATE_BYTES: u64 = 2048;
+const FIELD_BYTES: u64 = 1024;
+
+/// The most states of a counterexample of `model` that `bytes` hold.
+///
+/// ```
+/// # fn run(model: &dive_symbolic::model::Model) {
+/// assert_eq!(dive_symbolic::packed::graph::longest(0, model), 0);
+/// # }
+/// ```
+#[must_use]
+pub fn longest(bytes: u64, model: &Model) -> u64 {
+    let fields = u64::try_from(model.layout.len()).unwrap_or(u64::MAX);
+    bytes
+        / fields
+            .saturating_mul(FIELD_BYTES)
+            .saturating_add(STATE_BYTES)
+}
+
+/// Stops a counterexample of `states` states to `violated` when it has more
+/// than `most`.
+///
+/// ```
+/// use dive_symbolic::packed::graph::fits;
+///
+/// assert!(fits("invariant Safe", 2, 2).is_ok());
+/// assert!(fits("invariant Safe", 3, 2).is_err());
+/// ```
+///
+/// # Errors
+///
+/// A stop that names the violation and the limit.
+pub fn fits(violated: &str, states: usize, most: u64) -> Result<(), Error> {
+    if u64::try_from(states).is_ok_and(|states| states <= most) {
+        Ok(())
+    } else {
+        Err(too_long(violated, Some(states), most))
+    }
+}
+
+pub(crate) fn too_long(violated: &str, states: Option<usize>, limit: u64) -> Error {
+    Error::Stopped(StopReason::LongCounterexample {
+        violated: violated.to_owned(),
+        states,
+        limit,
+    })
+}
 
 /// The bitset words that share one count.
 const BLOCK: usize = 8;

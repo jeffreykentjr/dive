@@ -1773,7 +1773,11 @@ The decision diagrams or packed bitset get half of that budget. `none`
 removes either limit. Without `--max-memory`, or with `auto`, every strategy
 and library call takes half of physical memory, or of the control group's
 limit where that is lower. A check that runs out ends with
-`verdict: "stopped"` and exit 5, and carries no counts. `SIGINT`, `SIGTERM`
+`verdict: "stopped"` and exit 5, and carries no counts. A compiled check that
+finds a violation whose counterexample is longer than its [limit](#limits) also
+ends this way. Its `reason` and `unconfirmed_violation` name what is violated,
+and `depth` is the number of states the counterexample has at least. No trace
+is shown and nothing was replayed. `SIGINT`, `SIGTERM`
 and `SIGHUP` stop a check the same way, with reason `interrupted`.
 
 The memory check measures growth across the whole process. On Linux it
@@ -1808,6 +1812,7 @@ the search up to that depth to rebuild the trace.
 | Finite induction API | 100,000 distinct candidate states, 100,000 distinct boundary states and 5,000,000 generated states including initial states |
 | Compiled layouts | 63 state bits |
 | Compiled temporal checks | 2^32 pairs of a state and a tableau node, 1,048,576 decision nodes per property |
+| Counterexample of a compiled check | the states that fit in half of `--max-memory`, at about 2 KiB each and 1 KiB more per field of the layout; at most 1,000,000 for a temporal property |
 | Symmetry | Up to six model values per group |
 | Occupancy | 8 statuses, 8,192 processes, `--max-orbits` default 1,000,000 |
 | Portable predicate files | 100,000 nodes and 16 MiB |

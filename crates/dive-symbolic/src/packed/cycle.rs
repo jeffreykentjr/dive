@@ -24,10 +24,10 @@
 
 use std::cell::Cell;
 
-use super::graph::{Graph, Room};
+use super::graph::{Graph, Room, fits, too_long};
 use super::mask::{self, Step};
 use super::program::{Action, Dag, Edge, Program};
-use super::search::CHUNK;
+use super::search::{CHUNK, out_of_memory};
 use crate::error::Error;
 use crate::limits::Limits;
 
@@ -233,6 +233,10 @@ pub(crate) struct Search<'a> {
     pub(crate) initial: &'a [u32],
     pub(crate) obligation: &'a Obligation,
     pub(crate) limits: &'a Limits,
+    /// How a stop names the property.
+    pub(crate) violated: &'a str,
+    /// The most states of a counterexample.
+    pub(crate) longest: u64,
     pub(crate) ticks: Cell<usize>,
 }
 
@@ -253,7 +257,14 @@ impl Search<'_> {
                 marks.fill(NEW);
                 if let Some(found) = product.fair(fairness, &mut marks, room)? {
                     marks.fill(NEW);
-                    return product.word(fairness, &found, &mut marks, room).map(Some);
+                    return match product.word(fairness, &found, &mut marks, room) {
+                        // The tables of the search fitted. What does not is
+                        // the behavior.
+                        Err(error) if error == out_of_memory() => {
+                            Err(too_long(self.violated, None, self.longest))
+                        }
+                        word => word.map(Some),
+                    };
                 }
             }
             room.free(marks);
@@ -296,6 +307,9 @@ impl Search<'_> {
             {
                 shortest = Some(product.rows(&walk.vertices)?);
             }
+        }
+        if let Some(rows) = &shortest {
+            fits(self.violated, rows.len(), self.longest)?;
         }
         Ok(shortest)
     }
@@ -876,6 +890,7 @@ impl Product<'_> {
             )?
             .ok_or_else(missing)?
             .vertices;
+        fits(self.search.violated, prefix.len(), self.search.longest)?;
         let &entry = prefix.last().ok_or_else(missing)?;
         if self.rests(fairness, entry, self.row(entry)?) {
             return Ok(Word {
@@ -920,6 +935,8 @@ impl Product<'_> {
             // No earlier edge of a shortest walk meets a goal.
             goals.retain(|&goal| !self.meets(goal, Some(fairness), edge.node, edge.row, edge.at));
             cycle.extend(walk.vertices.into_iter().skip(1));
+            let states = prefix.len() + cycle.len() - 2;
+            fits(self.search.violated, states, self.search.longest)?;
         }
         cycle.pop();
 
@@ -1288,6 +1305,8 @@ mod tests {
                 initial: &initial,
                 obligation: &obligation,
                 limits: &limits,
+                violated: "property P",
+                longest: u64::MAX,
                 ticks: Cell::new(0),
             };
             let found = search.violation(&mut room)?;
