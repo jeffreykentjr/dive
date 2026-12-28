@@ -32,12 +32,12 @@
 //!
 //! [`EVAL_DEPTH_LIMIT`]: crate::limits::EVAL_DEPTH_LIMIT
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use dive_ir::{
-    Arg, Bound, BuiltinOp, ConstId, DefId, DefScope, ExceptUpdate, Expr, ExprId, JunctionKind,
-    Level, LocalRef, OpRef, QuantKind, Slot, StdOp, VarId,
+    Arg, Bound, BuiltinOp, ConstId, DefId, DefScope, Effects, ExceptUpdate, Expr, ExprId, Ir,
+    JunctionKind, Level, LocalRef, OpRef, QuantKind, Slot, StdOp, VarId,
 };
 
 use num_bigint::BigInt;
@@ -55,8 +55,8 @@ use crate::eval::queries::reads_successor;
 use crate::input::Profile;
 use crate::limits::{ALTERNATIVES, Held};
 use crate::model::{
-    Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
-    Recorded, Scope, Unrolling,
+    Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, Reading,
+    ReadingKey, Recorded, Scope, Unrolling,
 };
 use crate::ops;
 use crate::ordered::OrderedMap;
@@ -382,8 +382,214 @@ pub fn def(cx: &mut Cx<'_>, def: DefId, env: &Env, assigned: &Assigned) -> Resul
     if let Some(value) = cx.model.overrides.get(&def) {
         return Ok(value.clone());
     }
+    let reading = if let Some(known) = cx.model.constant_defs.get(&def) {
+        *known
+    } else {
+        let found = denotes_constant(cx, def);
+        cx.model.constant_defs.insert(def, found);
+        found
+    };
+    let Some(reading) = reading else {
+        return read_def(cx, def, env, assigned);
+    };
+    let enumerated = cx.model.reading_init || cx.model.enumerating;
+    let kept = (def, enumerated && reading == Reading::ByMode);
+    if let Some(value) = cx.model.constant_sets.get(&kept) {
+        return Ok(value.clone());
+    }
+    let met = cx.model.partials_met;
+    let value = read_def(cx, def, env, assigned)?;
+    if cx.model.partials_met == met && everywhere(cx, &value)? {
+        cx.model.constant_sets.insert(kept, value.clone());
+    }
+    Ok(value)
+}
+
+fn read_def(cx: &mut Cx<'_>, def: DefId, env: &Env, assigned: &Assigned) -> Result<Value, Error> {
     let (body, frame) = call(cx, def, &[], env, assigned)?;
     eval::eval(cx, body, &frame, assigned)
+}
+
+/// Whether `value`, read here without meeting a partial operator, is a set
+/// that every reader would read the same: its members do not depend on the
+/// state, and this reading was in a context some state reaches. In a context
+/// that no state reaches, a partial operator that fails goes unnoticed.
+fn everywhere(cx: &mut Cx<'_>, value: &Value) -> Result<bool, Error> {
+    let Value::Members(members) = value else {
+        return Ok(false);
+    };
+    if !members
+        .items
+        .values()
+        .all(|when| cx.manager.is_true(when) || cx.manager.is_false(when))
+    {
+        return Ok(false);
+    }
+    let mut reached = legal_codes(cx)?;
+    for guard in [cx.context.clone(), cx.model.choose_guard.clone()]
+        .into_iter()
+        .flatten()
+    {
+        reached = cx.manager.and(&reached, &guard)?;
+    }
+    Ok(!cx.manager.is_false(&reached))
+}
+
+/// How to read `def` once, when it is a top-level definition without
+/// parameters whose value depends on nothing but the constants. The
+/// definitions it uses are read too, since a configuration can replace one by
+/// a definition of a higher level than SANY recorded. One that the
+/// configuration replaces by a value makes it ineligible, and so does one that
+/// calls itself, as `B` does where the configuration has `S <- B` and `B`
+/// uses `S`.
+fn denotes_constant(cx: &Cx<'_>, def: DefId) -> Option<Reading> {
+    let ir = cx.ir;
+    let top = ir.defs().get(def.index())?;
+    if !top.params.is_empty() || top.level != Level::Constant || top.scope != DefScope::TopLevel {
+        return None;
+    }
+    let mut reading = Reading::Same;
+    // Whether each definition met so far has been read to its end. One met
+    // again before that calls itself.
+    let mut finished = BTreeMap::new();
+    let mut used = Vec::new();
+    let mut pending = vec![(def, false)];
+    while let Some((def, read)) = pending.pop() {
+        if read {
+            finished.insert(def, true);
+            continue;
+        }
+        match finished.insert(def, false) {
+            Some(true) => {
+                finished.insert(def, true);
+                continue;
+            }
+            Some(false) => return None,
+            None => pending.push((def, true)),
+        }
+        if cx.model.overrides.get(&def).is_some() {
+            return None;
+        }
+        let def = ir.defs().get(def.index())?;
+        if def.recursive || changes(def.effects) {
+            return None;
+        }
+        // Its body is documentation.
+        if def.std.is_some() {
+            continue;
+        }
+        let mut exprs = vec![def.body];
+        while let Some(expr) = exprs.pop() {
+            let node = ir.nodes().get(expr.index())?;
+            if !reads_constants(&node.expr, node.effects, &mut used) {
+                return None;
+            }
+            if enumerates_by_mode(ir, &node.expr) {
+                reading = Reading::ByMode;
+            }
+            node.expr.for_each_child(|child| exprs.push(child));
+        }
+        pending.extend(used.drain(..).map(|def| (def, false)));
+    }
+    Some(reading)
+}
+
+/// Whether `expr` by itself is read differently where a set is enumerated:
+/// a set operation, which only then works out its enumeration, and a product
+/// of literals with an empty one, which `Init` takes as empty. A built-in
+/// operator passed as an argument may be a set operation.
+fn enumerates_by_mode(ir: &Ir, expr: &Expr) -> bool {
+    let empty = |axis: ExprId| matches!(ir.expr(axis), Expr::SetEnum(items) if items.is_empty());
+    match expr {
+        Expr::Builtin { op, .. } => matches!(
+            op,
+            BuiltinOp::Cup | BuiltinOp::Cap | BuiltinOp::SetMinus | BuiltinOp::Times
+        ),
+        Expr::Cartesian(axes) => axes.iter().any(|&axis| empty(axis)),
+        Expr::RecordSet(fields) => fields.iter().any(|field| empty(field.value)),
+        Expr::Apply { callee, args } => {
+            matches!(callee, OpRef::Builtin(_))
+                || args.iter().any(|arg| {
+                    matches!(
+                        arg,
+                        Arg::Op {
+                            op: OpRef::Builtin(_),
+                            ..
+                        }
+                    )
+                })
+        }
+        _ => false,
+    }
+}
+
+/// Whether evaluation does or reads something besides a constant value.
+fn changes(effects: Effects) -> bool {
+    effects.intersects(
+        Effects::IMPURE
+            .union(Effects::LIVE_TLCGET)
+            .union(Effects::READS_LEVEL)
+            .union(Effects::USES_ENABLED)
+            .union(Effects::TEMPORAL),
+    )
+}
+
+/// Whether an expression by itself, without its operands and the definitions
+/// it adds to `defs`, reads only constants and its own bindings.
+fn reads_constants(expr: &Expr, effects: Effects, defs: &mut Vec<DefId>) -> bool {
+    if changes(effects) {
+        return false;
+    }
+    let mut operator = |op: &OpRef| match op {
+        OpRef::Def(def) => {
+            defs.push(*def);
+            true
+        }
+        OpRef::Param(_) | OpRef::Builtin(_) => true,
+        OpRef::Std(op) => *op != StdOp::TlcJavaTime,
+        OpRef::Const(_) | OpRef::Subst(_) | OpRef::Unbound(_) => false,
+    };
+    match expr {
+        Expr::Bool(_)
+        | Expr::Num(_)
+        | Expr::Str(_)
+        | Expr::Const(_)
+        | Expr::Local(_)
+        | Expr::Builtin { .. }
+        | Expr::Junction { .. }
+        | Expr::Not(_)
+        | Expr::Implies(..)
+        | Expr::Equiv(..)
+        | Expr::If { .. }
+        | Expr::Case { .. }
+        | Expr::Quant { .. }
+        | Expr::SetFilter { .. }
+        | Expr::SetMap { .. }
+        | Expr::FcnCons { .. }
+        | Expr::SetEnum(_)
+        | Expr::Tuple(_)
+        | Expr::Record(_)
+        | Expr::RecordSet(_)
+        | Expr::FcnSet { .. }
+        | Expr::Cartesian(_)
+        | Expr::FcnApply { .. }
+        | Expr::RecordSelect { .. }
+        | Expr::Except { .. }
+        | Expr::ExceptAt => true,
+        Expr::Def(def) => operator(&OpRef::Def(*def)),
+        Expr::Apply { callee, args } => {
+            operator(callee)
+                && args.iter().all(|arg| match arg {
+                    Arg::Expr { .. } => true,
+                    Arg::Op { op, .. } => operator(op),
+                })
+        }
+        Expr::Let { defs: local, .. } => {
+            defs.extend(local.iter().copied());
+            true
+        }
+        _ => false,
+    }
 }
 
 /// An application of a user operator (`Apply`), named directly or through

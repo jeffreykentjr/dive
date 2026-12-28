@@ -467,6 +467,93 @@ fn a_filter_over_too_many_bindings_is_refused() -> Outcome<()> {
     })
 }
 
+/// The set of a constant definition is read once. One that reads a variable
+/// is read each time, also where the variable has one value.
+#[test]
+fn a_constant_set_is_read_once() -> Outcome<()> {
+    let defs = "Fixed == {p \\in (0..128) \\X (0..127) : p[1] = p[2]}\n\
+                Moving == {p \\in (0..128) \\X (0..127) : p[1] = p[2] /\\ x \\in {1}}\n\
+                FixedTwice == Fixed = Fixed\nMovingTwice == Moving = Moving";
+    let doc = document(lower(&sequence_module(defs))?)?;
+    let used = |name: &str| {
+        with_limits(&doc, &Base, 2, &Limits::default(), |cx| {
+            cx.model.reading_init = false;
+            let state = Atom::from_iter([(Key::Int(1), cx.manager.constant(true))]);
+            cx.model.state.insert(VarId(0), state.into());
+            match name {
+                "Fixed" | "Moving" => {
+                    value(cx, name).map_err(text)?;
+                }
+                _ => assert!(truth(cx, name)?),
+            }
+            Ok(cx.limits.large_values_used())
+        })
+    };
+    let once = used("Fixed")?;
+    assert!(once > 0);
+    assert_eq!(used("FixedTwice")?, once);
+    assert_eq!(used("Moving")?, once);
+    assert_eq!(used("MovingTwice")?, 2 * once);
+    Ok(())
+}
+
+/// `Init` and `Next` share the set of a constant definition, unless a set
+/// operation in it is read differently where `Init` enumerates it.
+#[test]
+fn init_and_next_share_a_constant_set() -> Outcome<()> {
+    let defs = "Fixed == {p \\in (0..128) \\X (0..127) : p[1] = p[2]}\n\
+                Joined == {p \\in (0..128) \\X (0..127) : p[1] = p[2]} \\cup {}\n\
+                ReadFixed == Fixed\nReadJoined == Joined";
+    let doc = document(lower(&sequence_module(defs))?)?;
+    let used = |name: &str, modes: &[bool]| {
+        with_limits(&doc, &Base, 2, &Limits::default(), |cx| {
+            for &init in modes {
+                cx.model.reading_init = init;
+                value(cx, name).map_err(text)?;
+            }
+            Ok(cx.limits.large_values_used())
+        })
+    };
+    let once = used("ReadFixed", &[true])?;
+    assert!(once > 0);
+    assert_eq!(used("ReadFixed", &[true, false])?, once);
+    let once = used("ReadJoined", &[true])?;
+    assert_eq!(used("ReadJoined", &[true, true])?, once);
+    assert!(used("ReadJoined", &[true, false])? > once);
+    Ok(())
+}
+
+/// A set whose configured replacement uses the set it replaces is read each
+/// time. A replacement that does not is read once.
+#[test]
+fn a_replacement_that_uses_what_it_replaces_is_read_each_time() -> Outcome<()> {
+    let filter = "{p \\in (0..128) \\X (0..127) : p[1] = p[2]}";
+    let defs = format!(
+        "Set == {{}}\n\
+         Calls == IF 1 = 1 THEN {filter} ELSE Set\n\
+         Plain == IF 1 = 1 THEN {filter} ELSE {{}}\n\
+         Once == Set = {{}}\nTwice == Set = {{}} \\/ Set = {{}}"
+    );
+    let ir = lower(&sequence_module(&defs))?;
+    let set = ir.root_def("Set").ok_or("no Set")?;
+    let used = |replacement: &str, name: &str| {
+        let to = ir.root_def(replacement).ok_or("no replacement")?;
+        let replaced = ir.with_redirects(&[(set, to)]).ok_or("no redirect")?;
+        let doc = document(Arc::new(replaced))?;
+        with_limits(&doc, &Base, 2, &Limits::default(), |cx| {
+            cx.model.reading_init = false;
+            assert!(!truth(cx, name)?);
+            Ok(cx.limits.large_values_used())
+        })
+    };
+    let once = used("Plain", "Once")?;
+    assert!(once > 0);
+    assert_eq!(used("Plain", "Twice")?, once);
+    assert_eq!(used("Calls", "Once")?, once);
+    assert_eq!(used("Calls", "Twice")?, 2 * once);
+    Ok(())
+}
+
 // The pair-exclusion shortcut.
 
 /// The general quantifier: `test_fragment.py`'s `Cartesian`.
