@@ -365,7 +365,8 @@ unless the failing predicate is the `S` of a property `<>S`, which is
 An incomplete successor of a later state follows the rules for a later `Next`
 error above: the default profile reports it once `dive validate-trace` confirms
 the behavior and the partial successor, and `--compat=tlc` only when the
-state it comes from is the only state outside Init. The `PartialLaterLive`
+state it comes from is the only state outside Init. An error of a constraint
+or of a step property on a step from a later state follows them too. The `PartialLaterLive`
 probe reports by default and refuses under `--compat=tlc`.
 
 A quiet earlier action may reach a later state error; an earlier failing action

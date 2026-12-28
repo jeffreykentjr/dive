@@ -1308,9 +1308,23 @@ impl<'a> Run<'a> {
             }
         }
         for p in &self.model.implied_actions {
-            self.require(&p.pred, &step, last, Check::ImpliedAction, || {
-                format!("action property {} is false on the closing step", p.name)
-            })?;
+            let detail = || format!("action property {} is false on the closing step", p.name);
+            let checked = self.require(&p.pred, &step, last, Check::ImpliedAction, detail);
+            // `[A]_v` is TRUE on a stutter whatever `A` is, also where `A` or
+            // `v` has no value.
+            if checked.is_err()
+                && stutter
+                && self.raised.is_some()
+                && matches!(
+                    self.model.ir.expr(p.pred.expr),
+                    dive_ir::Expr::StepBox { .. }
+                )
+            {
+                self.raised = None;
+                self.passed += 1;
+                continue;
+            }
+            checked?;
         }
         // The closing step passed on the word; now every pass of the loop.
         match closing_shift {

@@ -20,7 +20,7 @@ pub(crate) fn replay(
     host: &crate::validate::TraceHost,
     control: Option<&dyn HostControl>,
 ) -> Result<Validation, EvalError> {
-    if let Some(refusal) = crate::next_error::preflight(model, false, control)? {
+    if let Some(refusal) = preflight(model, source, terminal, control)? {
         return Ok(refusal);
     }
     let driver = Driver {
@@ -113,6 +113,29 @@ pub(crate) fn replay(
         ));
     }
     check_diagnostic(&driver, site, deciding, terminal)
+}
+
+/// Why the error of a check on the step from `source` cannot be confirmed.
+///
+/// Temporal properties are bystanders after Init (D-053). On a step from an
+/// initial state, TLC's own order is proved: every state predicate of the
+/// temporal properties has a value on each initial state.
+fn preflight(
+    model: &Model,
+    source: &State,
+    terminal: usize,
+    control: Option<&dyn HostControl>,
+) -> Result<Option<Validation>, EvalError> {
+    let temporal = crate::next_temporal::needed(model);
+    if temporal && terminal == 1 {
+        let mut poll = || control.map_or(Ok(()), |c| c.check().map_err(EvalError::interrupted));
+        if !model.first_initial_next_error_precedes_temporal_errors(source, &mut poll)? {
+            return Ok(Some(Validation::Unsupported(
+                "the step does not start in the first initial state the constraints admit, or a state predicate of a temporal property may fail in an initial state, so an earlier error is possible".into(),
+            )));
+        }
+    }
+    crate::next_error::actions_preflight_for(model, false, control, None, temporal)
 }
 
 fn check_diagnostic(

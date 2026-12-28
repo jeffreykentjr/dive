@@ -2117,7 +2117,9 @@ default profile does not reproduce it. When Core reaches a `Next` error on a
 state after Init under a temporal property, it reports that error once
 `dive-trace` validates the behavior and its `Next` error, with the temporal
 properties as bystanders. If validation fails, the check refuses by name.
-An incomplete successor (2109) of a state after Init takes the same route.
+An incomplete successor (2109) of a state after Init takes the same route, and
+so does an error of a constraint or of a step property `[][A]_v` on a step from
+such a state (`crates/dive-api/tests/step_property_beside_temporal.rs`).
 
 The error named, its class and exit code, `error_site`, the behavior and the
 counts at the stop can differ from TLC's report. Independent trace validation

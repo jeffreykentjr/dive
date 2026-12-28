@@ -1184,6 +1184,11 @@ pub(crate) const LATER_NEXT_ERROR_NOTE: &str = "The specification may have other
 /// can come first; the check confirms its word independently too.
 pub(crate) const LATER_NEXT_ERROR_SOLE_NOTE: &str = "The erroring state is the only state outside Init, and every temporal formula evaluates on it and on every initial state, so TLC reports this Next error too";
 
+/// [`LATER_NEXT_ERROR_NOTE`] for an error of a constraint or step property on
+/// a step from a state after Init. The check confirms every such error
+/// ([`crate::check`]'s candidate errors), so the note asks for no other.
+const LATER_STEP_ERROR_NOTE: &str = "The specification may have other evaluation errors: TLC reports the first in its own order, which may be a temporal property's error with another class, exit code, behavior and counts (D-053). This error and its behavior are independently validated";
+
 /// Whether `note` marks a later Next error whose word the check must confirm.
 pub(crate) fn later_next_error_note(note: &str) -> bool {
     note == LATER_NEXT_ERROR_NOTE || note == LATER_NEXT_ERROR_SOLE_NOTE
@@ -1428,8 +1433,8 @@ fn classify_roots(
     })
 }
 
-/// A Next error, or an incomplete successor, of a later state under temporal
-/// properties.
+/// A Next error, an incomplete successor, or an error of a constraint or step
+/// property on a successor, of a later state under temporal properties.
 ///
 /// The default profile reports it, marked with [`LATER_NEXT_ERROR_NOTE`], once
 /// the check validates its word (D-053): which of several real errors is
@@ -1442,22 +1447,29 @@ fn refuse_next_error_behind_later_tableau(
     control: &Arc<EvaluationControl>,
     capture: Option<(&NativeGraph, &mut NativeValues<'_>)>,
 ) {
-    let cause = match &result.verdict {
+    use dive_runtime::ErrorSite;
+    // The error, and whether the word ends with a successor after the state
+    // whose expansion failed.
+    let (cause, step) = match &result.verdict {
         Verdict::EvaluationError {
-            site: dive_runtime::ErrorSite::Next,
+            site: ErrorSite::Next,
             cause,
             ..
-        } => Some(cause.tool_text()),
-        Verdict::NotCompletelySpecified { initial: false, .. } => None,
+        } => (Some(cause.tool_text()), false),
+        Verdict::EvaluationError {
+            site: ErrorSite::Constraint | ErrorSite::ActionConstraint | ErrorSite::ImpliedAction,
+            cause,
+            verified: true,
+            ..
+        } => (Some(cause.tool_text()), true),
+        Verdict::NotCompletelySpecified { initial: false, .. } => (None, true),
         _ => return,
     };
     if model.temporals.is_empty() && model.implied_temporals.is_empty() {
         return;
     }
-    // The state whose Next failed; an incomplete successor's word ends with
-    // the partial candidate after it.
-    let ((Some(_), Some([_, .., terminal])) | (None, Some([_, .., terminal, _]))) = (
-        &cause,
+    let ((false, Some([_, .., terminal])) | (true, Some([_, .., terminal, _]))) = (
+        step,
         result
             .counterexample
             .as_ref()
@@ -1465,8 +1477,14 @@ fn refuse_next_error_behind_later_tableau(
     ) else {
         return;
     };
+    let step_error = step && cause.is_some();
     if !model.evaluator.options().is_tlc() {
-        result.notes.push(LATER_NEXT_ERROR_NOTE.into());
+        let note = if step_error {
+            LATER_STEP_ERROR_NOTE
+        } else {
+            LATER_NEXT_ERROR_NOTE
+        };
+        result.notes.push(note.into());
         return;
     }
     let complete = terminal.partial.is_none() && terminal.values.len() == result.var_names.len();
@@ -1478,7 +1496,9 @@ fn refuse_next_error_behind_later_tableau(
     };
     let verdict = match sole {
         Ok(true) => {
-            result.notes.push(LATER_NEXT_ERROR_SOLE_NOTE.into());
+            if !step_error {
+                result.notes.push(LATER_NEXT_ERROR_SOLE_NOTE.into());
+            }
             return;
         }
         Ok(false) => Verdict::Unsupported {

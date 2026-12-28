@@ -37,6 +37,9 @@ reproduce TLC:
   evaluates there and on each initial state; otherwise it refuses by name,
   because TLC may report another error first
   ([D-053](#d-053-a-later-next-error-under-a-temporal-property)).
+- An error in a step property `[][A]_v` beside a temporal property or fairness
+  exits 255 or 75, the code of the error itself, in both profiles. TLC can
+  exit 13 there and gives 255 or 75 once the temporal part is removed.
 - A temporal property under a `VIEW` that dive cannot prove keeps the
   property's answer is checked on the full state space, with its counts, not
   on the states TLC's `VIEW` keeps
@@ -2469,7 +2472,9 @@ state. Otherwise it refuses by name, as it does for this example; see
 [compat gaps](#compat-gaps).
 
 A successor of a later state that leaves a variable unassigned (2109) follows
-the same rules.
+the same rules, and so does an error of a constraint or of a step property
+`[][A]_v` on a step from a later state. A step property is never an error on a
+step that changes nothing: `[A]_v` is `TRUE` there.
 
 ## D-049: Inductive-safety proofs
 
