@@ -461,7 +461,7 @@ Bad==<>[] (Capture(x) = <<0,0>>)
         dive_trace::Validation::Unsupported(_)
     ));
     for (callback, supported) in [
-        ("LAMBDA y: y=x'", false),
+        ("LAMBDA y: y=x'", true),
         ("LAMBDA y: \\E z \\in {y}: z=x", true),
         ("LAMBDA y: y \\in Seq({x})", false),
     ] {

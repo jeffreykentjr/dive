@@ -1479,12 +1479,16 @@ fn substituted_disabledness_keeps_finite_proofs_and_other_scope_limits() {
                 model.evaluator.scope(def).expect("valid scope"),
             )
         };
-        let states = [Arc::from([Some(true.into())])];
         let op = role("OP");
-        assert!(dive_liveness::plan::lower(&model, &op, Limits::default().formula).is_err());
-        assert!(dive_trace::temporal::evaluate_lasso(&model, &op, &states, 0).is_err());
+        dive_liveness::plan::lower(&model, &op, Limits::default().formula)
+            .expect("an operator the instance substitutes");
         for value in [true, false] {
             let states = [Arc::from([Some(value.into())])];
+            assert_eq!(
+                dive_trace::temporal::evaluate_lasso(&model, &op, &states, 0)
+                    .expect("an operator the instance substitutes"),
+                vec![value]
+            );
             for _ in 0..2 {
                 for (name, truth) in [("EN", false), ("DN", true)] {
                     assert_eq!(

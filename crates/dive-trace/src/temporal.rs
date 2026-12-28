@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use dive_eval::{ConstBinding, Scope, SlotView, St};
+use dive_eval::{ConstBinding, Scope, SlotView, St, SubstitutedCall};
 use dive_ir::{
     Arg, ConstId, DefId, DefScope, Effects, Expr, ExprId, JunctionKind, Level, OpRef, QuantKind,
     StdOp,
@@ -242,6 +242,14 @@ pub(crate) fn check_periodic_context(model: &Model, pred: &Pred) -> Result<(), T
         contexts: WalkMemo::default(),
     }
     .check_atom_context(pred.expr, &pred.scope)
+}
+
+/// The expression actuals of a call.
+fn actuals(args: &[Arg]) -> impl Iterator<Item = ExprId> + '_ {
+    args.iter().filter_map(|arg| match arg {
+        Arg::Expr { expr, .. } => Some(*expr),
+        Arg::Op { .. } => None,
+    })
 }
 
 /// An `ENABLED` refusal as a temporal refusal. Action composition keeps its
@@ -1124,6 +1132,19 @@ impl Word<'_> {
         }
     }
 
+    /// What a call of an operator an instance substitutes applies.
+    fn substituted_call(
+        &self,
+        scope: &Scope,
+        decl: dive_ir::DeclId,
+        args: &[Arg],
+    ) -> Result<SubstitutedCall, TemporalError> {
+        self.model
+            .evaluator
+            .scope_substituted_call(scope, decl, args)
+            .map_err(TemporalError::from)
+    }
+
     fn operator_context(
         &self,
         operator: &OpRef,
@@ -1387,6 +1408,23 @@ impl Word<'_> {
                         self.operator_context(op, &sc, depth + 1, steps)?;
                     }
                 }
+                let op = match op {
+                    OpRef::Subst(decl) => match self.substituted_call(&sc, decl, args)? {
+                        SubstitutedCall::Standard(op) => OpRef::Std(op),
+                        SubstitutedCall::Builtin(op) => OpRef::Builtin(op),
+                        SubstitutedCall::Constant(constant) => OpRef::Const(constant),
+                        SubstitutedCall::Recursive(_) => {
+                            todo.extend(actuals(args).map(|arg| (arg, sc.clone(), depth + 1)));
+                            continue;
+                        }
+                        SubstitutedCall::Definition(def, called) => {
+                            todo.extend(actuals(args).map(|arg| (arg, sc.clone(), depth + 1)));
+                            todo.push((ir.def(def).body, called, depth + 1));
+                            continue;
+                        }
+                    },
+                    op => op,
+                };
                 match op {
                     OpRef::Param(local) => {
                         if self
@@ -1561,6 +1599,42 @@ impl Word<'_> {
             } => {
                 let (def, called) =
                     self.configured_call(expr, scope, *constant, args, depth + 1, steps)?;
+                return self.scoped_level_mode(
+                    ir.def(def).body,
+                    &called,
+                    depth + 1,
+                    steps,
+                    query_state,
+                );
+            }
+            Expr::Apply {
+                callee: OpRef::Subst(decl),
+                args,
+            } => {
+                let (def, called) = match self.substituted_call(scope, *decl, args)? {
+                    call @ (SubstitutedCall::Standard(_)
+                    | SubstitutedCall::Builtin(_)
+                    | SubstitutedCall::Recursive(_)) => {
+                        let mut level = match call {
+                            SubstitutedCall::Recursive(level) => level,
+                            _ => Level::Constant,
+                        };
+                        for arg in actuals(args) {
+                            level = level.max(self.scoped_level_mode(
+                                arg,
+                                scope,
+                                depth + 1,
+                                steps,
+                                query_state,
+                            )?);
+                        }
+                        return Ok(level);
+                    }
+                    SubstitutedCall::Constant(constant) => {
+                        self.configured_call(expr, scope, constant, args, depth + 1, steps)?
+                    }
+                    SubstitutedCall::Definition(def, called) => (def, called),
+                };
                 return self.scoped_level_mode(
                     ir.def(def).body,
                     &called,
@@ -1750,9 +1824,9 @@ impl Word<'_> {
                 for (body, captured) in bodies {
                     let callback_level =
                         self.scoped_level_mode(body, &captured, depth + 1, steps, query_state)?;
-                    if callback_level > Level::State {
+                    if callback_level > Level::Action {
                         return Err(TemporalError::Unsupported(
-                            "SelectSeq action/temporal callback".into(),
+                            "SelectSeq temporal callback".into(),
                         ));
                     }
                     level = level.max(callback_level);
@@ -2091,6 +2165,23 @@ impl Word<'_> {
                 _ => None,
             };
             if let Some((op, args)) = call {
+                let op = match op {
+                    OpRef::Subst(decl) => match self.substituted_call(&scope, decl, args)? {
+                        SubstitutedCall::Standard(op) => OpRef::Std(op),
+                        SubstitutedCall::Builtin(op) => OpRef::Builtin(op),
+                        SubstitutedCall::Constant(constant) => OpRef::Const(constant),
+                        SubstitutedCall::Recursive(_) => {
+                            todo.extend(actuals(args).map(|arg| (arg, scope.clone(), depth + 1)));
+                            continue;
+                        }
+                        SubstitutedCall::Definition(def, called) => {
+                            todo.extend(actuals(args).map(|arg| (arg, scope.clone(), depth + 1)));
+                            todo.push((ir.def(def).body, called, depth + 1));
+                            continue;
+                        }
+                    },
+                    op => op,
+                };
                 let standard = match op.clone() {
                     OpRef::Std(s) => Some(s),
                     OpRef::Def(d) => {
@@ -2180,11 +2271,6 @@ impl Word<'_> {
                         todo.push((ir.def(def).body, called, depth + 1));
                         continue;
                     }
-                    OpRef::Subst(_) => {
-                        return Err(TemporalError::Unsupported(
-                            "dynamically bound temporal atom operator".into(),
-                        ));
-                    }
                     _ => None,
                 };
                 Self::check_native(standard)?;
@@ -2208,7 +2294,7 @@ impl Word<'_> {
                     for (body, captured) in bodies {
                         // Each original captured body is checked for its actual
                         // level and queued for the ordinary pure-source walk.
-                        if self.scoped_level(body, &captured, depth + 1, steps)? > Level::State {
+                        if self.scoped_level(body, &captured, depth + 1, steps)? > Level::Action {
                             return Err(TemporalError::Unsupported(
                                 "SelectSeq callback context/level".into(),
                             ));

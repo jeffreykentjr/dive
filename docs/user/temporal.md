@@ -465,8 +465,15 @@ This configures `Reply <- MCReply`, uses `Reply(0,1,x,x')` as its fair action
 and checks that `x` eventually becomes 1. The paired `ConfiguredReplyFails`
 checks `[]<>(x=0)` and reports a temporal violation. Configured native,
 recursive, higher-order, value-overridden and temporal targets, captured
-configured operators and substituted calls refuse, as do effects, temporal
-operands and `ENABLED` inside a configured call, even in unused arguments.
+configured operators refuse, as do effects, temporal operands and `ENABLED`
+inside a configured call, even in unused arguments.
+
+An instance can receive an operator, as in `J == INSTANCE G WITH F <- Len`.
+Predicates of the property, the initial predicate and the actions can then
+read definitions of `G` that apply `F`. The operator can be a standard one,
+`\cup` and the other set operators, a definition, a configured constant or a
+recursive function of the state. An operator that is an action, has effects or
+uses `ENABLED` refuses by name.
 
 An `INSTANCE` substitution that is absent uses the original variable or
 configured constant; one explicitly unset refuses. So an unused `INSTANCE`
@@ -494,10 +501,13 @@ holding and violating models. Atoms are evaluated as TLC evaluates them:
 the callback runs on each element and stops at the first error, an empty
 sequence calls nothing, and only reached branches run.
 
-These refuse: definition value overrides, opaque stored functions, action or
-temporal callbacks, recursive operator callbacks, native or configured
+A callback can read the next state in an action: inside `ENABLED`, and in a
+step such as `[]<><<SelectSeq(q, LAMBDA y: y > x') = <<>>>>_x`.
+
+These refuse: definition value overrides, opaque stored functions, temporal
+callbacks, recursive operator callbacks, native or configured
 predicate targets and dynamic callback contexts. Unused captured bodies are
-checked too, so an empty domain cannot hide an effect or a primed source.
+checked too, so an empty domain cannot hide an effect.
 Other higher-order standard operators refuse.
 
 ## Actions as arguments

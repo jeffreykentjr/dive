@@ -542,7 +542,7 @@ Q == [] (Captured(1-x) = IF x=0 THEN <<1>> ELSE <<0,0>>)
 #[test]
 fn selectseq_callback_truth_and_capability_boundaries() {
     for (callback, supported, constant_true) in [
-        ("LAMBDA y: y=x'", false, false),
+        ("LAMBDA y: y=x'", true, false),
         ("LAMBDA y: \\E z \\in {y}: z=x", true, false),
         (
             "LAMBDA y: [z \\in {y} |-> z] = [z \\in {y} |-> z]",
@@ -574,7 +574,9 @@ fn selectseq_callback_truth_and_capability_boundaries() {
         for x in [0, 1] {
             let before: dive_trace::State = Arc::from([Some(Value::Int(x))]);
             let after: dive_trace::State = Arc::from([Some(Value::Int(1 - x))]);
-            let expected = constant_true || x == 0;
+            // The callback reads the next state or the current one.
+            let read = if callback.contains("x'") { 1 - x } else { x };
+            let expected = constant_true || read == 0;
             let rows = plan
                 .atoms
                 .iter()

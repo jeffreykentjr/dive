@@ -16,7 +16,32 @@ use dive_symbolic::temporal as out;
 use super::unknowns::Merged;
 use super::{ExportError, unsupported};
 
-fn slots(ev: &Evaluator, ir: &Ir, scope: &Scope) -> Result<Vec<(u32, out::Binding)>, ExportError> {
+/// The instance each planned expression was found under, where the scope it
+/// is evaluated in names exactly one.
+type Instances = std::collections::HashMap<ExprId, Option<ExprId>>;
+
+/// Records the instance `scope` evaluates `expr` under. An expression found
+/// under two different ones has no single form.
+fn under(ev: &Evaluator, scope: &Scope, expr: ExprId, found: &mut Instances) {
+    if scope.has_substitutions() {
+        let instance = ev.scope_instance(scope);
+        found
+            .entry(expr)
+            .and_modify(|known| {
+                if *known != instance {
+                    *known = None;
+                }
+            })
+            .or_insert(instance);
+    }
+}
+
+fn slots(
+    ev: &Evaluator,
+    ir: &Ir,
+    scope: &Scope,
+    instances: &mut Instances,
+) -> Result<Vec<(u32, out::Binding)>, ExportError> {
     let mut found = Vec::new();
     let frame = ir.def(scope.def()).frame.len();
     for i in 0..frame {
@@ -32,7 +57,10 @@ fn slots(ev: &Evaluator, ir: &Ir, scope: &Scope) -> Result<Vec<(u32, out::Bindin
             SlotView::Value(v) => out::Binding::Value(
                 dive_trace::value_json::to_json(&v, ev.options().ctx).map_err(unsupported)?,
             ),
-            SlotView::Lazy(expr, inner) => out::Binding::Lazy(expr, slots(ev, ir, &inner)?),
+            SlotView::Lazy(expr, inner) => {
+                under(ev, &inner, expr, instances);
+                out::Binding::Lazy(expr, slots(ev, ir, &inner, instances)?)
+            }
             other => return Err(unsupported(format!("temporal atom scope {other:?}"))),
         };
         found.push((i, binding));
@@ -69,6 +97,8 @@ fn conditions(list: &[(Vec<formula::Node>, usize)]) -> Result<Vec<out::Cond>, Ex
 pub(super) struct Mixed {
     plans: Vec<out::Property>,
     pub(super) roots: Vec<ExprId>,
+    /// Whether the claims cannot be planned over the exported specification.
+    required: bool,
 }
 
 fn visit_slots(
@@ -175,84 +205,110 @@ pub(super) fn successors(ir: &Ir, node: &Expr, visit: &mut dyn FnMut(ExprId)) {
     node.for_each_child(visit);
 }
 
-/// Whether a claim reads a variable an instance binds to an expression, so
-/// that its atoms have to carry the substitution. Enabledness does not
-/// commute with a substitution, so a claim with `ENABLED` or fairness is
-/// left to the engines' refusal.
-fn substituted(m: &dive_model::Model) -> bool {
-    let bound = |ir: &Ir, e| {
-        reaches(ir, e, |node| {
-            matches!(node, Expr::SubstRef { .. })
-                || node
-                    .op_refs()
-                    .into_iter()
-                    .any(|reference| matches!(reference, OpRef::Subst(_)))
-        })
-    };
-    let claims = || m.implied_temporals.iter().map(|p| p.pred.expr);
-    if !claims().any(|e| bound(&m.ir, e)) {
-        return false;
-    }
-    let resolved = if m.evaluator.options().is_tlc() {
-        m.ir.with_renamings_resolved()
-    } else {
-        m.ir.with_query_renamings()
-    };
-    claims().any(|e| bound(&resolved, e))
-        && !claims().any(|e| {
-            reaches(&resolved, e, |node| {
-                matches!(node, Expr::Enabled(_) | Expr::Wf { .. } | Expr::Sf { .. })
-            })
-        })
-        && !m
-            .temporals
-            .iter()
-            .any(|a| super::reaches_substitution(m, &m.ir, a.pred.expr))
+/// Whether a predicate the search evaluates, or a temporal claim, reads an
+/// instance substitution. The exported specification writes each one out and
+/// shares what does not change, so the source evaluator cannot bind it.
+fn instanced(m: &dive_model::Model) -> bool {
+    let named = [
+        &m.invariants,
+        &m.implied_actions,
+        &m.temporals,
+        &m.implied_temporals,
+    ];
+    named
+        .into_iter()
+        .flatten()
+        .map(|p| p.pred.expr)
+        .chain(m.init.iter().map(|p| p.pred.expr))
+        .chain(m.next.iter().map(|p| p.expr))
+        .any(|e| super::reaches_substitution(m, &m.ir, e))
 }
 
-/// The one substitution `part` of the claim `root` is read under, when it is
-/// read nowhere else.
-fn substitution(ir: &Ir, root: ExprId, part: ExprId) -> Option<ExprId> {
-    let mut found = None;
-    let mut seen = HashSet::new();
-    let mut exprs = vec![(root, None)];
-    while let Some((e, around)) = exprs.pop() {
-        if !seen.insert((e, around)) {
-            continue;
-        }
-        if e == part {
-            if found.is_some_and(|other| Some(other) != around) {
-                return None;
-            }
-            found = Some(around?);
-        }
+/// Whether evaluating `root` reads a substituted declaration that no
+/// instance `root` itself enters binds: its value depends on the instance
+/// `root` was found under.
+fn reads_enclosing_instance(m: &dive_model::Model, root: ExprId) -> bool {
+    let ir = &m.ir;
+    let mut seen = std::collections::HashSet::new();
+    let mut pending = vec![(root, std::collections::BTreeSet::new())];
+    while let Some((e, bound)) = pending.pop() {
         let node = ir.expr(e);
-        let Expr::Subst { bindings, body } = node else {
-            successors(ir, node, &mut |e| exprs.push((e, around)));
-            continue;
-        };
-        for binding in bindings {
-            if let Arg::Expr { expr, .. } = binding.value {
-                exprs.push((expr, around));
+        let mut defs = Vec::new();
+        match node {
+            Expr::SubstRef { decl, .. } if !bound.contains(decl) => return true,
+            Expr::Def(d) => defs.push(*d),
+            Expr::Let { defs: local, .. } => defs.extend(local.iter().copied()),
+            Expr::Subst { bindings, body } => {
+                let mut inner = bound.clone();
+                for binding in bindings {
+                    inner.insert(binding.decl);
+                    match &binding.value {
+                        Arg::Expr { expr, .. } => pending.push((*expr, bound.clone())),
+                        Arg::Op {
+                            op: OpRef::Subst(decl),
+                            ..
+                        } if !bound.contains(decl) => return true,
+                        Arg::Op {
+                            op: OpRef::Def(d), ..
+                        } => defs.push(*d),
+                        Arg::Op { .. } => {}
+                    }
+                }
+                pending.push((*body, inner));
             }
+            _ => {}
         }
-        if around.is_none() {
-            exprs.push((*body, Some(e)));
-        } else if reaches(ir, *body, |node| std::ptr::eq(node, ir.expr(part))) {
-            // Under two substitutions.
-            return None;
+        if !matches!(node, Expr::Subst { .. }) {
+            for r in node.op_refs() {
+                match r {
+                    OpRef::Subst(decl) if !bound.contains(decl) => return true,
+                    OpRef::Def(d) => defs.push(*d),
+                    _ => {}
+                }
+            }
+            node.for_each_child(|child| pending.push((child, bound.clone())));
+        }
+        for d in defs {
+            let def = ir.def(d);
+            if def.std.is_none()
+                && !(def.params.is_empty() && m.evaluator.is_value_override(d))
+                && seen.insert((d, bound.clone()))
+            {
+                pending.push((def.body, bound.clone()));
+            }
         }
     }
-    found
+    false
 }
 
 pub(super) fn mixed(m: &dive_model::Model, ir: &mut Ir) -> Result<Mixed, ExportError> {
-    let mut mixed = Mixed::default();
-    if m.implied_temporals.is_empty()
-        || (m.implied_inits.is_empty() && !redirected(m) && !substituted(m))
-    {
-        return Ok(mixed);
+    if m.implied_temporals.is_empty() {
+        return Ok(Mixed::default());
     }
+    // The exported specification has the instances written out, and does not
+    // tell which of its questions about enabledness that changed.
+    let merged = super::unknowns::merged(m);
+    let required = !m.implied_inits.is_empty() || redirected(m) || !merged.asked.is_empty();
+    if !required && !instanced(m) {
+        return Ok(Mixed::default());
+    }
+    let mut next = ir.clone();
+    match source_plans(m, &merged, &mut next) {
+        Ok(mut mixed) => {
+            *ir = next;
+            mixed.required = required;
+            Ok(mixed)
+        }
+        Err(error) if required => Err(error),
+        // The exported specification may still be one the binder accepts.
+        Err(_) => Ok(Mixed::default()),
+    }
+}
+
+/// The plans of the temporal claims over the source model, with each atom
+/// found under an instance wrapped in that instance's substitution in `ir`.
+fn source_plans(m: &dive_model::Model, merged: &Merged, ir: &mut Ir) -> Result<Mixed, ExportError> {
+    let mut mixed = Mixed::default();
     let names = m.implied_temporal_action_names();
     if names.len() != m.implied_temporals.len() {
         return Err(super::internal("temporal refinement origins"));
@@ -261,7 +317,7 @@ pub(super) fn mixed(m: &dive_model::Model, ir: &mut Ir) -> Result<Mixed, ExportE
     // Never interpret them under an instance of the property instead.
     if m.temporals
         .iter()
-        .any(|a| super::reaches_substitution(m, &m.ir, a.pred.expr))
+        .any(|a| reads_enclosing_instance(m, a.pred.expr))
     {
         return Err(unsupported("temporal refinement under instance fairness"));
     }
@@ -269,20 +325,21 @@ pub(super) fn mixed(m: &dive_model::Model, ir: &mut Ir) -> Result<Mixed, ExportE
         .iter()
         .zip(m.implied_temporals.iter().map(|p| &p.pred));
     // The plans write each variable of an instance as what it is bound to.
-    mixed.plans = lower(m, claims, &super::unknowns::merged(m))?;
+    let mut instances = Instances::new();
+    mixed.plans = lower(m, claims, merged, &mut instances)?;
     for (property, role) in mixed.plans.iter_mut().zip(&m.implied_temporals) {
         let mut wrappers = std::collections::HashMap::<ExprId, ExprId>::new();
         expressions(property, |expr| {
             if let Some(written) = wrappers.get(expr) {
                 *expr = *written;
-            } else if super::reaches_substitution(m, &m.ir, *expr) {
-                let around = if role.pred.location == role.pred.expr {
-                    substitution(&m.ir, role.pred.expr, *expr)
-                } else {
-                    Some(role.pred.location)
-                };
-                let (next, wrapped) = around
-                    .and_then(|around| ir.with_substitution(around, *expr))
+            } else if reads_enclosing_instance(m, *expr) {
+                let instance = instances
+                    .get(expr)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(role.pred.location);
+                let (next, wrapped) = ir
+                    .with_substitution(instance, *expr)
                     .ok_or_else(|| unsupported("unsupported temporal refinement substitution"))?;
                 *ir = next;
                 wrappers.insert(*expr, wrapped);
@@ -310,16 +367,20 @@ impl Mixed {
         if self.plans.is_empty() {
             return plan(&exported.ir, cfg, binding, cancel);
         }
-        for property in &mut self.plans {
+        let written = self.plans.iter_mut().try_for_each(|property| {
             expressions(property, |expr| {
                 *expr = exported.written.get(expr).copied().unwrap_or(*expr);
                 if super::reaches_substitution(m, &exported.ir, *expr) {
                     return Err(unsupported("unsupported temporal refinement substitution"));
                 }
                 Ok(())
-            })?;
+            })
+        });
+        match written {
+            Ok(()) => Ok(self.plans),
+            Err(error) if self.required => Err(error),
+            Err(_) => plan(&exported.ir, cfg, binding, cancel),
         }
-        Ok(self.plans)
     }
 }
 
@@ -337,7 +398,7 @@ fn plan(
         .iter()
         .filter(|property| names.contains(&property.name))
         .map(|property| (&property.name, &property.pred));
-    lower(&m, claims, &Merged::default())
+    lower(&m, claims, &Merged::default(), &mut Instances::new())
 }
 
 /// What `atom` asks, and of which expression. The planner keeps a written
@@ -363,6 +424,7 @@ fn lower<'a>(
     m: &dive_model::Model,
     claims: impl IntoIterator<Item = (&'a String, &'a dive_model::Pred)>,
     merged: &Merged,
+    instances: &mut Instances,
 ) -> Result<Vec<out::Property>, ExportError> {
     let limits = formula::Limits::default();
     let mut found = Vec::new();
@@ -376,7 +438,15 @@ fn lower<'a>(
             .iter()
             .map(|atom| {
                 let (test, mut expr) = asked(&m.ir, atom);
-                let mut slots = slots(&m.evaluator, &m.ir, &atom.pred.scope)?;
+                let scope = &atom.pred.scope;
+                under(&m.evaluator, scope, expr, instances);
+                match test {
+                    out::Test::Enabled(Some(e))
+                    | out::Test::NegatedEnabled(e)
+                    | out::Test::Nonstuttering(e) => under(&m.evaluator, scope, e, instances),
+                    out::Test::Predicate | out::Test::Enabled(None) => {}
+                }
+                let mut slots = slots(&m.evaluator, &m.ir, scope, instances)?;
                 let exact = |e: &mut ExprId| {
                     if merged.reached(&m.ir, *e) {
                         return Err(unsupported(out::MERGED));
