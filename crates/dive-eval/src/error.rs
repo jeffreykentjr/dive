@@ -274,6 +274,8 @@ enum Refusal {
     /// A stored function: a selected field may be asked for without the
     /// functions stored beside it.
     StoredFunction,
+    /// Not a refusal to retry: see [`EvalError::failing`].
+    Failure,
     /// Any other error.
     Other,
 }
@@ -302,6 +304,8 @@ struct Inner {
     lazy_elements: bool,
     /// See [`EvalError::is_not_enumerable`].
     not_enumerable: bool,
+    /// See [`EvalError::opened_by`].
+    opened: Option<EvalError>,
 }
 
 const ANALYSIS_ONLY: &str = "analysis-only binder has no runtime value";
@@ -328,6 +332,7 @@ impl EvalError {
             receiver: None,
             lazy_elements: false,
             not_enumerable: false,
+            opened: None,
         }))
     }
 
@@ -439,6 +444,33 @@ impl EvalError {
         error.0.lazy_elements = cause.0.lazy_elements;
         error.0.not_enumerable = cause.0.not_enumerable;
         error
+    }
+
+    /// This error of an open comparison, standing for the failure of a later
+    /// conjunct (D-062): no other operand decides past it, as none decides
+    /// past that failure.
+    pub(crate) fn failing(mut self) -> Self {
+        self.0.refusal = Refusal::Failure;
+        self
+    }
+
+    /// This undecided refusal of a result that combines `first` with other
+    /// open comparisons.
+    pub(crate) fn opened_by(mut self, first: Self) -> Self {
+        self.0.opened = Some(first.first_opened());
+        self
+    }
+
+    /// The error of the first open comparison that this error combines, else
+    /// this error.
+    pub(crate) fn first_opened(mut self) -> Self {
+        self.0.opened.take().unwrap_or(self)
+    }
+
+    /// Whether this error stands for a later conjunct's failure
+    /// ([`Self::failing`]).
+    pub(crate) fn is_failing(&self) -> bool {
+        self.0.refusal == Refusal::Failure
     }
 
     /// The original operator and error code retained by native wrapping.

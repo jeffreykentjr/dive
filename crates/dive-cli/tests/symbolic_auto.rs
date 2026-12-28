@@ -623,6 +623,68 @@ fn compiled_refuses_a_finding_that_an_assertion_failure_precedes()
     Ok(())
 }
 
+/// A conjunct that fails after an unspecified one leaves the unspecified
+/// comparison's error, and a contradiction before it is still false (#2571).
+#[test]
+fn a_failure_after_an_unspecified_conjunct_reports_the_comparison()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fail = "Head(<<>>) = 1";
+    for (test, items, code) in [
+        ("fails", ["x = \"a\"", "x < 2", fail], 75),
+        ("fails-next", ["x = \"a\"", fail, "x < 2"], 75),
+        ("fails-false", ["x = \"a\"", fail, "x > 2"], 75),
+        ("two", ["x = TRUE", "x = \"b\"", fail], 75),
+        ("fails-first", [fail, "x = \"a\"", "x < 2"], 255),
+        ("contradiction", ["x = \"a\"", "x # \"a\"", fail], 11),
+        ("false", ["x = \"a\"", "x > 2", fail], 11),
+    ] {
+        let [a, b, c] = items;
+        for (layout, body) in [
+            ("list", format!("\n  /\\ {a}\n  /\\ {b}\n  /\\ {c}")),
+            ("left", format!("(({a}) /\\ ({b})) /\\ ({c})")),
+            ("right", format!("({a}) /\\ (({b}) /\\ ({c}))")),
+        ] {
+            let module = |next: &str, inv: &str| {
+                format!(
+                    "---- MODULE Auto ----\nEXTENDS Integers, Sequences\nVARIABLE x\nInit == x = 0\nTest == {body}\nNext == {next}\nInv == {inv}\n===="
+                )
+            };
+            let name = format!("{test}-{layout}");
+            let next = format!("{body}\n  /\\ x' = x");
+            let next = if layout == "list" {
+                next
+            } else {
+                format!("({body}) /\\ x' = x")
+            };
+            let step = Model::new(&name, &module(&next, "TRUE"), "INIT Init NEXT Next")?;
+            same_as_core(&step.0, "Auto.tla", code)
+                .map_err(|error| format!("{name} step: {error}"))?;
+            // The same conjunction where it is only a value.
+            for (at, inv, holds) in [
+                ("invariant", "Test".to_owned(), 12),
+                ("negated", "~Test".to_owned(), 0),
+                ("enabled", format!("~ENABLED ({next})"), 0),
+            ] {
+                let model = Model::new(
+                    &format!("{name}-{at}"),
+                    &module("x' = x", &inv),
+                    "INIT Init NEXT Next INVARIANT Inv",
+                )?;
+                let expected = match (code, at) {
+                    (11, _) => holds,
+                    // `ENABLED` is not decided where one reading fails.
+                    (75, "enabled") => 3,
+                    // An error in the initial state ends with 75 whatever it is.
+                    _ => 75,
+                };
+                same_as_core(&model.0, "Auto.tla", expected)
+                    .map_err(|error| format!("{name} {at}: {error}"))?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `--type-invariant` selects auto's finite layout and stays out of the Core
 /// fallback, in both spellings.
 /// A state of 46 bits, which auto gives to `compiled`. Its deadlock lies past

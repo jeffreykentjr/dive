@@ -246,6 +246,18 @@ impl Core {
     pub(crate) fn settle_jointly(
         &self,
         error: EvalError,
+        run: impl FnMut() -> Result<Value>,
+    ) -> Result<Value> {
+        self.settle_readings(error, false, run)
+    }
+
+    /// [`Self::settle_jointly`]. With `failed`, `run` met a failure after
+    /// `error`: a value under one reading and an error under another are then
+    /// `error`, where the computation stops.
+    fn settle_readings(
+        &self,
+        error: EvalError,
+        failed: bool,
         mut run: impl FnMut() -> Result<Value>,
     ) -> Result<Value> {
         use dive_value::readings::{Leaf, Outcome, Verdict};
@@ -253,6 +265,7 @@ impl Core {
             return Err(error);
         }
         let mut aborted = false;
+        let mut refused = false;
         let verdict = dive_value::readings::explore(|prefix| {
             crate::eq3::begin_reading(prefix);
             let outcome = match run() {
@@ -262,7 +275,10 @@ impl Core {
                     Outcome::Abort
                 }
                 Err(e) if crate::eq3::is_open(&e) => Outcome::Open,
-                Err(e) => Outcome::Error(Failure(e)),
+                Err(e) => {
+                    refused |= !e.is_eval();
+                    Outcome::Error(Failure(e))
+                }
             };
             let (decisions, realizable, dead, partial, reading) = crate::eq3::end_reading(self.ctx);
             Leaf {
@@ -286,9 +302,34 @@ impl Core {
                 crate::eq3::show(&va, self.ctx),
                 crate::eq3::show(&vb, self.ctx)
             ))),
-            Verdict::Undecided if aborted => Err(error),
-            Verdict::Undecided => Err(crate::eq3::undecided_after(&error)),
+            Verdict::Mixed if failed && !refused && crate::eq3::is_unspecified(&error) => {
+                Err(error)
+            }
+            Verdict::Mixed | Verdict::Undecided if aborted => Err(error),
+            Verdict::Mixed | Verdict::Undecided => Err(crate::eq3::undecided_after(&error)),
         }
+    }
+
+    /// The result of a conjunction whose conjunct failed with `e` after the
+    /// conjuncts in `open`. `run` evaluates the conjunction. It is what every
+    /// reading makes it, `FALSE` for a contradiction before the failure.
+    /// Otherwise it stops with the first open conjunct's error, where TLC
+    /// stops (D-062), and nothing around it decides past that, as nothing
+    /// decides past `e` alone. Core answers the same.
+    pub(crate) fn settle_failure(
+        &self,
+        open: &mut crate::eq3::Open,
+        e: EvalError,
+        run: impl FnMut() -> Result<Value>,
+    ) -> Result<Value> {
+        let Some(first) = open.before_failure(&e) else {
+            return Err(e);
+        };
+        if crate::eq3::reading_active() {
+            return Err(first);
+        }
+        self.settle_readings(first, true, run)
+            .map_err(EvalError::failing)
     }
 
     /// Evaluates `e` and computes a lazy function's value (TLC's implicit
@@ -2098,13 +2139,45 @@ impl Core {
         items: &[ExprId],
         e: ExprId,
     ) -> Result<Ev> {
+        let mut open = crate::eq3::Open::default();
+        match self.junction_operands(env, st, kind, bulleted, items, e, &mut open) {
+            Err(error) if kind == JunctionKind::And => self
+                .settle_failure(&mut open, error, || {
+                    let mut open = crate::eq3::Open::default();
+                    let result =
+                        self.junction_operands(env, st, kind, bulleted, items, e, &mut open);
+                    match result {
+                        Ok(ev) => self.force_fcn(ev),
+                        Err(error) => Err(open.before_failure(&error).unwrap_or(error)),
+                    }
+                })
+                .map(Ev::V),
+            result => result,
+        }
+    }
+
+    /// The operands of [`Self::eval_junction`] in order. After a failure
+    /// `open` holds the open operands before it.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "a junction node's parts with the evaluation context"
+    )]
+    fn junction_operands(
+        self: &Arc<Self>,
+        env: &mut Env,
+        st: &St,
+        kind: JunctionKind,
+        bulleted: bool,
+        items: &[ExprId],
+        e: ExprId,
+        open: &mut crate::eq3::Open,
+    ) -> Result<Ev> {
         let and = kind == JunctionKind::And;
         if bulleted || items.len() != 2 {
             // OPCODE_cl / OPCODE_dl
             let what = if and { "conjunction" } else { "disjunction" };
-            let mut open = crate::eq3::Open::default();
             for &i in items {
-                let b = self.kleene_bool(env, st, i, &mut open, |c, v| {
+                let b = self.kleene_bool(env, st, i, open, |c, v| {
                     EvalError::general(format!(
                         "A non-boolean expression ({}) was used as a formula in a {what}.\n{}",
                         v,
@@ -2115,12 +2188,13 @@ impl Core {
                     return Ok(Ev::V(Value::Bool(!and)));
                 }
             }
-            return open.error().map_or(Ok(Ev::V(Value::Bool(and))), Err);
+            return std::mem::take(open)
+                .error()
+                .map_or(Ok(Ev::V(Value::Bool(and))), Err);
         }
         // OPCODE_land / OPCODE_lor
         let sym = if and { "P /\\ Q" } else { "P \\/ Q" };
-        let mut open = crate::eq3::Open::default();
-        let p = self.kleene_bool(env, st, items[0], &mut open, |c, v| {
+        let p = self.kleene_bool(env, st, items[0], open, |c, v| {
             EvalError::general(format!(
                 "Attempted to evaluate an expression of form {sym} when P was\n{}.\n{}",
                 v,
@@ -2130,7 +2204,7 @@ impl Core {
         if p == Some(!and) {
             return Ok(Ev::V(Value::Bool(!and)));
         }
-        let q = self.kleene_bool(env, st, items[1], &mut open, |c, v| {
+        let q = self.kleene_bool(env, st, items[1], open, |c, v| {
             EvalError::general(format!(
                 "Attempted to evaluate an expression of form {sym} when Q was\n{}.\n{}",
                 v,
@@ -2140,7 +2214,7 @@ impl Core {
         match (p, q) {
             (_, Some(q)) if q != and => Ok(Ev::V(Value::Bool(q))),
             (Some(_), Some(q)) => Ok(Ev::V(Value::Bool(q))),
-            _ => Err(open
+            _ => Err(std::mem::take(open)
                 .error()
                 .unwrap_or_else(|| EvalError::bug("an open junction without an error"))),
         }

@@ -451,9 +451,18 @@ impl Machine {
             let held = self.kleene_try(&mut open, |m| match test {
                 Test::Node(g) => m.holds(code, g, sink),
                 Test::Bool(p) => m.eval_bool(code, p),
-            })?;
-            if held == Some(false) {
-                return Ok(false);
+            });
+            match held {
+                Ok(Some(false)) => return Ok(false),
+                Ok(_) => {}
+                Err(e) => {
+                    return self.settle_failure(
+                        &mut open,
+                        e,
+                        |m| m.all_hold(code, run, sink),
+                        |_, b| shown(b),
+                    );
+                }
             }
         }
         open.error().map_or(Ok(true), Err)
@@ -549,12 +558,21 @@ impl Machine {
                 let mut open = Open::default();
                 for &(gi, _) in items {
                     let held = if kleene {
-                        self.kleene_try(&mut open, |m| m.holds(code, gi, sink))?
+                        self.kleene_try(&mut open, |m| m.holds(code, gi, sink))
                     } else {
-                        Some(self.holds(code, gi, sink)?)
+                        self.holds(code, gi, sink).map(Some)
                     };
-                    if held == Some(false) {
-                        return Ok(false);
+                    match held {
+                        Ok(Some(false)) => return Ok(false),
+                        Ok(_) => {}
+                        Err(e) => {
+                            return self.settle_failure(
+                                &mut open,
+                                e,
+                                |m| m.holds(code, g, sink),
+                                |_, b| shown(b),
+                            );
+                        }
                     }
                 }
                 open.error().map_or(Ok(true), Err)

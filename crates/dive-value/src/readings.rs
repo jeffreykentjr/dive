@@ -120,6 +120,9 @@ pub enum Verdict<T, E> {
     /// Two realizable readings gave different values: each value with its
     /// reading.
     Unspecified((T, String), (T, String)),
+    /// One realizable reading gave a value and another an error: whether the
+    /// judgment has a value depends on the reading.
+    Mixed,
     /// The readings do not settle the judgment.
     Undecided,
 }
@@ -172,11 +175,13 @@ pub fn next_prefix(decisions: &[(bool, bool)]) -> Option<Vec<bool>> {
 /// Combines the runs of a judgment:
 /// - two realizable readings with different values are
 ///   [`Verdict::Unspecified`];
+/// - otherwise, a value under one realizable reading and an error under
+///   another are [`Verdict::Mixed`];
 /// - otherwise, with no partial run, one value under every live reading is
 ///   [`Verdict::Agreed`], and one error under every live reading is
 ///   [`Verdict::Error`];
-/// - anything else, a reading that could not decide, values mixed with
-///   errors, or no live reading at all, is [`Verdict::Undecided`].
+/// - anything else, a reading that could not decide or no live reading at
+///   all, is [`Verdict::Undecided`].
 #[must_use]
 pub fn verdict<T: Clone + PartialEq, E: Clone + PartialEq>(
     leaves: Vec<Leaf<T, E>>,
@@ -194,6 +199,13 @@ pub fn verdict<T: Clone + PartialEq, E: Clone + PartialEq>(
         && let Some(&(b, rb)) = shown.iter().find(|(b, _)| *b != a)
     {
         return Verdict::Unspecified((a.clone(), ra.to_owned()), (b.clone(), rb.to_owned()));
+    }
+    if !shown.is_empty()
+        && live
+            .iter()
+            .any(|l| l.realizable == Realizable::Shown && matches!(l.outcome, Outcome::Error(_)))
+    {
+        return Verdict::Mixed;
     }
     let Some(first) = live.first() else {
         return Verdict::Undecided;
@@ -271,6 +283,14 @@ mod tests {
     }
 
     #[test]
+    fn an_unknown_error_does_not_show_dependence() {
+        let mut b = leaf(Outcome::Error("e"), &[(true, true)]);
+        b.realizable = Realizable::Unknown;
+        let v = verdict(vec![leaf(Outcome::Value(1), &[(false, true)]), b]);
+        assert_eq!(v, Verdict::Undecided);
+    }
+
+    #[test]
     fn a_dead_reading_is_ignored() {
         let mut b = leaf(Outcome::Value(2), &[(true, true)]);
         b.dead = true;
@@ -284,7 +304,7 @@ mod tests {
             leaf(Outcome::Value(1), &[(false, true)]),
             leaf(Outcome::Error("e"), &[(true, true)]),
         ]);
-        assert_eq!(v, Verdict::Undecided);
+        assert_eq!(v, Verdict::Mixed);
         let v = verdict(vec![
             leaf(Outcome::Error("e"), &[(false, true)]),
             leaf(Outcome::Error("e"), &[(true, true)]),

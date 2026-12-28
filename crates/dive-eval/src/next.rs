@@ -938,21 +938,31 @@ impl Gen<'_, '_, '_> {
     /// The strong-Kleene conjunction of `run`.
     fn all_hold(&mut self, run: &[(ExprId, Env)]) -> Result<bool> {
         let mut open = crate::eq3::Open::default();
+        self.holding(run, &mut open).or_else(|error| {
+            let core = self.core;
+            core.settle_failure(&mut open, error, || self.all_hold(run).map(Value::Bool))
+                .map(|held| held == Value::Bool(true))
+        })
+    }
+
+    /// The tests of [`Self::all_hold`] in order. After a failure `open` holds
+    /// the open tests before it.
+    fn holding(&mut self, run: &[(ExprId, Env)], open: &mut crate::eq3::Open) -> Result<bool> {
         for (e, env) in run {
             let held = if self.all_assigned() {
-                match self.kleene_value(*e, env, &mut open)? {
+                match self.kleene_value(*e, env, open)? {
                     Some(Ev::V(Value::Bool(held))) => Some(held),
                     Some(other) => return Err(self.expected_bool(&other, *e)),
                     None => None,
                 }
             } else {
-                self.kleene_test(*e, env, &mut open)?
+                self.kleene_test(*e, env, open)?
             };
             if held == Some(false) {
                 return Ok(false);
             }
         }
-        open.error().map_or(Ok(true), Err)
+        std::mem::take(open).error().map_or(Ok(true), Err)
     }
 
     /// [`Self::cont`] without its rule for open tests.
@@ -1167,8 +1177,16 @@ impl Gen<'_, '_, '_> {
             } => {
                 let mut open = crate::eq3::Open::default();
                 for &i in items {
-                    if self.kleene_test(i, env, &mut open)? == Some(false) {
-                        return Ok(false);
+                    match self.kleene_test(i, env, &mut open) {
+                        Ok(Some(false)) => return Ok(false),
+                        Ok(_) => {}
+                        Err(error) => {
+                            return core
+                                .settle_failure(&mut open, error, || {
+                                    self.test_inner(e, env).map(Value::Bool)
+                                })
+                                .map(|held| held == Value::Bool(true));
+                        }
                     }
                 }
                 open.error().map_or(Ok(true), Err)
