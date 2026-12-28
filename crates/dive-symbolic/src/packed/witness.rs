@@ -10,6 +10,7 @@
 //!
 //! Ported from `witness` of `scripts/symbolic/packed_worker.rs.in`.
 
+use super::checked::Checks;
 use super::permutation;
 use super::program::{Action, Program};
 use super::search::{Seen, out_of_memory, push, rank_missing};
@@ -22,6 +23,56 @@ pub const NOT_REPRODUCED: &str = "compiled witness search did not reproduce its 
 
 /// Parents expanded between two polls of the cancel hook.
 const CHUNK: usize = 1024;
+
+/// What the last row of a path shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// It fails an invariant.
+    Invariant,
+    /// It is an initial row that fails an implied initial predicate.
+    Initial,
+    /// The step to it breaks an action property.
+    Step,
+    /// It has no successor.
+    Deadlock,
+}
+
+/// The first path of `depth` rows to a finding of the kind `target`, and the
+/// position of the property it breaks.
+pub(super) fn find(
+    program: &Program,
+    checks: &Checks,
+    depth: usize,
+    target: Target,
+    limits: &Limits,
+) -> Result<(Vec<u64>, usize), Error> {
+    let shows = |row: u64| match target {
+        Target::Invariant => program.failed_property(row),
+        Target::Initial => checks
+            .initial
+            .iter()
+            .find(|property| !property.dag.holds(property.holds, row))
+            .map(|property| property.index),
+        Target::Step => None,
+        Target::Deadlock => {
+            let mut enabled = false;
+            program.successors(row, |_| enabled = true);
+            (program.admits(row) && !enabled).then_some(0)
+        }
+    };
+    let breaks = |row: u64| {
+        checks.breaking.iter().find_map(|(property, action)| {
+            let next = action.successor(row, program.word)?;
+            Some((next, *property))
+        })
+    };
+    let step: Option<&Breaks<'_>> = (target == Target::Step).then_some(&breaks);
+    search(program, &checks.permutations, depth, &shows, step, limits)
+}
+
+/// A step from a row that breaks an action property: the row it leads to and
+/// the property.
+type Breaks<'a> = dyn Fn(u64) -> Option<(u64, usize)> + 'a;
 
 /// The parent of an initial row.
 const ROOT: usize = usize::MAX;
@@ -86,6 +137,21 @@ pub(super) fn with_permutations(
     property: usize,
     limits: &Limits,
 ) -> Result<Vec<u64>, Error> {
+    let shows = |row| (program.failed_property(row) == Some(property)).then_some(property);
+    let (rows, _) = search(program, permutations, depth, &shows, None, limits)?;
+    Ok(rows)
+}
+
+/// The first path of `depth` rows whose last one `shows` a finding, or whose
+/// last step is one that `step` gives.
+fn search(
+    program: &Program,
+    permutations: &[Action],
+    depth: usize,
+    shows: &dyn Fn(u64) -> Option<usize>,
+    step: Option<&Breaks<'_>>,
+    limits: &Limits,
+) -> Result<(Vec<u64>, usize), Error> {
     // The pass visits no row the search did not, so the search's row limit
     // already bounds it.
     let seen = Seen::new(program, u64::MAX).map_err(|_| out_of_memory())?;
@@ -99,7 +165,7 @@ pub(super) fn with_permutations(
             seen: &seen,
             nodes: &mut nodes,
             terminal: layer == depth,
-            property,
+            shows,
         };
         let found = if layer == 1 {
             visit.layer(program.initials.iter().map(|&row| (row, ROOT)))?
@@ -115,6 +181,15 @@ pub(super) fn with_permutations(
                         "a packed witness parent is outside the visited rows".to_owned(),
                     ));
                 };
+                if layer == depth
+                    && let Some(step) = step
+                {
+                    if let Some((next, property)) = step(row) {
+                        found = Some((next, parent, property));
+                        break;
+                    }
+                    continue;
+                }
                 let mut failure = Ok(());
                 program.successors(row, |next| {
                     if failure.is_ok() {
@@ -129,8 +204,8 @@ pub(super) fn with_permutations(
             }
             found
         };
-        if let Some((row, parent)) = found {
-            return path(&nodes, row, parent);
+        if let Some((row, parent, property)) = found {
+            return Ok((path(&nodes, row, parent)?, property));
         }
         start = end;
         end = nodes.len();
@@ -149,20 +224,20 @@ struct Visit<'a> {
     seen: &'a Seen,
     nodes: &'a mut Vec<(u64, usize)>,
     terminal: bool,
-    property: usize,
+    shows: &'a dyn Fn(u64) -> Option<usize>,
 }
 
 impl Visit<'_> {
     /// Visits `rows` with their parents: on the last layer, the first that
-    /// fails the invariant; before it, admits each new orbit.
+    /// shows the finding; before it, admits each new orbit.
     fn layer(
         &mut self,
         rows: impl IntoIterator<Item = (u64, usize)>,
-    ) -> Result<Option<(u64, usize)>, Error> {
+    ) -> Result<Option<(u64, usize, usize)>, Error> {
         for (row, parent) in rows {
             if self.terminal {
-                if self.program.failed_property(row) == Some(self.property) {
-                    return Ok(Some((row, parent)));
+                if let Some(property) = (self.shows)(row) {
+                    return Ok(Some((row, parent, property)));
                 }
                 continue;
             }

@@ -42,10 +42,11 @@ use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use super::checked::{self, CheckedProgram, Failure};
+use super::graph::{Layer, Reached};
 use super::lower::WeightedProgram;
 use super::mask;
 use super::permutation;
-use super::program::{Action, Program};
+use super::program::{Action, Program, Property};
 use super::rank::RANK_MISSING;
 use crate::error::{Error, LayoutExit, StopReason};
 use crate::limits::Limits;
@@ -137,6 +138,24 @@ pub enum Outcome {
         /// The depth of a deadlocked state, if any.
         deadlock: Option<u64>,
     },
+    /// The first layer with a finding, when an implied initial predicate or
+    /// action property is among them.
+    Property(PropertyFinding),
+}
+
+/// The findings of a layer that breaks a configured property.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PropertyFinding {
+    /// The implied initial predicates an initial state breaks, by their
+    /// position in the model's `init_properties`. Its depth is 1.
+    pub initial: Option<Failed>,
+    /// The action properties a step breaks, by their position in the
+    /// document's `step_properties`, and the depth of the step's target.
+    pub step: Option<Violation>,
+    /// The invariant violation of the same layer, if any.
+    pub invariant: Option<Violation>,
+    /// The depth of a deadlocked state, if any.
+    pub deadlock: Option<u64>,
 }
 
 impl Outcome {
@@ -184,6 +203,15 @@ impl Outcome {
                 )
                 .insert("deadlock_depth", deadlock.unwrap_or(0))
                 .insert("property_index", property);
+            }
+            Self::Property(found) => {
+                row.insert("initial_depth", u64::from(found.initial.is_some()))
+                    .insert("step_depth", found.step.map_or(0, |step| step.depth))
+                    .insert(
+                        "invariant_depth",
+                        found.invariant.map_or(0, |violation| violation.depth),
+                    )
+                    .insert("deadlock_depth", found.deadlock.unwrap_or(0));
             }
         }
         row
@@ -334,6 +362,18 @@ struct RowChecks<'a> {
     permutations: &'a [Action],
     invariant: &'a [Failure],
     action: &'a [Failure],
+    /// Implied initial predicates.
+    initial: &'a [Property],
+    /// Per action property, that no step from the row breaks it.
+    unbroken: &'a [Property],
+}
+
+/// The positions of the `properties` that `row` fails.
+fn failing(properties: &[Property], row: u64) -> impl Iterator<Item = usize> {
+    properties
+        .iter()
+        .filter(move |property| !property.dag.holds(property.holds, row))
+        .map(|property| property.index)
 }
 
 /// One part of a layer: the worker's `Search`.
@@ -346,6 +386,8 @@ struct Wave<'a> {
     // Narrow only when reporting counts, after errors and findings.
     generated: u128,
     invariant: Option<Failed>,
+    initial: Option<Failed>,
+    broken: Option<Failed>,
     deadlock: bool,
     rank_error: bool,
     /// Whether an expanded row leaves the layout.
@@ -361,6 +403,8 @@ impl<'a> Wave<'a> {
             next,
             generated: 0,
             invariant: None,
+            initial: None,
+            broken: None,
             deadlock: false,
             rank_error: false,
             left: false,
@@ -372,6 +416,11 @@ impl<'a> Wave<'a> {
         // it is subsequently excluded by the constraint.
         checked::check(self.checks.invariant, row, self.checks.depth + 1)?;
         self.generated += u128::from(weight);
+        if self.checks.depth == 0 {
+            // TLC reads these on every initial state, excluded or not.
+            let failed = failing(self.checks.initial, row).next();
+            self.initial = Failed::merge(self.initial, failed.map(Failed::One));
+        }
         if !self.program.admits(row) {
             // As TLC: the invariants are checked, and nothing else is done.
             let failure = self.program.failed_property(row);
@@ -401,6 +450,9 @@ impl<'a> Wave<'a> {
         if self.program.leaves(row) {
             self.left = true;
             return Ok(());
+        }
+        for property in failing(self.checks.unbroken, row) {
+            self.broken = Failed::merge(self.broken, Some(Failed::One(property)));
         }
         let before = self.generated;
         if self.checks.steps.is_empty() {
@@ -450,6 +502,7 @@ impl<'a> Wave<'a> {
     fn absorb(&mut self, mut other: Self) -> Result<(), Error> {
         self.generated += other.generated;
         self.invariant = Failed::merge(self.invariant, other.invariant);
+        self.broken = Failed::merge(self.broken, other.broken);
         self.deadlock |= other.deadlock;
         self.rank_error |= other.rank_error;
         self.left |= other.left;
@@ -612,7 +665,8 @@ pub fn search_within(
     rows: u64,
     limits: &Limits,
 ) -> Result<Outcome, Error> {
-    search_inner(program, RowChecks::default(), workers, rows, limits)
+    let (found, _) = search_inner(program, RowChecks::default(), workers, rows, limits)?;
+    Ok(found)
 }
 
 impl WeightedProgram {
@@ -628,7 +682,8 @@ impl WeightedProgram {
             weights: &self.weights,
             ..RowChecks::default()
         };
-        search_inner(&self.program, checks, workers, rows, limits)
+        let (found, _) = search_inner(&self.program, checks, workers, rows, limits)?;
+        Ok(found)
     }
 }
 
@@ -640,12 +695,39 @@ impl CheckedProgram {
     /// As [`WeightedProgram::search_within`], also refusing a reached
     /// partial operator with its evaluation error.
     pub fn search_within(&self, workers: u8, rows: u64, limits: &Limits) -> Result<Outcome, Error> {
+        let (found, _) = self.search_graph(workers, rows, limits)?;
+        Ok(found)
+    }
+
+    /// [`Self::search_within`], keeping the states of a search that found
+    /// nothing for the temporal properties
+    /// ([`Explicit`](crate::temporal::Explicit)).
+    ///
+    /// # Errors
+    /// As [`Self::search_within`].
+    ///
+    /// ```
+    /// # use dive_symbolic::{Error, model::Cx, packed::checked::CheckedProgram};
+    /// # fn run(cx: &mut Cx<'_>) -> Result<(), Error> {
+    /// let program = CheckedProgram::lower(cx)?;
+    /// let (outcome, reached) = program.search_graph(1, 100_000, cx.limits)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn search_graph(
+        &self,
+        workers: u8,
+        rows: u64,
+        limits: &Limits,
+    ) -> Result<(Outcome, Option<Reached>), Error> {
         let checks = RowChecks {
             depth: 0,
             weights: &self.weighted.weights,
             permutations: &self.checks.permutations,
             invariant: &self.checks.invariant,
             action: &self.checks.action,
+            initial: &self.checks.initial,
+            unbroken: &self.checks.unbroken,
             ..RowChecks::default()
         };
         search_inner(&self.weighted.program, checks, workers, rows, limits)
@@ -658,7 +740,7 @@ fn search_inner(
     workers: u8,
     rows: u64,
     limits: &Limits,
-) -> Result<Outcome, Error> {
+) -> Result<(Outcome, Option<Reached>), Error> {
     let workers = usize::from(workers.clamp(1, MAX_WORKERS));
     let seen = Seen::new(program, rows)?;
     limits.check()?;
@@ -675,15 +757,17 @@ fn search_inner(
     if wave.rank_error {
         return Err(rank_missing());
     }
-    if let Some(failed) = wave.invariant {
-        return Ok(Outcome::Finding {
-            invariant: Some(Violation { depth: 1, failed }),
-            deadlock: None,
-        });
+    let invariant = wave.invariant.map(|failed| Violation { depth: 1, failed });
+    if let Some(found) = finding(wave.initial, None, invariant, None) {
+        return Ok((found, None));
     }
     let mut current = wave.next;
     let mut generated = u128::from(program.initial_generated);
     let mut distinct = count(current.len());
+    let mut layers = vec![Layer {
+        distinct,
+        generated,
+    }];
     let mut spare = Vec::new();
     let mut depth = 0_u64;
     let mut used = 1_usize;
@@ -715,22 +799,32 @@ fn search_inner(
         if wave.rank_error {
             return Err(rank_missing());
         }
-        if wave.invariant.is_some() || wave.deadlock {
-            return Ok(Outcome::Finding {
-                invariant: wave.invariant.map(|failed| Violation {
-                    depth: depth + 1,
-                    failed,
-                }),
-                deadlock: wave.deadlock.then_some(depth),
-            });
+        let next = |failed| Violation {
+            depth: depth + 1,
+            failed,
+        };
+        if let Some(found) = finding(
+            None,
+            wave.broken.map(next),
+            wave.invariant.map(next),
+            wave.deadlock.then_some(depth),
+        ) {
+            return Ok((found, None));
         }
         generated += wave.generated;
         distinct += count(wave.next.len());
+        push(
+            &mut layers,
+            Layer {
+                distinct: count(wave.next.len()),
+                generated: wave.generated,
+            },
+        )?;
         current.clear();
         spare = current;
         current = wave.next;
     }
-    Ok(Outcome::Success(Counts {
+    let counts = Counts {
         generated: u64::try_from(generated).map_err(|_| {
             Error::Stopped(StopReason::Budget(
                 "compiled generated count exceeds 64 bits".to_owned(),
@@ -741,7 +835,29 @@ fn search_inner(
         depth: depth.max(u64::from(!program.initials.is_empty())),
         initial_generated: program.initial_generated,
         workers_used: count(used),
-    }))
+    };
+    Ok((Outcome::Success(counts), Some(Reached { seen, layers })))
+}
+
+/// The outcome of a layer with these findings, if there are any.
+fn finding(
+    initial: Option<Failed>,
+    step: Option<Violation>,
+    invariant: Option<Violation>,
+    deadlock: Option<u64>,
+) -> Option<Outcome> {
+    if initial.is_some() || step.is_some() {
+        return Some(Outcome::Property(PropertyFinding {
+            initial,
+            step,
+            invariant,
+            deadlock,
+        }));
+    }
+    (invariant.is_some() || deadlock.is_some()).then_some(Outcome::Finding {
+        invariant,
+        deadlock,
+    })
 }
 
 fn count(n: usize) -> u64 {

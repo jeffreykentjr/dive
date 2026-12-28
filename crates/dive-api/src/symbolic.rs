@@ -1421,10 +1421,12 @@ pub(in crate::symbolic) struct Applies {
     /// It is the exhaustive symbolic search or `symbolic-path`, which alone
     /// apply an `ACTION_CONSTRAINT`.
     pub(in crate::symbolic) action_constraints: bool,
-    /// It is one of those two, which check action properties.
+    /// It is one of those two or the compiled search, which check action
+    /// properties.
     pub(in crate::symbolic) action_properties: bool,
-    /// It is the exhaustive symbolic search, or a `symbolic-path` check within
-    /// its bound: those two check temporal properties.
+    /// It is the exhaustive symbolic search, the compiled search or a
+    /// `symbolic-path` check within its bound: those check temporal
+    /// properties.
     pub(in crate::symbolic) temporal: bool,
 }
 

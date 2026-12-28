@@ -1,0 +1,383 @@
+//! Temporal properties in the `compiled` strategy, against the pinned TLC's
+//! goldens.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test setup and assertions"
+)]
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use dive_api::ExitConvention;
+use dive_api::symbolic::{self, CheckRequest, ExitStatus, Json, Outcome, Row, Status, Strategy};
+use serde_json::Value;
+
+fn repository(path: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(path)
+}
+
+/// Every golden of `corpus`: its model, as `Folder/Config`, and its result.
+fn goldens(corpus: &str) -> Vec<(String, Value)> {
+    let root = repository(&format!(
+        "conformance/golden/tlc-2026.10.06.014338/{corpus}/specifications"
+    ));
+    let mut found = Vec::new();
+    for folder in std::fs::read_dir(root).unwrap() {
+        let folder = folder.unwrap();
+        for file in std::fs::read_dir(folder.path()).unwrap() {
+            let file = file.unwrap();
+            let name = file.file_name().into_string().unwrap();
+            if let Some(config) = name.strip_suffix(".cfg.json") {
+                let golden = std::fs::read_to_string(file.path()).unwrap();
+                let golden: Value = serde_json::from_str(&golden).unwrap();
+                let folder = folder.file_name().into_string().unwrap();
+                found.push((format!("{folder}/{config}"), golden["result"].clone()));
+            }
+        }
+    }
+    found.sort_by(|left, right| left.0.cmp(&right.0));
+    assert!(!found.is_empty(), "{corpus}");
+    found
+}
+
+fn request(corpus: &str, model: &str, workers: u8) -> CheckRequest {
+    let (folder, config) = model.split_once('/').unwrap();
+    let directory = repository(&format!(
+        "conformance/corpus/{corpus}/specifications/{folder}"
+    ));
+    CheckRequest::new(
+        directory.join(format!("{folder}.tla")),
+        directory.join(format!("{config}.cfg")),
+        Strategy::compiled(workers),
+    )
+}
+
+/// The one row of `request`, its status and its exit code under TLC's
+/// convention.
+fn run(request: &CheckRequest) -> (Row, Status, u64) {
+    let mut rows: Vec<Row> = Vec::new();
+    let mut exit = ExitStatus::default();
+    let outcome = symbolic::check(request, &mut |row| {
+        exit.observe(row);
+        rows.push(row.clone());
+    })
+    .unwrap();
+    let row = rows.pop().expect("a row");
+    let Outcome::Done(status) = outcome else {
+        panic!("{outcome:?} {row:?}");
+    };
+    let code = u64::from(exit.code(status, ExitConvention::Tlc));
+    (row, status, code)
+}
+
+fn text<'a>(row: &'a Row, key: &str) -> Option<&'a str> {
+    row.get(key).and_then(Json::as_str)
+}
+
+fn number(row: &Row, key: &str) -> Option<u64> {
+    u64::try_from(row.get(key)?.as_int()?).ok()
+}
+
+/// The properties the row's trace names.
+fn named(row: &Row) -> BTreeSet<String> {
+    let trace = row.get("trace");
+    match trace.and_then(|trace| trace.get("properties")) {
+        Some(Json::Array(names)) => names
+            .iter()
+            .filter_map(Json::as_str)
+            .map(str::to_owned)
+            .collect(),
+        _ => BTreeSet::new(),
+    }
+}
+
+/// Compares every model of `corpus` with its golden, except those `refused`,
+/// which must be refused with the given words.
+fn agrees(corpus: &str, refused: &[(&str, &str)]) {
+    let mut seen = 0;
+    for (model, expected) in goldens(corpus) {
+        let (row, status, code) = run(&request(corpus, &model, 1));
+        if let Some((_, words)) = refused.iter().find(|(name, _)| *name == model) {
+            seen += 1;
+            assert_eq!(status, Status::Unsupported, "{model}: {row:?}");
+            let reason = text(&row, "reason").unwrap_or_default();
+            assert!(reason.contains(words), "{model}: {reason}");
+            continue;
+        }
+        assert_eq!(
+            Some(code),
+            expected["exit_code"].as_u64(),
+            "{model}: {row:?}"
+        );
+        // The golden's word for a violated invariant or initial predicate.
+        let verdict = match text(&row, "verdict") {
+            Some("invariant-violation" | "property-violation") => Some("safety-violation"),
+            verdict => verdict,
+        };
+        assert_eq!(verdict, expected["verdict"].as_str(), "{model}: {row:?}");
+        if matches!(
+            text(&row, "verdict"),
+            Some("success" | "liveness-violation")
+        ) {
+            for (field, name) in [
+                ("distinct", "distinct_states"),
+                ("generated", "states_generated"),
+                ("depth", "depth"),
+            ] {
+                assert_eq!(
+                    number(&row, field),
+                    expected["counts"][name].as_u64(),
+                    "{model} {field}: {row:?}"
+                );
+            }
+        }
+        if status == Status::Violation {
+            assert_eq!(
+                row.get("trace_validated"),
+                Some(&Json::from(true)),
+                "{model}: {row:?}"
+            );
+        }
+    }
+    assert_eq!(seen, refused.len(), "every refused model is in {corpus}");
+}
+
+#[test]
+fn each_form_holds_and_fails_as_in_tlc() {
+    agrees(
+        "compiled-temporal",
+        &[
+            (
+                "Refused/RefusedSymmetry",
+                "admits safety invariants and deadlock only",
+            ),
+            ("Refused/RefusedActionConstraint", "ACTION_CONSTRAINT"),
+            ("Refused/RefusedView", "temporal or implied obligations"),
+            ("Refused/RefusedEnabled", "incomplete state assignment"),
+        ],
+    );
+}
+
+#[test]
+fn the_symbolic_searchs_models_agree_with_tlc() {
+    agrees("symbolic-temporal", &[("PartialAtom/PartialAtom", "")]);
+    agrees(
+        "symbolic-refinement",
+        &[("RefineRejectedStep/RefineRejectedStep", "ACTION_CONSTRAINT")],
+    );
+}
+
+/// The word of a finite refutation ends the check with exit 12, and its
+/// counts are those of the layers TLC has searched.
+#[test]
+fn a_finite_refutation_ends_the_check_as_in_tlc() {
+    for (model, expected) in goldens("temporal-finite-prefix") {
+        if expected["verdict"] != "liveness-violation" {
+            continue;
+        }
+        let (row, _, code) = run(&request("temporal-finite-prefix", &model, 1));
+        assert_eq!(
+            Some(code),
+            expected["exit_code"].as_u64(),
+            "{model}: {row:?}"
+        );
+        for (field, name) in [
+            ("distinct", "distinct_states"),
+            ("generated", "states_generated"),
+            ("depth", "depth"),
+        ] {
+            assert_eq!(
+                number(&row, field),
+                expected["counts"][name].as_u64(),
+                "{model} {field}: {row:?}"
+            );
+        }
+        let kind = row.get("ending").and_then(|ending| ending.get("kind"));
+        assert_eq!(
+            kind.and_then(Json::as_str) == Some("bad-prefix"),
+            code == 12,
+            "{model}: {row:?}"
+        );
+    }
+}
+
+/// The word stutters in the initial state and violates two of the four
+/// properties. TLC's stutters one step later and violates two others.
+#[test]
+fn a_word_names_every_property_it_violates() {
+    let (row, _, _) = run(&request("compiled-temporal", "Names/NamesFails", 1));
+    let names: Vec<String> = named(&row).into_iter().collect();
+    let kind = row.get("ending").and_then(|ending| ending.get("kind"));
+    assert_eq!(kind.and_then(Json::as_str), Some("stuttering"), "{row:?}");
+    assert_eq!(names, ["One", "Two"], "{row:?}");
+}
+
+/// One step breaks two action properties. The first configured one names the
+/// violation, as in TLC.
+#[test]
+fn a_step_that_breaks_two_properties_is_named_by_the_first() {
+    let directory = std::env::temp_dir().join(format!("dive-compiled-two-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let module = |name: &str, next: &str, rest: &str| {
+        let text = format!(
+            r"---- MODULE {name} ----
+EXTENDS Integers
+VARIABLES x, f
+vars == <<x, f>>
+Keys == 1..1
+TypeInvariant == x \in 0..1 /\ f \in [Keys -> 0..1]
+Init == x = 0 /\ f = [k \in Keys |-> 0]
+Set(i) == (x = 1 \/ \E k \in Keys : f[k] = 1) /\ x' = x /\ f' = [f EXCEPT ![i] = 1]
+First(i) == x < 1 /\ x' = x /\ f' = [f EXCEPT ![i] = 1]
+Rest == ((\A k \in Keys : f[k] = 1) \/ x = 1) /\ x' = x /\ f' = f
+Next == {next}
+Spec == Init /\ [][Next]_vars
+{rest}
+====
+"
+        );
+        let path = directory.join(format!("{name}.tla"));
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    module("High", r"(\E i \in Keys : Set(i)) \/ Rest", "");
+    let main = module(
+        "Main",
+        r"(\E i \in Keys : Set(i)) \/ (\E i \in Keys : First(i)) \/ Rest",
+        "High == INSTANCE High\nAbove == High!Spec\nQuiet == [][Rest]_vars",
+    );
+    let config = directory.join("Main.cfg");
+    for (order, name) in [
+        (
+            "Above Quiet",
+            "line 12, col 17 to line 12, col 29 of module High",
+        ),
+        ("Quiet Above", "Quiet"),
+    ] {
+        std::fs::write(
+            &config,
+            format!(
+                "SPECIFICATION Spec\nINVARIANT TypeInvariant\nPROPERTIES {order}\nCHECK_DEADLOCK FALSE\n"
+            ),
+        )
+        .unwrap();
+        let (row, _, code) = run(&CheckRequest::new(
+            main.clone(),
+            config.clone(),
+            Strategy::compiled(1),
+        ));
+        assert_eq!(code, 13, "{row:?}");
+        let named = row.get("ending").and_then(|ending| ending.get("name"));
+        assert_eq!(named.and_then(Json::as_str), Some(name), "{row:?}");
+        assert_eq!(
+            row.get("trace_validated"),
+            Some(&Json::from(true)),
+            "{row:?}"
+        );
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// The first cycle the search closes is the deepest state of a long chain.
+/// The reported word stutters in the initial state instead.
+#[test]
+fn a_deep_graph_has_a_short_counterexample() {
+    let directory = std::env::temp_dir().join(format!("dive-compiled-deep-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let (module, config) = (directory.join("Deep.tla"), directory.join("Deep.cfg"));
+    std::fs::write(
+        &module,
+        r"---- MODULE Deep ----
+EXTENDS Integers
+VARIABLES x, y
+TypeInvariant == x \in 0..255 /\ y \in 0..255
+Init == x = 0 /\ y = 0
+Next == \/ x < 255 /\ x' = x + 1 /\ y' = y
+        \/ x = 255 /\ y < 255 /\ x' = 0 /\ y' = y + 1
+Spec == Init /\ [][Next]_<<x, y>>
+Arrives == <>(x = 255 /\ y = 255)
+====
+",
+    )
+    .unwrap();
+    std::fs::write(
+        &config,
+        "SPECIFICATION Spec\nINVARIANT TypeInvariant\nPROPERTY Arrives\nCHECK_DEADLOCK FALSE\n",
+    )
+    .unwrap();
+    let (row, _, code) = run(&CheckRequest::new(module, config, Strategy::compiled(1)));
+    assert_eq!(code, 13, "{row:?}");
+    assert_eq!(number(&row, "distinct"), Some(65_536));
+    let states = row.get("trace").and_then(|trace| trace.get("states"));
+    assert!(
+        matches!(states, Some(Json::Array(states)) if states.len() == 1),
+        "{:?}",
+        row.get("ending")
+    );
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// The graph is the same at every worker count, and so is the word.
+#[test]
+fn eight_workers_give_the_same_answer() {
+    for model in [
+        "Wide/WideFails",
+        "Wide/WideHolds",
+        "TwoStrong/TwoStrongFails",
+    ] {
+        let (one, _, code) = run(&request("compiled-temporal", model, 1));
+        let (eight, _, again) = run(&request("compiled-temporal", model, 8));
+        assert_eq!(code, again, "{model}");
+        for key in ["verdict", "distinct", "generated", "ending", "trace"] {
+            assert_eq!(one.get(key), eight.get(key), "{model} {key}");
+        }
+    }
+}
+
+/// A search or a temporal pass that is stopped never says that a property
+/// holds.
+#[test]
+fn a_stopped_check_does_not_hold() {
+    let mut limited = request("compiled-temporal", "Wide/WideHolds", 1);
+    limited.budget.time_limit = Some(Duration::ZERO);
+    assert_eq!(run(&limited).1, Status::Stopped);
+
+    // Room for the search's 73 rows of 32 bytes in half the budget, and none
+    // for the product.
+    let directory = std::env::temp_dir().join(format!("dive-compiled-stop-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let module = directory.join("Large.tla");
+    let config = directory.join("Large.cfg");
+    std::fs::write(
+        &module,
+        r"---- MODULE Large ----
+EXTENDS Integers
+VARIABLES x, y
+vars == <<x, y>>
+TypeInvariant == x \in 0..4095 /\ y \in 0..1023
+Init == x \in 0..4095 /\ y = 0
+Next == y' = (y + 1) % 1024 /\ x' = x
+Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
+Often == \A k \in 1..6 : []<>(y = k) \/ <>[](x = k)
+====
+",
+    )
+    .unwrap();
+    std::fs::write(
+        &config,
+        "SPECIFICATION Spec\nINVARIANT TypeInvariant\nPROPERTY Often\nCHECK_DEADLOCK FALSE\n",
+    )
+    .unwrap();
+    let mut small = CheckRequest::new(module, config, Strategy::compiled(1));
+    // The bitset takes 512 KiB; the product of 2^22 states needs 16 MiB.
+    small.budget.max_memory = Some(16 << 20);
+    let (row, status, _) = run(&small);
+    assert_eq!(status, Status::Stopped, "{row:?}");
+    std::fs::remove_dir_all(directory).unwrap();
+}

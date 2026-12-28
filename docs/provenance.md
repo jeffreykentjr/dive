@@ -2845,6 +2845,14 @@ follows the observable comparison order of `TLC.SortSeq`, also implemented
 in `crates/dive-core/src/stdlib/higher.rs`. A decision diagram tracks which
 states still need to compare the inserted element with its predecessor.
 
+The temporal search over packed states (`crates/dive-symbolic/src/packed/cycle.rs`)
+finds components with one integer per vertex as in D. J. Pearce, "A
+space-efficient algorithm for finding strongly connected components",
+Information Processing Letters 116 (2016), written iteratively from the
+paper's description. It decides `SF` conditions by decomposing a component
+again without the edges of a condition that never recurs in it (Emerson and
+Lei, "Modalities for model checking", 1987). It ports no TLC code.
+
 ### Finite-role orbit proofs
 
 The orbit proof in `crates/dive-symbolic/src/orbit.rs` ports

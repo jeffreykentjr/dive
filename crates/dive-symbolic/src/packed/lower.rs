@@ -134,16 +134,40 @@ pub fn may_leave(cx: &mut Cx<'_>) -> Result<bool, Error> {
 
 /// The packed positions of a model and the running node count: the state
 /// of the Python generator's `Rust` object.
-pub(super) struct Lowering {
+pub(crate) struct Lowering {
     /// The packed position of each model bit, by bit.
     positions: Vec<Option<u32>>,
     /// The word size.
     word: u32,
     /// Decision nodes emitted so far.
     total: usize,
+    /// The most it may emit, and the refusal past them.
+    limit: (usize, &'static str),
 }
 
+/// The refusal past [`NODE_LIMIT`].
+const TOO_MANY_NODES: &str = "generated decision DAG exceeds 8192 nodes";
+
 impl Lowering {
+    /// A lowering of more predicates on the rows of `program`, with a node
+    /// `limit` of its own.
+    pub(crate) fn over(program: &Program, limit: (usize, &'static str)) -> Result<Self, Error> {
+        let mut positions = Vec::new();
+        for (position, bit) in (0_u32..).zip(&program.bits) {
+            let index = usize::try_from(bit.0).map_err(|_| too_many_bits())?;
+            if positions.len() <= index {
+                positions.resize(index + 1, None);
+            }
+            positions[index] = Some(position);
+        }
+        Ok(Self {
+            positions,
+            word: program.word,
+            total: 0,
+            limit,
+        })
+    }
+
     /// The packed position of `bit`.
     fn position(&self, bit: Bit) -> Result<u32, Error> {
         usize::try_from(bit.0)
@@ -166,7 +190,7 @@ impl Lowering {
     /// `Rust.edge`: the edge of `f` in `dag`, adding the nodes it needs.
     /// The walk descends one level per call (and one more for a
     /// complement), so it is at most twice the 63 state bits deep.
-    fn edge(
+    pub(crate) fn edge(
         &mut self,
         manager: &mut Manager,
         f: &Bdd,
@@ -210,10 +234,7 @@ impl Lowering {
             high,
         });
         self.total += 1;
-        require(
-            self.total <= NODE_LIMIT,
-            "generated decision DAG exceeds 8192 nodes",
-        )?;
+        require(self.total <= self.limit.0, self.limit.1)?;
         Ok(Edge::Node {
             index,
             negated: false,
@@ -235,9 +256,13 @@ impl Lowering {
         checks: Option<&mut Checks>,
     ) -> Result<(), Error> {
         let Some(checks) = checks else {
-            return require(
+            require(
                 group.is_none(),
                 "value permutations need a checked packed search",
+            )?;
+            return require(
+                model.init_properties.is_empty() && model.step_violations.is_empty(),
+                "properties need a checked packed search",
             );
         };
         if let Some(group) = group {
@@ -253,6 +278,24 @@ impl Lowering {
         }
         checks.invariant = self.failures(manager, &model.invariant_partials)?;
         checks.action = self.failures(manager, &model.action_partials)?;
+        checks.initial = self.properties(manager, &model.init_properties)?;
+        let mut breaking: BTreeMap<usize, Bdd> = BTreeMap::new();
+        for step in &model.step_violations {
+            let action = self.action(manager, &step.guard, &step.effect)?;
+            checks.breaking.push((step.property, action));
+            let guard = match breaking.get(&step.property) {
+                Some(earlier) => manager.or(earlier, &step.guard)?,
+                None => step.guard.clone(),
+            };
+            breaking.insert(step.property, guard);
+        }
+        // A step that breaks several properties is named by the first.
+        checks.breaking.sort_by_key(|(property, _)| *property);
+        for (index, guard) in breaking {
+            let unbroken = manager.not(&guard)?;
+            let (dag, holds) = self.predicate(manager, &unbroken)?;
+            checks.unbroken.push(Property { index, dag, holds });
+        }
         Ok(())
     }
 
@@ -329,7 +372,7 @@ impl Lowering {
 
     /// `Rust.action`: one guarded update. Adjacent destination bits that
     /// copy a contiguous source field move together.
-    pub(super) fn action(
+    pub(crate) fn action(
         &mut self,
         manager: &mut Manager,
         guard: &Bdd,
@@ -515,6 +558,7 @@ pub(super) fn lower_program(
         positions,
         word,
         total: 0,
+        limit: (NODE_LIMIT, TOO_MANY_NODES),
     };
 
     // `emit`.

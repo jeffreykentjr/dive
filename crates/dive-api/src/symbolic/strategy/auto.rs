@@ -128,6 +128,7 @@ fn check(
                 let (row, status, _) = super::compiled::search_bound(
                     request,
                     revision,
+                    None,
                     workers,
                     watch,
                     &mut cx,

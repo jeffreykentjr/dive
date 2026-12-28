@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use dive_api::ExitConvention;
 use dive_api::symbolic::{
-    self, CheckRequest, ExitStatus, Json, Outcome, PathReceipt, Row, Status, Strategy,
+    self, CheckRequest, ExitStatus, Json, Outcome, PathReceipt, Row, Strategy,
 };
 
 fn repository(path: &str) -> PathBuf {
@@ -113,21 +113,24 @@ const VIOLATED: [&str; 4] = [
 fn the_search_agrees_with_tlc() {
     for model in VIOLATED {
         agrees(model, Strategy::Symbolic);
+        agrees(model, Strategy::compiled(1));
     }
     // An `ACTION_CONSTRAINT` rejects the violating step, which is checked.
     agrees("StepRejected", Strategy::Symbolic);
     for model in ["StepHolds", "StepReachableOnly"] {
         let expected = golden(model);
         assert_eq!(expected["verdict"], "success", "{model}");
-        let (row, exit) = run(model, Strategy::Symbolic);
-        assert_eq!(exit, 0, "{model}: {row:?}");
-        for (field, name) in [
-            ("distinct", "distinct_states"),
-            ("generated", "states_generated"),
-            ("depth", "depth"),
-        ] {
-            let count = Json::from(expected["counts"][name].as_u64().unwrap());
-            assert_eq!(row.get(field), Some(&count), "{model}: {row:?}");
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let (row, exit) = run(model, strategy);
+            assert_eq!(exit, 0, "{model}: {row:?}");
+            for (field, name) in [
+                ("distinct", "distinct_states"),
+                ("generated", "states_generated"),
+                ("depth", "depth"),
+            ] {
+                let count = Json::from(expected["counts"][name].as_u64().unwrap());
+                assert_eq!(row.get(field), Some(&count), "{model}: {row:?}");
+            }
         }
     }
 }
@@ -175,22 +178,16 @@ fn induction_reads_the_steps() {
     assert_ne!(exit, 0, "{row:?}");
 }
 
-/// The other strategies do not read the steps, so `auto` hands the model to
-/// Core and `compiled` refuses it.
+/// `auto` does not read the steps and hands the model to Core.
 #[test]
-fn other_strategies_leave_action_properties_to_core() {
-    for strategy in [Strategy::auto(1), Strategy::compiled(1)] {
-        let mut rows: Vec<Row> = Vec::new();
-        let outcome = symbolic::check(&request("StepBackEdge", strategy), &mut |row| {
-            rows.push(row.clone());
-        })
-        .unwrap();
-        assert!(
-            matches!(
-                outcome,
-                Outcome::UseCore { .. } | Outcome::Done(Status::Unsupported)
-            ),
-            "{outcome:?} {rows:?}"
-        );
-    }
+fn auto_leaves_action_properties_to_core() {
+    let mut rows: Vec<Row> = Vec::new();
+    let outcome = symbolic::check(&request("StepBackEdge", Strategy::auto(1)), &mut |row| {
+        rows.push(row.clone());
+    })
+    .unwrap();
+    assert!(
+        matches!(outcome, Outcome::UseCore { .. }),
+        "{outcome:?} {rows:?}"
+    );
 }

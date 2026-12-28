@@ -2410,12 +2410,12 @@ the count doubles), on a model larger than 4096 states its stop can come at
 a later level than TLC's, and a deadlock, `Next` error, `Assert` or
 invariant violation found in between is reported in place of the property.
 `dive validate-trace` checks that no extension of the word satisfies the
-property before dive reports it. `--strategy symbolic` finds the word at any
-size, but checks the whole model for deadlocks, invariant violations and
-violated `[][A]_v` properties first and reports one of those in place of the
+property before dive reports it. `--strategy symbolic` and `compiled` find the
+word at any size, but check the whole model for deadlocks, invariant violations
+and violated `[][A]_v` properties first and report one of those in place of the
 property, even when it is deeper. `--strategy symbolic-path` does the same
-within each path bound in turn and reports no counts. Both keep the lasso, with exit 13, for a
-property it splits into parts, such as `x = 0 /\ [](x = 1 => [](x = 1)) /\
+within each path bound in turn and reports no counts. All three keep the lasso, with exit 13, for a
+property they split into parts, such as `x = 0 /\ [](x = 1 => [](x = 1)) /\
 <>(x = 5)`.
 
 This applies when the configured property is the only one and there is no

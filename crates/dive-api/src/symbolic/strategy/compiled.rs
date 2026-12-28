@@ -4,8 +4,11 @@
 //! packed program and searches that on a dense bitset, all in process: no
 //! compiler is needed at run time (#1411). A violation of one invariant on
 //! its first failing layer gets its word from the packed witness pass; a
-//! deadlock, or several invariants failing on one layer, asks Core for the
-//! word ([`core_search::core_witness`]). Every word is replayed in
+//! deadlock, or several findings on one layer, asks Core for the word
+//! ([`core_search::core_witness`]), unless the model has temporal properties:
+//! Core would check those too, so the packed pass takes a finding in the
+//! order of `--strategy symbolic`. A search that finds nothing goes on to the
+//! temporal properties, over the graph it reached ([`Explicit`]). Every word is replayed in
 //! the request's profile ([`Replay::of`]) before it is reported.
 //!
 //! The whole check runs on the engine's stack ([`on_engine_stack`]) and
@@ -21,23 +24,22 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use dive_symbolic::bdd::Manager;
-use dive_symbolic::dialect;
 use dive_symbolic::limits::on_engine_stack;
-use dive_symbolic::model::{Cx, Point};
+use dive_symbolic::model::Cx;
 use dive_symbolic::packed::checked::CheckedProgram;
 use dive_symbolic::packed::lower;
-use dive_symbolic::packed::search::{Failed, Outcome as Found, Violation};
+use dive_symbolic::packed::search::{Failed, Outcome as Found, PropertyFinding, Violation};
+use dive_symbolic::packed::witness::Target;
 
 use dive_symbolic::path::INFERRED_LAYOUT;
 use dive_symbolic::report::Ending;
+use dive_symbolic::temporal::Explicit;
 use dive_symbolic::witness::Trace;
-use dive_symbolic::{
-    Error, InputFormat, Json, Row, Status, SymbolicInput, formats, over_layouts, pyjson,
-};
+use dive_symbolic::{Error, InputFormat, Json, Row, Status, formats, over_layouts, pyjson};
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
-use super::super::{Applies, core_search, files, read_and_bind, validate};
+use super::super::{Applies, BoundInput, core_search, files, read_and_bind, startup, validate};
 use super::symbolic::{FRONTEND, python_path};
 
 /// The `strategy` of every row.
@@ -149,7 +151,7 @@ fn check(
     watch: &Watch,
 ) -> Result<(Row, Status, Option<files::TraceStage>), Error> {
     let limits = watch.limits();
-    let source = read_and_bind(
+    let source = match read_and_bind(
         revision,
         InputFormat::Safety,
         request.profile(),
@@ -157,25 +159,38 @@ fn check(
             occupancy: false,
             failing_views: true,
             action_constraints: false,
-            action_properties: false,
-            temporal: false,
+            action_properties: true,
+            temporal: true,
         },
         request.budget.cancel.as_ref(),
-    )
-    .map_err(|error| Error::refusal(format!("{FRONTEND}{}", error.message())))?;
+    ) {
+        Ok(source) => source,
+        Err(error) => {
+            limits.check()?;
+            // An error of a temporal formula ends the check at start-up.
+            return match startup::row(&error) {
+                Some(row) => Ok((row, Status::Violation, None)),
+                None => Err(Error::refusal(format!("{FRONTEND}{}", error.message()))),
+            };
+        }
+    };
     limits.check()?;
     let result = check_source(request, revision, workers, watch, &source);
-    if let Err(error) = &result
-        && let Some(super::Diagnostic { mut row, trace }) =
+    if let Err(error) = &result {
+        if let Some(super::Diagnostic { mut row, trace }) =
             super::confirmation(request, revision, &source, error, watch)?
-    {
-        let staged = if let Some(trace) = trace {
-            row.insert("witness_strategy", "core");
-            stage_trace(request, &mut row, trace)?
-        } else {
-            None
-        };
-        return Ok((row, Status::Violation, staged));
+        {
+            let staged = if let Some(trace) = trace {
+                row.insert("witness_strategy", "core");
+                stage_trace(request, &mut row, trace)?
+            } else {
+                None
+            };
+            return Ok((row, Status::Violation, staged));
+        }
+        if let Some(row) = startup::behind_refusal(&source, error, watch)? {
+            return Ok((row, Status::Violation, None));
+        }
     }
     result
 }
@@ -185,7 +200,7 @@ fn check_source(
     revision: &Revision,
     workers: u8,
     watch: &Watch,
-    source: &super::super::BoundInput,
+    source: &BoundInput,
 ) -> Result<(Row, Status, Option<files::TraceStage>), Error> {
     let limits = watch.limits();
     let input = &source.input;
@@ -203,7 +218,7 @@ fn check_source(
                 limits.check()?;
                 return Ok((row, Status::Violation, None));
             }
-            return inferred(request, revision, workers, watch, input, refusal);
+            return inferred(request, revision, workers, watch, source, refusal);
         }
         bound => bound?,
     };
@@ -215,14 +230,15 @@ fn check_source(
         // still prove no reached row ever emits it. A reached source stops
         // that search before its incomplete successors can affect a result.
         let refusal = Error::refusal("an assignment may leave the declared layout");
-        match inferred(request, revision, workers, watch, input, refusal) {
+        match inferred(request, revision, workers, watch, source, refusal) {
             Err(error) if error.is_unsupported() => {}
             result => return result,
         }
     }
     let program = CheckedProgram::lower(&mut cx)?;
 
-    search_bound(request, revision, workers, watch, &mut cx, &program)
+    let source = Some(source);
+    search_bound(request, revision, source, workers, watch, &mut cx, &program)
 }
 
 /// The search over a layout inferred from `Init`, for a model whose
@@ -234,11 +250,12 @@ fn inferred(
     revision: &Revision,
     workers: u8,
     watch: &Watch,
-    input: &SymbolicInput,
+    source: &BoundInput,
     refusal: Error,
 ) -> Result<(Row, Status, Option<files::TraceStage>), Error> {
     let named = request.type_invariant.as_ref().is_none_or(|name| {
-        input
+        source
+            .input
             .invariants
             .iter()
             .any(|invariant| invariant.name == *name)
@@ -249,9 +266,17 @@ fn inferred(
     // Once an inferred layout binds, keep a refusal from the reached
     // rows, including the name of an operator that failed there.
     let mut search_refused = false;
-    let answered = over_layouts(input, watch.limits(), |cx| {
+    let answered = over_layouts(&source.input, watch.limits(), |cx| {
         let program = CheckedProgram::lower(cx)?;
-        let result = search_bound(request, revision, workers, watch, cx, &program);
+        let result = search_bound(
+            request,
+            revision,
+            Some(source),
+            workers,
+            watch,
+            cx,
+            &program,
+        );
         search_refused = result.as_ref().is_err_and(Error::is_unsupported);
         result
     });
@@ -268,10 +293,13 @@ fn inferred(
 }
 
 /// Searches an already lowered program with its bound source for witness
-/// replay, once its membership bitset fits the memory budget.
+/// replay, once its membership bitset fits the memory budget. `source` is what
+/// the model was bound from, for one with temporal properties: an error of one
+/// on an initial state comes before a finding.
 pub(super) fn search_bound(
     request: &CheckRequest,
     revision: &Revision,
+    source: Option<&BoundInput>,
     workers: u8,
     watch: &Watch,
     cx: &mut Cx<'_>,
@@ -279,69 +307,49 @@ pub(super) fn search_bound(
 ) -> Result<(Row, Status, Option<files::TraceStage>), Error> {
     watch.bitset(program.bitset_bytes())?;
     let searched = Instant::now();
-    let found = program.search_within(workers, watch.sparse_rows(), cx.limits)?;
+    let (found, reached) = program.search_graph(workers, watch.sparse_rows(), cx.limits)?;
     let search_seconds = searched.elapsed().as_secs_f64();
-    let (mut row, status, staged) = match found {
-        Found::Success(_) => {
+    let (mut row, status, staged) = match (found, reached) {
+        (Found::Success(_), reached) => {
             let mut row = Row::new();
             row.insert("verdict", "success")
                 .insert("left_on_queue", 0_u64);
             for (key, value) in found.row().iter() {
                 row.insert(key, value.clone());
             }
-            (row, Status::Success, None)
-        }
-        Found::Finding {
-            invariant,
-            deadlock,
-        } => {
-            let started = Instant::now();
-            let (mut row, trace, strategy) = if let (
-                Some(Violation {
-                    depth,
-                    failed: Failed::One(property),
-                }),
-                None,
-            ) = (invariant, deadlock)
-            {
-                let trace = compiled_witness(cx, program, depth, property)?;
-                let mut document = trace.to_json();
-                validate::generated(revision, &mut document, Replay::of(request.profile()))
-                    .map_err(|rejected| rejected.error(|_| NOT_VALIDATED.to_owned()))?;
-                let row = finding(
-                    trace.ending.verdict(),
-                    &trace.ending.to_json(),
-                    trace.states.len(),
-                    true,
-                )?;
-                (row, document, "compiled")
-            } else {
-                let depths = [
-                    (
-                        "invariant-violation",
-                        layer(invariant.map(|found| found.depth))?,
-                    ),
-                    ("deadlock", layer(deadlock)?),
-                ];
-                let found = core_search::core_witness(
-                    revision,
-                    request.profile(),
-                    &depths,
-                    request.budget.cancel.clone(),
-                )?;
-                let replayed =
-                    validate::replay_value(revision, &found.trace, Replay::of(request.profile()))
-                        .is_ok();
-                let trace = validate::from_value(&found.trace);
-                let states = found
-                    .trace
-                    .get("states")
-                    .and_then(serde_json::Value::as_array)
-                    .map_or(0, Vec::len);
-                let ending = trace.get("ending").cloned().unwrap_or(Json::Null);
-                let row = finding(&found.verdict, &ending, states, replayed)?;
-                (row, trace, "core")
+            let trace = match reached {
+                Some(reached) if !cx.model.doc.temporal.is_empty() => {
+                    let started = Instant::now();
+                    let mut graph =
+                        Explicit::new(cx, program, reached, watch.graph(program.bitset_bytes()))?;
+                    let first = || undefined_first(source, watch);
+                    let trace = match temporal(request, revision, cx, &mut graph, &mut row, first)?
+                    {
+                        Temporal::Hold => None,
+                        Temporal::Violated(trace) => Some(trace),
+                        Temporal::Undefined(row) => return Ok((row, Status::Violation, None)),
+                    };
+                    row.insert("temporal_seconds", rounded(started.elapsed().as_secs_f64()));
+                    trace
+                }
+                _ => None,
             };
+            match trace {
+                None => (row, Status::Success, None),
+                Some(trace) => {
+                    cx.limits.check()?;
+                    let staged = stage_trace(request, &mut row, trace)?;
+                    row.insert("witness_strategy", STRATEGY);
+                    (row, Status::Violation, staged)
+                }
+            }
+        }
+        (Found::Finding { .. } | Found::Property(_), _) => {
+            let started = Instant::now();
+            if let Some(row) = undefined_first(source, watch)? {
+                return Ok((row, Status::Violation, None));
+            }
+            let (mut row, trace, strategy) = safety(request, revision, cx, program, &found)?;
             cx.limits.check()?;
             let staged = stage_trace(request, &mut row, trace)?;
             row.insert("witness_strategy", strategy)
@@ -358,60 +366,197 @@ pub(super) fn search_bound(
     Ok((row, status, staged))
 }
 
+/// The error of a temporal property on an initial state that comes before a
+/// finding of the search.
+fn undefined_first(source: Option<&BoundInput>, watch: &Watch) -> Result<Option<Row>, Error> {
+    match source {
+        Some(source) if !source.input.temporal.is_empty() => startup::before_finding(source, watch),
+        _ => Ok(None),
+    }
+}
+
+/// What the temporal properties come to on a closed search.
+enum Temporal {
+    Hold,
+    /// The replayed behavior that violates one.
+    Violated(Json),
+    /// The row of the error that one ends with on an initial state.
+    Undefined(Row),
+}
+
+/// Checks the temporal properties on the states of a closed search and
+/// replays the behavior that violates one, unless the error `undefined` finds
+/// comes first. `row` reports the outcome.
+fn temporal(
+    request: &CheckRequest,
+    revision: &Revision,
+    cx: &mut Cx<'_>,
+    graph: &mut Explicit<'_>,
+    row: &mut Row,
+    undefined: impl FnOnce() -> Result<Option<Row>, Error>,
+) -> Result<Temporal, Error> {
+    let replay = Replay::of(request.profile());
+    let closed = row.clone();
+    let mut found = graph.check(cx, row, true)?;
+    if found.is_some()
+        && let Some(row) = undefined()?
+    {
+        return Ok(Temporal::Undefined(row));
+    }
+    if let Some(trace) = &found
+        && validate::unproved_prefix(revision, trace, replay)
+    {
+        // The violation then needs its infinite word, as on Core (D-055).
+        row.clone_from(&closed);
+        found = graph.check(cx, row, false)?;
+    }
+    let Some(trace) = found else {
+        return Ok(Temporal::Hold);
+    };
+    let mut document = validate::candidate(revision, trace.to_json());
+    validate::complete(revision, &mut document, Some(&trace.ending), replay)?;
+    Ok(Temporal::Violated(document))
+}
+
+/// The row, the word and its source for the first layer with a finding.
+fn safety(
+    request: &CheckRequest,
+    revision: &Revision,
+    cx: &mut Cx<'_>,
+    program: &CheckedProgram,
+    found: &Found,
+) -> Result<(Row, Json, &'static str), Error> {
+    let found = match *found {
+        Found::Property(found) => found,
+        Found::Finding {
+            invariant,
+            deadlock,
+        } => PropertyFinding {
+            initial: None,
+            step: None,
+            invariant,
+            deadlock,
+        },
+        Found::Success(_) => return Err(Error::Bug("a compiled success as a finding".to_owned())),
+    };
+    let initial = found.initial.map(|failed| Violation { depth: 1, failed });
+    let one = |violation: Option<Violation>| {
+        violation.is_some_and(|violation| matches!(violation.failed, Failed::One(_)))
+    };
+    let kinds = [
+        (Target::Deadlock, found.deadlock, false),
+        (
+            Target::Invariant,
+            found.invariant.map(|violation| violation.depth),
+            one(found.invariant),
+        ),
+        (
+            Target::Initial,
+            initial.map(|violation| violation.depth),
+            one(initial),
+        ),
+        (
+            Target::Step,
+            found.step.map(|violation| violation.depth),
+            one(found.step),
+        ),
+    ];
+    let mut shown = kinds
+        .iter()
+        .filter_map(|&(target, depth, one)| Some((target, depth?, one)));
+    let first = shown
+        .next()
+        .ok_or_else(|| Error::Bug("a compiled finding of nothing".to_owned()))?;
+    if (first.2 && shown.next().is_none()) || !cx.model.doc.temporal.is_empty() {
+        let trace = compiled_witness(cx, program, layer(Some(first.1))?, first.0)?;
+        let mut document = trace.to_json();
+        validate::generated(revision, &mut document, Replay::of(request.profile()))
+            .map_err(|rejected| rejected.error(|_| NOT_VALIDATED.to_owned()))?;
+        let row = finding(
+            trace.ending.verdict(),
+            &trace.ending.to_json(),
+            trace.states.len(),
+            true,
+        )?;
+        return Ok((row, document, STRATEGY));
+    }
+    let depths = [
+        ("deadlock", layer(found.deadlock)?),
+        (
+            "invariant-violation",
+            layer(found.invariant.map(|violation| violation.depth))?,
+        ),
+        (
+            "property-violation",
+            layer(initial.map(|violation| violation.depth))?,
+        ),
+        (
+            "action-property-violation",
+            layer(found.step.map(|violation| violation.depth))?,
+        ),
+    ];
+    let found = core_search::core_witness(
+        revision,
+        request.profile(),
+        &depths,
+        request.budget.cancel.clone(),
+    )?;
+    let replayed =
+        validate::replay_value(revision, &found.trace, Replay::of(request.profile())).is_ok();
+    let trace = validate::from_value(&found.trace);
+    let states = found
+        .trace
+        .get("states")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, Vec::len);
+    let ending = trace.get("ending").cloned().unwrap_or(Json::Null);
+    let row = finding(&found.verdict, &ending, states, replayed)?;
+    Ok((row, trace, "core"))
+}
+
 /// A depth of the search as Core's layer: 0 for none.
 fn layer(depth: Option<u64>) -> Result<usize, Error> {
     usize::try_from(depth.unwrap_or(0))
         .map_err(|_| Error::Bug("a compiled finding layer outside the address space".to_owned()))
 }
 
-/// `compiled_witness` and `decode_rows`: the packed witness of the
-/// invariant at index `property` on layer `depth`, decoded as the trace of
-/// the bound model.
+/// `compiled_witness` and `decode_rows`: the packed witness of a finding of
+/// the kind `target` on layer `depth`, decoded as the trace of the bound
+/// model.
 fn compiled_witness(
     cx: &mut Cx<'_>,
     program: &CheckedProgram,
-    depth: u64,
-    property: usize,
+    depth: usize,
+    target: Target,
 ) -> Result<Trace, Error> {
-    let layer = layer(Some(depth))?;
-    let rows = program.witness(layer, property, cx.limits)?;
-    let states = decode_rows(cx, program, &rows, layer)?;
-    let name = cx
-        .model
-        .properties
-        .get(property)
-        .map(|(name, _)| name.clone())
-        .ok_or_else(|| Error::Bug("a compiled finding of no checked invariant".to_owned()))?;
+    let (rows, property) = program.finding(depth, target, cx.limits)?;
+    same_layer(&rows, depth)?;
+    let states = rows
+        .iter()
+        .map(|&row| program.decode(cx, row))
+        .collect::<Result<_, _>>()?;
+    let model = &*cx.model;
+    let mut steps = model.doc.step_properties.iter().flatten();
+    let name = match target {
+        Target::Invariant => model.properties.get(property).map(|(name, _)| name.clone()),
+        Target::Initial => model
+            .init_properties
+            .get(property)
+            .map(|(name, _)| name.clone()),
+        Target::Step => steps.nth(property).map(|named| named.name.clone()),
+        Target::Deadlock => Some(String::new()),
+    }
+    .ok_or_else(|| Error::Bug("a compiled finding of no checked property".to_owned()))?;
     Ok(Trace {
         variables: cx.model.names.clone(),
         states,
-        ending: Ending::Invariant { name },
+        ending: match target {
+            Target::Invariant => Ending::Invariant { name },
+            Target::Initial => Ending::Initial { name },
+            Target::Step => Ending::Property { name },
+            Target::Deadlock => Ending::Deadlock,
+        },
     })
-}
-
-/// The values of each packed row, which must be `depth` rows.
-fn decode_rows(
-    cx: &mut Cx<'_>,
-    program: &CheckedProgram,
-    rows: &[u64],
-    depth: usize,
-) -> Result<Vec<dive_symbolic::witness::StateValues>, Error> {
-    same_layer(rows, depth)?;
-    let width = usize::try_from(cx.model.width)
-        .map_err(|_| Error::Bug("a model wider than the address space".to_owned()))?;
-    let mut states = Vec::with_capacity(rows.len());
-    for &row in rows {
-        let mut point: Point = vec![false; width];
-        for (position, bit) in program.bits().iter().enumerate() {
-            let slot = usize::try_from(bit.0)
-                .ok()
-                .and_then(|index| point.get_mut(index))
-                .ok_or_else(|| Error::Bug(format!("b{} is not a state bit", bit.0)))?;
-            *slot = (row >> position) & 1 == 1;
-        }
-        states.push(dialect::decode(cx, &point)?);
-    }
-    Ok(states)
 }
 
 /// The witness pass's path must end on the layer the search reported.

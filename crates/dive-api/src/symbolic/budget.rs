@@ -100,6 +100,14 @@ impl Watch {
             .map_or(u64::MAX, |budget| budget / 2 / SPARSE_ROW_BYTES)
     }
 
+    /// The bytes the tables of a packed temporal search may take: what a
+    /// membership bitset of `bitset` bytes leaves of the packed search's half
+    /// of `--max-memory`. A sparse search has given its hash set back.
+    pub(super) fn graph(&self, bitset: u64) -> u64 {
+        self.max_memory
+            .map_or(u64::MAX, |budget| (budget / 2).saturating_sub(bitset))
+    }
+
     /// Whether a packed membership bitset of `bytes` fits the memory
     /// budget: at most half of `--max-memory`, the share the decision
     /// diagrams get on the other routes. Call it before the search
