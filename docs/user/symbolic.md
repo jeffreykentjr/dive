@@ -558,9 +558,11 @@ scalars `S`, even one that depends on the state, as in `\E S \in SUBSET
 who_is_on_bank[b]`: it walks every subset of the members `S` can have, each
 present where all its members are. The same enumeration supports
 union, intersection and difference, for example `(SUBSET S) \ {{}}`
-for the nonempty subsets of `S`. A powerset of more than 12 possible
-members (4096 subsets), or of anything but a finite set of scalars, is
-refused by name.
+for the nonempty subsets of `S`. `S` can be a powerset itself. A set of more
+than 12 possible members (4096 subsets), or of anything but scalars and sets
+of them, is refused by name. A filter that tests each member separately, such
+as `{E \in SUBSET (SUBSET Nodes) : \A e \in E : Cardinality(e) = 2}`, counts only
+the members that pass.
 `\div` floors as `dive check` does, for a divisor of either sign; under
 `DIVE_COMPAT=tlc`, a module that extends `Naturals` but not `Integers`
 divides as TLC's `Naturals` module does. A zero divisor is checked only when

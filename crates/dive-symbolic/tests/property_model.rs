@@ -353,7 +353,7 @@ fn every_refusal_carries_python_text() -> Outcome<()> {
             "integer membership requires finite integer alternatives",
         ),
         (
-            "\\E t \\in SUBSET (SUBSET {1}) : x' = x /\\ n' = n",
+            "\\E t \\in SUBSET [{1} -> {1}] : x' = x /\\ n' = n",
             ok,
             "expected a finite powerset alphabet",
         ),

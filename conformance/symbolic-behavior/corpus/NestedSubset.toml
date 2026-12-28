@@ -1,0 +1,98 @@
+# SUBSET of a powerset, filtered member by member: the sets of pairs of nodes.
+
+# Walks on every graph over four nodes. The powerset has 65536 members.
+[[entry]]
+id = "nested-subset-walk"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS FiniteSets, Naturals
+VARIABLES Edges, seen
+Pairs == {E \in SUBSET (SUBSET (1..4)) : \A e \in E : Cardinality(e) = 2}
+Init == Edges \in Pairs /\ seen = 1
+Next == \E n \in 1..4 : {seen, n} \in Edges /\ seen' = n /\ Edges' = Edges
+Safe == seen = 1 \/ \E e \in Edges : seen \in e
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# Node 4 is also reached through another node.
+[[entry]]
+id = "nested-subset-walk-broken"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS FiniteSets, Naturals
+VARIABLES Edges, seen
+Pairs == {E \in SUBSET (SUBSET (1..4)) : \A e \in E : Cardinality(e) = 2}
+Init == Edges \in Pairs /\ seen = 1
+Next == \E n \in 1..4 : {seen, n} \in Edges /\ seen' = n /\ Edges' = Edges
+Safe == seen # 4 \/ {1, 4} \in Edges
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# Filters that depend on the state, and ones that must be read as written.
+[[entry]]
+id = "nested-subset-state"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+\* Rewritten and unrewritten filters over SUBSET (SUBSET (1..3)) on both engines.
+EXTENDS FiniteSets, Naturals
+VARIABLES Edges, k
+Init == /\ k \in 1..2
+        /\ Edges \in {E \in SUBSET (SUBSET (1..3)) : \A e \in E : Cardinality(e) = k}
+Next == /\ k' = 3 - k
+        /\ \/ Edges' \in {E \in SUBSET (SUBSET (1..3)) : \A e \in E : Cardinality(e) <= k}
+           \/ Edges' \in {E \in SUBSET (SUBSET (1..3)) : \A e \in E : e \in Edges}
+           \/ Edges' \in {E \in SUBSET (SUBSET (1..3)) : \A e \in E : Cardinality(E) > Cardinality(e)}
+           \/ Edges' \in {E \in SUBSET (SUBSET (1..3)) : \A <<a, b>> \in {<<1, 2>>} : a < b}
+Inv == \A e \in Edges : e \subseteq 1..3
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANT Inv
+'''
+
+# The test divides by zero on a singleton.
+[[entry]]
+id = "nested-subset-undefined"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+\* The body fails on singletons: the filter raises the error as without a rewrite.
+EXTENDS FiniteSets, Naturals
+VARIABLE Edges
+Init == Edges \in {E \in SUBSET (SUBSET (1..3)) : \A e \in E : 2 \div (Cardinality(e) - 1) > 0}
+Next == UNCHANGED Edges
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+'''

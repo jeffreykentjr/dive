@@ -7,7 +7,9 @@
 
 use std::rc::Rc;
 
-use dive_ir::{Bound, DefId, DefScope, Expr, ExprId};
+use dive_ir::{
+    Arg, Bound, DefId, DefScope, Expr, ExprId, Ir, JunctionKind, OpRef, QuantKind, Slot,
+};
 
 use crate::bdd::Bdd;
 use crate::dialect::{self, Binder};
@@ -268,6 +270,10 @@ pub fn set_filter(
     // `SUBSET S` is filtered as its subsets, as a binder walks them, and a
     // set of functions on 1..n as the set of their tuples.
     let domain = dialect::member_domain(cx, domain, env, assigned)?;
+    let domain = match narrowed_subsets(cx, &domain, bound, pred, env, assigned)? {
+        Some(narrowed) => narrowed,
+        None => domain,
+    };
     let domain = match core::binder_domain(cx, domain)? {
         Value::FunctionSpace(space) => match records::function_tuples(cx, &space)? {
             Some(tuples) => tuples.into(),
@@ -275,11 +281,24 @@ pub fn set_filter(
         },
         other => other,
     };
-    let Value::Members(members) = &domain else {
-        return Err(Error::refusal("filter over a non-atomic set"));
+    filtered(cx, bound, domain, pred, env, assigned)
+}
+
+/// The members of `domain`, the value of `bound`'s domain, that `pred` holds
+/// of.
+fn filtered(
+    cx: &mut Cx<'_>,
+    bound: &Bound,
+    domain: Value,
+    pred: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Value, Error> {
+    let enumeration = match &domain {
+        Value::Members(members) => members.enumeration,
+        _ => return Err(Error::refusal("filter over a non-atomic set")),
     };
-    let enumeration = members.enumeration;
-    let known = [domain.clone()];
+    let known = [domain];
     let binder = Binder {
         bounds: std::slice::from_ref(bound),
         multiple: false,
@@ -304,6 +323,139 @@ pub fn set_filter(
         },
     )?;
     Ok(Value::Members(Rc::new(Members::new(items, enumeration))))
+}
+
+/// A smaller powerset to read `{E \in SUBSET S : (\A e \in E : q) /\ ...}`
+/// from, when the subsets of `S` are too many to walk or `S` is a powerset
+/// itself: `SUBSET {e \in S : q}` holds every `E` the filter keeps. Core
+/// reads the filter the same way (#853).
+///
+/// `q` may not read `E`. The singletons `{e}` make the filter read `q` of
+/// every member, so this reads nothing more; where some `q` is refused or
+/// undefined, the filter is read as written.
+fn narrowed_subsets(
+    cx: &mut Cx<'_>,
+    domain: &Value,
+    bound: &Bound,
+    pred: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Option<Value>, Error> {
+    let (Value::PowerSet(power), [set], false) = (domain, &*bound.vars, bound.tuple) else {
+        return Ok(None);
+    };
+    match &power.domain {
+        Value::Members(members) if members.items.len() > ops::SUBSET_ALPHABET => {}
+        Value::PowerSet(_) => {}
+        _ => return Ok(None),
+    }
+    let mut leading = Vec::new();
+    member_tests(cx.ir, pred, *set, &mut leading)?;
+    if leading.is_empty() {
+        return Ok(None);
+    }
+    let before = Checkpoint::new(cx);
+    let mut narrow = || {
+        let mut members = core::binder_domain(cx, power.domain.clone())?;
+        for (inner, holds) in &leading {
+            members = filtered(cx, inner, members, *holds, env, assigned)?;
+        }
+        Ok(Value::powerset(members))
+    };
+    let narrowed = narrow();
+    if before.rewind_if_partial(cx, &narrowed) {
+        return Ok(None);
+    }
+    match narrowed {
+        Ok(narrowed) => Ok(Some(narrowed)),
+        Err(Error::Refusal(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Collects the leading conjuncts `\A e \in E : q` of `pred`, for `E` the
+/// local in `set`, whose `q` does not read `E`. Returns whether every
+/// conjunct was one.
+fn member_tests<'ir>(
+    ir: &'ir Ir,
+    pred: ExprId,
+    set: Slot,
+    out: &mut Vec<(&'ir Bound, ExprId)>,
+) -> Result<bool, Error> {
+    match &eval::node(ir, pred)?.expr {
+        Expr::Junction {
+            kind: JunctionKind::And,
+            items,
+            ..
+        } => {
+            for item in items {
+                if !member_tests(ir, *item, set, out)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        Expr::Quant {
+            kind: QuantKind::Forall,
+            bounds,
+            body,
+        } => {
+            let [bound] = &**bounds else {
+                return Ok(false);
+            };
+            let Some(over) = bound.domain else {
+                return Ok(false);
+            };
+            let ranges = matches!(
+                &eval::node(ir, over)?.expr,
+                Expr::Local(local) if local.up == 0 && local.slot == set
+            );
+            let test = ranges && bound.vars.len() == 1 && !reads_local(ir, *body, set)?;
+            if test {
+                out.push((bound, *body));
+            }
+            Ok(test)
+        }
+        _ => Ok(false),
+    }
+}
+
+/// Whether `expr` may read the local in `slot`. Operators and definitions
+/// that see the enclosing frame count as reading it.
+fn reads_local(ir: &Ir, expr: ExprId, slot: Slot) -> Result<bool, Error> {
+    let own_frame = |def: &DefId| {
+        ir.defs()
+            .get(def.index())
+            .is_some_and(|def| matches!(def.scope, DefScope::TopLevel))
+    };
+    let closed = |op: &OpRef| match op {
+        OpRef::Def(def) => own_frame(def),
+        OpRef::Std(_) | OpRef::Builtin(_) | OpRef::Const(_) => true,
+        OpRef::Param(_) | OpRef::Subst(_) | OpRef::Unbound(_) => false,
+    };
+    let node = &eval::node(ir, expr)?.expr;
+    let reads = match node {
+        Expr::Local(local) => local.slot == slot,
+        Expr::Def(def) => !own_frame(def),
+        Expr::Apply { callee, args } => {
+            !closed(callee)
+                || args.iter().any(|arg| match arg {
+                    Arg::Op { op, .. } => !closed(op),
+                    Arg::Expr { .. } => false,
+                })
+        }
+        Expr::Let { .. } | Expr::Subst { .. } | Expr::SubstRef { .. } => true,
+        _ => false,
+    };
+    if reads {
+        return Ok(true);
+    }
+    for child in node.children() {
+        if reads_local(ir, child, slot)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// `{e : x \in S}` (`SetMap`). The image collects each alternative of `e`
