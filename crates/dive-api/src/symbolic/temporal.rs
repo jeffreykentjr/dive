@@ -13,6 +13,7 @@ use dive_liveness::formula::{self, AtomKind};
 use dive_liveness::plan::{AtomTest, PredicateAtom};
 use dive_symbolic::temporal as out;
 
+use super::unknowns::Merged;
 use super::{ExportError, unsupported};
 
 fn slots(ev: &Evaluator, ir: &Ir, scope: &Scope) -> Result<Vec<(u32, out::Binding)>, ExportError> {
@@ -138,7 +139,7 @@ fn redirected(m: &dive_model::Model) -> bool {
 }
 
 /// What evaluating `root` reaches: whether `found` accepts one of its nodes.
-fn reaches(ir: &Ir, root: ExprId, found: impl Fn(&Expr) -> bool) -> bool {
+pub(super) fn reaches(ir: &Ir, root: ExprId, found: impl Fn(&Expr) -> bool) -> bool {
     let mut seen = HashSet::new();
     let mut exprs = vec![root];
     while let Some(e) = exprs.pop() {
@@ -154,7 +155,7 @@ fn reaches(ir: &Ir, root: ExprId, found: impl Fn(&Expr) -> bool) -> bool {
 }
 
 /// The children of `node` and the bodies of the definitions it uses.
-fn successors(ir: &Ir, node: &Expr, visit: &mut dyn FnMut(ExprId)) {
+pub(super) fn successors(ir: &Ir, node: &Expr, visit: &mut dyn FnMut(ExprId)) {
     let mut body = |d: DefId| {
         let def = ir.def(d);
         if def.std.is_none() {
@@ -267,7 +268,8 @@ pub(super) fn mixed(m: &dive_model::Model, ir: &mut Ir) -> Result<Mixed, ExportE
     let claims = names
         .iter()
         .zip(m.implied_temporals.iter().map(|p| &p.pred));
-    mixed.plans = lower(m, claims)?;
+    // The plans write each variable of an instance as what it is bound to.
+    mixed.plans = lower(m, claims, &super::unknowns::merged(m))?;
     for (property, role) in mixed.plans.iter_mut().zip(&m.implied_temporals) {
         let mut wrappers = std::collections::HashMap::<ExprId, ExprId>::new();
         expressions(property, |expr| {
@@ -335,7 +337,7 @@ fn plan(
         .iter()
         .filter(|property| names.contains(&property.name))
         .map(|property| (&property.name, &property.pred));
-    lower(&m, claims)
+    lower(&m, claims, &Merged::default())
 }
 
 /// What `atom` asks, and of which expression. The planner keeps a written
@@ -360,6 +362,7 @@ fn asked(ir: &Ir, atom: &PredicateAtom) -> (out::Test, ExprId) {
 fn lower<'a>(
     m: &dive_model::Model,
     claims: impl IntoIterator<Item = (&'a String, &'a dive_model::Pred)>,
+    merged: &Merged,
 ) -> Result<Vec<out::Property>, ExportError> {
     let limits = formula::Limits::default();
     let mut found = Vec::new();
@@ -372,12 +375,22 @@ fn lower<'a>(
             .atoms
             .iter()
             .map(|atom| {
-                let (test, expr) = asked(&m.ir, atom);
+                let (test, mut expr) = asked(&m.ir, atom);
+                let mut slots = slots(&m.evaluator, &m.ir, &atom.pred.scope)?;
+                let exact = |e: &mut ExprId| {
+                    if merged.reached(&m.ir, *e) {
+                        return Err(unsupported(out::MERGED));
+                    }
+                    Ok(())
+                };
+                exact(&mut expr)?;
+                visit_slots(&mut slots, &mut { exact })?;
                 Ok(out::Atom {
+                    merged: matches!(test, out::Test::Enabled(_)) && merged.actions.contains(&expr),
                     action: atom.kind == AtomKind::Action,
                     test,
                     expr,
-                    slots: slots(&m.evaluator, &m.ir, &atom.pred.scope)?,
+                    slots,
                 })
             })
             .collect::<Result<Vec<_>, ExportError>>()?;
