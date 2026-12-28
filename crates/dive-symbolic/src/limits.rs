@@ -45,6 +45,11 @@ pub const ALTERNATIVES: usize = 16_384;
 /// The default of [`Limits::large_values`].
 pub const LARGE_VALUES: u64 = 1 << 25;
 
+/// The units one alternative of a layout field with too many of them costs
+/// each time the layout grows, since the check starts again over it. A check
+/// can pay for 1024 of them, over all its growths.
+const FIELD_UNITS: u64 = 1 << 15;
+
 /// About the bytes one component of an alternative costs, at any level, with
 /// its share of the alternative's key and table entry. One value may hold
 /// [`Limits::memory_estimate`] of them.
@@ -193,7 +198,9 @@ pub struct Limits {
     pub initial_predicate_above: usize,
     /// What values with more than [`ALTERNATIVES`] alternatives may cost, all
     /// together, in one check: a unit for each combination tried and for each
-    /// component of an alternative kept. With zero there are none.
+    /// component of an alternative kept. Inferred layout fields
+    /// with more than [`FIELD_LIMIT`](crate::property::infer::FIELD_LIMIT)
+    /// alternatives draw on it too. With zero there are none.
     pub large_values: u64,
     /// The units used, shared by clones.
     large_used: Arc<AtomicU64>,
@@ -318,7 +325,29 @@ impl Limits {
     /// A refusal that starts with `too_many` once the check has used its
     /// budget; a stop once the check is canceled.
     pub(crate) fn large_value(&self, units: usize, too_many: &str) -> Result<(), Error> {
-        let units = u64::try_from(units).unwrap_or(u64::MAX);
+        self.spend(u64::try_from(units).unwrap_or(u64::MAX), too_many)
+    }
+
+    /// Counts the growth of an inferred layout field to `alternatives`, which
+    /// costs nothing up to
+    /// [`FIELD_LIMIT`](crate::property::infer::FIELD_LIMIT).
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Limits::large_value`].
+    pub(crate) fn field(&self, alternatives: usize) -> Result<(), Error> {
+        if alternatives <= crate::property::infer::FIELD_LIMIT {
+            return Ok(());
+        }
+        let alternatives = u64::try_from(alternatives).unwrap_or(u64::MAX);
+        self.spend(
+            alternatives.saturating_mul(FIELD_UNITS),
+            "inferred layout exceeds 256 alternatives at one field",
+        )
+    }
+
+    /// Takes `units` from the budget.
+    fn spend(&self, units: u64, too_many: &str) -> Result<(), Error> {
         let used = self.large_used.fetch_add(units, Ordering::Relaxed);
         if used.saturating_add(units) > self.large_values {
             return Err(too_large(too_many));

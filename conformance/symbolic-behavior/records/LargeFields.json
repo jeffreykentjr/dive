@@ -1,0 +1,4 @@
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"Inferred fields past 256 values draw on a work budget","slice":"LargeFields","entries":[
+{"answers":[{"depth":2,"distinct":301,"generated":90602,"invariants":["Safe"],"layout":"inferred","reused":false,"verdict":"success"}],"exit":0,"id":"large-field","tlc":[{"depth":2,"distinct":301,"generated":90602,"verdict":"success"}]},
+{"answers":[{"depth":2,"ending":{"kind":"invariant","name":"Safe"},"layout":"inferred","length":2,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"large-field-broken","tlc":[{"depth":2,"distinct":301,"generated":302,"length":2,"property":"Safe","verdict":"safety-violation"}]}
+]}

@@ -91,8 +91,7 @@ impl Growth {
 }
 
 /// The most layouts one check searches. Every trial adds an alternative to
-/// some field, so a counter needs one trial per value; a field holds at most
-/// [`infer::FIELD_LIMIT`].
+/// some field, so a counter needs one trial per value.
 pub const TRIALS: usize = infer::FIELD_LIMIT;
 
 /// Why no inferred layout answered.

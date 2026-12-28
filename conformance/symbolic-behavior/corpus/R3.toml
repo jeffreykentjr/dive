@@ -226,9 +226,10 @@ NEXT Next
 INVARIANT Safe
 '''
 
-# inferred layout exceeds 256 alternatives at one field
+# An inferred field with more than 256 alternatives, which draws on the budget
+# for larger values.
 [[entry]]
-id = "infer-refuse-wide"
+id = "infer-wide"
 kind = "property"
 revisions = [["Refuse.tla", "Refuse.cfg"]]
 [entry.options]

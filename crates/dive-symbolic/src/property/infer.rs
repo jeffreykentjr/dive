@@ -31,7 +31,8 @@ pub const TRIALS: usize = 8;
 /// The most `Init` witnesses the inference expands.
 pub const INIT_LIMIT: usize = crate::encode::INIT_LIMIT;
 
-/// The most alternatives a grown layout may give one field.
+/// The alternatives a grown layout may give one field at no cost. More draw
+/// on [`Limits::large_values`](crate::Limits::large_values).
 pub const FIELD_LIMIT: usize = 256;
 
 /// The longest sequence a grown structural layout may hold.
@@ -730,10 +731,7 @@ fn grow(cx: &mut Cx<'_>, bound: &Value, keys: &[Key]) -> Result<Value, Error> {
                     "a sequence layout without element set".to_owned(),
                 ));
             };
-            require(
-                element.items.len() <= FIELD_LIMIT,
-                "inferred layout exceeds 256 alternatives at one field",
-            )?;
+            cx.limits.field(element.items.len())?;
             require(
                 space.capacity <= SEQUENCE_CAPACITY,
                 "inferred sequence layout exceeds 16 elements",
@@ -753,10 +751,7 @@ fn grow(cx: &mut Cx<'_>, bound: &Value, keys: &[Key]) -> Result<Value, Error> {
             Value::Members(members) => members.items.len(),
             _ => return Err(Error::Bug("a grown layout that is not a set".to_owned())),
         };
-        require(
-            size <= FIELD_LIMIT,
-            "inferred layout exceeds 256 alternatives at one field",
-        )?;
+        cx.limits.field(size)?;
         Ok(learned)
     })
 }
