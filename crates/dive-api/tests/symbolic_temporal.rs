@@ -639,10 +639,29 @@ fn a_violation_beside_a_replaced_definition_is_replayed_or_refused_by_name() {
 }
 
 /// A row of the search over an inferred layout, with its TLC exit status.
+/// `compiled` must give the same verdict, ending and counts.
 fn finite(module: &Path, config: &Path) -> (Row, u8) {
+    let (row, exit) = ended(module, config, Strategy::Symbolic);
+    let (compiled, other) = ended(module, config, Strategy::compiled(1));
+    assert_eq!(exit, other, "{row:?} {compiled:?}");
+    assert_eq!(
+        row.get("verdict"),
+        compiled.get("verdict"),
+        "{row:?} {compiled:?}"
+    );
+    if kind(&row) == Some("bad-prefix") {
+        for key in ["ending", "distinct", "generated", "depth"] {
+            assert_eq!(row.get(key), compiled.get(key), "{row:?} {compiled:?}");
+        }
+    }
+    (row, exit)
+}
+
+/// The row of `strategy`, with its TLC exit status.
+fn ended(module: &Path, config: &Path, strategy: Strategy) -> (Row, u8) {
     let mut rows: Vec<Row> = Vec::new();
     let mut exit = ExitStatus::default();
-    let request = CheckRequest::new(module.into(), config.into(), Strategy::Symbolic);
+    let request = CheckRequest::new(module.into(), config.into(), strategy);
     let outcome = symbolic::check(&request, &mut |row| {
         exit.observe(row);
         rows.push(row.clone());
@@ -739,10 +758,11 @@ fn a_finite_refutation_ends_the_check_as_in_tlc() {
     }
 }
 
-/// Fairness, a second property and an earlier safety error keep the ordinary
-/// result, as on Core and in TLC.
+/// One refuted property ends the check whatever the others are, and a part of
+/// a conjunction ends it too. Fairness and an earlier safety error keep the
+/// ordinary result, as on Core and in TLC.
 #[test]
-fn only_one_unfair_property_ends_at_a_finite_refutation() {
+fn any_unfair_refuted_property_ends_at_a_finite_refutation() {
     let directory =
         std::env::temp_dir().join(format!("dive-symbolic-finite-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
@@ -756,12 +776,42 @@ fn only_one_unfair_property_ends_at_a_finite_refutation() {
             cycle,
             "",
             "SPECIFICATION Spec\nPROPERTY P Often\n",
-            ("liveness-violation", 13),
+            ("liveness-violation", 12),
         ),
         (
             cycle,
             "",
             "SPECIFICATION Spec\nPROPERTY Bound P\n",
+            ("liveness-violation", 12),
+        ),
+        (
+            cycle,
+            "",
+            "SPECIFICATION Spec\nPROPERTY Never P\n",
+            ("liveness-violation", 12),
+        ),
+        (
+            cycle,
+            "",
+            "SPECIFICATION Spec\nPROPERTY Never Every\n",
+            ("liveness-violation", 12),
+        ),
+        (
+            cycle,
+            "",
+            "SPECIFICATION Spec\nPROPERTY Split\n",
+            ("liveness-violation", 12),
+        ),
+        (
+            cycle,
+            " /\\ WF_x(Next)",
+            "SPECIFICATION Spec\nPROPERTY Never P\n",
+            ("liveness-violation", 13),
+        ),
+        (
+            cycle,
+            " /\\ WF_x(Next)",
+            "SPECIFICATION Spec\nPROPERTY Split\n",
             ("liveness-violation", 13),
         ),
         ("x < 2 /\\ x' = x + 1", "", safety, ("deadlock", 11)),
@@ -775,7 +825,7 @@ fn only_one_unfair_property_ends_at_a_finite_refutation() {
         std::fs::write(
             &module,
             format!(
-                "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == {next}\nSpec == Init /\\ [][Next]_x{fair}\nP == [](x = 1 => [](x = 1))\nOften == []<>(x = 1)\nBound == [](x < 40)\nLow == x < 3\n====\n"
+                "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == {next}\nSpec == Init /\\ [][Next]_x{fair}\nP == [](x = 1 => [](x = 1))\nOften == []<>(x = 1)\nBound == [](x < 40)\nNever == <>(x = 5)\nEvery == ~<>TRUE\nSplit == x = 0 /\\ [](x = 1 => [](x = 1)) /\\ <>(x = 5)\nLow == x < 3\n====\n"
             ),
         )
         .unwrap();
@@ -823,6 +873,61 @@ fn a_violation_beside_a_non_boolean_predicate_is_refused_by_name() {
             "{property}: {row:?}"
         );
         assert!(row.get("trace").is_none(), "{property}: {row:?}");
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+/// A property that no behavior satisfies is reported once one initial state
+/// is expanded, as in TLC: an error of that state or of its steps comes
+/// before it, and a deeper one does not.
+#[test]
+fn a_property_false_of_every_behavior_comes_before_a_deeper_error() {
+    let directory =
+        std::env::temp_dir().join(format!("dive-symbolic-every-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let (module, config) = (directory.join("M.tla"), directory.join("M.cfg"));
+    let property = ("liveness-violation", 12);
+    for (init, last, cfg, expected) in [
+        ("x = 0", 3, "", property),
+        ("x \\in {0, 3}", 3, "", property),
+        ("x = 0", 9, "INVARIANT Low\n", property),
+        ("x = 0", 9, "PROPERTY Steps\n", property),
+        ("x = 3", 3, "", ("deadlock", 11)),
+        ("x = 1", 9, "INVARIANT Low\n", ("invariant-violation", 12)),
+        ("x = 2", 9, "INVARIANT Low\n", ("invariant-violation", 12)),
+        (
+            "x = 1",
+            9,
+            "PROPERTY Steps\n",
+            ("action-property-violation", 13),
+        ),
+    ] {
+        for formula in ["~<>TRUE", "\\E i \\in {} : <>(x = i)"] {
+            std::fs::write(
+                &module,
+                format!(
+                    "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\nInit == {init}\nNext == x < {last} /\\ x' = x + 1\nSpec == Init /\\ [][Next]_x\nP == {formula}\nLow == x < 2\nSteps == [][x # 1]_x\n====\n"
+                ),
+            )
+            .unwrap();
+            std::fs::write(&config, format!("SPECIFICATION Spec\nPROPERTY P\n{cfg}")).unwrap();
+            let (row, exit) = finite(&module, &config);
+            assert_eq!(
+                (row.get("verdict").and_then(Json::as_str), exit),
+                (Some(expected.0), expected.1),
+                "{init} {last} {cfg} {formula}: {row:?}"
+            );
+            assert_eq!(
+                kind(&row) == Some("bad-prefix"),
+                expected == property,
+                "{row:?}"
+            );
+            assert_eq!(
+                row.get("trace_validated"),
+                Some(&Json::from(true)),
+                "{row:?}"
+            );
+        }
     }
     std::fs::remove_dir_all(directory).unwrap();
 }

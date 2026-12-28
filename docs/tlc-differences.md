@@ -668,9 +668,8 @@ code 2110 after printing 2116. A script that classifies by exit status alone
 mislabels this violation. dive reports it as TLC does: it stops at the same
 state with the same counts and exits 12, with a one-state `bad-prefix`
 counterexample that the trace validator proves no extension can satisfy.
-With several configured properties that each have a temporal part, dive still
-reports a lasso, exit 13, as for cyclic temporal violations; properties that
-are only initial predicates, invariants or actions do not count. TLC's raw output for it is in
+The same holds when other properties are configured beside it. TLC's raw
+output for it is in
 `crates/dive-conformance/tests/fixtures/temporal-prefix/`.
 
 **Coverage.** `--source-coverage` and `--coverage 0` (TLC `-coverage 0`)
@@ -2402,34 +2401,45 @@ Spec == Init /\ [][Next]_x
 P == [](x = 1 => [](x = 1))
 ```
 
-`P` is violated as soon as `x` leaves 1, so `x = 0, 1, 2` is a prefix that
-no behavior can extend to satisfy `P`. TLC prints `Temporal property P was
+`P` is violated as soon as `x` leaves 1, so `x = 0, 1, 2` is a prefix that no
+behavior can extend to satisfy `P`. TLC prints `Temporal property P was
 violated` with the finite trace `x = 0, 1, 2, 0` and exits 12, after 4
 generated and 3 distinct states. dive reports the 3-state `bad-prefix` word
 `x = 0, 1, 2`, exit 12, with the same counts. Before it stops, dive expands
 every state at the depth of the word's last state, so a deadlock, `Next`
-error, `Assert` or invariant violation found there is reported instead, as
-without the property. TLC can stop partway through that depth, so dive's
+error, `Assert`, invariant or `[][A]_v` violation found there is reported
+instead, as without the property. TLC can stop partway through that depth, so dive's
 counts can be larger than TLC's on a model of any size. Because dive looks
-for the word on a schedule (every level up to 4096 states, then each time
-the count doubles), on a model larger than 4096 states its stop can come at
-a later level than TLC's, and a deadlock, `Next` error, `Assert` or
-invariant violation found in between is reported in place of the property.
-`dive validate-trace` checks that no extension of the word satisfies the
-property before dive reports it. `--strategy symbolic` and `compiled` find the
-word at any size, but check the whole model for deadlocks, invariant violations
-and violated `[][A]_v` properties first and report one of those in place of the
-property, even when it is deeper. `--strategy symbolic-path` does the same
-within each path bound in turn and reports no counts. All three keep the lasso, with exit 13, for a
-property they split into parts, such as `x = 0 /\ [](x = 1 => [](x = 1)) /\
-<>(x = 5)`.
+for the word on a schedule (every level up to 4096 states, then each time the
+count doubles, and the last level), on a model larger than 4096 states its
+stop can come at a later level than TLC's, and a deadlock, `Next` error,
+`Assert`, invariant or `[][A]_v` violation found in between is reported in
+place of the property, with the exit code TLC gives that violation (13 for
+`[][A]_v`). `dive validate-trace` checks that no extension of the word
+satisfies the property before dive reports it. `--strategy symbolic`
+and `compiled` find the word at any size, but check the whole model for
+deadlocks, invariant violations and violated `[][A]_v` properties first and
+report one of those in place of the property, even when it is deeper. A
+property that no behavior satisfies, such as `~<>TRUE`, is reported before that
+search, as in TLC. `--strategy symbolic-path` looks for the word within each
+path bound in turn, after the safety violations within that bound, and reports
+no counts.
 
-This applies when the configured property is the only one and there is no
-fairness. With another property alongside, even an invariant or an action
-property such as `[][A]_v`, dive keeps the lasso.
+This applies when there is no fairness. With several properties, as in TLC,
+one that a finite prefix refutes ends the check, whatever the others are.
+When prefixes refute more than one, dive reports the shortest prefix and
+names a property it refutes, which can be another than the one TLC names.
+When Core can tell that TLC stops at a property with no value on an initial
+state, as for `<>S`, it reports that error first; otherwise it reports the
+prefix ([D-076](#d-076-two-faults-one-in-a-temporal-property)).
+
+`--strategy symbolic` and `symbolic-path` check a conjunction such as
+`y = 1 /\ [](y = 0)` in parts. When the parts fail on different initial states,
+TLC reports the state it reads first, with exit 13 for the first part and 12 for
+the second. These strategies report the `[]` part, exit 12.
 `--compat=tlc` takes the same stop; the trace length, the counts and, past
-4096 states, a safety error reported in place of the property are a
-[compat gap](#compat-gaps).
+4096 states, a safety error reported in place of the property are a [compat
+gap](#compat-gaps).
 
 ## D-053: A later Next error under a temporal property
 

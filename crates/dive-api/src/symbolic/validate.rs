@@ -24,6 +24,7 @@
 use serde_json::Value;
 
 use dive_symbolic::report::Ending;
+use dive_symbolic::temporal::{Property, Refuted};
 use dive_symbolic::{Error, Json, Profile};
 
 use super::request::{Replay, Revision};
@@ -214,6 +215,26 @@ pub(super) fn unproved_prefix(
         let mut trace = candidate(revision, trace.to_json());
         generated(revision, &mut trace, replay).is_err()
     }
+}
+
+/// [`unproved_prefix`], after which `properties` ask for the lasso of the
+/// property that `trace` names. The others keep their finite prefixes.
+pub(super) fn needs_lasso(
+    revision: &Revision,
+    trace: &dive_symbolic::witness::Trace,
+    replay: Replay,
+    properties: &mut [Property],
+) -> bool {
+    let Ending::BadPrefix { name } = &trace.ending else {
+        return false;
+    };
+    let unproved = unproved_prefix(revision, trace, replay);
+    if unproved {
+        for property in properties.iter_mut().filter(|p| p.name == *name) {
+            property.refuted = Refuted::Never;
+        }
+    }
+    unproved
 }
 
 /// [`validate_trace`] against `invariant` alone, for the counterexample of

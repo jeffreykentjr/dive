@@ -20,7 +20,6 @@ use std::path::Path;
 use std::time::Instant;
 
 use dive_symbolic::limits::on_engine_stack;
-use dive_symbolic::temporal::Refuted;
 use dive_symbolic::{
     Error, Finding, Flow, InputFormat, Mode, Options, Row, Session, Step, formats, pyjson, pyrepr,
 };
@@ -334,12 +333,12 @@ fn ended(
 }
 
 /// One step of `engine` over `bound`. The validator may not see that a finite
-/// prefix refutes the property. Then the violation needs its lasso, as on
-/// Core, and a fresh session looks for it.
+/// prefix refutes its property. Then that property needs a lasso, as on
+/// Core, and a fresh session looks for one or for another property's prefix.
 ///
-/// The initial states are walked before that second session, whose search can
+/// The initial states are walked before that next session, whose search can
 /// also end in a refusal or without a finding. The walk reads the source
-/// model, which both sessions share, so its answer holds for the second too.
+/// model, which the sessions share, so its answer holds for the later ones.
 fn attempt(
     engine: &mut Session,
     request: &CheckRequest,
@@ -348,25 +347,24 @@ fn attempt(
     options: &Options,
     watch: &budget::Watch,
 ) -> Result<Attempt, Error> {
-    let step = Box::new(engine.step(&bound.input, options)?);
-    let Some(finding) = &step.finding else {
-        return Ok(Attempt::Done(step));
-    };
-    if !finding.initial_temporal
-        && let Some(found) = startup::before_finding(request, revision, bound, watch)?
-    {
-        return Ok(Attempt::Error(found.published(request, finding.first)?));
+    let mut walked = false;
+    loop {
+        let step = Box::new(engine.step(&bound.input, options)?);
+        let Some(finding) = &step.finding else {
+            return Ok(Attempt::Done(step));
+        };
+        if !finding.initial_temporal
+            && !std::mem::replace(&mut walked, true)
+            && let Some(found) = startup::before_finding(request, revision, bound, watch)?
+        {
+            return Ok(Attempt::Error(found.published(request, finding.first)?));
+        }
+        let replay = Replay::of(request.profile());
+        if !validate::needs_lasso(revision, &finding.trace, replay, &mut bound.input.temporal) {
+            return Ok(Attempt::Done(step));
+        }
+        *engine = Session::new(engine.limits().clone());
     }
-    if !validate::unproved_prefix(revision, &finding.trace, Replay::of(request.profile())) {
-        return Ok(Attempt::Done(step));
-    }
-    for property in &mut bound.input.temporal {
-        property.refuted = Refuted::Never;
-    }
-    *engine = Session::new(engine.limits().clone());
-    engine
-        .step(&bound.input, options)
-        .map(|step| Attempt::Done(Box::new(step)))
 }
 
 /// `str(Path(path))`: empty and `.` names dropped, separators collapsed, a

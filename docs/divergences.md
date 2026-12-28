@@ -642,7 +642,7 @@ silent repair/default is adopted.
 Eligible ordinary TLC-profile requests now reuse the existing pure bounded final
 analyzer, actual configured-role dispatch and fresh independent word validation.
 The selected schedule is reported as final, with deterministic short witnesses;
-periodic scheduling, finite-prefix stopping (except for one property that every
+periodic scheduling, finite-prefix stopping (except for a property that every
 behavior violates) and general temporal error timing are not implemented by this
 route. Actual completed counters remain observable in
 schema 2; safety-only roles keep the complete ordinary schema-1 result and startup
@@ -2033,28 +2033,32 @@ expanded. When that happens depends on the order in which it records and
 expands states, and it can come a state or a level later than the first
 refuting prefix. This is TLC bookkeeping, so dive does not reproduce it.
 
-With exactly one configured property, no behavior fairness, and a violation
-tableau that can complete on a finite prefix, Core searches each completed
-level up to 4096 distinct states, then each level at which the count has
-doubled, for a path whose product with the tableau completes the violation.
-It takes the shortest such path once `dive-trace`, on a freshly bound model,
-proves that no extension of it satisfies the property; any other outcome
-leaves the run on its ordinary lasso path. The run continues until every
-state at the depth of the path's last state has been expanded and its
-successors checked, so a deadlock, `Next` error, `Assert` or invariant
-violation that TLC reaches first is reported first, by the ordinary path.
-TLC can stop earlier, inside that level, so dive's counts can be larger than
-TLC's on a model of any size. Core then stops at that completed level, or at
-the end of the search if nothing is left, and reports the path as a
-`bad-prefix` word: 2116, exit 12 under the TLC convention, with the counters
-there. Up to 4096 distinct states the verdict, property, error class, exit
-code and finite ending match TLC, unless a safety error follows TLC's stop
-within the level (below), and the trace can be shorter than the one TLC
-prints. On a model larger than 4096 states the search runs only when the
-count doubles, so the stop can come at a later level than TLC's, and a
-deadlock, `Next` error, `Assert` or invariant violation found in between is
-reported in place of the property: the verdict, error class, property and
-exit code then differ from TLC's:
+With no behavior fairness and at least one property whose violation tableau
+can complete on a finite prefix, Core searches each completed level up to
+4096 distinct states, then each level at which the count has doubled, and
+always the last level, for a path whose product with the tableau completes
+the violation. TLC checks the disjunction of the violations, so one refuted
+property ends the run whatever the others are. dive names the property its
+path refutes, the first configured one when several have paths of that
+length; TLC can name another. It takes the shortest such path once
+`dive-trace`, on a freshly bound model, proves that no extension of it
+satisfies the property; any other outcome leaves the run on its ordinary
+lasso path. The run continues until every state at the depth of the path's
+last state has been expanded and its successors checked, so a deadlock,
+`Next` error, `Assert`, invariant or `[][A]_v` violation that TLC reaches
+first is reported first, by the ordinary path. TLC can stop earlier, inside that
+level, so dive's counts can be larger than TLC's on a model of any size. Core
+then stops at that completed level, or at the end of the search if nothing is
+left, and reports the path as a `bad-prefix` word: 2116, exit 12 under the
+TLC convention, with the counters there. Up to 4096 distinct states the
+verdict, property, error class, exit code and finite ending match TLC, unless
+a safety error follows TLC's stop within the level (below), and the trace can
+be shorter than the one TLC prints. On a model larger than 4096 states the
+search runs only when the count doubles, so the stop can come at a later
+level than TLC's, and a deadlock, `Next` error, `Assert`, invariant or
+`[][A]_v` violation found in between is reported in place of the property.
+It has its own verdict, error class, property and exit code, which are those
+TLC gives that violation when it reports it (13 for `[][A]_v`):
 
 | Model | TLC | Core (both profiles) |
 |---|---|---|
@@ -2080,19 +2084,27 @@ status. It searches the closed graph for the shortest refuting path, so it
 finds it at any model size, and reports the counts of the level Core stops
 at. It looks for one only after the whole safety search: a deadlock, an
 invariant violation or a violated `[][A]_v` deeper than the prefix is
-reported in place of the property, the last with exit 13. A path the
-validator does not prove refuting gives way to the lasso. `--strategy
-symbolic-path` applies the same rule to the states within its bound and
-reports no counts. When either splits one property into parts that it checks
-separately, such as
-`x = 0 /\ [](x = 1 => [](x = 1)) /\ <>(x = 5)`, it does not apply the rule
-and reports a lasso with exit 13, where TLC and Core exit 12 (#2530).
-`--strategy compiled` follows symbolic in all of this.
+reported in place of the property, the last with exit 13. A property whose
+violation is `TRUE` outright is decided before that search, once one initial
+state is expanded without an error (#2517); which initial state that is can
+differ from TLC's when another one deadlocks. A path the validator does not
+prove refuting gives way to the lasso. `--strategy symbolic-path` applies the
+same rule to the states within its bound, after the safety violations within
+that bound for every property, and reports no counts. When either
+splits one property into parts that it checks separately, such as
+`x = 0 /\ [](x = 1 => [](x = 1)) /\ <>(x = 5)`, it applies the rule to each
+part. When a state part and a `[]` part fail on different initial states, as in
+`P == y = 1 /\ [](y = 0)` from `y \in 0..1`, TLC reports the initial state it
+reads first and exits 13 or 12. Symbolic reports the `[]` part, exit 12, on
+whichever state it fails (#2530). `--strategy compiled` follows symbolic in all
+of this, except that it takes the state TLC reads first when no part of a
+property needs the liveness search.
 
-With several configured properties TLC can still stop at a finite trace, exit
-12. Core, symbolic and compiled keep the lasso, exit 13, with the counts of the
-whole graph. See
-[the user explanation](tlc-differences.md#d-055-early-stop-on-a-safety-only-property).
+Before it takes a prefix of one of several properties, Core evaluates the
+others on the initial states, as TLC does, and reports the error of one that
+has no value there. It keeps the prefix where it does not report that error
+([D-076](#d-076-two-faults-one-in-a-temporal-property)). See [the user
+explanation](tlc-differences.md#d-055-early-stop-on-a-safety-only-property).
 
 ## D-053: A later Next error under a temporal property
 

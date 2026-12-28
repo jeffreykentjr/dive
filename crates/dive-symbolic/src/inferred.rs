@@ -23,7 +23,6 @@ use crate::path::{self, InferredPathDialect};
 use crate::property::infer;
 use crate::pyrepr::Key;
 use crate::report::Row;
-use crate::search;
 use crate::temporal;
 use crate::witness::Trace;
 
@@ -106,7 +105,7 @@ pub fn search(
 ) -> Result<(Row, Option<(Trace, bool)>), Error> {
     trials(input, SEARCH_BIT_LIMIT, limits, true, |cx| {
         cx.image_threads = image_threads;
-        let (mut row, trace) = search::step(cx)?;
+        let (mut row, trace) = temporal::search(cx, &input.temporal)?;
         let found = temporal::finish(cx, &input.temporal, &mut row, trace)?;
         Ok((row, found))
     })

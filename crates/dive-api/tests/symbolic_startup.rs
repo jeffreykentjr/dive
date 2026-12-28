@@ -58,6 +58,13 @@ fn check_text(text: &str, compat_tlc: bool) -> Ended {
 }
 
 fn check_model(text: &str, configuration: &str, compat_tlc: bool) -> Ended {
+    with_files(text, configuration, |module, config| {
+        check_files(module, config, compat_tlc)
+    })
+}
+
+/// What `check` says of the module `text`.
+fn with_files(text: &str, configuration: &str, check: impl Fn(&Path, &Path) -> Ended) -> Ended {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let folder = std::env::temp_dir().join(format!(
         "dive-symbolic-startup-{}-{}",
@@ -69,7 +76,7 @@ fn check_model(text: &str, configuration: &str, compat_tlc: bool) -> Ended {
     let config = folder.join("Startup.cfg");
     std::fs::write(&module, text).unwrap();
     std::fs::write(&config, configuration).unwrap();
-    let ended = check_files(&module, &config, compat_tlc);
+    let ended = check(&module, &config);
     std::fs::remove_dir_all(&folder).unwrap();
     ended
 }
@@ -620,4 +627,143 @@ fn an_undefined_property_ends_a_search_that_cannot_read_it() {
     // The assumption ends TLC's check with exit 10, and Core does not decide it.
     let ended = check("ASSUME {1, \"a\"} = {}", "<>U", false);
     assert_eq!(ended.tlc, 3, "{}", ended.row);
+}
+
+/// One property that a finite prefix refutes beside one that is undefined on
+/// the initial state, or on a later one, in both orders, over a declared and an
+/// inferred layout. The exits for the initial state are the pinned TLC's. On
+/// the later state TLC can report the error, and the violation is reported here
+/// (D-076).
+#[test]
+fn an_undefined_property_comes_before_the_prefix_of_another() {
+    for refuted in ["~<>TRUE", "[](x = 1 => [](x = 1))"] {
+        for (undefined, exit) in [("1 \\div x = 1", 255), ("1 \\div (x - 1) = 1", 12)] {
+            for names in ["P Q", "Q P"] {
+                for layout in ["INVARIANT Type\n", ""] {
+                    for compat in [false, true] {
+                        let ended = check_model(
+                            &format!(
+                                "---- MODULE Startup ----\nEXTENDS Naturals\nVARIABLE x\n\
+                                 Init == x = 0\nNext == x' = (x + 1) % 3\n\
+                                 Spec == Init /\\ [][Next]_x\nType == x \\in 0..3\n\
+                                 P == {refuted}\nQ == <>({undefined})\n====\n"
+                            ),
+                            &format!("SPECIFICATION Spec\n{layout}PROPERTY {names}\n"),
+                            compat,
+                        );
+                        let at = format!(
+                            "{refuted} {undefined} {names} {layout} {compat}: {}",
+                            ended.row
+                        );
+                        assert_eq!(ended.tlc, exit, "{at}");
+                        if exit == 12 {
+                            assert_eq!(ended.row["ending"]["name"], "P", "{at}");
+                            assert_eq!(ended.row["trace_validated"], true, "{at}");
+                        } else {
+                            assert_eq!(ended.row["verdict"], "evaluation-error", "{at}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// As above, with an invariant or a part of `Q` that is false on the initial
+/// state `x = 1`. The report carries that state and names what it violates. The
+/// exits and the state are the pinned TLC's.
+#[test]
+fn an_undefined_property_beside_a_prefix_carries_the_violating_initial_state() {
+    for refuted in ["~<>TRUE", "[](x = 0 => [](x = 0))"] {
+        for (invariant, part, kind) in [("Inv", "TRUE", "invariant"), ("Type", "Inv", "property")] {
+            for names in ["P Q", "Q P"] {
+                for compat in [false, true] {
+                    let ended = check_model(
+                        &format!(
+                            "---- MODULE Startup ----\nEXTENDS Naturals\nVARIABLE x\n\
+                             Init == x \\in {{0, 1}}\nNext == x' = (x + 1) % 3\n\
+                             Spec == Init /\\ [][Next]_x\nType == x \\in 0..3\nInv == x # 1\n\
+                             P == {refuted}\nQ == <>(x = 0 => 1 \\div x = 1) /\\ {part}\n====\n"
+                        ),
+                        &format!("SPECIFICATION Spec\nINVARIANT {invariant}\nPROPERTY {names}\n"),
+                        compat,
+                    );
+                    let at = format!("{refuted} {part} {names} {compat}: {}", ended.row);
+                    assert_eq!(ended.tlc, 255, "{at}");
+                    assert_eq!(ended.row["verdict"], "evaluation-error", "{at}");
+                    assert_eq!(ended.row["ending"]["kind"], kind, "{at}");
+                    assert_eq!(ended.row["ending"]["name"], "Inv", "{at}");
+                    assert_eq!(printed(&ended.row).as_deref(), Some("x = 1"), "{at}");
+                }
+            }
+        }
+    }
+}
+
+/// The undefined predicate has a value on one of two initial states and none on
+/// the other. Its twin has one on both. The exits are the pinned TLC's.
+#[test]
+fn a_property_undefined_on_one_initial_state_comes_before_a_prefix() {
+    for refuted in ["~<>TRUE", "[](x = 0 => [](x = 0))"] {
+        for (other, exit) in [("1 \\div (x - 1) = 7", 255), ("1 \\div (x + 1) = 7", 12)] {
+            for names in ["P Q", "Q P"] {
+                for compat in [false, true] {
+                    let ended = check_model(
+                        &format!(
+                            "---- MODULE Startup ----\nEXTENDS Naturals\nVARIABLE x\n\
+                             Init == x \\in {{0, 1}}\nNext == x' = (x + 1) % 3\n\
+                             Spec == Init /\\ [][Next]_x\nType == x \\in 0..3\n\
+                             P == <>({other})\nQ == {refuted}\n====\n"
+                        ),
+                        &format!("SPECIFICATION Spec\nINVARIANT Type\nPROPERTY {names}\n"),
+                        compat,
+                    );
+                    let at = format!("{refuted} {other} {names} {compat}: {}", ended.row);
+                    assert_eq!(ended.tlc, exit, "{at}");
+                    if exit == 12 {
+                        assert_eq!(ended.row["ending"]["name"], "Q", "{at}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `P` splits into a state part that is false on one initial state and a `[]`
+/// part that is false on the other. TLC reports the initial state it reads
+/// first, `y = 0`, and exits 13 when the state part fails there. The `[]` part
+/// comes first here, whichever state it fails on (D-055, #2530). `compiled` asks
+/// Core for the behavior, which takes the state TLC takes.
+#[test]
+fn a_split_property_reports_its_invariant_part_first() {
+    for (state, always, tlc) in [("y = 1", "y = 0", 13), ("y = 0", "y = 1", 12)] {
+        let text = format!(
+            "---- MODULE Startup ----\nEXTENDS Naturals\nVARIABLES x, y\n\
+             Init == x = 0 /\\ y \\in 0..1\nNext == x = 0 /\\ x' = 0 /\\ y' = 1\n\
+             Spec == Init /\\ [][Next]_<<x, y>>\nP == {state} /\\ [](x = 0 /\\ {always})\n====\n"
+        );
+        for (strategy, exit) in [
+            (Strategy::Symbolic, 12),
+            (
+                Strategy::symbolic_path(vec![16], None, PathReceipt::default()),
+                12,
+            ),
+            (Strategy::compiled(1), tlc),
+        ] {
+            let ended = with_files(
+                &text,
+                "SPECIFICATION Spec\nPROPERTY P\nCHECK_DEADLOCK FALSE\n",
+                |module, config| {
+                    check_request(&CheckRequest::new(
+                        module.into(),
+                        config.into(),
+                        strategy.clone(),
+                    ))
+                },
+            );
+            let at = format!("{state} {always}, TLC {tlc}: {}", ended.row);
+            assert_eq!(ended.tlc, exit, "{at}");
+            assert_eq!(ended.row["trace_validated"], true, "{at}");
+        }
+    }
 }

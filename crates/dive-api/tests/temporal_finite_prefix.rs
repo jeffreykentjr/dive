@@ -6,12 +6,13 @@
 //! first expanded state and prints 2116 with a finite trace, exit 12. Core
 //! stops capture at the same point and returns a `bad-prefix` word that
 //! dive-trace independently proves refutes every extension. Fair
-//! specifications, other properties and several claims keep the ordinary path.
+//! specifications and liveness properties keep the ordinary path.
 //! A safety-only property also stops at its shortest refuted prefix (D-055),
-//! in both profiles, once the states at the prefix's depth are expanded.
+//! in both profiles, once the states at the prefix's depth are expanded. Either
+//! stop applies whatever other properties are configured (#2517).
 #![allow(clippy::expect_used, clippy::panic, reason = "test setup")]
 
-use crate::core_final;
+use crate::{core_final, refused};
 
 use core_final::Files;
 use dive_api::ExitConvention;
@@ -185,7 +186,7 @@ fn ordinary(report: &dive_api::CheckReport) {
 }
 
 #[test]
-fn fair_specs_other_properties_and_several_claims_keep_the_ordinary_path() {
+fn fair_specs_and_liveness_properties_keep_the_ordinary_path() {
     let fair = Files::new(
         &source(
             "x = 0",
@@ -215,25 +216,27 @@ fn fair_specs_other_properties_and_several_claims_keep_the_ordinary_path() {
         ),
         "SPECIFICATION Spec\nPROPERTY P\n",
     );
-    let several_safety = Files::new(
+    // Neither of two liveness properties has one.
+    let two_live = Files::new(
         &source(
             "x = 0",
             "x' = (x + 1) % 3",
             "Init /\\ [][Next]_x",
-            &format!("{SAFETY}\nQ == []<>(x = 1)"),
+            "P == []<>(x = 3)\nQ == <>(x = 5)",
         ),
         "SPECIFICATION Spec\nPROPERTY P\nPROPERTY Q\n",
     );
-    let several = Files::new(
+    // Fairness keeps the lasso for several properties too.
+    let fair_several = Files::new(
         &source(
             "x = 0",
             "x' = (x + 1) % 3",
-            "Init /\\ [][Next]_x",
-            &format!("{CONST_FALSE}\nQ == []<>(x = 1)"),
+            "Init /\\ [][Next]_x /\\ WF_x(Next)",
+            &format!("{SAFETY}\nQ == <>(x = 5)"),
         ),
         "SPECIFICATION Spec\nPROPERTY P\nPROPERTY Q\n",
     );
-    for files in [&fair, &fair_safety, &live, &several_safety, &several] {
+    for files in [&fair, &fair_safety, &live, &two_live, &fair_several] {
         for tlc in [true, false] {
             ordinary(&check(files, tlc, 1));
         }
@@ -286,25 +289,189 @@ fn both_profiles_stop_a_safety_only_property_at_its_shortest_bad_prefix() {
 }
 
 #[test]
-fn another_invariant_or_action_property_keeps_the_lasso() {
-    // Each configured property is planned for the temporal check, so with a
-    // second one the stop does not apply and the run keeps its lasso.
-    let with = |extra: &str, names: &str| {
-        Files::new(
+fn one_refuted_property_among_several_stops_the_check() {
+    // TLC's violation is a disjunction over the properties, so one that a
+    // prefix refutes ends the run with that prefix, exit 12, whether the
+    // others hold or are violated only by a lasso, in either order.
+    for (property, length, expected) in [(SAFETY, 3, [3, 4, 0, 3]), (CONST_FALSE, 1, [2, 2, 1, 2])]
+    {
+        for other in [
+            "[](x < 5)",
+            "[][x' # x]_x",
+            "[]<>(x = 1)",
+            "<>(x = 5)",
+            "[]<>(x = 5)",
+        ] {
+            for names in ["P Q", "Q P"] {
+                let files = Files::new(
+                    &source(
+                        "x = 0",
+                        "x' = (x + 1) % 3",
+                        "Init /\\ [][Next]_x",
+                        &format!("{property}\nQ == {other}"),
+                    ),
+                    &format!("SPECIFICATION Spec\nPROPERTY {names}\n"),
+                );
+                for tlc in [false, true] {
+                    let json = bad_prefix(&check(&files, tlc, 1));
+                    assert_eq!(json["counterexample"]["length"], length, "{names}: {json}");
+                    assert_eq!(counts(&json), expected, "{names} {other}: {json}");
+                }
+            }
+        }
+    }
+}
+
+/// TLC evaluates every property on the initial states before it expands one,
+/// so one that has no value there ends the run before a prefix that refutes
+/// another does. On a later state the prefix is reported (D-076). The exits
+/// for the initial state are the pinned TLC's.
+#[test]
+fn a_property_undefined_on_an_initial_state_comes_before_the_stop() {
+    for property in [SAFETY, "P == ~<>TRUE"] {
+        for (undefined, next, exit) in [
+            ("1 \\div x = 1", "x' = (x + 1) % 3", 255),
+            ("1 \\div x = 1", "x < 2 /\\ x' = x + 1", 255),
+            ("1 \\div (x - 1) = 1", "x' = (x + 1) % 3", 12),
+        ] {
+            for names in ["P Q", "Q P"] {
+                let files = Files::new(
+                    &source(
+                        "x = 0",
+                        next,
+                        "Init /\\ [][Next]_x",
+                        &format!("{property}\nQ == <>({undefined})"),
+                    ),
+                    &format!("SPECIFICATION Spec\nPROPERTY {names}\n"),
+                );
+                for tlc in [false, true] {
+                    let report = check(&files, tlc, 1);
+                    let json = report.to_json_with_exit_convention(ExitConvention::Tlc);
+                    let at = format!("{property} {undefined} {next} {names} {tlc}: {json}");
+                    assert_eq!(report.exit_code_for(ExitConvention::Tlc), exit, "{at}");
+                    if exit == 12 {
+                        assert_eq!(json["property"], "P", "{at}");
+                    } else {
+                        assert_eq!(json["verdict"], "evaluation-error", "{at}");
+                        assert_eq!(json["error_site"], "temporal-initial-state", "{at}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// As above from two initial states, where the predicate has no value on only
+/// one of them. Its twin has a value on both.
+#[test]
+fn a_property_undefined_on_one_initial_state_comes_before_the_stop() {
+    for refuted in ["~<>TRUE", "[](x = 0 => [](x = 0))"] {
+        for (other, exit) in [("1 \\div (x - 1) = 7", 255), ("1 \\div (x + 1) = 7", 12)] {
+            for names in ["P Q", "Q P"] {
+                let files = Files::new(
+                    &source(
+                        "x \\in {0, 1}",
+                        "x' = (x + 1) % 3",
+                        "Init /\\ [][Next]_x",
+                        &format!("P == <>({other})\nQ == {refuted}"),
+                    ),
+                    &format!("SPECIFICATION Spec\nPROPERTY {names}\n"),
+                );
+                for tlc in [false, true] {
+                    let report = check(&files, tlc, 1);
+                    let json = report.to_json_with_exit_convention(ExitConvention::Tlc);
+                    let at = format!("{refuted} {other} {names} {tlc}: {json}");
+                    assert_eq!(report.exit_code_for(ExitConvention::Tlc), exit, "{at}");
+                    if exit == 12 {
+                        assert_eq!(json["property"], "Q", "{at}");
+                    } else {
+                        assert_eq!(json["verdict"], "evaluation-error", "{at}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// TLC prints the initial state that violates `Inv` and then the error. Core
+/// refuses that pair by name, also beside a property that a prefix refutes.
+#[test]
+fn an_undefined_property_behind_an_initial_violation_is_refused_beside_a_prefix() {
+    for refuted in ["~<>TRUE", "[](x = 0 => [](x = 0))"] {
+        for names in ["P Q", "Q P"] {
+            let files = Files::new(
+                &source(
+                    "x \\in {0, 1}",
+                    "x' = (x + 1) % 3",
+                    "Init /\\ [][Next]_x",
+                    &format!("P == {refuted}\nQ == <>(x = 0 => 1 \\div x = 1)\nInv == x # 1"),
+                ),
+                &format!("SPECIFICATION Spec\nINVARIANT Inv\nPROPERTY {names}\n"),
+            );
+            for tlc in [false, true] {
+                let report = check(&files, tlc, 1);
+                refused::assert_refused(
+                    &report.to_json(),
+                    report.exit_code(),
+                    "a temporal property's error on an initial state at or before one that violates an invariant",
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_prefix_shown_only_by_the_last_level_stops_the_check() {
+    // The graph has no level after the one that shows the prefix. TLC exits
+    // 12 here too, with fewer states generated on the second spec.
+    for (init, next, property, length, expected) in [
+        (
+            "x = 0",
+            "x' = x",
+            "P == x = 0 => [](x = 1)",
+            1,
+            [1, 2, 0, 1],
+        ),
+        (
+            "x \\in 0..2",
+            "x' = (x + 1) % 3",
+            "P == [](x < 3 => ([](x = 2) \\/ [](x = 1)))",
+            1,
+            [3, 6, 0, 1],
+        ),
+    ] {
+        let files = Files::new(
+            &source(init, next, "Init /\\ [][Next]_x", property),
+            "SPECIFICATION Spec\nPROPERTY P\n",
+        );
+        for tlc in [false, true] {
+            let json = bad_prefix(&check(&files, tlc, 1));
+            assert_eq!(json["counterexample"]["length"], length, "{json}");
+            assert_eq!(counts(&json), expected, "{next}: {json}");
+        }
+    }
+}
+
+#[test]
+fn the_shortest_prefix_names_its_own_property() {
+    // `Q` is refuted at x = 1 and `P` only at x = 2.
+    for names in ["P Q", "Q P"] {
+        let files = Files::new(
             &source(
                 "x = 0",
                 "x' = (x + 1) % 3",
                 "Init /\\ [][Next]_x",
-                &format!("{SAFETY}\n{extra}"),
+                &format!("{SAFETY}\nQ == [](x = 0 => [](x = 0))"),
             ),
             &format!("SPECIFICATION Spec\nPROPERTY {names}\n"),
-        )
-    };
-    let invariant = with("Q == [](x < 5)", "Q P");
-    let action = with("A == [][x' # x]_x", "A P");
-    for tlc in [false, true] {
-        ordinary(&check(&invariant, tlc, 1));
-        ordinary(&check(&action, tlc, 1));
+        );
+        for tlc in [false, true] {
+            let report = check(&files, tlc, 1);
+            let json = report.to_json_with_exit_convention(ExitConvention::Tlc);
+            assert_eq!(report.exit_code_for(ExitConvention::Tlc), 12, "{json}");
+            assert_eq!(json["property"], "Q", "{names}: {json}");
+            assert_eq!(json["counterexample"]["length"], 2, "{names}: {json}");
+        }
     }
 }
 

@@ -1458,41 +1458,73 @@ pub fn startup_tautology(model: &Model, opts: &CheckOptions, limits: Limits) -> 
     )
 }
 
-/// Whether TLC's start-up normalization of the violation of `model`'s
-/// temporal properties is `TRUE`, also once `<>TRUE` folds to `TRUE` and
-/// `[]FALSE` to `FALSE` (TLC still reports a lasso for `[]TRUE` and
-/// `<>FALSE`): every behavior
-/// violates them, as for a constant-`FALSE` property such as
-/// `\E i \in {} : []TRUE` or for `~<>TRUE`. TLC's tableau
-/// checker then has no promise to wait for and stops at its first
-/// expanded state with a finite counterexample (2116, exit 12). Fairness
-/// adds promises, so a fair specification is never in this case.
+/// The first temporal property of `model` that every behavior violates in the
+/// way TLC ends at once: the start-up normalization of its violation is
+/// `TRUE`, also once `<>TRUE` folds to `TRUE` and `[]FALSE` to `FALSE`, as for
+/// a constant-`FALSE` property such as `\E i \in {} : []TRUE` or for
+/// `~<>TRUE`. TLC's tableau checker then has no promise to wait for and stops
+/// at its first expanded state with a finite counterexample (2116, exit 12),
+/// whatever the other properties are. Fairness adds promises, so a fair
+/// specification is never in this case.
 ///
 /// Planning is effect-free, as for [`startup_tautology`]. Any planning
-/// failure is `false`.
+/// failure is `None`.
 ///
 /// ```
 /// # fn ask(model: &dive_model::Model) {
 /// let options = dive_runtime::CheckOptions::tlc(0, 0);
 /// let limits = dive_liveness::analyze::Limits::default();
-/// if dive_liveness::analyze::startup_every_behavior_violates(model, &options, limits) {
-///     // The first expanded state already ends a counterexample.
+/// if let Some(name) = dive_liveness::analyze::startup_violated_property(model, &options, limits) {
+///     // The first expanded state already ends a counterexample to `name`.
+///     assert!(!name.is_empty());
 /// }
 /// # }
 /// ```
 #[must_use]
-pub fn startup_every_behavior_violates(model: &Model, opts: &CheckOptions, limits: Limits) -> bool {
+pub fn startup_violated_property<'m>(
+    model: &'m Model,
+    opts: &CheckOptions,
+    limits: Limits,
+) -> Option<&'m str> {
     if model.implied_temporals.is_empty() || validate_analysis_context(model).is_err() {
-        return false;
+        return None;
     }
-    let Ok(control) = evaluator_control(opts) else {
-        return false;
-    };
-    let Ok(_entered) = control.enter(&model.evaluator) else {
-        return false;
-    };
+    let control = evaluator_control(opts).ok()?;
+    let _entered = control.enter(&model.evaluator).ok()?;
+    let claims = model
+        .implied_temporals
+        .iter()
+        .map(|p| p.pred.clone())
+        .collect::<Vec<_>>();
+    let plans = plan::lower_claims(model, &claims, limits.formula).ok()?;
+    let found = plans
+        .iter()
+        .position(|plan| every_behavior_violates(model, plan, limits.formula))?;
+    model
+        .implied_temporal_action_names()
+        .get(found)
+        .or_else(|| model.implied_temporals.get(found).map(|p| &p.name))
+        .map(String::as_str)
+}
+
+/// Whether every behavior of `model` violates the property that `plan` negates
+/// (see [`startup_violated_property`]).
+///
+/// ```
+/// # fn ask(model: &dive_model::Model, property: &dive_model::Pred) {
+/// let limits = dive_liveness::formula::Limits::default();
+/// if let Ok(plan) = dive_liveness::plan::lower_violation(model, property, limits)
+///     && dive_liveness::analyze::every_behavior_violates(model, &plan, limits)
+/// {
+///     // Any initial state refutes the property.
+/// }
+/// # }
+/// ```
+#[must_use]
+pub fn every_behavior_violates(model: &Model, plan: &Plan, limits: formula::Limits) -> bool {
+    let input = [(&plan.formula, plan.atoms.len())];
     matches!(
-        startup_normalized(model, limits, &control),
+        startup_normalization(&input, model.temporals.len(), limits),
         Ok(Some(normalized)) if normalized.every_behavior()
     )
 }
@@ -2034,45 +2066,40 @@ fn bad_prefix_groups(prepared: &PreparedProperty) -> impl Iterator<Item = &Prepa
     })
 }
 
-/// The one configured property that contributes temporal roles, when exactly
-/// one does. Claims that bind only to initial predicates, invariants or
-/// implied actions are checked by the search and do not count.
-#[must_use]
-pub fn only_temporal_claim(model: &Model) -> Option<&dive_model::Named> {
+/// The configured properties that a finite bad prefix can refute, with their
+/// plans (see [`bad_prefix_groups`]): those with a temporal role, when no
+/// behavior fairness is configured. TLC ends the run at such a prefix of any
+/// of them, whatever the others are (D-055).
+fn bad_prefix_claims<'a>(
+    model: &'a Model,
+    plans: &'a [PreparedProperty],
+) -> impl Iterator<Item = (&'a dive_model::Named, &'a PreparedProperty)> {
     let roles = model.implied_temporal_action_names();
-    let mut temporal = model
+    model
         .property_claims()
         .iter()
-        .filter(|claim| model.configured_properties.is_empty() || roles.contains(&claim.name));
-    let claim = temporal.next()?;
-    temporal.next().is_none().then_some(claim)
+        .zip(plans)
+        .filter(move |(claim, prepared)| {
+            model.temporals.is_empty()
+                && (model.configured_properties.is_empty() || roles.contains(&claim.name))
+                && bad_prefix_groups(prepared).next().is_some()
+        })
 }
 
-/// Whether `model` configures exactly one property and no behavior fairness:
-/// the models on which a finite prefix can end the temporal check (D-055).
-///
-/// ```
-/// # fn ask(model: &dive_model::Model) {
-/// if dive_liveness::analyze::one_unfair_claim(model) {
-///     // A finite path may already refute the property.
-/// }
-/// # }
-/// ```
-#[must_use]
-pub fn one_unfair_claim(model: &Model) -> bool {
-    model.property_claims().len() == 1 && model.temporals.is_empty()
-}
-
-/// Whether the only configured property of `plans` can end in a finite bad
-/// prefix (see [`bad_prefix_groups`]), with no behavior fairness.
-fn bad_prefix_possible(model: &Model, plans: &[PreparedProperty]) -> bool {
-    one_unfair_claim(model) && plans.len() == 1 && bad_prefix_groups(&plans[0]).next().is_some()
+/// A finite prefix no extension of which satisfies a property.
+#[derive(Debug)]
+pub struct BadPrefixWord {
+    /// The refuted property.
+    pub property: String,
+    /// Original states, from an initial one.
+    pub states: Vec<StateVals>,
 }
 
 /// The shortest finite path of the committed boundary `captured` whose product
-/// with the violation's tableau reaches a node that accepts every
-/// continuation, as original states from an initial state. A breadth-first
-/// search over the product in root and row order makes it deterministic.
+/// with a violation's tableau reaches a node that accepts every continuation,
+/// as original states from an initial state, among the properties not in
+/// `unproved`. A breadth-first search over the product in root and row order,
+/// and the configured order among equally short paths, make it deterministic.
 /// Atom errors and labels found here are this search's own; the caller only
 /// stops on a word that independent validation refutes.
 #[allow(
@@ -2082,18 +2109,14 @@ fn bad_prefix_possible(model: &Model, plans: &[PreparedProperty]) -> bool {
 fn bad_prefix_native(
     model: &Model,
     plans: &[PreparedProperty],
+    unproved: &std::collections::BTreeSet<String>,
     captured: &capture::CsrCapture<'_>,
     read: &mut dyn periodic::external::NativeReader,
     limits: Limits,
     policy: AcceptancePolicy,
     graph_labels: GraphLabelPolicy,
     control: &dive_runtime::budget::EvaluationControl,
-) -> Result<Option<Vec<StateVals>>, AnalysisError> {
-    if !bad_prefix_possible(model, plans) {
-        return Ok(None);
-    }
-    let (claim, prepared) = (&model.property_claims()[0], &plans[0]);
-    let plan = &prepared.plan;
+) -> Result<Option<BadPrefixWord>, AnalysisError> {
     let topology = product::CsrTopology::from_capture(captured);
     let graph = product::BehaviorView::from(&topology);
     let mut states = state_source::NativeStates {
@@ -2102,49 +2125,64 @@ fn bad_prefix_native(
         control,
         variables: model.ir.vars().len(),
     };
-    let active = if plan.atoms.iter().any(|atom| atom.kind == AtomKind::Action) {
-        crate::tlc_plan::active_actions(&plan.formula, limits.formula)
-            .map_err(AnalysisError::Tableau)?
-    } else {
-        (std::collections::BTreeSet::new(), None)
-    };
-    let mut evaluations = EvaluationErrors::default();
-    let mut reuse = fairness::Cache::new(false, crate::budget::optional_buffer_limit());
-    let labels = labels_with_reuse(
-        model,
-        plan,
-        OriginalEdges::Native(captured),
-        &mut states,
-        graph,
-        &claim.name,
-        graph_labels,
-        &active,
-        &mut evaluations,
-        control,
-        None,
-        &mut reuse,
-    )?;
-    for group in bad_prefix_groups(prepared) {
-        let product = ImplicitProduct::new(graph, &group.tableau, &labels, limits.product, policy)
-            .map_err(AnalysisError::Product)?;
-        let Some(path) = product
-            .shortest_path_to(|node| completes_violation(&group.tableau, node))
-            .map_err(AnalysisError::Product)?
-        else {
+    let mut shortest: Option<(&str, Vec<usize>)> = None;
+    for (claim, prepared) in bad_prefix_claims(model, plans) {
+        if unproved.contains(&claim.name) {
             continue;
-        };
-        let mut word = Vec::new();
-        word.try_reserve_exact(path.len())
-            .map_err(|_| AnalysisError::Limit("word allocation"))?;
-        for vertex in path {
-            if crate::budget::exhausted() {
-                return Err(AnalysisError::Limit(crate::budget::EXHAUSTED));
-            }
-            word.push(states.representative(vertex)?.into_owned());
         }
-        return Ok(Some(word));
+        let plan = &prepared.plan;
+        let active = if plan.atoms.iter().any(|atom| atom.kind == AtomKind::Action) {
+            crate::tlc_plan::active_actions(&plan.formula, limits.formula)
+                .map_err(AnalysisError::Tableau)?
+        } else {
+            (std::collections::BTreeSet::new(), None)
+        };
+        let mut evaluations = EvaluationErrors::default();
+        let mut reuse = fairness::Cache::new(false, crate::budget::optional_buffer_limit());
+        let labels = labels_with_reuse(
+            model,
+            plan,
+            OriginalEdges::Native(captured),
+            &mut states,
+            graph,
+            &claim.name,
+            graph_labels,
+            &active,
+            &mut evaluations,
+            control,
+            None,
+            &mut reuse,
+        )?;
+        for group in bad_prefix_groups(prepared) {
+            let product =
+                ImplicitProduct::new(graph, &group.tableau, &labels, limits.product, policy)
+                    .map_err(AnalysisError::Product)?;
+            let path = product
+                .shortest_path_to(|node| completes_violation(&group.tableau, node))
+                .map_err(AnalysisError::Product)?;
+            if let Some(path) = path
+                && shortest.as_ref().is_none_or(|(_, s)| path.len() < s.len())
+            {
+                shortest = Some((&claim.name, path));
+            }
+        }
     }
-    Ok(None)
+    let Some((property, path)) = shortest else {
+        return Ok(None);
+    };
+    let mut word = Vec::new();
+    word.try_reserve_exact(path.len())
+        .map_err(|_| AnalysisError::Limit("word allocation"))?;
+    for vertex in path {
+        if crate::budget::exhausted() {
+            return Err(AnalysisError::Limit(crate::budget::EXHAUSTED));
+        }
+        word.push(states.representative(vertex)?.into_owned());
+    }
+    Ok(Some(BadPrefixWord {
+        property: property.to_owned(),
+        states: word,
+    }))
 }
 
 /// Completed-level deterministic scheduling without weakening final completion.

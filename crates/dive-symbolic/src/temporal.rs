@@ -847,28 +847,135 @@ struct Prefix {
     depth: usize,
 }
 
+/// The result for a property of the document that every behavior violates, for
+/// an engine that searches without this module: the row [`search`] gives, and
+/// its candidate. `None` leaves the check to that search, also for a model
+/// whose initial states can leave the layout.
+///
+/// # Errors
+///
+/// A refusal or a stop. After a refusal the engine can still search.
+///
+/// ```
+/// # use dive_symbolic::{Error, model::Cx, temporal};
+/// # fn run(cx: &mut Cx<'_>) -> Result<(), Error> {
+/// if let Some((row, trace)) = temporal::decided(cx)? {
+///     // Every behavior violates the property that `trace` names.
+/// }
+/// # Ok(())
+/// # }
+/// ```
+pub fn decided(cx: &mut Cx<'_>) -> Result<Option<(Row, Trace)>, Error> {
+    if cx.model.symmetry || cx.model.doc.require_unconstrained_actions().is_err() {
+        return Ok(None);
+    }
+    let initial = cx.model.initial.clone();
+    if cx.model.leaves_layout(cx.manager, &initial)? {
+        return Ok(None);
+    }
+    let properties = cx.model.doc.temporal.clone();
+    at_start(cx, &properties)
+}
+
+/// The result for a property that every behavior violates, before the search.
+/// TLC stops once it has expanded one initial state, so an error deeper in the
+/// model does not come first. `None` leaves the check to the search: there is
+/// no such property, an initial state fails a check of its own, or a step from
+/// the chosen one does.
+fn at_start(cx: &mut Cx<'_>, properties: &[Property]) -> Result<Option<(Row, Trace)>, Error> {
+    let Some(property) = properties.iter().find(|p| p.refuted == Refuted::Always) else {
+        return Ok(None);
+    };
+    let initial = cx.model.initial.clone();
+    let initial_inside = cx.manager.and(&initial, &cx.model.constraint)?;
+    let sources = match search::layer_violation(cx, 1, &initial)? {
+        None => initial_inside.clone(),
+        Some((Ending::Deadlock, stuck)) => {
+            let moving = cx.manager.not(&stuck)?;
+            cx.manager.and(&initial_inside, &moving)?
+        }
+        Some(_) => return Ok(None),
+    };
+    let bits: Vec<Bit> = cx.model.variables().collect();
+    let Some(bits) = cx.manager.pick(&sources, &bits)? else {
+        return Ok(None);
+    };
+    let expanded = cube(cx, &bits)?;
+    if search::unsafe_step(cx, &expanded)? {
+        return Ok(None);
+    }
+    let (prefix, seen) = one_expanded(cx, &initial_inside, &bits)?;
+    let mut row = search::success(
+        cx,
+        prefix.depth,
+        &seen,
+        Count(prefix.distinct.clone()),
+        Count(prefix.generated.clone()),
+        false,
+    )?;
+    let trace = report(cx, &property.name, prefix, &mut row);
+    Ok(Some((row, trace)))
+}
+
+/// The prefix that is the initial state `bits`, one of `initial`, and the
+/// states a search has seen once it has expanded that state.
+fn one_expanded(
+    cx: &mut Cx<'_>,
+    initial: &Bdd,
+    bits: &crate::model::Point,
+) -> Result<(Prefix, Bdd), Error> {
+    let expanded = cube(cx, bits)?;
+    let mut seen = initial.clone();
+    for (guard, parts) in search::actions(cx)? {
+        let next = search::image(cx, &expanded, &guard, &parts)?;
+        let next = cx.manager.and(&next, &cx.model.constraint)?;
+        seen = cx.manager.or(&seen, &next)?;
+    }
+    let depth = if seen == *initial { 1 } else { 2 };
+    let states = vec![dialect::decode(cx, bits)?];
+    let prefix = prefix_counts(cx, states, &expanded, &seen, depth)?;
+    Ok((prefix, seen))
+}
+
+/// Reports `prefix` in `row` as the violation of the property `name`.
+fn report(cx: &Cx<'_>, name: &str, prefix: Prefix, row: &mut Row) -> Trace {
+    let ending = Ending::BadPrefix {
+        name: name.to_owned(),
+    };
+    row.insert("verdict", ending.verdict())
+        .insert("distinct", Count(prefix.distinct))
+        .insert("generated", Count(prefix.generated))
+        .insert("depth", prefix.depth)
+        .insert("ending", ending.to_json());
+    Trace {
+        variables: cx.model.names.clone(),
+        states: prefix.states,
+        ending,
+    }
+}
+
+/// Checks the model from scratch, and of `properties` only one that every
+/// behavior violates; [`finish`] checks the others. Returns the row, and a
+/// counterexample candidate when there is one.
+///
+/// # Errors
+///
+/// As [`search::step`].
+pub(crate) fn search(
+    cx: &mut Cx<'_>,
+    properties: &[Property],
+) -> Result<(Row, Option<Trace>), Error> {
+    if let Some((row, trace)) = at_start(cx, properties)? {
+        return Ok((row, Some(trace)));
+    }
+    search::step(cx)
+}
+
 /// The shortest finite prefix that refutes `property`, if one does.
 fn refuting(cx: &mut Cx<'_>, property: &Property, graph: &Graph) -> Result<Option<Prefix>, Error> {
     let points = match &property.refuted {
-        Refuted::Never => return Ok(None),
-        // TLC stops once it has expanded one initial state.
-        Refuted::Always => {
-            let bits: Vec<Bit> = cx.model.variables().collect();
-            let Some(bits) = cx.manager.pick(&graph.initial, &bits)? else {
-                return Ok(None);
-            };
-            let expanded = cube(cx, &bits)?;
-            let mut seen = graph.initial.clone();
-            for edge in &graph.edges {
-                if let Some(parts) = &edge.parts {
-                    let next = search::image(cx, &expanded, &edge.guard, parts)?;
-                    seen = cx.manager.or(&seen, &next)?;
-                }
-            }
-            let depth = if seen == graph.initial { 1 } else { 2 };
-            let states = vec![dialect::decode(cx, &bits)?];
-            return prefix_counts(cx, states, &expanded, &seen, depth).map(Some);
-        }
+        // Decided before any other ([`step`]).
+        Refuted::Never | Refuted::Always => return Ok(None),
         Refuted::At(nodes) => {
             let mut shortest: Option<Vec<Point>> = None;
             for (component, ends) in property.components.iter().zip(nodes) {
@@ -1271,23 +1378,51 @@ pub(crate) fn finish(
 ///
 /// As [`check`].
 fn step(cx: &mut Cx<'_>, properties: &[Property], row: &mut Row) -> Result<Option<Trace>, Error> {
-    for property in properties {
-        let graph = graph(cx, property)?;
-        if let Some(prefix) = refuting(cx, property, &graph)? {
-            let ending = Ending::BadPrefix {
-                name: property.name.clone(),
-            };
-            row.insert("verdict", ending.verdict())
-                .insert("distinct", Count(prefix.distinct))
-                .insert("generated", Count(prefix.generated))
-                .insert("depth", prefix.depth)
-                .insert("ending", ending.to_json());
-            return Ok(Some(Trace {
-                variables: cx.model.names.clone(),
-                states: prefix.states,
-                ending,
-            }));
+    // Usually decided before the search ([`at_start`]). The path search has
+    // no such pass.
+    if let Some(property) = properties.iter().find(|p| p.refuted == Refuted::Always) {
+        let initial = cx.manager.and(&cx.model.initial, &cx.model.constraint)?;
+        let bits: Vec<Bit> = cx.model.variables().collect();
+        if let Some(bits) = cx.manager.pick(&initial, &bits)? {
+            let (prefix, _) = one_expanded(cx, &initial, &bits)?;
+            return Ok(Some(report(cx, &property.name, prefix, row)));
         }
+    }
+    // A finite prefix ends TLC's search before a lasso does, whichever
+    // property it refutes.
+    let mut shortest: Option<(&str, Prefix)> = None;
+    let mut graphs = Vec::with_capacity(properties.len());
+    for property in properties {
+        if !matches!(property.refuted, Refuted::At(_)) {
+            graphs.push(None);
+            continue;
+        }
+        let graph = match graph(cx, property) {
+            Ok(graph) => graph,
+            // Refused below, unless an earlier property has a lasso.
+            Err(error) if error.is_unsupported() => {
+                graphs.push(None);
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        if let Some(prefix) = refuting(cx, property, &graph)?
+            && shortest
+                .as_ref()
+                .is_none_or(|(_, s)| prefix.states.len() < s.states.len())
+        {
+            shortest = Some((&property.name, prefix));
+        }
+        graphs.push(Some(graph));
+    }
+    if let Some((name, prefix)) = shortest {
+        return Ok(Some(report(cx, name, prefix, row)));
+    }
+    for (property, graph) in properties.iter().zip(graphs) {
+        let graph = match graph {
+            Some(graph) => graph,
+            None => self::graph(cx, property)?,
+        };
         let Some(lasso) = fair_cycle(cx, property, &graph)? else {
             continue;
         };

@@ -424,6 +424,41 @@ fn a_bound_answers_the_same_with_and_without_others() {
     }
 }
 
+/// A finite prefix of any of several properties ends the check, also of one
+/// that no behavior satisfies and whichever comes first.
+#[test]
+fn one_refuted_property_among_several_ends_at_its_prefix() {
+    let module = "---- MODULE Turn ----
+EXTENDS Integers
+VARIABLE x
+Init == x = 0
+Next == x' = (x + 1) % 3
+Spec == Init /\\ [][Next]_x
+Type == x \\in 0..3
+Stays == [](x = 1 => [](x = 1))
+Every == ~<>TRUE
+Often == []<>(x = 1)
+Never == <>(x = 3)
+====
+";
+    for (names, named, depth) in [
+        ("Often Stays", "Stays", 2_u64),
+        ("Never Stays", "Stays", 2),
+        ("Stays Never", "Stays", 2),
+        ("Never Every", "Every", 0),
+        ("Stays Every", "Every", 0),
+    ] {
+        let config = format!("SPECIFICATION Spec\nINVARIANT Type\nPROPERTY {names}\n");
+        let (directory, request) = written("path-several", module, &config, &[8]);
+        let (row, code) = check(&request);
+        assert_eq!(code, 12, "{names}: {row:?}");
+        let name = row.get("ending").and_then(|ending| ending.get("name"));
+        assert_eq!(name.and_then(Json::as_str), Some(named), "{row:?}");
+        assert_eq!(row.get("path_depth"), Some(&Json::from(depth)), "{row:?}");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
+
 /// Bounds past the last new state ask the same question again.
 #[test]
 fn every_bound_without_a_violation_is_answered() {

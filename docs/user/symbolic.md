@@ -98,11 +98,12 @@ exhaustive `symbolic` search of one revision and by `compiled`
 symmetry, once the search has found no invariant, action-property or deadlock
 violation. A violation is
 `verdict: "liveness-violation"`, exit 13, with a validated trace that ends in
-a lasso or in stuttering and names every property its word violates. When the
-only property is already violated by a finite prefix and the specification has
-no fairness, the trace is that prefix (`ending.kind: "bad-prefix"`), the exit
+a lasso or in stuttering and names every property its word violates. When a
+property is already violated by a finite prefix and the specification has no
+fairness, the trace is that prefix (`ending.kind: "bad-prefix"`), the exit
 code is 12 as in TLC, and the counts are those of the search up to that depth.
-A deadlock or invariant violation anywhere in the model is reported first. A
+A deadlock or invariant violation anywhere in the model is reported first,
+unless no behavior satisfies one of the properties (`~<>TRUE`). A
 successful row lists the checked names in `temporal_properties`.
 `symbolic-path` checks the same properties within its path bound
 ([below](#temporal-properties-within-a-bound)). The other strategies refuse
@@ -1228,7 +1229,9 @@ stuttering step at each. It looks for a cycle that violates the property and
 is fair under the specification's `WF` and `SF` conditions, in the product of
 the graph with a tableau of the property. The reported trace takes a shortest
 path to that cycle, or to a state no farther away where stuttering forever
-violates the property.
+violates the property. As in the `symbolic` search, a finite prefix that refutes
+one of the properties is reported before any cycle, and a property that no
+behavior satisfies is reported before the search.
 
 No step is stored; the steps out of a state are computed again when they are
 needed. The tables take 4 bytes for each pair of a state and a tableau node,

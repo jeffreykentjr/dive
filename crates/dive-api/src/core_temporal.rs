@@ -440,32 +440,30 @@ fn check_configured_inner(
         atoms.enable_live_emissions(&model, options);
     }
     let defer_admission = atoms.all_native();
-    // TLC's finite-prefix ending (#1788): with one claim whose violation
+    // TLC's finite-prefix ending (#1788): with a claim whose violation
     // normalizes to `TRUE`, its tableau reaches an accepting sink at the first
-    // completed source, which ends the run with that prefix.
-    let temporal_claim =
-        dive_liveness::analyze::only_temporal_claim(&model).map(|claim| claim.name.clone());
-    let every_behavior = temporal_claim.is_some()
-        && dive_liveness::analyze::startup_every_behavior_violates(
-            &model,
-            options,
-            configuration.limits,
-        );
-    // D-055: in both profiles, a safety-only property ends once a checked
-    // completed level's explored graph holds a prefix that no extension can
-    // satisfy and fresh independent validation refutes it. TLC also ends this
+    // completed source, which ends the run with that prefix, whatever the
+    // other claims are.
+    let every_behavior =
+        dive_liveness::analyze::startup_violated_property(&model, options, configuration.limits)
+            .map(str::to_owned);
+    // D-055: in both profiles, a property ends once a checked completed
+    // level's explored graph holds a prefix that no extension can satisfy and
+    // fresh independent validation refutes it. TLC also ends this
     // class with a finite trace, while it expands the states at the prefix's
     // depth; so the stop waits until that level is expanded and its
     // successors checked, and any safety error TLC reaches first is reported
-    // first by the ordinary path.
-    let mut bad_prefix_search = !every_behavior && graph_check.bad_prefix_possible();
+    // first by the ordinary path. A property whose prefix was not proved
+    // keeps the ordinary path.
+    let mut unproved = std::collections::BTreeSet::new();
+    let mut bad_prefix_search =
+        every_behavior.is_none() && graph_check.bad_prefix_possible(&unproved);
     let mut bad_prefix_checked = 0_u64;
     let mut pending_prefix: Option<BadPrefix> = None;
     let mut level_prefix: Option<BadPrefix> = None;
-    let property = temporal_claim.clone().unwrap_or_default();
     let mut on_level = |level: u64, graph: &NativeGraph, values: &mut NativeValues<'_>, stats| {
         if let Some(pending) = pending_prefix.take() {
-            if prefix_level_expanded(&pending.0, stats) {
+            if prefix_level_expanded(&pending.0.states, stats) {
                 level_prefix = Some(pending);
                 return Ok(true);
             }
@@ -474,9 +472,9 @@ fn check_configured_inner(
             return Ok(false);
         }
         let due = graph_check.native_level_due(stats);
+        // The last level is always checked: no later one can show its prefix.
         let probe = bad_prefix_search
-            && stats.left_on_queue != 0
-            && bad_prefix_due(stats.distinct, bad_prefix_checked);
+            && (stats.left_on_queue == 0 || bad_prefix_due(stats.distinct, bad_prefix_checked));
         // Final-only and not-yet-due levels do not scan any retained CSR.
         if !due && !probe {
             return Ok(false);
@@ -484,30 +482,38 @@ fn check_configured_inner(
         let csr = CsrCapture::checked_targets(graph.input(), graph.limits(), &control)?;
         if probe {
             bad_prefix_checked = stats.distinct;
-            let mut read = crate::core_native_atoms::Reader::new(graph, values, &mut atoms);
-            read.live_prefix(true);
-            read.live_emission_capture(&csr);
             // Anything short of a refuted word leaves the run on its ordinary
             // path, as before this search existed.
-            match graph_check.bad_prefix_native_with_reader(&csr, &mut read) {
-                Ok(Some(states)) => {
-                    match crate::temporal::validate_bad_prefix(
-                        ir, config, options, &property, &states,
-                    ) {
-                        Ok((document, validation)) => {
-                            let found = (states, document, validation);
-                            if prefix_level_expanded(&found.0, stats) {
-                                level_prefix = Some(found);
-                                return Ok(true);
-                            }
-                            pending_prefix = Some(found);
-                            return Ok(false);
+            while bad_prefix_search {
+                let mut read = crate::core_native_atoms::Reader::new(graph, values, &mut atoms);
+                read.live_prefix(true);
+                read.live_emission_capture(&csr);
+                let word =
+                    match graph_check.bad_prefix_native_with_reader(&unproved, &csr, &mut read) {
+                        Ok(Some(word)) => word,
+                        Ok(None) => break,
+                        Err(_) => {
+                            bad_prefix_search = false;
+                            break;
                         }
-                        Err(_) => bad_prefix_search = false,
+                    };
+                if let Ok((document, validation)) = crate::temporal::validate_bad_prefix(
+                    ir,
+                    config,
+                    options,
+                    &word.property,
+                    &word.states,
+                ) {
+                    let found = (word, document, validation);
+                    if prefix_level_expanded(&found.0.states, stats) {
+                        level_prefix = Some(found);
+                        return Ok(true);
                     }
+                    pending_prefix = Some(found);
+                    return Ok(false);
                 }
-                Ok(None) => {}
-                Err(_) => bad_prefix_search = false,
+                unproved.insert(word.property);
+                bad_prefix_search = graph_check.bad_prefix_possible(&unproved);
             }
             if !due {
                 return Ok(false);
@@ -553,7 +559,7 @@ fn check_configured_inner(
     if exact {
         sink.use_exact_identities();
     }
-    if every_behavior {
+    if every_behavior.is_some() {
         sink.stop_at_first_source();
     } else if let Some(setup) = source_setup {
         sink.prepare_source_rows(setup);
@@ -745,7 +751,7 @@ fn check_configured_inner(
     {
         level_prefix = pending_prefix.take();
     }
-    if let Some((prefix_states, document, validation)) = level_prefix.take() {
+    if let Some((word, document, validation)) = level_prefix.take() {
         let stats = dive_runtime::Stats {
             generated: producer_stats.generated,
             distinct: producer_stats.distinct,
@@ -763,6 +769,17 @@ fn check_configured_inner(
                 ir,
             );
         }
+        if let Some(error) = error_before_prefix(
+            &model,
+            &safety,
+            &control,
+            all_initial.then_some((&graph, &mut values)),
+            &graph_check,
+            configuration.limits.formula,
+            started,
+        ) {
+            return error;
+        }
         let checks = graph_check.periodic_checks();
         drop(atoms);
         drop(values);
@@ -774,8 +791,8 @@ fn check_configured_inner(
                 ir,
                 config,
                 options,
-                property,
-                prefix_states,
+                word.property,
+                word.states,
                 safety,
                 stats,
                 checks,
@@ -821,6 +838,17 @@ fn check_configured_inner(
         ) {
             return stop(safety.verdict.clone(), &safety);
         }
+        if let Some(error) = error_before_prefix(
+            &model,
+            &safety,
+            &control,
+            all_initial.then_some((&graph, &mut values)),
+            &graph_check,
+            configuration.limits.formula,
+            started,
+        ) {
+            return error;
+        }
         let trace = match bad_prefix_trace {
             Some(Ok(trace)) => trace,
             Some(Err(error)) => return internal(&error, options, ir),
@@ -845,13 +873,13 @@ fn check_configured_inner(
             .into_iter()
             .map(|state| state.values.into_iter().map(Some).collect())
             .collect();
-        if temporal_claim.is_none() {
+        let Some(property) = every_behavior else {
             return internal(
                 "native bad-prefix stop lost its temporal claim",
                 options,
                 ir,
             );
-        }
+        };
         let checks = graph_check.periodic_checks();
         drop(atoms);
         drop(values);
@@ -1263,6 +1291,51 @@ fn roots_failure(control: &EvaluationControl, error: &dive_eval::EvalError) -> V
     })
 }
 
+/// The ending of a check with several temporal properties, one of which has a
+/// prefix that refutes it, when another has no value on an initial state. TLC
+/// evaluates them all there before it expands a state, so it reports the error.
+/// `None` leaves the check to the prefix: there is no such error, or Core does
+/// not know that TLC reports it (D-076).
+fn error_before_prefix(
+    model: &dive_model::Model,
+    safety: &CheckResult,
+    control: &Arc<EvaluationControl>,
+    capture: Option<(&NativeGraph, &mut NativeValues<'_>)>,
+    graph_check: &GraphCheck<'_>,
+    limits: dive_liveness::formula::Limits,
+    started: Instant,
+) -> Option<CoreOutcome> {
+    let names = model.implied_temporal_action_names();
+    if names.iter().all(|name| Some(name) == names.first()) {
+        return None;
+    }
+    {
+        let _scope = control.enter(&model.evaluator).ok()?;
+        let mut poll = || model.evaluator.poll_host_control();
+        let event = dive_liveness::initial::first_event(model, limits, &mut poll);
+        if !matches!(event, Ok(dive_liveness::initial::InitialEvent::Error(_))) {
+            return None;
+        }
+    }
+    let mut result = safety.clone();
+    result.verdict = Verdict::Success;
+    let atoms: Vec<_> = graph_check.native_predicates().collect();
+    report_initial_temporal_error(model, &mut result, control, capture, &atoms);
+    match &result.verdict {
+        Verdict::Success | Verdict::Unsupported { .. } => None,
+        Verdict::Stopped(_) | Verdict::BudgetMeasurement { .. } => Some(
+            CoreOutcome::TemporalFailure(Box::new(crate::temporal::core_capture_stop(
+                result.verdict.clone(),
+                &result,
+                false,
+                started,
+                graph_check.periodic_checks(),
+            ))),
+        ),
+        _ => Some(CoreOutcome::Checked(Box::new(result))),
+    }
+}
+
 /// What the capture's initial states show ([`report_initial_temporal_error`]).
 enum Roots {
     /// No temporal part errs on any of them.
@@ -1519,9 +1592,9 @@ fn state_label_error(state: Option<&dive_liveness::analyze::StateEvaluation>) ->
     })
 }
 
-/// A validated D-055 bad prefix: its states, document and validation.
+/// A validated D-055 bad prefix: its word, document and validation.
 type BadPrefix = (
-    Vec<dive_trace::State>,
+    dive_liveness::analyze::BadPrefixWord,
     dive_trace::TraceDoc,
     dive_trace::Report,
 );
