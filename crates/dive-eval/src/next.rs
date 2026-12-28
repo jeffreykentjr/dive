@@ -106,6 +106,7 @@ use crate::error::{Ec, ErrorClass, EvalError, Result};
 pub use crate::scope::Scope;
 use crate::{ConstBinding, Evaluator};
 
+mod assigning;
 mod cdot;
 
 /// A state's variable values by [`dive_ir::VarId`], `None` where unassigned.
@@ -915,7 +916,7 @@ impl Gen<'_, '_, '_> {
     /// nothing else.
     fn leading_tests(&self, e: ExprId, env: &Env, run: &mut Vec<(ExprId, Env)>) -> bool {
         // With every variable assigned, a conjunct is only evaluated.
-        if self.all_assigned() || (self.assigns_nothing(e) && self.plain(e, 0)) {
+        if self.all_assigned() || (self.assigns_nothing(e, env) && self.plain(e, 0)) {
             run.push((e, env.clone()));
             return true;
         }
@@ -1395,17 +1396,18 @@ impl Gen<'_, '_, '_> {
 
     /// Whether an expression of SANY level `level` cannot assign a
     /// variable here: constant level in an initial predicate, at most state
-    /// level in an action.
-    fn assigns_nothing(&self, e: ExprId) -> bool {
+    /// level in an action. That also holds for what the names it reads are
+    /// bound to in `env`, which its own level does not show.
+    fn assigns_nothing(&self, e: ExprId, env: &Env) -> bool {
         let node = self.core.ir.node(e);
-        let level_ok = if self.init {
-            node.level == dive_ir::Level::Constant
+        let level = if self.init {
+            dive_ir::Level::Constant
         } else {
-            matches!(node.level, dive_ir::Level::Constant | dive_ir::Level::State)
+            dive_ir::Level::State
         };
         // A constant the configuration binds to a definition (`Set <- Assign`)
         // has the level of that definition, which the IR level does not see.
-        level_ok
+        node.level <= level
             && (!node.effects.intersects(dive_ir::Effects::OPEN)
                 || !self
                     .core
@@ -1419,6 +1421,7 @@ impl Gen<'_, '_, '_> {
                         }
                         ConstBinding::Value(_) => false,
                     }))
+            && !self.core.reads_above(e, env, level)
     }
 
     /// The default rule: evaluate `e` as a boolean.
@@ -1459,7 +1462,7 @@ impl Gen<'_, '_, '_> {
         // is kept: a disjunct or `\E` binding that holds continues at once.
         if core.opts.comparisons == crate::options::Comparisons::Tla
             && self.choices.is_none()
-            && self.assigns_nothing(e)
+            && self.assigns_nothing(e, env)
             && self.plain_gate(e)
         {
             match &node.expr {
