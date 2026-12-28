@@ -40,10 +40,10 @@ physical memory, in both profiles. `none` removes a limit, and memory also
 accepts `auto`. An explicit time limit in the TLC profile labels the profile
 `tlc+overrides`.
 
-The clock starts after the model loads. Assumptions, Init and the search loops
-check the budget as they run, including inside evaluator loops. Counterexample
+The clock starts before the model loads. Constant definitions, assumptions,
+Init and the search loops check the budget as they run, including inside evaluator loops. Counterexample
 validation runs under the same budget; when it runs out, counterexamples not
-yet validated are skipped and not reported. Initial model loading and encoding
+yet validated are skipped and not reported. Parsing the modules and encoding
 or decoding a single value cannot be interrupted. A final resource sample runs before the report is
 written. Memory is sampled process usage, not a hard cap at allocation.
 `options.budget` records these settings.

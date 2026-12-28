@@ -469,7 +469,25 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
         java_time: Some(java_time),
         ..TraceOptions::default()
     };
-    let model = SpecModel::load_hosted(&req.file, &config, &trace_options, Some(runtime.host()))?;
+    let mut run_budget = crate::mode_budget::ModeBudget::start(
+        dive_runtime::budget::Phase::Simulation,
+        req.time_limit,
+        req.max_memory,
+    )?;
+    let control = run_budget.control()?;
+    let model = match SpecModel::load_hosted(
+        &req.file,
+        &config,
+        &trace_options,
+        Some(runtime.host()),
+        control.clone(),
+    ) {
+        Ok(model) => model,
+        Err(crate::trace::LoadError::Stopped) => {
+            return stopped_while_loading(req, &config, &options, &mut run_budget);
+        }
+        Err(crate::trace::LoadError::Api(error)) => return Err(error),
+    };
     // The report names the value only when it was given or the spec reads it.
     let reported_java_time =
         (req.java_time.is_some() || model.model().reads_java_time).then_some(java_time);
@@ -479,12 +497,6 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
         0,
         &trace_options,
     )));
-    let mut run_budget = crate::mode_budget::ModeBudget::start(
-        dive_runtime::budget::Phase::Simulation,
-        req.time_limit,
-        req.max_memory,
-    )?;
-    let control = run_budget.control()?;
     let control_scope =
         control
             .enter(&model.model().evaluator)
@@ -975,6 +987,38 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
         report.fit(bound);
     }
     Ok(report)
+}
+
+/// The report of a run that its budget stopped before the model was loaded.
+fn stopped_while_loading(
+    req: &SimulateRequest,
+    config: &std::path::Path,
+    options: &dive_sim::Options,
+    budget: &mut crate::mode_budget::ModeBudget,
+) -> Result<SimulateReport, crate::ApiError> {
+    let mut exit = 3;
+    let mut document = json!({
+        "schema_version": SIMULATE_SCHEMA_VERSION, "command": "simulate",
+        "file": req.file.display().to_string(), "config": config.display().to_string(),
+        "profile": if req.compat_tlc { if matches!(req.time_limit, crate::BudgetSetting::Explicit(_)) { "tlc+overrides" } else { "tlc" } } else { "dive" },
+        "result": "unsupported", "termination": "unavailable", "exhaustive": false, "model_proved": false,
+        "message": null, "exit_code": exit, "violation_validated": false,
+        "options": { "seed": options.seed, "seed_given": req.seed.is_some(),
+            "java_time": req.java_time, "java_time_given": req.java_time.is_some(),
+            "aril": options.aril, "aril_requested": req.aril,
+            "action_stats": req.action_stats,
+            "depth": options.depth, "traces": options.traces,
+            "workers_requested": req.workers.unwrap_or(1), "workers_used": 0,
+            "execution_stage": "model-loading" },
+        "statistics": { "scope": "unavailable", "generated": null, "traces_started": null },
+        "traces": [],
+    });
+    budget.finish(&mut document, &mut exit, true)?;
+    Ok(SimulateReport {
+        traces: Vec::new(),
+        exit,
+        document,
+    })
 }
 
 impl SimulateReport {

@@ -1948,7 +1948,7 @@ pub(crate) fn safety_result(
         Verdict::InvariantViolated { initial: false, .. } | Verdict::ActionPropertyViolated { .. }
     );
     if let Some(f) = out.failure.as_ref().filter(|_| failed) {
-        match crate::core_ending::ending(model, store, f, out.replayed.as_ref()) {
+        match crate::core_ending::ending(model, store, f, out.replayed.as_ref(), budget) {
             Ok(end) => {
                 verdict = end.verdict;
                 in_init = end.in_init;
@@ -1972,7 +1972,13 @@ pub(crate) fn safety_result(
                     stats.depth = u64::from(stats.generated > 0);
                 }
             }
-            Err(refusal) => verdict = refusal,
+            Err(end) => {
+                verdict = end;
+                if matches!(verdict, Verdict::Stopped(_)) {
+                    counted = true;
+                    trace = None;
+                }
+            }
         }
     }
     // The boundary for a plan that draws: TLC rebuilds

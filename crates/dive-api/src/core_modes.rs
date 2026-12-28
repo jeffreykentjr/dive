@@ -119,8 +119,9 @@ impl Native {
         )
         .map(Arc::new)
         .map_err(SetupError::Internal)?;
-        let handoff = crate::core_engine::handoff(model, &model.ir, Vec::new())
+        let mut handoff = crate::core_engine::handoff(model, &model.ir, Vec::new())
             .map_err(SetupError::Unsupported)?;
+        handoff.startup_control = Some(crate::core_engine::search_work_control(budget));
         let plan = dive_core::compile(&handoff, store.clone(), opts).map_err(|error| {
             if error.kind() == ErrorKind::Internal {
                 SetupError::Internal(error.to_string())
@@ -128,6 +129,9 @@ impl Native {
                 SetupError::Unsupported(error.to_string())
             }
         })?;
+        if budget.poll() != Ok(None) {
+            return Err(SetupError::Stopped);
+        }
         let lengths: Vec<_> = plan
             .code
             .sites
@@ -403,9 +407,8 @@ fn assumptions(model: &Model) -> Option<Outcome> {
             },
             dive_eval::ErrorClass::Unsupported => Outcome::Unsupported(message),
             dive_eval::ErrorClass::ResourceLimit => Outcome::Limit(message),
-            dive_eval::ErrorClass::Bug | dive_eval::ErrorClass::Interrupted => {
-                Outcome::Internal(message)
-            }
+            dive_eval::ErrorClass::Interrupted => Outcome::Canceled,
+            dive_eval::ErrorClass::Bug => Outcome::Internal(message),
         }),
     }
 }

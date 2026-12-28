@@ -536,6 +536,10 @@ pub enum HoldPoint {
     SourceRows,
     /// The first entry to temporal atom evaluation, after capture.
     TemporalAtoms,
+    /// The independent evaluation of an error that Core found.
+    ErrorConfirmation,
+    /// The independent replay of the counterexample a search reports.
+    Replay,
 }
 
 impl Budget {

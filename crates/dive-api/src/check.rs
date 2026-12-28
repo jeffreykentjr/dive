@@ -981,6 +981,9 @@ fn check_file_on_stack(
     }
     #[cfg(test)]
     let ir = crate::core_temporal::resource_tests::planted(&ir);
+    armed
+        .budget
+        .release_held_time(dive_runtime::budget::HoldPoint::Replay);
     if let Phase::Checked(result) = &mut report.phase {
         certify_next_receiver(&ir, &model, &armed, result);
     }
@@ -1192,9 +1195,21 @@ fn certify_cold_safety_word(
         result.counterexample = None;
         result.diagnostic_witness = None;
         report.partial_terminal_endpoint = None;
-        result.verdict = Verdict::Unsupported {
+        result.verdict = stopped_in_validation(options).unwrap_or_else(|| Verdict::Unsupported {
             feature: refusal(&reason),
-        };
+        });
+    }
+}
+
+/// The stop of a run whose budget ran out during an independent validation
+/// that did not finish.
+fn stopped_in_validation(options: &CheckOptions) -> Option<Verdict> {
+    match options.budget.poll() {
+        Ok(None) => None,
+        Ok(Some(exhausted)) => Some(Verdict::Stopped(Box::new(
+            exhausted.during(dive_runtime::budget::Phase::Validation),
+        ))),
+        Err(error) => Some(Verdict::BudgetMeasurement { error }),
     }
 }
 
@@ -1247,11 +1262,11 @@ fn certify_register_word(
     result.counterexample = None;
     result.diagnostic_witness = None;
     report.partial_terminal_endpoint = None;
-    result.verdict = Verdict::Unsupported {
+    result.verdict = stopped_in_validation(options).unwrap_or_else(|| Verdict::Unsupported {
         feature: format!(
             "TLCSet or TLCGet in a run that does not end in success, whose counterexample the independent validator does not accept: {reason} (M1 core)"
         ),
-    };
+    });
 }
 
 /// Select the ordinary profile schedule or an explicit all-property prefix search.

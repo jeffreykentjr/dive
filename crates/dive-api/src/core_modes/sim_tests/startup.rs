@@ -36,7 +36,13 @@ fn simulation_leaves_pure_startup_values_to_core_only_in_the_default_profile() {
                 ..crate::trace::TraceOptions::default()
             },
             Some(runtime.host()),
+            dive_runtime::budget::EvaluationControl::new(
+                &dive_runtime::budget::Budget::unlimited(),
+                dive_runtime::budget::Phase::Simulation,
+            )
+            .expect("control"),
         )
+        .map_err(|_| "not loaded")
         .expect("hosted model");
         let ring = model.model().ir.root_def("Ring").expect("Ring");
         assert_eq!(

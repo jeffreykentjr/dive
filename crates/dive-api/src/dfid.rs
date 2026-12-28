@@ -159,7 +159,13 @@ pub fn dfid_file(req: &DfidRequest) -> Result<DfidReport, crate::ApiError> {
         document["exit_code"] = json!(exit);
         return Ok(DfidReport { document, exit });
     }
-    let model = match SpecModel::load(
+    let mut run_budget = crate::mode_budget::ModeBudget::start(
+        dive_runtime::budget::Phase::Dfid,
+        req.time_limit,
+        req.max_memory,
+    )?;
+    let control = run_budget.control()?;
+    let model = match SpecModel::load_hosted(
         &req.file,
         &config,
         &TraceOptions {
@@ -173,6 +179,8 @@ pub fn dfid_file(req: &DfidRequest) -> Result<DfidReport, crate::ApiError> {
             java_time: Some(java_time),
             ..TraceOptions::default()
         },
+        None,
+        control.clone(),
     ) {
         Ok(model) => {
             // The report names a clock value only when the spec reads it.
@@ -181,7 +189,14 @@ pub fn dfid_file(req: &DfidRequest) -> Result<DfidReport, crate::ApiError> {
             }
             model
         }
-        Err(e) => {
+        Err(crate::trace::LoadError::Stopped) => {
+            let mut exit = 3;
+            document["result"] = json!("resource-limit");
+            document["exit_code"] = json!(exit);
+            run_budget.finish(&mut document, &mut exit, true)?;
+            return Ok(DfidReport { document, exit });
+        }
+        Err(crate::trace::LoadError::Api(e)) => {
             let (kind, exit) = match e {
                 crate::ApiError::Unsupported { .. } => ("unsupported", 3),
                 crate::ApiError::Rejected { .. } => ("rejected", 1),
@@ -208,12 +223,6 @@ pub fn dfid_file(req: &DfidRequest) -> Result<DfidReport, crate::ApiError> {
             })
             .collect::<Vec<_>>()
     );
-    let mut run_budget = crate::mode_budget::ModeBudget::start(
-        dive_runtime::budget::Phase::Dfid,
-        req.time_limit,
-        req.max_memory,
-    )?;
-    let control = run_budget.control()?;
     let control_scope =
         control
             .enter(&model.model().evaluator)

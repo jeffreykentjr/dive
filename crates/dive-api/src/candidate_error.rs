@@ -266,8 +266,7 @@ fn broken(report: &dive_trace::Report) -> Option<String> {
 }
 
 /// Ordinary independent validation of `document`, as `dive validate-trace`
-/// runs it (`Session::try_read`; the controlled reader takes only source error
-/// endpoints). `control` is polled before and after the finite word's replay.
+/// runs it, under `control`.
 fn validate_document(
     document: &TraceDoc,
     recipe: dive_model::Recipe,
@@ -277,7 +276,7 @@ fn validate_document(
     checkpoint(control)?;
     let validation = std::thread::scope(|scope| {
         dive_core::spawn_worker(scope, || {
-            Session::new(recipe, Some(run_config(options))).try_read(document)
+            Session::new(recipe, Some(run_config(options))).read_safety(document, control.clone())
         })
         .map_err(|error| Verdict::InternalError {
             message: format!("could not start invariant word validation: {error}"),
@@ -288,7 +287,7 @@ fn validate_document(
         })
     })?;
     match validation {
-        Ok((report, _)) => {
+        Ok(report) => {
             checkpoint(control)?;
             Ok(match broken(&report) {
                 Some(why) => Checked::Broken(why),

@@ -513,17 +513,33 @@ pub fn bind_for_trace(
     cfg: &ModelConfig,
     opts: &BindOptions,
 ) -> Result<Model, Box<Failure>> {
-    bind_in_deferring(
-        ir,
-        cfg,
-        opts,
-        false,
-        None,
-        false,
-        Some(defer::Mode::UnusedPermutations),
-        false,
-    )
-    .map_err(ControlledBindError::into_uncontrolled)
+    bind_for_trace_controlled(ir, cfg, opts, None).map_err(ControlledBindError::into_uncontrolled)
+}
+
+/// [`bind_for_trace`] with an optional evaluator control, which stops an
+/// evaluation only.
+///
+/// ```
+/// # fn load(ir: std::sync::Arc<dive_ir::Ir>, cfg: &dive_config::ModelConfig,
+/// #     control: std::sync::Arc<dyn dive_eval::HostControl>) {
+/// let bound = dive_model::bind_for_trace_controlled(
+///     ir, cfg, &dive_model::BindOptions::tlc(), Some(control));
+/// # let _ = bound; }
+/// ```
+///
+/// # Errors
+/// As [`bind_controlled`].
+pub fn bind_for_trace_controlled(
+    ir: Arc<Ir>,
+    cfg: &ModelConfig,
+    opts: &BindOptions,
+    control: Option<Arc<dyn dive_eval::HostControl>>,
+) -> Result<Model, ControlledBindError> {
+    let mut written = None;
+    let mut b = binder(ir, cfg, &mut written, opts, false, control, false, false)?;
+    b.stops_evaluation_only = true;
+    let result = run(&mut b, false, Some(defer::Mode::UnusedPermutations), false);
+    b.finish(result)
 }
 
 /// Binds `ir` to `cfg` for Core: as [`bind`], except that the pure
@@ -777,7 +793,10 @@ fn run(
         .transpose()?;
     // Core reports a refusal that holds at any budget before a stop, so for
     // it only an evaluation is interrupted (`bind_for_core`).
-    if !core && let Some(control) = &b.control {
+    if !core
+        && !b.stops_evaluation_only
+        && let Some(control) = &b.control
+    {
         control.check().map_err(|interruption| {
             control::StepError::Interrupted(dive_eval::EvalError::interrupted(interruption))
         })?;

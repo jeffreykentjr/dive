@@ -257,6 +257,41 @@ impl Session {
         read.map(|(report, _)| report)
     }
 
+    /// [`Self::read`] of a finite safety word under `control`, as
+    /// [`Self::read_safety_source`] reads one whose states are streamed.
+    ///
+    /// ```no_run
+    /// # fn check(session: &dive_trace::Session, document: &dive_trace::TraceDoc,
+    /// # control: std::sync::Arc<dyn dive_eval::HostControl>)
+    /// # -> Result<(), dive_trace::ValidationRunError> {
+    /// let report = session.read_safety(document, control)?;
+    /// # let _ = report; Ok(()) }
+    /// ```
+    ///
+    /// # Errors
+    /// The same as [`Self::read_controlled`].
+    pub fn read_safety(
+        &self,
+        doc: &TraceDoc,
+        control: Arc<dyn dive_eval::HostControl>,
+    ) -> Result<Report, crate::ValidationRunError> {
+        let error = matches!(
+            doc.ending,
+            Some(
+                crate::Ending::Error { .. }
+                    | crate::Ending::Assertion
+                    | crate::Ending::InvariantError { .. }
+            )
+        );
+        if !error || doc.source != Source::Dive || !doc.properties.is_empty() {
+            return self.read_controlled(doc, control).map(|(report, _)| report);
+        }
+        let read =
+            self.read_finite_controlled(Words::Doc(doc), Some(&control), FiniteScope::Behavior);
+        drop(control);
+        read.map(|(report, _)| report)
+    }
+
     /// Independently checks a native finite sample on a freshly reconstructed
     /// runtime. The document must retain its ordinary `behavior` ending; this
     /// separate operation also checks every sampled constraint, invariant and
