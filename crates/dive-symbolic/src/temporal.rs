@@ -306,6 +306,10 @@ fn same_effect(
 }
 
 fn atom(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<Truth, Error> {
+    cx.reading(atom.expr, |cx| truth(cx, atom, states, edges))
+}
+
+fn truth(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<Truth, Error> {
     let env = environment(cx, &atom.slots)?;
     Ok(match atom.test {
         Test::Predicate => {

@@ -29,7 +29,7 @@ use crate::bind;
 use crate::error::{Coord, Error, require};
 use crate::formats;
 use crate::induction;
-use crate::inferred;
+use crate::inferred::{self, Unanswered};
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::model::{Bound, Cx};
@@ -360,9 +360,10 @@ impl Session {
     }
 
     /// A search over a layout inferred from `Init`, for a plain search whose
-    /// configured layout `refusal` says is unusable. The refusal stands when
-    /// the inferred layout does not answer either, and when the options need
-    /// the declared layout or name no configured invariant.
+    /// configured layout `refusal` says is unusable. When the inferred layout
+    /// does not answer either, [`Unanswered::after`] picks the reason. The
+    /// refusal stands when the options need the declared layout or name no
+    /// configured invariant.
     pub(crate) fn inferred(
         &mut self,
         input: &SymbolicInput,
@@ -387,9 +388,14 @@ impl Session {
         let (mut row, trace) = match inferred::search(input, options.image_threads, &self.limits) {
             // The layout bound successfully. Keep the reached layer for
             // independent confirmation of this failure in the source model.
-            Err(error @ Error::ReachedPartial { .. }) => return Err(error),
-            Err(error) if error.is_unsupported() => return Err(refusal),
-            done => done?,
+            Err(Unanswered {
+                error: error @ Error::ReachedPartial { .. },
+                ..
+            }) => return Err(error),
+            Err(unanswered) if unanswered.error.is_unsupported() => {
+                return Err(unanswered.after(refusal));
+            }
+            done => done.map_err(|unanswered| unanswered.error)?,
         };
         row.insert("layout", path::INFERRED_LAYOUT);
         let finding = trace.map(|(trace, initial_temporal)| Finding {

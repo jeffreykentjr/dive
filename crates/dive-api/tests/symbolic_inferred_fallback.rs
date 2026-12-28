@@ -302,3 +302,117 @@ fn unreachable_combinations_do_not_expand_the_inferred_layout() -> Checked {
     }
     Ok(())
 }
+
+/// A check with no declared layout names what the inferred one cannot
+/// represent, and where the specification asks for it, not the missing
+/// invariant.
+#[test]
+fn a_failed_inference_reports_its_own_reason_and_location() -> Checked {
+    const STEP: &str = "unsupported action guard: StepBox at line 5, col 9 to line 5, col 22 of \
+                        module M";
+    const TEXT: &str = "IR standard operator TlcToString at line 5, col 17 to line 5, col 27 of \
+                        module M";
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        for (name, next, reason) in [
+            ("step", "[x' = 1 - x]_x /\\ x' \\in {0, 1}", STEP),
+            ("text", "x' = IF ToString(x) = \"0\" THEN 1 ELSE 0", TEXT),
+        ] {
+            let body = format!("VARIABLE x\nInit == x = 0\nNext == {next}\nSafe == x # 7");
+            let name = format!("reason-{name}-{}", strategy.name());
+            let modules = "Naturals, TLC";
+            let (status, row) = run_with(&name, modules, &body, "Safe", |request| {
+                request.strategy = strategy.clone();
+            })?;
+            assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+            let expected = format!(
+                "{reason} (no configured invariant declares a finite layout, so one was inferred \
+                 from Init)"
+            );
+            assert_eq!(text(&row, "reason"), Some(expected.as_str()), "{name}");
+        }
+    }
+    Ok(())
+}
+
+/// The check never needs `t`, so it recovers from the refusal on line 7. The
+/// one that ends it, with the same text, is on line 10.
+#[test]
+fn a_refusal_the_check_recovered_from_is_not_the_location() -> Checked {
+    let body = r#"VARIABLES x, y
+Init == x = 0 /\ y = 0
+Safe == x # 7
+Next ==
+  \/ /\ (0 + (0 + (0 + (LET t == (1 \div x) + (IF ToString(x) = "0" THEN 1 ELSE 0) IN 0)))) = 0
+     /\ x' = 1 - x
+     /\ y' = 0
+  \/ /\ x' = IF ToString(x) = "0" THEN 1 ELSE 0
+     /\ y' = 0"#;
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let name = format!("recovered-{}", strategy.name());
+        let (status, row) = run_with(&name, "Naturals, TLC", body, "Safe", |request| {
+            request.strategy = strategy.clone();
+        })?;
+        assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+        assert_eq!(
+            text(&row, "reason"),
+            Some(
+                "IR standard operator TlcToString at line 10, col 17 to line 10, col 27 of \
+                 module M (no configured invariant declares a finite layout, so one was \
+                 inferred from Init)"
+            ),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+/// `compiled` reads a temporal property after its search. A refusal there has
+/// its location too, also when the safety part is answered.
+#[test]
+fn a_property_over_an_inferred_layout_is_refused_with_its_location() -> Checked {
+    let body = "VARIABLE x\nInit == x = 0\nNext == x' = 1 - x\nSafe == x # 7\n\
+                Live == []<>(ToString(x) = \"1\")";
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let name = format!("property-{}", strategy.name());
+        let (status, row) = run_with(
+            &name,
+            "Naturals, TLC",
+            body,
+            "Safe\nPROPERTY Live",
+            |request| request.strategy = strategy.clone(),
+        )?;
+        assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+        assert_eq!(
+            text(&row, "reason"),
+            Some(
+                "IR standard operator TlcToString at line 7, col 14 to line 7, col 24 of module M \
+                 (no configured invariant declares a finite layout, so one was inferred from Init)"
+            ),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+/// The reason a declared layout fails for stands: it is about the user's own
+/// declaration. So does a name that is not configured.
+#[test]
+fn a_declared_layouts_own_refusal_stands() -> Checked {
+    let body = "VARIABLE x\nInit == x = 0\nNext == x' = IF ToString(x) = \"0\" THEN 1 ELSE 0\n\
+                TypeInvariant == x \\in Nat";
+    let modules = "Naturals, TLC";
+    for (named, reason) in [
+        (None, "IR standard operator NaturalsNat"),
+        (
+            Some("Missing"),
+            "expected a configured finite layout invariant named Missing",
+        ),
+    ] {
+        let (status, row) = run_with("declared", modules, body, "TypeInvariant", |request| {
+            request.type_invariant = named.map(str::to_owned);
+        })?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert_eq!(text(&row, "reason"), Some(reason), "{row:?}");
+    }
+    Ok(())
+}

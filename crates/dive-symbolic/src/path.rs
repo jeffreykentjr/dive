@@ -35,6 +35,8 @@ use std::sync::Arc;
 use num_bigint::BigInt;
 use num_traits::{FromPrimitive as _, Zero as _};
 
+use dive_ir::{ExprId, Ir};
+
 use crate::allocate::{Plan, TableOrder};
 use crate::bdd::{Bdd, Manager};
 use crate::bind::{self, SEARCH_BIT_LIMIT};
@@ -198,6 +200,38 @@ pub struct InferredPathDialect {
     escapes: RefCell<infer::Escapes>,
     /// The encoded states, once an escape needs them.
     domain: RefCell<Option<Bdd>>,
+    /// Where the last refusal came from.
+    refused: Rc<RefCell<Option<Refused>>>,
+}
+
+/// The innermost expression that raised a refusal, outside the modules dive
+/// ships when one of the specification's own led there.
+#[derive(Debug)]
+pub(crate) struct Refused {
+    reason: String,
+    expr: ExprId,
+}
+
+impl Refused {
+    /// Whether the expression is in a module dive ships, standard or
+    /// bundled, and not in one of the specification's.
+    fn in_library(&self, ir: &Ir) -> bool {
+        ir.nodes()
+            .get(self.expr.index())
+            .and_then(|node| node.origin.file)
+            .and_then(|file| ir.files().get(file.index()))
+            .is_none_or(|file| file.standard || file.display.starts_with("<bundled:"))
+    }
+
+    /// The source location of the expression that raised `error`, when this
+    /// is the refusal it recorded.
+    pub(crate) fn location(&self, ir: &Ir, error: &Error) -> Option<String> {
+        if self.reason != error.refusal_reason()? {
+            return None;
+        }
+        let node = ir.nodes().get(self.expr.index())?;
+        Some(ir.location(&node.origin))
+    }
 }
 
 impl InferredPathDialect {
@@ -207,8 +241,10 @@ impl InferredPathDialect {
         reached_only: bool,
         sequences: Rc<RefCell<BTreeSet<String>>>,
         sparse: Rc<RefCell<BTreeSet<String>>>,
+        refused: Rc<RefCell<Option<Refused>>>,
     ) -> Self {
         Self {
+            refused,
             inferred,
             sequences,
             growth: reached_only.then(RefCell::default),
@@ -256,6 +292,25 @@ impl InferredPathDialect {
 }
 
 impl Dialect for InferredPathDialect {
+    fn left_by(&self, cx: &Cx<'_>, expr: ExprId, refusal: &Error, within: bool) {
+        let Some(reason) = refusal.refusal_reason() else {
+            return;
+        };
+        let mut refused = self.refused.borrow_mut();
+        if let Some(inner) = refused.as_mut()
+            && within
+            && inner.reason == reason
+        {
+            // The same refusal, further out. One that the engine recovered
+            // from before it read `expr` is not `within` it.
+            if inner.in_library(cx.ir) {
+                inner.expr = expr;
+            }
+            return;
+        }
+        *refused = Some(Refused { reason, expr });
+    }
+
     fn kind(&self) -> &'static str {
         "path"
     }
@@ -1596,6 +1651,7 @@ fn inferred(
             layout.take(),
             query.k_induction.is_none(),
             SEARCH_BIT_LIMIT,
+            &Rc::default(),
             limits,
         )?;
         match answer(manager, &mut bound, query, limits, clock, started, mode) {
@@ -1634,6 +1690,7 @@ pub(crate) fn bind_inferred(
     layout: Option<Types>,
     reached_only: bool,
     state_bits: u32,
+    refused: &Rc<RefCell<Option<Refused>>>,
     limits: &Limits,
 ) -> Result<Bound, Error> {
     let sequences = Rc::new(RefCell::new(BTreeSet::new()));
@@ -1646,7 +1703,9 @@ pub(crate) fn bind_inferred(
             reached_only,
             Rc::clone(&sequences),
             Rc::clone(&sparse),
+            Rc::clone(refused),
         );
+        *refused.borrow_mut() = None;
         let before = count();
         let result = bind_path(manager, input, None, Box::new(trial), state_bits, limits);
         if !matches!(result, Err(Error::Refusal(_))) || count() == before {

@@ -146,10 +146,11 @@ const OVERRIDES: &[(&str, &str, Home)] = &[
     ("PropertyModel", "branches", hook("branches")),
 ];
 
-/// The hooks that are not overrides: the model kind, the downcast, and
-/// whether a large product `Init` may be built as a predicate, which has no
-/// Python counterpart (`fixtures/declared/K4.toml` `large-product-init`).
-const NOT_OVERRIDES: &[&str] = &["kind", "as_any", "initial_predicate"];
+/// The hooks that are not overrides: the model kind, the downcast, and two
+/// with no Python counterpart: where an error came from, and whether a large
+/// product `Init` may be built as a predicate
+/// (`fixtures/declared/K4.toml` `large-product-init`).
+const NOT_OVERRIDES: &[&str] = &["kind", "as_any", "left_by", "initial_predicate"];
 
 fn crate_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

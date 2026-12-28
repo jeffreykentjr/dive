@@ -36,7 +36,8 @@ use dive_symbolic::report::Ending;
 use dive_symbolic::temporal::{self, Explicit};
 use dive_symbolic::witness::Trace;
 use dive_symbolic::{
-    Error, InputFormat, Json, Row, Status, StopReason, formats, over_packed_layouts, pyjson,
+    Error, InputFormat, Json, Row, Status, StopReason, Unanswered, formats, over_packed_layouts,
+    pyjson,
 };
 
 use super::super::budget::{self, Watch};
@@ -263,8 +264,9 @@ fn check_source(
 
 /// The search over a layout inferred from `Init`, for a model whose
 /// configured layout `refusal` says is unusable, as `--strategy symbolic`
-/// does. The refusal stands when the inferred layout does not answer either,
-/// and when the request names an invariant that is not configured.
+/// does. When the inferred layout does not answer either,
+/// [`Unanswered::after`] picks the reason. The refusal stands when the
+/// request names an invariant that is not configured.
 fn inferred(
     request: &CheckRequest,
     revision: &Revision,
@@ -303,12 +305,24 @@ fn inferred(
     match answered {
         // The layout bound successfully. Keep the reached layer for
         // independent confirmation of this failure in the source model.
-        Err(error @ Error::ReachedPartial { .. }) => Err(error),
-        Err(error) if error.is_unsupported() && !search_refused => Err(refusal),
-        done => done.map(|(mut row, status, trace)| {
-            row.insert("layout", INFERRED_LAYOUT);
-            (row, status, trace)
-        }),
+        Err(Unanswered {
+            error: error @ Error::ReachedPartial { .. },
+            ..
+        }) => Err(error),
+        // A refusal of the search or of a temporal property is newer than
+        // the one of a declared layout, and stands.
+        Err(unanswered)
+            if unanswered.error.is_unsupported()
+                && (!search_refused || matches!(refusal, Error::NoLayout(_))) =>
+        {
+            Err(unanswered.after(refusal))
+        }
+        done => done
+            .map_err(|unanswered| unanswered.error)
+            .map(|(mut row, status, trace)| {
+                row.insert("layout", INFERRED_LAYOUT);
+                (row, status, trace)
+            }),
     }
 }
 

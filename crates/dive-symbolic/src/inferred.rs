@@ -9,6 +9,8 @@
 //! recorded alternatives. A search that ends without that refusal is exact.
 //! The packed strategy runs the same loop ([`over_packed_layouts`]).
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::bdd::{Bdd, Manager};
@@ -19,7 +21,7 @@ use crate::limits::Limits;
 use crate::model::{Bound, Cx, Path};
 use crate::ordered::OrderedMap;
 use crate::packed::lower::STATE_BIT_LIMIT;
-use crate::path::{self, InferredPathDialect};
+use crate::path::{self, InferredPathDialect, Refused};
 use crate::property::infer;
 use crate::pyrepr::Key;
 use crate::report::Row;
@@ -92,6 +94,53 @@ impl Growth {
 /// [`infer::FIELD_LIMIT`].
 pub const TRIALS: usize = infer::FIELD_LIMIT;
 
+/// Why no inferred layout answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unanswered {
+    /// The refusal of the bind, of the attempt or of the layout's growth, or
+    /// a stop.
+    pub error: Error,
+    /// Where the source raises a refusal, when an expression did.
+    pub location: Option<String>,
+}
+
+impl Unanswered {
+    /// The refusal of a check whose configured layout failed with `declared`
+    /// and whose inferred layout failed with this. When no invariant declares
+    /// a layout, the inference is what the user has to know about. Otherwise
+    /// the declared layout's refusal stands.
+    ///
+    /// ```
+    /// use dive_symbolic::{Error, Unanswered};
+    ///
+    /// let inferred = Unanswered {
+    ///     error: Error::refusal("operator arity"),
+    ///     location: Some("line 3, col 9 to line 3, col 12 of module M".to_owned()),
+    /// };
+    /// assert_eq!(
+    ///     inferred.after(Error::NoLayout("no layout".to_owned())).to_string(),
+    ///     "operator arity at line 3, col 9 to line 3, col 12 of module M \
+    ///      (no configured invariant declares a finite layout, so one was inferred from Init)"
+    /// );
+    /// let declared = Error::refusal("duplicate type declaration y");
+    /// assert_eq!(inferred.after(declared.clone()), declared);
+    /// ```
+    #[must_use]
+    pub fn after(&self, declared: Error) -> Error {
+        if !matches!(declared, Error::NoLayout(_)) {
+            return declared;
+        }
+        let at = self
+            .location
+            .as_ref()
+            .map_or_else(String::new, |location| format!(" at {location}"));
+        Error::refusal(format!(
+            "{}{at} (no configured invariant declares a finite layout, so one was inferred from Init)",
+            self.error
+        ))
+    }
+}
+
 /// Searches `input` over an inferred layout.
 ///
 /// # Errors
@@ -102,8 +151,8 @@ pub fn search(
     input: &SymbolicInput,
     image_threads: usize,
     limits: &Limits,
-) -> Result<(Row, Option<(Trace, bool)>), Error> {
-    trials(input, SEARCH_BIT_LIMIT, limits, true, |cx| {
+) -> Result<(Row, Option<(Trace, bool)>), Unanswered> {
+    located(input, SEARCH_BIT_LIMIT, limits, true, |cx| {
         cx.image_threads = image_threads;
         let (mut row, trace) = temporal::search(cx, &input.temporal)?;
         let found = temporal::finish(cx, &input.temporal, &mut row, trace)?;
@@ -136,19 +185,21 @@ pub fn over_layouts<T>(
     limits: &Limits,
     attempt: impl FnMut(&mut Cx<'_>) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    trials(input, SEARCH_BIT_LIMIT, limits, false, attempt)
+    located(input, SEARCH_BIT_LIMIT, limits, false, attempt).map_err(|unanswered| unanswered.error)
 }
 
 /// [`over_layouts`] for a packed program. A layout of more than
 /// [`STATE_BIT_LIMIT`] bits is refused as soon as it is sized, before the
-/// model's actions and properties are bound over it.
+/// model's actions and properties are bound over it. A refusal comes with its
+/// place in the source.
 ///
 /// ```no_run
 /// # fn run(input: &dive_symbolic::SymbolicInput) -> Result<(), dive_symbolic::Error> {
 /// use dive_symbolic::packed::checked::CheckedProgram;
 ///
 /// let limits = dive_symbolic::Limits::default();
-/// let program = dive_symbolic::over_packed_layouts(input, &limits, CheckedProgram::lower)?;
+/// let program = dive_symbolic::over_packed_layouts(input, &limits, CheckedProgram::lower)
+///     .map_err(|unanswered| unanswered.error)?;
 /// # let _ = program;
 /// # Ok(())
 /// # }
@@ -161,8 +212,25 @@ pub fn over_packed_layouts<T>(
     input: &SymbolicInput,
     limits: &Limits,
     attempt: impl FnMut(&mut Cx<'_>) -> Result<T, Error>,
-) -> Result<T, Error> {
-    trials(input, STATE_BIT_LIMIT, limits, false, attempt)
+) -> Result<T, Unanswered> {
+    located(input, STATE_BIT_LIMIT, limits, false, attempt)
+}
+
+fn located<T>(
+    input: &SymbolicInput,
+    state_bits: u32,
+    limits: &Limits,
+    reached_only: bool,
+    attempt: impl FnMut(&mut Cx<'_>) -> Result<T, Error>,
+) -> Result<T, Unanswered> {
+    let refused = Rc::default();
+    trials(input, state_bits, limits, reached_only, &refused, attempt).map_err(|error| {
+        let location = refused
+            .borrow()
+            .as_ref()
+            .and_then(|refused: &Refused| refused.location(&input.ir, &error));
+        Unanswered { error, location }
+    })
 }
 
 fn trials<T>(
@@ -170,6 +238,7 @@ fn trials<T>(
     state_bits: u32,
     limits: &Limits,
     reached_only: bool,
+    refused: &Rc<RefCell<Option<Refused>>>,
     mut attempt: impl FnMut(&mut Cx<'_>) -> Result<T, Error>,
 ) -> Result<T, Error> {
     require(input.symmetry.is_none(), "symmetry over an inferred layout")?;
@@ -184,6 +253,7 @@ fn trials<T>(
             layout.take(),
             reached_only,
             state_bits,
+            refused,
             limits,
         )?;
         let outcome = {

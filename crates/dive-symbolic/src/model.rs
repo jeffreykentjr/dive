@@ -998,6 +998,9 @@ pub struct Cx<'a> {
     /// Whether this pass started from those layers.
     pub(crate) resumed: bool,
     depth: usize,
+    /// How many expressions a refusal has left, including those the engine
+    /// recovered from ([`Cx::reading`]).
+    refusals: u64,
     /// What TLC has evaluated to TRUE before reaching the expression being
     /// evaluated: the conjuncts to its left, the enclosing `IF` condition,
     /// premise and binding. `None` is TRUE. A partial operator refuses only
@@ -1029,9 +1032,33 @@ impl<'a> Cx<'a> {
             resume: None,
             resumed: false,
             depth: 0,
+            refusals: 0,
             context: None,
             action_formula: false,
         }
+    }
+
+    /// Runs `body`, which reads `expr`, and tells the dialect when a refusal
+    /// leaves it ([`Dialect::left_by`]).
+    ///
+    /// # Errors
+    ///
+    /// Whatever `body` returns.
+    pub(crate) fn reading<T>(
+        &mut self,
+        expr: ExprId,
+        body: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let before = self.refusals;
+        let result = body(self);
+        if let Err(error) = &result
+            && error.is_unsupported()
+        {
+            self.dialect
+                .left_by(self, expr, error, self.refusals != before);
+            self.refusals += 1;
+        }
+        result
     }
 
     /// Runs `body` one nesting level deeper.
