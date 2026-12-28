@@ -254,6 +254,8 @@ mod symbolic_set_to_seq;
 mod symbolic_sets_of_sets;
 #[path = "../symbolic_simulate_constraint.rs"]
 mod symbolic_simulate_constraint;
+#[path = "../symbolic_single_union.rs"]
+mod symbolic_single_union;
 #[path = "../symbolic_smt.rs"]
 mod symbolic_smt;
 #[path = "../symbolic_standard_sets.rs"]

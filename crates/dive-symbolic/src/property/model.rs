@@ -245,9 +245,9 @@ impl Property {
         // variable, even for a singleton like x = 0. It belongs to
         // neither Nat nor Int.
         require(
-            atom.0
-                .keys()
-                .all(|key| key.is_padding() || matches!(key, Key::Int(_) | Key::BigInt(_))),
+            atom.0.keys().all(|key| {
+                key.is_padding() || matches!(key, Key::BigInt(_)) || core::integer_or_model(key)
+            }),
             message,
         )?;
         let signed = set == StdOp::IntegersInt;
@@ -256,9 +256,9 @@ impl Property {
             .iter()
             .filter(|(key, _)| !key.is_padding())
             .filter(|(key, _)| {
-                signed
-                    || matches!(key, Key::Int(value) if *value >= 0)
-                    || matches!(key, Key::BigInt(value) if value.sign() != num_bigint::Sign::Minus)
+                matches!(key, Key::Int(value) if signed || *value >= 0)
+                    || matches!(key, Key::BigInt(value)
+                        if signed || value.sign() != num_bigint::Sign::Minus)
             })
             .map(|(_, when)| when.clone())
             .collect();
