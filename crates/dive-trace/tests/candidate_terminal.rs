@@ -102,15 +102,23 @@ fn diagnostic_error_priority_history_and_host_refusals_are_executed() -> TestRes
                 .validation,
             Validation::Valid
         );
-        let (history, model) = input(
-            "x' \\in {1,2} /\\ y'=0",
-            "Inv == x>=0",
-            "INVARIANT Inv",
-            options,
-        )?;
-        assert!(
-            matches!(history.try_read(&request(&model)?)?.0.validation,Validation::Unsupported(ref feature) if feature.contains("already found a state"))
+        // An invariant that holds on the state generated before the error
+        // decides nothing, whether that state was new or not. One that is
+        // false there, or may change with the level, leaves the order open.
+        let earlier = "x' \\in {1,2} /\\ y'=0";
+        let (holds, model) = input(earlier, "Inv == x>=0", "INVARIANT Inv", options)?;
+        assert_eq!(
+            holds.try_read(&request(&model)?)?.0.validation,
+            Validation::Valid
         );
+        for invariant in ["Inv == x#1", "Inv == TLCGet(\"level\") < 9"] {
+            let (open, model) = input(earlier, invariant, "INVARIANT Inv", options)?;
+            let outcome = open.try_read(&request(&model)?)?.0.validation;
+            assert!(
+                matches!(&outcome, Validation::Unsupported(feature) if feature.contains("already found a state")),
+                "{invariant}: {outcome:?}"
+            );
+        }
         let (view, model) = input("x'=2 /\\ y'=0", "V == x", "VIEW V", options)?;
         assert!(
             matches!(view.try_read(&request(&model)?)?.0.validation,Validation::Unsupported(ref feature) if feature.contains("VIEW"))

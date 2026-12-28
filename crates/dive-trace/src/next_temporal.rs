@@ -70,6 +70,7 @@ pub(crate) fn replay(
     }
     let initial = Driver {
         initial: true,
+        step_error: false,
         model,
         source: claimed,
         level: 0,
@@ -87,6 +88,7 @@ pub(crate) fn replay(
     }
     let prior = Driver {
         initial: false,
+        step_error: false,
         source: &first,
         level: 1,
         ..initial
@@ -110,6 +112,7 @@ pub(crate) fn replay(
     // any emission. No temporal accepting cycle or atom error precedes it.
     let terminal = Driver {
         initial: false,
+        step_error: false,
         source: &second,
         level: 2,
         ..initial

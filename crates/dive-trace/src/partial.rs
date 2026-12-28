@@ -67,6 +67,7 @@ pub(crate) fn replay(
     }
     let driver = crate::ordered::Driver {
         initial: endpoint.initial(),
+        step_error: false,
         model,
         source: state,
         level: terminal,

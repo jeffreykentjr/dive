@@ -66,6 +66,7 @@ pub(crate) fn replay(
         };
     let initial = Driver {
         initial: true,
+        step_error: false,
         model,
         source: state,
         level: 0,
@@ -83,6 +84,7 @@ pub(crate) fn replay(
     }
     let driver = Driver {
         initial: false,
+        step_error: false,
         model,
         source: state,
         level: index.saturating_add(1),

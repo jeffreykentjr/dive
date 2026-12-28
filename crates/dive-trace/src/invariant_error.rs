@@ -58,6 +58,7 @@ pub(crate) fn stage(
     let empty = Arc::from(vec![None; model.ir.vars().len()]);
     let driver = Driver {
         initial: true,
+        step_error: false,
         model,
         source: &empty,
         level: 0,
@@ -212,6 +213,7 @@ pub(crate) fn replay(
 ) -> Result<(Validation, Option<InitialInvariantClass>), EvalError> {
     let driver = Driver {
         initial: true,
+        step_error: false,
         model,
         source: state,
         level: 0,

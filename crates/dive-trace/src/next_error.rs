@@ -64,6 +64,7 @@ pub(crate) fn replay(
         }
         let initial = crate::ordered::Driver {
             initial: true,
+            step_error: false,
             model,
             source: state,
             level: 0,
@@ -83,6 +84,7 @@ pub(crate) fn replay(
     }
     let driver = crate::ordered::Driver {
         initial: false,
+        step_error: false,
         model,
         source: state,
         level: state_index.saturating_add(1),
