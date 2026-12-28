@@ -174,7 +174,7 @@ fn parse(args: &[String]) -> Result<(CheckRequest, ExitConvention, bool), String
 fn rejected(
     request: &CheckRequest,
     convention: ExitConvention,
-    args: &[String],
+    human: bool,
     out: &mut impl std::io::Write,
     err: &mut impl std::io::Write,
 ) -> Option<ExitCode> {
@@ -185,15 +185,16 @@ fn rejected(
         };
         dive_api::analyze_file(&revision.module, &search).is_ok_and(|report| !report.accepted())
     })?;
-    Some(core_report(request, revision, convention, args, out, err))
+    Some(core_report(request, revision, convention, human, out, err))
 }
 
-/// `dive check` of `revision`, in the request's profile and output format.
+/// `dive check` of `revision`, in the request's profile, as text if `human`
+/// and as JSON otherwise.
 fn core_report(
     request: &CheckRequest,
     revision: &symbolic::Revision,
     convention: ExitConvention,
-    args: &[String],
+    human: bool,
     out: &mut impl std::io::Write,
     err: &mut impl std::io::Write,
 ) -> ExitCode {
@@ -204,7 +205,7 @@ fn core_report(
         "--exit-codes".to_owned(),
         convention.as_str().to_owned(),
     ];
-    if auto::json_output(args) {
+    if !human {
         core.extend(["--output".to_owned(), "json".to_owned()]);
     }
     for (flag, name) in [
@@ -285,7 +286,7 @@ pub(super) fn run(
         return super::simulation_usage_error(err, &reason);
     }
     if core.is_none()
-        && let Some(status) = rejected(&request, convention, args, out, err)
+        && let Some(status) = rejected(&request, convention, human, out, err)
     {
         return status;
     }
@@ -302,7 +303,7 @@ pub(super) fn run(
             // `auto` reaches Core on its own. A later `--recheck` revision
             // is reached only after the ones before it are reported.
             symbolic::Startup::CoreReports if core.is_none() && index == 0 => {
-                return core_report(&request, revision, convention, args, out, err);
+                return core_report(&request, revision, convention, human, out, err);
             }
             symbolic::Startup::CoreReports => {}
         }

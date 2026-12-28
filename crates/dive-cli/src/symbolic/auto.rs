@@ -159,7 +159,7 @@ pub(super) fn with_time_limit(args: &[String], remaining: Option<Duration>) -> V
 }
 
 /// Whether `args` ask Core for a JSON report.
-pub(super) fn json_output(args: &[String]) -> bool {
+fn json_output(args: &[String]) -> bool {
     let mut json = false;
     let mut it = args.iter();
     while let Some(arg) = it.next() {

@@ -218,7 +218,11 @@ dive check Receipts.tla --strategy symbolic --output human
 ```
 
 Both formats use the same [exit codes](#exit-codes). With `--trace FILE`,
-the report gives the path and the file holds the JSON trace. `auto` prints
+the report gives the path and the file holds the JSON trace. For a module that
+does not parse, or an `INIT`, `INVARIANT`, `PROPERTY`, `CONSTRAINT` or `VIEW`
+that is not defined, a named strategy prints the report of `dive check` in the
+same format. It refuses `CONSTANT C <- Missing` and a constant without a value
+with exit code 3. `auto` prints
 text by default, as `dive check` does, and text selects Core.
 
 ## The finite layout
