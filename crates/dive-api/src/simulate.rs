@@ -613,6 +613,8 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
     // validator's input is ever held as JSON (issue #1024).
     let mut result = result;
     let mut trace_refusal = None;
+    // A bug in dive that writing or replaying a trace met.
+    let mut trace_bug = None;
     let mut alias_failures = Vec::<String>::new();
     if let Some(dir) = &trace_dir {
         // A violation found while enumerating Init decides before any trace
@@ -627,10 +629,11 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
                 _ => None,
             };
             if let Err(outcome) = dir.write(trace, deciding) {
-                trace_refusal = Some(match outcome {
-                    Outcome::Unsupported(message) | Outcome::Internal(message) => message,
-                    other => format!("{other:?}"),
-                });
+                match outcome {
+                    Outcome::Internal(message) => trace_bug = Some(message),
+                    Outcome::Unsupported(message) => trace_refusal = Some(message),
+                    other => trace_refusal = Some(format!("{other:?}")),
+                }
                 break;
             }
             if let Err(message) = dir.commit(trace.id) {
@@ -702,11 +705,18 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
                 ));
                 break;
             }
+            Err(error) if error.is_fault() => {
+                trace_bug = Some(format!("simulation trace validation: {error}"));
+                break;
+            }
             Err(error) => {
                 trace_refusal = Some(format!("simulation trace validation interrupted: {error}"));
                 break;
             }
         };
+        if let Some(bug) = validation.bug() {
+            trace_bug = Some(format!("independent simulation trace validation: {bug}"));
+        }
         let tlc_states = match crate::simulate_traces::distinct_states(model.model(), &trace, &stop)
         {
             Ok(states) => states,
@@ -738,7 +748,10 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
     let undecidable = trace_refusal.is_some()
         || (matches!(result.outcome, Outcome::Violation { .. }) && !violation_validated)
         || (matches!(result.outcome, Outcome::Sampled) && verdicts.iter().any(|t| !t.is("valid")));
-    let (reported_kind, reported_code, reported_message) = if validation_failed {
+    let internal = validation_failed || trace_bug.is_some();
+    let (reported_kind, reported_code, reported_message) = if let Some(bug) = trace_bug {
+        ("internal-error", None, Some(bug))
+    } else if validation_failed {
         (
             "internal-error",
             None,
@@ -762,7 +775,7 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
     } else {
         (kind, code, message)
     };
-    let mut exit = if validation_failed {
+    let mut exit = if internal {
         4
     } else if undecidable {
         3

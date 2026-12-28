@@ -289,6 +289,10 @@ pub(crate) fn validate(
     sample: bool,
     control: std::sync::Arc<dyn dive_eval::HostControl>,
 ) -> Result<Result<dive_trace::Report, String>, dive_trace::ValidationRunError> {
+    #[cfg(test)]
+    if let Some(report) = tests::planted(model) {
+        return report.map(Ok);
+    }
     if source.periodic() {
         return Ok(source
             .document(header)
@@ -476,4 +480,90 @@ fn names_diameter(model: &dive_model::Model) -> bool {
         .nodes()
         .iter()
         .any(|node| matches!(&node.expr, dive_ir::Expr::Str(key) if key.as_ref() == "diameter"))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, reason = "test fixtures")]
+
+    use dive_trace::{Fault, Report, Validation, ValidationProgress, ValidationRunError};
+
+    const BUG: &str = "a planted bug";
+
+    /// The replay of a trace of `ForgedBug` reports a bug in dive, and that of
+    /// `ForgedStop` ends in one.
+    pub(super) fn planted(
+        model: &crate::trace::SpecModel,
+    ) -> Option<Result<Report, ValidationRunError>> {
+        let ir = &model.model().ir;
+        match ir.module(ir.root()).name.as_str() {
+            "ForgedBug" => Some(Ok(Report {
+                validation: Validation::Unsupported(BUG.to_owned()),
+                notes: Vec::new(),
+                length: 1,
+                fault: Some(Fault::Bug(BUG.to_owned())),
+            })),
+            "ForgedStop" => Some(Err(ValidationRunError::EvaluationFailure {
+                error: dive_eval::EvalError::bug(BUG),
+                progress: ValidationProgress {
+                    checks_passed: 0,
+                    state: None,
+                    check: None,
+                },
+            })),
+            _ => None,
+        }
+    }
+
+    /// `dive simulate` ends in 4 when the replay of a trace meets a bug in
+    /// dive, whatever the run found and wherever it writes the trace (#2566).
+    #[test]
+    fn a_bug_in_the_replay_of_a_simulated_trace_is_an_internal_error() {
+        for (name, planted) in [("Honest", false), ("ForgedBug", true), ("ForgedStop", true)] {
+            for (invariant, exit) in [("x < 9", 0), ("x < 2", 10), ("x < 2 \\/ 1 \\div 0 = 1", 13)]
+            {
+                for files in [false, true] {
+                    let folder = std::env::temp_dir().join(format!(
+                        "dive-simulated-{name}-{exit}-{files}-{}",
+                        std::process::id()
+                    ));
+                    let _ = std::fs::remove_dir_all(&folder);
+                    std::fs::create_dir_all(&folder).expect("directory");
+                    let file = folder.join(format!("{name}.tla"));
+                    std::fs::write(
+                        &file,
+                        format!(
+                            "---- MODULE {name} ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == x' = (x + 1) % 4\nInv == {invariant}\n====\n"
+                        ),
+                    )
+                    .expect("module");
+                    std::fs::write(
+                        file.with_extension("cfg"),
+                        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+                    )
+                    .expect("configuration");
+                    let request = crate::simulate::SimulateRequest {
+                        file,
+                        seed: Some(0),
+                        traces: 2,
+                        depth: Some(5),
+                        trace_dir: files.then(|| folder.join("traces")),
+                        ..crate::simulate::SimulateRequest::default()
+                    };
+                    let report = crate::simulate::simulate_file(&request).expect("report");
+                    let document = report.to_json();
+                    let _ = std::fs::remove_dir_all(&folder);
+                    let at = format!("{name} {invariant} {files}: {document}");
+                    if planted {
+                        assert_eq!(document["exit_code"], 4, "{at}");
+                        assert_eq!(document["result"], "internal-error", "{at}");
+                        let message = document["message"].as_str().expect("message");
+                        assert!(message.contains(BUG), "{at}");
+                    } else {
+                        assert_eq!(document["exit_code"], exit, "{at}");
+                    }
+                }
+            }
+        }
+    }
 }

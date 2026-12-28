@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use dive_model::Model;
-use dive_trace::{Ending, Fault, Report, TraceDoc, validate_doc};
+use dive_trace::{Ending, Fault, Label, Report, TraceDoc, validate_doc};
 use serde_json::{Value, json};
 
 /// The literal that [`bound`] replaces.
@@ -176,6 +176,7 @@ fn an_undecided_check_says_what_stopped_it() {
             "{guard}: {read:?}"
         );
         assert!(!read.validation.is_valid(), "{guard}: {read:?}");
+        assert_eq!(read.contradicts(), kind == "false", "{guard}: {read:?}");
     }
     let body = format!(
         "VARIABLE x\nInit == x = 0\nNext == x' = {MARK}\nInv == x < 1\nCon == IF x = 0 THEN 5 ELSE TRUE"
@@ -186,4 +187,34 @@ fn an_undecided_check_says_what_stopped_it() {
         matches!(read.fault, Some(Fault::NotBoolean(_))) && read.no_value().is_none(),
         "{read:?}"
     );
+}
+
+/// A label whose definition has no value on the step is not checked. A bug
+/// that the evaluator reports there is one all the same.
+#[test]
+fn a_bug_in_a_label_is_a_bug() {
+    for (guard, bug) in [
+        (format!("{MARK} > 0"), false),
+        (format!("{MARK} \\div 0 = 0"), false),
+        (format!("{MARK} > 0"), true),
+    ] {
+        let body = format!(
+            "VARIABLE x\nInit == x = 0\nNext == x' = x + 1\nStep == {guard} /\\ x' = x + 1\nInv == x < 1"
+        );
+        let model = bound(&body, "INIT Init\nNEXT Next\nINVARIANT Inv\n", bug);
+        let states = vec![json!({ "x": 0 }), json!({ "x": 1 })];
+        let mut doc = TraceDoc::behavior(states)
+            .expect("states")
+            .with_ending(Ending::Invariant("Inv".into()));
+        doc.labels = vec![
+            None,
+            Some(Label {
+                name: "Step".into(),
+                location: None,
+            }),
+        ];
+        let read = validate_doc(&model, &doc, &[]).0;
+        assert_eq!(read.bug().is_some(), bug, "{guard}: {read:?}");
+        assert_eq!(read.validation.is_valid(), !bug, "{guard}: {read:?}");
+    }
 }

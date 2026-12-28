@@ -4,7 +4,7 @@ use dive_eval::{EvalError, ExceptionKind, HostControl};
 use dive_model::Model;
 
 use crate::ordered::{Driver, Event, History, Site};
-use crate::validate::TraceHost;
+use crate::validate::{TraceHost, of_diagnostic, other_diagnostic};
 use crate::{Check, Ending, Failure, State, Trace, Validation, ViewSourceEndpoint};
 
 /// Independently executed successor invariant primary and diagnostic identities.
@@ -98,7 +98,10 @@ pub(crate) fn next(
     })?;
     Ok(
         if validation == Validation::Valid && observed != Some(deciding) {
-            invalid("Next diagnostic execution has a different deciding identity")
+            other_diagnostic(
+                1,
+                "Next diagnostic execution has a different deciding identity",
+            )
         } else {
             validation
         },
@@ -125,7 +128,10 @@ pub(crate) fn view(
     Ok(if deciding == Some(endpoint.deciding_code()) {
         Validation::Valid
     } else {
-        invalid("VIEW diagnostic execution has a different deciding identity")
+        other_diagnostic(
+            1,
+            "VIEW diagnostic execution has a different deciding identity",
+        )
     })
 }
 
@@ -397,7 +403,10 @@ fn replay(
         } => {
             if next && !matches(site, &error, role, candidate.as_ref()) {
                 return Ok((
-                    invalid("Next diagnostic differs from the primary source or error"),
+                    other_diagnostic(
+                        1,
+                        "Next diagnostic differs from the primary source or error",
+                    ),
                     None,
                 ));
             }
@@ -416,7 +425,7 @@ fn replay(
             terminal.poll()?;
             return Ok((Validation::Valid, Some(2111)));
         }
-        other => return Ok((event_validation(other), None)),
+        other => return Ok((of_diagnostic(event_validation(other)), None)),
     };
     if may_decide_fingerprint(model, &error) {
         return Ok(refuse(

@@ -90,9 +90,14 @@ fn diagnostic_error_priority_history_and_host_refusals_are_executed() -> TestRes
         )?;
         assert_eq!(model.actions.len(), 1);
         let doc = request(&model)?;
+        // The step and its error stand; only the error that TLC meets while
+        // it prints them is another one, which refutes nothing.
+        let read = secondary.try_read(&doc)?.0;
         assert!(
-            matches!(secondary.try_read(&doc)?.0.validation,Validation::Invalid(ref failure) if failure.detail.contains("deciding wrapper"))
+            matches!(&read.validation, Validation::Invalid(failure) if failure.check == dive_trace::Check::Diagnostic && failure.detail.contains("deciding wrapper")),
+            "{read:?}"
         );
+        assert!(!read.contradicts(), "{read:?}");
         let mut wire = doc.to_json();
         wire["ending"]["endpoint"]["deciding"] = json!(2179);
         assert_eq!(

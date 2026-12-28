@@ -184,6 +184,7 @@ pub(super) fn reached_error(
     if matches!(verdict, "stopped" | "resource-limit") {
         return Err(Error::Stopped(StopReason::Budget(verdict.to_owned())));
     }
+    internal_error(&checked.report)?;
     let tlc = &checked.report["tlc"];
     let assertion = verdict == "assertion-failure"
         && tlc["code"] == 2132
@@ -200,14 +201,25 @@ pub(super) fn reached_error(
             if depth(word) != layer.checked_add(usize::from(emitted)) {
                 return Ok(None);
             }
-            if validate::replay_value(revision, word, Replay::of(profile)).is_err() {
-                return Ok(None);
+            match validate::replay_value(revision, word, Replay::of(profile)) {
+                Ok(()) => {}
+                Err(open) if open.is_open() => return Ok(None),
+                Err(rejected) => return Err(rejected.quoted()),
             }
         }
         None if layer == 1 && checked.report["tlc"]["exit_status"] == 75 => {}
         _ => return Ok(None),
     }
     Ok(Some(checked.report))
+}
+
+/// The bug in dive that Core reports, which is not a refusal of the finding.
+fn internal_error(report: &Value) -> Result<(), Error> {
+    if report["verdict"] != "internal-error" {
+        return Ok(());
+    }
+    let message = report["message"].as_str().unwrap_or("internal-error");
+    Err(Error::Bug(format!("Core's search failed: {message}")))
 }
 
 /// The verdict and trace Core reports.
@@ -326,6 +338,7 @@ pub(super) fn first_failure(
     if matches!(verdict, "stopped" | "resource-limit") {
         return Err(Error::Stopped(StopReason::Budget(verdict.to_owned())));
     }
+    internal_error(&checked.report)?;
     let status = checked
         .report
         .get("tlc")
@@ -353,8 +366,9 @@ pub(super) fn first_failure(
 ///
 /// # Errors
 ///
-/// A stop when Core stopped or `checkpoint` stops, and a refusal when Core
-/// finds neither or its trace does not replay.
+/// A stop when Core stopped or `checkpoint` stops, a refusal when Core finds
+/// neither or replay cannot decide its trace, and an internal error when replay
+/// rejects it.
 pub(super) fn reachable_failure(
     revision: &Revision,
     limits: SearchLimits,
@@ -381,6 +395,7 @@ pub(super) fn reachable_failure(
             .unwrap_or("original finite search stopped");
         return Err(Error::Stopped(StopReason::Budget(message.to_owned())));
     }
+    internal_error(&checked.report)?;
     let trace = match trace {
         Some(trace)
             if matches!(
@@ -397,7 +412,7 @@ pub(super) fn reachable_failure(
         }
     };
     validate::replay_value(revision, trace, Replay::Default)
-        .map_err(|_| Error::refusal("independent finite witness replay failed"))?;
+        .map_err(|rejected| rejected.quoted())?;
     Ok(Finding {
         verdict: verdict.to_owned(),
         trace: trace.clone(),

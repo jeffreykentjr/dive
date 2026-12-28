@@ -204,13 +204,23 @@ fn mask(
     view: &dive_model::Pred,
     state: &[Value],
 ) -> Result<Mask, dive_eval::EvalError> {
-    search(session, view, state).map(|(paths, _)| paths)
+    search(session, &evaluate(session, view), state).map(|(paths, _)| paths)
+}
+
+/// The `VIEW` of a masked state.
+type View<'a> = dyn Fn(&Masked) -> Result<Abs, Fail> + 'a;
+
+fn evaluate<'a>(
+    session: &'a Session,
+    view: &'a dive_model::Pred,
+) -> impl Fn(&Masked) -> Result<Abs, Fail> + 'a {
+    move |m| session.eval(&view.scope, view.expr, m, None)
 }
 
 /// [`mask`], with the number of `VIEW` evaluations it took.
 fn search(
     session: &Session,
-    view: &dive_model::Pred,
+    view: &View<'_>,
     state: &[Value],
 ) -> Result<(Mask, usize), dive_eval::EvalError> {
     let mut search = Search {
@@ -229,7 +239,7 @@ fn search(
 /// The hidden parts found so far, and the number of `VIEW` evaluations.
 struct Search<'a> {
     session: &'a Session,
-    view: &'a dive_model::Pred,
+    view: &'a View<'a>,
     state: &'a [Value],
     paths: Mask,
     tries: usize,
@@ -260,12 +270,12 @@ impl Search<'_> {
         self.paths.extend(group.into_iter().map(|p| (var, p)));
         self.tries += 1;
         let m = self.session.mask(self.state, &self.paths)?;
-        let outcome = match self
-            .session
-            .eval(&self.view.scope, self.view.expr, &m, None)
-        {
+        let outcome = match (self.view)(&m) {
             Ok(Abs::Known(_)) => return Ok(Hidden::Kept),
             Ok(value) if self.reaches_all(&value, before) => Hidden::Read,
+            Err(Fail::Eval(error)) if error.class() == dive_eval::ErrorClass::Bug => {
+                return Err(error);
+            }
             _ => Hidden::Mixed,
         };
         self.paths.truncate(before);
@@ -584,6 +594,26 @@ Never == []<>(x = 2)
         dive_model::bind(ir, &config, &dive_model::BindOptions::dive()).expect("model")
     }
 
+    /// A bug that the evaluator reports in itself while a leaf is hidden ends
+    /// the search. It does not count as a leaf that the `VIEW` reads (#2566).
+    #[test]
+    fn a_bug_in_the_view_ends_the_search() {
+        let model = model("x");
+        let session = model.evaluator.hidden_session();
+        let state = vec![Value::from(0); 3];
+        for (error, stops) in [
+            (dive_eval::EvalError::bug("planted"), true),
+            (dive_eval::EvalError::general("planted"), false),
+        ] {
+            let view = |_: &super::Masked| Err(super::Fail::Eval(error.clone()));
+            let found = super::search(&session, &view, &state);
+            assert_eq!(found.is_err(), stops, "{error}");
+            if let Err(found) = found {
+                assert_eq!(found.class(), dive_eval::ErrorClass::Bug);
+            }
+        }
+    }
+
     /// The paths hidden in the initial state, by variable name, and the
     /// number of VIEW evaluations.
     fn hidden(view: &str) -> (Vec<(String, usize)>, usize) {
@@ -601,7 +631,8 @@ Never == []<>(x = 2)
             .collect();
         let session = model.evaluator.hidden_session();
         let view = &model.view.as_ref().expect("VIEW").pred;
-        let (paths, tries) = super::search(&session, view, &state).expect("mask");
+        let (paths, tries) =
+            super::search(&session, &super::evaluate(&session, view), &state).expect("mask");
         let mut by_var: Vec<(String, usize)> = Vec::new();
         for (var, _) in paths {
             let name = names[var].clone();

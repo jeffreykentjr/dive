@@ -66,6 +66,11 @@ impl Rejected {
         }
     }
 
+    /// Whether the replay neither confirms nor contradicts the candidate.
+    pub(super) fn is_open(&self) -> bool {
+        self.refusal.is_some()
+    }
+
     /// [`Rejected::error`] of the routes that quote the report.
     pub(super) fn quoted(&self) -> Error {
         self.error(|report| format!("{FAILED}{}", tail(report)))
@@ -571,12 +576,20 @@ mod tests {
     use super::super::check;
     use super::super::request::{CheckRequest, Outcome, PathReceipt, Replay, Revision, Strategy};
 
-    /// The replay of a module named `ForgedBug` meets a bug in dive.
+    /// The replay of a module named `ForgedBug` meets a bug in dive, and that
+    /// of `ForgedReject` rejects the trace.
     pub(super) fn broken(revision: &Revision, mut report: Report) -> Report {
         if revision.module.file_stem() == Some("ForgedBug".as_ref()) {
             let text = "a planted bug";
             report.validation = Validation::Unsupported(text.to_owned());
             report.fault = Some(dive_trace::Fault::Bug(text.to_owned()));
+        } else if revision.module.file_stem() == Some("ForgedReject".as_ref()) {
+            report.validation = Validation::Invalid(dive_trace::Failure {
+                state: 0,
+                check: dive_trace::Check::Next,
+                detail: "a planted rejection".to_owned(),
+            });
+            report.fault = None;
         }
         report
     }
@@ -665,6 +678,100 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
             assert_eq!(status, Status::Error, "{row:?}");
             let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
             assert!(reason.starts_with(FAILED), "{row:?}");
+        }
+    }
+
+    /// Where a search meets an operator without a value, Core confirms the
+    /// evaluation error. A bug that replay meets there is one of dive, not the
+    /// refusal of that operator (#2566). Core's own replay of `PlantedReplay`
+    /// meets one.
+    #[test]
+    fn a_bug_in_the_replay_of_a_confirmed_error_is_an_internal_error() {
+        let model = "EXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == 424242 > 0 /\\ x < 3 /\\ x' = x + 1\nTypeOK == x \\in 0..3\nSafe == x < 2 \\/ 1 % (x - 2) = 0\n====\n";
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+        ] {
+            for (name, expected) in [
+                ("HonestError", None),
+                ("ForgedReject", Some("a planted rejection")),
+                ("ForgedBug", Some("a planted bug")),
+                ("PlantedReplay", Some("@ outside EXCEPT")),
+            ] {
+                let folder = std::env::temp_dir().join(format!(
+                    "dive-confirmed-{name}-{}-{}",
+                    strategy.name(),
+                    std::process::id()
+                ));
+                std::fs::create_dir_all(&folder).expect("a test directory");
+                let module = folder.join(format!("{name}.tla"));
+                let config = folder.join(format!("{name}.cfg"));
+                std::fs::write(&module, format!("---- MODULE {name} ----\n{model}"))
+                    .expect("the module");
+                std::fs::write(&config, CFG).expect("the configuration");
+                let mut request = CheckRequest::new(module, config, strategy.clone());
+                request.compat_tlc = true;
+                let mut rows = Vec::new();
+                let outcome =
+                    check(&request, &mut |row| rows.push(row.clone())).expect("an outcome");
+                let _ = std::fs::remove_dir_all(&folder);
+                let at = format!("{name} {}: {outcome:?} {rows:?}", strategy.name());
+                let row = rows.last().expect("a row");
+                match expected {
+                    None => {
+                        assert_eq!(outcome, Outcome::Done(Status::Violation), "{at}");
+                        assert_eq!(
+                            row.get("verdict"),
+                            Some(&Json::from("evaluation-error")),
+                            "{at}"
+                        );
+                    }
+                    Some(text) => {
+                        assert_eq!(outcome, Outcome::Done(Status::Error), "{at}");
+                        let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
+                        assert!(reason.contains(text), "{at}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A proof of one invariant and finite induction report a bug that the
+    /// replay of a reachable failure meets, or a failure it rejects.
+    #[test]
+    fn a_reachable_failure_that_replay_rejects_is_an_internal_error() {
+        for (name, expected) in [
+            ("HonestProof", Status::Violation),
+            ("ForgedReject", Status::Error),
+            ("ForgedBug", Status::Error),
+        ] {
+            let folder =
+                std::env::temp_dir().join(format!("dive-reachable-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&folder).expect("a test directory");
+            let module = folder.join(format!("{name}.tla"));
+            let config = folder.join(format!("{name}.cfg"));
+            std::fs::write(&module, format!("---- MODULE {name} ----\n{MODEL}"))
+                .expect("the module");
+            std::fs::write(&config, CFG).expect("the configuration");
+            let revision = Revision::new(module.clone(), config.clone());
+            let reached = super::super::core_search::reachable_failure(
+                &revision,
+                super::super::core_search::SearchLimits::default(),
+                &|| Ok(()),
+            );
+            let mut request = CheckRequest::new(module, config, Strategy::Symbolic);
+            request.mode = super::super::request::Mode::PropertyProof {
+                property: "Safe".to_owned(),
+            };
+            let outcome = check(&request, &mut |_| {}).expect("an outcome");
+            let _ = std::fs::remove_dir_all(&folder);
+            assert_eq!(outcome, Outcome::Done(expected), "{name}");
+            if expected == Status::Violation {
+                assert!(reached.is_ok(), "{name}: {reached:?}");
+            } else {
+                assert!(matches!(reached, Err(Error::Bug(_))), "{name}: {reached:?}");
+            }
         }
     }
 
