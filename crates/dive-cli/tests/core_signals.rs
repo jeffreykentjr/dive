@@ -9,6 +9,9 @@ use std::time::{Duration, Instant};
 /// A state space no test finishes.
 const ENDLESS: &str = "---- MODULE Endless ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == x' = x + 1\n====\n";
 
+/// A constant invariant no test finishes: Core evaluates it at start-up.
+const CONSTANT: &str = "---- MODULE Constant ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == x < 2 /\\ x' = x + 1\nInv == \\A a \\in 1..60000 : \\A b \\in 1..60000 : a + b > 0\n====\n";
+
 /// Whether process `pid` catches `signal`, from its `SigCgt` mask.
 fn catches(pid: u32, signal: i32) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/status"))
@@ -26,16 +29,23 @@ fn a_signal_stops_core_with_a_report() -> Result<(), Box<dyn std::error::Error>>
     std::fs::create_dir_all(&folder)?;
     std::fs::write(folder.join("Endless.tla"), ENDLESS)?;
     std::fs::write(folder.join("Endless.cfg"), "INIT Init\nNEXT Next\n")?;
-    for (signal, output) in [
-        (signal_hook::consts::SIGINT, "json"),
-        (signal_hook::consts::SIGTERM, "json"),
-        (signal_hook::consts::SIGHUP, "human"),
+    std::fs::write(folder.join("Constant.tla"), CONSTANT)?;
+    std::fs::write(
+        folder.join("Constant.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    for (signal, output, file, delay) in [
+        (signal_hook::consts::SIGINT, "json", "Endless.tla", 0),
+        (signal_hook::consts::SIGTERM, "json", "Endless.tla", 0),
+        (signal_hook::consts::SIGHUP, "human", "Endless.tla", 0),
+        // Late enough that start-up is evaluating the invariant (#2598).
+        (signal_hook::consts::SIGINT, "json", "Constant.tla", 1000),
     ] {
         let mut child = Command::new(env!("CARGO_BIN_EXE_dive"))
             .current_dir(&folder)
             .env_clear()
             .env("PATH", "/nonexistent")
-            .args(["check", "Endless.tla", "--workers", "2", "--output", output])
+            .args(["check", file, "--workers", "2", "--output", output])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
@@ -47,6 +57,7 @@ fn a_signal_stops_core_with_a_report() -> Result<(), Box<dyn std::error::Error>>
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+        std::thread::sleep(Duration::from_millis(delay));
         let sent = Command::new("kill")
             .args([format!("-{signal}"), child.id().to_string()])
             .status()?;

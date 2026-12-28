@@ -290,14 +290,20 @@ pub(super) fn run(
     {
         return status;
     }
+    let mut request = request;
+    request.budget.cancel = Some(super::signals::flag());
+    // The time limit counts from the start of the invocation.
+    let limit = request.budget.time_limit;
+    let remaining = || limit.map(|limit| limit.saturating_sub(started.elapsed()));
     let mut warnings = Vec::new();
     // A family's constants are bound only once its members are known.
     let started_up = if request.const_init.is_none() {
-        request.revisions.as_slice()
+        request.revisions.clone()
     } else {
-        &[]
+        Vec::new()
     };
     for (index, revision) in started_up.iter().enumerate() {
+        request.budget.time_limit = remaining();
         match request.startup(revision) {
             symbolic::Startup::Warnings(found) => warnings.extend(found),
             // `auto` reaches Core on its own. A later `--recheck` revision
@@ -308,8 +314,7 @@ pub(super) fn run(
             symbolic::Startup::CoreReports => {}
         }
     }
-    let mut request = request;
-    request.budget.cancel = Some(super::signals::flag());
+    request.budget.time_limit = remaining();
     // One table for every strategy: the exit code is Core's for the same
     // outcome (ADR 0173).
     let mut exit = symbolic::ExitStatus::default();
@@ -345,11 +350,7 @@ pub(super) fn run(
         Ok(Outcome::UseCore { reason, .. }) => match &core {
             Some(core) => {
                 // Core gets what is left of the invocation's time limit.
-                let remaining = request
-                    .budget
-                    .time_limit
-                    .map(|limit| limit.saturating_sub(started.elapsed()));
-                let core = auto::with_time_limit(core, remaining);
+                let core = auto::with_time_limit(core, remaining());
                 auto::use_core(&core, &reason, out, err)
             }
             None => super::simulation_usage_error(err, "auto selected Core without a Core request"),

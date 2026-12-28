@@ -76,6 +76,7 @@ pub const SOURCE_DIGEST: &str = env!("DIVE_SOURCE_DIGEST");
 mod actions;
 mod bind;
 mod control;
+mod core_bind;
 mod defer;
 mod error;
 pub mod intern;
@@ -99,6 +100,7 @@ use dive_ir::Ir;
 
 pub use bind::{BindOptions, HANOI_BITS_CLASS_SHA256, local_java_class_digests};
 pub use control::ControlledBindError;
+pub use core_bind::{CoreBindFailure, bind_for_core};
 pub use error::{BindError, Ec, ErrorKind, Failure, Message};
 pub use java_time::reads_java_time;
 pub use model::{Init, Model, Named, Pred, Settings, Unsupported, UnsupportedKind, occurrence};
@@ -652,6 +654,38 @@ fn bind_in_deferring(
     defer: Option<defer::Mode>,
     concrete: bool,
 ) -> Result<Model, ControlledBindError> {
+    let mut b = binder(
+        ir,
+        cfg,
+        opts,
+        predicates_only,
+        control,
+        fallible_errors,
+        concrete,
+    )?;
+    let result = run(
+        &mut b,
+        predicates_only,
+        defer.filter(|mode| !predicates_only || *mode != defer::Mode::Core),
+        false,
+    );
+    b.finish(result)
+}
+
+/// The structural checks before any evaluation, and the binder they admit.
+#[allow(
+    clippy::fn_params_excessive_bools,
+    reason = "the switches of bind_in_deferring it applies before binding"
+)]
+fn binder<'a>(
+    ir: Arc<Ir>,
+    cfg: &'a ModelConfig,
+    opts: &'a BindOptions,
+    predicates_only: bool,
+    control: Option<Arc<dyn dive_eval::HostControl>>,
+    fallible_errors: bool,
+    concrete: bool,
+) -> Result<bind::Binder<'a>, ControlledBindError> {
     dive_eval::validate_ir(&ir).map_err(|error| {
         Box::new(Failure {
             error: BindError::unsupported(error.to_string()),
@@ -690,18 +724,8 @@ fn bind_in_deferring(
     }
     let feed = intern::feed(&ir, cfg);
     let names = Arc::new(feed);
-    let mut b = bind::Binder::new(ir, cfg, opts, names, control, fallible_errors)
-        .map_err(|error| error.with_output(Vec::new()))?;
-    let result = run(
-        &mut b,
-        predicates_only,
-        defer.filter(|mode| !predicates_only || *mode != defer::Mode::Core),
-    );
-    b.drain_prints();
-    match result {
-        Ok(model) => Ok(model),
-        Err(error) => Err(error.with_output(std::mem::take(&mut b.output))),
-    }
+    bind::Binder::new(ir, cfg, opts, names, control, fallible_errors)
+        .map_err(|error| error.with_output(Vec::new()))
 }
 
 #[allow(clippy::too_many_lines, reason = "ordered binding phases")]
@@ -709,6 +733,7 @@ fn run(
     b: &mut bind::Binder<'_>,
     predicates_only: bool,
     defer: Option<defer::Mode>,
+    core: bool,
 ) -> bind::R<Model> {
     b.process_spec()?;
     // SpecProcessor snapshots defns immediately after processSpec, before
@@ -739,7 +764,9 @@ fn run(
         .as_ref()
         .map(|control| b.ev().host_control(Some(control.clone())))
         .transpose()?;
-    if let Some(control) = &b.control {
+    // Core reports a refusal that holds at any budget before a stop, so for
+    // it only an evaluation is interrupted (`bind_for_core`).
+    if !core && let Some(control) = &b.control {
         control.check().map_err(|interruption| {
             control::StepError::Interrupted(dive_eval::EvalError::interrupted(interruption))
         })?;
@@ -748,7 +775,12 @@ fn run(
     if let Some(tables::Look::Def(definition)) = symmetry_definition {
         b.symmetry_startup = defer::symmetry_startup(b, definition);
     }
-    b.process_constant_defns()?;
+    if let Err(error) = b.process_constant_defns() {
+        if core && error.is_exception() {
+            b.resolve_roles_after_stop();
+        }
+        return Err(error);
+    }
     b.process_config()?;
     if let Some(name) = &b.cfg.periodic {
         // Bound with TLC's errors, then refused: dive does not run the hook.

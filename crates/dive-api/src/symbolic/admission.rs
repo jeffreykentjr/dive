@@ -170,11 +170,12 @@ impl Applies {
         ir: &std::sync::Arc<Ir>,
         cfg: &dive_config::ModelConfig,
         binding: &dive_model::BindOptions,
-    ) -> Result<dive_model::Model, Box<dive_model::Failure>> {
+        control: Option<Arc<dyn dive_eval::HostControl>>,
+    ) -> Result<dive_model::Model, dive_model::ControlledBindError> {
         if self.occupancy {
-            dive_model::bind_reachable_predicates(ir.clone(), cfg, binding)
+            dive_model::bind_reachable_predicates_controlled(ir.clone(), cfg, binding, control)
         } else {
-            dive_model::bind_reachable(ir.clone(), cfg, binding)
+            dive_model::bind_reachable_controlled(ir.clone(), cfg, binding, control)
         }
     }
 }

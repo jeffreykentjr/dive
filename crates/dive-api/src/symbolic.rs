@@ -1259,13 +1259,15 @@ pub enum Startup {
 /// ```
 #[must_use]
 pub fn startup(revision: &Revision, profile: Profile) -> Startup {
-    startup_for(revision, profile, Applies::default())
+    startup_for(revision, profile, Applies::default(), &Budget::default())
 }
 
 impl CheckRequest {
     /// Collects [`Startup`] diagnostics with this strategy's binding policy.
     /// Occupancy needs the original quantifiers even on a domain too large
-    /// to split into individual actions.
+    /// to split into individual actions. The request's time limit, counted
+    /// from this call, and its cancel flag stop the binding, which then
+    /// yields no warnings.
     ///
     /// ```no_run
     /// use dive_api::symbolic::{CheckRequest, Strategy};
@@ -1278,11 +1280,17 @@ impl CheckRequest {
             occupancy: matches!(self.strategy, Strategy::Occupancy { .. }),
             ..Applies::default()
         };
-        startup_for(revision, self.profile(), applies)
+        startup_for(revision, self.profile(), applies, &self.budget)
     }
 }
 
-fn startup_for(revision: &Revision, profile: Profile, applies: Applies) -> Startup {
+fn startup_for(
+    revision: &Revision,
+    profile: Profile,
+    applies: Applies,
+    budget: &Budget,
+) -> Startup {
+    let control = budget::startup_control(budget);
     let none = Startup::Warnings(Vec::new());
     let Ok(analysis) = dive_sema::analyze_file(&revision.module, &search_options(revision)) else {
         return none;
@@ -1294,7 +1302,8 @@ fn startup_for(revision: &Revision, profile: Profile, applies: Applies) -> Start
     let Some(cfg) = dive_config::parse_with(&text, reading).into_config() else {
         return none;
     };
-    on_binding_stack(|| match applies.bind_model(&ir, &cfg, &binding) {
+    let bind = || applies.bind_model(&ir, &cfg, &binding, control.clone());
+    on_binding_stack(|| match bind() {
         Ok(model) => Startup::Warnings(
             model
                 .output
@@ -1306,7 +1315,7 @@ fn startup_for(revision: &Revision, profile: Profile, applies: Applies) -> Start
                 })
                 .collect(),
         ),
-        Err(failure)
+        Err(dive_model::ControlledBindError::Binding(failure))
             if matches!(
                 failure.error.kind,
                 dive_model::ErrorKind::Tlc(
