@@ -192,10 +192,8 @@ impl SourceObserve<'_> {
             Err(failed) => failed,
         };
         if !failed.core || !general(&failed.cause) {
-            return if matches!(
-                failed.cause.class(),
-                ErrorClass::Eval | ErrorClass::Unsupported
-            ) {
+            // A refusal names its feature itself.
+            return if failed.cause.class() == ErrorClass::Eval {
                 Err(EvalError::unsupported(
                     "singleton temporal source-row primary constructor is not certified",
                 ))

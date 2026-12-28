@@ -109,7 +109,9 @@ impl Scope {
                     change_slot: None,
                     subst: None,
                     at: None,
-                    cut: None
+                    cut: None,
+                    enabled: None,
+                    foreign: false
                 }
             )
         };
@@ -712,7 +714,7 @@ impl Evaluator {
         for (i, a) in args.iter().enumerate() {
             let sv = match a {
                 Arg::Expr { expr, .. } => Sv::Thunk(Thunk::new(*expr, scope.env.clone(), true)),
-                Arg::Op { op, .. } => Sv::op(core.op_value(&scope.env, op)?),
+                Arg::Op { op, .. } => Sv::op(core.op_argument(&scope.env, op)?),
             };
             callee.bind(i, sv);
         }
@@ -772,12 +774,15 @@ impl Evaluator {
             d.depth,
             d.frame.len(),
             parent,
-            dynamic.clone().unwrap_or_else(|| scope.env.dynamic.clone()),
+            dynamic.as_ref().map_or_else(
+                || scope.env.dynamic.clone(),
+                |passed| core.op_dynamic(&St::default(), &scope.env.dynamic, passed),
+            ),
         );
         for (i, a) in args.iter().enumerate() {
             let sv = match a {
                 Arg::Expr { expr, .. } => Sv::Thunk(Thunk::new(*expr, scope.env.clone(), true)),
-                Arg::Op { op, .. } => match core.op_value(&scope.env, op) {
+                Arg::Op { op, .. } => match core.op_argument(&scope.env, op) {
                     Ok(v) => Sv::op(v),
                     Err(e) => return Some(Err(e)),
                 },
@@ -978,7 +983,7 @@ impl Evaluator {
                         Sv::Thunk(Thunk::new(*expr, scope.env.clone(), false))
                     }
                 },
-                Arg::Op { op, .. } => Sv::op(self.core.op_value(&scope.env, op)?),
+                Arg::Op { op, .. } => Sv::op(self.core.op_argument(&scope.env, op)?),
             };
             env.bind(i, sv);
         }
@@ -1615,7 +1620,7 @@ impl crate::core::Core {
                         Sv::Thunk(Thunk::new(*expr, outer.clone(), cachable))
                     }
                 },
-                Arg::Op { op, .. } => Sv::op(self.op_value(&outer, op)?),
+                Arg::Op { op, .. } => Sv::op(self.op_argument(&outer, op)?),
             };
             env1.dynamic.push(b.decl, val);
         }

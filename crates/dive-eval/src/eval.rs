@@ -22,6 +22,7 @@ use dive_value::{DeferredKind, Int, Set, Value, ops, tlc};
 
 use crate::ConstBinding;
 use crate::core::{Core, Lit, is_enumerable, is_reducible, kind_string};
+use crate::enabled_scope::EnabledScope;
 use crate::env::{Dyn, Env, Ev, OpVal, St, StateRef, Sv, Thunk, control};
 use crate::error::{Ec, EvalError, Result};
 use crate::lazy::{BoundVal, Except, Filter, LazyFcn, SetOp};
@@ -544,8 +545,11 @@ impl Core {
                 }
             }
             Expr::Var { var, primed } => {
-                let (s, msg_node) = if *primed { (&st.s1, e) } else { (&st.s0, e) };
                 let name = &ir.decl(ir.vars()[var.index()]).name;
+                if *primed || st.is(control::PRIMED) {
+                    self.admit_primed(st.enabled.as_ref(), env, name, e)?;
+                }
+                let (s, msg_node) = if *primed { (&st.s1, e) } else { (&st.s0, e) };
                 if let Some(v) = self.state_variable(s, name, Some(var.index()))? {
                     Ok(Ev::V(v.clone()))
                 } else {
@@ -832,7 +836,7 @@ impl Core {
                                 Sv::Thunk(Thunk::new(*expr, outer.clone(), true))
                             }
                         },
-                        Arg::Op { op: o, .. } => Sv::op(self.op_value(&outer, o)?),
+                        Arg::Op { op: o, .. } => Sv::op(self.op_argument(&outer, o)?),
                     };
                     dynamic.push(b.decl, val);
                 }
@@ -848,6 +852,7 @@ impl Core {
                     s0: st.s1.clone(),
                     s1: StateRef::Null,
                     control: St::primed_if_enabled(st.control),
+                    enabled: st.enabled.clone(),
                 };
                 self.eval(env, &st1, *a)
             }
@@ -859,6 +864,7 @@ impl Core {
                         s0: st.s0.clone(),
                         s1: StateRef::Empty,
                         control: st.control,
+                        enabled: st.enabled.clone(),
                     },
                     *a,
                 )?;
@@ -868,6 +874,7 @@ impl Core {
                         s0: st.s1.clone(),
                         s1: StateRef::Null,
                         control: St::primed_if_enabled(st.control),
+                        enabled: st.enabled.clone(),
                     },
                     *a,
                 )?;
@@ -894,6 +901,7 @@ impl Core {
                         s0: st.s0.clone(),
                         s1: StateRef::Empty,
                         control: st.control,
+                        enabled: st.enabled.clone(),
                     },
                     *sub,
                 )?;
@@ -903,6 +911,7 @@ impl Core {
                         s0: st.s1.clone(),
                         s1: StateRef::Null,
                         control: St::primed_if_enabled(st.control),
+                        enabled: st.enabled.clone(),
                     },
                     *sub,
                 )?;
@@ -1001,15 +1010,16 @@ impl Core {
                         s0: st.s0.clone(),
                         s1: StateRef::Null,
                         control: st.control,
+                        enabled: st.enabled.clone(),
                     };
-                    return self.eval(&mut t.env.clone(), &st1, t.expr);
+                    return self.eval(&mut self.captured(st, &t.env), &st1, t.expr);
                 }
                 let domain = self.expression_cache();
                 if let Some(v) = t.cached(st, domain) {
                     return Ok(v);
                 }
                 let v = self
-                    .eval(&mut t.env.clone(), st, t.expr)
+                    .eval(&mut self.captured(st, &t.env), st, t.expr)
                     .map_err(|error| error.forcing(t.env.frame.def, t.expr))?;
                 t.store(st, &v, domain);
                 Ok(v)
@@ -1065,7 +1075,13 @@ impl Core {
         // under `ENABLED` that hides substitutions of variables made outside
         // it (`Context.branch`).
         let cutoff = d.variable && (st.is(control::PRIMED) || (primed && st.is(control::ENABLED)));
-        let found = env.dynamic.lookup_cut(decl, cutoff).cloned();
+        let found = EnabledScope::inside(st.enabled.as_ref(), env)
+            .dynamic
+            .lookup_cut(decl, cutoff)
+            .cloned();
+        if found.is_none() && cutoff {
+            self.admit_primed(st.enabled.as_ref(), env, &d.name, e)?;
+        }
         if found.is_none() && cutoff && d.var.is_none() {
             // The lookup falls back to the declaration itself, and TLC reads
             // the state by the variable's name.
@@ -1083,6 +1099,7 @@ impl Core {
                     s0: st.s1.clone(),
                     s1: StateRef::Null,
                     control: St::primed_if_enabled(st.control),
+                    enabled: st.enabled.clone(),
                 };
                 return self.force(env, &sv, &st1, e);
             }
@@ -1103,6 +1120,7 @@ impl Core {
                         s0: st.s1.clone(),
                         s1: StateRef::Null,
                         control: st.control,
+                        enabled: st.enabled.clone(),
                     },
                     c,
                     e,
@@ -1786,7 +1804,7 @@ impl Core {
                 },
                 Pass::Strict | Pass::Direct => Sv::from(self.eval(caller, st, *expr)?),
             },
-            Arg::Op { op: o, .. } => Sv::op(self.op_value(caller, o)?),
+            Arg::Op { op: o, .. } => Sv::op(self.op_argument(caller, o)?),
         })
     }
 
@@ -1894,6 +1912,106 @@ impl Core {
         }
     }
 
+    /// [`Self::op_value`] for an operator passed as an argument or
+    /// substituted. Where it matters to an `ENABLED` whose module level the
+    /// operator belongs to, it keeps its context.
+    pub(crate) fn op_argument(&self, env: &Env, o: &OpRef) -> Result<OpVal> {
+        let mut op = self.op_value(env, o)?;
+        if self.isolates_enabled
+            && matches!(o, OpRef::Def(_))
+            && let OpVal::Def { def, dynamic, .. } = &mut op
+            && crate::enabled_scope::reads_state(self.ir.def(*def).level)
+        {
+            *dynamic = Some(env.dynamic.clone());
+        }
+        Ok(op)
+    }
+
+    /// The context the body of an operator passed in `passed` is evaluated
+    /// in, called from `caller`.
+    pub(crate) fn op_dynamic(&self, st: &St, caller: &Dyn, passed: &Dyn) -> Dyn {
+        let mut dynamic = passed.clone();
+        if self.isolates_enabled {
+            dynamic.at.clone_from(&caller.at);
+            dynamic.change_slot.clone_from(&caller.change_slot);
+        }
+        if let Some(scope) = &st.enabled {
+            scope.enter(&mut dynamic);
+        }
+        dynamic
+    }
+
+    /// A captured environment, inside the `ENABLED` being decided.
+    pub(crate) fn captured(&self, st: &St, env: &Env) -> Env {
+        EnabledScope::inside(st.enabled.as_ref(), env).into_owned()
+    }
+
+    /// Admits reading or assigning the primed variable `name` at `e` in the
+    /// `ENABLED` `scope`, if one is being decided.
+    pub(crate) fn admit_primed(
+        self: &Arc<Self>,
+        scope: Option<&Arc<EnabledScope>>,
+        env: &Env,
+        name: &str,
+        e: ExprId,
+    ) -> Result<()> {
+        let Some(scope) = scope else {
+            return Ok(());
+        };
+        let root = || self.root_variable(env, e);
+        if scope.admit(name, &EnabledScope::inside(Some(scope), env).dynamic, root) {
+            Ok(())
+        } else {
+            Err(self.mixed_primes(e))
+        }
+    }
+
+    /// The answer `found` of the `ENABLED` `scope` over the action `e`, with
+    /// the step it found, if it kept one. If it met primed variables of two
+    /// module levels, "yes" is an answer only for a step that does not depend
+    /// on whether two of them are one variable.
+    pub(crate) fn settle_levels(
+        &self,
+        scope: Option<&Arc<EnabledScope>>,
+        found: Result<bool>,
+        step: Option<&crate::NamedState>,
+        e: ExprId,
+    ) -> Result<bool> {
+        let Some(scope) = scope.filter(|scope| scope.is_mixed()) else {
+            return found;
+        };
+        let same = |a: &Value, b: &Value| self.same_state(a, b).unwrap_or(false);
+        match found {
+            Ok(true) if !step.is_some_and(|step| scope.settled(|name| step.get(name), same)) => {
+                Err(self.mixed_primes(e))
+            }
+            Err(error) if error.undefined_identifier().is_some() => Err(self.mixed_primes(e)),
+            found => found,
+        }
+    }
+
+    fn mixed_primes(&self, e: ExprId) -> EvalError {
+        EvalError::unsupported(format!(
+            "ENABLED in an INSTANCE that renames variables, over primed variables of its own and of an argument from outside that INSTANCE ({})",
+            self.loc(e)
+        ))
+    }
+
+    /// Enters an `ENABLED` in `dynamic` (`Context.branch`).
+    pub(crate) fn open_enabled(&self, dynamic: &mut Dyn) -> Result<Option<Arc<EnabledScope>>> {
+        dynamic.branch();
+        if !self.isolates_enabled {
+            return Ok(None);
+        }
+        let scope = EnabledScope::open(&self.ir, dynamic);
+        if self.configured_state && scope.renamed() {
+            return Err(EvalError::unsupported(
+                "ENABLED in an INSTANCE that renames variables, with a constant or operator the configuration binds to a definition that reads variables",
+            ));
+        }
+        Ok(Some(scope))
+    }
+
     /// Applies an operator value to arguments evaluated in `env`.
     pub(crate) fn apply_op(
         self: &Arc<Self>,
@@ -1914,10 +2032,18 @@ impl Core {
                 }
                 match dynamic {
                     Some(d) => {
-                        let saved = std::mem::replace(&mut env.dynamic, d.clone());
-                        let r = self.call_def(env, st, *def, parent.clone(), args, e);
-                        env.dynamic = saved;
-                        r
+                        // As `call_def`: a configured Boolean replaces the
+                        // application.
+                        if !args.is_empty()
+                            && let Some(value) = self.def_values.get(def)
+                        {
+                            return Ok(Ev::V(value.clone()));
+                        }
+                        // The arguments are the caller's.
+                        let mut callee = self.callee_env(env, st, *def, parent.clone(), args)?;
+                        callee.dynamic = self.op_dynamic(st, &env.dynamic, d);
+                        let _g = self.enter(e)?;
+                        self.eval(&mut callee, st, self.ir.def(*def).body)
                     }
                     None => self.call_def(env, st, *def, parent.clone(), args, e),
                 }
@@ -3364,7 +3490,8 @@ impl Core {
                 }
                 Expr::Local(local) => {
                     if let Sv::Thunk(t) = self.slot(env, *local)? {
-                        return self.select_uncomputed(&t.env, st, t.expr, path);
+                        let env = self.captured(st, &t.env);
+                        return self.select_uncomputed(&env, st, t.expr, path);
                     }
                 }
                 Expr::Def(d) => {
@@ -3898,6 +4025,7 @@ impl Core {
                     s0: st.s1.clone(),
                     s1: StateRef::Null,
                     control: St::primed_if_enabled(st.control),
+                    enabled: st.enabled.clone(),
                 };
                 return self.eval(env, &st1, arg(0)?);
             }
@@ -3909,6 +4037,7 @@ impl Core {
                         s0: st.s0.clone(),
                         s1: StateRef::Empty,
                         control: st.control,
+                        enabled: st.enabled.clone(),
                     },
                     a,
                 )?;
@@ -3918,6 +4047,7 @@ impl Core {
                         s0: st.s1.clone(),
                         s1: StateRef::Null,
                         control: St::primed_if_enabled(st.control),
+                        enabled: st.enabled.clone(),
                     },
                     a,
                 )?;

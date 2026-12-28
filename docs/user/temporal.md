@@ -616,10 +616,14 @@ Lazy values inside queries follow TLC's caching:
   Replay accepts the violation and rejects the same word where `Inv` holds
   (corpus `lazy-enabled-capture`).
 - A lazy argument cached before a hidden choice `a' \in {1, 2}` stays cached
-  across both candidates, because TLC compares only root variable names when it
-  reuses a lazy value. dive compares the assigned root names the same way.
+  across both candidates in TLC, because TLC compares only root variable names
+  when it reuses a lazy value. `--compat=tlc` does the same. The default profile
+  reads the argument again for each candidate
+  ([D-027](../tlc-differences.md#d-027-hidden-successors-in-enabled),
+  [D-081](../tlc-differences.md#d-081-primed-arguments-under-enabled-in-a-renamed-instance)).
   With `b' = 42` assigned and `Step(a')` filtering `<<1, 2, 3>>` through the
-  lazy `Cut`, requiring `<<1, 3>>` leaves the query disabled (2107, exit 12),
+  lazy `Cut`, requiring `<<1, 3>>` leaves the query disabled in TLC (2107, exit
+  12) and enabled in the default profile,
   while requiring `<<2, 3>>`, using only one candidate, inlining `a'` or moving
   the query to the root module succeeds. TLC run with
   `-Dtlc2.value.impl.LazyValue.off=true` changes only the `<<1, 3>>` case

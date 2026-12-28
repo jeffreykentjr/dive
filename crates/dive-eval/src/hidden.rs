@@ -1042,6 +1042,7 @@ impl Session {
         let _shift = self.shift_guard();
         // `Evaluator::enabled_scoped`: TLC's search in a branched context.
         let mut env = AEnv::from_env(&scope.env);
+        self.admit_enabled(&env, expr)?;
         env.dynamic.branch();
         let acts = sub.and_then(|sub| econs(None, EKind::Changed, sub, &env));
         let n = self.core.ir.vars().len();
@@ -1066,11 +1067,43 @@ impl Session {
         }
     }
 
+    /// Refuses an `ENABLED` that may reach an argument, a `LET` value or an
+    /// operator bound around it in a specification with an instance that
+    /// renames variables: this module does not tell whose variable a primed
+    /// name in it is (`crate::enabled_scope`).
+    fn admit_enabled(&self, env: &AEnv, e: ExprId) -> R<()> {
+        if !self.core.isolates_enabled {
+            return Ok(());
+        }
+        let ir = &self.core.ir;
+        let varies = |expr: ExprId| ir.node(expr).level != dive_ir::Level::Constant;
+        let mut frame = Some(&env.frame);
+        while let Some(f) = frame {
+            let captured = f.slots.iter().any(|slot| match slot {
+                ASlot::Sv(Sv::Thunk(t)) => varies(t.expr),
+                ASlot::Sv(Sv::Fcn(f)) => varies(f.body),
+                ASlot::Thunk(t) => varies(t.expr),
+                ASlot::Rec(r) => varies(r.body),
+                ASlot::Sv(Sv::Op(_)) | ASlot::Op { .. } => true,
+                ASlot::Sv(_) | ASlot::Abs(_) | ASlot::Unset => false,
+            });
+            if captured {
+                return Err(Fail::Unsupported {
+                    expr: e,
+                    what: "ENABLED over an argument, with an INSTANCE that renames variables",
+                });
+            }
+            frame = f.parent.as_ref();
+        }
+        Ok(())
+    }
+
     fn concrete_st(st: &ASt) -> St {
         St {
             s0: Self::concrete_state(st.s0.as_ref()),
             s1: Self::concrete_state(st.s1.as_ref()),
             control: st.control,
+            enabled: None,
         }
     }
 
@@ -1542,6 +1575,7 @@ impl Session {
                         what: "ENABLED without a state",
                     });
                 };
+                self.admit_enabled(env, e)?;
                 let mut env1 = env.clone();
                 env1.dynamic.branch();
                 let n = ir.vars().len();

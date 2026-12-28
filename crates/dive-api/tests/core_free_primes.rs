@@ -572,3 +572,299 @@ fn let_values_passed_into_enabled_match_tlc() {
         }
     }
 }
+
+/// An action passed to an operator that applies `ENABLED` to it, in a module
+/// whose variable an `INSTANCE` renames (D-081). The default profile gives the
+/// answer of the same module without the renaming; `--compat=tlc` gives TLC's.
+#[test]
+fn renamed_instance_enabled_argument_names_the_instance_variable() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/corpus/instance-enabled-argument/specifications/EnabledArgument");
+    for (module, config, default, compat) in [
+        ("Renamed", "RenamedPassed", "liveness-violation", "success"),
+        (
+            "Renamed",
+            "RenamedNotPassed",
+            "success",
+            "liveness-violation",
+        ),
+        (
+            "Renamed",
+            "RenamedDirect",
+            "liveness-violation",
+            "liveness-violation",
+        ),
+        (
+            "SameName",
+            "SameNamePassed",
+            "liveness-violation",
+            "liveness-violation",
+        ),
+        ("SameName", "SameNameNotPassed", "success", "success"),
+    ] {
+        for (compat_tlc, verdict) in [(false, default), (true, compat)] {
+            for workers in [1, 4] {
+                let report = check_file(&CheckRequest {
+                    config: Some(dir.join(format!("{config}.cfg"))),
+                    file: dir.join(format!("{module}.tla")),
+                    compat_tlc,
+                    workers: Some(workers),
+                    ..CheckRequest::default()
+                })
+                .expect("check runs")
+                .to_json();
+                assert_eq!(report["verdict"], verdict, "{config}: {report}");
+                assert_eq!(report["statistics"]["generated"], 2, "{config}");
+                assert_eq!(report["statistics"]["distinct"], 1, "{config}");
+            }
+        }
+    }
+}
+
+/// An action passed as an operator to an instance that renames the variable,
+/// from the module outside it, as an argument of the property's own
+/// application, next to a primed variable of the instance. The default
+/// profile refuses it by name, as it refuses an action passed as an
+/// expression (D-081).
+#[test]
+fn a_primed_argument_from_outside_a_renamed_instance_is_refused() {
+    for (tag, argument) in [
+        ("lambda", "CanOp(LAMBDA e: x' = e)"),
+        ("operator", "CanOp(Is)"),
+        ("action", "Can(x' = 1)"),
+        ("subscript", "Moves(x' = 1 - x)"),
+    ] {
+        let s = module(
+            tag,
+            "Outside",
+            &format!(
+                "EXTENDS Naturals
+VARIABLE x
+---- MODULE Inner ----
+VARIABLE v
+Can(A) == ENABLED (v' = 0 /\\ A)
+CanOp(F(_)) == ENABLED (v' = 0 /\\ F(1))
+Moves(A) == ENABLED <<A>>_v
+====
+I == INSTANCE Inner WITH v <- x
+Is(e) == x' = e
+Init == x = 0
+Next == UNCHANGED x
+P == []<>(I!{argument})
+"
+            ),
+            "INIT Init
+NEXT Next
+PROPERTY P
+",
+        );
+        for workers in [1, 4] {
+            let d = run(&s, false, workers);
+            assert_eq!(d["verdict"], "unsupported", "{argument}: {d}");
+            assert!(
+                d.to_string().contains("outside that INSTANCE"),
+                "{argument}: {d}"
+            );
+        }
+    }
+}
+
+/// The same action where the instance's `ENABLED` has no primed variable of
+/// its own: TLC's answer, in both profiles.
+#[test]
+fn an_action_alone_in_the_enabled_of_a_renamed_instance_is_decided() {
+    for (tag, instance) in [
+        ("plain", "I == INSTANCE Inner WITH v <- x\nE == I"),
+        ("parameter", "I(p) == INSTANCE Inner WITH v <- p\nE == I(x)"),
+    ] {
+        for (name, action, enabled) in [
+            ("step", "x' = 1 - x", true),
+            ("clash", "x' = 0 /\\ x' = 1", false),
+        ] {
+            for (property, holds) in [("[]<>E", enabled), ("[]<>(~E)", !enabled)] {
+                let tag = format!("{tag}-{name}-{holds}");
+                let s = module(
+                    &tag,
+                    "Alone",
+                    &format!(
+                        "EXTENDS Naturals
+VARIABLE x
+---- MODULE Inner ----
+VARIABLE v
+Can(A) == ENABLED (v = v /\\ A)
+====
+{instance}!Can({action})
+Init == x = 0
+Next == UNCHANGED x
+P == {property}
+"
+                    ),
+                    "INIT Init\nNEXT Next\nPROPERTY P\n",
+                );
+                for compat in [false, true] {
+                    for workers in [1, 4] {
+                        let d = run(&s, compat, workers);
+                        let verdict = if holds {
+                            "success"
+                        } else {
+                            "liveness-violation"
+                        };
+                        assert_eq!(d["verdict"], verdict, "{tag}: {d}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Captured primed terms in a module whose variables an `INSTANCE` renames
+/// (D-081).
+const RENAMED_TERMS: &str = "EXTENDS Naturals
+VARIABLES x, y
+---- MODULE Inner ----
+EXTENDS Naturals
+VARIABLES v, w
+Dm == v' \\in 0..2 /\\ w' \\in 0..2
+Moves(e) == ENABLED (Dm /\\ v' # e)
+Eq(e) == ENABLED (Dm /\\ v' = e)
+Both(e) == ENABLED (Dm /\\ w' = e /\\ v' # e)
+Late(e) == ENABLED (v' \\in 0..2 /\\ v' # e /\\ w' = 0)
+Fwd(e) == Moves(e)
+Act(e) == Dm /\\ v' # e
+Ang(e) == ENABLED <<Dm /\\ v' # e>>_<<v, w>>
+Weak(G(_)) == WF_v(v' = 0 /\\ w' = w /\\ G(0))
+Strong(G(_)) == SF_v(v' = 0 /\\ w' = w /\\ G(0))
+Zero(A) == v' = 0 /\\ w' = w /\\ A
+====
+I == INSTANCE Inner WITH v <- x, w <- y
+Init == x = 1 /\\ y = 0
+Next == UNCHANGED <<x, y>>
+";
+
+fn renamed_terms(tag: &str, formula: &str, property: &str, cfg: &str) -> Spec {
+    let text = RENAMED_TERMS.replace("/\\ A\n", &format!("/\\ A\nF == {formula}\n"));
+    module(tag, "Terms", &format!("{text}P == {property}\n"), cfg)
+}
+
+#[test]
+fn check_and_validate_read_a_captured_primed_term_for_each_candidate() {
+    use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
+    for (at, (formula, enabled)) in [
+        ("Moves(v')", false),
+        ("Moves(w')", true),
+        ("Eq((v' + 1) % 3)", false),
+        ("Both(v')", false),
+        ("Late(v')", false),
+        ("Fwd(v')", false),
+        ("Ang(v')", false),
+        ("Moves(IF v' = 0 THEN 0 ELSE v')", false),
+        ("LET z == v' IN Moves(z)", false),
+        ("LET z == v' IN ENABLED (Dm /\\ v' # z)", false),
+        ("ENABLED (LET z == v' IN Dm /\\ v' # z)", false),
+        ("ENABLED (Dm /\\ LET z == v' IN v' # z)", false),
+        ("ENABLED Act(v')", false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (negated, property) in [(false, "[]<>I!F"), (true, "[]<>(~I!F)")] {
+            let s = renamed_terms(
+                &format!("term-{at}-{negated}"),
+                formula,
+                property,
+                "INIT Init\nNEXT Next\nPROPERTY P\n",
+            );
+            for workers in [1, 4] {
+                let d = run(&s, false, workers);
+                let holds = enabled != negated;
+                let verdict = if holds {
+                    "success"
+                } else {
+                    "liveness-violation"
+                };
+                assert_eq!(d["verdict"], verdict, "{property} of {formula}: {d}");
+                if !holds {
+                    assert_validated(&s, false, &d);
+                }
+            }
+            let invariant = if negated { "~I!F" } else { "I!F" };
+            let s = renamed_terms(
+                &format!("term-inv-{at}-{negated}"),
+                formula,
+                invariant,
+                "INIT Init\nNEXT Next\nINVARIANT P\n",
+            );
+            let doc = TraceDoc::from_json(&serde_json::json!({
+                "format": "dive-trace", "version": 1, "variables": ["x", "y"],
+                "states": [{"values": {"x": 1, "y": 0}}],
+                "ending": {"kind": "invariant", "name": "P"},
+            }))
+            .expect("trace document");
+            let model = SpecModel::load(
+                &s.file,
+                &s.file.with_extension("cfg"),
+                &TraceOptions::default(),
+            )
+            .expect("model");
+            let report = model.try_validate(&doc).expect("validation");
+            let valid = report.validation == Validation::Valid;
+            assert_eq!(valid, enabled == negated, "{invariant} of {formula}");
+        }
+    }
+}
+
+/// `WF` and `SF` of an action that no step satisfies hold, and of one that is
+/// enabled and never taken fail, also when the instance captures a part of
+/// the action. TLC agrees on what is captured outside the action. It keeps
+/// the first value of a `v'` captured inside, takes the action to be enabled
+/// and reports a violation, as `--compat=tlc` does.
+#[test]
+fn fairness_on_a_captured_action_in_a_renamed_instance_is_decided() {
+    let mut rows = Vec::new();
+    for (fair, passed) in [("WF_v", "Weak"), ("SF_v", "Strong")] {
+        for (value, holds) in [(1, true), (0, false)] {
+            for formula in [
+                format!("{fair}(Zero(v' = {value}))"),
+                format!("LET a == v' = {value} IN {fair}(Zero(a))"),
+                format!("LET a(z) == v' = {value} IN {fair}(Zero(a(0)))"),
+                format!("{passed}(LAMBDA z : v' = {value})"),
+            ] {
+                rows.push((formula, holds, holds));
+            }
+        }
+        rows.push((
+            format!("LET a == v' IN {fair}(v' \\in 0..2 /\\ w' = w /\\ v' # a)"),
+            true,
+            true,
+        ));
+        for action in ["Act(v')", "LET z == v' IN Dm /\\ v' # z"] {
+            rows.push((format!("{fair}({action})"), true, false));
+        }
+    }
+    for (at, (formula, holds, tlc)) in rows.into_iter().enumerate() {
+        for (negated, property) in [(false, "I!F"), (true, "~I!F")] {
+            let s = renamed_terms(
+                &format!("fair-{at}-{negated}"),
+                &formula,
+                property,
+                "INIT Init\nNEXT Next\nPROPERTY P\n",
+            );
+            for (compat_tlc, holds) in [(false, holds), (true, tlc)] {
+                let d = run(&s, compat_tlc, 1);
+                let success = holds != negated;
+                let verdict = if success {
+                    "success"
+                } else {
+                    "liveness-violation"
+                };
+                assert_eq!(
+                    d["verdict"], verdict,
+                    "{property} {formula} {compat_tlc}: {d}"
+                );
+                if !success {
+                    assert_validated(&s, compat_tlc, &d);
+                }
+            }
+        }
+    }
+}

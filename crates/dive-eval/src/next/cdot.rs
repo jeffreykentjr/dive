@@ -250,6 +250,14 @@ impl Core {
         a: ExprId,
         bounded_tail: bool,
     ) -> Result<Vec<StateVals>> {
+        // The successor generator does not keep an instance's own variables
+        // apart from what the instance renames.
+        if env.dynamic.enabled.is_some() {
+            return Err(EvalError::unsupported(format!(
+                "action composition inside ENABLED, in a specification with an INSTANCE that renames variables ({})",
+                self.loc(a)
+            )));
+        }
         if !self.bounded_composition() {
             self.check_action_composition()?;
         }
@@ -352,6 +360,7 @@ impl Core {
                 s0: StateRef::Vals(t),
                 s1: st.s1.clone(),
                 control: st.control,
+                enabled: st.enabled.clone(),
             };
             match self.eval(&mut env.clone(), &st2, b)? {
                 Ev::V(Value::Bool(true)) => return Ok(Ev::V(Value::Bool(true))),
@@ -500,8 +509,8 @@ impl Enab {
                 core: core.clone(),
                 s0: self.s0.clone(),
                 fairness: self.fairness,
-                outer: None,
                 kleene: self.kleene,
+                scope: self.scope.clone(),
             };
             for intermediate in core.bounded_cdot_intermediates(env, &self.s0, a, b)? {
                 for successor in core.bounded_cdot_tail(env, intermediate, b)? {
@@ -535,8 +544,8 @@ impl Enab {
                 core: core.clone(),
                 s0: StateRef::Vals(t),
                 fairness: self.fairness,
-                outer: self.outer.clone(),
                 kleene: self.kleene,
+                scope: self.scope.clone(),
             };
             if let Some(s2) = en.enabled(b, acts, env, s1.clone())? {
                 return Ok(Some(s2));

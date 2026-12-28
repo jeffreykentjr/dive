@@ -962,7 +962,11 @@ impl Core {
         e: ExprId,
     ) -> Result<Value> {
         match op {
-            OpVal::Def { def, parent, .. } => {
+            OpVal::Def {
+                def,
+                parent,
+                dynamic,
+            } => {
                 let d = self.ir.def(*def);
                 if let Some(s) = d.std {
                     let args: Vec<StdArg> = vals.iter().cloned().map(StdArg::V).collect();
@@ -983,8 +987,11 @@ impl Core {
                     }
                     _ => None,
                 };
-                let mut callee =
-                    Env::new(*def, d.depth, d.frame.len(), parent, env.dynamic.clone());
+                let dynamic = match dynamic {
+                    Some(passed) => self.op_dynamic(st, &env.dynamic, passed),
+                    None => env.dynamic.clone(),
+                };
+                let mut callee = Env::new(*def, d.depth, d.frame.len(), parent, dynamic);
                 for (i, x) in vals.iter().enumerate() {
                     callee.bind(i, crate::env::Sv::Val(x.clone()));
                 }

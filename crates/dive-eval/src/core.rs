@@ -117,6 +117,14 @@ pub(crate) struct Core {
     /// constant-level and pure. Then a definition that reads a constant
     /// (`Effects::OPEN`) is still computed once, as TLC does at start-up.
     pub(crate) open_ok: bool,
+    /// Whether `ENABLED` keeps the primed variables of a renamed instance
+    /// apart from what it renames (`crate::enabled_scope`): the default
+    /// profile, on a specification that renames one.
+    pub(crate) isolates_enabled: bool,
+    /// Whether the configuration binds a name to a definition that reads a
+    /// variable. Such a definition belongs to the root module wherever the
+    /// name is used.
+    pub(crate) configured_state: bool,
     /// The warnings printed so far (`MP.warningHistory`).
     pub(crate) warned: Mutex<std::collections::HashSet<String>>,
     /// Values the binding stage computed at start-up
@@ -139,6 +147,22 @@ pub(crate) struct Core {
     /// Whether evaluation has read `TLCGet("config")`
     /// ([`crate::Evaluator::config_read`]).
     pub(crate) config_read: std::sync::atomic::AtomicBool,
+}
+
+/// Whether the configuration binds a constant or an operator to a definition
+/// that reads a variable.
+fn configured_state(
+    ir: &Ir,
+    constants: &[Option<ConstBinding>],
+    redirects: &HashMap<DefId, DefId>,
+) -> bool {
+    let constants = constants.iter().flatten().filter_map(|b| match b {
+        ConstBinding::Def(d) => Some(d),
+        ConstBinding::Value(_) => None,
+    });
+    constants
+        .chain(redirects.values())
+        .any(|d| crate::enabled_scope::reads_state(ir.def(*d).level))
 }
 
 impl std::fmt::Debug for Core {
@@ -219,6 +243,8 @@ impl Core {
         }) && model.redirects.values().all(constant_pure);
         let startup = (0..ir.defs().len()).map(|_| OnceLock::new()).collect();
         let startup_eager = (0..ir.defs().len()).map(|_| OnceLock::new()).collect();
+        let isolates_enabled = crate::enabled_scope::isolates(&ir, &opts);
+        let configured_state = configured_state(&ir, &model.constants, &model.redirects);
         let std_redirects = std_redirects(&ir, &model.redirects);
         let mut std_redirect_table = vec![None; dive_ir::StdOp::ALL.len()].into_boxed_slice();
         for (&op, &target) in &std_redirects {
@@ -259,6 +285,8 @@ impl Core {
             startup_calls: Mutex::default(),
             startup_call_hits: std::sync::atomic::AtomicU64::new(0),
             open_ok,
+            isolates_enabled,
+            configured_state,
             warned: Mutex::default(),
             startup,
             startup_eager,

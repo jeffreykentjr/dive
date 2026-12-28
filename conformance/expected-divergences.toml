@@ -1204,6 +1204,68 @@ fields = ["verdict", "error_class", "violated_property"]
 justification = "D-060: B leaves g' free, so ENABLED <<B>>_g is TRUE at (x = 1, h = 2) although g never changes, and [](~ENABLED <<B>>_g) is violated there. TLC stops at the same state with its WF/SF message: B does not specify the primed value of g. No trace validation is excused."
 link = "docs/divergences.md#d-060-enabled-of-a-subscripted-action-that-leaves-a-primed-variable-free"
 
+# D-081: a primed variable in an argument under ENABLED is the instance's own.
+
+[[divergence]]
+id = "d081-renamed-passed-dive"
+pattern = "specifications/EnabledArgument/RenamedPassed.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "trace.length", "trace.ending"]
+justification = "D-081: Passed is ENABLED (v' = 0 /\\ v' = 1) with the second conjunct passed as an argument, so it is FALSE and []<>I!Passed fails. TLC maps only the argument's v' to x' and reports success. No trace validation is excused."
+link = "docs/divergences.md#d-081-primed-arguments-under-enabled-in-a-renamed-instance"
+
+[[divergence]]
+id = "d081-renamed-not-passed-dive"
+pattern = "specifications/EnabledArgument/RenamedNotPassed.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 13, actual = 0 }
+fields = ["verdict", "error_class", "violated_property", "trace.length", "trace.ending"]
+justification = "D-081: I!Passed is FALSE in every state, so []<>(~I!Passed) holds. TLC maps only the argument's v' to x' and reports a violation."
+link = "docs/divergences.md#d-081-primed-arguments-under-enabled-in-a-renamed-instance"
+
+[[divergence]]
+id = "d081-captured-let-dive"
+pattern = "specifications/EnabledArgument/CapturedLet.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "trace.length", "trace.ending"]
+justification = "D-081: InLet compares v' with itself, so it is FALSE in every state. TLC keeps the captured v' of the first value it tries and finds a step. No trace validation is excused."
+link = "docs/divergences.md#d-081-primed-arguments-under-enabled-in-a-renamed-instance"
+
+[[divergence]]
+id = "d081-captured-not-let-dive"
+pattern = "specifications/EnabledArgument/CapturedNotLet.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 13, actual = 0 }
+fields = ["verdict", "error_class", "violated_property", "trace.length", "trace.ending"]
+justification = "D-081: InLet compares v' with itself, so it is FALSE in every state. TLC keeps the captured v' of the first value it tries and finds a step."
+link = "docs/divergences.md#d-081-primed-arguments-under-enabled-in-a-renamed-instance"
+
+[[divergence]]
+id = "d081-captured-argument-dive"
+pattern = "specifications/EnabledArgument/CapturedArgument.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "trace.length", "trace.ending"]
+justification = "D-081: InArgument compares v' with itself, so it is FALSE in every state. TLC keeps the captured v' of the first value it tries and finds a step. No trace validation is excused."
+link = "docs/divergences.md#d-081-primed-arguments-under-enabled-in-a-renamed-instance"
+
+[[divergence]]
+id = "d081-captured-not-argument-dive"
+pattern = "specifications/EnabledArgument/CapturedNotArgument.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 13, actual = 0 }
+fields = ["verdict", "error_class", "violated_property", "trace.length", "trace.ending"]
+justification = "D-081: InArgument compares v' with itself, so it is FALSE in every state. TLC keeps the captured v' of the first value it tries and finds a step."
+link = "docs/divergences.md#d-081-primed-arguments-under-enabled-in-a-renamed-instance"
+
 # D-062: a value that is not a function in a set of tuples with an empty
 # factor is in no such set whatever the value is; TLC fails on the non-tuple.
 
