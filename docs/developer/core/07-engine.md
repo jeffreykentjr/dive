@@ -607,8 +607,10 @@ an 8-core laptop under load, its `ALIAS` removed). BufferedRandomAccessFile
 still needs `ENABLED` (stream 2) and `SYMMETRY`. Fixtures `PropRefine`
 (refinement through INSTANCE, steps out of the model), `PropStep`,
 `PropInit` and `PropAbs`; the `ErProp*` error fixtures and the
-`ImpliedActionSeen` probe agree. The `ErPropInit*` fixtures need
-non-constant split arguments (stream 2), and are refused naming them.
+`ImpliedActionSeen` probe agree. The `ErPropInit*` fixtures, which
+pass a state to an operator, end with TLC's evaluation error, except
+`ErPropInitOverflow` in the default profile: its sum has a value there, so the
+check succeeds.
 
 **Done (M2, `core/engine-symmetry`).** `SYMMETRY` in the default profile.
 - `core_engine.rs` prepares the declaration as the reference engine does:

@@ -298,15 +298,16 @@ fn renamed_instance_fairness_has_the_truth_of_the_direct_condition() {
     }
 }
 
-/// An action passed to an operator that applies fairness to it is refused by
-/// name. An answer here would have to agree with the direct condition.
+/// An action passed to an operator of an instance that applies fairness to it
+/// has the truth of the direct condition. TLC stops with an error where only
+/// the action is passed (D-081), and `--compat=tlc` refuses that by name.
 #[test]
-fn renamed_instance_fairness_of_an_action_argument_is_refused() {
-    for options in [BindOptions::tlc(), BindOptions::dive()] {
-        for form in [
-            "A!WeakPassed",
-            "A!WeakPassedAction",
-            "Twice!WeakPassedAction",
+fn renamed_instance_fairness_of_an_action_argument_is_decided() {
+    for (compat, options) in [(true, BindOptions::tlc()), (false, BindOptions::dive())] {
+        for (form, tlc_decides) in [
+            ("A!WeakPassed", true),
+            ("A!WeakPassedAction", false),
+            ("Twice!WeakPassedAction", false),
         ] {
             let source = RENAMED.replace(
                 "RenamedOne == A!Weak(1)",
@@ -320,13 +321,18 @@ fn renamed_instance_fairness_of_an_action_argument_is_refused() {
             );
             for xs in [vec![0], vec![1], vec![0, 1]] {
                 let states = renamed_lasso("RenamedOne", &xs).states;
-                assert_eq!(
-                    dive_trace::temporal::evaluate_lasso(&model, &predicate, &states, 0),
-                    Err(dive_trace::temporal::TemporalError::Unsupported(
-                        "action/temporal operator argument".into()
-                    )),
-                    "{form} on {xs:?}"
-                );
+                let truth = dive_trace::temporal::evaluate_lasso(&model, &predicate, &states, 0);
+                // The word 0, 1 takes the action, so nothing asks whether it is
+                // enabled.
+                if compat && !tlc_decides && xs.len() == 1 {
+                    let error = format!("{:?}", truth.expect_err(form));
+                    assert!(
+                        error.contains("(--compat=tlc: TLC reports an error here)"),
+                        "{form} on {xs:?}: {error}"
+                    );
+                } else {
+                    assert_eq!(truth.map(|t| t[0]), Ok(xs != [0]), "{form} on {xs:?}");
+                }
             }
         }
     }

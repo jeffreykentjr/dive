@@ -246,10 +246,9 @@ fn fairness_and_safety_stops_do_not_guess_holds() {
     );
 }
 
-/// Core does not certify this property's state source row; the retired
-/// reference analysis reported the atom's evaluation error (DIVE-L0033).
-const UNCERTIFIED_SOURCE_ROW: &str =
-    "singleton temporal source-row primary constructor is not certified";
+/// Core does not report this property's evaluation error as TLC does; the
+/// retired reference analysis did (DIVE-L0033). The refusal shows the error.
+const UNCERTIFIED_SOURCE_ROW: &str = "a temporal property that cannot be evaluated in a state of the model: The second argument of \\div is 0. (line 6, col 14 to line 6, col 21 of module Analyze)";
 
 #[test]
 fn an_atom_error_is_a_named_refusal_not_a_verdict() {

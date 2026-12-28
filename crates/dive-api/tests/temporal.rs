@@ -2422,7 +2422,7 @@ S == []<><<Prefix(IF x=0 THEN <<>> ELSE <<1>>,IF x'=0 THEN <<>> ELSE <<1>>)>>_x
 }
 
 #[test]
-fn action_argument_effects_and_action_in_temporal_helper_remain_refusals() {
+fn action_argument_effects_are_refused_and_a_temporal_helper_takes_an_action() {
     let (ir, cfg) = input(
         r#"---- MODULE ActionRefused ----
 EXTENDS Naturals,TLC
@@ -2436,12 +2436,13 @@ P == []<><<Less(x,Print(x',x'))>>_x
 Q == []<><<Less(x,TLCGet("level"))>>_x
 R == Identity([]<>(x=0))
 S == Temporal(x'=1)
+Direct == []<><<x'=1>>_x
 ====
 "#,
         "INIT Init\nNEXT Next\n",
     );
     let model = dive_model::bind(ir.clone(), &cfg, &dive_model::BindOptions::tlc()).expect("bind");
-    for name in ["P", "Q", "S"] {
+    for name in ["P", "Q"] {
         let d = ir.root_def(name).expect(name);
         let p = dive_model::Pred::new(
             ir.def(d).body,
@@ -2460,6 +2461,29 @@ S == Temporal(x'=1)
             model.take_output().is_empty(),
             "{name}: no evaluation during preflight"
         );
+    }
+    for profile in [
+        dive_model::BindOptions::tlc(),
+        dive_model::BindOptions::dive(),
+    ] {
+        let model = dive_model::bind(ir.clone(), &cfg, &profile).expect("bind");
+        for word in [vec![0_i64], vec![1], vec![0, 1], vec![1, 0], vec![0, 0, 1]] {
+            let states: Vec<dive_trace::State> = word
+                .iter()
+                .map(|x| Arc::from([Some((*x).into())]))
+                .collect();
+            let [passed, direct] = ["S", "Direct"].map(|name| {
+                let d = ir.root_def(name).expect(name);
+                let p = dive_model::Pred::new(
+                    ir.def(d).body,
+                    model.evaluator.scope(d).expect("valid scope"),
+                );
+                dive_liveness::plan::lower(&model, &p, Limits::default().formula).expect(name);
+                dive_trace::temporal::evaluate_lasso(&model, &p, &states, 0).expect(name)
+            });
+            assert_eq!(passed, direct, "{word:?}");
+            assert_eq!(passed[0], word.len() > 1, "{word:?}");
+        }
     }
 }
 

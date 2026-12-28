@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
-use dive_core::compile::{ConstBinding, Handoff, Role, RoleSubst};
+use dive_core::compile::{ConstBinding, Handoff, Role, RoleArg, RoleSubst};
 use dive_eval::{SlotView, St};
 use dive_ir::{DefId, ExprId, Ir, LocalRef, Slot};
 use dive_runtime::{CheckOptions, CheckResult, Stats, Verdict, Workers};
@@ -112,6 +112,8 @@ pub(crate) fn result(verdict: Verdict, opts: &CheckOptions, ir: &Ir) -> CheckRes
     }
 }
 
+const PASSED_OPERATOR: &str = "a property that passes an operator to one of its operators (core)";
+
 /// Resolves a split slot to a value: chases lazy arguments, evaluating a
 /// constant-level one.
 fn slot_value(model: &dive_model::Model, view: SlotView) -> Result<Option<Value>, String> {
@@ -129,9 +131,11 @@ fn slot_value(model: &dive_model::Model, view: SlotView) -> Result<Option<Value>
                 .evaluator
                 .eval_scoped(&scope, expr, &St::constant())
                 .map(Some)
-                .map_err(|e| format!("a split argument that is not constant (M1 core: {e})"))
+                .map_err(|e| {
+                    format!("a property with a state or action passed to an operator that Core cannot bind there: {e}")
+                })
         }
-        _ => Err("a split binding the M0 core cannot read".into()),
+        _ => Err(PASSED_OPERATOR.into()),
     }
 }
 
@@ -203,11 +207,122 @@ fn split_slots(
             substs.push(RoleSubst::Comparison { def, slot, op });
             continue;
         }
+        if let Some(value) = argument(model, &view, scope, 0)? {
+            substs.push(RoleSubst::Argument { def, slot, value });
+            continue;
+        }
         if let Some(v) = slot_value(model, view)? {
             slots.push((slot, v));
         }
     }
     Ok(slots)
+}
+
+/// The state or action that a slot holds, or `None` for a constant and for
+/// what [`slot_value`] refuses. Its frame has the substitutions of `role`, or
+/// none.
+fn argument(
+    model: &dive_model::Model,
+    view: &SlotView,
+    role: &dive_eval::Scope,
+    depth: u32,
+) -> Result<Option<RoleArg>, String> {
+    let SlotView::Lazy(expr, scope) = view else {
+        return Ok(None);
+    };
+    let node = model.ir.node(*expr);
+    if depth > 64 {
+        return Ok(None);
+    }
+    // An `INSTANCE` passes its own parameter on: what counts is the frame of
+    // the argument it stands for.
+    if let dive_ir::Expr::Local(r) = &node.expr {
+        let inner = model.evaluator.scope_slot(scope, *r);
+        if !matches!(inner, SlotView::Unset) {
+            return argument(model, &inner, role, depth + 1);
+        }
+    }
+    if scope.has_substitutions() && !scope.shares_substitutions(role)
+        || node.effects.intersects(dive_ir::Effects::IMPURE)
+    {
+        return Ok(None);
+    }
+    let value = written_in(model, *expr, scope, role, depth)?;
+    // An expression over a parameter may have the level of a constant.
+    if node.level == dive_ir::Level::Constant && value.args.is_empty() {
+        // An operator parameter hides the level of what it stands for.
+        let hidden = value
+            .others
+            .iter()
+            .any(|(_, view)| matches!(view, SlotView::Other));
+        if hidden
+            && model
+                .evaluator
+                .eval_scoped(scope, *expr, &St::constant())
+                .is_err()
+        {
+            return Err(PASSED_OPERATOR.into());
+        }
+        return Ok(None);
+    }
+    value.bound(model).map(Some)
+}
+
+/// An expression with what the frame it was written in holds.
+struct Written {
+    expr: ExprId,
+    def: dive_ir::DefId,
+    args: Vec<(Slot, RoleArg)>,
+    /// The slots that hold no state or action.
+    others: Vec<(Slot, SlotView)>,
+}
+
+impl Written {
+    fn bound(self, model: &dive_model::Model) -> Result<RoleArg, String> {
+        let mut slots = Vec::new();
+        for (slot, view) in self.others {
+            if let Some(value) = slot_value(model, view)? {
+                slots.push((slot, value));
+            }
+        }
+        Ok(RoleArg {
+            expr: self.expr,
+            def: self.def,
+            slots,
+            args: self.args,
+        })
+    }
+}
+
+/// `expr`, written in the frame of `scope`.
+fn written_in(
+    model: &dive_model::Model,
+    expr: ExprId,
+    scope: &dive_eval::Scope,
+    role: &dive_eval::Scope,
+    depth: u32,
+) -> Result<Written, String> {
+    let def = scope.def();
+    let (mut others, mut args) = (Vec::new(), Vec::new());
+    for i in 0..model.ir.def(def).frame.len() {
+        #[allow(clippy::cast_possible_truncation, reason = "frames are small")]
+        let slot = Slot(i as u32);
+        // The core binds `LET` values itself, lazily (`bind_role_lets`).
+        if is_let_slot(model, def, slot) {
+            continue;
+        }
+        let view = model.evaluator.scope_slot(scope, LocalRef { up: 0, slot });
+        match argument(model, &view, role, depth + 1)? {
+            Some(value) => args.push((slot, value)),
+            None => others.push((slot, view)),
+        }
+    }
+    Ok(Written {
+        expr,
+        def,
+        args,
+        others,
+    })
 }
 
 /// Whether a frame slot holds a `LET` value.
@@ -218,28 +333,6 @@ fn is_let_slot(model: &dive_model::Model, def: dive_ir::DefId, slot: Slot) -> bo
         .frame
         .get(slot.index())
         .is_some_and(|s| matches!(s.kind, dive_ir::SlotKind::LetValue(_)))
-}
-
-/// The bound slots of a scope's frame.
-fn frame_slots(
-    model: &dive_model::Model,
-    scope: &dive_eval::Scope,
-) -> Result<Vec<(Slot, Value)>, String> {
-    let n = model.ir.def(scope.def()).frame.len();
-    let mut slots = Vec::new();
-    for i in 0..n {
-        #[allow(clippy::cast_possible_truncation, reason = "frames are small")]
-        let slot = Slot(i as u32);
-        // The core binds `LET` values itself, lazily (`bind_role_lets`).
-        if is_let_slot(model, scope.def(), slot) {
-            continue;
-        }
-        let view = model.evaluator.scope_slot(scope, LocalRef { up: 0, slot });
-        if let Some(v) = slot_value(model, view)? {
-            slots.push((slot, v));
-        }
-    }
-    Ok(slots)
 }
 
 /// The `INSTANCE` substitutions active at a split role (splitting entered
@@ -266,9 +359,7 @@ fn role_substs(
             SlotView::Value(value) => out.push(RoleSubst::Value { decl, value }),
             SlotView::Lazy(expr, s) if !s.has_substitutions() => out.push(RoleSubst::Expr {
                 decl,
-                expr,
-                def: s.def(),
-                slots: frame_slots(model, &s)?,
+                value: written_in(model, expr, &s, &s, 0)?.bound(model)?,
             }),
             SlotView::Other => {
                 let Some(def) = model

@@ -1705,6 +1705,37 @@ error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_NESTE
 justification = "D-074 covers only the diagnostic class of the initial function guard failure. Both tools stop on division by zero with exit 75 before generating a state."
 link = "docs/tlc-differences.md#d-074-initial-function-guard-errors"
 
+# D-088: ENABLED searches an action held in a record.
+[[divergence]]
+id = "d088-held-flip-dive"
+pattern = "specifications/ActionArgument/HeldFlip.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 255, actual = 0 }
+fields = ["verdict", "error_class", "counts.*", "trace.length", "trace.ending"]
+justification = "D-088: TLC evaluates the action as a value, which fails on its primed variables. Flip is enabled in every state."
+link = "docs/divergences.md#d-088-actions-held-in-a-record-or-tuple"
+
+[[divergence]]
+id = "d088-held-never-dive"
+pattern = "specifications/ActionArgument/HeldNever.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 255, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "D-088: TLC evaluates the action as a value, which fails on its primed variables. Never is enabled in no state. No trace validation is excused."
+link = "docs/divergences.md#d-088-actions-held-in-a-record-or-tuple"
+
+[[divergence]]
+id = "d088-held-fair-dive"
+pattern = "specifications/ActionArgument/HeldFair.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 255, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "D-088: TLC evaluates the action as a value, which fails on its primed variables. Flip stays enabled and is never taken. No trace validation is excused."
+link = "docs/divergences.md#d-088-actions-held-in-a-record-or-tuple"
+
 # D-027. A second ENABLED candidate has a different hidden successor.
 # The pinned oracle omits its counts on an initial invariant violation.
 

@@ -494,6 +494,21 @@ predicate targets and dynamic callback contexts. Unused captured bodies are
 checked too, so an empty domain cannot hide an effect or a primed source.
 Other higher-order standard operators refuse.
 
+## Actions as arguments
+
+An operator can apply `WF`, `SF`, `[A]_v`, `<<A>>_v` or `ENABLED` to its
+parameter. With `Weak(A) == WF_y(A)`, the property `Weak(Flip)` is checked as
+`WF_y(Flip)`, in both profiles. An operator of an `INSTANCE` that renames
+variables can take an action too. If its fairness condition also reads a
+variable of the instance, dive refuses by name where TLC stops with an error
+([D-081](../tlc-differences.md#d-081-primed-arguments-under-enabled-in-a-renamed-instance)).
+dive also refuses an invariant such as `[](v = 0 => ENABLED A)` in such an
+instance. The symbolic strategies refuse an operator like `Always` or `Guard`
+with an action as its argument, where `Always(A) == [][A]_y` and
+`Guard(A) == [](x = 0 => ENABLED A)`. The default profile of Core also accepts
+an action held in a record or tuple
+([D-088](../tlc-differences.md#d-088-actions-held-in-a-record-or-tuple)).
+
 ## Recursive operators
 
 Temporal properties and fairness actions can call top-level `RECURSIVE`
@@ -622,8 +637,9 @@ Lazy values inside queries follow TLC's caching:
   (corpus `lazy-enabled-capture`).
 - A lazy argument cached before a hidden choice `a' \in {1, 2}` stays cached
   across both candidates in TLC, because TLC compares only root variable names
-  when it reuses a lazy value. `--compat=tlc` does the same. The default profile
-  reads the argument again for each candidate
+  when it reuses a lazy value. With `--compat=tlc`, `dive check` refuses such a
+  query and `dive validate-trace` follows TLC. The default profile reads the
+  argument again for each candidate
   ([D-027](../tlc-differences.md#d-027-hidden-successors-in-enabled),
   [D-081](../tlc-differences.md#d-081-primed-arguments-under-enabled-in-a-renamed-instance)).
   With `b' = 42` assigned and `Step(a')` filtering `<<1, 2, 3>>` through the
@@ -633,9 +649,10 @@ Lazy values inside queries follow TLC's caching:
   the query to the root module succeeds. TLC run with
   `-Dtlc2.value.impl.LazyValue.off=true` changes only the `<<1, 3>>` case
   (corpus `lazy-enabled-cache`).
-- A `LET` reached before a hidden membership choice keeps one binding across
-  the choices, and one reached after it gets a binding per choice. Replay
-  evaluates lazy query sources the same way. The `lazy-query-lifetimes`
+- In TLC a `LET` reached before a hidden membership choice keeps one binding
+  across the choices, and one reached after it gets a binding per choice. The
+  default profile reads it again for each choice, in the check and in replay.
+  The `lazy-query-lifetimes`
   corpus has 24 controls for this, with leading and delayed helper arguments,
   nested queries, sibling Boolean expressions and false leading guards.
 

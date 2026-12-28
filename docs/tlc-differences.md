@@ -3130,6 +3130,28 @@ from `Init == x = 0`. dive takes no step, in both profiles. TLC gives the right
 answer for `[F EXCEPT ![1] = FALSE][1] = TRUE`. See
 [compat gaps](#compat-gaps).
 
+## D-088: Actions held in a record or tuple
+
+| | |
+|---|---|
+| **Kind** | Answer where TLC stops with an error |
+| **Default** | The formula is checked as if the action were written in its place |
+| **TLC behavior** | `--compat=tlc` stops as TLC does or refuses by name |
+| **Status** | default |
+
+```tla
+Flip == y' = 1 - y /\ x' = x
+Held == []<>ENABLED ([step |-> Flip].step)
+```
+
+**What TLC does.** TLC evaluates the record before it takes the field. `Flip` reads `y'`, which has no value yet, so the check stops with exit 255. The same happens for an action in a tuple or function.
+
+**What dive does.** `Held` means `[]<>ENABLED Flip`, and dive checks that. `WF_y([step |-> Flip].step)` means `WF_y(Flip)`. The value can hold other actions, as in `[a |-> Flip, b |-> Step].a`, and an `EXCEPT` can have put the action there. Another part that has no value, such as `1 \div 0`, still ends the check. The same goes for an invariant such as `[]ENABLED ([step |-> Flip].step)`. The symbolic strategies refuse these formulas.
+
+An action passed to an operator, as in `Weak(Flip)` with `Weak(A) == WF_y(A)`, works in TLC and in both profiles. dive refuses by name when the operator is an invariant with `ENABLED` in an `INSTANCE` that renames a variable.
+
+**Reproduce.** `temporal-action-argument` `HeldFlip.cfg`, `HeldNever.cfg` and `HeldFair.cfg`.
+
 ## D-081: Primed arguments under ENABLED in a renamed instance
 
 | | |
@@ -3156,7 +3178,7 @@ NotPassed == []<>(~I!Passed)
 ====
 ```
 
-**What TLC does.** TLC reports that `Passed` holds and `NotPassed` is violated. It reads the `v'` in the argument as `x'`, and the `v'` in `Can` as another variable, so nothing contradicts `v' = 0`. Without the renaming (`VARIABLE v` in the root and `INSTANCE Inner`), or with the action written inside the `ENABLED`, TLC gives the opposite answers.
+**What TLC does.** TLC reports that `Passed` holds and `NotPassed` is violated. It reads the `v'` in the argument as `x'`, and the `v'` in `Can` as another variable, so nothing contradicts `v' = 0`. Without the renaming (`VARIABLE v` in the root and `INSTANCE Inner`), or with the action written inside the `ENABLED`, TLC gives the opposite answers. If `Can(A)` is `WF_v(A)`, TLC finds no value for `v'` and stops with exit 255.
 
 **What dive does.** No step makes `v'` both 0 and 1, so `Passed` is violated and `NotPassed` holds, with or without the renaming. The same applies to a `LET` value, a `LAMBDA` or an operator passed as an argument. If the argument comes from outside the instance and has all the primed variables of the `ENABLED`, as with `Can(A) == ENABLED A`, dive and TLC give the same answer. If the `ENABLED` also uses a primed variable of the instance, as in `I!Can(x' = 1)` in the root module, `v'` and `x'` may be one variable or two. dive answers when both give the same result, as for `I!Can(x' = 0)`, and otherwise refuses by name.
 
@@ -3166,6 +3188,6 @@ Core's invariants and the symbolic strategies refuse `ENABLED` inside a renamed 
 
 TLC has a second error in such a module. It tries values for `v'` one after another, but keeps the first one for a `LET` value or an argument that reads `v'`. `ENABLED (LET z == v' IN v' \in 0..2 /\ v' # z)` is then true, although no value differs from itself. dive reads `z` again for each value, so it is false.
 
-`WF_v(A)` and `SF_v(A)` contain `ENABLED <<A>>_v`, so they differ in the same way: `WF_v(Act(v'))` holds in dive and is violated in TLC.
+`WF_v(A)` and `SF_v(A)` contain `ENABLED <<A>>_v`, so they differ in the same way: with `Act(e) == v' \in 0..2 /\ w' \in 0..2 /\ v' # e`, `WF_v(Act(v'))` holds in dive and is violated in TLC.
 
 **Reproduce.** `instance-enabled-argument` `RenamedPassed.cfg` and `RenamedNotPassed.cfg`; `SameNamePassed.cfg` is the same module without the renaming. `CapturedLet.cfg` and `CapturedArgument.cfg` show the kept value.

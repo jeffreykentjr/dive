@@ -6,8 +6,11 @@
 //! (`Tool.getNextStates`, `OPCODE_fa`). Here the selection is carried down
 //! to the constructor when the plan is compiled. Where that is not possible
 //! the application stays one Boolean guard.
+//!
+//! Under `ENABLED` the default profile also finds an action that a record,
+//! tuple or function holds, as in `ENABLED ([a |-> A].a)` (D-088).
 
-use dive_ir::{Arg, DefId, DefScope, ExceptUpdate, Expr, ExprId, LocalRef, OpRef};
+use dive_ir::{Arg, DefId, DefScope, Effects, ExceptUpdate, Expr, ExprId, LocalRef, OpRef};
 
 use super::{Compiler, ConstBinding, Mode, Sb};
 use crate::Error;
@@ -28,6 +31,20 @@ impl Compiler<'_> {
         self.select(e, env, &[], 0)
     }
 
+    /// `e`, a selection under `ENABLED`, as the action that its record, tuple
+    /// or function holds (D-088), or `None` when it is one Boolean: when it
+    /// reads no primed variable, or its constructor is not found.
+    pub(super) fn held_action(&mut self, e: ExprId, env: usize) -> Result<Option<G>, Error> {
+        if !self.held || self.ir.node(e).effects.intersects(Effects::IMPURE) {
+            return Ok(None);
+        }
+        let value = self.p(e, env, Mode::Plain)?;
+        if self.info[value as usize].primed == 0 {
+            return Ok(None);
+        }
+        self.selected_action(e, env)
+    }
+
     /// `e` with `path` applied to it.
     #[allow(clippy::too_many_lines, reason = "one arm per form")]
     fn select(
@@ -39,6 +56,9 @@ impl Compiler<'_> {
     ) -> Result<Option<G>, Error> {
         if depth > MAX_SELECT_DEPTH {
             return Ok(None);
+        }
+        if self.held && path.is_empty() && depth > 0 {
+            return self.g(e, env).map(Some);
         }
         let depth = depth + 1;
         if let Some(d) = self.replacement(e) {
@@ -311,7 +331,7 @@ impl Compiler<'_> {
             return Ok(None);
         };
         // The entry itself is a Boolean: one value.
-        if rest.is_empty() {
+        if rest.is_empty() && !self.held {
             return Ok(None);
         }
         let mut arms = Vec::new();
@@ -355,12 +375,36 @@ impl Compiler<'_> {
         walk: G,
     ) -> Result<G, Error> {
         let mut values = Vec::new();
-        for part in parts {
+        let mut parts: Vec<ExprId> = parts.collect();
+        parts.reverse();
+        while let Some(part) = parts.pop() {
+            if self.held {
+                match &self.ir.node(part).expr {
+                    Expr::Record(fields) => {
+                        parts.extend(fields.iter().rev().map(|field| field.value));
+                        continue;
+                    }
+                    Expr::Tuple(items) => {
+                        parts.extend(items.iter().rev());
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
             let p = self.p(part, env, Mode::Plain)?;
+            // Nothing asks for another action that the value holds.
+            if self.held && self.info[p as usize].primed != 0 {
+                continue;
+            }
             if !self.is_trivial(p) && self.lambda(p).is_none() {
                 values.push(p);
             }
         }
+        self.after_parts(values, walk)
+    }
+
+    /// `walk` after the evaluation of `values`.
+    fn after_parts(&mut self, values: Vec<P>, walk: G) -> Result<G, Error> {
         if values.is_empty() {
             return Ok(walk);
         }
@@ -420,7 +464,8 @@ impl Compiler<'_> {
             if keys.len() > path.len() {
                 return Ok(None);
             }
-            fields_only &= u.at_slot.is_none() && u.path.iter().all(|&k| self.is_string(k));
+            fields_only &=
+                u.at_slot.is_none() && (self.held || u.path.iter().all(|&k| self.is_string(k)));
             let mut hit = Hit::Always;
             for (&key, &at) in keys.iter().zip(path) {
                 hit = match (hit, self.same_key(key, at)?) {
@@ -435,7 +480,7 @@ impl Compiler<'_> {
                 continue;
             }
             let rest = &path[keys.len()..];
-            fields_only &= !rest.is_empty();
+            fields_only &= self.held || !rest.is_empty();
             let Some(new) = self.new_value(u, env, rest, depth)? else {
                 return Ok(None);
             };
@@ -467,7 +512,8 @@ impl Compiler<'_> {
     ) -> Result<Option<G>, Error> {
         let [u] = updates else { return Ok(None) };
         let keys = self.ps(&u.path, env, Mode::Plain)?;
-        if keys.len() >= path.len() || u.at_slot.is_some() {
+        let whole = self.held && keys.len() == path.len();
+        if keys.len() >= path.len() && !whole || u.at_slot.is_some() {
             return Ok(None);
         }
         for (&key, &at) in keys.iter().zip(path) {
@@ -478,6 +524,11 @@ impl Compiler<'_> {
         let Some(walk) = self.select(u.value, env, &path[keys.len()..], depth)? else {
             return Ok(None);
         };
+        if whole {
+            // `EXCEPT` replaces only an entry that `base` has.
+            let entry = self.applied(base, env, path)?;
+            return self.after_parts(vec![entry], walk).map(Some);
+        }
         if u.path.iter().all(|&k| self.is_string(k)) {
             return self.demanding([base].into_iter(), env, walk).map(Some);
         }
@@ -486,7 +537,8 @@ impl Compiler<'_> {
 
     /// The new value of `u` with `rest` applied to it: one Boolean when
     /// nothing is left to apply. The caller has computed the whole value, so
-    /// that Boolean is already known to hold.
+    /// that Boolean is already known to hold. Under `ENABLED` it is an action
+    /// (D-088).
     fn new_value(
         &mut self,
         u: &ExceptUpdate,
@@ -494,6 +546,9 @@ impl Compiler<'_> {
         rest: Path<'_>,
         depth: u32,
     ) -> Result<Option<G>, Error> {
+        if rest.is_empty() && self.held && u.at_slot.is_none() {
+            return self.g(u.value, env).map(Some);
+        }
         if rest.is_empty() {
             let held = self.konst(Handle::bool(true))?;
             return Ok(Some(self.gpush(GNode::Guard(held))));

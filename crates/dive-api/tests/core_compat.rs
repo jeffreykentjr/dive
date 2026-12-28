@@ -53,16 +53,6 @@ const REFERENCE_ONLY: &[&str] = &[
     "ErPrintNonEnum",
     "ErPrintOverflow",
     "ErPrintTypeErr",
-    "ErPropInitAssert",
-    "ErPropInitChoose",
-    "ErPropInitDivZero",
-    "ErPropInitDomain",
-    "ErPropInitEnabled",
-    "ErPropInitNonBool",
-    "ErPropInitNonBoolIf",
-    "ErPropInitNonEnum",
-    "ErPropInitOverflow",
-    "ErPropInitTypeErr",
     "FpInfiniteSets",
     "FpInit",
     "FpRecordSet",
@@ -208,6 +198,24 @@ fn check_all(fixtures: Vec<(String, PathBuf, Option<PathBuf>)>) -> (usize, Vec<S
             continue;
         }
         assert_eq!(core["engine"], "core", "{name}");
+        if name.starts_with("ErPropInit") {
+            // The retired reference engine refused these, so TLC's record is
+            // the one to match: exit 75 on the one initial state.
+            let exit = transcript
+                .as_deref()
+                .expect("transcript")
+                .with_extension("exit");
+            let exit = tlc_runs::read_to_string(&exit).expect("TLC exit");
+            assert_eq!(exit.trim(), "75", "{name}");
+            assert_eq!(core["verdict"], "evaluation-error", "{name}: {core:#}");
+            assert_eq!(core["exit"], 75, "{name}");
+            let expected = [1; 4];
+            let counts = ["generated", "distinct", "depth", "left_on_queue"]
+                .map(|key| core["statistics"][key].as_u64());
+            assert_eq!(counts, expected.map(Some), "{name}");
+            agreed += 1;
+            continue;
+        }
         let reference = run(&spec, true);
         if let Some(&(_, generated, distinct, tlc)) =
             GENERATED_GAP.iter().find(|(gap, ..)| *gap == name.as_str())

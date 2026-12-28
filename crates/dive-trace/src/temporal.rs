@@ -1080,11 +1080,6 @@ impl Word<'_> {
                 continue;
             };
             let level = self.scoped_level(*expr, scope, depth + 1, steps)?;
-            let maximum = if d.level == Level::Temporal {
-                Level::State
-            } else {
-                Level::Action
-            };
             if level == Level::Temporal {
                 if scope.has_substitutions() {
                     return Err(TemporalError::Unsupported(
@@ -1093,11 +1088,6 @@ impl Word<'_> {
                 }
                 self.forwarded_context_mode(*expr, scope, depth + 1, steps, true)?;
             } else {
-                if level > maximum {
-                    return Err(TemporalError::Unsupported(
-                        "action/temporal operator argument".into(),
-                    ));
-                }
                 self.check_scoped_context(*expr, scope, depth + 1, steps)?;
             }
             constant &= level == Level::Constant;

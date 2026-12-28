@@ -152,7 +152,9 @@ fn core_counterexamples_equal_reference_with_explicit_unconfirmed_endings() {
         let reference = run(spec);
         // The retired reference engine refused these, so Core's result
         // has no agreed record; its trace, if any, is validated below.
-        if !["NxIfCase", "PropAbs", "EnabConstInstanceInit"].contains(&name) {
+        if !["NxIfCase", "PropAbs", "EnabConstInstanceInit"].contains(&name)
+            && !name.starts_with("ErPropInit")
+        {
             agreed::check_eq(
                 AGREED,
                 "core_counterexamples_equal_reference_with_explicit_unconfirmed_endings/0",
