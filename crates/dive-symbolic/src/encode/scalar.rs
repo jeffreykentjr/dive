@@ -1,5 +1,7 @@
 //! The bits of a scalar field.
 
+use std::collections::HashSet;
+
 use crate::bdd::{Bdd, Bit};
 use crate::branches::legal_codes;
 use crate::dialect;
@@ -110,10 +112,17 @@ pub(super) fn write_scalar(
     };
     let bits = leaf.bits.clone();
     let alphabet = leaf.choices.clone().unwrap_or_default();
+    // The codes the value can take. An alphabet can be far larger.
+    let codes: Vec<(usize, &Key, &Bdd)> = alphabet
+        .iter()
+        .enumerate()
+        .filter_map(|(code, key)| Some((code, key, atom.0.get(key)?)))
+        .collect();
+    let inside: HashSet<&Key> = codes.iter().map(|(_, key, _)| *key).collect();
     let outside: OrderedMap<Key, Bdd> = atom
         .0
         .iter()
-        .filter(|(key, _)| !alphabet.contains(key))
+        .filter(|(key, _)| !inside.contains(key))
         .map(|(key, condition)| (key.clone(), condition.clone()))
         .collect();
     dialect::layout_escape(
@@ -124,15 +133,11 @@ pub(super) fn write_scalar(
         "scalar assignment outside finite layout",
     )?;
     for (position, bit) in bits.iter().enumerate() {
-        let mut terms = Vec::new();
-        for (code, key) in alphabet.iter().enumerate() {
-            if code >> position & 1 == 1 {
-                terms.push(match atom.0.get(key) {
-                    Some(condition) => condition.clone(),
-                    None => cx.manager.constant(false),
-                });
-            }
-        }
+        let terms: Vec<Bdd> = codes
+            .iter()
+            .filter(|(code, _, _)| code >> position & 1 == 1)
+            .map(|(_, _, condition)| (*condition).clone())
+            .collect();
         let function = cx.manager.any(&terms)?;
         out.insert(*bit, function);
     }

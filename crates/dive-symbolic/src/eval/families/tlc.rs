@@ -12,6 +12,7 @@ use crate::bdd::Bdd;
 use crate::dialect;
 use crate::error::{Error, require};
 use crate::eval::{self, sparse, structural};
+use crate::limits::Held;
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::ordered::OrderedMap;
@@ -240,21 +241,24 @@ fn record(cx: &mut Cx<'_>, function: &OrderedMap<Key, Value>) -> Result<Option<V
             return Ok(None);
         };
         let mut longer = Vec::new();
+        let mut held = Held::default();
+        cx.limits
+            .combinations(records.len(), atom.0.len(), eval::records::RECORD_SIZE)?;
         for (fields, when) in &records {
+            let size = Key::whole(fields.iter().map(|(_, key)| key));
             for (item, also) in atom.0.iter() {
                 let both = cx.manager.and(when, also)?;
                 if cx.manager.is_false(&both) {
                     continue;
                 }
+                let size = size.saturating_add(item.components());
+                cx.limits
+                    .keep(&mut held, size, eval::records::RECORD_SIZE)?;
                 let mut fields = fields.clone();
                 fields.push((name.clone(), item.clone()));
                 longer.push((fields, both));
             }
         }
-        require(
-            longer.len() <= 16_384,
-            "record domain exceeds 16384 alternatives",
-        )?;
         records = longer;
     }
     let items = records

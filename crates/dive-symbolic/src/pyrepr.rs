@@ -122,6 +122,31 @@ impl Key {
         matches!(self, Self::Padding(_))
     }
 
+    /// How many keys this one is made of, itself included, at every level. A
+    /// long name or integer counts as several.
+    #[must_use]
+    pub(crate) fn components(&self) -> usize {
+        // A name or an integer this long takes about as much as a key.
+        const LONG: usize = 64;
+        match self {
+            Self::Int(_) | Self::Bool(_) | Self::Padding(_) => 1,
+            Self::BigInt(number) => {
+                1 + usize::try_from(number.bits()).unwrap_or(usize::MAX) / (8 * LONG)
+            }
+            Self::Model(name) | Self::Str(name) => 1 + name.len() / LONG,
+            Self::Record(fields) => Self::whole(fields.iter().map(|(_, key)| key)),
+            Self::Tuple(keys) | Self::Subset(keys) => Self::whole(keys),
+        }
+    }
+
+    /// [`Key::components`] of a record, tuple or set of `parts`.
+    #[must_use]
+    pub(crate) fn whole<'k>(parts: impl IntoIterator<Item = &'k Self>) -> usize {
+        parts
+            .into_iter()
+            .fold(1, |sum: usize, key| sum.saturating_add(key.components()))
+    }
+
     /// The value `json.dumps` sees for this key: a tuple is a list and a
     /// model value is a string.
     ///

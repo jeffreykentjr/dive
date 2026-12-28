@@ -371,7 +371,8 @@ over the same record set. A message set or a sequence can hold records such as
 message keeps the exact set at the time of sending. For example,
 `msgs \subseteq [src : Voters, votes : SUBSET Voters]` allows any subset
 of voters. Each set field can have up to 4,096 choices and the full set
-can have up to 16,384 candidate records. For a wide field, the checker can
+can have up to 16,384 candidate records, or more within the memory budget
+([limits](#limits)). For a wide field, the checker can
 exclude choices ruled out by the enclosing guard. For example, under
 `Cardinality(votes) <= 2`, a group of 13 voters gives at most 92 sets
 of votes instead of all 8,192 subsets.
@@ -440,8 +441,8 @@ such as `{s[i] : i \in DOMAIN s}` reads its body only for the members its
 domain holds. A set map whose elements are sequences, such as
 `{Append(q, v) : v \in 1..2}`, holds each sequence once, so `Cardinality`
 and `=` count equal sequences from different bindings as one member; an
-element with more than 16384 alternatives, or a function or Boolean
-element, is refused by name. `IsFiniteSet` is
+element that is a Boolean, or a function that is not a sequence, is refused by
+name. `IsFiniteSet` is
 TRUE for every set the layout holds and for a function, tuple or record, FALSE
 for `Nat`, `Int` and `STRING`, and refused by name for a number, string,
 Boolean or model value, where TLC stops with an error. For a product, a
@@ -1855,7 +1856,7 @@ the search up to that depth to rebuild the trace.
 | Explicit expansion of `Next` | 100,000 action witnesses |
 | Explicit enumeration by a quantifier | 100,000 bindings |
 | Integer intervals enumerated as sets | 16,384 members |
-| Enumerated record or tuple domains | 16,384 alternatives |
+| Enumerated record, tuple or sequence values | 16,384 alternatives each; larger ones share a budget |
 | Set-domain refinement | 512 learned members across all refined fields |
 | Inferred layout growth | 256 alternatives per field |
 | Inferred layout trials | 8 for property proofs, 256 for inferred search, and the longest path or induction bound plus 2 (minimum 8, maximum 256) for paths |
@@ -1868,9 +1869,18 @@ the search up to that depth to rebuild the trace.
 | Occupancy | 8 statuses, 8,192 processes, `--max-orbits` default 1,000,000 |
 | Portable predicate files | 100,000 nodes and 16 MiB |
 | `SUBSET` binders | 12 possible members |
-| Property proofs | 12 members per `SUBSET` choice, 16,384 tuples per expression |
+| Property proofs | 12 members per `SUBSET` choice |
 | `Init` functions in property proofs | 65,536 functions per choice, up to 16 domain elements or 1,024 for a codomain of size 0 or 1 |
 | Initial states | 100,000 Init witnesses expanded explicitly |
+
+Record, tuple and sequence values with more than 16,384 alternatives share a
+budget of 33,554,432 units per check: one for each combination of components
+the checker tries and one for each component it keeps. Any one value may take
+512 MiB, or half of `--max-memory` if that is less, estimated from the
+components at every level of its alternatives. This applies whatever the number
+of alternatives. The budget counts work and
+not time, so a slower machine refuses the same models. `--strategy auto` leaves
+a model with such values to Core.
 
 Time and memory depend on the size of intermediate decision diagrams, not on
 the number of states.

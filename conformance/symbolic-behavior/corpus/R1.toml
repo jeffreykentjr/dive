@@ -334,7 +334,7 @@ INVARIANTS Safe
 '''
 
 [[entry]]
-id = "property-refuse-tuple-domain"
+id = "property-tuple-domain"
 kind = "property"
 revisions = [["Refuse.tla", "Refuse.cfg"]]
 [entry.options]
@@ -383,7 +383,7 @@ INVARIANTS Safe
 '''
 
 [[entry]]
-id = "property-refuse-powerset-alphabet"
+id = "property-powerset-alphabet"
 kind = "property"
 revisions = [["Refuse.tla", "Refuse.cfg"]]
 [entry.options]

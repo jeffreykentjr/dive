@@ -268,7 +268,7 @@ NEXT Next
 INVARIANT Sized
 '''
 
-# 16385 alternatives: refused by name.
+# 16385 alternatives: built within the budget for large values.
 [[entry]]
 id = "set-map-limit-over"
 kind = "path"

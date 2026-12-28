@@ -21,6 +21,7 @@ use crate::error::{Error, require};
 use crate::eval;
 use crate::eval::choose::{self, Kind};
 use crate::input::Profile;
+use crate::limits::Held;
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::ordered::OrderedMap;
@@ -29,7 +30,7 @@ use crate::value::{Atom, Value};
 
 use super::structural;
 
-/// The most alternatives a sequence operator may produce.
+/// The most positions a sequence search may visit.
 pub const SEQUENCE_LIMIT: usize = 16_384;
 
 /// Whether `op` is one of the operators here.
@@ -151,14 +152,15 @@ fn append(cx: &mut Cx<'_>, s: &Value, e: &Value, name: &str) -> Result<Value, Er
         return structural::append(cx, &sequence, e);
     }
     let mut out = OrderedMap::new();
+    let mut held = Held::default();
     let elements = scalars(cx, e, name)?;
     let Value::Atom(atom) = s else {
         return Err(Error::refusal(format!("sequence operand for {name}")));
     };
-    for (key, guard) in atom.0.iter() {
-        if key.is_padding() || cx.manager.is_false(guard) {
-            continue;
-        }
+    let wholes = live(cx, atom);
+    cx.limits
+        .combinations(wholes.len(), elements.len(), structural::SIZE)?;
+    for (key, guard) in wholes {
         let items = match key {
             Key::Tuple(items) => items.as_slice(),
             Key::Str(text) if text.is_empty() => {
@@ -177,7 +179,7 @@ fn append(cx: &mut Cx<'_>, s: &Value, e: &Value, name: &str) -> Result<Value, Er
             }
             let mut longer = items.to_vec();
             longer.push(element.clone());
-            join(cx, &mut out, Key::Tuple(longer), &both)?;
+            join(cx, &mut out, &mut held, Key::Tuple(longer), &both)?;
         }
     }
     Ok(Atom(out).into())
@@ -189,11 +191,12 @@ fn concat(cx: &mut Cx<'_>, left: &Value, right: &Value, name: &str) -> Result<Va
         return Err(Error::refusal(format!("sequence operand for {name}")));
     };
     let mut out = OrderedMap::new();
-    for (a, guard) in left.0.iter() {
-        for (b, condition) in right.0.iter() {
-            if a.is_padding() || b.is_padding() {
-                continue;
-            }
+    let mut held = Held::default();
+    let (left, right) = (live(cx, left), live(cx, right));
+    cx.limits
+        .combinations(left.len(), right.len(), structural::SIZE)?;
+    for &(a, guard) in &left {
+        for &(b, condition) in &right {
             let both = cx.manager.and(guard, condition)?;
             if cx.manager.is_false(&both) {
                 continue;
@@ -217,10 +220,18 @@ fn concat(cx: &mut Cx<'_>, left: &Value, right: &Value, name: &str) -> Result<Va
                 }
                 _ => return Err(Error::refusal(format!("sequence operand for {name}"))),
             };
-            join(cx, &mut out, key, &both)?;
+            join(cx, &mut out, &mut held, key, &both)?;
         }
     }
     Ok(Atom(out).into())
+}
+
+/// The live, non-padding alternatives of `atom`.
+fn live<'a>(cx: &Cx<'_>, atom: &'a Atom) -> Vec<(&'a Key, &'a Bdd)> {
+    atom.0
+        .iter()
+        .filter(|(key, guard)| !key.is_padding() && !cx.manager.is_false(guard))
+        .collect()
 }
 
 /// The live, non-padding alternatives of a sequence operand.
@@ -267,18 +278,18 @@ fn scalars(cx: &mut Cx<'_>, value: &Value, name: &str) -> Result<Vec<(Key, Bdd)>
 fn join(
     cx: &mut Cx<'_>,
     out: &mut OrderedMap<Key, Bdd>,
+    held: &mut Held,
     key: Key,
     guard: &Bdd,
 ) -> Result<(), Error> {
-    let joined = match out.get(&key) {
-        Some(before) => cx.manager.or(before, guard)?,
-        None => guard.clone(),
+    let joined = if let Some(before) = out.get(&key) {
+        cx.manager.or(before, guard)?
+    } else {
+        cx.limits.keep(held, key.components(), structural::SIZE)?;
+        guard.clone()
     };
     out.insert(key, joined);
-    require(
-        out.len() <= SEQUENCE_LIMIT,
-        "sequence operator exceeds 16384 alternatives",
-    )
+    Ok(())
 }
 
 /// `SetToSeq(S)`: the members of `S` in Core's value order, the order
@@ -289,7 +300,8 @@ fn join(
 ///
 /// A refusal of a set without finite scalar members, of members of more than
 /// one kind, of names under the TLC profile (their order there is TLC's
-/// intern order) and of more than [`SEQUENCE_LIMIT`] alternatives; a stop.
+/// intern order) and of more
+/// alternatives than the check has memory for; a stop.
 fn set_to_seq(cx: &mut Cx<'_>, set: &Value) -> Result<Value, Error> {
     let Value::Members(members) = set else {
         return Err(Error::refusal(
@@ -318,22 +330,23 @@ fn set_to_seq(cx: &mut Cx<'_>, set: &Value) -> Result<Value, Error> {
     for (key, present) in candidates {
         let absent = cx.manager.not(present)?;
         let mut next = Vec::with_capacity(partial.len());
+        let mut held = Held::default();
         for (items, guard) in partial {
+            let size = Key::whole(&items);
             let without = cx.manager.and(&guard, &absent)?;
             let with = cx.manager.and(&guard, present)?;
             if !cx.manager.is_false(&without) {
+                cx.limits.keep(&mut held, size, structural::SIZE)?;
                 next.push((items.clone(), without));
             }
             if !cx.manager.is_false(&with) {
+                let size = size.saturating_add(key.components());
+                cx.limits.keep(&mut held, size, structural::SIZE)?;
                 let mut items = items;
                 items.push(key.clone());
                 next.push((items, with));
             }
         }
-        require(
-            next.len() <= SEQUENCE_LIMIT,
-            "sequence operator exceeds 16384 alternatives",
-        )?;
         partial = next;
     }
     let out: OrderedMap<Key, Bdd> = partial
@@ -366,8 +379,8 @@ fn sequence_args(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Vec<Value
 /// # Errors
 ///
 /// A refusal of an operand of the wrong kind, of `Head` or `Tail` of a live
-/// empty sequence, of `SubSeq` outside a live sequence, and of more than
-/// [`SEQUENCE_LIMIT`] alternatives; a stop.
+/// empty sequence, of `SubSeq` outside a live sequence, and of more
+/// alternatives than the check has memory for; a stop.
 pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<Value, Error> {
     let read = sequence_args(cx, op, args)?;
     let args = read.as_slice();
@@ -375,12 +388,13 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
         return on_positions(cx, op, name, args);
     }
     let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
+    let mut held = Held::default();
     match (op, args) {
         (StdOp::SequencesExtSetToSeq, [set]) => return set_to_seq(cx, set),
         (StdOp::SequencesLen, [s]) => {
             for (items, guard) in sequences(cx, s, name)? {
                 let length = ops::integer(&BigInt::from(items.len()), cx.model.doc.profile)?;
-                join(cx, &mut out, length, guard)?;
+                join(cx, &mut out, &mut held, length, guard)?;
             }
         }
         (StdOp::SequencesHead | StdOp::SequencesTail, [s]) => {
@@ -394,14 +408,18 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
                 } else {
                     Key::Tuple(rest.to_vec())
                 };
-                join(cx, &mut out, key, guard)?;
+                join(cx, &mut out, &mut held, key, guard)?;
             }
         }
         (StdOp::SequencesAppend, [s, e]) => return append(cx, s, e, name),
         (StdOp::SequencesConcat, [s, t]) => return concat(cx, s, t, name),
         (StdOp::SequencesSubSeq, [s, lower, upper]) => {
             let (from, to) = (scalars(cx, lower, name)?, scalars(cx, upper, name)?);
-            for (items, guard) in sequences(cx, s, name)? {
+            let wholes = sequences(cx, s, name)?;
+            let bounds = from.len().saturating_mul(to.len());
+            cx.limits
+                .combinations(wholes.len(), bounds, structural::SIZE)?;
+            for (items, guard) in wholes {
                 for (first, from_guard) in &from {
                     for (last, to_guard) in &to {
                         let both = cx.manager.and(guard, from_guard)?;
@@ -429,7 +447,7 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
                             };
                             items[start - 1..end].to_vec()
                         };
-                        join(cx, &mut out, Key::Tuple(slice), &both)?;
+                        join(cx, &mut out, &mut held, Key::Tuple(slice), &both)?;
                     }
                 }
             }
@@ -546,19 +564,23 @@ pub fn select_seq(
     let s = eval::eval(cx, *expr, env, assigned)?;
     let s = structural::whole(cx, &s)?;
     let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
+    let mut held = Held::default();
     for (items, guard) in sequences(cx, &s, "SequencesSelectSeq")? {
         let mut kept = Vec::new();
         for item in items {
             let item_value = ops::bound_value(cx, item)?;
-            let held = super::core::apply_values(cx, test, vec![item_value], env, assigned)?;
-            let held = crate::dialect::boolean(cx, &held)?;
-            if cx.manager.is_true(&held) {
+            let kept_here = super::core::apply_values(cx, test, vec![item_value], env, assigned)?;
+            let kept_here = crate::dialect::boolean(cx, &kept_here)?;
+            if cx.manager.is_true(&kept_here) {
                 kept.push(item.clone());
             } else {
-                require(cx.manager.is_false(&held), "state-dependent SelectSeq test")?;
+                require(
+                    cx.manager.is_false(&kept_here),
+                    "state-dependent SelectSeq test",
+                )?;
             }
         }
-        join(cx, &mut out, Key::Tuple(kept), guard)?;
+        join(cx, &mut out, &mut held, Key::Tuple(kept), guard)?;
     }
     Ok(Atom(out).into())
 }

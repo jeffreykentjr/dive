@@ -40,7 +40,7 @@ pub fn select(input: &SymbolicInput, budget: &Budget) -> Result<Selection, Selec
     let mut budget = budget.clone();
     budget.max_memory = budget.max_memory.or_else(budget::default_memory);
     let choose = || {
-        let watch = budget::limits(&budget)?;
+        let watch = budget::limits(&budget)?.without_large_values();
         let selected = on_engine_stack(|| {
             let limits = watch.limits();
             let admitted =

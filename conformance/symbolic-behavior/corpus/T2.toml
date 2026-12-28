@@ -268,7 +268,7 @@ EXTENDS Naturals, Sequences
 VARIABLE s
 Init == s = <<>>
 Next == Len(s) < 2 /\ \E x \in 0..127 : s' = Append(s, x)
-Inv8 == [a |-> s, b |-> IF Len(s) = 2 THEN {s[2], "x"} ELSE {}] # [a |-> <<200>>, b |-> {}]
+Inv8 == [a |-> {Len(s) = v : v \in 1..2}, b |-> IF Len(s) = 2 THEN {s[2], "x"} ELSE {}] # [a |-> {}, b |-> {}]
 ====
 '''
 [entry.files."Order.cfg"]

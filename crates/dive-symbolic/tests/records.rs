@@ -16,8 +16,8 @@ use dive_ir::{Expr, ExprId, Ir, Slot};
 use dive_symbolic::bdd::{Bdd, Bit, Manager};
 use dive_symbolic::dialect::{Base, Dialect};
 use dive_symbolic::eval;
-use dive_symbolic::eval::records::RECORD_LIMIT;
 use dive_symbolic::input::{InputFormat, SymbolicInput, Symmetry};
+use dive_symbolic::limits::{ALTERNATIVES, LARGE_VALUES_SPENT};
 use dive_symbolic::model::{Assigned, Cx, Env, Model};
 use dive_symbolic::pyrepr::Key;
 use dive_symbolic::value::{Atom, Enumeration, Members, Value};
@@ -56,7 +56,15 @@ fn body(ir: &Ir, name: &str) -> Outcome<ExprId> {
 }
 
 fn document(defs: &str) -> Outcome<SymbolicInput> {
-    let ir = lower(&module(defs))?;
+    document_of(&module(defs))
+}
+
+fn sequence_document(defs: &str) -> Outcome<SymbolicInput> {
+    document_of(&module(defs).replace("CONSTANT C", "EXTENDS Sequences\nCONSTANT C"))
+}
+
+fn document_of(source: &str) -> Outcome<SymbolicInput> {
+    let ir = lower(source)?;
     Ok(SymbolicInput {
         assumptions: Vec::new(),
         check_deadlock: true,
@@ -84,10 +92,18 @@ fn with_doc<T>(
     dialect: &dyn Dialect,
     test: impl FnOnce(&mut Cx<'_>) -> Outcome<T>,
 ) -> Outcome<T> {
-    let limits = Limits::default();
-    let mut manager = Manager::with_bits(["b0", "b1"], &limits).map_err(text)?;
+    with_limits(doc, dialect, &Limits::default(), test)
+}
+
+fn with_limits<T>(
+    doc: &SymbolicInput,
+    dialect: &dyn Dialect,
+    limits: &Limits,
+    test: impl FnOnce(&mut Cx<'_>) -> Outcome<T>,
+) -> Outcome<T> {
+    let mut manager = Manager::with_bits(["b0", "b1"], limits).map_err(text)?;
     let mut model = Model::new(doc.clone(), &manager);
-    let mut cx = Cx::new(&doc.ir, &mut manager, &mut model, dialect, &limits);
+    let mut cx = Cx::new(&doc.ir, &mut manager, &mut model, dialect, limits);
     test(&mut cx)
 }
 
@@ -558,24 +574,50 @@ fn strings(n: usize) -> String {
     out
 }
 
+/// The refusal of a record past the check's budget for large values.
+fn spent() -> String {
+    format!("record domain exceeds 16384 alternatives{LARGE_VALUES_SPENT}")
+}
+
 #[test]
-fn the_alternative_limit_counts_false_alternatives_too() -> Outcome<()> {
-    assert_eq!(RECORD_LIMIT, 16_384);
-    let defs = format!(
+fn a_large_record_set_draws_on_the_budget() -> Outcome<()> {
+    assert_eq!(ALTERNATIVES, 16_384);
+    let doc = document(&format!(
         "S128 == {}\nS129 == {}\nAtLimit == [a : S128, b : S128]\nOver == [a : S129, b : S128]\n\
          Kinds == [a : S129, b : S128, c : 1]",
         strings(128),
         strings(129)
-    );
-    with_defs(&defs, |cx| {
+    ))?;
+    // 129 first fields, 129 * 128 second ones, and a record and its two
+    // components for each of the 16512.
+    let cost = 129 + 16_512 * 4;
+    let limits = Limits::default().with_large_values(cost);
+    with_limits(&doc, &Base, &limits, |cx| {
         match value(cx, "AtLimit").map_err(text)? {
             Value::Members(set) => assert_eq!(set.items.len(), 16_384),
             other => return Err(format!("AtLimit: {other:?}")),
         }
-        assert_eq!(
-            refusal(value(cx, "Over"))?,
-            "record domain exceeds 16384 alternatives"
-        );
+        assert_eq!(cx.limits.large_values_used(), 0);
+        match value(cx, "Over").map_err(text)? {
+            Value::Members(set) => {
+                assert_eq!(set.items.len(), 16_512);
+                // The last factor varies fastest, as in a small set.
+                let record = |a: &str, b: &str| {
+                    Key::Record(vec![
+                        ("a".to_owned(), string(a)),
+                        ("b".to_owned(), string(b)),
+                    ])
+                };
+                let keys: Vec<&Key> = set.items.keys().take(129).collect();
+                assert_eq!(*keys[0], record("s0", "s0"));
+                assert_eq!(*keys[1], record("s0", "s1"));
+                assert_eq!(*keys[128], record("s1", "s0"));
+            }
+            other => return Err(format!("Over: {other:?}")),
+        }
+        assert_eq!(cx.limits.large_values_used(), cost);
+        // The budget is the whole check's, so a second set refuses.
+        assert_eq!(refusal(value(cx, "Over"))?, spent());
         // The kinds are checked before the size.
         assert_eq!(
             refusal(value(cx, "Kinds"))?,
@@ -583,37 +625,147 @@ fn the_alternative_limit_counts_false_alternatives_too() -> Outcome<()> {
         );
         Ok(())
     })?;
-    // `len` counts an alternative whose condition is false.
-    with_defs("Make(v, w) == [a |-> v, b |-> w]", |cx| {
-        let falsity = cx.manager.constant(false);
-        let truth = cx.manager.constant(true);
-        let wide: Value = Atom::from_iter((0..128).map(|i| {
-            let guard = if i == 0 {
-                truth.clone()
-            } else {
-                falsity.clone()
-            };
-            (int(i), guard)
-        }))
-        .into();
-        let wider: Value = Atom::from_iter((0..129).map(|i| {
-            let guard = if i == 0 {
-                truth.clone()
-            } else {
-                falsity.clone()
-            };
-            (int(i), guard)
-        }))
-        .into();
-        let mut env = Env::default();
-        env.locals.insert(Slot(0), wider);
-        env.locals.insert(Slot(1), wide);
-        assert_eq!(
-            refusal(eval::eval(cx, body(cx.ir, "Make")?, &env, &Assigned::new()))?,
-            "record domain exceeds 16384 alternatives"
-        );
+    let limits = Limits::default().with_large_values(cost - 1);
+    with_limits(&doc, &Base, &limits, |cx| {
+        assert_eq!(refusal(value(cx, "Over"))?, spent());
         Ok(())
     })
+}
+
+/// One value may not outgrow the memory estimate, whatever the budget.
+#[test]
+fn a_large_record_set_fits_the_memory_estimate() -> Outcome<()> {
+    let doc = document(&format!("Over == [a : {0}, b : {0}]", strings(129)))?;
+    // Three components of 64 bytes for each of the 16641 records.
+    for (bytes, fits) in [(16_641 * 192, true), (16_641 * 192 - 1, false)] {
+        let limits = Limits::default().with_memory_estimate(bytes);
+        with_limits(&doc, &Base, &limits, |cx| {
+            match value(cx, "Over") {
+                Ok(_) => assert!(fits),
+                other => {
+                    assert!(!fits);
+                    assert_eq!(
+                        refusal(other)?,
+                        "record domain exceeds the memory one value may take"
+                    );
+                }
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+/// The memory of a value is that of all its levels, also below
+/// [`ALTERNATIVES`].
+#[test]
+fn a_nested_value_fits_the_memory_estimate() -> Outcome<()> {
+    let row = |of: &str| format!("<<{}>>", [of; 10].join(", "));
+    let doc = document(&format!(
+        "R1(p) == {}\nR2(p) == LET w == R1(p) IN {}\nR3(p) == LET w == R2(p) IN {}\n\
+         S == {}\nT == {}\nShallow == {{R1(p) : p \\in S}} \\X T\nDeep == {{R3(p) : p \\in S}} \\X T",
+        row("p"),
+        row("w"),
+        row("w"),
+        strings(128),
+        strings(126),
+    ))?;
+    let too_large = "tuple domain exceeds the memory one value may take";
+    // A pair, a row and its ten strings, and a string, for each of the 16128.
+    let shallow = 16_128 * 13 * 64;
+    for (bytes, fits) in [(shallow, true), (shallow - 1, false)] {
+        let limits = Limits::default().with_memory_estimate(bytes);
+        with_limits(&doc, &Base, &limits, |cx| {
+            match value(cx, "Shallow") {
+                Ok(_) => assert!(fits),
+                other => {
+                    assert!(!fits);
+                    assert_eq!(refusal(other)?, too_large);
+                }
+            }
+            assert_eq!(cx.limits.large_values_used(), 0);
+            Ok(())
+        })?;
+    }
+    // The same pairs with 1111 keys in each first part pass the default.
+    with_limits(&doc, &Base, &Limits::default(), |cx| {
+        assert_eq!(refusal(value(cx, "Deep"))?, too_large);
+        Ok(())
+    })
+}
+
+/// Only the combinations some state has cost anything: false alternatives
+/// are dropped before the fields are combined.
+#[test]
+fn a_large_record_costs_its_live_alternatives() -> Outcome<()> {
+    let doc = document("Make(v, w) == [a |-> v, b |-> w]")?;
+    // One combination of the first field, one of both, and one record of two
+    // components.
+    let limits = Limits::default().with_large_values(5);
+    with_limits(&doc, &Base, &limits, |cx| {
+        let falsity = cx.manager.constant(false);
+        let truth = cx.manager.constant(true);
+        let wide = |count: i64| -> Value {
+            Atom::from_iter((0..count).map(|i| {
+                let guard = if i == 0 { &truth } else { &falsity };
+                (int(i), guard.clone())
+            }))
+            .into()
+        };
+        let mut env = Env::default();
+        env.locals.insert(Slot(0), wide(1000));
+        env.locals.insert(Slot(1), wide(1000));
+        let made = eval::eval(cx, body(cx.ir, "Make")?, &env, &Assigned::new()).map_err(text)?;
+        match made {
+            Value::Atom(atom) => assert_eq!(atom.0.len(), 1),
+            other => return Err(format!("{other:?}")),
+        }
+        assert_eq!(cx.limits.large_values_used(), 5);
+        Ok(())
+    })
+}
+
+/// An operator on a large sequence draws on the budget for each combination
+/// of its operands, before it tries any.
+#[test]
+fn a_large_sequence_operand_costs_its_combinations() -> Outcome<()> {
+    let doc = sequence_document("Join(v, w) == v \\o w\nPut(v, w) == Append(v, w)")?;
+    let used = |name: &str, left: usize, right: usize| {
+        with_limits(&doc, &Base, &Limits::default(), |cx| {
+            let truth = cx.manager.constant(true);
+            let wide = |count: usize, tuple: bool| -> Value {
+                Atom::from_iter((0..count).map(|at| {
+                    let item = int(i64::try_from(at).unwrap_or(i64::MAX));
+                    let key = if tuple { Key::Tuple(vec![item]) } else { item };
+                    (key, truth.clone())
+                }))
+                .into()
+            };
+            let mut env = Env::default();
+            env.locals.insert(Slot(0), wide(left, true));
+            env.locals.insert(Slot(1), wide(right, name == "Join"));
+            let made = eval::eval(cx, body(cx.ir, name)?, &env, &Assigned::new());
+            Ok((made.map(|_| ()), cx.limits.large_values_used()))
+        })
+    };
+    for name in ["Join", "Put"] {
+        // Each value kept past the limit costs its three components too.
+        let kept = |count: usize| u64::try_from((count - ALTERNATIVES) * 3);
+        let (made, small) = used(name, ALTERNATIVES, 2)?;
+        made.map_err(text)?;
+        assert_eq!(Ok(small), kept(2 * ALTERNATIVES), "{name}");
+        let (made, large) = used(name, ALTERNATIVES + 1, 2)?;
+        made.map_err(text)?;
+        let tried = u64::try_from(2 * (ALTERNATIVES + 1)).map_err(|e| e.to_string())?;
+        assert_eq!(Ok(large - tried), kept(2 * (ALTERNATIVES + 1)), "{name}");
+        let (made, _) = used(name, ALTERNATIVES + 1, ALTERNATIVES)?;
+        assert_eq!(
+            refusal(made)?,
+            format!("sequence operator exceeds 16384 alternatives{LARGE_VALUES_SPENT}"),
+            "{name}"
+        );
+    }
+    Ok(())
 }
 
 /// Records the string literals the evaluator reaches.

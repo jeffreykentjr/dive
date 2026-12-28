@@ -2,7 +2,8 @@
 //! `q' \in {Append(q, v) : v \in 1..2}`: every answer is Core's. Each
 //! element is its tuple alternatives, so equal sequences from two bindings
 //! are one member and sequences of different lengths are different members;
-//! one element has at most 16384 alternatives. A function on `1..n` is
+//! one element with more than 16384 alternatives draws on the check's
+//! budget for large values. A function on `1..n` is
 //! its tuple; a Boolean element is still refused by name.
 
 use std::path::PathBuf;
@@ -293,16 +294,14 @@ Sized == {{Append(IF Len(q) = 1 THEN q ELSE <<0>>, w) : v \in {{1}}}} # {{}}
 }
 
 #[test]
-fn one_element_has_at_most_16384_alternatives() -> Checked {
+fn one_element_may_have_more_than_16384_alternatives() -> Checked {
     let cfg = "INIT Init\nNEXT Next\nINVARIANT Sized\n";
-    // 16383 and 16384 alternatives are answered, 16385 refused.
-    for (first, second) in [(127, 129), (128, 128)] {
+    // 16383, 16384, 16385 and 40000 alternatives.
+    for (first, second) in [(127, 129), (128, 128), (145, 113), (200, 200)] {
         let name = format!("sized-{first}-{second}");
         Folder::new(&name, &sized(first, second), cfg)?.path_agrees(2)?;
     }
-    let over = Folder::new("sized-over", &sized(145, 113), cfg)?;
-    assert_eq!(over.core()?["verdict"], "success");
-    over.path_refuses(2, "sequence operator exceeds 16384 alternatives")
+    Ok(())
 }
 
 /// A function on `1..n` as an element is its tuple, so the map is a set of

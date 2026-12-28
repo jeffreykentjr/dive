@@ -19,14 +19,12 @@ use crate::dialect;
 use crate::error::{Error, require, require_index_permutation};
 use crate::eval::{self, families::set_shape};
 use crate::input::Profile;
+use crate::limits::{ALTERNATIVES, Held};
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::{self, Key};
 use crate::value::{Atom, Enumeration, Function, FunctionSpace, Members, RecordSpace, Value};
-
-/// The most alternatives a record or record set may have.
-pub const RECORD_LIMIT: u128 = 16_384;
 
 /// `[f |-> e, ...]` (`Record`): a scalar with one alternative per
 /// combination of the fields' alternatives, a Boolean field contributing
@@ -36,7 +34,7 @@ pub const RECORD_LIMIT: u128 = 16_384;
 ///
 /// [`Error::NeedsValuePermutation`] under a configured symmetry; a refusal
 /// of a duplicate field, of a field whose value is not a scalar and of more
-/// than [`RECORD_LIMIT`] alternatives; a field's refusal; a stop.
+/// than [`ALTERNATIVES`] alternatives; a field's refusal; a stop.
 pub fn record(
     cx: &mut Cx<'_>,
     fields: &[Field],
@@ -132,20 +130,22 @@ fn set_field(cx: &mut Cx<'_>, set: &Members) -> Result<Value, Error> {
         }
         let absent = cx.manager.not(present)?;
         let mut next = Vec::new();
+        let mut held = Held::default();
         for (mut elements, when) in choices {
+            let size = Key::whole(&elements);
             let excluded = cx.manager.and(&when, &absent)?;
             let included = cx.manager.and(&when, present)?;
             if field_choice(cx, &excluded, context.as_ref())? {
+                cx.limits.keep(&mut held, size, SET_FIELD)?;
                 next.push((elements.clone(), excluded));
             }
             if field_choice(cx, &included, context.as_ref())? {
+                let size = size.saturating_add(key.components());
+                cx.limits.keep(&mut held, size, SET_FIELD)?;
                 elements.push(key.clone());
                 next.push((elements, included));
             }
-            require(
-                next.len() <= 1 << ops::SUBSET_ALPHABET,
-                "set field exceeds 4096 alternatives",
-            )?;
+            require(next.len() <= 1 << ops::SUBSET_ALPHABET, SET_FIELD)?;
         }
         choices = next;
     }
@@ -213,7 +213,7 @@ pub(crate) fn record_element(cx: &mut Cx<'_>, function: &Function) -> Result<Opt
 ///
 /// [`Error::NeedsValuePermutation`] under a configured symmetry; a refusal
 /// of a duplicate field, of a field whose value is not a set and of more
-/// than [`RECORD_LIMIT`] candidates; a field's refusal; a stop.
+/// than [`ALTERNATIVES`] candidates; a field's refusal; a stop.
 pub fn record_set(
     cx: &mut Cx<'_>,
     fields: &[Field],
@@ -377,7 +377,7 @@ pub(super) fn message_item(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error
 /// # Errors
 ///
 /// [`Error::NeedsValuePermutation`] under a configured symmetry; a refusal
-/// of a component that is not a scalar and of more than [`RECORD_LIMIT`]
+/// of a component that is not a scalar and of more than [`ALTERNATIVES`]
 /// alternatives; a component's refusal; a stop.
 pub fn tuple(
     cx: &mut Cx<'_>,
@@ -435,7 +435,7 @@ pub fn tuple(
 /// # Errors
 ///
 /// [`Error::NeedsValuePermutation`] under a configured symmetry; a refusal
-/// of a factor that is not a set and of more than [`RECORD_LIMIT`]
+/// of a factor that is not a set and of more than [`ALTERNATIVES`]
 /// candidates; a factor's refusal; a stop.
 pub fn cartesian(
     cx: &mut Cx<'_>,
@@ -683,7 +683,7 @@ pub(crate) fn indices<'k>(keys: impl Iterator<Item = &'k Key>) -> Option<usize> 
 ///
 /// # Errors
 ///
-/// A refusal of more than [`RECORD_LIMIT`] alternatives; a stop.
+/// A refusal of more than [`ALTERNATIVES`] alternatives; a stop.
 pub fn function_tuple(cx: &mut Cx<'_>, function: &Function) -> Result<Option<Atom>, Error> {
     if cx.model.doc.symmetry.is_some() {
         return Ok(None);
@@ -792,7 +792,7 @@ pub(crate) fn same_tuple(
 ///
 /// # Errors
 ///
-/// A refusal of more than [`RECORD_LIMIT`] tuples; a stop.
+/// A refusal of more than [`ALTERNATIVES`] tuples; a stop.
 pub fn function_tuples(cx: &mut Cx<'_>, space: &FunctionSpace) -> Result<Option<Members>, Error> {
     if cx.model.doc.symmetry.is_some() {
         return Ok(None);
@@ -820,8 +820,9 @@ pub fn function_tuples(cx: &mut Cx<'_>, space: &FunctionSpace) -> Result<Option<
 /// The refusal of a product factor that is not a set.
 const NON_SET: &str = "Cartesian product of a non-set";
 /// The size refusals of records and tuples.
-const RECORD_SIZE: &str = "record domain exceeds 16384 alternatives";
-const TUPLE_SIZE: &str = "tuple domain exceeds 16384 alternatives";
+pub(crate) const RECORD_SIZE: &str = "record domain exceeds 16384 alternatives";
+const SET_FIELD: &str = "set field exceeds 4096 alternatives";
+pub(crate) const TUPLE_SIZE: &str = "tuple domain exceeds 16384 alternatives";
 /// The refusal text of a field value of the wrong kind.
 const NOT_SCALAR: &str = "record fields must have finite scalar values";
 
@@ -962,7 +963,7 @@ fn field_values(
 /// varying fastest (`itertools.product`), under the conjunction of the
 /// chosen conditions and keyed by `make` of the chosen keys; combinations
 /// whose condition is false are left out.
-fn product(
+pub(crate) fn product(
     cx: &mut Cx<'_>,
     factors: &[&OrderedMap<Key, Bdd>],
     too_many: &str,
@@ -973,7 +974,9 @@ fn product(
     let total = factors.iter().fold(1_u128, |total, factor| {
         total.saturating_mul(u128::try_from(factor.len()).unwrap_or(u128::MAX))
     });
-    require(total <= RECORD_LIMIT, too_many)?;
+    if total > ALTERNATIVES as u128 {
+        return large_product(cx, factors, too_many, make);
+    }
     let entries: Vec<Vec<(&Key, &Bdd)>> = factors
         .iter()
         .map(|factor| factor.iter().collect())
@@ -982,6 +985,8 @@ fn product(
     if entries.iter().any(Vec::is_empty) {
         return Ok(result);
     }
+    let sizes = sizes(&entries);
+    let mut held = Held::default();
     let mut digits = vec![0_usize; entries.len()];
     loop {
         let chosen: Vec<(&Key, &Bdd)> = entries
@@ -991,6 +996,8 @@ fn product(
             .collect();
         let guard = cx.manager.conjunction(chosen.iter().map(|(_, bit)| *bit))?;
         if !cx.manager.is_false(&guard) {
+            cx.limits
+                .keep(&mut held, combined(&sizes, &digits), too_many)?;
             let key = make(chosen.iter().map(|(key, _)| (*key).clone()).collect());
             result.insert(key, guard);
         }
@@ -1008,4 +1015,79 @@ fn product(
             digits[position] = 0;
         }
     }
+}
+
+/// The components of each alternative of each factor.
+fn sizes(entries: &[Vec<(&Key, &Bdd)>]) -> Vec<Vec<usize>> {
+    entries
+        .iter()
+        .map(|entry| entry.iter().map(|(key, _)| key.components()).collect())
+        .collect()
+}
+
+/// The components of the combination `digits` choose, itself included.
+fn combined(sizes: &[Vec<usize>], digits: &[usize]) -> usize {
+    sizes
+        .iter()
+        .zip(digits)
+        .fold(1, |sum: usize, (sizes, &digit)| {
+            sum.saturating_add(sizes[digit])
+        })
+}
+
+/// [`product`] of more than [`ALTERNATIVES`] combinations, in the same order.
+/// It extends a combination only while its condition can hold, so the cost
+/// counted is that of the combinations some state has, not of all there are.
+fn large_product(
+    cx: &mut Cx<'_>,
+    factors: &[&OrderedMap<Key, Bdd>],
+    too_many: &str,
+    make: impl Fn(Vec<Key>) -> Key,
+) -> Result<OrderedMap<Key, Bdd>, Error> {
+    let mut entries: Vec<Vec<(&Key, &Bdd)>> = Vec::with_capacity(factors.len());
+    for factor in factors {
+        entries.push(
+            factor
+                .iter()
+                .filter(|(_, when)| !cx.manager.is_false(when))
+                .collect(),
+        );
+    }
+    let sizes = sizes(&entries);
+    let mut held = Held::large();
+    let mut result = OrderedMap::new();
+    // The chosen alternative of each factor so far, and the condition of the
+    // combination before each.
+    let mut digits = vec![0_usize];
+    let mut guards = vec![cx.manager.constant(true)];
+    while let Some(&digit) = digits.last() {
+        let depth = digits.len() - 1;
+        let Some(&(_, when)) = entries[depth].get(digit) else {
+            digits.pop();
+            guards.pop();
+            if let Some(before) = digits.last_mut() {
+                *before += 1;
+            }
+            continue;
+        };
+        cx.limits.large_value(1, too_many)?;
+        let guard = cx.manager.and(&guards[depth], when)?;
+        if cx.manager.is_false(&guard) {
+            digits[depth] += 1;
+        } else if depth + 1 < entries.len() {
+            digits.push(0);
+            guards.push(guard);
+        } else {
+            cx.limits
+                .keep(&mut held, combined(&sizes, &digits), too_many)?;
+            let keys = digits
+                .iter()
+                .zip(&entries)
+                .map(|(&digit, entry)| entry[digit].0.clone())
+                .collect();
+            result.insert(make(keys), guard);
+            digits[depth] += 1;
+        }
+    }
+    Ok(result)
 }

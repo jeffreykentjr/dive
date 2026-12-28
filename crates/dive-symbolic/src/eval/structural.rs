@@ -8,7 +8,8 @@
 //! operator built) converts to positions exactly, because the alternatives
 //! of a scalar hold on disjoint states. The other operators convert a
 //! structural sequence back to its alternatives ([`to_atom`]), up to
-//! [`SEQUENCE_LIMIT`] of them.
+//! [`ALTERNATIVES`] of them, or more within the check's
+//! [`Limits::large_values`](crate::limits::Limits::large_values).
 //!
 //! Ported from `scripts/symbolic/engine.py` (`as_sequence`, `sequence_atom`,
 //! `same_sequence`, `select_sequence` and the structural branch of
@@ -22,16 +23,15 @@ use num_bigint::BigInt;
 
 use crate::bdd::Bdd;
 use crate::dialect;
-use crate::error::{Error, require};
+use crate::error::Error;
+use crate::limits::{ALTERNATIVES, Held};
 use crate::model::Cx;
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
 use crate::value::{Atom, Enumeration, Function, Members, Sequence, Value};
 
-use super::sequences::SEQUENCE_LIMIT;
-
-const SIZE: &str = "sequence operator exceeds 16384 alternatives";
+pub(crate) const SIZE: &str = "sequence operator exceeds 16384 alternatives";
 const ELEMENT: &str = "structural sequence element that is not a scalar";
 
 fn length_key(length: usize) -> Result<Key, Error> {
@@ -262,21 +262,28 @@ pub fn domain(cx: &mut Cx<'_>, sequence: &Sequence) -> Result<Value, Error> {
 /// `sequence operator exceeds 16384 alternatives`, or a stop.
 pub fn to_atom(cx: &mut Cx<'_>, sequence: &Sequence) -> Result<Atom, Error> {
     let mut out = OrderedMap::new();
+    let mut held = Held::default();
     for (length, guard) in lengths(cx, sequence)? {
         let mut partial: Vec<(Vec<Key>, Bdd)> = vec![(Vec::new(), guard)];
         for index in 0..length {
             let position = scalar(cx, slot(sequence, index)?)?;
             let mut next = Vec::new();
+            let mut held = Held::default();
             for (items, condition) in &partial {
+                let size = Key::whole(items);
                 for (key, holds) in position.0.iter() {
                     if key.is_padding() {
                         continue;
+                    }
+                    if partial.len().max(position.0.len()) > ALTERNATIVES {
+                        cx.limits.large_value(1, SIZE)?;
                     }
                     let both = cx.manager.and(condition, holds)?;
                     if cx.manager.is_false(&both) {
                         continue;
                     }
-                    require(next.len() < SEQUENCE_LIMIT, SIZE)?;
+                    let size = size.saturating_add(key.components());
+                    cx.limits.keep(&mut held, size, SIZE)?;
                     let mut longer = items.clone();
                     longer.push(key.clone());
                     next.push((longer, both));
@@ -285,8 +292,11 @@ pub fn to_atom(cx: &mut Cx<'_>, sequence: &Sequence) -> Result<Atom, Error> {
             partial = next;
         }
         for (items, condition) in partial {
-            add(cx, &mut out, Key::Tuple(items), &condition)?;
-            require(out.len() <= SEQUENCE_LIMIT, SIZE)?;
+            let key = Key::Tuple(items);
+            if !out.contains_key(&key) {
+                cx.limits.keep(&mut held, key.components(), SIZE)?;
+            }
+            add(cx, &mut out, key, &condition)?;
         }
     }
     Ok(Atom(out))

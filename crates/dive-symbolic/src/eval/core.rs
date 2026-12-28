@@ -32,7 +32,7 @@
 //!
 //! [`EVAL_DEPTH_LIMIT`]: crate::limits::EVAL_DEPTH_LIMIT
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use dive_ir::{
@@ -53,6 +53,7 @@ use crate::eval::families::sets::{align_sets, set_operand, subset_operand};
 use crate::eval::named_sets;
 use crate::eval::queries::reads_successor;
 use crate::input::Profile;
+use crate::limits::{ALTERNATIVES, Held};
 use crate::model::{
     Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
     Recorded, Scope, Unrolling,
@@ -1759,7 +1760,7 @@ fn replace_component(
     assigned: &Assigned,
 ) -> Result<Value, Error> {
     let mut old: OrderedMap<Key, Bdd> = OrderedMap::new();
-    let mut live = Vec::new();
+    let mut live: Vec<Live<'_>> = Vec::new();
     let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
     for (whole, guard) in wholes.0.iter() {
         if whole.is_padding() {
@@ -1810,15 +1811,18 @@ fn replace_component(
             continue;
         };
         join(cx, &mut old, member.clone(), guard)?;
-        live.push((whole, at, guard));
+        live.push((whole, at, guard, member));
     }
     if live.is_empty() {
         return Ok(Atom(out).into());
     }
-    let guards: Vec<Bdd> = live.iter().map(|(_, _, guard)| (*guard).clone()).collect();
+    let guards: Vec<Bdd> = live
+        .iter()
+        .map(|(_, _, guard, _)| (*guard).clone())
+        .collect();
     let reached = cx.manager.any(&guards)?;
     let mut replaced = ops::narrowed(cx, &reached, |cx| {
-        replace(cx, Atom(old).into(), rest, update, env, assigned)
+        replace(cx, Atom(old.clone()).into(), rest, update, env, assigned)
     })?;
     if let Value::Bool(function) = &replaced {
         replaced = ops::boolean_atom(cx, function)?;
@@ -1829,27 +1833,75 @@ fn replace_component(
             "record fields must have finite scalar values",
         ));
     };
-    let total = u128::try_from(live.len().saturating_mul(values.0.len())).unwrap_or(u128::MAX);
-    require(
-        total <= super::records::RECORD_LIMIT,
-        "record domain exceeds 16384 alternatives",
-    )?;
-    for (whole, at, guard) in live {
-        for (value, condition) in values.0.iter() {
+    rejoin_component(cx, &live, &old, &values, &mut out)?;
+    Ok(Atom(out).into())
+}
+
+/// One alternative [`replace_component`] updates: the whole value, the
+/// position of the component in it, its condition and the component.
+type Live<'v> = (&'v Key, usize, &'v Bdd, &'v Key);
+
+/// Adds to `out` each alternative of `live` with each of the `values` it can
+/// meet in place of its component. `old` holds the components.
+fn rejoin_component(
+    cx: &mut Cx<'_>,
+    live: &[Live<'_>],
+    old: &OrderedMap<Key, Bdd>,
+    values: &Atom,
+    out: &mut OrderedMap<Key, Bdd>,
+) -> Result<(), Error> {
+    let limits = cx.limits;
+    let too_many = super::records::RECORD_SIZE;
+    // The new values most often depend on the old one, so among many
+    // alternatives each old value first finds the new ones it can meet.
+    let mut meets: HashMap<&Key, Vec<(&Key, &Bdd)>> = HashMap::new();
+    let large = live.len().saturating_mul(values.0.len()) > ALTERNATIVES;
+    if large {
+        for (member, guard) in old {
+            let mut met = Vec::new();
+            for (value, condition) in &values.0 {
+                limits.large_value(1, too_many)?;
+                let both = cx.manager.and(guard, condition)?;
+                if !cx.manager.is_false(&both) {
+                    met.push((value, condition));
+                }
+            }
+            meets.insert(member, met);
+        }
+    }
+    let all: Vec<(&Key, &Bdd)> = values.0.iter().collect();
+    let mut held = if large {
+        Held::large()
+    } else {
+        Held::default()
+    };
+    for &(whole, at, guard, member) in live {
+        let others = whole.components().saturating_sub(member.components());
+        for (value, condition) in meets.get(member).unwrap_or(&all) {
+            if large {
+                limits.large_value(1, too_many)?;
+            }
             let both = cx.manager.and(guard, condition)?;
             if cx.manager.is_false(&both) {
                 continue;
             }
             let mut next = whole.clone();
             match &mut next {
-                Key::Record(entries) => entries[at].1 = value.clone(),
-                Key::Tuple(components) => components[at] = value.clone(),
+                Key::Record(entries) => entries[at].1 = (*value).clone(),
+                Key::Tuple(components) => components[at] = (*value).clone(),
                 _ => return Err(Error::Bug("a component of a scalar".to_owned())),
             }
-            join(cx, &mut out, next, &both)?;
+            // Alternatives that become equal are kept once.
+            let size = others.saturating_add(value.components());
+            if !out.contains_key(&next) {
+                limits.keep(&mut held, size, too_many)?;
+            } else if large {
+                limits.large_value(size, too_many)?;
+            }
+            join(cx, out, next, &both)?;
         }
     }
-    Ok(Atom(out).into())
+    Ok(())
 }
 
 /// Adds `guard` to the condition of `key` in `out`.

@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"A configured Nat or Int is read (#2219)","slice":"FIX1851","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"SUBSET of a powerset is enumerated; values with more than 16384 alternatives are built within a budget","slice":"FIX1851","entries":[
 {"answers":[{"completed_bounds":[{"admitted_states":8,"bad_prefix":"unsat","executions":"sat","path_bound":3}],"layout":"inferred","model_proved":false,"verdict":"bounded-safe"}],"exit":0,"id":"set-map-sequence-path","tlc":[{"depth":4,"distinct":15,"generated":15,"verdict":"success"}]},
 {"answers":[{"depth":4,"distinct":15,"generated":15,"invariants":["TypeInvariant","Kept"],"reused":false,"verdict":"success"}],"exit":0,"id":"set-map-sequence-search","tlc":[{"depth":4,"distinct":15,"generated":15,"verdict":"success"}]},
 {"answers":[{"depth":4,"distinct":15,"generated":15,"invariants":["TypeInvariant","Kept"],"reused":false,"verdict":"success"}],"exit":0,"id":"set-map-sequence-refined","tlc":[{"depth":4,"distinct":15,"generated":15,"verdict":"success"}]},
@@ -8,7 +8,7 @@
 {"answers":[{"completed_bounds":[{"admitted_states":1,"bad_prefix":"unsat","executions":"sat","path_bound":2}],"layout":"inferred","model_proved":false,"verdict":"bounded-safe"}],"exit":0,"id":"set-map-lengths","tlc":[{"depth":3,"distinct":3,"generated":3,"verdict":"success"}]},
 {"answers":[{"completed_bounds":[{"admitted_states":16383,"bad_prefix":"unsat","executions":"sat","path_bound":2}],"layout":"inferred","model_proved":false,"verdict":"bounded-safe"}],"exit":0,"id":"set-map-limit-below","tlc":[{"depth":3,"distinct":16383,"generated":4194049,"verdict":"success"}]},
 {"answers":[{"completed_bounds":[{"admitted_states":16384,"bad_prefix":"unsat","executions":"sat","path_bound":2}],"layout":"inferred","model_proved":false,"verdict":"bounded-safe"}],"exit":0,"id":"set-map-limit-at","tlc":[{"depth":3,"distinct":16384,"generated":4194305,"verdict":"success"}]},
-{"answers":[{"reason":"sequence operator exceeds 16384 alternatives","verdict":"unsupported"}],"exit":3,"id":"set-map-limit-over"},
+{"answers":[{"completed_bounds":[{"admitted_states":16385,"bad_prefix":"unsat","executions":"sat","path_bound":2}],"layout":"inferred","model_proved":false,"verdict":"bounded-safe"}],"exit":0,"id":"set-map-limit-over","tlc":[{"depth":3,"distinct":16385,"generated":4227331,"verdict":"success"}]},
 {"answers":[{"completed_bounds":[{"admitted_states":1,"bad_prefix":"unsat","executions":"sat","path_bound":3}],"layout":"inferred","model_proved":false,"verdict":"bounded-safe"}],"exit":0,"id":"set-map-function-element","tlc":[{"depth":4,"distinct":4,"generated":4,"verdict":"success"}]},
 {"answers":[{"reason":"set map of compound values","verdict":"unsupported"}],"exit":3,"id":"set-map-boolean-element"}
 ]}

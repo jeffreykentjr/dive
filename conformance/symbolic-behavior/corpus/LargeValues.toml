@@ -1,0 +1,361 @@
+# Records, tuples and sequences with more than 16384 alternatives, each with a
+# broken twin.
+
+# A record of two fields with 151 values each, of which 151 pairs are reached.
+[[entry]]
+id = "large-record"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y, r
+TypeInvariant == /\ x \in 0..150 /\ y \in 0..150
+                 /\ r \in [a : 0..150, b : 0..150]
+Init == x = 0 /\ y = 0 /\ r = [a |-> 0, b |-> 0]
+Next == /\ x < 150 /\ x' = x + 1 /\ y' = y + 1
+        /\ r' = [a |-> x, b |-> y]
+Safe == r.a = r.b
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeInvariant Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# One step leaves the fields unequal.
+[[entry]]
+id = "large-record-broken"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y, r
+TypeInvariant == /\ x \in 0..150 /\ y \in 0..150
+                 /\ r \in [a : 0..150, b : 0..150]
+Init == x = 0 /\ y = 0 /\ r = [a |-> 0, b |-> 0]
+Next == /\ x < 150 /\ x' = x + 1 /\ y' = IF x = 100 THEN y ELSE y + 1
+        /\ r' = [a |-> x, b |-> y]
+Safe == r.a = r.b
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeInvariant Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# A product of 22801 pairs, all of them members.
+[[entry]]
+id = "large-product"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..150 /\ y \in 0..150
+Init == x = 0 /\ y = 0
+Next == x < 150 /\ x' = x + 1 /\ y' = y + 1
+Safe == <<x, y>> \in (0..150) \X (0..150)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeInvariant Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# The last pair reached is outside the product of 22650.
+[[entry]]
+id = "large-product-broken"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES x, y
+TypeInvariant == x \in 0..150 /\ y \in 0..150
+Init == x = 0 /\ y = 0
+Next == x < 150 /\ x' = x + 1 /\ y' = y + 1
+Safe == <<x, y>> \in (0..150) \X (0..149)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeInvariant Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# A layout of 83521 records, joined from as many initial values.
+[[entry]]
+id = "large-layout"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES r, x
+TypeInvariant == /\ r \in [i : 0..16, j : 0..16, k : 0..16, l : 0..16]
+                 /\ x \in {0, 1}
+Init == TypeInvariant
+Next == UNCHANGED <<r, x>>
+Safe == r.i <= 16 /\ r.l < 17
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeInvariant Safe
+'''
+
+# One of the 83521 records is unsafe.
+[[entry]]
+id = "large-layout-broken"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLES r, x
+TypeInvariant == /\ r \in [i : 0..16, j : 0..16, k : 0..16, l : 0..16]
+                 /\ x \in {0, 1}
+Init == TypeInvariant
+Next == UNCHANGED <<r, x>>
+Safe == ~(r.i = 16 /\ r.j = 16 /\ r.k = 16 /\ r.l = 16 /\ x = 1)
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeInvariant Safe
+'''
+
+# A row of ten equal numbers beside one of 200: 40000 pairs.
+[[entry]]
+id = "nested-value"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers
+VARIABLES a, b
+P1(p) == <<p, p, p, p, p, p, p, p, p, p>>
+Init == a \in 0..199 /\ b \in 0..199
+Next == UNCHANGED <<a, b>>
+TypeOK == a \in 0..199 /\ b \in 0..199
+Safe == <<P1(a), b>> # <<<<-1, -1, -1, -1, -1, -1, -1, -1, -1, -1>>, 0>>
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeOK Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# One of those pairs is unsafe.
+[[entry]]
+id = "nested-value-broken"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers
+VARIABLES a, b
+P1(p) == <<p, p, p, p, p, p, p, p, p, p>>
+Init == a \in 0..199 /\ b \in 0..199
+Next == UNCHANGED <<a, b>>
+TypeOK == a \in 0..199 /\ b \in 0..199
+Safe == <<P1(a), b>> # <<<<199, 199, 199, 199, 199, 199, 199, 199, 199, 199>>, 199>>
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeOK Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# The same pairs with a thousand numbers in each: more memory than one value may
+# take.
+[[entry]]
+id = "nested-value-deep"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers
+VARIABLES a, b
+P1(p) == <<p, p, p, p, p, p, p, p, p, p>>
+P2(p) == LET w == P1(p) IN <<w, w, w, w, w, w, w, w, w, w>>
+P3(p) == LET w == P2(p) IN <<w, w, w, w, w, w, w, w, w, w>>
+Init == a \in 0..199 /\ b \in 0..199
+Next == UNCHANGED <<a, b>>
+TypeOK == a \in 0..199 /\ b \in 0..199
+Safe == <<P3(a), b>> # <<-1, 0>>
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeOK Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# Fewer than 16384 pairs, with eight thousand numbers in each.
+[[entry]]
+id = "nested-value-deep-few"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers
+VARIABLES a, b
+P1(p) == <<p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p>>
+P2(p) == LET w == P1(p) IN <<w, w, w, w, w, w, w, w, w, w, w, w, w, w, w, w, w, w, w, w>>
+P3(p) == LET w == P2(p) IN <<w, w, w, w, w, w, w, w, w, w, w, w, w, w, w, w, w, w, w, w>>
+Init == a \in 0..119 /\ b \in 0..119
+Next == UNCHANGED <<a, b>>
+TypeOK == a \in 0..119 /\ b \in 0..119
+Safe == <<P3(a), b>> # <<-1, 0>>
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeOK Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# Each of 16770 pairs with a sequence of one element.
+[[entry]]
+id = "large-concat"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers, Sequences
+VARIABLES a, b
+Init == a \in 0..129 /\ b \in 0..128
+Next == UNCHANGED <<a, b>>
+TypeOK == a \in 0..129 /\ b \in 0..128
+Safe == Append(<<a, b>> \o <<b>>, a) # <<0, 1, 1, 1>>
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeOK Safe
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "large-concat-broken"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers, Sequences
+VARIABLES a, b
+Init == a \in 0..129 /\ b \in 0..128
+Next == UNCHANGED <<a, b>>
+TypeOK == a \in 0..129 /\ b \in 0..128
+Safe == Append(<<a, b>> \o <<b>>, a) # <<1, 2, 2, 1>>
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeOK Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# Each of 40000 pairs with each of 40000 others.
+[[entry]]
+id = "large-concat-pairs"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers, Sequences
+VARIABLES a, b
+Init == a \in 0..199 /\ b \in 0..199
+Next == UNCHANGED <<a, b>>
+TypeOK == a \in 0..199 /\ b \in 0..199
+Safe == <<a, b>> \o <<b, a>> # <<-1>>
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeOK Safe
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "large-append-pairs"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers, Sequences
+VARIABLES a, b
+Init == a \in 0..199 /\ b \in 0..199
+Next == UNCHANGED <<a, b>>
+TypeOK == a \in 0..199 /\ b \in 0..199
+Safe == Append(<<a, b>>, <<b, a>>) # <<-1>>
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeOK Safe
+CHECK_DEADLOCK FALSE
+'''

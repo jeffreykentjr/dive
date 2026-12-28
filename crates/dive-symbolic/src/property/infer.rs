@@ -80,7 +80,7 @@ pub(crate) fn initial_layout_with_sequences(
                 let value = ops::atom(cx, key)?;
                 let bound = value_layout(cx, &value)?;
                 joined = Some(match joined {
-                    Some(known) => join_layout(cx, &known, &bound)?,
+                    Some(known) => extend_layout(cx, known, &bound)?,
                     None => bound,
                 });
             }
@@ -137,11 +137,12 @@ pub(crate) fn initial_layout_with_sequences(
             } else {
                 layout_within(cx, value, within)?
             };
-            let joined = match found.get(var) {
-                Some(known) => join_layout(cx, known, &bound)?,
-                None => bound,
-            };
-            found.insert(*var, joined);
+            if let Some(known) = found.get_mut(var) {
+                let owned = std::mem::replace(known, bound.clone());
+                *known = extend_layout(cx, owned, &bound)?;
+            } else {
+                found.insert(*var, bound);
+            }
         }
         Ok(())
     })?;
@@ -436,6 +437,34 @@ fn as_space(value: &Value) -> Result<Option<(usize, Members)>, Error> {
         },
         _ => Ok(None),
     }
+}
+
+/// [`join_layout`] of a layout nothing else keeps. A set takes the new
+/// members in place, so a layout joined from `n` values costs their number,
+/// not its square.
+fn extend_layout(cx: &mut Cx<'_>, left: Value, right: &Value) -> Result<Value, Error> {
+    let (Value::Members(known), Value::Members(more)) = (&left, right) else {
+        return join_layout(cx, &left, right);
+    };
+    if more
+        .items
+        .iter()
+        .all(|(key, present)| known.items.get(key) == Some(present))
+    {
+        return Ok(left);
+    }
+    let Value::Members(known) = left else {
+        return Err(Error::Bug("a set layout changed shape".to_owned()));
+    };
+    let mut items = std::rc::Rc::unwrap_or_clone(known).items;
+    for (key, present) in more.items.iter() {
+        items.insert(key.clone(), present.clone());
+    }
+    Ok(Members {
+        items,
+        ..Members::default()
+    }
+    .into())
 }
 
 /// The layout of two layouts of one shape: the union of their alternatives,
