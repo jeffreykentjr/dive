@@ -296,6 +296,9 @@ struct Lower<'a> {
     /// The first temporal-level `<=>` met, in conversion order. TLC's
     /// `astToLive` has no case for it (error 2213); dive expands it.
     equivalence: Option<ExprId>,
+    /// Set while [`contains_action`] asks for the level a formula has, not the one
+    /// to evaluate it at: whether a recursive leaf's level was not decided.
+    undecided: Option<bool>,
 }
 
 /// The atoms of one actual, fully bound behavior prefix, lowered once and
@@ -529,10 +532,20 @@ impl Lower<'_> {
         !scope.has_substitutions() && self.model.evaluator.recursive_action_leaf(def)
     }
 
-    /// The level of a recursive leaf's own body. Only a proof that it is a
-    /// state predicate makes it less than an action.
-    fn leaf_level(&self, def: DefId) -> Level {
-        self.model.evaluator.recursive_leaf_level(def)
+    /// The level to evaluate a call of a recursive leaf at, apart from its
+    /// expression arguments. Only a proof that it is a state predicate makes
+    /// it less than an action.
+    fn leaf_level(&mut self, def: DefId, args: &[Arg]) -> Level {
+        let ev = &self.model.evaluator;
+        let level = if self.undecided.is_some() {
+            ev.recursive_call_level(def, args)
+        } else {
+            ev.recursive_leaf_level(def)
+        };
+        if level.is_none() {
+            self.undecided = self.undecided.map(|_| true);
+        }
+        level.unwrap_or(Level::Action)
     }
 
     // Constants remain value-bound. Pure state/action arguments stay lazy so priming
@@ -1162,7 +1175,7 @@ impl Lower<'_> {
                 if leaf {
                     // Its body reaches no substitution, so its own level is
                     // static; the actuals carry the caller's context.
-                    let mut level = self.leaf_level(d);
+                    let mut level = self.leaf_level(d, args);
                     for arg in args {
                         let actual = match arg {
                             Arg::Expr { expr: actual, .. } => actual,
@@ -1189,7 +1202,7 @@ impl Lower<'_> {
                 let leaf = self.recursive_leaf(scope, *d);
                 let d = self.checked_definition(expr, *d)?;
                 if leaf {
-                    return Ok(self.leaf_level(d));
+                    return Ok(self.leaf_level(d, &[]));
                 }
                 if ir.def(d).std.is_none() && !ev.is_value_override(d) && !ev.startup_fixed(d) {
                     let sc = self.scoped_call(expr, scope, d, &[], depth + 1)?;
@@ -2154,6 +2167,7 @@ fn lower_role(
         root_expr: pred.expr,
         root_scope: Some(pred.scope.clone()),
         equivalence: None,
+        undecided: None,
     };
     model
         .evaluator
@@ -2171,6 +2185,35 @@ fn lower_role(
         formula,
         atoms: cx.atoms,
     })
+}
+
+/// Whether the predicate of `atom` contains an action: `None` where that is
+/// not decided. An atom's kind says how to evaluate it, and an action kind
+/// serves an undecided one too.
+pub(crate) fn contains_action(model: &Model, atom: &PredicateAtom, limits: Limits) -> Option<bool> {
+    if atom.kind == AtomKind::State || atom.test != AtomTest::Predicate {
+        return Some(atom.kind == AtomKind::Action);
+    }
+    let mut cx = Lower {
+        memo: memo::Memo::new(&model.evaluator),
+        model,
+        limits,
+        nodes: Vec::new(),
+        atoms: Vec::new(),
+        steps: 0,
+        root_expr: atom.pred.expr,
+        root_scope: Some(atom.pred.scope.clone()),
+        equivalence: None,
+        undecided: Some(false),
+    };
+    let level = cx
+        .scoped_level_mode(atom.pred.expr, &atom.pred.scope, 0, true)
+        .ok()?;
+    match level {
+        Level::Constant | Level::State => Some(false),
+        _ if cx.undecided == Some(true) => None,
+        _ => Some(true),
+    }
 }
 
 /// TLC's start-up view of a model's temporal formulas: each fairness
@@ -2223,6 +2266,7 @@ pub fn lower_violation(
         root_expr: property.expr,
         root_scope: Some(property.scope.clone()),
         equivalence: None,
+        undecided: None,
     };
     let mut conjuncts = Vec::new();
     for behavior in &model.temporals {
@@ -2282,6 +2326,7 @@ fn lower_frozen_claims(
         root_expr: properties.first().map_or(ExprId(0), |p| p.expr),
         root_scope: properties.first().map(|p| p.scope.clone()),
         equivalence: None,
+        undecided: None,
     };
     let mut fairness = Vec::new();
     for behavior in &model.temporals {
@@ -2319,6 +2364,7 @@ fn lower_frozen_claims(
                 root_expr: property.expr,
                 root_scope: Some(property.scope.clone()),
                 equivalence: None,
+                undecided: None,
             };
             let property = claim.expr(property.expr, &property.scope, 0)?;
             let mut conjuncts = fairness.clone();

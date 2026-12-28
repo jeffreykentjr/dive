@@ -1535,6 +1535,8 @@ pub fn every_behavior_violates(model: &Model, plan: &Plan, limits: formula::Limi
 /// and `<>[]A` forms (2214, `TLC_LIVE_WRONG_FORMULA_FORMAT`). TLC decides
 /// both before it evaluates any ASSUME or computes a state. `None` means TLC
 /// goes on, or that dive cannot plan the formulas and reports that itself.
+/// Where the second depends on a recursive operator whose level is not
+/// decided, the error is an unsupported feature instead.
 /// dive's own analysis checks both shapes with their TLA+ meaning (D-048).
 ///
 /// ```
@@ -1567,13 +1569,52 @@ pub fn startup_formula_error(
         }
         plan::Roles::Plans(plans) => plans,
     };
-    let formulas = plans.iter().map(|p| &p.formula).collect::<Vec<_>>();
-    let (fairness, properties) = formulas.split_at(model.temporals.len());
-    matches!(
-        crate::tlc_plan::classify(fairness, properties, limits.formula),
-        Err(crate::tlc_plan::ProjectionError::ActionInTemporal)
-    )
-    .then(|| dive_model::BindError::tlc(dive_model::Ec::TlcLiveWrongFormulaFormat, &[]))
+    let refused = |formulas: &[formula::Formula]| {
+        let formulas = formulas.iter().collect::<Vec<_>>();
+        let (fairness, properties) = formulas.split_at(model.temporals.len());
+        matches!(
+            crate::tlc_plan::classify(fairness, properties, limits.formula),
+            Err(crate::tlc_plan::ProjectionError::ActionInTemporal)
+        )
+    };
+    let formulas = plans.iter().map(|p| p.formula.clone()).collect::<Vec<_>>();
+    if !refused(&formulas) {
+        return None;
+    }
+    // An atom evaluated on a step need not contain an action: a recursive
+    // operator is evaluated so wherever a lower level is not proved.
+    let mut undecided = false;
+    let mut with = |undecided_is_action: bool| {
+        plans
+            .iter()
+            .map(|plan| {
+                plan.formula.with_kinds(|atom| {
+                    let action = plan.atoms.get(atom.index).map_or(Some(true), |a| {
+                        plan::contains_action(model, a, limits.formula)
+                    });
+                    undecided |= action.is_none();
+                    if action.unwrap_or(undecided_is_action) {
+                        AtomKind::Action
+                    } else {
+                        AtomKind::State
+                    }
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    if refused(&with(false)) {
+        return Some(dive_model::BindError::tlc(
+            dive_model::Ec::TlcLiveWrongFormulaFormat,
+            &[],
+        ));
+    }
+    let strict = with(true);
+    (undecided && refused(&strict)).then(|| {
+        dive_model::BindError::unsupported(
+            "a temporal formula under --compat=tlc with a recursive operator that may be an \
+             action, which TLC refuses there",
+        )
+    })
 }
 
 fn prepare(

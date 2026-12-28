@@ -168,6 +168,26 @@ pub fn inline_with(
     module: &str,
     config: &str,
 ) -> Result<(serde_json::Value, Status, Row), Box<dyn std::error::Error>> {
+    inline_as(name, others, module, config, false)
+}
+
+/// [`inline`] in the profile that `compat_tlc` selects.
+pub fn inline_in(
+    name: &str,
+    module: &str,
+    config: &str,
+    compat_tlc: bool,
+) -> Result<(serde_json::Value, Status, Row), Box<dyn std::error::Error>> {
+    inline_as(name, &[], module, config, compat_tlc)
+}
+
+fn inline_as(
+    name: &str,
+    others: &[(&str, &str)],
+    module: &str,
+    config: &str,
+    compat_tlc: bool,
+) -> Result<(serde_json::Value, Status, Row), Box<dyn std::error::Error>> {
     let folder = std::env::temp_dir().join(format!("dive-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder)?;
     let file = folder.join("Model.tla");
@@ -181,10 +201,11 @@ pub fn inline_with(
         file: file.clone(),
         config: Some(cfg.clone()),
         workers: Some(1),
+        compat_tlc,
         ..dive_api::CheckRequest::default()
     })?
     .to_json();
-    let (status, row) = run(file, cfg, Strategy::Symbolic, false)?;
+    let (status, row) = run(file, cfg, Strategy::Symbolic, compat_tlc)?;
     std::fs::remove_dir_all(&folder)?;
     Ok((core, status, row))
 }

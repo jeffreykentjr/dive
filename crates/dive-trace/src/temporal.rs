@@ -944,10 +944,13 @@ impl Word<'_> {
         !scope.has_substitutions() && self.model.evaluator.recursive_action_leaf(def)
     }
 
-    /// The level of a recursive leaf's own body. Only a proof that it is a
-    /// state predicate makes it less than an action.
+    /// The level to evaluate a recursive leaf's own body at. Only a proof that
+    /// it is a state predicate makes it less than an action.
     fn leaf_level(&self, def: DefId) -> Level {
-        self.model.evaluator.recursive_leaf_level(def)
+        self.model
+            .evaluator
+            .recursive_leaf_level(def)
+            .unwrap_or(Level::Action)
     }
 
     fn checked_definition(&self, def: DefId) -> Result<DefId, TemporalError> {

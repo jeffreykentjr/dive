@@ -204,13 +204,21 @@ fn a_replacement_that_calls_what_it_replaces_is_a_recursive_leaf() {
         let ev = Evaluator::new(model, Options::tlc()).expect("evaluator");
         assert!(!ev.recursive_leaf(op), "{body}");
         assert_eq!(ev.recursive_action_leaf(op), ev.recursive_action_leaf(b));
-        (ev.is_recursive(b) && ev.recursive_action_leaf(op)).then(|| ev.recursive_leaf_level(op))
+        (ev.is_recursive(b) && ev.recursive_action_leaf(op)).then(|| {
+            let level = ev.recursive_call_level(op, &[]);
+            if let Some(least) = ev.recursive_leaf_level(op) {
+                assert_eq!(level, Some(least), "{body}");
+            }
+            level.expect("level")
+        })
     };
     let own = [("Op", "B")];
     for (base, expected) in [
         ("1", dive_ir::Level::Constant),
         ("v", dive_ir::Level::State),
         ("v'", dive_ir::Level::Action),
+        ("ENABLED (v' = v)", dive_ir::Level::State),
+        ("ENABLED (v' = v) /\\ v' = v", dive_ir::Level::Action),
     ] {
         let body = format!("Op(n) == n\nB(n) == IF n = 0 THEN {base} ELSE Op(n - 1)");
         assert_eq!(level(&body, &own), Some(expected), "{base}");

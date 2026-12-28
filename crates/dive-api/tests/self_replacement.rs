@@ -98,3 +98,66 @@ fn an_endless_replacement_in_a_property_is_refused_by_name() -> Checked {
     assert!(core.to_string().contains("levels deep"), "{core:#}");
     Ok(())
 }
+
+/// `ENABLED` is at state level, so TLC accepts these formulas; it refuses an
+/// action in them with error 2214 and exit 255.
+#[test]
+fn the_tlc_profile_tells_enabled_from_an_action() -> Checked {
+    const ENABLED: &str = "ENABLED (x < 3 /\\ x' = x + 1)";
+    const TWICE: &str = "RECURSIVE T(_, _)\nT(P(_), n) == IF n = 0 THEN P(0) ELSE T(P, n - 1)";
+    let value = format!(
+        "R(n) == n\nS(n) == IF n = 0 THEN (IF {ENABLED} THEN 1 ELSE 2) ELSE (R(n - 1) + 1) % 6"
+    );
+    let own = format!("R(n) == n\nRECURSIVE S(_)\nS(n) == IF n = 0 THEN {ENABLED} ELSE S(n - 1)");
+    let operator = format!("R(n) == n\nS(n) == n\nF(n) == x = n + 2\n{TWICE}");
+    let action = "R(n) == TRUE\nS(n) == IF n = 0 THEN x' = 1 ELSE R(n - 1)";
+    let cases: [(&str, &str, Option<u64>); 10] = [
+        (&value, "<>(x = R(1))", Some(0)),
+        (&value, "<>(x = R(1) + 9)", Some(13)),
+        (&value, "(x = 1) ~> (x = R(2))", Some(0)),
+        (&value, "[]<>(x = R(1))", Some(0)),
+        (&own, "<>S(1)", Some(0)),
+        (&own, "<>[]S(1)", Some(13)),
+        (&operator, "<>T(F, 1)", Some(0)),
+        (&operator, "<>T(LAMBDA n : x = n + 2, 1)", None),
+        (action, "<>R(1)", Some(255)),
+        (action, "[]<>R(1)", Some(0)),
+    ];
+    for (index, (defs, property, exit)) in cases.into_iter().enumerate() {
+        let module = format!(
+            "---- MODULE Model ----\nEXTENDS Naturals\nVARIABLE x\nTypeOK == x \\in 0..4\n{defs}\n\
+             Init == x = 0\nNext == x' = (x + 1) % 5\nSpec == Init /\\ [][Next]_x /\\ WF_x(Next)\n\
+             Prop == {property}\n====\n"
+        );
+        let config = "SPECIFICATION Spec\nINVARIANT TypeOK\nPROPERTY Prop\nCHECK_DEADLOCK FALSE\n\
+                      CONSTANT R <- S\n";
+        let name = format!("self-replacement-profile-{index}");
+        let (core, status, row) = symbolic_golden::inline_in(&name, &module, config, true)?;
+        let expected = match exit {
+            Some(0) => "success",
+            Some(13) => "liveness-violation",
+            Some(_) => {
+                assert_eq!(core["tlc"]["code"], 2214, "{name}: {core:#}");
+                assert_eq!(
+                    symbolic_golden::number(&row, "tlc_code"),
+                    Some(2214),
+                    "{row:?}"
+                );
+                continue;
+            }
+            None => {
+                assert!(core.to_string().contains("may be an action"), "{core:#}");
+                assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
+                "unsupported"
+            }
+        };
+        assert_eq!(core["verdict"], expected, "{name}: {core:#}");
+        // The symbolic engine may refuse the operator, but not as an action.
+        assert_ne!(
+            symbolic_golden::number(&row, "tlc_code"),
+            Some(2214),
+            "{row:?}"
+        );
+    }
+    Ok(())
+}
