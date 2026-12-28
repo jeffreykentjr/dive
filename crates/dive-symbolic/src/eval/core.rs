@@ -2585,28 +2585,39 @@ pub(super) fn integer_set(cx: &Cx<'_>, set: ExprId) -> Result<Option<bool>, Erro
 /// or `Int` membership is decided.
 const INTEGER_ALTERNATIVES: &str = "integer membership requires finite integer alternatives";
 
+/// Whether `key` may be compared with an integer set: an integer, or a model
+/// value without a type, which TLC finds in neither `Nat` nor `Int`. It
+/// stops at a typed one, as at a string.
+pub(crate) fn integer_or_model(key: &Key) -> bool {
+    match key {
+        Key::Int(_) => true,
+        Key::Model(name) => ops::model_type(name).is_none(),
+        _ => false,
+    }
+}
+
 /// The alternatives of `value` other than padding, after checking that each
-/// is an integer. Padding codes are no value of the state, as `r.f` skips
-/// them.
+/// is an [integer or an untyped model value](integer_or_model). Padding codes
+/// are no value of the state, as `r.f` skips them.
 fn integer_alternatives(value: &Value) -> Result<Vec<(&Key, &Bdd)>, Error> {
     let Value::Atom(atom) = value else {
         return Err(Error::refusal(INTEGER_ALTERNATIVES));
     };
     let keys: Vec<(&Key, &Bdd)> = atom.0.iter().filter(|(key, _)| !key.is_padding()).collect();
     require(
-        keys.iter().all(|(key, _)| matches!(key, Key::Int(_))),
+        keys.iter().all(|(key, _)| integer_or_model(key)),
         INTEGER_ALTERNATIVES,
     )?;
     Ok(keys)
 }
 
-/// Whether `key`, an integer, is in `Int` (`signed`) or `Nat`.
+/// Whether `key` is in `Int` (`signed`) or `Nat`.
 fn in_integers(key: &Key, signed: bool) -> bool {
-    signed || matches!(key, Key::Int(value) if *value >= 0)
+    matches!(key, Key::Int(value) if signed || *value >= 0)
 }
 
-/// Whether `value`, a choice among integers, is in `Int` (`signed`) or
-/// `Nat`.
+/// Whether `value`, a choice among integers and untyped model values, is in
+/// `Int` (`signed`) or `Nat`.
 fn integer_present(cx: &mut Cx<'_>, value: &Value, signed: bool) -> Result<Bdd, Error> {
     let terms: Vec<Bdd> = integer_alternatives(value)?
         .into_iter()
@@ -2689,6 +2700,9 @@ fn evaluate_operands(
         eval::eval(cx, set, env, assigned)?;
         return Ok(());
     }
+    if let Some(only) = only_set(cx, set)? {
+        return cx.nested(|cx| evaluate_operands(cx, only, env, assigned));
+    }
     match &eval::node(cx.ir, set)?.expr {
         Expr::FcnSet { domain, range } => {
             let (domain, range) = (*domain, *range);
@@ -2727,6 +2741,22 @@ pub fn by_member(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Er
     Ok(integer_set(cx, set)?.is_some() || pointwise_set(cx, set, env)?)
 }
 
+/// The `S` of `UNION {S}`, which has the members of `S`. TLC, too, asks `S`
+/// alone. A second set in the braces is compared with the first one there.
+fn only_set(cx: &Cx<'_>, set: ExprId) -> Result<Option<ExprId>, Error> {
+    if let Expr::Builtin {
+        op: BuiltinOp::BigUnion,
+        args,
+    } = &eval::node(cx.ir, set)?.expr
+        && let [sets] = &**args
+        && let Expr::SetEnum(items) = &eval::node(cx.ir, *sets)?.expr
+        && let [only] = &**items
+    {
+        return Ok(Some(*only));
+    }
+    Ok(None)
+}
+
 /// A powerset whose base is tested by membership. Keep finite powersets
 /// on the usual route so their enumeration and selection are unchanged.
 fn powerset_base(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<Option<ExprId>, Error> {
@@ -2748,10 +2778,13 @@ fn powerset_base(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<Option<E
 /// `Int` with one bound name (`{n \in Nat : P}`), or a difference whose left
 /// operand is one of these or `Nat` or `Int` (`Nat \ {0}`), alone or as such a
 /// codomain; `Seq(S)`; a union or a set of records with such a part; and a
-/// powerset of such a set. This also covers names ([`named_sets`]) and products
+/// powerset or a `UNION {S}` of such a set. This also covers names ([`named_sets`]) and products
 /// (`Nat \X Nat`). Bare `Nat` and `Int` are decided
 /// by [`infinite_membership`].
 fn pointwise_set(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Error> {
+    if let Some(only) = only_set(cx, set)? {
+        return by_member(cx, only, env);
+    }
     match &eval::node(cx.ir, set)?.expr {
         Expr::FcnSet { range, .. } => by_member(cx, *range, env),
         Expr::Builtin {
@@ -2935,6 +2968,9 @@ pub(crate) fn pointwise_membership(
     }
     if let Some(range) = seq_range(cx, set)? {
         return sequence_membership(cx, value, range, env, assigned);
+    }
+    if let Some(only) = only_set(cx, set)? {
+        return cx.nested(|cx| pointwise_membership(cx, value, only, env, assigned));
     }
     match &eval::node(cx.ir, set)?.expr {
         Expr::FcnSet { domain, range } => {

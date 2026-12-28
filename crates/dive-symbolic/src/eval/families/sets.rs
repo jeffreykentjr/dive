@@ -41,6 +41,18 @@ fn union(cx: &mut Cx<'_>, operand: ExprId, env: &Env, assigned: &Assigned) -> Re
         Expr::SetEnum(items) => {
             for &item in items {
                 let part = eval::eval(cx, item, env, assigned)?;
+                // `UNION {S}` is `S`, also where its members are not listed.
+                if items.len() == 1
+                    && match &part {
+                        Value::FunctionSpace(space) => {
+                            records::function_tuples(cx, space)?.is_none()
+                        }
+                        Value::RecordSpace(_) => true,
+                        _ => false,
+                    }
+                {
+                    return Ok(part);
+                }
                 let always = cx.manager.constant(true);
                 add(cx, &mut result, part, &always)?;
             }

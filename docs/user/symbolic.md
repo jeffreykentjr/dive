@@ -604,7 +604,8 @@ the members that pass.
 divides as TLC's `Naturals` module does. A zero divisor is checked only when
 [the operation is reached](#partial-operators-in-reached-states).
 `x \in Nat`, `x \in Int`, `f \in [S -> Nat]` and `f \in [S -> Int]` are
-decided for integer values without enumerating `Nat` or `Int`, and so are
+decided for integers and untyped model values without enumerating `Nat` or
+`Int` (`NULL \in Int` is FALSE, as in TLC), and so are `UNION {S}` of such a set,
 nested function sets such as `[S -> [T -> Nat]]` and filters such as
 `{n \in Nat : n > 0}`, whose predicate is read only for the values in its
 source set. The symbolic strategies can compare two function sets with

@@ -1178,6 +1178,14 @@ path = "conformance/corpus/symbolic-subscript"
 license = "MIT"
 layout = "examples-manifest"
 
+# `UNION {S}`, and model values tested against `Nat` and `Int`, under the
+# symbolic strategies.
+[[corpus]]
+id = "symbolic-single-union"
+path = "conformance/corpus/symbolic-single-union"
+license = "MIT"
+layout = "examples-manifest"
+
 # Action properties, `[][A]_v`, in the symbolic strategies (#1972).
 [[corpus]]
 id = "symbolic-step"
