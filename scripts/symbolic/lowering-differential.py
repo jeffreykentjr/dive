@@ -139,6 +139,11 @@ EXPECTED = {
         "except-model-key:ModelKeyOnSequence/ModelKeyOnSequence",
     ),
     **_pinned(
+        "D-063: a local operator reads the `@` of the update it is written in",
+        "ok distinct=3 generated=4 depth=3",
+        "except-lexical-at:AtLet/AtLet",
+    ),
+    **_pinned(
         "D-062: a model value is in a set that holds it, by reflexivity",
         "ok distinct=2 generated=2 depth=2",
         "construction-set-history:ModelBadPrefix/ModelBadPrefix",

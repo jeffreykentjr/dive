@@ -157,6 +157,7 @@ are in git history.
 - A Boolean operator argument or `LET` value in a symbolic action can short-circuit before a recursive call, even during binding.
 - Symbolic and compiled searches follow a recursive implication in `Init` only while its premise holds.
 - A symbolic counterexample replays when `Init` assigns a variable in the conclusion of an implication. `--strategy auto` could stop with an internal error on such a violation.
+- `--strategy smt` could report a model safe when `@` inside a local operator, or `\div` on a negative number in a module that extends only `Naturals`, decided the invariant. It now reads both as the other strategies do: `@` names the update it is written in, and `\div` rounds down.
 - Transition lowering preserves the choices of configured action guards and accepts finite function entries with nonsequence keys.
 - `--strategy smt` reads only the applied entry of a function that a guard selects from a record, tuple, `LET` or operator. It could refuse a model for an entry without a value that is never applied.
 - Symbolic checks can skip an invalid Boolean operand when no legal state needs its value.
