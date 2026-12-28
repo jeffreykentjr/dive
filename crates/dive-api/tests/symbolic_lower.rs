@@ -9,7 +9,7 @@
 use dive_api::symbolic::{self, InputFormat, Profile};
 use dive_symbolic::datum::Datum;
 use dive_symbolic::system::{System, Update};
-use dive_symbolic::term::Term;
+use dive_symbolic::term::{ArithOp, Term};
 
 fn lower(source: &str, cfg: &str) -> Result<System, String> {
     let analysis = dive_api::dive_sema::analyze_source(
@@ -262,6 +262,60 @@ Inv == x >= 0
     let branch = &system.actions[0].branches[0];
     assert_eq!(branch.choices.len(), 1);
     assert!(branch.faults.iter().any(|f| f.after == 0));
+}
+
+#[test]
+fn except_at_belongs_to_the_update_it_is_written_in() {
+    let system = lower(
+        r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLES f, g
+Init == f = [i \in 1..2 |-> 10 * i] /\ g = [i \in 1..2 |-> i]
+Next == UNCHANGED <<f, g>>
+At == [f EXCEPT ![1] = LET G(n) == @ + n IN [g EXCEPT ![2] = G(@)][2]][1] = 12
+Written == [f EXCEPT ![1] = [g EXCEPT ![2] = f[1] + g[2]][2]][1] = 12
+====
+",
+        "INIT Init\nNEXT Next\nINVARIANTS At Written\n",
+    )
+    .unwrap_or_else(|detail| panic!("{detail}"));
+    assert_eq!(system.invariants[0].holds, system.invariants[1].holds);
+    let primed = lower(
+        r"---- MODULE Lowered ----
+EXTENDS Naturals
+VARIABLE f
+Init == f = [i \in 1..2 |-> i]
+Next == f' = f /\ [f EXCEPT ![1] = (@ + 0)'][1] = 1
+Inv == TRUE
+====
+",
+        CFG,
+    );
+    assert_eq!(
+        primed.err().as_deref(),
+        Some("a prime around an `@` bound outside it")
+    );
+}
+
+#[test]
+fn division_rounds_down_in_both_modules() {
+    for module in ["Naturals", "Integers"] {
+        let source = format!(
+            "---- MODULE Lowered ----\nEXTENDS {module}\nVARIABLE x\nInit == x = 0\n\
+             Next == UNCHANGED x\nInv == (x - 1) \\div 5 = 0\n====\n"
+        );
+        let system = lower(&source, CFG).unwrap_or_else(|detail| panic!("{module}: {detail}"));
+        let Some(Term::Eq(quotient, _)) = system.terms.get(system.invariants[0].holds) else {
+            panic!("{module}: no equation");
+        };
+        assert!(
+            matches!(
+                system.terms.get(*quotient),
+                Some(Term::Arith(ArithOp::Div, _))
+            ),
+            "{module}"
+        );
+    }
 }
 
 /// The branches of `Next == Guard /\ x' = 1 - x`.

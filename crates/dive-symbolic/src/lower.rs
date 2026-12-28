@@ -49,6 +49,8 @@ enum Binding {
     /// Lazy argument: lowered at each use, under the use's path condition.
     Thunk(ExprId, Rc<Env>),
     Op(OpRef, Rc<Env>),
+    /// The value `@` names, and whether it was read under a prime.
+    Old(TermId, bool),
 }
 
 /// One path through `Init` or `Next`.
@@ -79,8 +81,6 @@ struct Lower<'a> {
     mode: Mode,
     /// Reading under a prime (`e'`).
     primed: bool,
-    /// The values `@` names, innermost `EXCEPT` clause last.
-    old_values: Vec<TermId>,
     /// The strings and model values of the terms built so far.
     atoms: BTreeSet<Datum>,
     at: ExprId,
@@ -493,6 +493,7 @@ impl Lower<'_> {
                     Some(Binding::Term(t)) => t,
                     Some(Binding::Thunk(e, at)) => self.value(e, &at)?,
                     Some(Binding::Op(..)) => return Err("operator used as value".into()),
+                    Some(Binding::Old(..)) => return Err("`@` read as a name".into()),
                     None => match ir
                         .def(frame.def)
                         .frame
@@ -733,7 +734,18 @@ impl Lower<'_> {
                 let next = next?;
                 self.t(Term::Eq(next, now))
             }
-            Expr::ExceptAt => *self.old_values.last().ok_or("`@` outside EXCEPT")?,
+            // `@` belongs to the update it is written in, also inside an
+            // operator that another update calls (D-063).
+            Expr::ExceptAt => {
+                let r = ir.lexical_at(id).ok_or("`@` outside EXCEPT")?;
+                match Self::local(env, r.up, r.slot.0)?.1 {
+                    Some(Binding::Old(old, primed)) if primed == self.primed => old,
+                    Some(Binding::Old(..)) => {
+                        return Err("a prime around an `@` bound outside it".into());
+                    }
+                    _ => return Err("`@` outside EXCEPT".into()),
+                }
+            }
             Expr::Cartesian(sets) => {
                 let mut binds = Vec::new();
                 let mut body = Vec::new();
@@ -770,13 +782,14 @@ impl Lower<'_> {
         self.cond.push(inside);
         let new = if rest.is_empty() {
             let env = match at {
-                Some(s) => Self::bind_slot(env, s, old),
+                Some(s) => {
+                    let mut inner = (**env).clone();
+                    inner.slots.insert(s, Binding::Old(old, self.primed));
+                    Rc::new(inner)
+                }
                 None => env.clone(),
             };
-            self.old_values.push(old);
-            let new = self.value(value, &env);
-            self.old_values.pop();
-            new
+            self.value(value, &env)
         } else {
             self.except(old, rest, value, at, env)
         };
@@ -846,20 +859,7 @@ impl Lower<'_> {
                     (ArithOp::Mod, self.t(Term::Compare(CmpOp::Le, d, zero)))
                 };
                 self.fault(bad);
-                let q = arith(self, o, a);
-                if op != S::NaturalsDiv {
-                    return Ok(q);
-                }
-                // TLC's `Naturals` leaves a quotient in (-1, 0) at 0, where
-                // rounding down gives -1.
-                let least = self.int(-1);
-                let low = self.t(Term::Eq(q, least));
-                let sum = arith(self, ArithOp::Add, a);
-                let zero = self.int(0);
-                let exact = self.t(Term::Eq(sum, zero));
-                let inexact = self.not(exact);
-                let between = self.t(Term::And(vec![low, inexact]));
-                self.t(Term::Ite(between, zero, q))
+                arith(self, o, a)
             }
             (S::NaturalsLt | S::IntegersLt, &[x, y]) => self.t(Term::Compare(CmpOp::Lt, x, y)),
             (S::NaturalsLeq | S::IntegersLeq, &[x, y]) => self.t(Term::Compare(CmpOp::Le, x, y)),
@@ -1811,7 +1811,6 @@ fn build(input: &SymbolicInput) -> R<System> {
         replacements: BTreeSet::new(),
         mode: Mode::State,
         primed: false,
-        old_values: Vec::new(),
         atoms: BTreeSet::new(),
         at: input.init,
         cond: Vec::new(),
