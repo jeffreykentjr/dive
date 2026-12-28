@@ -156,6 +156,37 @@ fn agrees_with(strategy: &Strategy, corpus: &str, refused: &[(&str, &str)]) {
     assert_eq!(seen, refused.len(), "every refused model is in {corpus}");
 }
 
+/// D-087: TLC reports the temporal property, which the step from 1 to 2
+/// refutes, and stops before it looks for the successors of the last state.
+#[test]
+fn a_deadlock_comes_before_a_temporal_property() {
+    let corpus = "temporal-after-search";
+    let expected: Vec<_> = goldens(corpus);
+    assert_eq!(expected.len(), 2);
+    for (model, golden) in expected {
+        assert_eq!(golden["exit_code"], 12, "{model}");
+        for (strategy, compat) in [
+            (Strategy::compiled(1), false),
+            (Strategy::compiled(1), true),
+            (Strategy::Symbolic, false),
+            (Strategy::Symbolic, true),
+        ] {
+            let mut request = request_with(corpus, &model, strategy);
+            request.compat_tlc = compat;
+            let (row, _, code) = run(&request);
+            let (verdict, exit, depth) = if model.contains("Deadlock") {
+                ("deadlock", 11, 4)
+            } else {
+                ("liveness-violation", 12, 4)
+            };
+            assert_eq!(text(&row, "verdict"), Some(verdict), "{model}: {row:?}");
+            assert_eq!(code, exit, "{model}: {row:?}");
+            assert_eq!(number(&row, "depth"), Some(depth), "{model}: {row:?}");
+            assert_eq!(row.get("trace_validated"), Some(&Json::from(true)));
+        }
+    }
+}
+
 #[test]
 fn each_form_holds_and_fails_as_in_tlc() {
     agrees(
