@@ -2020,6 +2020,29 @@ evaluates `Soon` once, at level 1, so `INVARIANT Soon` holds at every depth.
 
 With `TLCGet("level") < 3` written in `Soon` itself, TLC and dive agree.
 
+## D-089: A variable named through a selector
+
+```tla
+P == <<x, 1>>
+Init == x = 0
+Next == UNCHANGED P!1
+```
+
+`P!1` names the first component of `P`, which is `x`, so `Next` keeps `x`. TLC
+does not take `P!1` for the variable. It evaluates `x'` before the step has
+assigned it and stops with exit 75. The same happens for `UNCHANGED <<P!1>>`,
+`UNCHANGED Q` with `Q == P!1`, `P!1' = x`, `(P!1)' = P!1`, and a label used as
+a selector, as in `UNCHANGED P!it` with `P == <<it :: x, 1>>`. `Init` behaves
+the same way: with `Init == P!1 = 0`, TLC stops before the first state.
+
+| Mode | Behavior |
+|---|---|
+| **Default** and `--compat=tlc` | The step assigns `x`, and the check continues. `--strategy auto` does the same. The symbolic strategies may report `unsupported`. |
+
+To check such a model with TLC too, write the variable itself, or assign it
+first, as in `x' = x /\ UNCHANGED P!1`. A label on the whole operand, as in
+`UNCHANGED (it :: x)`, works in both.
+
 ## D-071: A constant that is both substituted and a target
 
 ```tla

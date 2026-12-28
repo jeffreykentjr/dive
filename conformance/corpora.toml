@@ -1382,6 +1382,13 @@ license = "MIT"
 layout = "examples-manifest"
 
 
+# Selectors and labels where TLC assigns the variable too (D-089).
+[[corpus]]
+id = "selected-variable"
+path = "conformance/corpus/selected-variable"
+license = "MIT"
+layout = "examples-manifest"
+
 # TLCGet("level") read through an operator argument (D-086).
 [[corpus]]
 id = "level-operator-argument"
