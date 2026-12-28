@@ -2716,7 +2716,18 @@ fn trace_header(
 ) -> Result<dive_trace::TraceDoc, String> {
     use dive_runtime::Verdict as V;
     use dive_trace::Ending;
+    let claim = r
+        .counterexample
+        .as_ref()
+        .and_then(|word| word.violates.as_ref());
     let ending = match &r.verdict {
+        V::EvaluationError {
+            site: dive_runtime::ErrorSite::InitialTemporal,
+            ..
+        } if claim.is_some() => match claim.ok_or("missing violated predicate")? {
+            first if first.invariant => Ending::Invariant(first.name.clone()),
+            first => Ending::Property(first.name.clone()),
+        },
         V::InvariantViolated { property, .. } => Ending::Invariant(property.clone()),
         V::PropertyViolatedInitially { property } | V::ActionPropertyViolated { property } => {
             Ending::Property(property.clone())

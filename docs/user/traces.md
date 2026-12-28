@@ -429,7 +429,8 @@ stage and source:
 - `temporal-initial-state` (version 9): a one-state word whose state is an
   initial state on which the `S` of a property `<>S` fails. The validator
   checks that Init produces the state and that the first such property to
-  fail there raises the claimed class at the claimed source; see
+  fail there raises the claimed class at the claimed source. The state may
+  violate an invariant, since TLC evaluates the property on it first; see
   [errors on an initial state](temporal.md#errors-on-an-initial-state).
 
 ```json

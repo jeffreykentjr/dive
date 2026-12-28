@@ -80,7 +80,19 @@ pub fn render_human(r: &CheckResult, ctx: Ctx) -> String {
             Verdict::InvariantViolated { initial: true, .. }
                 | Verdict::PropertyViolatedInitially { .. }
         );
-        if initial_only {
+        if let Some(violated) = &cx.violates {
+            let kind = if violated.invariant {
+                "Invariant"
+            } else {
+                "Property"
+            };
+            let _ = writeln!(
+                out,
+                "Error: {kind} {} is violated by the initial state:",
+                violated.name
+            );
+        }
+        if initial_only || cx.violates.is_some() {
             for s in &cx.states {
                 let _ = write!(out, "{}", format_trace_state(r, s, ctx));
             }

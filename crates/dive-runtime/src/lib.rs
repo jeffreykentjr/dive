@@ -47,7 +47,8 @@ pub use options::CheckOptions;
 pub use render::{format_trace_state, render_human};
 pub use result::{
     CheckResult, Collision, Counterexample, DiagnosticWitness, ErrorSite, PartialState,
-    PredecessorUsage, Stats, TlcClass, TraceState, Verdict, Workers, tlc_exit_status,
+    PredecessorUsage, Stats, TlcClass, TraceState, Verdict, ViolatedInitially, Workers,
+    tlc_exit_status,
 };
 pub use usage::{FrontierUsage, SeenFailure, SeenOptions, SeenPhase, SeenReplay, SeenUsage};
 

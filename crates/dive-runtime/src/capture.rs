@@ -139,9 +139,9 @@ pub fn refuse_later_incomplete_successor_under_temporal(
 /// tableau's state predicates on each queued initial state before it expands
 /// any of them ([`Model::first_initial_temporal_error`]). An error there is
 /// `GENERAL` (exit 255) with the Init counts and no trace, ahead of a
-/// deadlock, a Next error, a later violation or a liveness verdict. When the
-/// error falls at or before an initial state that violates an invariant, TLC
-/// prints the violation and then the error: that is refused by name.
+/// deadlock, a Next error, a later violation or a liveness verdict. A check
+/// that ends on an initial state that violates an invariant is the caller's
+/// ([`ends_initially_violated`]).
 ///
 /// Returns the state and error when it reports one; the caller must confirm
 /// it independently. Stops, budget and internal outcomes, refusals and
@@ -163,13 +163,11 @@ pub fn report_initial_temporal_error(
     if model.temporals.is_empty() && model.implied_temporals.is_empty() {
         return Ok(None);
     }
-    let after_init = ends_after_init(result);
-    let initial_violation = ends_initially_violated(result);
-    if !after_init && !initial_violation {
+    if !ends_after_init(result) {
         return Ok(None);
     }
     match model.first_initial_temporal_error(poll)? {
-        dive_model::InitialTemporalOrder::Error(found) if after_init => {
+        dive_model::InitialTemporalOrder::Error(found) => {
             result.verdict = crate::class::initial_temporal_error(&found.error);
             result.stats = Some(Stats {
                 generated: found.generated,
@@ -184,14 +182,6 @@ pub fn report_initial_temporal_error(
             result.collision = None;
             Ok(Some(found.state))
         }
-        dive_model::InitialTemporalOrder::BehindViolation if initial_violation => {
-            result.verdict = Verdict::Unsupported {
-                feature: "a temporal property's error on an initial state at or before one that violates an invariant (TLC prints the violation, then reports the error)".into(),
-            };
-            result.tlc_prints_stats = false;
-            result.counterexample = None;
-            Ok(None)
-        }
         _ if one_root_error => {
             refuse_initial_temporal(result, INITIAL_TEMPORAL_UNORDERED);
             Ok(None)
@@ -203,6 +193,10 @@ pub fn report_initial_temporal_error(
 /// Refused: a temporal property's error on an initial state that Core does
 /// not place in TLC's Init enumeration.
 pub const INITIAL_TEMPORAL_UNORDERED: &str = "a temporal property's error on an initial state that Core cannot place in TLC's enumeration of Init (a constraint or invariant that does not evaluate, or more initial states than it walks)";
+
+/// Refused: a temporal property's error on an initial state at or before one
+/// that violates an invariant, where Core does not know which comes first.
+pub const INITIAL_TEMPORAL_BEHIND_VIOLATION: &str = "a temporal property's error on an initial state at or before one that violates an invariant, where Core does not know TLC's order of the initial states or of the property's predicates (Init may read strings, model values or records)";
 
 /// Refused: errors on several initial states, or in several properties. TLC
 /// reports the first it reaches (exit 75 or 255), which depends on its Init

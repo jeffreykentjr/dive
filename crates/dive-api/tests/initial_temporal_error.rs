@@ -206,19 +206,159 @@ fn an_earlier_invariant_violation_still_wins() -> TestResult {
     Ok(())
 }
 
+/// The report on `module` with `config`, under both profiles at 1 and 4 workers.
+fn reports(module: &str, config: &str) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "dive-initial-violation-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir)?;
+    let file = dir.join("M.tla");
+    std::fs::write(&file, format!("---- MODULE M ----\n{module}\n====\n"))?;
+    std::fs::write(file.with_extension("cfg"), config)?;
+    let mut found = Vec::new();
+    for compat_tlc in [false, true] {
+        for workers in [1, 4] {
+            let report = dive_api::check_file(&CheckRequest {
+                file: file.clone(),
+                compat_tlc,
+                workers: Some(workers),
+                seed: Some(0),
+                fp: Some(0),
+                ..CheckRequest::default()
+            })?;
+            let mut json = report.to_json_with_exit_convention(ExitConvention::Tlc);
+            json["human"] = report.render_human().into();
+            found.push(json);
+        }
+    }
+    std::fs::remove_dir_all(&dir)?;
+    Ok(found)
+}
+
+/// TLC's error with the initial state `x = state`, which violates `name`.
+fn carries(actual: &Value, kind: &str, name: &str, state: i64, at: &str) {
+    assert_eq!(actual["exit_code"], 255, "{at}: {actual}");
+    assert_eq!(actual["verdict"], "evaluation-error", "{at}");
+    assert_eq!(actual["error_site"], "temporal-initial-state", "{at}");
+    assert_eq!(actual["tlc"]["name"], "GENERAL", "{at}");
+    assert_eq!(actual["tlc"]["verified"], true, "{at}");
+    assert_eq!(actual["error_witness"]["version"], 9, "{at}");
+    let word = &actual["counterexample"];
+    assert_eq!(word["validation"], "valid", "{at}: {actual}");
+    assert_eq!(word["length"], 1, "{at}");
+    assert_eq!(word["states"][0]["values"]["x"], state, "{at}");
+    assert_eq!(word["trace"]["ending"]["kind"], kind, "{at}");
+    assert_eq!(word["trace"]["ending"]["name"], name, "{at}");
+}
+
+/// TLC reports the error and prints the initial state that violates `Inv`.
 #[test]
-fn an_error_behind_an_initial_violation_is_refused() -> TestResult {
-    // TLC prints the violation's trace and then reports the error.
-    for name in ["InvSame", "InvLater"] {
-        assert_eq!(golden(name)?["result"]["verdict_code"], 1000);
+fn an_error_behind_an_initial_violation_carries_the_violating_state() -> TestResult {
+    for (name, state) in [("InvSame", 0), ("InvLater", 1)] {
+        let expected = &golden(name)?["result"];
+        assert_eq!(expected["verdict_code"], 1000);
+        assert_eq!(
+            expected["trace"]["steps"][0]["state"],
+            format!("x = {state}")
+        );
         for tlc in [false, true] {
-            let actual = report(name, tlc, 1)?;
-            let exit = u8::try_from(actual["exit_code"].as_u64().unwrap_or(255))?;
-            refused::assert_refused(
-                &actual,
-                exit,
-                "a temporal property's error on an initial state at or before one that violates an invariant",
+            for workers in [1, 4] {
+                let actual = report(name, tlc, workers)?;
+                let at = format!("{name}/tlc={tlc}/w{workers}");
+                carries(&actual, "invariant", "Inv", state, &at);
+                for (field, oracle) in [
+                    ("distinct", "distinct_states"),
+                    ("generated", "states_generated"),
+                    ("left_on_queue", "states_left_on_queue"),
+                    ("depth", "depth"),
+                ] {
+                    assert_eq!(
+                        actual["statistics"][field], expected["counts"][oracle],
+                        "{at}/{field}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The state is TLC's: the first that violates a predicate, and the first
+/// predicate it violates. The exits and states are the pinned TLC's.
+#[test]
+fn the_first_violated_predicate_is_named() -> TestResult {
+    const UNDEFINED: &str = "<>(x = 0 => 1 \\div x = 0)";
+    for (property, config, kind, name) in [
+        (
+            UNDEFINED.to_owned(),
+            "INVARIANT Low Inv",
+            "invariant",
+            "Low",
+        ),
+        (
+            UNDEFINED.to_owned(),
+            "INVARIANT Inv Low",
+            "invariant",
+            "Inv",
+        ),
+        // TLC checks the invariants on a state the constraint excludes.
+        (
+            UNDEFINED.to_owned(),
+            "CONSTRAINT Inv\nINVARIANT Inv",
+            "invariant",
+            "Inv",
+        ),
+        // `Inv` is a part of the property that only the initial states must satisfy.
+        (format!("{UNDEFINED} /\\ Inv"), "", "property", "Inv"),
+    ] {
+        let module = format!(
+            "EXTENDS Naturals\nVARIABLE x\nInit == x \\in {{0, 1, 2}}\nNext == x' = x\n\
+             Spec == Init /\\ [][Next]_x\nInv == x # 1\nLow == x < 1\nLive == {property}"
+        );
+        let config = format!("SPECIFICATION Spec\n{config}\nPROPERTY Live\n");
+        for actual in reports(&module, &config)? {
+            let at = format!("{property} {config}");
+            carries(&actual, kind, name, 1, &at);
+            let human = actual["human"].as_str().unwrap_or_default();
+            let word = if kind == "invariant" {
+                "Invariant"
+            } else {
+                "Property"
+            };
+            assert!(
+                human.contains(&format!(
+                    "The second argument of \\div is 0.\n@!@!@ENDMSG 2179 @!@!@\nError: {word} {name} is violated by the initial state:\nx = 1\n"
+                )),
+                "{at}: {human}"
             );
+        }
+    }
+    Ok(())
+}
+
+/// TLC orders the strings of a module by where they first appear, so which
+/// state comes first is not known. Errors on two states end TLC with exit 75.
+#[test]
+fn an_unknown_order_beside_an_initial_violation_is_refused() -> TestResult {
+    let config = "SPECIFICATION Spec\nINVARIANT Inv\nPROPERTY Live\n";
+    for (module, feature) in [
+        (
+            "EXTENDS Naturals\nVARIABLE x\nInit == \\E v \\in {\"a\", \"b\"} : x = IF v = \"a\" THEN 0 ELSE 1\n\
+             Next == x' = x\nSpec == Init /\\ [][Next]_x\nInv == x # 1\nLive == <>(1 \\div x = 1)",
+            dive_runtime::capture::INITIAL_TEMPORAL_BEHIND_VIOLATION,
+        ),
+        (
+            "EXTENDS Naturals\nVARIABLE x\nInit == x \\in {0, 1, 2}\n\
+             Next == x' = x\nSpec == Init /\\ [][Next]_x\nInv == x # 2\nLive == <>(1 \\div (x - x) = 1)",
+            SEVERAL,
+        ),
+    ] {
+        for actual in reports(module, config)? {
+            let exit = u8::try_from(actual["exit_code"].as_u64().unwrap_or(255))?;
+            refused::assert_refused(&actual, exit, feature);
         }
     }
     Ok(())

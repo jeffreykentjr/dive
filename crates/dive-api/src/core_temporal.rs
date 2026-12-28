@@ -1231,6 +1231,10 @@ fn report_initial_temporal_error(
     if model.temporals.is_empty() && model.implied_temporals.is_empty() {
         return;
     }
+    if dive_runtime::capture::ends_initially_violated(result) {
+        report_error_beside_initial_violation(model, result, control);
+        return;
+    }
     let mut one_root_error = false;
     if dive_runtime::capture::ends_after_init(result)
         && let Some((graph, values)) = capture
@@ -1265,30 +1269,129 @@ fn report_initial_temporal_error(
         }
     };
     match found {
-        Ok(Some(state)) => {
-            let Some(values) = state.iter().cloned().collect::<Option<Vec<_>>>() else {
-                result.verdict = Verdict::InternalError {
-                    message: "an initial temporal error on an incomplete state".into(),
-                };
-                return;
-            };
-            result.diagnostic_witness = Some(dive_runtime::DiagnosticWitness {
-                states: vec![dive_runtime::TraceState {
-                    label: "<Initial predicate>".into(),
-                    action: None,
-                    values,
-                    text: None,
-                    partial: None,
-                    draws: Vec::new(),
-                }],
-            });
-        }
+        Ok(Some(state)) => match initial_state(&state) {
+            Ok(state) => {
+                result.diagnostic_witness = Some(dive_runtime::DiagnosticWitness {
+                    states: vec![state],
+                });
+            }
+            Err(verdict) => result.verdict = verdict,
+        },
         Ok(None) => {}
         Err(error) => {
             result.verdict = roots_failure(control, &error);
             result.counterexample = None;
         }
     }
+}
+
+/// TLC's ending of a check that stops on an initial state that violates an
+/// invariant, or the initial part of a property, when a property `<>S` has no
+/// value on that state or an earlier one. TLC reports the property's error and
+/// prints the violating state, so the result has the error as its verdict and
+/// the state as its counterexample. The report confirms both on freshly bound
+/// models.
+///
+/// The violation stands when TLC evaluates no predicate that fails. A case
+/// whose order is not known, and errors on several initial states, are refused
+/// by name.
+fn report_error_beside_initial_violation(
+    model: &dive_model::Model,
+    result: &mut CheckResult,
+    control: &Arc<EvaluationControl>,
+) {
+    use dive_liveness::initial::{self, InitialEvent};
+    use dive_model::InitialTemporalOrder;
+    use dive_runtime::capture;
+    let limits = crate::temporal::core_file_configuration().limits.formula;
+    let event = match control.enter(&model.evaluator) {
+        Ok(_scope) => {
+            let mut poll = || model.evaluator.poll_host_control();
+            match model.first_initial_temporal_error(&mut poll) {
+                Ok(InitialTemporalOrder::BehindViolation) => {
+                    initial::first_event(model, limits, &mut poll)
+                }
+                Ok(_) => return,
+                Err(error) => Err(error),
+            }
+        }
+        Err(error) => {
+            result.verdict = Verdict::InternalError {
+                message: format!("could not control the initial temporal states: {error}"),
+            };
+            result.counterexample = None;
+            return;
+        }
+    };
+    let found = match event {
+        Ok(InitialEvent::Clear) => return,
+        Ok(InitialEvent::Error(found)) if found.repeated => {
+            capture::refuse_initial_temporal(result, capture::INITIAL_TEMPORAL_SEVERAL);
+            return;
+        }
+        Ok(InitialEvent::Error(found)) if !found.initial_state => found,
+        Ok(_) => {
+            capture::refuse_initial_temporal(result, capture::INITIAL_TEMPORAL_BEHIND_VIOLATION);
+            return;
+        }
+        Err(error) => {
+            result.verdict = roots_failure(control, &error);
+            result.counterexample = None;
+            return;
+        }
+    };
+    let Some(violation) = found.violation else {
+        capture::refuse_initial_temporal(result, capture::INITIAL_TEMPORAL_BEHIND_VIOLATION);
+        return;
+    };
+    let states =
+        initial_state(&found.state).and_then(|error| Ok((error, initial_state(&violation.state)?)));
+    let (error, violating) = match states {
+        Ok(states) => states,
+        Err(verdict) => {
+            result.verdict = verdict;
+            result.counterexample = None;
+            return;
+        }
+    };
+    let count = |states: usize| u64::try_from(states).unwrap_or(u64::MAX);
+    result.verdict = dive_runtime::class::initial_temporal_error(&found.error);
+    result.stats = Some(dive_runtime::Stats {
+        generated: count(found.generated),
+        distinct: count(found.distinct),
+        left_on_queue: count(found.distinct),
+        depth: 1,
+        initial_generated: count(found.generated),
+    });
+    result.tlc_prints_stats = true;
+    result.collision = None;
+    result.occurrence = violation.occurrence;
+    result.counterexample = Some(dive_runtime::Counterexample {
+        states: vec![violating],
+        ending_draws: Vec::new(),
+        violates: Some(dive_runtime::ViolatedInitially {
+            name: violation.name,
+            invariant: violation.invariant,
+        }),
+    });
+    result.diagnostic_witness = Some(dive_runtime::DiagnosticWitness {
+        states: vec![error],
+    });
+}
+
+/// The initial state `state` as a report shows it.
+fn initial_state(state: &[Option<dive_value::Value>]) -> Result<dive_runtime::TraceState, Verdict> {
+    let values = state.iter().cloned().collect::<Option<Vec<_>>>();
+    Ok(dive_runtime::TraceState {
+        label: "<Initial predicate>".into(),
+        action: None,
+        values: values.ok_or_else(|| Verdict::InternalError {
+            message: "an initial temporal error on an incomplete state".into(),
+        })?,
+        text: None,
+        partial: None,
+        draws: Vec::new(),
+    })
 }
 
 /// A failure to evaluate a temporal part on an initial state. A recursion that

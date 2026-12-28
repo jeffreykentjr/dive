@@ -78,8 +78,8 @@ TLC enumerates Init first, checking invariants and skipping states a
 - 2107, exit 12: `InvOther`, where the invariant fails on the first state and
   the error would fall on the second, which TLC never queues.
 - GENERAL 1000, exit 255 after a printed 2107 trace: `InvSame` and
-  `InvLater`, where the error falls on or before the violating state. Core
-  refuses these by name. Symbolic checking reports the error with that state.
+  `InvLater`, where the error falls on or before the violating state. Core and
+  symbolic checking report the error with that state.
 
 - GENERAL 1000, exit 255, with the excluded states generated but not
   distinct: `ConsDead`, `ConsInv` and `ConsOnly`, under a `CONSTRAINT`. Core

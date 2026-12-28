@@ -855,6 +855,8 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
     /// row carries that state. A state that does not violate `Inv` or is not
     /// initial is an internal error, as is a bug in the replay. One that replay
     /// cannot evaluate, as `Inv` at `x = 2`, leaves the row without a trace.
+    /// Core reports a `<>S` itself, so `P` is a shape that only the symbolic
+    /// strategies report.
     #[test]
     fn the_violating_initial_state_is_carried_only_if_replay_confirms_it() {
         let folder = std::env::temp_dir().join(format!("dive-initial-{}", std::process::id()));
@@ -870,7 +872,7 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
             let module = folder.join(format!("{name}.tla"));
             let config = folder.join(format!("{name}.cfg"));
             let text = format!(
-                "---- MODULE {name} ----\nEXTENDS Naturals\nVARIABLE x\nInit == x \\in {{0, 1, 2}}\nNext == x' = x\nSpec == Init /\\ [][Next]_x\nInv == x # 1 /\\ (x = 2 => 1 \\div (x - 2) = 0)\nP == <>(x = 0 => 1 \\div x = 0)\n====\n"
+                "---- MODULE {name} ----\nEXTENDS Naturals\nVARIABLE x\nInit == x \\in {{0, 1, 2}}\nNext == x' = x\nSpec == Init /\\ [][Next]_x\nInv == x # 1 /\\ (x = 2 => 1 \\div (x - 2) = 0)\nP == (x = 0 => 1 \\div x = 0) ~> (x = 1)\n====\n"
             );
             std::fs::write(&module, text).expect("the module");
             std::fs::write(&config, "SPECIFICATION Spec\nINVARIANT Inv\nPROPERTY P\n")

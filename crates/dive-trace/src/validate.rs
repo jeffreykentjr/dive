@@ -890,6 +890,7 @@ impl<'a> Run<'a> {
         );
         let behavior =
             matches!(goal, Goal::Behavior) && matches!(self.finite_scope, FiniteScope::Behavior);
+        let initial_temporal = matches!(trace.ending, Ending::InitialTemporalError { .. });
         // A BFS counterexample's state k is at level k + 1 only if the path
         // is as short as the search's. A check that reads the level past
         // the first state needs that proved (`bfs_levels`).
@@ -1052,6 +1053,7 @@ impl<'a> Run<'a> {
                 && matches!(goal, Goal::ImpliedAction(_))
                 && self.view_recorded(trace, k)?;
             match (&goal, is_last) {
+                _ if initial_temporal => self.initial_predicates(&here)?,
                 (Goal::Invariant(i), true) => {
                     let i = self.meant(&m.invariants, *i, trace, &here, k, Check::Invariant)?;
                     self.claimed(&m.invariants, i, &here, k, Check::Invariant, "invariant")?;
@@ -1131,6 +1133,7 @@ impl<'a> Run<'a> {
                 }
             }
             match (&goal, &step, is_last) {
+                _ if initial_temporal => {}
                 (Goal::Invariant(_), _, true) => {}
                 (Goal::ImpliedInit(i), None, _) => {
                     let i =
@@ -2083,6 +2086,23 @@ impl<'a> Run<'a> {
         } else {
             Err(invalid(k, check, detail()))
         }
+    }
+
+    /// The checks of an initial state on which a temporal property fails, up to
+    /// the first that is false. TLC queues that state too, and evaluates the
+    /// temporal properties on it before it reports the violation. Each check
+    /// before it still needs a value: an error there ends the check first.
+    fn initial_predicates(&mut self, here: &St) -> Result<(), Stop> {
+        let m = self.model;
+        let invariants = m.invariants.iter().map(|inv| (inv, Check::Invariant));
+        let properties = m.implied_inits.iter().map(|p| (p, Check::ImpliedInit));
+        for (named, check) in invariants.chain(properties) {
+            if !self.holds(&named.pred, here, 0, check)? {
+                break;
+            }
+            self.passed += 1;
+        }
+        Ok(())
     }
 
     /// The named final invariant raises the claimed underlying error. All

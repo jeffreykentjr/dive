@@ -414,6 +414,7 @@ pub(super) fn certify_initial_temporal(
             }
             result.verdict = verdict;
             result.diagnostic_witness = None;
+            result.counterexample = None;
             result.tlc_prints_stats = false;
         }
     }
