@@ -2370,6 +2370,12 @@ property's error, is a defect or an unsupported case under its own name.
 | `FaultInitialInvariant` | 1000 from `P` on `x = 0`, exit 255 | `Inv` violated, exit 12 | TLC's error and the violating state, exit 255 |
 | `FaultAssumption` | 1000 from a constant part of `P`, exit 255 | `ASSUME` false, exit 10 | refused |
 
+The two faults can be in one property. In `LaterTableauNextError` of
+`next-error-temporal`, `<>(1 \div x = 1)` has no value on `x = 0`, and the
+behavior that stays at `x = 3` violates it. TLC reports the first and exits 255.
+`--strategy symbolic-path`, when its bound ends before `Next` fails on `x = 0`,
+reports the second and exits 13.
+
 TLC reads the predicates of a property on an initial state in the order of its
 tableau construction. Symbolic checking does not follow that order. It reports
 TLC's error there when every order meets it, and otherwise the other fault, as
