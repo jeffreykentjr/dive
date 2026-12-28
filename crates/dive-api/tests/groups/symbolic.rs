@@ -10,6 +10,8 @@ mod alone;
 mod compiled_temporal;
 #[path = "../instance_replacement.rs"]
 mod instance_replacement;
+#[path = "../selected_variable.rs"]
+mod selected_variable;
 #[path = "../self_replacement.rs"]
 mod self_replacement;
 #[path = "../symbolic_action_agreement.rs"]
