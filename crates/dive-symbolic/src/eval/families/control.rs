@@ -17,7 +17,9 @@ const NO_ARM: &str = "CASE with no conditions true";
 /// The value of `expr`, if it is one of this family's tags.
 pub(super) fn expr(cx: &mut Cx<'_>, expr: &Expr, env: &Env, assigned: &Assigned) -> Taken {
     match expr {
-        Expr::Label { body, .. } => Some(eval::eval(cx, *body, env, assigned)),
+        Expr::Label { body, .. } | Expr::Selected(body) => {
+            Some(eval::eval(cx, *body, env, assigned))
+        }
         Expr::Case { arms, other } => Some(case(cx, arms, *other, env, assigned)),
         Expr::Unchanged(operand) => Some(unchanged(cx, *operand, env, assigned)),
         _ => None,
