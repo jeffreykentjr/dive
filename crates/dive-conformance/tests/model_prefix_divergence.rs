@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 const MODEL: &str = "specifications/ModelBadPrefix/ModelBadPrefix.cfg";
 const ENTRY: &str = "d009-modelbadprefix-reflexive-membership";
+const PATH_ENTRY: &str = "d009-modelbadprefix-reflexive-membership-path";
 
 fn registry() -> dive_conformance::error::Result<Registry> {
     Registry::parse(include_str!(
@@ -160,6 +161,36 @@ fn exact_exit_and_generated_pairs_are_mandatory() -> TestResult {
                 .excuse(Some(&Profile::Dive), &[], MODEL, Verdict::Success, &missing)
                 .is_none()
         );
+    }
+    Ok(())
+}
+
+/// A bounded path search reports no counts, so a comparison with a count
+/// difference never uses its entry. The entry with counts can still match.
+#[test]
+fn only_an_answer_without_counts_uses_the_path_entry() -> TestResult {
+    let registry = registry()?;
+    let diffs = differences()?;
+    let (counts, facts): (Vec<_>, Vec<_>) = diffs
+        .into_iter()
+        .partition(|diff| diff.field.starts_with("counts."));
+    let excuse = |diffs: &[FieldDiff]| {
+        registry
+            .excuse(Some(&Profile::Dive), &[], MODEL, Verdict::Success, diffs)
+            .map(|entry| entry.id.as_str())
+    };
+    assert_eq!(excuse(&facts), Some(PATH_ENTRY));
+    for count in counts {
+        let mut counted = facts.clone();
+        counted.push(count);
+        assert_ne!(excuse(&counted), Some(PATH_ENTRY));
+    }
+    for field in ["verdict", "error_class", "exit_code"] {
+        let mut wrong = facts.clone();
+        for diff in wrong.iter_mut().filter(|diff| diff.field == field) {
+            diff.field = "violated_property".into();
+        }
+        assert_eq!(excuse(&wrong), None, "{field}");
     }
     Ok(())
 }
