@@ -119,7 +119,7 @@ fn the_reported_fault_is_confirmed_where_tlc_reports_the_other() -> TestResult {
 }
 
 /// Symbolic checking reads the property on the initial states first. Core
-/// reports the invariant.
+/// reports the invariant, whose violation both show.
 #[test]
 fn an_error_on_an_initial_state_is_reported_by_symbolic_checking() -> TestResult {
     let name = "FaultInitialInvariant";
@@ -127,7 +127,7 @@ fn an_error_on_an_initial_state_is_reported_by_symbolic_checking() -> TestResult
     for compat_tlc in [false, true] {
         confirmed(name, 12, &core(&module(name), compat_tlc)?, compat_tlc)?;
         let ended = symbolic(&module(name), compat_tlc)?;
-        assert_eq!(ended.exit, 255, "{}", ended.row);
+        confirmed(name, 255, &ended, compat_tlc)?;
         assert_eq!(ended.row["verdict"], "evaluation-error", "{}", ended.row);
     }
     Ok(())

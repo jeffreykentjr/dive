@@ -74,8 +74,9 @@ fn check_model(text: &str, configuration: &str, compat_tlc: bool) -> Ended {
     ended
 }
 
-/// The answer of `symbolic`. `symbolic-path`, with a bound that covers every
-/// state of these models, must end the same way.
+/// The answer of `symbolic`. `compiled`, and `symbolic-path` with a bound that
+/// covers every state of these models, must end the same way, with the same
+/// state beside an evaluation error.
 fn check_files(module: &Path, config: &Path, compat_tlc: bool) -> Ended {
     let request = |strategy| {
         let mut request = CheckRequest::new(module.into(), config.into(), strategy);
@@ -84,14 +85,19 @@ fn check_files(module: &Path, config: &Path, compat_tlc: bool) -> Ended {
     };
     let ended = check_request(&request(Strategy::Symbolic));
     let path = Strategy::symbolic_path(vec![16], None, PathReceipt::default());
-    let path = check_request(&request(path));
-    assert_eq!(
-        (path.tlc, path.native),
-        (ended.tlc, ended.native),
-        "{} {}",
-        path.row,
-        ended.row
-    );
+    for strategy in [path, Strategy::compiled(1)] {
+        let other = check_request(&request(strategy));
+        assert_eq!(
+            (other.tlc, other.native),
+            (ended.tlc, ended.native),
+            "{} {}",
+            other.row,
+            ended.row
+        );
+        if ended.row["verdict"] == "evaluation-error" {
+            assert_eq!(other.row["trace"], ended.row["trace"], "{}", other.row);
+        }
+    }
     ended
 }
 
@@ -218,9 +224,149 @@ fn an_undefined_property_on_an_initial_state_ends_the_check_as_in_tlc() {
                 let counts = &golden["counts"];
                 assert_eq!(ended.row["distinct"], counts["distinct_states"], "{at}");
                 assert_eq!(ended.row["generated"], counts["states_generated"], "{at}");
+                assert_eq!(printed(&ended.row), golden_state(golden), "{at}");
             }
         }
     }
+}
+
+/// The state and the first broken predicate that the pinned TLC prints with
+/// the error, where an initial state breaks one.
+#[test]
+fn an_error_carries_the_initial_state_that_breaks_a_predicate() {
+    let sum = |a, b| format!("<>(x = {a} => 1 \\div (x - {b}) = 0)");
+    for (property, configuration, exit, broken) in [
+        (sum(0, 0), "INVARIANT Inv", 255, Some(("invariant", "Inv"))),
+        (sum(1, 1), "INVARIANT Inv", 255, Some(("invariant", "Inv"))),
+        (
+            sum(0, 0),
+            "INVARIANT Low Inv",
+            255,
+            Some(("invariant", "Low")),
+        ),
+        (
+            sum(0, 0),
+            "INVARIANT Inv Low",
+            255,
+            Some(("invariant", "Inv")),
+        ),
+        // `Q` is a state predicate, which only the initial states must satisfy.
+        (sum(0, 0) + " /\\ Q", "", 255, Some(("property", "Q"))),
+        (sum(1, 1) + " /\\ Q", "", 255, Some(("property", "Q"))),
+        // The constraint excludes the state, and TLC still checks it.
+        (
+            sum(0, 0),
+            "CONSTRAINT Inv\nINVARIANT Inv",
+            255,
+            Some(("invariant", "Inv")),
+        ),
+        (sum(0, 0), "INVARIANT Any", 255, None),
+        // Errors on two states, and a value that is not a Boolean.
+        (
+            "<>(x < 2 => 1 \\div (x - x) = 0)".to_owned(),
+            "INVARIANT Inv",
+            75,
+            None,
+        ),
+        (
+            "<>(IF x = 0 THEN x ELSE FALSE)".to_owned(),
+            "INVARIANT Inv",
+            255,
+            None,
+        ),
+    ] {
+        for compat in [false, true] {
+            let ended = check_model(
+                &format!(
+                    "---- MODULE Startup ----\nEXTENDS Naturals\nVARIABLE x\n\
+                     Init == x \\in {{0, 1, 2}}\nNext == x' = x\nSpec == Init /\\ [][Next]_x\n\
+                     Inv == x # 1\nLow == x < 1\nQ == x # 1\nAny == x < 3\n\
+                     P == {property}\n====\n"
+                ),
+                &format!("SPECIFICATION Spec\n{configuration}\nPROPERTY P\n"),
+                compat,
+            );
+            let at = format!("{property} {configuration} {compat}: {}", ended.row);
+            assert_eq!(ended.tlc, exit, "{at}");
+            assert_eq!(ended.row["verdict"], "evaluation-error", "{at}");
+            let ending = &ended.row["trace"]["ending"];
+            assert_eq!(ending, &ended.row["ending"], "{at}");
+            let found = ending["kind"].as_str().zip(ending["name"].as_str());
+            assert_eq!(found, broken, "{at}");
+            let state = broken.map(|_| "x = 1".to_owned());
+            assert_eq!(printed(&ended.row), state, "{at}");
+        }
+    }
+}
+
+/// A compiled check stages the state for `--trace`, whether its search found
+/// the violation or could not run. The exit and the state are the pinned
+/// TLC's.
+#[test]
+fn a_compiled_check_writes_the_initial_state_with_the_error() {
+    let folder = std::env::temp_dir().join(format!("dive-compiled-startup-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let module = folder.join("Startup.tla");
+    let config = folder.join("Startup.cfg");
+    let file = folder.join("trace.json");
+    std::fs::write(&config, "SPECIFICATION Spec\nINVARIANT Inv\nPROPERTY P\n").unwrap();
+    // The packed search does not read `ToString`.
+    for (next, found) in [("x", true), ("x + 0 * Len(ToString(x))", false)] {
+        std::fs::write(
+            &module,
+            format!(
+                "---- MODULE Startup ----\nEXTENDS Naturals, Sequences, TLC\nVARIABLE x\n\
+                 Init == x \\in {{0, 1}}\nNext == x' = {next}\nSpec == Init /\\ [][Next]_x\n\
+                 Inv == x # 1\nP == <>(x = 0 => 1 \\div x = 0)\n====\n"
+            ),
+        )
+        .unwrap();
+        for compat in [false, true] {
+            let mut request =
+                CheckRequest::new(module.clone(), config.clone(), Strategy::compiled(1));
+            request.compat_tlc = compat;
+            let inline = check_request(&request);
+            request.trace = Some(file.clone());
+            let ended = check_request(&request);
+            let at = format!("{next} {compat}: {}", ended.row);
+            assert_eq!((ended.tlc, inline.tlc), (255, 255), "{at}");
+            assert_eq!(ended.row["error_class"], "GENERAL", "{at}");
+            assert_eq!(ended.row["witness_strategy"], "core", "{at}");
+            assert_eq!(ended.row["trace_validated"], true, "{at}");
+            assert_eq!(
+                ended.row["trace_file"].as_str(),
+                Some(&*file.to_string_lossy()),
+                "{at}"
+            );
+            let bytes = std::fs::read(&file).unwrap();
+            std::fs::remove_file(&file).unwrap();
+            let trace: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(trace, inline.row["trace"], "{at}");
+            assert_eq!(trace["ending"]["kind"], "invariant", "{at}");
+            assert_eq!(trace["ending"]["name"], "Inv", "{at}");
+            assert_eq!(trace["ending"], ended.row["ending"], "{at}");
+            assert_eq!(printed(&inline.row).as_deref(), Some("x = 1"), "{at}");
+            // Without the property, the search itself answers or refuses.
+            std::fs::write(&config, "SPECIFICATION Spec\nINVARIANT Inv\n").unwrap();
+            request.trace = None;
+            let search = check_request(&request);
+            assert_eq!(search.tlc, if found { 12 } else { 3 }, "{}", search.row);
+            std::fs::write(&config, "SPECIFICATION Spec\nINVARIANT Inv\nPROPERTY P\n").unwrap();
+        }
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// The violating initial state in `row`, as TLC prints one variable.
+fn printed(row: &serde_json::Value) -> Option<String> {
+    let states = row["trace"]["states"].as_array()?;
+    assert_eq!((states.len(), &row["trace_validated"]), (1, &true.into()));
+    Some(format!("x = {}", states[0]["values"]["x"]))
+}
+
+fn golden_state(golden: &serde_json::Value) -> Option<String> {
+    let steps = golden["trace"]["steps"].as_array()?;
+    Some(steps[0]["state"].as_str()?.to_owned())
 }
 
 /// A predicate that TLC does not reach leaves the violation as it was.

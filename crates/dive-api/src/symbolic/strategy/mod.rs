@@ -55,9 +55,29 @@ fn assumption(
 
 /// A confirmed error with any independently validated word. The
 /// strategy controls publication because compiled traces are staged.
-struct Diagnostic {
-    row: dive_symbolic::Row,
-    trace: Option<dive_symbolic::Json>,
+pub(super) struct Diagnostic {
+    pub(super) row: dive_symbolic::Row,
+    pub(super) trace: Option<dive_symbolic::Json>,
+}
+
+impl Diagnostic {
+    /// The row with its word. Only the `first` counterexample of a session
+    /// owns the request's trace file.
+    fn published(
+        self,
+        request: &super::CheckRequest,
+        first: bool,
+    ) -> Result<dive_symbolic::Row, dive_symbolic::Error> {
+        let Self { mut row, trace } = self;
+        match trace {
+            Some(trace) if first => property::publish(request, &mut row, trace)?,
+            Some(trace) => {
+                row.validated(None, trace);
+            }
+            None => {}
+        }
+        Ok(row)
+    }
 }
 
 fn diagnosis(
@@ -71,19 +91,9 @@ fn diagnosis(
     if let Some(row) = assumption(bound, error) {
         return Ok(Some(row));
     }
-    let Some(Diagnostic { mut row, trace }) = confirmation(request, revision, bound, error, watch)?
-    else {
-        return Ok(None);
-    };
-    if let Some(trace) = trace {
-        // Only the first counterexample owns the session's trace file.
-        if first {
-            property::publish(request, &mut row, trace)?;
-        } else {
-            row.validated(None, trace);
-        }
-    }
-    Ok(Some(row))
+    confirmation(request, revision, bound, error, watch)?
+        .map(|found| found.published(request, first))
+        .transpose()
 }
 
 /// Only a partial operator met in a reached layer can ask Core to confirm

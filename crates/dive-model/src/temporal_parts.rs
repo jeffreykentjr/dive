@@ -249,7 +249,7 @@ impl Model {
         };
         let InitialQueue {
             queued,
-            violated,
+            violation,
             generated,
             distinct,
         } = phase;
@@ -271,7 +271,7 @@ impl Model {
                 };
                 match part {
                     Part::Total => {}
-                    Part::Error(_) if violated => {
+                    Part::Error(_) if violation.is_some() => {
                         return Ok(InitialTemporalOrder::BehindViolation);
                     }
                     Part::Error(error) => {
@@ -314,7 +314,7 @@ impl Model {
             return Ok(None);
         }
         let queue = init_phase(self, poll)?.ok();
-        Ok(queue.filter(|queue| !queue.violated || !init_reads_names(self)))
+        Ok(queue.filter(|queue| queue.violation.is_none() || !init_reads_names(self)))
     }
 
     /// What the state-level parts of the temporal properties do on `state`,
@@ -377,13 +377,24 @@ pub struct InitialParts {
 pub struct InitialQueue {
     /// The queued initial states in order.
     pub queued: Vec<Arc<[Option<Value>]>>,
-    /// Whether the enumeration ended at a state, queued or not, that violates
-    /// an invariant or implied initial predicate.
-    pub violated: bool,
+    /// What ended the enumeration before Init was exhausted.
+    pub violation: Option<InitialViolation>,
     /// Initial states generated.
     pub generated: usize,
     /// Distinct initial states.
     pub distinct: usize,
+}
+
+/// The initial state, queued or not, at which TLC's enumeration of Init ends
+/// because it violates an invariant or implied initial predicate.
+#[derive(Clone, Debug)]
+pub struct InitialViolation {
+    /// The state.
+    pub state: Arc<[Option<Value>]>,
+    /// The name of the first predicate it violates.
+    pub name: String,
+    /// Whether that predicate is an invariant.
+    pub invariant: bool,
 }
 
 /// Whether Init can be enumerated again here: it has no effects and no
@@ -508,7 +519,7 @@ fn init_phase(
     )]
     let mut seen = std::collections::HashSet::new();
     let mut queued: Vec<Arc<[Option<Value>]>> = Vec::new();
-    let mut violated = false;
+    let mut violation = None;
     let mut generated = 0_usize;
     let mut unknown = false;
     let mut failure = None;
@@ -533,14 +544,20 @@ fn init_phase(
             }
         }
         if kept {
-            queued.push(state);
+            queued.push(state.clone());
         }
-        for named in model.invariants.iter().chain(&model.implied_inits) {
+        let invariants = model.invariants.iter().map(|named| (named, true));
+        let implied = model.implied_inits.iter().map(|named| (named, false));
+        for (named, invariant) in invariants.chain(implied) {
             let pred = &named.pred;
             match evaluated(model.evaluator.eval_scoped(&pred.scope, pred.expr, &st))? {
                 Some(Value::Bool(true)) => {}
                 Some(Value::Bool(false)) => {
-                    violated = true;
+                    violation = Some(InitialViolation {
+                        state,
+                        name: named.name.clone(),
+                        invariant,
+                    });
                     return Ok(Some(Flow::Stop));
                 }
                 _ => return Ok(None),
@@ -589,7 +606,7 @@ fn init_phase(
     Ok(Ok(InitialQueue {
         distinct: queued.len(),
         queued,
-        violated,
+        violation,
         generated,
     }))
 }

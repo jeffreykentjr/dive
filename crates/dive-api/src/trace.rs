@@ -740,6 +740,21 @@ impl SpecModel {
             .unwrap_or_default()
     }
 
+    /// `state` as TLC prints it in a counterexample: `x = v`, or one
+    /// `/\ x = v` line for each of several variables in TLC's order.
+    ///
+    /// ```no_run
+    /// # fn show(model: &dive_api::trace::SpecModel, trace: &dive_api::trace::Trace) {
+    /// for state in &trace.states {
+    ///     println!("{}", model.state_text(state));
+    /// }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn state_text(&self, state: &State) -> String {
+        crate::core_ending::state_text(&self.model, state)
+    }
+
     /// The trace in dive's format.
     ///
     /// # Errors
