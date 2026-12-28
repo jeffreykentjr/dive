@@ -6,7 +6,7 @@
 //! operator applications are inlined, with their arguments substituted,
 //! cached in thunk slots, or re-evaluated by name.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::handle::Handle;
 
@@ -716,6 +716,13 @@ pub struct Code {
     /// The generators of the lazy operands a callee uses as actions
     /// ([`GNode::LateAction`]), by the operand's value node.
     pub late_actions: HashMap<P, G>,
+    /// Under `--compat=tlc`, the operands of `\cup`, `\cap`, `\` and
+    /// `\subseteq` that TLC keeps lazy: an element is tested against the parts
+    /// they are written with, which an empty value no longer shows.
+    pub kept: HashSet<P>,
+    /// Among those, the constant filters that give an empty set. TLC keeps
+    /// the value of a constant, and enumerating it once replaces its domain.
+    pub kept_filters: HashSet<P>,
 }
 
 /// An initial predicate or next-state action.

@@ -251,6 +251,9 @@ fn eval_exc(code: u32, what: &str) -> Error {
     Error::eval_class(crate::TlcClass::eval_exception(code), what)
 }
 
+const EMPTY_FILTER_REUSED: &str =
+    "membership in an empty filtered set that an earlier use may have enumerated (--compat=tlc)";
+
 /// `EC.TLC_MODULE_COMPUTING_CARDINALITY`: `Cardinality` of a value that is
 /// not an enumerable set (`FiniteSets.Cardinality`; a function, record or
 /// tuple is not `Enumerable` there either).
@@ -1356,11 +1359,18 @@ impl Machine {
                     return self.subseteq_kleene(code, x, *b);
                 }
                 let x = self.work_norm(x)?;
+                let kept = code.kept.contains(b);
+                let set = self.unforced(code, *b);
                 let y = self.eval(code, *b)?;
                 let elems = self.work_elements(x)?;
                 self.charge(elems.len())?;
                 for e in elems {
-                    if !self.member(e, y)? {
+                    let held = if kept {
+                        self.member_kept(code, e, set, y)?
+                    } else {
+                        self.member(e, y)?
+                    };
+                    if !held {
                         return Ok(Handle::FALSE);
                     }
                 }
@@ -1444,8 +1454,19 @@ impl Machine {
                 self.built_or_unbuilt(r)
             }
             Node::SetBin(op, a, b) => {
+                let (left_set, right_set) = (self.unforced(code, *a), self.unforced(code, *b));
                 let x = self.eval(code, *a)?;
                 let y = self.eval(code, *b)?;
+                if *op != SetOp::Cup && !code.kept.is_empty() {
+                    let (left, right) = (code.kept.contains(a), code.kept.contains(b));
+                    // `\cap` enumerates the operand TLC holds as a set.
+                    if *op == SetOp::Cap && left && !right && self.heap.is_finite(y) {
+                        return self.select_kept(code, y, (left_set, x), true);
+                    }
+                    if right && self.heap.is_finite(x) {
+                        return self.select_kept(code, x, (right_set, y), *op == SetOp::Cap);
+                    }
+                }
                 self.set_bin(*op, x, y)
             }
             Node::Powerset(a) => {
@@ -1898,8 +1919,82 @@ impl Machine {
         out
     }
 
+    /// The elements of `from` whose membership in the set `value`, which TLC
+    /// keeps lazy and the node `set` writes, is `keep` (`Code::kept`).
+    fn select_kept(
+        &mut self,
+        code: &Code,
+        from: Handle,
+        (set, value): (P, Handle),
+        keep: bool,
+    ) -> Result<Handle, Error> {
+        let from = self.work_norm(from)?;
+        let mut out = Vec::new();
+        for e in self.work_elements(from)? {
+            self.charge(1)?;
+            if self.member_kept(code, e, set, value)? == keep {
+                out.push(e);
+            }
+        }
+        Ok(self.heap.set_sorted(&out))
+    }
+
+    /// The body of a thunk not yet forced, or `p`: its use here is the first.
+    fn unforced(&self, code: &Code, p: P) -> P {
+        match code.nodes.get(p as usize) {
+            Some(Node::Lazy { slot, body }) if self.slot(*slot).is_empty() => *body,
+            _ => p,
+        }
+    }
+
+    fn is_empty_set(&self, h: Handle) -> bool {
+        self.heap.kind(h) == Some(Kind::Set) && self.heap.view(h).data.is_empty()
+    }
+
+    /// Whether the set `p` takes its elements from a union, or from a
+    /// filter when `filter` is set.
+    fn draws_from(code: &Code, p: P, filter: bool) -> bool {
+        let holds = |p: P| Self::draws_from(code, p, filter);
+        match code.nodes.get(p as usize) {
+            Some(
+                Node::Spec(b)
+                | Node::Lazy { body: b, .. }
+                | Node::Scope { body: b, .. }
+                | Node::Memo { body: b, .. },
+            ) => holds(*b),
+            Some(Node::SetBin(SetOp::Cup, a, b)) => !filter || holds(*a) || holds(*b),
+            Some(Node::SetBin(SetOp::Minus, a, _)) => holds(*a),
+            Some(Node::SetBin(SetOp::Cap, a, b) | Node::If(_, a, b)) => holds(*a) || holds(*b),
+            Some(Node::Case(arms, other)) => {
+                arms.iter().any(|&(_, p)| holds(p)) || other.is_some_and(holds)
+            }
+            Some(Node::BigUnion(_)) => !filter,
+            Some(Node::Filter { bind, .. }) => filter || holds(bind.domain),
+            _ => false,
+        }
+    }
+
+    /// Membership under `--compat=tlc` in the set `value` that TLC keeps lazy
+    /// and the node `set` writes. TLC asks the parts of the set. The value
+    /// gives the same answer unless a part is empty: `0 \in ({1} \X {})` is an
+    /// error, and `0 \in {}` is FALSE.
+    fn member_kept(
+        &mut self,
+        code: &Code,
+        x: Handle,
+        set: P,
+        value: Handle,
+    ) -> Result<bool, Error> {
+        if self.is_empty_set(value) || Self::draws_from(code, set, false) {
+            self.member_lazy(code, x, set)
+        } else {
+            self.member(x, value)
+        }
+    }
+
     /// Membership in a set node TLC keeps lazy (`Node::InLazy`), without
     /// building the set. Any other node is evaluated and tested.
+    #[allow(clippy::too_many_lines, reason = "one arm per lazy set node")]
     fn member_lazy(&mut self, code: &Code, x: Handle, set: P) -> Result<bool, Error> {
         match code.nodes.get(set as usize) {
             // TLC's `SetPredValue.member`: the domain first, then the
@@ -1912,6 +2007,9 @@ impl Machine {
                 self.kleene_and(&mut |m| m.member_lazy(code, x, domain), &mut |m| {
                     m.filter_pred(code, bind, pred, x)
                 })
+            }
+            Some(Node::Filter { .. }) if code.kept_filters.contains(&set) => {
+                Err(Error::unsupported(EMPTY_FILTER_REUSED))
             }
             Some(Node::Filter { bind, pred, .. }) => {
                 if !self.member_lazy(code, x, bind.domain)? {
@@ -1965,7 +2063,11 @@ impl Machine {
                 }
             }
             Some(Node::SetBin(op, a, b)) => {
-                let (op, a, b) = (*op, *a, *b);
+                let (op, mut a, mut b) = (*op, *a, *b);
+                // TLC's `\cup` puts the operand it holds as a set first.
+                if op == SetOp::Cup && code.kept.contains(&a) && !code.kept.contains(&b) {
+                    (a, b) = (b, a);
+                }
                 let left = self.member_lazy(code, x, a)?;
                 match op {
                     SetOp::Cup if left => Ok(true),
@@ -1980,6 +2082,13 @@ impl Machine {
                 let v = self.slot(*slot);
                 if v.is_empty() {
                     self.member_lazy(code, x, *body)
+                } else if self.heap.store().semantics().tlc_comparisons {
+                    // Enumerating a filter replaces its domain in TLC, and the
+                    // slot does not say what forced it.
+                    if self.is_empty_set(v) && Self::draws_from(code, *body, true) {
+                        return Err(Error::unsupported(EMPTY_FILTER_REUSED));
+                    }
+                    self.member_kept(code, x, *body, v)
                 } else {
                     self.member(x, v)
                 }
@@ -2001,6 +2110,47 @@ impl Machine {
                 if code.sites.get(*site as usize).is_some_and(|s| s.candidate) =>
             {
                 self.member_lazy(code, x, *body)
+            }
+            Some(Node::If(c, a, b)) if self.heap.store().semantics().tlc_comparisons => {
+                let taken = if self.eval_bool(code, *c)? { *a } else { *b };
+                self.member_lazy(code, x, taken)
+            }
+            Some(Node::Case(arms, other)) if self.heap.store().semantics().tlc_comparisons => {
+                for &(guard, value) in arms {
+                    if self.eval_bool(code, guard)? {
+                        return self.member_lazy(code, x, value);
+                    }
+                }
+                match *other {
+                    Some(value) => self.member_lazy(code, x, value),
+                    None => Err(eval_err("TLC encountered a CASE with no conditions true")),
+                }
+            }
+            // `UnionValue.member` asks the sets in TLC's order, which decides
+            // between TRUE and an error.
+            Some(&Node::BigUnion(sets)) if self.heap.store().semantics().tlc_comparisons => {
+                let Some(Node::SetEnum(sets)) = code.nodes.get(sets as usize) else {
+                    let s = self.eval(code, set)?;
+                    return self.member(x, s);
+                };
+                let (mut found, mut failed) = (false, None);
+                for &s in sets {
+                    match self.member_lazy(code, x, s) {
+                        Ok(held) => found |= held,
+                        Err(e) => failed = failed.or(Some(e)),
+                    }
+                }
+                match failed {
+                    None => Ok(found),
+                    Some(e) if !found => Err(e),
+                    Some(_) => Err(Error::unsupported(
+                        "membership in a UNION where one set holds the value and another cannot be tested (--compat=tlc)",
+                    )),
+                }
+            }
+            Some(Node::Memo { body, .. }) if self.heap.store().semantics().tlc_comparisons => {
+                let value = self.eval(code, set)?;
+                self.member_kept(code, x, *body, value)
             }
             _ => {
                 let s = self.eval(code, set)?;

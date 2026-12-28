@@ -568,6 +568,11 @@ struct Info {
     /// so that TLC builds a filter, function
     /// or set operation over it eagerly.
     red: Red,
+    /// Under `--compat=tlc`, whether TLC keeps the set lazy, so that a
+    /// membership test asks the parts it is written with: `\cup` with one such
+    /// operand (`SetCupValue`), `\cap` of two, `\` and a filter over one, and
+    /// a conditional or `UNION {..}` that may give one.
+    kept: bool,
     /// A lazy union can look like an ordinary set after constant folding.
     initial_set: InitialSet,
 }
@@ -1838,6 +1843,7 @@ impl Compiler<'_> {
             }
         }
         i.red = self.red_of(n);
+        i.kept = self.tlc() && self.kept_of(n, i.red);
         if self.init_mode {
             i.initial_set = self.initial_set(n);
         }
@@ -2079,6 +2085,13 @@ impl Compiler<'_> {
             Node::Filter { bind, .. } => self.red(bind.domain) == Red::Yes,
             Node::FcnCons { binds, .. } => binds.iter().all(|b| self.red(b.domain) == Red::Yes),
             Node::SetBin(SetOp::Minus, a, _) => self.red(*a) == Red::Yes,
+            // TLC's `\cap` tests the elements of a reducible operand at once.
+            Node::SetBin(SetOp::Cap, a, b)
+                if (self.red(*a) == Red::Yes || self.red(*b) == Red::Yes)
+                    && (self.kept(*a) || self.kept(*b)) =>
+            {
+                true
+            }
             Node::SetBin(_, a, b) => self.red(*a) == Red::Yes && self.red(*b) == Red::Yes,
             _ => true,
         };
@@ -2091,14 +2104,110 @@ impl Compiler<'_> {
         }
     }
 
+    fn tlc(&self) -> bool {
+        self.m.heap.store().semantics().tlc_comparisons
+    }
+
+    fn kept(&self, p: P) -> bool {
+        self.info.get(p as usize).is_some_and(|i| i.kept)
+    }
+
+    /// Whether TLC keeps the set `n` lazy (`Info::kept`).
+    fn kept_of(&self, n: &Node, red: Red) -> bool {
+        red == Red::No
+            || match n {
+                Node::Spec(b)
+                | Node::Lazy { body: b, .. }
+                | Node::Scope { body: b, .. }
+                | Node::Memo { body: b, .. } => self.kept(*b),
+                Node::SetBin(SetOp::Cup, a, b) | Node::If(_, a, b) => {
+                    self.kept(*a) || self.kept(*b)
+                }
+                Node::SetBin(SetOp::Cap, a, b) => self.kept(*a) && self.kept(*b),
+                Node::SetBin(SetOp::Minus, a, _) => self.kept(*a),
+                Node::Filter { bind, .. } => self.kept(bind.domain),
+                Node::Case(arms, other) => {
+                    arms.iter().any(|&(_, p)| self.kept(p)) || other.is_some_and(|p| self.kept(p))
+                }
+                Node::BigUnion(a) => match self.code.nodes.get(*a as usize) {
+                    Some(Node::SetEnum(sets)) => sets.iter().any(|&p| self.kept(p)),
+                    _ => false,
+                },
+                _ => false,
+            }
+    }
+
+    /// Whether the closed set `p` that TLC keeps lazy has an empty part
+    /// that its value would not show.
+    fn hides_empty(&self, p: P) -> bool {
+        let p = self.unspec(p);
+        match self.code.nodes.get(p as usize) {
+            Some(&Node::Const(h)) => self.red(p) == Red::No && self.void(h),
+            Some(&Node::SetBin(SetOp::Cup, a, b)) => self.hides_empty(a) || self.hides_empty(b),
+            Some(Node::BigUnion(_)) => self.union_hides(p),
+            _ => self.kept(p),
+        }
+    }
+
+    /// Whether folding `p` to `h` would lose a membership error of TLC's:
+    /// `0 \in ({1} \X {}) \cup {}` fails, and `0 \in {}` is FALSE.
+    fn fold_hides(&self, p: P, h: Handle) -> bool {
+        // `UNION {..}` reads the sets as they are written.
+        if let Some(Node::SetEnum(sets)) = self.code.nodes.get(p as usize) {
+            return self.tlc() && sets.iter().any(|&s| self.hides_empty(s));
+        }
+        !matches!(self.code.nodes.get(p as usize), Some(Node::Const(_)))
+            && self.kept(p)
+            && (self.empty_set(h)
+                || match self.code.nodes.get(self.unspec(p) as usize) {
+                    Some(&Node::SetBin(SetOp::Cup, a, b)) => {
+                        self.hides_empty(a) || self.hides_empty(b)
+                    }
+                    Some(Node::BigUnion(_)) => self.union_hides(self.unspec(p)),
+                    _ => false,
+                })
+    }
+
+    fn union_hides(&self, p: P) -> bool {
+        let Some(&Node::BigUnion(a)) = self.code.nodes.get(p as usize) else {
+            return false;
+        };
+        match self.code.nodes.get(a as usize) {
+            Some(Node::SetEnum(sets)) => sets.iter().any(|&s| self.hides_empty(s)),
+            _ => false,
+        }
+    }
+
+    /// Whether the set `h` is empty, from its parts.
+    fn void(&self, h: Handle) -> bool {
+        if !h.is_compound() {
+            return false;
+        }
+        let v = self.m.heap.view(h);
+        match v.kind {
+            Kind::Set => v.data.is_empty(),
+            Kind::Interval => v.data[0].as_int().is_some_and(|hi| hi < v.lo),
+            Kind::Product => v.data.iter().any(|&s| self.void(s)),
+            Kind::RecSet => v.data[v.data.len() / 2..].iter().any(|&s| self.void(s)),
+            Kind::FcnSet => self.void(v.data[1]) && !self.void(v.data[0]),
+            _ => false,
+        }
+    }
+
+    fn empty_set(&self, h: Handle) -> bool {
+        self.m.heap.kind(h) == Some(Kind::Set) && self.m.heap.view(h).data.is_empty()
+    }
+
     /// Whether a set node is one TLC certainly keeps lazy, a filter or a
     /// set operation over non-reducible sets: membership in it is decided
     /// structurally (`Node::InLazy`), as TLC decides it.
     fn lazy_set(&self, p: P) -> bool {
         let p = self.unspec(p);
         match self.code.nodes.get(p as usize) {
-            Some(Node::Filter { .. } | Node::SetBin(..)) => self.red(p) == Red::No,
+            Some(Node::Filter { .. } | Node::SetBin(..)) => self.red(p) == Red::No || self.kept(p),
+            Some(Node::If(..) | Node::Case(..) | Node::BigUnion(_)) => self.kept(p),
             Some(Node::Lazy { body, .. } | Node::Scope { body, .. }) => self.lazy_set(*body),
+            Some(Node::Memo { body, .. }) if self.tlc() => self.lazy_set(*body),
             // `[S -> T]` over a range TLC keeps lazy, built without
             // evaluating anything that can fail: membership tests each value
             // against the range structurally (#1740).
@@ -2772,6 +2881,16 @@ impl Compiler<'_> {
         if !self.m.heap.store().lazy_sets() && self.builds_lazy_set(&n) {
             self.m.heap.store().note_lazy_sets();
         }
+        let tested = match n {
+            Node::SetBin(SetOp::Cap | SetOp::Cup, a, b) => [Some(a), Some(b)],
+            Node::SetBin(SetOp::Minus, _, b) | Node::Subseteq(_, b) => [None, Some(b)],
+            _ => [None, None],
+        };
+        for p in tested.into_iter().flatten() {
+            if self.kept(p) {
+                self.code.kept.insert(p);
+            }
+        }
         if info.effect {
             self.effect_allowed(&n)?;
             self.effects.any = true;
@@ -2864,12 +2983,18 @@ impl Compiler<'_> {
         self.stats.fold_fuel += spent;
         self.stats.fold_nanos += u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         match r {
+            Ok(h) if !exhausted && !h.is_empty() && self.fold_hides(id, h) => {
+                if matches!(self.code.nodes.get(id as usize), Some(Node::Filter { .. })) {
+                    self.code.kept_filters.insert(id);
+                }
+            }
             Ok(h) if !exhausted && !h.is_empty() => {
                 self.code.nodes[id as usize] = Node::Const(h);
                 // The folded node keeps TLC's reducibility of the expression.
                 let info = &mut self.info[id as usize];
                 *info = Info {
                     red: info.red,
+                    kept: info.kept,
                     initial_set: info.initial_set,
                     ..Info::default()
                 };
@@ -5568,6 +5693,15 @@ impl Compiler<'_> {
         }
         let d = r;
         if let Some(h) = self.precomputed(d)? {
+            // The body shows how an empty set TLC keeps lazy is written.
+            if self.tlc()
+                && self.empty_set(h)
+                && !self.h.overrides.contains(&d)
+                && let Ok(p) = self.def_body(d, env, mode)
+                && self.kept(p)
+            {
+                return Ok(p);
+            }
             return self.konst(h);
         }
         if self.substs.is_empty()
@@ -5638,6 +5772,7 @@ impl Compiler<'_> {
                 let info = &mut self.info[body as usize];
                 *info = Info {
                     red: info.red,
+                    kept: info.kept,
                     initial_set: info.initial_set,
                     ..Info::default()
                 };
