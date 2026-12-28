@@ -360,6 +360,7 @@ fn check_configured_inner(
         store,
         plan,
         compile_time,
+        assumption_interrupted: _,
     } = prepared;
     // The analysis sees the width the capture runs at, so `--sequential`
     // takes the one-worker analysis path at any requested width. Reports

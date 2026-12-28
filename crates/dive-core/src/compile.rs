@@ -254,6 +254,12 @@ pub struct Handoff<'a> {
     /// core does not evaluate itself. Without one, such a definition keeps
     /// its body.
     pub startup_evaluator: Option<Arc<dyn StartupEvaluator>>,
+    /// The run's stop, polled while the compiler evaluates `deferred` and
+    /// `assumptions`, which no fuel bounds. Once it refuses, the rest of them
+    /// keep their bodies and the plan is compiled without their values: the
+    /// caller, whose run is stopped, must not search it. The evaluator of
+    /// `startup_evaluator` needs its own control.
+    pub startup_control: Option<Arc<dyn crate::eval::WorkControl>>,
     /// Pure `ASSUME`s of the root module (`dive_model::Model::deferred_assumptions`):
     /// the compiler evaluates them in order, after the deferred definitions,
     /// as it evaluates those, stopping at the first that is not `TRUE`, and
@@ -1117,7 +1123,10 @@ fn compile_once(
         bound_preset: test.map(|_| Vec::new()),
         fixed_slots: false,
     };
+    c.m.set_work_control(h.startup_control.clone());
     c.startup_values();
+    // The folds below are bounded by their fuel.
+    c.m.set_work_control(None);
     // The initial predicates are conjoined, as TLC's (and the reference
     // engine's `init_states`): one action.
     let init = if h.init.is_empty() {
@@ -3041,6 +3050,8 @@ impl Compiler<'_> {
             if let Some(h) = value {
                 self.pre.insert(d, h);
                 self.stats.startup_values += 1;
+            } else if self.m.heap.work_interrupted() {
+                break;
             } else if let Some(v) = self
                 .h
                 .startup_evaluator

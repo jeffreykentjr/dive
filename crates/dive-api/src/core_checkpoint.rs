@@ -182,6 +182,7 @@ pub(crate) fn check(
             mut store,
             plan,
             compile_time,
+            assumption_interrupted: _,
         } = core_engine::prepare(ir, cfg, options, profile_tlc, opts, false)
             .map_err(|r| r.verdict)?;
         if dive_model::local_java_class_digests(ir)

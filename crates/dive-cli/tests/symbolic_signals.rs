@@ -140,3 +140,65 @@ fn a_time_limit_stops_the_check() -> Checked {
     }
     Ok(())
 }
+
+/// A question about constants that no test finishes: the strategies bind the
+/// model, which evaluates it, before their check begins (#2598).
+const CONSTANT: &str = "---- MODULE Constant ----
+EXTENDS Integers
+VARIABLE x
+Init == x = 0
+Next == x < 2 /\\ x' = x + 1
+Inv == \\A a \\in 1..60000 : \\A b \\in 1..60000 : a + b > 0
+====
+";
+
+#[test]
+fn a_stop_ends_the_evaluation_of_a_constant_before_the_check() -> Checked {
+    let folder = Directory(
+        std::env::temp_dir().join(format!("dive-cli-symbolic-constant-{}", std::process::id())),
+    );
+    std::fs::create_dir_all(&folder.0)?;
+    std::fs::write(folder.0.join("Constant.tla"), CONSTANT)?;
+    std::fs::write(
+        folder.0.join("Constant.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    for strategy in ["symbolic", "compiled", "auto"] {
+        for limited in [true, false] {
+            let mut check = Command::new(env!("CARGO_BIN_EXE_dive"));
+            check
+                .current_dir(&folder.0)
+                .args(["check", "Constant.tla", "--strategy", strategy])
+                .args(["--output", "json"])
+                .env("PATH", "/nonexistent")
+                .env_remove("DIVE_COMPAT")
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            if limited {
+                check.args(["--time-limit", "1s"]);
+            }
+            let started = Instant::now();
+            let mut child = check.spawn()?;
+            if !limited {
+                std::thread::sleep(Duration::from_secs(1));
+                assert!(child.try_wait()?.is_none(), "{strategy} ended early");
+                let sent = Command::new("kill")
+                    .args(["-INT", &child.id().to_string()])
+                    .status()?;
+                assert!(sent.success());
+            }
+            while child.try_wait()?.is_none() {
+                if started.elapsed() > Duration::from_secs(30) {
+                    let _ = child.kill();
+                    return Err(format!("{strategy}, limited {limited}: no stop").into());
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let output = child.wait_with_output()?;
+            assert_eq!(output.status.code(), Some(5), "{strategy} {limited}");
+            let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+            assert_eq!(report["verdict"], "stopped", "{strategy}: {report}");
+        }
+    }
+    Ok(())
+}

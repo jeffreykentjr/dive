@@ -810,11 +810,12 @@ signal of the same kind ends the process at once. `options.budget` reports each 
 whether it came from the default, an explicit setting or none. See
 [D-026](../tlc-differences.md#d-026-run-budgets-stop-a-run-with-a-structured-result).
 
-The clock starts after the specification and configuration load. dive polls
-the budget for each initial and expanded state, inside quantifier, `CHOOSE`
-and filter loops, while action composition collects candidates, and during
-graph capture, temporal analysis and counterexample replay. This stops with
-exit 5 although it never produces a successor:
+The clock starts after the specification and configuration load. dive polls the
+budget while it evaluates constants at start-up, for each initial and expanded
+state, inside quantifier, `CHOOSE` and filter loops, while action composition
+collects candidates, and during graph capture, temporal analysis and
+counterexample replay. This stops with exit 5 although it never produces a
+successor:
 
 ```sh
 dive check docs/user/examples/RejectedCandidates.tla --seed 0 --fp 0 --workers 4 --time-limit 100ms --max-memory 1g --output json
@@ -822,9 +823,10 @@ dive check docs/user/examples/RejectedCandidates.tla --seed 0 --fp 0 --workers 4
 
 The phase tells you where the run stopped:
 
-- `check-startup`: during `ASSUME` evaluation, or when the memory limit is
-  already exceeded before binding or once constant evaluation, compilation and
-  the `ASSUME`s finish. No search statistics are reported.
+- `check-startup`: while constant definitions, constant-level invariants and
+  guards, or `ASSUME`s are evaluated before the search, or when the memory
+  limit is already exceeded before binding. Output already printed is kept. No
+  search statistics are reported.
 - `model-binding`: while constants and roles are bound. Output already printed
   is kept, with no search statistics or used workers.
 - `graph-capture`: during temporal capture.

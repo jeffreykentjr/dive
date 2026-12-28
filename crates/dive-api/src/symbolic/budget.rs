@@ -255,6 +255,7 @@ enum Message<T> {
 }
 
 /// What the supervisor stops a check for.
+#[derive(Debug)]
 struct Monitor {
     /// The caller's cancel flag.
     cancel: Option<Arc<AtomicBool>>,
@@ -290,6 +291,26 @@ impl Monitor {
         }
         Ok(())
     }
+}
+
+impl dive_eval::HostControl for Monitor {
+    fn check(&self) -> Result<(), dive_eval::Interrupted> {
+        Monitor::check(self).map_err(|_| dive_eval::Interrupted::new(0))
+    }
+}
+
+/// Stops a binding made before the check with the check's interrupt and time
+/// limit, which counts from this call. `None` without either.
+pub(super) fn startup_control(budget: &Budget) -> Option<Arc<dyn dive_eval::HostControl>> {
+    let monitor = Monitor {
+        cancel: budget.cancel.clone(),
+        deadline: budget
+            .time_limit
+            .and_then(|limit| Instant::now().checked_add(limit)),
+        ceiling: None,
+    };
+    (monitor.cancel.is_some() || monitor.deadline.is_some())
+        .then(|| Arc::new(monitor) as Arc<dyn dive_eval::HostControl>)
 }
 
 /// The memory budget of every strategy that is given none: half of the

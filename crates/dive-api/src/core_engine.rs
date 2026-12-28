@@ -703,6 +703,7 @@ pub(crate) fn handoff<'a>(
             Arc::new(BinderStartup(model.evaluator.clone()))
                 as Arc<dyn dive_core::compile::StartupEvaluator>
         }),
+        startup_control: None,
         assumptions: model.deferred_assumptions.clone(),
         init: action_roles(model, &model.init_actions)?,
         next: action_roles(model, &model.actions)?,
@@ -946,6 +947,9 @@ pub(crate) struct Prepared {
     pub(crate) store: Arc<dive_core::Store>,
     pub(crate) plan: dive_core::Plan,
     pub(crate) compile_time: std::time::Duration,
+    /// The run's stop interrupted an `ASSUME`, so it is not known to hold.
+    /// [`startup_stop`] then stops the run.
+    pub(crate) assumption_interrupted: bool,
 }
 
 /// The byte cap of each worker's memo tables: a sixty-fourth of the run's
@@ -975,16 +979,99 @@ pub(crate) fn prepare(
     core_opts: dive_core::Opts,
     temporal: bool,
 ) -> Result<Prepared, Box<CheckResult>> {
-    prepare_observed(ir, config, options, profile_tlc, core_opts, temporal, None).map_err(|early| {
-        match early {
+    let prepared = prepare_observed(ir, config, options, profile_tlc, core_opts, temporal, None)
+        .map_err(|early| match early {
             Early::Result(r) => r,
+            Early::Stopped(stop) => Box::new(stop.into_result(options, ir)),
             Early::StartupTautology { .. } => Box::new(result(
                 unsupported(crate::core_temporal::STARTUP_TAUTOLOGY),
                 options,
                 ir,
             )),
-        }
-    })
+        })?;
+    if prepared.assumption_interrupted
+        && let Some(verdict) = startup_stop(options)
+    {
+        return Err(Box::new(result(verdict, options, ir)));
+    }
+    Ok(prepared)
+}
+
+/// The run's stop while the binder evaluated: there is no model.
+pub(crate) struct BindingStop {
+    verdict: Verdict,
+    /// The binder's output before the stop.
+    output: Vec<dive_model::Message>,
+    /// The symmetry policy of the temporal properties, when there are any.
+    temporal: Option<dive_model::SymmetryLivenessResolution>,
+}
+
+impl BindingStop {
+    fn into_result(self, options: &CheckOptions, ir: &Ir) -> CheckResult {
+        let mut r = result(self.verdict, options, ir);
+        dive_runtime::messages(&self.output, &mut r);
+        r
+    }
+
+    /// The report of the stop, or of a refusal that holds at any budget.
+    fn into_outcome(
+        self,
+        options: &CheckOptions,
+        ir: &Ir,
+        started: Instant,
+        route: Option<crate::core_temporal::Route>,
+    ) -> CoreOutcome {
+        let refusal = self
+            .temporal
+            .is_some()
+            .then(|| temporal_storage_refusal(options))
+            .flatten();
+        let mut r = match (refusal, self.temporal) {
+            (Some(feature), _) => result(unsupported(feature), options, ir),
+            (None, Some(symmetry)) => {
+                return CoreOutcome::TemporalFailure(Box::new(crate::temporal::core_startup_stop(
+                    self.verdict,
+                    started,
+                    route_checks(route),
+                    symmetry,
+                    self.output,
+                )));
+            }
+            (None, None) => Self {
+                temporal: None,
+                ..self
+            }
+            .into_result(options, ir),
+        };
+        r.elapsed = started.elapsed();
+        CoreOutcome::Checked(Box::new(r))
+    }
+}
+
+/// The periodic checks a temporal route reports.
+fn route_checks(
+    route: Option<crate::core_temporal::Route>,
+) -> Option<dive_liveness::analyze::periodic::Checks> {
+    route.flatten().map(
+        |(schedule, _, _)| dive_liveness::analyze::periodic::Checks {
+            schedule,
+            ..Default::default()
+        },
+    )
+}
+
+/// The storage options a check with temporal properties refuses.
+fn temporal_storage_refusal(options: &CheckOptions) -> Option<&'static str> {
+    if options.store_compact_bytes.is_some() || options.independent_frontier {
+        return Some("Store reclamation with runtime effects or native temporal capture");
+    }
+    (options.frontier_memory_bytes.is_some()
+        || options.frontier_directory.is_some()
+        || options.candidate_memory_bytes.is_some()
+        || options.candidate_directory.is_some()
+        || options.predecessor_memory_bytes.is_some()
+        || options.predecessor_directory.is_some())
+    .then_some("spilled or reclaimed native temporal storage under the core engine")
 }
 
 /// Why start-up ended before the search.
@@ -992,6 +1079,8 @@ pub(crate) enum Early {
     /// The run's result: a refusal, a binding error, a false or failing
     /// ASSUME, or a start-up stop.
     Result(Box<CheckResult>),
+    /// The run's stop interrupted the binder.
+    Stopped(Box<BindingStop>),
     /// TLC's start-up tautology (2253): the normalization of the temporal
     /// properties has no solutions, decided before any ASSUME.
     StartupTautology {
@@ -1057,16 +1146,28 @@ fn prepare_observed(
     // definitions its roles use only as values, once, when it compiles its
     // plan (issue #846). Under `--compat=tlc` the startup evaluation stays
     // the binder's: the names it meets feed TLC's string order.
-    let bound = if profile_tlc {
-        dive_model::bind(Arc::clone(ir), config, &bind_options(&host))
-    } else {
-        dive_model::bind_deferring_constants(Arc::clone(ir), config, &bind_options(&host))
-    };
+    let control = dive_runtime::budget::EvaluationControl::new(
+        &options.budget,
+        dive_runtime::budget::Phase::Startup,
+    )
+    .map_err(|error| early(control_failure(error, options, ir)))?;
+    let bound = dive_model::bind_for_core(
+        Arc::clone(ir),
+        config,
+        &bind_options(&host),
+        !profile_tlc,
+        control.clone(),
+    )
+    .map_err(|failure| {
+        let dive_model::CoreBindFailure { error, temporal } = *failure;
+        binding_end(ir, options, &control, error, temporal)
+    });
     let mut model = match bound {
         Ok(m) => m,
+        Err(Err(end)) => return Err(end),
         // An empty bounded `\A` property is the same start-up tautology,
         // found while the binder splits it (#1789).
-        Err(f)
+        Err(Ok(f))
             if temporal
                 && f.error.code() == Some(dive_model::Ec::TlcLiveFormulaTautology.code()) =>
         {
@@ -1075,7 +1176,7 @@ fn prepare_observed(
                 symmetry_liveness: None,
             });
         }
-        Err(f) => return Err(early(binding_failure(ir, options, &f))),
+        Err(Ok(f)) => return Err(early(binding_failure(ir, options, &f))),
     };
     // On the temporal route the binder still evaluates the start-up
     // definitions the temporal properties and their checking reach
@@ -1157,6 +1258,12 @@ fn prepare_observed(
     // Java overrides TLC loads (the pinned Hanoi `Bits.class`) on it, and
     // the source IR would evaluate the module's TLA+ body instead.
     let bound_ir = Arc::clone(&model.ir);
+    // The run's stop ends the evaluations below: Core's own through
+    // `Handoff::startup_control`, the binder's through this scope. The plan is
+    // still compiled, so that what it refuses at any budget is reported.
+    let controlled = control
+        .enter(&model.evaluator)
+        .map_err(|error| early(control_failure(error, options, ir)))?;
     let compiled = compile_plan(
         &model,
         &bound_ir,
@@ -1180,11 +1287,17 @@ fn prepare_observed(
         Some(a) => model.evaluator.false_assumption(a),
         None => model.check_assumptions_except(proved),
     };
+    drop(controlled);
+    let mut assumption_interrupted = false;
     let assumed = match outcome {
         dive_eval::AssumptionOutcome::AllTrue => None,
         dive_eval::AssumptionOutcome::False {
             property, message, ..
         } => Some(Verdict::AssumptionFalse { property, message }),
+        dive_eval::AssumptionOutcome::Error { error, .. } if control.owns(&error) => {
+            assumption_interrupted = true;
+            None
+        }
         dive_eval::AssumptionOutcome::Error { error, message, .. } => {
             Some(dive_runtime::classify::assumption_error(&error, message))
         }
@@ -1269,7 +1382,54 @@ fn prepare_observed(
         store,
         plan,
         compile_time,
+        assumption_interrupted,
     })
+}
+
+/// The run cannot own the evaluator's control: a bug.
+fn control_failure(
+    error: dive_eval::HostControlConflict,
+    options: &CheckOptions,
+    ir: &Ir,
+) -> CheckResult {
+    result(
+        Verdict::InternalError {
+            message: error.to_string(),
+        },
+        options,
+        ir,
+    )
+}
+
+/// Tells the ordinary failure of a controlled binding, returned as `Ok`, from
+/// the run's stop and the binder's own errors.
+fn binding_end(
+    ir: &Ir,
+    options: &CheckOptions,
+    control: &dive_runtime::budget::EvaluationControl,
+    error: dive_model::ControlledBindError,
+    temporal: Option<dive_model::SymmetryLivenessResolution>,
+) -> Result<Box<dive_model::Failure>, Early> {
+    let message = error.to_string();
+    match error {
+        dive_model::ControlledBindError::Binding(failure) => return Ok(failure),
+        dive_model::ControlledBindError::Interrupted { error, output } => {
+            if let Some(verdict) = control.verdict(&error) {
+                return Err(Early::Stopped(Box::new(BindingStop {
+                    verdict,
+                    output,
+                    temporal,
+                })));
+            }
+        }
+        dive_model::ControlledBindError::EvaluationFailure { .. }
+        | dive_model::ControlledBindError::ControlConflict { .. } => {}
+    }
+    Err(early(result(
+        Verdict::InternalError { message },
+        options,
+        ir,
+    )))
 }
 
 /// The stop of a budget that start-up work (binding, constant folding,
@@ -1311,6 +1471,7 @@ fn compile_plan(
             *value = compact;
         }
     }
+    h.startup_control = Some(search_work_control(&options.budget));
     let store = match store_for(model, core_opts.hashcons, semantics(&options.eval)) {
         Ok(s) => Arc::new(s),
         Err(message) => {
@@ -2015,16 +2176,27 @@ pub(crate) fn check(
         Err(early) => {
             return match early {
                 Early::Result(r) => (finish(*r), run),
+                Early::Stopped(stop) => {
+                    // As below, a distributed run's identity refusals hold at
+                    // any budget.
+                    if let Some((_, config_hash)) = &distributed
+                        && let Err(verdict) = crate::core_worker::identity(
+                            ir,
+                            config,
+                            options,
+                            config_hash,
+                            core_opts,
+                        )
+                    {
+                        return (finish(result(verdict, options, ir)), run);
+                    }
+                    (stop.into_outcome(options, ir, started, route), run)
+                }
                 Early::StartupTautology {
                     output,
                     symmetry_liveness,
                 } => {
-                    let checks = route.flatten().map(|(schedule, _, _)| {
-                        dive_liveness::analyze::periodic::Checks {
-                            schedule,
-                            ..Default::default()
-                        }
-                    });
+                    let checks = route_checks(route);
                     (
                         CoreOutcome::TemporalFailure(Box::new(
                             crate::temporal::core_startup_tautology(
@@ -2059,22 +2231,9 @@ pub(crate) fn check(
         return (finish(result(unsupported(feature), options, ir)), run);
     }
     if !prepared.model.implied_temporals.is_empty()
-        && (options.frontier_memory_bytes.is_some()
-            || options.frontier_directory.is_some()
-            || options.candidate_memory_bytes.is_some()
-            || options.candidate_directory.is_some()
-            || options.store_compact_bytes.is_some()
-            || options.predecessor_memory_bytes.is_some()
-            || options.predecessor_directory.is_some())
+        && let Some(feature) = temporal_storage_refusal(options)
     {
-        return (
-            finish(result(
-                unsupported("spilled or reclaimed native temporal storage under the core engine"),
-                options,
-                ir,
-            )),
-            run,
-        );
+        return (finish(result(unsupported(feature), options, ir)), run);
     }
     if prepared.plan.effects.registers && sample.is_some() {
         return (
@@ -2125,12 +2284,7 @@ pub(crate) fn check(
             return (finish(result(unsupported(feature), options, ir)), run);
         }
         if let Some(verdict) = startup_stop(options) {
-            let checks = route.map(
-                |(schedule, _, _)| dive_liveness::analyze::periodic::Checks {
-                    schedule,
-                    ..Default::default()
-                },
-            );
+            let checks = route_checks(Some(route));
             // The binder's messages, then what Core's start-up printed after
             // them (`Startup::startup` holds both, as plain text).
             let mut output = prepared.model.output.clone();
@@ -2183,6 +2337,7 @@ pub(crate) fn check(
         mut store,
         plan,
         compile_time,
+        assumption_interrupted: _,
     } = prepared;
     // A distributed run's worker identity, and its refusals (state-variable
     // arity, source admission, local Java classes), hold at any budget, so

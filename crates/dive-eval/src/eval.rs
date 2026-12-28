@@ -1502,6 +1502,10 @@ impl Core {
         {
             return Ok(Ev::V(value.clone()));
         }
+        // A recursion can run for long without a loop of its own.
+        if self.ir.def(d).recursive {
+            self.loop_work()?;
+        }
         if let Some(r) = self.startup_call(caller, st, d, args, e) {
             return r;
         }
@@ -3061,6 +3065,9 @@ impl Core {
         let res = if let Some(r) = result {
             r
         } else {
+            if f.rec_slot.is_some() {
+                self.loop_work()?;
+            }
             {
                 let mut env = f.body_env();
                 if f.arity() == 1 {

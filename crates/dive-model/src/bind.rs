@@ -880,6 +880,27 @@ impl<'a> Binder<'a> {
         Ok(())
     }
 
+    /// The bound model, or the failure with the start-up output so far.
+    pub(crate) fn finish(
+        &mut self,
+        result: R<crate::Model>,
+    ) -> Result<crate::Model, crate::ControlledBindError> {
+        self.drain_prints();
+        result.map_err(|error| error.with_output(std::mem::take(&mut self.output)))
+    }
+
+    /// Resolves the configured roles after an interruption of the constant
+    /// definitions, so that the caller knows whether the check has temporal
+    /// properties. The interruption stands, so every evaluation here ends at
+    /// its next checkpoint; what this prints or fails with is dropped.
+    pub(crate) fn resolve_roles_after_stop(&mut self) {
+        self.drain_prints();
+        let printed = self.output.len();
+        let _ = self.process_config();
+        self.drain_prints();
+        self.output.truncate(printed);
+    }
+
     /// `ModuleNode.processConstantDefns`: not for a module that is
     /// instantiated and has parameters.
     pub(crate) fn processes_constant_defns(&self, m: ModuleId) -> bool {

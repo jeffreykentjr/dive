@@ -179,14 +179,18 @@ fn run_member(
         .then(|| scratch.0.join(format!("member-{index}.trace.json")));
     single.trace.clone_from(&trace);
     single.budget.time_limit = remaining(request, started)?;
-    let warnings = match single
-        .revisions
-        .first()
-        .map(|revision| super::startup(revision, request.profile()))
-    {
+    let warnings = match single.revisions.first().map(|revision| {
+        super::startup_for(
+            revision,
+            request.profile(),
+            super::Applies::default(),
+            &single.budget,
+        )
+    }) {
         Some(super::Startup::Warnings(found)) => found,
         _ => Vec::new(),
     };
+    single.budget.time_limit = remaining(request, started)?;
     let mut rows = Vec::new();
     let outcome = super::check(&single, &mut |row| rows.push(row.clone()));
     Ok(match outcome {
