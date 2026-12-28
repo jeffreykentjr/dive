@@ -972,6 +972,9 @@ fn bind(
             dive_model::symmetry::Limits::default(),
         )
         .map_err(|e| rejected(format!("{e:?}")))?;
+    // A reduction can hide a violation of a property from TLC. Its operator
+    // is still evaluated, so that a wrong declaration is an error.
+    let symmetry = symmetry.filter(|_| !applies.drops_symmetry(&cfg));
     if symmetry.as_ref().is_some_and(|p| !p.warnings.is_empty()) {
         return Err(unsupported("symmetry startup warning"));
     }
@@ -1428,6 +1431,9 @@ pub(in crate::symbolic) struct Applies {
     /// `symbolic-path` check within its bound: those check temporal
     /// properties.
     pub(in crate::symbolic) temporal: bool,
+    /// It is `symbolic-path`, which reports no counts that a reduction would
+    /// change: with a property it searches the states without `SYMMETRY`.
+    pub(in crate::symbolic) unreduced: bool,
 }
 
 /// [`export_revision`], for a caller that also [`Applies`] what the engines

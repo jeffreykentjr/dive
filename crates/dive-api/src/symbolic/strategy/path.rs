@@ -414,6 +414,7 @@ fn export(request: &CheckRequest, revision: &Revision) -> Result<BoundInput, Exp
             action_properties: true,
             // One sampled or several enumerated paths are finite.
             temporal: request.simulation_seed.is_none() && request.max_error.is_none(),
+            unreduced: true,
         },
         request.budget.cancel.as_ref(),
     )

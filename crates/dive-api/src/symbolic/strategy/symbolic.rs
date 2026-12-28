@@ -215,6 +215,7 @@ fn bound(
             action_constraints: searches && matches!(request.strategy, Strategy::Symbolic),
             action_properties: searches && matches!(request.strategy, Strategy::Symbolic),
             temporal: searches && matches!(request.strategy, Strategy::Symbolic),
+            unreduced: false,
         },
         request.budget.cancel.as_ref(),
     )

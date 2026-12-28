@@ -268,6 +268,7 @@ fn hide_view_obligation(row: &mut Row) {
 /// counterexample and nothing it checks; the rows hold the states
 /// themselves. `VIEW` makes TLC identify states by less than their values,
 /// and can hide a violation from it; the check visits every state (D-067).
+/// `SYMMETRY` can hide the violation of a property in the same way (D-005).
 /// A file that cannot be read or parsed is reported by the
 /// strategy.
 fn not_applied(request: &CheckRequest) -> Vec<&'static str> {
@@ -285,6 +286,13 @@ fn not_applied(request: &CheckRequest) -> Vec<&'static str> {
     // The TLC profile refuses `VIEW`, so it applies to no row there.
     if request.profile() != Profile::Tlc && configs.iter().any(|config| config.view.is_some()) {
         names.push("VIEW");
+    }
+    // With a property, a path search keeps the states a symmetry folds.
+    let dropped = |config: &dive_config::ModelConfig| {
+        config.symmetry.is_some() && !config.properties.is_empty()
+    };
+    if matches!(request.strategy, Strategy::SymbolicPath { .. }) && configs.iter().any(dropped) {
+        names.push("SYMMETRY");
     }
     names
 }
