@@ -82,15 +82,13 @@ fn missing_categories_and_invalid_flags_never_run_a_spec_host_operation() {
             let output = fixture.run("check", tlc, &args);
             status(&output, 3);
             if categories.is_none() {
-                // Without a grant the model refuses, naming the grant it needs.
+                // The message names what Core does not support. It suggests no
+                // grant, since Core refuses those too.
                 let report = json(&output);
                 assert_eq!(report["verdict"], "unsupported");
-                assert!(
-                    report["message"]
-                        .as_str()
-                        .expect("refusal")
-                        .contains("--allow-io=")
-                );
+                let message = report["message"].as_str().expect("refusal");
+                assert!(message.contains("which Core does not support"), "{message}");
+                assert!(!message.contains("--allow-io"), "{message}");
             } else {
                 // Core implements no external inputs: a grant is refused.
                 assert!(

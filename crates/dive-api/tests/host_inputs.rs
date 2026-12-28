@@ -323,7 +323,7 @@ fn an_unused_actual_startup_denial_cannot_be_swallowed_by_binding() {
         if tlc {
             // TLC's evaluation would have interned the environment's strings.
             assert!(
-                matches!(report.validation,Validation::Unsupported(feature) if feature.contains("--allow-io=env"))
+                matches!(report.validation,Validation::Unsupported(feature) if feature.contains("IOUtils!IOEnv reads environment variables"))
             );
             assert!(transport.is_none());
         } else {

@@ -86,7 +86,10 @@ fn empty_or_unrelated_grants_refuse_before_callbacks_in_both_profiles() {
                 .eval_def(ev.ir().root_def(name).expect("definition"), &St::constant())
                 .expect_err("category refusal");
             assert_eq!(error.class(), ErrorClass::Unsupported);
-            assert!(error.message().contains("--allow-io="), "{error}");
+            assert!(
+                error.message().contains("which Core does not support"),
+                "{error}"
+            );
             assert_eq!(host.hooks.load(Ordering::Relaxed), 0);
             assert_eq!(host.inputs.load(Ordering::Relaxed), 0);
         }

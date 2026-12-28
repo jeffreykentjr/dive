@@ -216,8 +216,14 @@ impl Core {
             return Ok(Ev::V(value));
         }
         if let Some(category) = self.opts.host_access.denied(op) {
+            // Core refuses the grant too, so the message does not suggest it.
+            let access = match category {
+                "env" => "reads environment variables",
+                "exec" => "runs a program",
+                _ => "reads or writes files",
+            };
             let error = EvalError::unsupported(format!(
-                "{} requires explicit --allow-io={category}",
+                "{} {access}, which Core does not support",
                 op.qualified_name()
             ));
             self.remember_input_refusal(&error);
