@@ -134,10 +134,10 @@ fn a_violation_before_the_guard_is_read_is_reported() -> Checked {
     Ok(())
 }
 
-/// A true violation whose replay cannot apply an `EXCEPT` function as an
-/// action is refused by name, and `auto` leaves the answer to Core (#2586).
+/// Replay reads the updated entry of an `EXCEPT` applied as an action, so
+/// every strategy reports the violation, validated (#2586).
 #[test]
-fn an_applied_except_in_the_replay_is_refused_by_name() -> Checked {
+fn an_applied_except_in_the_replay_is_decided() -> Checked {
     for (name, body, deadlock, verdict) in [
         (
             "except-deadlock",
@@ -168,31 +168,17 @@ fn an_applied_except_in_the_replay_is_refused_by_name() -> Checked {
         )?;
         let found = core(&dir.0)?;
         assert_eq!(found["verdict"], verdict, "{found}");
-        assert_eq!(
-            found["counterexample"]["validation"], "undecided",
-            "{found}"
-        );
+        assert_eq!(found["counterexample"]["validation"], "valid", "{found}");
         for compat_tlc in [false, true] {
             for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
                 let mut rows = Vec::new();
                 let request = request(&dir.0, strategy, compat_tlc);
                 let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
                 assert!(
-                    matches!(outcome, Outcome::Done(Status::Unsupported)),
+                    matches!(outcome, Outcome::Done(Status::Violation)),
                     "{name}: {outcome:?} {rows:?}"
                 );
-                let row = rows.pop().ok_or("no row")?;
-                let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
-                for part in ["found a counterexample", "could not confirm"] {
-                    assert!(reason.contains(part), "{name}: {part}: {row:?}");
-                }
             }
-            let request = request(&dir.0, Strategy::auto(1), compat_tlc);
-            let outcome = symbolic::check(&request, &mut |_| ())?;
-            assert!(
-                matches!(outcome, Outcome::UseCore { .. }),
-                "{name}: {outcome:?}"
-            );
         }
     }
     Ok(())

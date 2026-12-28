@@ -2102,8 +2102,10 @@ impl Gen<'_, '_, '_> {
                 } else {
                     // `getFcnContext`: the lambda's body, its parameters bound.
                     let a = self.eval_v(env, arg)?;
-                    let env1 = core.fcn_context(&lf, &a, e)?;
-                    return self.step(lf.body, acts, &env1);
+                    return match core.applied_fcn(&lf, &a, e)? {
+                        Applied::Body(env1) => self.step(lf.body, acts, &env1),
+                        Applied::Value(v) => self.applied_bool(&v, acts, e),
+                    };
                 }
             }
             Ev::V(v) => v,
@@ -2117,15 +2119,21 @@ impl Gen<'_, '_, '_> {
             )));
         };
         let a = self.eval_v(env, arg)?;
-        match core.apply_fcn(&fv, &a)? {
-            Value::Bool(true) => self.cont(acts),
-            Value::Bool(false) => Ok(Flow::Continue),
+        let v = core.apply_fcn(&fv, &a)?;
+        self.applied_bool(&Ev::V(v), acts, e)
+    }
+
+    /// The value of a function applied as an action, read as one Boolean.
+    fn applied_bool(&mut self, v: &Ev, acts: &Acts, e: ExprId) -> Result<Flow> {
+        match v {
+            Ev::V(Value::Bool(true)) => self.cont(acts),
+            Ev::V(Value::Bool(false)) => Ok(Flow::Continue),
             _ => Err(EvalError::coded(
                 Ec::ExpectedExpressionInComputing2,
                 format!(
                     "In computing {}, TLC expected a boolean expression,\nbut didn't find one.\n{}",
                     self.what(),
-                    core.loc(e)
+                    self.core.loc(e)
                 ),
             )),
         }
@@ -2550,9 +2558,9 @@ impl Core {
     /// Conses a `Subst`'s bindings onto the dynamic context, as lazy values
     /// over the outer context (cached or not, as the caller's TLC code does).
     /// `Tool.getFcnContext`: the lambda's context with its parameters bound
-    /// to `arg`, for applying a lazy function as an action. TLC ignores the
-    /// lambda's pending `EXCEPT`s here, so one with any is refused, as is an
-    /// argument TLC would reject (its messages are not reproduced).
+    /// to `arg`, for applying a lazy function as an action, without its
+    /// pending `EXCEPT`s ([`Self::applied_fcn`]). An argument TLC would reject
+    /// is refused (its messages are not reproduced).
     pub(crate) fn fcn_context(
         self: &Arc<Self>,
         f: &Arc<crate::lazy::LazyFcn>,
@@ -2565,9 +2573,6 @@ impl Core {
                 self.loc(e)
             )))
         };
-        if !f.excepts.is_empty() {
-            return refuse("with EXCEPTs pending");
-        }
         let mut env = f.body_env();
         if f.bounds.len() == 1 {
             let b = &f.bounds[0];
@@ -2622,6 +2627,43 @@ impl Core {
         Ok(env)
     }
 
+    /// What applying `f` to `arg` as an action reads. TLC ignores the pending
+    /// `EXCEPT`s here (D-080): an update of the applied entry gives its value,
+    /// and any other leaves the original body. The entry must be in the
+    /// domain, which an `EXCEPT` does not extend.
+    fn applied_fcn(
+        self: &Arc<Self>,
+        f: &Arc<crate::lazy::LazyFcn>,
+        arg: &Value,
+        e: ExprId,
+    ) -> Result<Applied> {
+        let mut env = self.fcn_context(f, arg, e)?;
+        // Updates inside the entry, newest first.
+        let mut inside = Vec::new();
+        let mut updated = None;
+        for ex in f.excepts.iter().rev() {
+            if dive_value::tlc::equals(ex.current(), arg, self.ctx)? {
+                if ex.is_last() {
+                    updated = Some(ex.value.clone());
+                    break;
+                }
+                inside.push(ex.advanced());
+            }
+        }
+        let mut value = match updated {
+            Some(value) => value,
+            None if inside.is_empty() => return Ok(Applied::Body(env)),
+            None => {
+                let _g = self.enter(f.node)?;
+                self.eval(&mut env, &f.st, f.body)?
+            }
+        };
+        for ex in inside.iter().rev() {
+            value = self.take_except_ev(value, &ex.path[ex.idx..], ex.value.clone())?;
+        }
+        Ok(Applied::Value(value))
+    }
+
     /// TLC's `toString` of a value in a message.
     pub(crate) fn ev_string(self: &Arc<Self>, v: &Ev) -> String {
         match v {
@@ -2660,6 +2702,14 @@ impl Core {
 
 /// The most nested calls of a definition on the splitter's Rust stack.
 const MAX_SELF_INLINES: usize = 256;
+
+/// What applying a lazy function as an action reads.
+enum Applied {
+    /// The constructor's body, with its parameters bound.
+    Body(Env),
+    /// The value an `EXCEPT` gives the applied entry.
+    Value(Ev),
+}
 
 /// Why a subtree could not be split.
 enum Split1 {
@@ -3266,6 +3316,27 @@ impl Enab {
         self.core.loc(e)
     }
 
+    /// The value of a function applied as an action, read as one Boolean.
+    fn applied_bool(
+        &self,
+        v: &Ev,
+        acts: &Acts,
+        s1: EnabledState,
+        e: ExprId,
+    ) -> Result<Option<EnabledState>> {
+        match v {
+            Ev::V(Value::Bool(true)) => self.cont(acts, s1),
+            Ev::V(Value::Bool(false)) => Ok(None),
+            _ => Err(EvalError::coded(
+                Ec::ExpectedExpressionInComputing2,
+                format!(
+                    "In computing ENABLED, TLC expected a boolean expression,\nbut didn't find one.\n{}",
+                    self.loc(e)
+                ),
+            )),
+        }
+    }
+
     /// `enabled(acts, s0, s1)`.
     fn cont(&self, acts: &Acts, s1: EnabledState) -> Result<Option<EnabledState>> {
         let Some(item) = acts else {
@@ -3633,8 +3704,12 @@ impl Enab {
                             v
                         } else {
                             let a = core.force_fcn(self.eval(env, &s1, *arg)?)?;
-                            let env1 = core.fcn_context(&lf, &a, e)?;
-                            return self.enabled(lf.body, acts, &self.captured(&env1), s1);
+                            match core.applied_fcn(&lf, &a, e)? {
+                                Applied::Body(env1) => {
+                                    return self.enabled(lf.body, acts, &self.captured(&env1), s1);
+                                }
+                                Applied::Value(v) => return self.applied_bool(&v, acts, s1, e),
+                            }
                         }
                     }
                     Ev::V(v) => v,
@@ -3647,17 +3722,8 @@ impl Enab {
                     )));
                 };
                 let a = core.force_fcn(self.eval(env, &s1, *arg)?)?;
-                match core.apply_fcn(&fv, &a)? {
-                    Value::Bool(true) => self.cont(acts, s1),
-                    Value::Bool(false) => Ok(None),
-                    _ => Err(EvalError::coded(
-                        Ec::ExpectedExpressionInComputing2,
-                        format!(
-                            "In computing ENABLED, TLC expected a boolean expression,\nbut didn't find one.\n{}",
-                            self.loc(e)
-                        ),
-                    )),
-                }
+                let v = core.apply_fcn(&fv, &a)?;
+                self.applied_bool(&Ev::V(v), acts, s1, e)
             }
             Expr::If { cond, then, other } => match self.eval(env, &s1, *cond)? {
                 Ev::V(Value::Bool(b)) => {

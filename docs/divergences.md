@@ -2412,7 +2412,8 @@ TLC keeps `[f EXCEPT ![i] = v]` as the unbuilt `f` with a pending update. When
 it enumerates the body as an action it does not apply the update
 (`Tool.getFcnContext`), so `[[k \in {1, 2} |-> TRUE] EXCEPT ![1] = FALSE][1]`
 holds there and is `FALSE` everywhere else. TLC can then reach states that the
-specification does not allow. Core reads the updated entry in both profiles.
+specification does not allow. Core and trace replay read the updated entry in
+both profiles.
 
 | Model | TLC generated | Core generated | Distinct | Depth |
 |---|---:|---:|---:|---:|
@@ -2421,7 +2422,8 @@ specification does not allow. Core reads the updated entry in both profiles.
 The registered model reaches the same states through its other disjunct.
 Without that disjunct TLC finds 2 distinct states and Core 1. An update of
 another index changes nothing: both enumerate the body. Tests:
-`crates/dive-api/tests/core_selected_function.rs`. See
+`crates/dive-api/tests/core_selected_function.rs`,
+`crates/dive-trace/tests/applied_except.rs`. See
 [the user explanation](tlc-differences.md#d-080-except-of-a-function-applied-as-an-action).
 
 ## D-081 Primed arguments under ENABLED in a renamed instance
