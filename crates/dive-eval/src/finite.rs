@@ -1,7 +1,7 @@
 //! Source projection of `SelectSeq` callbacks for the liveness planner and the
 //! trace validator's temporal lowering. Nothing here evaluates a callback.
 
-use crate::{ConstBinding, EvalError, Evaluator, Scope, SlotView, St};
+use crate::{ConstBinding, EvalError, Evaluator, Scope, SlotView, St, SubstitutedCall};
 use dive_ir::{Arg, BuiltinOp, ConstId, DefScope, Effects, Expr, ExprId, Level, OpRef, StdOp};
 
 impl Evaluator {
@@ -28,7 +28,9 @@ impl Evaluator {
 
     /// Projects the collection and unary callback bodies of `SelectSeq` or
     /// `Quantify` for temporal predicate analysis. The caller checks the
-    /// returned bodies in their captured lexical scopes.
+    /// returned bodies in their captured lexical scopes. A callback may read
+    /// the successor state: the call is then an action, and the caller finds
+    /// so from the bodies' levels.
     ///
     /// # Errors
     /// Returns an error if the binding is opaque or analysis exhausts its budget.
@@ -70,6 +72,7 @@ impl Evaluator {
             visits: 0,
             configured_depth: 0,
             query_allowed: true,
+            primed_allowed: quantify,
         };
         let result = guard.callback_sources(&bodies, 0);
         *work = initial.saturating_sub(guard.visits);
@@ -166,6 +169,9 @@ struct Guard<'a> {
     visits: usize,
     configured_depth: usize,
     query_allowed: bool,
+    /// Whether a callback may read the successor state. The caller then
+    /// takes the call for an action.
+    primed_allowed: bool,
 }
 
 /// A successful-result kind, independent of effects, validity or finiteness.
@@ -812,20 +818,22 @@ impl Guard<'_> {
                 "ENABLED outside the Boolean spine or under priming",
             ));
         }
-        if matches!(
-            node.expr,
-            Expr::Prime(_)
-                | Expr::Var { primed: true, .. }
-                | Expr::SubstRef { primed: true, .. }
-                | Expr::Builtin {
-                    op: BuiltinOp::Prime,
-                    ..
-                }
-                | Expr::Apply {
-                    callee: OpRef::Builtin(BuiltinOp::Prime),
-                    ..
-                }
-        ) {
+        if !self.primed_allowed
+            && matches!(
+                node.expr,
+                Expr::Prime(_)
+                    | Expr::Var { primed: true, .. }
+                    | Expr::SubstRef { primed: true, .. }
+                    | Expr::Builtin {
+                        op: BuiltinOp::Prime,
+                        ..
+                    }
+                    | Expr::Apply {
+                        callee: OpRef::Builtin(BuiltinOp::Prime),
+                        ..
+                    }
+            )
+        {
             return Err(EvalError::unsupported(
                 "SelectSeq primed callback outside a query",
             ));
@@ -942,8 +950,8 @@ impl Guard<'_> {
                     _ => Err(EvalError::unsupported("opaque finite binding context")),
                 };
             }
-            Expr::SubstRef { decl, .. } => {
-                return match ev.scope_substitution(scope, *decl, &St::constant(), false)? {
+            Expr::SubstRef { decl, primed } => {
+                return match ev.scope_substitution(scope, *decl, &St::constant(), *primed)? {
                     Some(SlotView::Value(value)) => self.native_storage(None, Some(&value)),
                     Some(SlotView::Lazy(body, sc)) => self.walk(&sc, body, depth + 1),
                     Some(SlotView::AnalysisBound | SlotView::AnalysisConstant) => Ok(()),
@@ -988,6 +996,30 @@ impl Guard<'_> {
             _ => None,
         };
         if let Some((op, args)) = call {
+            let op = match op {
+                OpRef::Subst(decl) => match ev.scope_substituted_call(scope, decl, args)? {
+                    SubstitutedCall::Standard(op) => OpRef::Std(op),
+                    SubstitutedCall::Builtin(op) => OpRef::Builtin(op),
+                    SubstitutedCall::Constant(constant) => OpRef::Const(constant),
+                    SubstitutedCall::Recursive(_) => {
+                        for arg in args {
+                            if let Arg::Expr { expr, .. } = arg {
+                                self.walk_data(scope, *expr, depth + 1)?;
+                            }
+                        }
+                        return Ok(());
+                    }
+                    SubstitutedCall::Definition(def, called) => {
+                        for arg in args {
+                            if let Arg::Expr { expr, .. } = arg {
+                                self.walk_data(scope, *expr, depth + 1)?;
+                            }
+                        }
+                        return self.walk_data(&called, ev.ir().def(def).body, depth + 1);
+                    }
+                },
+                op => op,
+            };
             let standard = match op {
                 OpRef::Def(source) => {
                     let d = ev.redirected(source);
@@ -1082,9 +1114,6 @@ impl Guard<'_> {
                 OpRef::Const(constant) => {
                     let (def, called) = self.configured_call(scope, constant, args, depth + 1)?;
                     return self.walk_data(&called, ev.ir().def(def).body, depth + 1);
-                }
-                OpRef::Subst(_) => {
-                    return Err(EvalError::unsupported("dynamic finite binding operator"));
                 }
                 _ => None,
             };
@@ -1210,6 +1239,7 @@ mod result_kind_tests {
             visits: 0,
             configured_depth: 0,
             query_allowed: false,
+            primed_allowed: false,
         }
     }
 

@@ -87,7 +87,7 @@ pub enum Arg {
 
 /// SANY's built-in operators that are not language constructs of their own,
 /// and every built-in that can be passed as an operator argument.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[allow(missing_docs, reason = "each variant is named after the operator")]
 pub enum BuiltinOp {
     /// `=`

@@ -5,7 +5,9 @@
 //! source expression; callers must not remove a model's liveness refusal merely
 //! because an individual predicate lowers successfully.
 
-use dive_eval::{ConstBinding, Ec, ErrorClass, EvalError, Scope, SlotView, St, StateRef};
+use dive_eval::{
+    ConstBinding, Ec, ErrorClass, EvalError, Scope, SlotView, St, StateRef, SubstitutedCall,
+};
 use dive_ir::{
     Arg, ConstId, DefId, DefScope, Effects, Expr, ExprId, JunctionKind, Level, OpRef, Origin,
     QuantKind, StdOp,
@@ -52,6 +54,14 @@ pub(crate) enum AtomError {
     Core(EvalError),
     NonBoolean(EvalError),
 }
+/// The expression actuals of a call.
+fn actuals(args: &[Arg]) -> impl Iterator<Item = ExprId> + '_ {
+    args.iter().filter_map(|arg| match arg {
+        Arg::Expr { expr, .. } => Some(*expr),
+        Arg::Op { .. } => None,
+    })
+}
+
 impl AtomError {
     pub(crate) fn class(&self) -> ErrorClass {
         match self {
@@ -697,6 +707,20 @@ impl Lower<'_> {
         Ok((def, called))
     }
 
+    /// What a call of an operator an instance substitutes applies.
+    fn substituted_call(
+        &self,
+        expr: ExprId,
+        scope: &Scope,
+        decl: dive_ir::DeclId,
+        args: &[Arg],
+    ) -> Result<SubstitutedCall, PlanningError> {
+        self.model
+            .evaluator
+            .scope_substituted_call(scope, decl, args)
+            .map_err(|e| self.refused_evaluation(expr, e, ""))
+    }
+
     fn operator_context(
         &mut self,
         expr: ExprId,
@@ -940,6 +964,23 @@ impl Lower<'_> {
                         self.operator_context(e, op, &sc, depth + 1)?;
                     }
                 }
+                let op = match op {
+                    OpRef::Subst(decl) => match self.substituted_call(e, &sc, decl, args)? {
+                        SubstitutedCall::Standard(op) => OpRef::Std(op),
+                        SubstitutedCall::Builtin(op) => OpRef::Builtin(op),
+                        SubstitutedCall::Constant(constant) => OpRef::Const(constant),
+                        SubstitutedCall::Recursive(_) => {
+                            todo.extend(actuals(args).map(|arg| (arg, sc.clone(), depth + 1)));
+                            continue;
+                        }
+                        SubstitutedCall::Definition(def, called) => {
+                            todo.extend(actuals(args).map(|arg| (arg, sc.clone(), depth + 1)));
+                            todo.push((ir.def(def).body, called, depth + 1));
+                            continue;
+                        }
+                    },
+                    op => op,
+                };
                 match op {
                     OpRef::Param(local) => {
                         if self
@@ -1105,6 +1146,35 @@ impl Lower<'_> {
                 return self.scoped_level_mode(ir.def(def).body, &called, depth + 1, query_state);
             }
             Expr::Apply {
+                callee: OpRef::Subst(decl),
+                args,
+            } => {
+                let (def, called) = match self.substituted_call(expr, scope, *decl, args)? {
+                    call @ (SubstitutedCall::Standard(_)
+                    | SubstitutedCall::Builtin(_)
+                    | SubstitutedCall::Recursive(_)) => {
+                        let mut level = match call {
+                            SubstitutedCall::Recursive(level) => level,
+                            _ => Level::Constant,
+                        };
+                        for arg in actuals(args) {
+                            level = level.max(self.scoped_level_mode(
+                                arg,
+                                scope,
+                                depth + 1,
+                                query_state,
+                            )?);
+                        }
+                        return Ok(level);
+                    }
+                    SubstitutedCall::Constant(constant) => {
+                        self.configured_call(expr, scope, constant, args, depth + 1)?
+                    }
+                    SubstitutedCall::Definition(def, called) => (def, called),
+                };
+                return self.scoped_level_mode(ir.def(def).body, &called, depth + 1, query_state);
+            }
+            Expr::Apply {
                 callee: OpRef::Param(local),
                 args,
             } => {
@@ -1244,8 +1314,8 @@ impl Lower<'_> {
                 for (body, captured) in bodies {
                     let callback_level =
                         self.scoped_level_mode(body, &captured, depth + 1, query_state)?;
-                    if callback_level > Level::State {
-                        return Err(self.refused(expr, "SelectSeq action/temporal callback"));
+                    if callback_level > Level::Action {
+                        return Err(self.refused(expr, "SelectSeq temporal callback"));
                     }
                     level = level.max(callback_level);
                 }
@@ -1633,6 +1703,31 @@ impl Lower<'_> {
                 _ => None,
             };
             if let Some((op, args)) = call {
+                let op = match op {
+                    OpRef::Subst(decl) => match self.substituted_call(e, &scope, decl, args)? {
+                        SubstitutedCall::Standard(op) => OpRef::Std(op),
+                        SubstitutedCall::Builtin(op) => OpRef::Builtin(op),
+                        SubstitutedCall::Constant(constant) => OpRef::Const(constant),
+                        SubstitutedCall::Recursive(_) => {
+                            todo.extend(
+                                actuals(args).map(|arg| {
+                                    (arg, scope.clone(), depth + 1, false, inside_query)
+                                }),
+                            );
+                            continue;
+                        }
+                        SubstitutedCall::Definition(def, called) => {
+                            todo.extend(
+                                actuals(args).map(|arg| {
+                                    (arg, scope.clone(), depth + 1, false, inside_query)
+                                }),
+                            );
+                            todo.push((ir.def(def).body, called, depth + 1, false, inside_query));
+                            continue;
+                        }
+                    },
+                    op => op,
+                };
                 let standard = match op.clone() {
                     OpRef::Std(s) => Some(s),
                     OpRef::Def(d) => {
@@ -1716,9 +1811,6 @@ impl Lower<'_> {
                         todo.push((ir.def(def).body, called, depth + 1, false, inside_query));
                         continue;
                     }
-                    OpRef::Subst(_) => {
-                        return Err(self.refused(e, "dynamically bound predicate operator"));
-                    }
                     _ => None,
                 };
                 if standard == Some(StdOp::TlcTLCGet) {
@@ -1740,7 +1832,7 @@ impl Lower<'_> {
                     for (body, captured) in bodies {
                         // Each original captured body is checked for its actual
                         // level and queued for the ordinary pure-source walk.
-                        if self.scoped_level(body, &captured, depth + 1)? > Level::State {
+                        if self.scoped_level(body, &captured, depth + 1)? > Level::Action {
                             return Err(self.refused(e, "SelectSeq callback context/level"));
                         }
                         todo.push((body, captured, depth + 1, false, inside_query));

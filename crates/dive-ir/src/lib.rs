@@ -1126,12 +1126,21 @@ impl Ir {
 
     /// A copy in which each application of a constant operator `c` names
     /// the definition `to` the configuration replaces it with (`c <- to`),
-    /// also where the operator is passed as an argument.
+    /// also where the operator is passed as an argument or to an instance.
     #[must_use]
     pub fn with_constant_operators(&self, replacements: &[(ConstId, DefId)]) -> Self {
         let mut out = self.clone();
         for &(c, to) in replacements {
             for node in &mut out.exprs {
+                if let Expr::Subst { bindings, .. } = &mut node.expr {
+                    for binding in bindings.iter_mut() {
+                        if let Arg::Op { op, .. } = &mut binding.value
+                            && *op == OpRef::Const(c)
+                        {
+                            *op = OpRef::Def(to);
+                        }
+                    }
+                }
                 let Expr::Apply { callee, args } = &mut node.expr else {
                     continue;
                 };

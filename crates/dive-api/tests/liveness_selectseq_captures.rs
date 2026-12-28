@@ -47,9 +47,7 @@ fn complete_primary_selection_preserves_counts_truth_and_fresh_replay() {
             let what = format!("{name}/tlc={tlc}: {json}");
             if matches!(
                 name,
-                "empty_effect_capture_holds"
-                    | "configured_action_capture_holds"
-                    | "unused_effect_actual_holds"
+                "empty_effect_capture_holds" | "unused_effect_actual_holds"
             ) {
                 refused::assert_refused(
                     &json,

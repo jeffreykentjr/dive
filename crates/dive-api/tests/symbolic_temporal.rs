@@ -558,11 +558,10 @@ fn a_violation_replay_cannot_decide_is_refused_by_name() {
 
 /// Definitions the cfg replaces, in the action or the initial predicate. TLC
 /// reports each violation. The validator replays one beside a configured
-/// definition that recurs through itself (#2556). It refuses a replaced
-/// standard operator passed to an instance, which may not end as an internal
-/// error.
+/// definition that recurs through itself (#2556), and beside a replaced
+/// standard operator passed to an instance (#2557).
 #[test]
-fn a_violation_beside_a_replaced_definition_is_replayed_or_refused_by_name() {
+fn a_violation_beside_a_replaced_definition_is_replayed() {
     let directory =
         std::env::temp_dir().join(format!("dive-replaced-temporal-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
@@ -576,11 +575,11 @@ fn a_violation_beside_a_replaced_definition_is_replayed_or_refused_by_name() {
                      VARIABLE x\nInit == x = 0\nNext == x < Op(1) /\\ x' = x + 1\n";
     let passed = "Given == INSTANCE Given WITH F <- Len\nReplacement(q) == 7\n\
                   VARIABLE x\nInit == x = Given!Value\nNext == x' = x\n";
-    for (replaced, body, goal, holds) in [
-        ("Op", recurring, "x < 5", true),
-        ("Op", recurring, "x = 5", false),
-        ("Len", passed, "x = 7", true),
-        ("Len", passed, "x = 5", false),
+    for (replaced, body, goal, expected) in [
+        ("Op", recurring, "x < 5", Status::Success),
+        ("Op", recurring, "x = 5", Status::Violation),
+        ("Len", passed, "x = 7", Status::Success),
+        ("Len", passed, "x = 5", Status::Violation),
     ] {
         std::fs::write(
             directory.join("Replaced.tla"),
@@ -608,13 +607,6 @@ fn a_violation_beside_a_replaced_definition_is_replayed_or_refused_by_name() {
             let mut rows = Vec::new();
             let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
             let row = rows.pop().unwrap();
-            let expected = if holds {
-                Status::Success
-            } else if replaced == "Op" {
-                Status::Violation
-            } else {
-                Status::Unsupported
-            };
             assert_eq!(
                 outcome,
                 Outcome::Done(expected),
@@ -626,14 +618,6 @@ fn a_violation_beside_a_replaced_definition_is_replayed_or_refused_by_name() {
                     Some(&Json::Bool(true)),
                     "{row:?}"
                 );
-            }
-            if expected == Status::Unsupported {
-                let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
-                assert!(
-                    reason.starts_with("the search found a counterexample to Prop"),
-                    "{replaced} {compat_tlc} {row:?}"
-                );
-                assert!(row.get("trace").is_none(), "{row:?}");
             }
         }
     }

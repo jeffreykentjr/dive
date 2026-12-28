@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use dive_ir::{Arg, DefId, DefScope, Expr, ExprId, LocalRef, OpRef, Pass, Slot};
+use dive_ir::{Arg, ConstId, DefId, DefScope, Expr, ExprId, LocalRef, OpRef, Pass, Slot};
 use dive_value::Value;
 
 use crate::Evaluator;
@@ -164,6 +164,41 @@ pub enum SlotView {
     Other,
 }
 
+/// Whether a built-in operator is a function of its operands' values: neither
+/// an action nor a temporal operator.
+fn on_values(op: dive_ir::BuiltinOp) -> bool {
+    use dive_ir::BuiltinOp;
+    !matches!(
+        op,
+        BuiltinOp::Prime
+            | BuiltinOp::Enabled
+            | BuiltinOp::Unchanged
+            | BuiltinOp::Cdot
+            | BuiltinOp::Always
+            | BuiltinOp::Eventually
+            | BuiltinOp::LeadsTo
+            | BuiltinOp::WhilePlus
+    )
+}
+
+/// What a call of an operator declared by an instantiated module applies.
+#[derive(Clone, Debug)]
+pub enum SubstitutedCall {
+    /// A pure standard operator that no configuration replaces.
+    Standard(dive_ir::StdOp),
+    /// A built-in operator of the constant level, such as `\cup`.
+    Builtin(dive_ir::BuiltinOp),
+    /// No substitution is in force: the constant the module declares.
+    Constant(ConstId),
+    /// A recursive definition that is a function of the state and reads no
+    /// substitution ([`Evaluator::recursive_leaf`]), with its own level: only
+    /// the actuals carry the caller's context.
+    Recursive(dive_ir::Level),
+    /// A user definition or `LAMBDA`, with the scope of its body, in which
+    /// each actual is bound lazily.
+    Definition(DefId, Scope),
+}
+
 impl Evaluator {
     /// The exact origin of a closed filter allocated by this evaluator
     /// during action splitting. An empty frame of the returned definition
@@ -295,6 +330,10 @@ impl Evaluator {
                 };
                 (**value).clone()
             }
+            OpRef::Subst(_) => match self.substituted_operator(scope, operator)? {
+                Some(value) => value,
+                None => return Ok(None),
+            },
             _ => return Ok(None),
         };
         self.operator_value_analysis(scope, value)
@@ -339,9 +378,214 @@ impl Evaluator {
                 };
                 (**value).clone()
             }
+            OpRef::Subst(_) => match self.substituted_operator(scope, operator)? {
+                Some(value) => value,
+                None => return Ok(None),
+            },
             _ => return Ok(None),
         };
         self.native_operator_value(&value, work)
+    }
+
+    /// The operator an instance substitutes for a declared one, if any.
+    fn substituted_operator(
+        &self,
+        scope: &Scope,
+        operator: &OpRef,
+    ) -> Result<Option<crate::env::OpVal>> {
+        let OpRef::Subst(decl) = operator else {
+            return Ok(None);
+        };
+        if self.core.ir.decls().get(decl.index()).is_none() {
+            return Err(crate::ContextError::new(
+                crate::ContextErrorKind::UnknownId,
+                "substitution declaration",
+            )
+            .into());
+        }
+        Ok(match scope.env.dynamic.lookup(*decl) {
+            Some(Sv::Op(value)) => Some((**value).clone()),
+            _ => None,
+        })
+    }
+
+    /// What `decl(args)` applies in `scope`, inside the instance that
+    /// substitutes an operator for `decl`.
+    ///
+    /// Reads binding metadata only and evaluates nothing. A caller that
+    /// proves something of the call must still inspect each actual, and the
+    /// returned body in the returned scope.
+    ///
+    /// # Errors
+    /// A foreign scope, an unknown declaration or a wrong argument count. A
+    /// named refusal for an operator whose effects this cannot see through:
+    /// a recursive definition, one replaced by a value, an action, temporal
+    /// or impure operator, and one that reads the checker's own state.
+    pub fn scope_substituted_call(
+        &self,
+        scope: &Scope,
+        decl: dive_ir::DeclId,
+        args: &[Arg],
+    ) -> Result<SubstitutedCall> {
+        self.validate_scope(scope)?;
+        let declaration = self.core.ir.decls().get(decl.index()).ok_or_else(|| {
+            crate::ContextError::new(
+                crate::ContextErrorKind::UnknownId,
+                "substitution declaration",
+            )
+        })?;
+        if declaration.arity as usize != args.len()
+            || args.iter().any(|arg| matches!(arg, Arg::Op { .. }))
+        {
+            return Err(crate::ContextError::new(
+                crate::ContextErrorKind::Arity,
+                "substituted operator arguments",
+            )
+            .into());
+        }
+        let refused = |what: &str| {
+            Err(EvalError::unsupported(format!(
+                "{what} substituted for the operator {}",
+                declaration.name
+            )))
+        };
+        let value = match scope.env.dynamic.lookup(decl) {
+            Some(Sv::Op(value)) => (**value).clone(),
+            None => {
+                return declaration.constant.map_or_else(
+                    || refused("an unbound operator"),
+                    |constant| Ok(SubstitutedCall::Constant(constant)),
+                );
+            }
+            Some(_) => return refused("an expression"),
+        };
+        let native = match &value {
+            crate::env::OpVal::Std(op) => Some(*op),
+            crate::env::OpVal::Def { def, .. } => self.admit_def(*def)?.std,
+            _ => None,
+        };
+        let (def, parent, dynamic) = match (native, value) {
+            (_, crate::env::OpVal::Def { def, .. }) if self.is_value_override(def) => {
+                return refused("a definition with a configured value");
+            }
+            (Some(op), _) => {
+                // A replaced standard operator applies its replacement.
+                let Some(&target) = self.core.std_redirects.get(&op) else {
+                    return if op.impure() || op.support() != dive_ir::StdSupport::Core {
+                        refused(&op.qualified_name())
+                    } else {
+                        Ok(SubstitutedCall::Standard(op))
+                    };
+                };
+                (target, None, None)
+            }
+            (
+                None,
+                crate::env::OpVal::Def {
+                    def,
+                    parent,
+                    dynamic,
+                },
+            ) => (def, parent, dynamic),
+            (None, crate::env::OpVal::Builtin(op)) => {
+                return if on_values(op) {
+                    Ok(SubstitutedCall::Builtin(op))
+                } else {
+                    refused(op.sany_name())
+                };
+            }
+            (None, crate::env::OpVal::Const(constant)) => {
+                return Ok(SubstitutedCall::Constant(constant));
+            }
+            (None, _) => return refused("an unbound operator"),
+        };
+        self.substituted_definition(scope, &declaration.name, (def, parent, dynamic), args)
+    }
+
+    /// [`Self::scope_substituted_call`] of a definition, captured with the
+    /// frame around it and its substitutions.
+    fn substituted_definition(
+        &self,
+        scope: &Scope,
+        name: &str,
+        (def, parent, dynamic): (
+            DefId,
+            Option<Arc<crate::env::Frame>>,
+            Option<crate::env::Dyn>,
+        ),
+        args: &[Arg],
+    ) -> Result<SubstitutedCall> {
+        let refused = |what: &str| {
+            Err(EvalError::unsupported(format!(
+                "{what} substituted for the operator {name}"
+            )))
+        };
+        let target = self.admit_def(def)?;
+        if target.std.is_some() || self.is_value_override(def) {
+            return refused("a replaced standard operator");
+        }
+        if target.recursive {
+            return if self.recursive_leaf(def) {
+                Ok(SubstitutedCall::Recursive(target.level))
+            } else {
+                refused("a recursive operator that is not a function of the state")
+            };
+        }
+        if self
+            .core
+            .ir
+            .node(target.body)
+            .effects
+            .contains(dive_ir::Effects::USES_ENABLED)
+        {
+            return refused("an operator that reads ENABLED");
+        }
+        self.admit_args(scope, def, args)?;
+        Ok(SubstitutedCall::Definition(
+            def,
+            self.operator_scope(scope, def, parent, dynamic, args)?,
+        ))
+    }
+
+    /// The scope of an operator value's body, applied to `args`.
+    fn operator_scope(
+        &self,
+        scope: &Scope,
+        def: DefId,
+        parent: Option<Arc<crate::env::Frame>>,
+        dynamic: Option<crate::env::Dyn>,
+        args: &[Arg],
+    ) -> Result<Scope> {
+        let core = &self.core;
+        let d = core.ir.def(def);
+        let parent = match d.scope {
+            DefScope::Local { .. } | DefScope::Inline { .. } => parent,
+            _ => None,
+        };
+        let mut callee = Env::new(
+            def,
+            d.depth,
+            d.frame.len(),
+            parent,
+            dynamic.map_or_else(
+                || scope.env.dynamic.clone(),
+                |passed| core.op_dynamic(&St::default(), &scope.env.dynamic, &passed),
+            ),
+        );
+        for (i, a) in args.iter().enumerate() {
+            let sv = match a {
+                Arg::Expr { expr, .. } => Sv::Thunk(Thunk::new(*expr, scope.env.clone(), true)),
+                Arg::Op { op, .. } => Sv::op(core.op_argument(&scope.env, op)?),
+            };
+            callee.bind(i, sv);
+        }
+        Ok(Scope {
+            owner: core.ir.clone(),
+            names: core.names.clone(),
+            context: Arc::downgrade(core),
+            env: callee,
+            wrapper: scope.wrapper,
+        })
     }
 
     /// A standard integer comparison captured in a split operator slot.
@@ -654,16 +898,14 @@ impl Evaluator {
                             },
                         )
                     }
+                    // It has no body and captures nothing. The actuals of its
+                    // calls still require independent proof.
+                    Sv::Op(operator) if self.closed_operator(operator) => continue,
                     Sv::Op(operator) => {
                         if selectseq
                             && !matches!(&**operator, crate::env::OpVal::Def { dynamic: None, .. })
                         {
                             return Ok(None);
-                        }
-                        if !selectseq && self.native_operator_value(operator, work)?.is_some() {
-                            // The whitelist has no lexical body/captured callback.
-                            // Actual arguments still require independent proof.
-                            continue;
                         }
                         let resolved = if selectseq {
                             self.selectseq_value_analysis(&context_scope, *operator.clone(), work)?
@@ -685,6 +927,27 @@ impl Evaluator {
             }
         }
         Ok(Some(captures))
+    }
+
+    /// Whether an operator value is a pure operator of the language or the
+    /// standard modules, unreplaced: it has no body and captures nothing.
+    fn closed_operator(&self, value: &crate::env::OpVal) -> bool {
+        let standard = match value {
+            crate::env::OpVal::Std(op) => Some(*op),
+            crate::env::OpVal::Def {
+                def,
+                parent: None,
+                dynamic: None,
+            } if !self.is_value_override(*def) => self.core.ir.def(*def).std,
+            crate::env::OpVal::Builtin(op) => return on_values(*op),
+            _ => None,
+        };
+        standard.is_some_and(|op| {
+            !op.impure()
+                && !op.creates_runtime_names()
+                && op.support() == dive_ir::StdSupport::Core
+                && !self.core.std_redirects.contains_key(&op)
+        })
     }
 
     fn operator_capture_step(work: &mut usize) -> Result<()> {
@@ -776,40 +1039,10 @@ impl Evaluator {
         if args.len() != d.params.len() || core.ir.def(def).std.is_some() {
             return None;
         }
-        let parent = match d.scope {
-            DefScope::Local { .. } | DefScope::Inline { .. } => parent.clone(),
-            _ => None,
-        };
-        let mut callee = Env::new(
-            def,
-            d.depth,
-            d.frame.len(),
-            parent,
-            dynamic.as_ref().map_or_else(
-                || scope.env.dynamic.clone(),
-                |passed| core.op_dynamic(&St::default(), &scope.env.dynamic, passed),
-            ),
-        );
-        for (i, a) in args.iter().enumerate() {
-            let sv = match a {
-                Arg::Expr { expr, .. } => Sv::Thunk(Thunk::new(*expr, scope.env.clone(), true)),
-                Arg::Op { op, .. } => match core.op_argument(&scope.env, op) {
-                    Ok(v) => Sv::op(v),
-                    Err(e) => return Some(Err(e)),
-                },
-            };
-            callee.bind(i, sv);
-        }
-        Some(Ok((
-            def,
-            Scope {
-                owner: self.core.ir.clone(),
-                names: self.core.names.clone(),
-                context: Arc::downgrade(&self.core),
-                env: callee,
-                wrapper: scope.wrapper,
-            },
-        )))
+        Some(
+            self.operator_scope(scope, def, parent.clone(), dynamic.clone(), args)
+                .map(|called| (def, called)),
+        )
     }
 
     /// The scope of `def`'s body with none of its parameters bound, as TLC's
@@ -950,6 +1183,63 @@ impl Evaluator {
             env,
             wrapper: Some(subst),
         })
+    }
+
+    /// The instance whose substitution is the only one in force in `scope`,
+    /// entered where none was. `None` without a substitution, under nested
+    /// ones, and where a binding was evaluated on entry.
+    ///
+    /// A consumer that writes an expression of `scope` out elsewhere puts
+    /// this substitution around it.
+    #[must_use]
+    pub fn scope_instance(&self, scope: &Scope) -> Option<ExprId> {
+        self.validate_scope(scope).ok()?;
+        let core = &self.core;
+        let instance = scope.wrapper?;
+        let Expr::Subst { bindings, .. } = &core.ir.nodes().get(instance.index())?.expr else {
+            return None;
+        };
+        // `wrapper` is not reset where a lazy actual leaves the instance, so
+        // each link must be what this node binds.
+        let mut link = scope.env.dynamic.subst.as_deref();
+        for binding in bindings.iter().rev() {
+            let bound = link?;
+            let same = match (&binding.value, &bound.val) {
+                (Arg::Expr { expr, .. }, Sv::Thunk(thunk)) => {
+                    thunk.expr == *expr && thunk.env.dynamic.subst.is_none()
+                }
+                (Arg::Op { op, .. }, Sv::Op(value)) => {
+                    use crate::env::OpVal;
+                    match (op, &**value) {
+                        (
+                            OpRef::Def(d),
+                            OpVal::Def {
+                                def, dynamic: None, ..
+                            },
+                        ) => core.redirect(*d) == *def,
+                        (OpRef::Std(a), OpVal::Std(b)) => a == b,
+                        (OpRef::Builtin(a), OpVal::Builtin(b)) => a == b,
+                        (OpRef::Const(a), OpVal::Const(b)) => a == b,
+                        (
+                            OpRef::Const(c),
+                            OpVal::Def {
+                                def, dynamic: None, ..
+                            },
+                        ) => matches!(
+                            self.constant_binding(*c),
+                            Some(crate::ConstBinding::Def(d)) if core.redirect(d) == *def
+                        ),
+                        _ => false,
+                    }
+                }
+                _ => false,
+            };
+            if !same || bound.decl != binding.decl {
+                return None;
+            }
+            link = bound.next.as_deref();
+        }
+        link.is_none().then_some(instance)
     }
 
     /// The context of a call `apply` (an application of a user definition)

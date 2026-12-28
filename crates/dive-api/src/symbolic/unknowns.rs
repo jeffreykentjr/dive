@@ -66,9 +66,9 @@ pub(super) struct Merged {
     pub(super) actions: HashSet<ExprId>,
 }
 
-/// The `ENABLED`, `WF` and `SF` of the configured properties that lose an
-/// unknown when the instances are written out: two become one, or an
-/// expression replaces one.
+/// The `ENABLED`, `WF` and `SF` of the configured properties and of the
+/// behavior that lose an unknown when the instances are written out: two
+/// become one, or an expression replaces one.
 pub(super) fn merged(m: &dive_model::Model) -> Merged {
     let mut walk = Walk {
         m,
@@ -87,6 +87,12 @@ pub(super) fn merged(m: &dive_model::Model) -> Merged {
         .iter()
         .map(|p| (p.pred.expr, 0))
         .collect();
+    // A conjunct of the behavior found inside an instance is reached from the
+    // outermost one, where nothing is bound yet.
+    for p in &m.temporals {
+        let inside = p.pred.scope.has_substitutions();
+        pending.push((if inside { p.pred.location } else { p.pred.expr }, 0));
+    }
     while let Some((e, at)) = pending.pop() {
         if !seen.insert((e, at)) {
             continue;

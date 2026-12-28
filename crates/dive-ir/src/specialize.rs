@@ -30,8 +30,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::{
-    Arg, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, LocalRef, Node, OpRef, Origin,
-    Slot, SlotKind, StdOp, VarId,
+    Arg, BuiltinOp, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, LocalRef, Node, OpRef,
+    Origin, Slot, SlotKind, StdOp, VarId,
 };
 
 /// The most definitions [`Ir::with_instances_specialized`] clones before it
@@ -102,6 +102,47 @@ enum Target {
     Def(DefId),
     /// A standard operator.
     Std(StdOp),
+    /// A built-in operator on values, such as `\cup`.
+    Builtin(BuiltinOp),
+}
+
+/// Whether applying `op` is written as an [`Expr::Builtin`].
+fn plain_builtin(op: BuiltinOp) -> bool {
+    matches!(
+        op,
+        BuiltinOp::Eq
+            | BuiltinOp::Neq
+            | BuiltinOp::In
+            | BuiltinOp::NotIn
+            | BuiltinOp::Subseteq
+            | BuiltinOp::Cup
+            | BuiltinOp::Cap
+            | BuiltinOp::SetMinus
+            | BuiltinOp::PowerSet
+            | BuiltinOp::BigUnion
+            | BuiltinOp::Domain
+    )
+}
+
+/// An application of a built-in operator as the expression the parser writes
+/// for it.
+fn builtin_form(expr: Expr) -> Expr {
+    match &expr {
+        Expr::Apply {
+            callee: OpRef::Builtin(op),
+            args,
+        } if plain_builtin(*op) => Expr::Builtin {
+            op: *op,
+            args: args
+                .iter()
+                .filter_map(|a| match a {
+                    Arg::Expr { expr, .. } => Some(*expr),
+                    Arg::Op { .. } => None,
+                })
+                .collect(),
+        },
+        _ => expr,
+    }
 }
 
 /// One binding in force: its target, and whether an `ENABLED` entered since
@@ -438,6 +479,10 @@ impl Specializer<'_> {
                     target: Target::Std(op),
                     ..
                 } => OpRef::Std(op),
+                Bound {
+                    target: Target::Builtin(op),
+                    ..
+                } => OpRef::Builtin(op),
                 _ => return Err(Unspecialized::OperatorBinding(self.decl_name(*decl))),
             },
             other => other.clone(),
@@ -598,7 +643,7 @@ impl Specializer<'_> {
                     Target::Const(c) => Ok(self.push(e, Expr::Const(c))),
                     Target::Expr(value) if primed => Ok(self.push(e, Expr::Prime(value))),
                     Target::Expr(value) => Ok(value),
-                    Target::Def(_) | Target::Std(_) => {
+                    Target::Def(_) | Target::Std(_) | Target::Builtin(_) => {
                         Err(Unspecialized::OperatorBinding(self.decl_name(decl)))
                     }
                 },
@@ -612,6 +657,7 @@ impl Specializer<'_> {
                         Arg::Op { op, .. } => match self.op(op, env, false)? {
                             OpRef::Def(d) => Target::Def(self.operator(b.decl, d)?),
                             OpRef::Std(op) => Target::Std(op),
+                            OpRef::Builtin(op) if plain_builtin(op) => Target::Builtin(op),
                             _ => {
                                 return Err(Unspecialized::OperatorBinding(self.decl_name(b.decl)));
                             }
@@ -671,7 +717,11 @@ impl Specializer<'_> {
                 if let Some(why) = failure {
                     return Err(why);
                 }
-                Ok(if changed { self.push(e, other) } else { e })
+                Ok(if changed {
+                    self.push(e, builtin_form(other))
+                } else {
+                    e
+                })
             }
         }
     }
