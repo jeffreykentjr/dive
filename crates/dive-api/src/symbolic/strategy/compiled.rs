@@ -188,22 +188,30 @@ fn check(
     limits.check()?;
     let result = check_source(request, revision, workers, watch, &source);
     if let Err(error) = &result {
-        if let Some(super::Diagnostic { mut row, trace }) =
-            super::confirmation(request, revision, &source, error, watch)?
-        {
-            let staged = if let Some(trace) = trace {
-                row.insert("witness_strategy", "core");
-                stage_trace(request, &mut row, trace)?
-            } else {
-                None
-            };
-            return Ok((row, Status::Violation, staged));
+        if let Some(found) = super::confirmation(request, revision, &source, error, watch)? {
+            return diagnosed(request, found);
         }
-        if let Some(row) = startup::behind_refusal(&source, error, watch)? {
-            return Ok((row, Status::Violation, None));
+        if let Some(found) = startup::behind_refusal(request, revision, &source, error, watch)? {
+            return diagnosed(request, found);
         }
     }
     result
+}
+
+/// The answer for an error that the evaluator of the source model reports,
+/// with its trace staged when it has one.
+fn diagnosed(
+    request: &CheckRequest,
+    super::Diagnostic { mut row, trace }: super::Diagnostic,
+) -> Result<(Row, Status, Option<files::TraceStage>), Error> {
+    let staged = match trace {
+        Some(trace) => {
+            row.insert("witness_strategy", "core");
+            stage_trace(request, &mut row, trace)?
+        }
+        None => None,
+    };
+    Ok((row, Status::Violation, staged))
 }
 
 fn check_source(
@@ -333,12 +341,12 @@ pub(super) fn search_bound(
                     let started = Instant::now();
                     let mut graph =
                         Explicit::new(cx, program, reached, watch.graph(program.bitset_bytes()))?;
-                    let first = || undefined_first(source, watch);
+                    let first = || undefined_first(request, revision, source, watch);
                     let trace = match temporal(request, revision, cx, &mut graph, &mut row, first)?
                     {
                         Temporal::Hold => None,
                         Temporal::Violated(trace) => Some(trace),
-                        Temporal::Undefined(row) => return Ok((row, Status::Violation, None)),
+                        Temporal::Undefined(found) => return diagnosed(request, found),
                     };
                     row.insert("temporal_seconds", rounded(started.elapsed().as_secs_f64()));
                     trace
@@ -357,8 +365,8 @@ pub(super) fn search_bound(
         }
         (Found::Finding { .. } | Found::Property(_), _) => {
             let started = Instant::now();
-            if let Some(row) = undefined_first(source, watch)? {
-                return Ok((row, Status::Violation, None));
+            if let Some(found) = undefined_first(request, revision, source, watch)? {
+                return diagnosed(request, found);
             }
             let longest = graph::longest(watch.graph(program.bitset_bytes()), cx.model);
             let (mut row, trace, strategy) =
@@ -381,9 +389,16 @@ pub(super) fn search_bound(
 
 /// The error of a temporal property on an initial state that comes before a
 /// finding of the search.
-fn undefined_first(source: Option<&BoundInput>, watch: &Watch) -> Result<Option<Row>, Error> {
+fn undefined_first(
+    request: &CheckRequest,
+    revision: &Revision,
+    source: Option<&BoundInput>,
+    watch: &Watch,
+) -> Result<Option<super::Diagnostic>, Error> {
     match source {
-        Some(source) if !source.input.temporal.is_empty() => startup::before_finding(source, watch),
+        Some(source) if !source.input.temporal.is_empty() => {
+            startup::before_finding(request, revision, source, watch)
+        }
         _ => Ok(None),
     }
 }
@@ -393,8 +408,8 @@ enum Temporal {
     Hold,
     /// The replayed behavior that violates one.
     Violated(Json),
-    /// The row of the error that one ends with on an initial state.
-    Undefined(Row),
+    /// The error that one ends with on an initial state.
+    Undefined(super::Diagnostic),
 }
 
 /// Checks the temporal properties on the states of a closed search and
@@ -406,15 +421,15 @@ fn temporal(
     cx: &mut Cx<'_>,
     graph: &mut Explicit<'_>,
     row: &mut Row,
-    undefined: impl FnOnce() -> Result<Option<Row>, Error>,
+    undefined: impl FnOnce() -> Result<Option<super::Diagnostic>, Error>,
 ) -> Result<Temporal, Error> {
     let replay = Replay::of(request.profile());
     let closed = row.clone();
     let mut found = graph.check(cx, row, true)?;
     if found.is_some()
-        && let Some(row) = undefined()?
+        && let Some(found) = undefined()?
     {
-        return Ok(Temporal::Undefined(row));
+        return Ok(Temporal::Undefined(found));
     }
     if let Some(trace) = &found
         && validate::unproved_prefix(revision, trace, replay)

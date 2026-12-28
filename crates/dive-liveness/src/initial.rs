@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use dive_eval::{ErrorClass, EvalError, St};
-use dive_model::{Model, Pred};
+use dive_model::{InitialViolation, Model, Pred};
 
 use crate::formula::{self, Atom, AtomKind, Formula, Limits, Literal, Node};
 use crate::plan::{self, AtomError, AtomTest, PredicateAtom};
@@ -50,6 +50,9 @@ pub struct InitialError {
     pub generated: usize,
     /// Distinct initial states.
     pub distinct: usize,
+    /// The violation at which the enumeration of the initial states ended.
+    /// TLC prints its state beside an error it reports as 1000.
+    pub violation: Option<InitialViolation>,
 }
 
 /// TLC's first event in the temporal properties of `model` on its initial
@@ -115,6 +118,7 @@ pub fn first_event(
             repeated: false,
             generated: queue.generated,
             distinct: queue.distinct,
+            violation: queue.violation.clone(),
         });
     }
     Ok(found.map_or(InitialEvent::Clear, InitialEvent::Error))

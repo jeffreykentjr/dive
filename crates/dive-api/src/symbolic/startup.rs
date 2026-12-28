@@ -9,12 +9,15 @@
 
 use dive_eval::{AssumptionOutcome, EvalError, Interrupted};
 use dive_liveness::initial::{self, InitialEvent};
-use dive_model::{BindError, Ec, ErrorKind, Model};
+use dive_model::{BindError, Ec, ErrorKind, InitialViolation, Model};
 use dive_runtime::CheckOptions;
-use dive_symbolic::Error;
+use dive_symbolic::{Error, Json};
 
 use super::budget::Watch;
-use super::{BoundInput, ExportError, Row};
+use super::request::{CheckRequest, Replay, Revision};
+use super::strategy::Diagnostic;
+use super::{BoundInput, ExportError, Row, validate};
+use crate::trace::{Ending, TraceDoc, Validation};
 
 /// The error that ends the check of `m` before its first `ASSUME`.
 pub(super) fn before_assumptions(m: &Model) -> Result<(), ExportError> {
@@ -99,10 +102,19 @@ pub(super) fn row(error: &ExportError) -> Option<Row> {
 /// model in `bound` and nothing from the strategy's engine. It belongs to this
 /// crate because `dive-symbolic` does not depend on the evaluator.
 ///
+/// The enumeration of the initial states may have ended at a violation. TLC
+/// prints that state with an error it reports as 1000, and the result then
+/// carries it as a validated word.
+///
 /// # Errors
 ///
-/// A stop.
-pub(super) fn before_finding(bound: &BoundInput, watch: &Watch) -> Result<Option<Row>, Error> {
+/// A stop, or a word that the validator rejects.
+pub(super) fn before_finding(
+    request: &CheckRequest,
+    revision: &Revision,
+    bound: &BoundInput,
+    watch: &Watch,
+) -> Result<Option<Diagnostic>, Error> {
     let Some(model) = bound.source.as_deref().filter(|_| !bound.effectful) else {
         return Ok(None);
     };
@@ -151,7 +163,66 @@ pub(super) fn before_finding(bound: &BoundInput, watch: &Watch) -> Result<Option
             .insert("generated", found.generated)
             .insert("left_on_queue", found.distinct);
     }
-    Ok(Some(row))
+    let trace = match &found.violation {
+        Some(violation) if code == 1000 => violating(request, revision, model, violation)?,
+        _ => None,
+    };
+    watch.limits().check()?;
+    if let Some(ending) = trace.as_ref().and_then(|trace| trace.get("ending")) {
+        row.insert("ending", ending.clone());
+    }
+    Ok(Some(Diagnostic { row, trace }))
+}
+
+/// The one-state word of `violation`, once the validator confirms it. `None`
+/// when the state cannot be written or replayed.
+fn violating(
+    request: &CheckRequest,
+    revision: &Revision,
+    model: &Model,
+    violation: &InitialViolation,
+) -> Result<Option<Json>, Error> {
+    let Ok(word) = word(model, violation) else {
+        return Ok(None);
+    };
+    let trace = validate::candidate(revision, validate::from_value(&word.to_json()));
+    let replay = Replay::of(request.profile());
+    let Ok(report) = validate::to_value(&trace)
+        .and_then(|document| validate::replay_report(revision, &document, replay, None, None))
+    else {
+        return Ok(None);
+    };
+    let Err(text) = validate::accepted(&report) else {
+        return Ok(Some(trace));
+    };
+    let error = validate::rejected(&report, text).quoted();
+    if error.is_unsupported() || matches!(report.validation, Validation::Unsupported(_)) {
+        return Ok(None);
+    }
+    Err(error)
+}
+
+fn word(model: &Model, violation: &InitialViolation) -> Result<TraceDoc, String> {
+    let ctx = model.evaluator.options().ctx;
+    let variables: Vec<String> = model
+        .ir
+        .vars()
+        .iter()
+        .map(|&declared| model.ir.decl(declared).name.clone())
+        .collect();
+    let mut values = serde_json::Map::new();
+    for (name, value) in variables.iter().zip(violation.state.iter()) {
+        let value = value.as_ref().ok_or("an unassigned variable")?;
+        values.insert(name.clone(), dive_trace::value_json::to_json(value, ctx)?);
+    }
+    let name = violation.name.clone();
+    let mut word = TraceDoc::behavior(vec![values.into()])?.with_ending(if violation.invariant {
+        Ending::Invariant(name)
+    } else {
+        Ending::Property(name)
+    });
+    word.variables = variables;
+    Ok(word)
 }
 
 /// The row for a search that ended with `error`, a refusal. A property that the
@@ -160,12 +231,14 @@ pub(super) fn before_finding(bound: &BoundInput, watch: &Watch) -> Result<Option
 ///
 /// # Errors
 ///
-/// A stop.
+/// As [`before_finding`].
 pub(super) fn behind_refusal(
+    request: &CheckRequest,
+    revision: &Revision,
     bound: &BoundInput,
     error: &Error,
     watch: &Watch,
-) -> Result<Option<Row>, Error> {
+) -> Result<Option<Diagnostic>, Error> {
     if !error.is_unsupported()
         || bound.input.temporal.is_empty()
         || !bound.source.as_deref().is_some_and(|model| {
@@ -174,5 +247,5 @@ pub(super) fn behind_refusal(
     {
         return Ok(None);
     }
-    before_finding(bound, watch)
+    before_finding(request, revision, bound, watch)
 }

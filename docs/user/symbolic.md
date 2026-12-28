@@ -123,7 +123,9 @@ model with effects such as `PrintT`. It also reports the violation of an
 initial state when `Init` reads strings, model values or records, whose order
 in TLC decides which initial state comes first. Without a deadlock or violation
 the check reports the evaluation error in the same cases and refuses the
-property in the others. It also refuses a property when one of its predicates is
+property in the others. When an initial state violates an invariant and the
+error comes first, the row has verdict `evaluation-error` and, as in TLC, also
+the violating state as a validated trace. It also refuses a property when one of its predicates is
 undefined only in a later state, such as a sequence index out of range there,
 where TLC stops with an error, and when the subscript of a fairness condition
 reads a variable to which its action gives no primed value. `WF_x(x' = x + 1)`
@@ -1204,7 +1206,7 @@ counterexample is rebuilt by the compiled search when one invariant or
 property fails first, or found by an exact Core search for a deadlock or
 several failures on one layer; `witness_strategy` says which, and the trace is
 validated either way. With a temporal property the compiled search rebuilds
-every counterexample.
+every counterexample, except the initial state shown with an evaluation error.
 
 For a compiled check with `--trace`, dive stages the validated trace beside
 the requested file. If a deadline or interrupt stops the check during the

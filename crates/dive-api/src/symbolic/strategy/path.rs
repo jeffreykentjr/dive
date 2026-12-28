@@ -154,9 +154,9 @@ fn solve(
         return Ok((row, Status::Violation));
     }
     if let Err(error) = &answer
-        && let Some(row) = startup::behind_refusal(bound, error, watch)?
+        && let Some(found) = startup::behind_refusal(request, revision, bound, error, watch)?
     {
-        return Ok((row, Status::Violation));
+        return Ok((found.published(request, true)?, Status::Violation));
     }
     let answer = answer?;
     let mut row = result_row(request, &answer);
@@ -297,8 +297,8 @@ fn answered(
     if let Some(trace) = &answer.trace
         && !bound.input.temporal.is_empty()
     {
-        if let Some(row) = startup::before_finding(bound, watch)? {
-            return Ok(Answered::Error(row));
+        if let Some(found) = startup::before_finding(request, revision, bound, watch)? {
+            return Ok(Answered::Error(found.published(request, true)?));
         }
         if validate::unproved_prefix(revision, trace, Replay::of(request.profile())) {
             let mut input = bound.input.clone();

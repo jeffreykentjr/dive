@@ -79,7 +79,7 @@ TLC enumerates Init first, checking invariants and skipping states a
   the error would fall on the second, which TLC never queues.
 - GENERAL 1000, exit 255 after a printed 2107 trace: `InvSame` and
   `InvLater`, where the error falls on or before the violating state. Core
-  refuses these by name.
+  refuses these by name. Symbolic checking reports the error with that state.
 
 - GENERAL 1000, exit 255, with the excluded states generated but not
   distinct: `ConsDead`, `ConsInv` and `ConsOnly`, under a `CONSTRAINT`. Core
@@ -107,10 +107,10 @@ deadlock in `FaultDeadlock`, an invariant that fails two steps later in
 `FaultInitialInvariant`, a second temporal property in `FaultProperty`, and a
 false `ASSUME` in `FaultAssumption`, which symbolic checking refuses.
 Run the corpus with `--corpus temporal-fault-order --tier all` in both
-profiles, with `--impl dive:core` and `--impl dive:symbolic`. The harness
-counts one symbolic row as a disagreement: `FaultInitialInvariant`, where
-symbolic checking reports TLC's error without the state TLC prints.
-`crates/dive-api/tests/temporal_fault_order.rs` checks its exit code.
+profiles, with `--impl dive:core`, `--impl dive:symbolic`,
+`--impl dive:symbolic-path` and `--impl dive:compiled`. In
+`FaultInitialInvariant`, all three symbolic strategies agree with TLC: they
+report the error with the initial state that violates the invariant.
 
 ## Next errors before temporal row completion
 

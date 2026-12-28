@@ -420,6 +420,7 @@ pub(super) const FORGED: &str = "ForgedCandidate";
 /// `ForgedLater` loses a state only on the second, longer path, and
 /// `ForgedPrefix` only when its ending is a finite refutation.
 /// `ForgedClaim` names the property `P` alone, whatever the search found.
+/// `ForgedInitialN` replaces the first state by `x = N`.
 #[cfg(test)]
 pub(super) fn candidate(revision: &Revision, mut trace: Json) -> Json {
     let name = revision.module.file_stem();
@@ -428,6 +429,16 @@ pub(super) fn candidate(revision: &Revision, mut trace: Json) -> Json {
         .and_then(|ending| ending.get("kind"))
         .and_then(Json::as_str)
         == Some("bad-prefix");
+    let initial = name
+        .and_then(std::ffi::OsStr::to_str)
+        .and_then(|name| name.strip_prefix("ForgedInitial"))
+        .and_then(|value| value.parse::<u64>().ok());
+    if let Json::Object(members) = &mut trace
+        && let Some(value) = initial
+    {
+        let state = Json::object([("values", Json::object([("x", Json::from(value))]))]);
+        members.insert("states".to_owned(), Json::Array(vec![state]));
+    }
     if let Json::Object(members) = &mut trace
         && let Some(Json::Array(states)) = members.get_mut(&"states".to_owned())
         && (name == Some(FORGED.as_ref())
@@ -670,6 +681,53 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
                 assert!(row.get("trace").is_none(), "{at}");
             }
         }
+    }
+
+    /// `P` is undefined on `x = 0`, and `x = 1` ends the enumeration of Init. The
+    /// row carries that state. A state that does not violate `Inv` or is not
+    /// initial is an internal error, and one that replay cannot evaluate, as
+    /// `Inv` at `x = 2`, leaves the row without a trace.
+    #[test]
+    fn the_violating_initial_state_is_carried_only_if_replay_confirms_it() {
+        let folder = std::env::temp_dir().join(format!("dive-initial-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a test directory");
+        for (name, expected) in [
+            ("HonestInitial", Some(true)),
+            ("ForgedInitial1", Some(true)),
+            ("ForgedInitial0", None),
+            ("ForgedInitial5", None),
+            ("ForgedInitial2", Some(false)),
+        ] {
+            let module = folder.join(format!("{name}.tla"));
+            let config = folder.join(format!("{name}.cfg"));
+            let text = format!(
+                "---- MODULE {name} ----\nEXTENDS Naturals\nVARIABLE x\nInit == x \\in {{0, 1, 2}}\nNext == x' = x\nSpec == Init /\\ [][Next]_x\nInv == x # 1 /\\ (x = 2 => 1 \\div (x - 2) = 0)\nP == <>(x = 0 => 1 \\div x = 0)\n====\n"
+            );
+            std::fs::write(&module, text).expect("the module");
+            std::fs::write(&config, "SPECIFICATION Spec\nINVARIANT Inv\nPROPERTY P\n")
+                .expect("the configuration");
+            let request = CheckRequest::new(module, config, Strategy::Symbolic);
+            let mut rows = Vec::new();
+            let outcome = check(&request, &mut |row| rows.push(row.clone())).expect("an outcome");
+            let Outcome::Done(status) = outcome else {
+                unreachable!("{outcome:?} {rows:?}")
+            };
+            let row = rows.pop().expect("a row");
+            let at = format!("{name} {row:?}");
+            let Some(carried) = expected else {
+                assert_eq!(status, Status::Error, "{at}");
+                let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
+                assert!(reason.starts_with(FAILED), "{at}");
+                continue;
+            };
+            assert_eq!(status, Status::Violation, "{at}");
+            let verdict = row.get("verdict").and_then(Json::as_str);
+            assert_eq!(verdict, Some("evaluation-error"), "{at}");
+            for field in ["trace", "trace_validated", "ending"] {
+                assert_eq!(row.get(field).is_some(), carried, "{field} {at}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     /// Here no initial state decides the check, so the second session's own

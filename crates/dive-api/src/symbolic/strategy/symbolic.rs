@@ -327,7 +327,9 @@ fn explained(
     if row.is_some() {
         return Ok(row);
     }
-    startup::behind_refusal(bound, error, watch)
+    startup::behind_refusal(request, revision, bound, error, watch)?
+        .map(|found| found.published(request, first))
+        .transpose()
 }
 
 /// What [`attempt`] ends with.
@@ -377,9 +379,9 @@ fn attempt(
         return Ok(Attempt::Done(step));
     };
     if !finding.initial_temporal
-        && let Some(row) = startup::before_finding(bound, watch)?
+        && let Some(found) = startup::before_finding(request, revision, bound, watch)?
     {
-        return Ok(Attempt::Error(row));
+        return Ok(Attempt::Error(found.published(request, finding.first)?));
     }
     if !validate::unproved_prefix(revision, &finding.trace, Replay::of(request.profile())) {
         return Ok(Attempt::Done(step));

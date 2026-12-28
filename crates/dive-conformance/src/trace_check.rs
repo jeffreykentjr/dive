@@ -241,6 +241,55 @@ fn source_error_header(ec: &str, result: &OracleResult, reported: Option<&Ending
         && matches!(reported, Some(Ending::Error { ec: Some(code) }) if code == "GENERAL")
 }
 
+/// TLC ends with a temporal property's error on an initial state (1000) and
+/// also prints the state at which an invariant ended its enumeration of Init
+/// (2107). The word of such a result claims that violation: only where the
+/// oracle reports both, in the state it prints, and by the first configured
+/// invariant that fails there. TLC checks them in that order.
+fn initial_violation_header(
+    spec: &SpecModel,
+    doc: &TraceDoc,
+    result: &OracleResult,
+    golden: &OracleResult,
+    reported: Option<&Ending>,
+) -> bool {
+    let printed = golden
+        .trace
+        .as_ref()
+        .and_then(|trace| trace.steps.as_deref())
+        .and_then(|steps| match steps {
+            [step] => Some(step.state.trim_end()),
+            _ => None,
+        });
+    let claimed = spec.read(doc).1.and_then(|trace| match &*trace.states {
+        [state] => Some(spec.state_text(state)),
+        _ => None,
+    });
+    source_error_header("GENERAL", result, reported)
+        && golden.error_codes == [1000, 2107]
+        && printed.is_some()
+        && claimed.as_deref().map(str::trim_end) == printed
+        && first_broken_invariant(spec, doc) == doc.ending
+}
+
+/// The violation of the first configured invariant that the validator confirms
+/// at the end of `doc`, if it refutes that of every invariant before it.
+fn first_broken_invariant(spec: &SpecModel, doc: &TraceDoc) -> Option<Ending> {
+    for invariant in &spec.model().invariants {
+        let ending = Ending::Invariant(invariant.name.clone());
+        match spec
+            .read(&doc.clone().with_ending(ending.clone()))
+            .0
+            .validation
+        {
+            Validation::Valid => return Some(ending),
+            Validation::Invalid(_) => {}
+            _ => return None,
+        }
+    }
+    None
+}
+
 fn invariant_header(
     spec: &SpecModel,
     doc: &TraceDoc,
@@ -417,6 +466,9 @@ fn validated(
                 == Some(Ending::Error {
                     ec: Some("TLC_STATE_NOT_COMPLETELY_SPECIFIED_NEXT".to_owned()),
                 })
+        }
+        Some(Ending::Invariant(_)) if doc.ending != reported => {
+            initial_violation_header(spec, &doc, result, golden, reported.as_ref())
         }
         _ => doc.ending.is_some() && doc.ending == reported,
     };

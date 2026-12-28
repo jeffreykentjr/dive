@@ -1187,8 +1187,22 @@ mod tests {
     /// The differences left between `golden` and a row the engine would print,
     /// and whether the harness validated the row's word, as the pipeline
     /// combines them.
-    #[allow(clippy::expect_used, reason = "test fixtures")]
     fn graded(
+        corpus: &str,
+        name: &str,
+        row: &Value,
+        exit: i32,
+    ) -> (Vec<String>, crate::trace_check::TraceCheck) {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let dir = root.join(format!("conformance/corpus/{corpus}/specifications/{name}"));
+        graded_in(&dir, corpus, name, row, exit)
+    }
+
+    /// [`graded`], with the model `name` of `dir` against the golden of its
+    /// namesake in `corpus`.
+    #[allow(clippy::expect_used, reason = "test fixtures")]
+    fn graded_in(
+        dir: &Path,
         corpus: &str,
         name: &str,
         row: &Value,
@@ -1200,7 +1214,6 @@ mod tests {
         )))
         .expect("golden")
         .result;
-        let dir = root.join(format!("conformance/corpus/{corpus}/specifications/{name}"));
         let spec = SpecModel::load(
             &dir.join(format!("{name}.tla")),
             &dir.join(format!("{name}.cfg")),
@@ -1322,6 +1335,90 @@ mod tests {
         ] {
             assert!(!judge(&changed(&row, pointer, value), 14).1.validated);
         }
+    }
+
+    /// TLC's error for a temporal property on an initial state, with the
+    /// violation of `name` at the initial state `x`.
+    fn initial_violation_row(x: i32, name: &str) -> Value {
+        let ending = json!({"kind": "invariant", "name": name});
+        json!({"verdict": "evaluation-error", "reason": "a property fails",
+            "tlc_code": 1000, "tlc_exit_status": 255, "error_class": "GENERAL",
+            "generated": 2, "distinct": 2, "depth": 1, "left_on_queue": 2, "ending": ending,
+            "trace": {"format": "dive-trace", "version": 1, "variables": ["x"],
+                "states": [{"values": {"x": x}}], "ending": ending}})
+    }
+
+    /// TLC prints the initial state that violates `Inv`, here `x = 1`, with a
+    /// property's error on an earlier one.
+    #[test]
+    fn an_error_beside_an_initial_violation_needs_that_state() {
+        let row = initial_violation_row(1, "Inv");
+        let judge = |name: &str, row: &Value| graded("temporal-init-error-order", name, row, 255);
+        let (diffs, check) = judge("InvLater", &row);
+        assert_eq!((diffs, check.validated), (Vec::new(), true), "{check:?}");
+        // `Inv` holds in the first state, and the second is not initial.
+        for x in [0, 2] {
+            let (_, check) = judge(
+                "InvLater",
+                &changed(&row, "/trace/states/0/values/x", json!(x)),
+            );
+            assert!(check.refuted && !check.validated, "{x}: {check:?}");
+        }
+        for (pointer, value) in [
+            ("/trace/ending/name", json!("Live")),
+            ("/trace/ending", json!({"kind": "behavior"})),
+            ("/tlc_code", json!(2102)),
+        ] {
+            let (_, check) = judge("InvLater", &changed(&row, pointer, value.clone()));
+            assert!(!check.validated, "{pointer} {value}");
+        }
+        let (diffs, _) = judge("InvLater", &changed(&row, "/trace", Value::Null));
+        assert_eq!(diffs, ["trace.length", "trace.ending"]);
+        // TLC reports the violation here and no error.
+        let first = changed(&row, "/trace/states/0/values/x", json!(0));
+        assert!(!judge("InvOther", &first).1.validated);
+    }
+
+    /// The word is the oracle's own violation: its state, and the first
+    /// configured invariant that fails there. The first state of each model
+    /// raises the error and the second or third one breaks an invariant.
+    #[test]
+    #[allow(clippy::expect_used, reason = "test fixtures")]
+    fn an_error_beside_an_initial_violation_needs_the_oracles_violation() {
+        let folder =
+            std::env::temp_dir().join(format!("dive-initial-violation-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        for (inv, low, x, name, accepted) in [
+            ("x # 1", "x # 3", 1, "Inv", true),
+            ("x # 1", "x # 3", 3, "Low", false),
+            ("x \\notin {1, 3}", "TRUE \\/ x = 0", 1, "Inv", true),
+            ("x \\notin {1, 3}", "TRUE \\/ x = 0", 3, "Inv", false),
+            ("x # 1", "x \\notin {1, 3}", 1, "Inv", true),
+            ("x # 1", "x \\notin {1, 3}", 1, "Low", false),
+            ("x # 3", "x # 1", 1, "Low", true),
+        ] {
+            let module = format!(
+                "---- MODULE InvLater ----\nEXTENDS Naturals\nVARIABLE x\n\
+                 Init == x \\in {{0, 1, 3}}\nNext == x' = x\nInv == {inv}\nLow == {low}\n\
+                 Live == <>(x = 0 => 1 \\div x = 0)\nSpec == Init /\\ [][Next]_x\n====\n"
+            );
+            std::fs::write(folder.join("InvLater.tla"), module).expect("a module");
+            std::fs::write(
+                folder.join("InvLater.cfg"),
+                "SPECIFICATION Spec\nINVARIANT Inv\nINVARIANT Low\nPROPERTY Live\n",
+            )
+            .expect("a configuration");
+            let row = initial_violation_row(x, name);
+            let corpus = "temporal-init-error-order";
+            let (_, check) = graded_in(&folder, corpus, "InvLater", &row, 255);
+            let judged = (check.validated, check.refuted);
+            assert_eq!(
+                judged,
+                (accepted, !accepted),
+                "{inv}; {low}; {name} at {x}: {check:?}"
+            );
+        }
+        std::fs::remove_dir_all(folder).expect("the folder goes");
     }
 
     /// ADR 0126: names are right for the word that has them. This word is

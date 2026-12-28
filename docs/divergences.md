@@ -2329,7 +2329,7 @@ property's error, is a defect or an unsupported case under its own name.
 | `FaultDeadlock` | 2179 from `P` on `x = 0`, exit 255 | deadlock, exit 11 | the same as Core |
 | `FaultInvariant` | 2179 from `P` on `x = 0`, exit 255 | `Inv` violated, exit 12 | the same as Core |
 | `FaultProperty` | 2179 from `P` on `x = 1`, exit 255 | `V` violated, exit 13 | the same as Core |
-| `FaultInitialInvariant` | 1000 from `P` on `x = 0`, exit 255 | `Inv` violated, exit 12 | TLC's error, exit 255 |
+| `FaultInitialInvariant` | 1000 from `P` on `x = 0`, exit 255 | `Inv` violated, exit 12 | TLC's error and the violating state, exit 255 |
 | `FaultAssumption` | 1000 from a constant part of `P`, exit 255 | `ASSUME` false, exit 10 | refused |
 
 TLC reads the predicates of a property on an initial state in the order of its

@@ -107,6 +107,7 @@ pub use reach::TLC_CDOT;
 pub use symmetry::{SymmetryLiveness, SymmetryLivenessResolution};
 pub use temporal_parts::{
     INITIAL_STATE_LIMIT, InitialParts, InitialQueue, InitialTemporalError, InitialTemporalOrder,
+    InitialViolation,
 };
 
 /// Immutable inputs for reconstructing a model's startup runtime.
