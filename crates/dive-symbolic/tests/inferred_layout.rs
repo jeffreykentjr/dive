@@ -79,14 +79,18 @@ fn document(source: &str) -> Outcome<SymbolicInput> {
 
 /// Binds `source` with an inferred layout for a proof of `Safe`.
 fn bind(source: &str) -> Outcome<Result<Bound, Error>> {
+    bind_within(source, &Limits::default())
+}
+
+fn bind_within(source: &str, limits: &Limits) -> Outcome<Result<Bound, Error>> {
     let doc = document(source)?;
-    let mut manager = Manager::new(&Limits::default()).map_err(text)?;
+    let mut manager = Manager::new(limits).map_err(text)?;
     Ok(model::bind_property(
         &mut manager,
         &doc,
         None,
         "Safe",
-        &Limits::default(),
+        limits,
     ))
 }
 
@@ -265,14 +269,31 @@ fn every_inference_refusal_carries_python_text() -> Outcome<()> {
             same,
             "changing function domain in inferred layout",
         ),
-        (
-            "x = 0 /\\ y = 0",
-            "(\\E i \\in 0..300 : x' = i) /\\ y' = y",
-            "inferred layout exceeds 256 alternatives at one field",
-        ),
     ];
     for (init, next, expected) in cases {
         assert_eq!(&refusal(&module(init, next))?, expected, "Init == {init}");
+    }
+    Ok(())
+}
+
+/// A field with more than 256 alternatives takes 32768 units of the budget
+/// for each when it grows.
+#[test]
+fn a_wide_field_draws_on_the_budget() -> Outcome<()> {
+    let wide = "---- MODULE Wide ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\n\
+                Next == \\E i \\in 0..300 : x' = i\nSafe == TRUE\n====\n";
+    let cost = 301 * 32_768;
+    let limits = Limits::default().with_large_values(cost);
+    bind_within(wide, &limits)?.map_err(text)?;
+    assert_eq!(limits.large_values_used(), cost);
+    let limits = Limits::default().with_large_values(cost - 1);
+    match bind_within(wide, &limits)? {
+        Err(Error::Refusal(reason)) => assert_eq!(
+            reason,
+            "inferred layout exceeds 256 alternatives at one field and the budget for larger values"
+        ),
+        Err(other) => return Err(text(other)),
+        Ok(_) => return Err("the bind did not refuse".to_owned()),
     }
     Ok(())
 }

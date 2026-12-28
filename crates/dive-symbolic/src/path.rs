@@ -46,7 +46,7 @@ use crate::error::{Error, LayoutExit, require};
 use crate::formats;
 use crate::input::SymbolicInput;
 use crate::layout;
-use crate::limits::Limits;
+use crate::limits::{ALTERNATIVES, Limits};
 use crate::model::{Bound, Cx, Path, Types};
 use crate::ordered::OrderedMap;
 use crate::partition;
@@ -1631,7 +1631,8 @@ fn inferred(
     let mut layout = None;
     let mut escaped = infer::Escapes::new();
     // A counter grows its layout by one value a trial, and a path of `k`
-    // steps meets `k` new values; a field holds at most `FIELD_LIMIT`.
+    // steps meets `k` new values. The budget for large values ends the
+    // growth of a field past `FIELD_LIMIT`.
     let longest = query
         .bounds
         .iter()
@@ -1640,7 +1641,7 @@ fn inferred(
         .max()
         .unwrap_or(0);
     let longest = usize::try_from(longest).unwrap_or(usize::MAX);
-    let trials = infer::TRIALS.max(longest.saturating_add(2).min(infer::FIELD_LIMIT));
+    let trials = infer::TRIALS.max(longest.saturating_add(2).min(ALTERNATIVES));
     for _ in 0..trials {
         // Each trial builds its own relation; the row reports the last one,
         // as `bounded_path.py` does.

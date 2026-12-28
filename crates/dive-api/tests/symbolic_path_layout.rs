@@ -281,14 +281,17 @@ fn a_layout_that_keeps_growing_is_refused_by_name() -> Checked {
         assert_eq!(status, Status::Success, "{row:?}");
         assert_eq!(text(&row, "verdict"), "bounded-safe");
     }
-    // A field holds 256 alternatives: a longer path is a named refusal,
-    // never a clean bound.
+    // A field with more than 256 alternatives costs its share of a budget
+    // each time it grows. A path that spends it is a named refusal, never a
+    // clean bound.
     let module = module.replace("x < 100", "x < 1000");
-    let (status, row) = folder.check(&module, cfg, 300)?;
+    let (status, row) = folder.check(&module, cfg, 257)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    let (status, row) = folder.check(&module, cfg, 400)?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(
         text(&row, "reason"),
-        "inferred layout exceeds 256 alternatives at one field"
+        "inferred layout exceeds 256 alternatives at one field and the budget for larger values"
     );
     Ok(())
 }

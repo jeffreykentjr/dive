@@ -1,0 +1,49 @@
+# Inferred fields with more than 256 alternatives, and a broken twin.
+
+# A field with 301 values that one step reaches.
+[[entry]]
+id = "large-field"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == \E i \in 0..300 : x' = i
+Safe == x <= 300
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS Safe
+CHECK_DEADLOCK FALSE
+'''
+
+# The last of them is unsafe.
+[[entry]]
+id = "large-field-broken"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Naturals
+VARIABLE x
+Init == x = 0
+Next == \E i \in 0..300 : x' = i
+Safe == x < 300
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS Safe
+CHECK_DEADLOCK FALSE
+'''

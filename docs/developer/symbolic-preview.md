@@ -633,8 +633,8 @@ when it produces a witness.
 Layout inference starts from the original Init values, then grows the scalar
 and set domains and fixed-domain function ranges by checking enabled
 assignments. It certifies that every original guarded action stays within the
-layout before using it for a proof. The search tries up to eight layouts and
-grows at most 256 alternatives per field.
+layout before using it for a proof. The search tries up to eight layouts. A
+field with more than 256 alternatives draws on the budget for larger values.
 
 A fresh proof first tries the requested invariant itself. It checks
 preservation by substituting the action's simultaneous updates into the
