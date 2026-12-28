@@ -52,9 +52,20 @@ pub fn refuse_unproved_temporal_next_error(model: &Model, result: &mut CheckResu
     if model.implied_temporals.is_empty() {
         return false;
     }
-    let Verdict::EvaluationError { site, cause, .. } = &result.verdict else {
+    let Verdict::EvaluationError {
+        site,
+        cause,
+        verified,
+        ..
+    } = &result.verdict
+    else {
         return false;
     };
+    // The check confirms the class of a step property's error by independent
+    // replay, and refuses it otherwise.
+    if *site == crate::ErrorSite::ImpliedAction && *verified {
+        return false;
+    }
     if !matches!(
         site,
         crate::ErrorSite::Next
@@ -297,6 +308,27 @@ pub fn refuse_next_error_behind_initial_tableau_error(
                     | crate::ErrorSite::ActionConstraint
                     | crate::ErrorSite::ImpliedAction
             ) =>
+        {
+            (
+                first,
+                format!("Observed {site:?} evaluation error: {}", cause.tool_text()),
+            )
+        }
+        // The word of a failed check on a step ends with the step's candidate.
+        (
+            Verdict::EvaluationError {
+                site,
+                cause,
+                verified: true,
+                ..
+            },
+            Some([first, _]),
+        ) if matches!(
+            site,
+            crate::ErrorSite::Constraint
+                | crate::ErrorSite::ActionConstraint
+                | crate::ErrorSite::ImpliedAction
+        ) =>
         {
             (
                 first,

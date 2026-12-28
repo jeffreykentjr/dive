@@ -59,6 +59,8 @@ mod recursive_temporal;
 mod shared_check_names;
 #[path = "../state_atom_evidence.rs"]
 mod state_atom_evidence;
+#[path = "../step_property_beside_temporal.rs"]
+mod step_property_beside_temporal;
 #[path = "../symmetry_liveness.rs"]
 mod symmetry_liveness;
 #[path = "../temporal.rs"]

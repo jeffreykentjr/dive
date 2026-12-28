@@ -111,7 +111,20 @@ impl PredicateAtom {
             }
             AtomTest::Predicate => {}
         }
-        match ev.eval_scoped(scope, self.pred.expr, st)? {
+        let value = match ev.eval_scoped(scope, self.pred.expr, st) {
+            // `[A]_v` holds on a step that changes nothing, whatever `A` is.
+            // TLC checks such a property on generated steps only, so it never
+            // evaluates `A` on the stutter this graph closes a state with.
+            Err(error)
+                if error.class() == ErrorClass::Eval
+                    && self.checked_step(model)
+                    && unchanged(st) =>
+            {
+                return Ok(true);
+            }
+            value => value?,
+        };
+        match value {
             Value::Bool(b) => Ok(b),
             v => Err(AtomError::NonBoolean(EvalError::general(format!(
                 "temporal predicate is {}, not boolean",
@@ -119,6 +132,22 @@ impl PredicateAtom {
             )))),
         }
     }
+
+    /// Whether this is a step formula `[A]_v` of a property `[][A]_v`, which
+    /// the search checks on every generated step.
+    fn checked_step(&self, model: &Model) -> bool {
+        self.kind == AtomKind::Action
+            && model
+                .implied_actions
+                .iter()
+                .any(|step| step.pred.expr == self.pred.expr)
+            && matches!(model.ir.expr(self.pred.expr), Expr::StepBox { .. })
+    }
+}
+
+/// Whether the step of `st` leaves every variable as it is.
+fn unchanged(st: &St) -> bool {
+    matches!((&st.s0, &st.s1), (StateRef::Vals(before), StateRef::Vals(after)) if before == after)
 }
 
 /// The current state an `ENABLED` atom is decided in.

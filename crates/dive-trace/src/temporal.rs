@@ -802,6 +802,17 @@ impl Word<'_> {
                     let after = read(self.successor(i))?;
                     ev.same_state_values(&before, &after)
                 })()
+                // A step that changes no variable changes no subscript, also
+                // where the subscript has no value.
+                .or_else(|error: dive_eval::EvalError| {
+                    if error.class() == dive_eval::ErrorClass::Eval
+                        && self.states[i] == *self.successor(i)
+                    {
+                        Ok(true)
+                    } else {
+                        Err(error)
+                    }
+                })
                 .map_err(|e: dive_eval::EvalError| {
                     TemporalError::evaluation(e, &format!("temporal subscript at position {i}: "))
                 })?;
