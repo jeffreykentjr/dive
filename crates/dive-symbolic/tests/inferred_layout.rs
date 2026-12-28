@@ -340,7 +340,7 @@ fn a_packed_layout_is_sized_before_the_actions_are_bound() -> Outcome<()> {
         ))?;
         let answer =
             dive_symbolic::over_packed_layouts(&input, &Limits::default(), |cx| Ok(cx.model.width));
-        match answer {
+        match answer.map_err(|unanswered| unanswered.error) {
             Err(Error::Refusal(reason)) => Ok(reason),
             other => Err(format!("{other:?}")),
         }

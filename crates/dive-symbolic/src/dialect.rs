@@ -214,6 +214,12 @@ pub trait Dialect {
         Ok(None)
     }
 
+    /// Told of each expression a refusal leaves, innermost first. `within`
+    /// is `true` when an expression read as part of `expr` was refused too.
+    fn left_by(&self, cx: &Cx<'_>, expr: ExprId, refusal: &Error, within: bool) {
+        let _ = (cx, expr, refusal, within);
+    }
+
     /// The witnesses of an action or of `Init`. `true` when handled.
     ///
     /// # Errors
@@ -528,10 +534,12 @@ pub fn branches(
     emit: &mut EmitBranch<'_>,
 ) -> Result<(), Error> {
     let dialect = cx.dialect;
-    if dialect.branches(cx, call, emit)? {
-        return Ok(());
-    }
-    branches::base(cx, call, emit)
+    cx.reading(call.expr, |cx| {
+        if dialect.branches(cx, call, emit)? {
+            return Ok(());
+        }
+        branches::base(cx, call, emit)
+    })
 }
 
 /// `self.encode(assigned, guard)`.

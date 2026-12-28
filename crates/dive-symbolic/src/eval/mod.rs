@@ -69,12 +69,14 @@ pub fn node(ir: &Ir, expr: ExprId) -> Result<&Node, Error> {
 /// A refusal of the expression, a stop, or a nesting deeper than the
 /// session's depth limit.
 pub fn eval(cx: &mut Cx<'_>, expr: ExprId, env: &Env, assigned: &Assigned) -> Result<Value, Error> {
-    cx.nested(|cx| {
-        let dialect = cx.dialect;
-        match dialect.eval(cx, expr, env, assigned)? {
-            Some(value) => Ok(value),
-            None => base(cx, expr, env, assigned),
-        }
+    cx.reading(expr, |cx| {
+        cx.nested(|cx| {
+            let dialect = cx.dialect;
+            match dialect.eval(cx, expr, env, assigned)? {
+                Some(value) => Ok(value),
+                None => base(cx, expr, env, assigned),
+            }
+        })
     })
 }
 

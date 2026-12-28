@@ -634,7 +634,7 @@ fn refused(constants: &[serde_json::Value]) -> Setup<'_> {
 
 fn reason(error: Error) -> Outcome<String> {
     match error {
-        Error::Refusal(reason) => Ok(reason),
+        Error::Refusal(reason) | Error::NoLayout(reason) => Ok(reason),
         other => Err(format!("expected a refusal: {other:?}")),
     }
 }

@@ -64,6 +64,7 @@ pub(in crate::symbolic) fn run(request: &CheckRequest, out: Output<'_>) -> Resul
 fn fallback(error: &Error) -> Option<String> {
     match error {
         Error::Refusal(reason)
+        | Error::NoLayout(reason)
         | Error::FreePrime(reason)
         | Error::ReachedPartial { reason, .. }
         | Error::FalseAssumption { reason, .. }

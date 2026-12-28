@@ -73,8 +73,7 @@ pub fn layout_expression(cx: &mut Cx<'_>, name: &str) -> Result<ExprId, Error> {
 /// # Errors
 ///
 /// The refusals of [`layout_expression`] and [`infer_types`], or, without a
-/// name, the refusal of [`layout_expression`] for
-/// [`DEFAULT_TYPE_INVARIANT`] when no invariant declares a layout.
+/// name, [`Error::NoLayout`] when no invariant declares a layout.
 pub fn layout_types(cx: &mut Cx<'_>, name: Option<&str>) -> Result<Types, Error> {
     let default = crate::session::DEFAULT_TYPE_INVARIANT;
     let named = name.or_else(|| {
@@ -115,7 +114,7 @@ pub fn layout_types(cx: &mut Cx<'_>, name: Option<&str>) -> Result<Types, Error>
     if let Some(error) = retry {
         return Err(error);
     }
-    Err(Error::refusal(format!(
+    Err(Error::NoLayout(format!(
         "expected a configured finite layout invariant named {default}"
     )))
 }

@@ -114,6 +114,9 @@ pub enum Error {
     /// The finite fragment or this layout cannot represent the program.
     /// Nothing was approximated. The text is the reason the row carries.
     Refusal(String),
+    /// No layout was named and no configured invariant declares one. A
+    /// caller that can infer a layout matches this, not the reason's text.
+    NoLayout(String),
     /// A primed expression needs a variable the action has not bound.
     /// A literal subscripted ENABLED may decide that free choice (D-060).
     FreePrime(String),
@@ -176,6 +179,7 @@ impl Error {
         matches!(
             self,
             Self::Refusal(_)
+                | Self::NoLayout(_)
                 | Self::FreePrime(_)
                 | Self::ReachedPartial { .. }
                 | Self::FalseAssumption { .. }
@@ -207,6 +211,7 @@ impl Error {
     pub fn refusal_reason(&self) -> Option<String> {
         match self {
             Self::Refusal(reason)
+            | Self::NoLayout(reason)
             | Self::FreePrime(reason)
             | Self::ReachedPartial { reason, .. }
             | Self::FalseAssumption { reason, .. } => Some(reason.clone()),
@@ -220,6 +225,7 @@ impl Error {
     pub fn status(&self) -> Status {
         match self {
             Self::Refusal(_)
+            | Self::NoLayout(_)
             | Self::FreePrime(_)
             | Self::ReachedPartial { .. }
             | Self::FalseAssumption { .. }
@@ -235,6 +241,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Refusal(reason)
+            | Self::NoLayout(reason)
             | Self::FreePrime(reason)
             | Self::ReachedPartial { reason, .. }
             | Self::FalseAssumption { reason, .. }
