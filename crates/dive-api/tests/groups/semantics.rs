@@ -96,6 +96,8 @@ mod named_induction;
 mod native_sequence_operators;
 #[path = "../native_temporal_operators.rs"]
 mod native_temporal_operators;
+#[path = "../next_partial_parameter.rs"]
+mod next_partial_parameter;
 #[path = "../op_literal.rs"]
 mod op_literal;
 #[path = "../ordered_error_families.rs"]
