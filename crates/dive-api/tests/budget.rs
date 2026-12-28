@@ -839,3 +839,120 @@ fn a_time_limit_during_source_row_setup_is_a_time_stop() -> Result<(), Box<dyn s
     }
     Ok(())
 }
+
+/// Core confirms an evaluation error in the independent evaluator and replays
+/// its trace. A limit reached there stops the run (#2672): an error that is
+/// not confirmed is not reported.
+#[test]
+#[allow(clippy::too_many_lines, reason = "one table of models and one loop")]
+fn a_limit_reached_while_an_error_is_confirmed_stops_the_run()
+-> Result<(), Box<dyn std::error::Error>> {
+    use dive_runtime::budget::HoldPoint;
+    const BAD: &str = "Head(<<>>) = x";
+    let next = "x < 2 /\\ x' = x + 1";
+    let later = format!("x < 1 \\/ {BAD}");
+    let scratch = scratch()?;
+    let models = [
+        (
+            "Init",
+            format!("x = 0 /\\ {BAD}"),
+            next.to_owned(),
+            "TRUE".to_owned(),
+            "",
+        ),
+        (
+            "Next",
+            "x = 0".into(),
+            format!("{BAD} /\\ {next}"),
+            "TRUE".into(),
+            "",
+        ),
+        (
+            "First",
+            "x = 0".into(),
+            next.into(),
+            BAD.into(),
+            "INVARIANT Q",
+        ),
+        (
+            "Later",
+            "x = 0".into(),
+            next.into(),
+            later.clone(),
+            "INVARIANT Q",
+        ),
+        (
+            "Constraint",
+            "x = 0".into(),
+            next.into(),
+            later.clone(),
+            "CONSTRAINT Q",
+        ),
+        (
+            "Action",
+            "x = 0".into(),
+            next.into(),
+            later.clone(),
+            "ACTION_CONSTRAINT Q",
+        ),
+        (
+            "View",
+            "x = 0".into(),
+            next.into(),
+            format!("IF {later} THEN x ELSE x"),
+            "VIEW Q",
+        ),
+        (
+            "Step",
+            "x = 0".into(),
+            next.into(),
+            format!("[][{later}]_x"),
+            "PROPERTY Q",
+        ),
+    ];
+    for (name, init, next, question, role) in models {
+        let file = scratch.0.join(format!("{name}.tla"));
+        std::fs::write(
+            &file,
+            format!(
+                "---- MODULE {name} ----\nEXTENDS Integers, Sequences\nVARIABLE x\nInit == {init}\nNext == {next}\nQ == {question}\n====\n"
+            ),
+        )?;
+        std::fs::write(
+            file.with_extension("cfg"),
+            format!("INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n{role}\n"),
+        )?;
+        for compat_tlc in [false, true] {
+            for workers in [1, 4] {
+                let what = format!("{name}, compat {compat_tlc}, {workers} workers");
+                let limited = |time_limit, point| {
+                    dive_api::check_file(&CheckRequest {
+                        time_limit: BudgetSetting::Explicit(time_limit),
+                        hold_time_until: Some(point),
+                        ..request(&file, compat_tlc, workers)
+                    })
+                };
+                for point in [HoldPoint::ErrorConfirmation, HoldPoint::Replay] {
+                    let whole = limited(Duration::from_secs(3600), point)?;
+                    assert_ne!(whole.exit_code(), exit::STOPPED, "{what}");
+                    let error = whole.to_json()["verdict"] == "evaluation-error";
+                    assert!(error, "{what}: {}", whole.to_json());
+                    let stopped = limited(Duration::ZERO, point)?;
+                    let json = stopped.to_json();
+                    // An error without a trace has nothing to replay.
+                    if point == HoldPoint::Replay && whole.to_json()["counterexample"].is_null() {
+                        assert_eq!(json["verdict"], "evaluation-error", "{what}: {json}");
+                        continue;
+                    }
+                    assert_eq!(stopped.exit_code(), exit::STOPPED, "{what}: {json}");
+                    assert_eq!(json["verdict"], "stopped", "{what}: {json}");
+                    assert_eq!(json["stopped"]["resource"], "time", "{what}: {json}");
+                    assert_eq!(json["stopped"]["phase"], "trace-validation", "{what}");
+                    assert!(json["tlc"].is_null(), "{what}: {json}");
+                    assert!(json["counterexample"].is_null(), "{what}: {json}");
+                }
+            }
+        }
+    }
+    Ok(())
+}

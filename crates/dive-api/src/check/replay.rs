@@ -61,7 +61,8 @@ impl Replay {
 /// Replays the counterexample of a Core verdict that no earlier rule has
 /// replayed. A refuted one becomes an internal error that keeps its trace, as
 /// does one whose replay meets a bug in the validator or the evaluator;
-/// an undecided one leaves the verdict as it is and adds a note.
+/// an undecided one leaves the verdict as it is and adds a note, except that
+/// an evaluation error is not reported when the run's budget ended the replay.
 pub(super) fn settle(
     report: &mut CheckReport,
     ir: &Arc<dive_ir::Ir>,
@@ -83,6 +84,16 @@ pub(super) fn settle(
     };
     let limit = WORK_LIMIT.saturating_add(u64::try_from(path.states.len()).unwrap_or(u64::MAX));
     let replay = replay(report, ir, config, options, limit);
+    if matches!(replay, Replay::Undecided(_))
+        && matches!(result.verdict, Verdict::EvaluationError { .. })
+        && let Some(stop) = super::stopped_in_validation(options)
+        && let Phase::Checked(result) = &mut report.phase
+    {
+        result.verdict = stop;
+        result.counterexample = None;
+        result.tlc_prints_stats = false;
+        return;
+    }
     apply(report, replay);
 }
 

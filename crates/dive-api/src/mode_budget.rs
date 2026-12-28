@@ -39,7 +39,7 @@ impl ModeBudget {
             metadata: json!({
                 "time_limit_ms": time.map(|value| u64::try_from(value.as_millis()).unwrap_or(u64::MAX)),
                 "time_limit_source": time_source, "max_memory_bytes": memory, "max_memory_source": memory_source,
-                "scope": "execution after model loading, including assumptions, Init, mode steps, retained-state serialization checkpoints and independent finite-word replay; individual value encoding/decoding and initial model loading remain uninterruptible; final resource sample before publication; process memory is sampled rather than an allocation-time hard cap"
+                "scope": "evaluation of constant definitions while the model is loaded, then assumptions, Init, mode steps, retained-state serialization checkpoints and independent finite-word replay; individual value encoding/decoding and the parsing of the modules remain uninterruptible; final resource sample before publication; process memory is sampled rather than an allocation-time hard cap"
             }),
         })
     }

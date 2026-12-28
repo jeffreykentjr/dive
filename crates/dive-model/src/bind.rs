@@ -125,6 +125,9 @@ pub(crate) struct Binder<'a> {
     pub(crate) unbound_copies: Vec<(DefId, &'static str)>,
     /// Pure definitions the selected startup policy can leave unevaluated.
     pub(crate) defer: Option<crate::defer::Deferral>,
+    /// The control stops an evaluation only, so that a refusal that holds
+    /// at any budget is reported before a stop.
+    pub(crate) stops_evaluation_only: bool,
     /// Work limit policy for startup evaluations of symmetry dependencies.
     pub(crate) symmetry_startup: crate::defer::SymmetryStartup,
     /// The left definitions a configured role uses, which the core
@@ -181,6 +184,7 @@ impl<'a> Binder<'a> {
             startup_refusals: Vec::new(),
             unbound_copies: Vec::new(),
             defer: None,
+            stops_evaluation_only: false,
             symmetry_startup: crate::defer::SymmetryStartup::default(),
             deferred: std::collections::BTreeSet::new(),
         })

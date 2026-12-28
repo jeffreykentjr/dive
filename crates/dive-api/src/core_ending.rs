@@ -20,6 +20,7 @@ use dive_eval::next::{Flow, Successor};
 use dive_eval::{Ec, EvalError, St};
 use dive_explore::{Failure, Replayed, Site};
 use dive_model::{Model, Named};
+use dive_runtime::budget::{Budget, EvaluationControl, HoldPoint, Phase};
 use dive_runtime::{ErrorSite, Verdict, classify};
 use dive_value::Value;
 
@@ -158,7 +159,7 @@ fn reproduce_actions(
         }
     });
     match r {
-        Err(e) if n == emitted => Ok(e),
+        Err(e) if n == emitted || e.interruption().is_some() => Ok(e),
         Err(_) => Err(format!(
             "independent validation emits {n} states before the error, Core {emitted}"
         )),
@@ -336,13 +337,50 @@ fn classified(model: &Model, f: &Failure, e: &EvalError) -> Verdict {
 /// classifies it, and whether its trace ends with the state checked.
 ///
 /// # Errors
-/// The refusal when the dive-eval evaluator does not reproduce the error.
+/// The refusal when the dive-eval evaluator does not reproduce the error, or
+/// the run's stop when `budget` ends before it is reproduced.
 pub(crate) fn ending(
     model: &Model,
     store: &Arc<dive_core::Store>,
     f: &Failure,
     replayed: Option<&Replayed>,
+    budget: &Budget,
 ) -> Result<Ending, Verdict> {
+    let control = EvaluationControl::new(budget, Phase::Validation).map_err(conflict)?;
+    budget.release_held_time(HoldPoint::ErrorConfirmation);
+    let _scope = control.enter(&model.evaluator).map_err(conflict)?;
+    let ending = reproduced(model, store, f, replayed, &control);
+    // The reproduction that the stop cut short is not the error's.
+    match budget.poll() {
+        Ok(None) => ending,
+        Ok(Some(exhausted)) => Err(Verdict::Stopped(Box::new(
+            exhausted.during(Phase::Validation),
+        ))),
+        Err(error) => Err(Verdict::BudgetMeasurement { error }),
+    }
+}
+
+fn conflict(error: dive_eval::HostControlConflict) -> Verdict {
+    Verdict::InternalError {
+        message: format!("the control of an error's reproduction: {error}"),
+    }
+}
+
+fn reproduced(
+    model: &Model,
+    store: &Arc<dive_core::Store>,
+    f: &Failure,
+    replayed: Option<&Replayed>,
+    control: &EvaluationControl,
+) -> Result<Ending, Verdict> {
+    let finished = |e: EvalError| match e.interruption() {
+        None => Ok(e),
+        Some(_) => Err(control
+            .verdict(&e)
+            .unwrap_or_else(|| Verdict::InternalError {
+                message: "an error's reproduction was interrupted by another run".into(),
+            })),
+    };
     let refuse = |why: String| Verdict::Unsupported {
         feature: format!(
             "an evaluation error that independent validation does not reproduce: {why} (Core raised: {})",
@@ -363,7 +401,7 @@ pub(crate) fn ending(
             in_init: f.initial,
         });
     }
-    let e = reproduce(model, store, f).map_err(refuse)?;
+    let e = finished(reproduce(model, store, f).map_err(refuse)?)?;
     let mut verdict = classified(model, f, &e);
     let mut with = check_of(model, f.site).is_some();
     if f.initial {
@@ -397,7 +435,7 @@ pub(crate) fn ending(
                 let e2 = if err.site == Site::Incomplete {
                     None
                 } else {
-                    Some(reproduce(model, store, err).map_err(refuse)?)
+                    Some(finished(reproduce(model, store, err).map_err(refuse)?)?)
                 };
                 if let Some(e2) = e2 {
                     verdict = classify::replay_error(verdict, &e2);

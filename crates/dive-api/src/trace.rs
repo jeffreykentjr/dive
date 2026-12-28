@@ -61,6 +61,8 @@ pub use dive_trace::{
 };
 use serde_json::{Value, json};
 
+use dive_runtime::budget::EvaluationControl;
+
 use crate::ApiError;
 
 /// What an undecided report adds when the steps alone replay: the trace is a
@@ -176,6 +178,31 @@ pub(crate) fn make_run_config(
     }
 }
 
+/// Why a model was not loaded for a run.
+pub(crate) enum LoadError {
+    Api(ApiError),
+    /// The run's budget stopped the evaluation of its constants.
+    Stopped,
+}
+
+impl From<ApiError> for LoadError {
+    fn from(error: ApiError) -> Self {
+        Self::Api(error)
+    }
+}
+
+impl LoadError {
+    /// The error of a load without a control, which nothing stops.
+    fn uncontrolled(self) -> ApiError {
+        match self {
+            Self::Api(error) => error,
+            Self::Stopped => ApiError::Rejected {
+                message: "internal error: loading was stopped without a budget".into(),
+            },
+        }
+    }
+}
+
 impl SpecModel {
     /// Loads the specification rooted at `spec` and binds it to the
     /// configuration file `cfg`.
@@ -185,7 +212,7 @@ impl SpecModel {
     /// the specification or configuration has errors, and
     /// [`ApiError::Unsupported`] if dive cannot bind it exactly.
     pub fn load(spec: &Path, cfg: &Path, opts: &TraceOptions) -> Result<Self, ApiError> {
-        Self::load_hosted(spec, cfg, opts, None)
+        Self::load_filtered(spec, cfg, opts, None, None, None).map_err(LoadError::uncontrolled)
     }
 
     /// [`SpecModel::load`] with `invariant` as the only invariant, so a
@@ -197,16 +224,20 @@ impl SpecModel {
         opts: &TraceOptions,
         invariant: &str,
     ) -> Result<Self, ApiError> {
-        Self::load_filtered(spec, cfg, opts, None, Some(invariant))
+        Self::load_filtered(spec, cfg, opts, None, Some(invariant), None)
+            .map_err(LoadError::uncontrolled)
     }
 
+    /// [`SpecModel::load`] for a run whose budget `control` watches: it stops
+    /// what the binder evaluates.
     pub(crate) fn load_hosted(
         spec: &Path,
         cfg: &Path,
         opts: &TraceOptions,
         host: Option<Arc<dyn dive_eval::Host>>,
-    ) -> Result<Self, ApiError> {
-        Self::load_filtered(spec, cfg, opts, host, None)
+        control: Arc<EvaluationControl>,
+    ) -> Result<Self, LoadError> {
+        Self::load_filtered(spec, cfg, opts, host, None, Some(control))
     }
 
     fn load_filtered(
@@ -215,7 +246,8 @@ impl SpecModel {
         opts: &TraceOptions,
         host: Option<Arc<dyn dive_eval::Host>>,
         only: Option<&str>,
-    ) -> Result<Self, ApiError> {
+        control: Option<Arc<EvaluationControl>>,
+    ) -> Result<Self, LoadError> {
         let sema = sema_options(opts);
         let shown = spec.display().to_string();
         let analysis = dive_sema::analyze_file(spec, &sema).map_err(|error| ApiError::Io {
@@ -243,11 +275,11 @@ impl SpecModel {
             if let Some(feature) =
                 crate::config::dropped_fairness(&Arc::new(ir), &original, &opts.predicates, profile)
             {
-                return Err(ApiError::Unsupported { feature });
+                return Err(ApiError::Unsupported { feature }.into());
             }
         }
         let (_, parsed) = dive_config::parse_bytes_with(&text, cfg_options(opts));
-        Self::bind_hosted(&shown, &analysis, parsed, opts, host, only)
+        Self::bind_hosted(&shown, &analysis, parsed, opts, host, only, control)
     }
 
     /// Binds specification source text (the root module; others come from
@@ -276,7 +308,8 @@ impl SpecModel {
         cfg: dive_config::ConfigParse,
         opts: &TraceOptions,
     ) -> Result<Self, ApiError> {
-        Self::bind_hosted(file, analysis, cfg, opts, None, None)
+        Self::bind_hosted(file, analysis, cfg, opts, None, None, None)
+            .map_err(LoadError::uncontrolled)
     }
 
     #[allow(
@@ -290,22 +323,26 @@ impl SpecModel {
         opts: &TraceOptions,
         owned_host: Option<Arc<dyn dive_eval::Host>>,
         only: Option<&str>,
-    ) -> Result<Self, ApiError> {
+        control: Option<Arc<EvaluationControl>>,
+    ) -> Result<Self, LoadError> {
         if owned_host.is_some() && opts.inputs.is_some() {
             return Err(ApiError::Unsupported {
                 feature: "owned simulation external input replay is not implemented".into(),
-            });
+            }
+            .into());
         }
         if !analysis.accepted() {
             return Err(ApiError::Rejected {
                 message: format!("{file} has errors; `dive analyze` lists them"),
-            });
+            }
+            .into());
         }
         let Some(mut cfg) = cfg.into_config() else {
             return Err(ApiError::Rejected {
                 message: "the configuration has errors; `dive parse --config` lists them"
                     .to_owned(),
-            });
+            }
+            .into());
         };
         if let Some(only) = only {
             cfg.invariants.retain(|name| name.text == only);
@@ -324,7 +361,8 @@ impl SpecModel {
         if !concrete && let Some(feature) = dive_model::transformed_randomness(&ir, &cfg) {
             return Err(ApiError::Unsupported {
                 feature: feature.to_owned(),
-            });
+            }
+            .into());
         }
         let mode = if opts.compat_tlc {
             dive_stdlib::random::RandomMode::Tlc
@@ -339,7 +377,8 @@ impl SpecModel {
                             "fingerprint polynomial index {fp_index} is out of range (0..{})",
                             dive_value::fp64::POLYS.len()
                         ),
-                    });
+                    }
+                    .into());
                 }
                 Some(dive_stdlib::random::Streams::new(seed, mode))
             }
@@ -399,17 +438,18 @@ impl SpecModel {
         };
         let compat_tlc = opts.compat_tlc;
         let bound = on_big_stack(move || {
-            if concrete && !compat_tlc {
+            let control = control.map(|control| control as Arc<dyn dive_eval::HostControl>);
+            match control {
                 // Simulation runs on Core, which evaluates the pure constant
                 // definitions its roles use only as values when it compiles
                 // its plan, as `dive check` binds in the default profile
                 // (issue #1142). This model's own evaluator computes them
                 // lazily, with the same values, where it needs them.
-                dive_model::bind_deferring_constants(ir, &cfg, &bind_opts)
-            } else if concrete {
-                dive_model::bind(ir, &cfg, &bind_opts)
-            } else {
-                dive_model::bind_for_trace(ir, &cfg, &bind_opts)
+                Some(control) if concrete => {
+                    dive_model::bind_for_core(ir, &cfg, &bind_opts, !compat_tlc, control)
+                        .map_err(|failure| failure.error)
+                }
+                control => dive_model::bind_for_trace_controlled(ir, &cfg, &bind_opts, control),
             }
         })?;
         if let Some(replay) = &replay {
@@ -450,14 +490,20 @@ impl SpecModel {
                     }
                 },
             }),
-            Err(f) => match &f.error.kind {
-                dive_model::ErrorKind::Unsupported { feature } => Err(ApiError::Unsupported {
+            Err(dive_model::ControlledBindError::Interrupted { .. }) => Err(LoadError::Stopped),
+            Err(dive_model::ControlledBindError::Binding(f)) => Err(match &f.error.kind {
+                dive_model::ErrorKind::Unsupported { feature } => ApiError::Unsupported {
                     feature: feature.clone(),
-                }),
-                _ => Err(ApiError::Rejected {
+                },
+                _ => ApiError::Rejected {
                     message: f.error.to_string(),
-                }),
-            },
+                },
+            }
+            .into()),
+            Err(error) => Err(ApiError::Rejected {
+                message: error.to_string(),
+            }
+            .into()),
         }
     }
 
