@@ -61,6 +61,14 @@ EXPECTED = {
         f"{STRICT}:ShortExists/ShortExists",
         f"{STRICT}:LazyFcn/LazyFcn",
         "symbolic-quantifiers:QuantifierStops/QuantifierStops",
+        "symbolic-quantifier-decided:DecidedEarly/ExistsLast",
+    ),
+    **_pinned(
+        "a fault under a quantifier of an ASSUME is over-approximated",
+        "assume-false",
+        "symbolic-choose-dead:ChooseDead/Found",
+        "symbolic-choose-dead:ChooseDead/Missed",
+        "symbolic-choose-dead:ChooseDead/Read",
     ),
     **_pinned(
         "a set whose members do not compare is an error here; TLC sorts it lazily",
@@ -93,6 +101,16 @@ EXPECTED = {
         "D-047: dive splits a forced argument as written",
         "ok distinct=1 generated=3 depth=1",
         "forced-boolean-formal:ForcedFormal/ForcedFormal",
+    ),
+    **_pinned(
+        "D-079: dive enumerates a function that TLC has already built",
+        "ok distinct=2 generated=5 depth=2",
+        "selected-function-action:SelectedFunction/BuiltArgument",
+    ),
+    **_pinned(
+        "D-080: dive reads the EXCEPT of an applied function",
+        "ok distinct=2 generated=3 depth=2",
+        "selected-function-action:SelectedFunction/ExceptApplied",
     ),
     **_pinned(
         "D-071: a constant both substituted and a target",
