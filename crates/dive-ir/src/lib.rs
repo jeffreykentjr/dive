@@ -58,6 +58,7 @@ mod renaming;
 pub mod specialize;
 pub mod std_op;
 pub mod subscript;
+pub mod tables;
 pub mod validate;
 
 pub use dive_sema::hashtable;
@@ -146,6 +147,10 @@ pub struct Ir {
     /// definition each stands for.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) walked: std::collections::BTreeMap<ExprId, DefId>,
+    /// The bodies [`Ir::with_operator_tables`] wrote, with the operator each
+    /// is the table of.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) tables: std::collections::BTreeMap<ExprId, String>,
 }
 
 /// An expression node with its annotations.
@@ -883,7 +888,10 @@ impl Ir {
     /// (`dive_sema::NodeId::index` in the analysis that was lowered).
     #[must_use]
     pub fn sema_node(&self, id: ExprId) -> Option<usize> {
-        self.sema_nodes.get(id.index()).map(|&n| n as usize)
+        self.sema_nodes
+            .get(id.index())
+            .filter(|&&n| n != u32::MAX)
+            .map(|&n| n as usize)
     }
 
     /// The lexical frame reference of an EXCEPT `@`.

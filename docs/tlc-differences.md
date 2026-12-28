@@ -1197,7 +1197,7 @@ dive refuses by name where it cannot match TLC. These are the refusals.
 - **TLC's exact liveness counterexample.** TLC picks its lasso through hash-table and SCC visiting order, which depends on the fingerprint polynomial. dive reports a deterministic short lasso that the validator accepts, with the same verdict and state-space facts. Each report names every property proved false on its own counterexample, so different valid lassos can name different sets. `--lasso tlc` is a usage error ([D-013](#d-013-a-deterministic-short-liveness-counterexample)).
 - **Configurations embedded in a `.tla` file.** TLC can read a configuration from a `---- CONFIG Name ----` section of a `.tla` file. `dive parse --config X.tla` refuses this as `unsupported`.
 - **Binding refusals.** Binding a specification to its configuration refuses, naming the feature:
-  - a constant operator given values in the `.cfg` (`F(1) = 2`), which TLC holds as a table of values (`OpRcdValue`);
+  - values for an operator in the `.cfg` (`F(1) = 2`) when the entry names a module (`F(1) = [M] 2`), when its number of arguments is not the operator's, when the operator also has a plain value or a replacement (`F <- G`), or when the operator is one of the standard modules';
   - unknown or changed Java classes next to a module: TLC loads them as module
     overrides, while dive cannot run arbitrary Java. The exact Hanoi `Bits.class`
     has a native port ([D-024](#d-024-the-hanoi-bits-override-gives-the-one-worker-result-at-any-width));

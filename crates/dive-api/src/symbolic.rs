@@ -970,6 +970,11 @@ fn bind(
     binding.no_deadlock = no_deadlock;
     let cfg = read_config(config, reading)?;
     check_config(&cfg, orbits, profile, applies)?;
+    // The engines read the values a configuration lists for an operator as
+    // the definition the binder makes of them.
+    let written = dive_model::with_operator_tables(ir, &cfg);
+    let (ir, cfg) = written.unwrap_or_else(|| (ir.clone(), cfg));
+    let ir = &ir;
     check_substitutions(&cfg, ir)?;
     let (m, viewed) = bind_viewing(ir, &cfg, &binding, applies, cancel)?;
     let symmetry = m

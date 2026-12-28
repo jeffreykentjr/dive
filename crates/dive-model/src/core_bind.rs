@@ -51,7 +51,18 @@ pub fn bind_for_core(
             temporal: None,
         })
     };
-    let mut b = crate::binder(ir, cfg, opts, false, Some(control), false, false).map_err(failed)?;
+    let mut written = None;
+    let mut b = crate::binder(
+        ir,
+        cfg,
+        &mut written,
+        opts,
+        false,
+        Some(control),
+        false,
+        false,
+    )
+    .map_err(failed)?;
     let result = crate::run(&mut b, false, defer.then_some(defer::Mode::Core), true);
     b.finish(result).map_err(|error| {
         let stopped = matches!(error, ControlledBindError::Interrupted { .. });

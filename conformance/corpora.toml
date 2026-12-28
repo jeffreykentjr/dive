@@ -1448,3 +1448,10 @@ id = "temporal-after-search"
 path = "conformance/corpus/temporal-after-search"
 license = "MIT"
 layout = "examples-manifest"
+
+# Constant operators given by a table in the cfg, `F(1) = 2` (#2193).
+[[corpus]]
+id = "cfg-operator-tables"
+path = "conformance/corpus/cfg-operator-tables"
+license = "MIT"
+layout = "examples-manifest"

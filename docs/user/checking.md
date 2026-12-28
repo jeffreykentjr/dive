@@ -162,6 +162,20 @@ application without evaluating its arguments. Passing that substitute to a
 native higher-order operator reports an unsupported feature.
 [WiredTiger graph and test generation](../developer/large-models.md#generate-executable-tests-from-the-wiredtiger-storage-model).
 
+A configuration can list the values of a constant operator, such as
+`CONSTANT Cost(_)`, or of a definition with parameters:
+
+```
+CONSTANTS
+  Cost(a) = 1
+  Cost(b) = 2
+```
+
+The first entry that matches the arguments gives the value. Applying the
+operator to other arguments is an evaluation error, as in TLC. The arguments
+and values are those a configuration can write: numbers, strings, Booleans,
+model values and sets of them. The symbolic strategies read these entries too.
+
 A module-scoped entry such as `CONSTANT Op = [M] 22` can also reach a
 copy of `Op` in `N(p) == INSTANCE M`. Core can check a model that leaves
 this parameterized copy unused. If a check calls the copy directly and
