@@ -215,16 +215,22 @@ impl Lower<'_> {
     /// [`Self::build_all`] in action position.
     fn build_all_on(&mut self, domains: &[(u32, TermId)], least: usize, path: &mut Path) -> R<()> {
         for never in self.unbuilt(domains, least) {
-            let mut items = path.guard.clone();
-            items.push(never);
-            let when = self.and(items);
-            path.faults.push(Fault {
-                after: u32::try_from(path.choices.len()).map_err(|_| "too many choices")?,
-                when,
-                class: FaultClass::Evaluation,
-                at: self.at,
-            });
+            self.fault_on(never, path)?;
         }
+        Ok(())
+    }
+
+    /// [`Self::fault`] in action position.
+    fn fault_on(&mut self, bad: TermId, path: &mut Path) -> R<()> {
+        let mut items = path.guard.clone();
+        items.push(bad);
+        let when = self.and(items);
+        path.faults.push(Fault {
+            after: u32::try_from(path.choices.len()).map_err(|_| "too many choices")?,
+            when,
+            class: FaultClass::Evaluation,
+            at: self.at,
+        });
         Ok(())
     }
 
@@ -1135,6 +1141,10 @@ impl Lower<'_> {
             }
             envs = next;
         }
+        // TLC reads the first member, then the others from last to first.
+        if bounds.len() == 1 && envs.len() > 2 {
+            envs[1..].reverse();
+        }
         let mut paths = vec![path];
         for (inner, conditions) in envs {
             let mut next = Vec::new();
@@ -1244,6 +1254,201 @@ impl Lower<'_> {
         result
     }
 
+    /// Walks the body of the function that `expr`, applied to `keys` with the
+    /// innermost key last, selects by its form, with the last key bound. The
+    /// bodies at other keys are never read, as in TLC. `None` when TLC reads
+    /// one Boolean instead, or when the form does not show the function.
+    #[allow(clippy::too_many_lines, reason = "one arm per IR form")]
+    fn selected(
+        &mut self,
+        expr: ExprId,
+        env: &Rc<Env>,
+        keys: &mut Vec<TermId>,
+        mut path: Path,
+    ) -> R<Option<Vec<Path>>> {
+        let input = self.input;
+        let ir = &input.ir;
+        if ir.walked(expr).is_some() {
+            return Ok(None);
+        }
+        match ir.expr(expr) {
+            Expr::RecordSelect { record, field } => {
+                let key = self.konst(Datum::Str(field.to_string()));
+                keys.push(key);
+                self.selected(*record, env, keys, path)
+            }
+            Expr::FcnApply { fcn, arg } => {
+                let key = self.on_path(*arg, env, &mut path)?;
+                keys.push(key);
+                self.selected(*fcn, env, keys, path)
+            }
+            Expr::Let { body, .. } | Expr::Label { body, .. } | Expr::Selected(body) => {
+                self.selected(*body, env, keys, path)
+            }
+            Expr::Local(r) => {
+                let (frame, binding) = Self::local(env, r.up, r.slot.0)?;
+                let defined = ir.def(frame.def).frame.get(r.slot.0 as usize);
+                match (binding, defined.map(|slot| &slot.kind)) {
+                    (Some(Binding::Thunk(e, at)), _) => self.selected(e, &at, keys, path),
+                    (None, Some(SlotKind::LetValue(d))) => {
+                        self.selected(ir.def(*d).body, &frame, keys, path)
+                    }
+                    _ => Ok(None),
+                }
+            }
+            Expr::Def(_) | Expr::Apply { .. } => {
+                let (op, args, lexical) = match ir.expr(expr) {
+                    Expr::Apply { callee, args } => {
+                        let (op, lexical) = Self::resolve(callee, env)?;
+                        (op, args.as_ref(), lexical)
+                    }
+                    Expr::Def(d) => (OpRef::Def(*d), &[][..], env.clone()),
+                    _ => return Ok(None),
+                };
+                let OpRef::Def(d) = op else {
+                    return Ok(None);
+                };
+                let def = ir.def(d);
+                // A value computed at start-up holds Booleans already.
+                let computed = ir.is_precomputed_function(d)
+                    || (args.is_empty()
+                        && def.level == dive_ir::Level::Constant
+                        && !crate::branches::names_state(ir, d));
+                if computed
+                    || def.recursive
+                    || def.std.is_some()
+                    || input.overrides.contains_key(&d)
+                {
+                    return Ok(None);
+                }
+                let frame = self.frame(d, args, env, &lexical)?;
+                self.selected(def.body, &frame, keys, path)
+            }
+            Expr::Record(fields) => {
+                let Some(Term::Const(Datum::Str(name))) =
+                    keys.last().and_then(|key| self.terms.get(*key)).cloned()
+                else {
+                    return Ok(None);
+                };
+                let Some(chosen) = fields.iter().position(|f| *f.name == *name) else {
+                    return Ok(None);
+                };
+                keys.pop();
+                for (_, f) in fields.iter().enumerate().filter(|(at, _)| *at != chosen) {
+                    self.build_on(f.value, env, &mut path)?;
+                }
+                self.selected(fields[chosen].value, env, keys, path)
+            }
+            Expr::Tuple(items) => {
+                let Some(key) = keys.pop() else {
+                    return Ok(None);
+                };
+                for item in items {
+                    self.build_on(*item, env, &mut path)?;
+                }
+                let mut out = Vec::new();
+                let mut outside = Vec::new();
+                for (item, at) in items.iter().zip(1..) {
+                    let at = self.int(at);
+                    let here = self.t(Term::Eq(key, at));
+                    outside.push(self.not(here));
+                    let mut taken = path.clone();
+                    taken.guard.push(here);
+                    let Some(paths) = self.selected(*item, env, &mut keys.clone(), taken)? else {
+                        return Ok(None);
+                    };
+                    out.extend(paths);
+                }
+                let Some(first) = out.first_mut() else {
+                    return Ok(None);
+                };
+                let bad = self.and(outside);
+                self.fault_on(bad, &mut path)?;
+                first.faults.extend(path.faults.last().copied());
+                Ok(Some(out))
+            }
+            Expr::FcnCons { bounds, body } => {
+                let [(slot, domain)] = Self::single(bounds)?[..] else {
+                    return Ok(None);
+                };
+                let Some(key) = keys.pop() else {
+                    return Ok(None);
+                };
+                let domain = self.on_path(domain, env, &mut path)?;
+                let inside = self.t(Term::Member(key, domain));
+                let bad = self.not(inside);
+                self.fault_on(bad, &mut path)?;
+                path.guard.push(inside);
+                let env = Self::bind_slot(env, slot, key);
+                if keys.is_empty() {
+                    return Ok(Some(self.act(*body, &env, path)?));
+                }
+                self.selected(*body, &env, keys, path)
+            }
+            // The updated entry is one Boolean, any other is the base's.
+            Expr::Except { base, updates } => {
+                let [update] = updates.as_ref() else {
+                    return Ok(None);
+                };
+                if update.path.len() != keys.len() {
+                    return Ok(None);
+                }
+                let mut equal = Vec::new();
+                for (step, key) in update.path.iter().zip(keys.iter().rev().copied()) {
+                    let step = self.on_path(*step, env, &mut path)?;
+                    equal.push(self.t(Term::Eq(key, step)));
+                }
+                let same = self.and(equal);
+                let mut other = path.clone();
+                other.guard.push(self.not(same));
+                path.guard.push(same);
+                let mut value = self.on_path(expr, env, &mut path)?;
+                for key in keys.iter().rev().copied() {
+                    let domain = self.t(Term::Domain(value));
+                    let inside = self.t(Term::Member(key, domain));
+                    let bad = self.not(inside);
+                    self.fault_on(bad, &mut path)?;
+                    path.guard.push(inside);
+                    value = self.t(Term::Apply(value, key));
+                }
+                path.guard.push(value);
+                let Some(mut out) = self.selected(*base, env, keys, other)? else {
+                    return Ok(None);
+                };
+                out.push(path);
+                Ok(Some(out))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Raises the faults of building `expr` in action position. TLC builds a
+    /// function's domains and leaves its body until it is applied.
+    fn build_on(&mut self, expr: ExprId, env: &Rc<Env>, path: &mut Path) -> R<()> {
+        let input = self.input;
+        match input.ir.expr(expr) {
+            Expr::FcnCons { bounds, .. } => {
+                for (_, domain) in Self::single(bounds)? {
+                    self.on_path(domain, env, path)?;
+                }
+            }
+            Expr::Record(fields) => {
+                for f in fields {
+                    self.build_on(f.value, env, path)?;
+                }
+            }
+            Expr::Tuple(items) => {
+                for item in items {
+                    self.build_on(*item, env, path)?;
+                }
+            }
+            _ => {
+                self.on_path(expr, env, path)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Action position: every disjunction and existential splits, as TLC does.
     #[allow(clippy::too_many_lines, reason = "one arm per IR form")]
     fn act(&mut self, id: ExprId, env: &Rc<Env>, path: Path) -> R<Vec<Path>> {
@@ -1277,6 +1482,12 @@ impl Lower<'_> {
                 return Err("indexed action guard".into());
             };
             return self.replacement(def, *body, Some((slot, *key)), path);
+        }
+        if self.mode == Mode::Next
+            && matches!(ir.expr(id), Expr::FcnApply { .. })
+            && let Some(paths) = self.selected(id, env, &mut Vec::new(), path.clone())?
+        {
+            return Ok(paths);
         }
         match ir.expr(id) {
             Expr::Junction {

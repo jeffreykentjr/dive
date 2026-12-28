@@ -264,6 +264,112 @@ Inv == x >= 0
     assert!(branch.faults.iter().any(|f| f.after == 0));
 }
 
+/// The branches of `Next == Guard /\ x' = 1 - x`.
+fn guarded(definitions: &str, guard: &str) -> System {
+    let source = format!(
+        "---- MODULE Lowered ----\nEXTENDS Integers\nVARIABLE x\n{definitions}\n\
+         Init == x = 0\nNext == {guard} /\\ x' = 1 - x\nInv == x < 2\n====\n"
+    );
+    lower(&source, CFG).unwrap_or_else(|detail| panic!("{guard}: {detail}"))
+}
+
+#[test]
+fn a_guard_that_applies_a_selected_function_walks_its_body() {
+    const BODY: &str = r"[k \in 0..1 |-> k = 0 \/ x = k]";
+    for (definitions, guard, branches) in [
+        (format!("F == {BODY}"), "F[x]", 2),
+        (format!("F == [a |-> {BODY}, b |-> 0]"), "F.a[x]", 2),
+        (format!("F == [c |-> [a |-> {BODY}]]"), "F.c.a[x]", 2),
+        (format!("F == [j \\in 0..1 |-> {BODY}]"), "F[0][x]", 2),
+        (format!("F == <<{BODY}, {BODY}>>"), "F[x + 1][x]", 4),
+        (format!("F(z) == [a |-> {BODY}]"), "F(x).a[x]", 2),
+        (
+            format!("Use(r) == r.a[x]\nF == [a |-> {BODY}]"),
+            "Use(F)",
+            2,
+        ),
+        (
+            String::new(),
+            format!("(LET f == {BODY} IN f[x])").as_str(),
+            2,
+        ),
+        // The updated entry is one more branch.
+        (format!("F == {BODY}"), "[F EXCEPT ![0] = FALSE][x]", 3),
+        // A function computed at start-up holds Booleans.
+        (
+            r"F == [k \in 0..1 |-> k = 0 \/ k < 2]".to_owned(),
+            "F[x]",
+            1,
+        ),
+        // A field that is no function is one Boolean.
+        (r"F == [a |-> x = 0 \/ x = 1]".to_owned(), "F.a", 1),
+    ] {
+        let system = guarded(&definitions, guard);
+        assert_eq!(
+            system.actions[0].branches.len(),
+            branches,
+            "{definitions} | {guard}"
+        );
+    }
+}
+
+#[test]
+fn only_the_applied_entry_of_a_selected_function_can_fail() {
+    // Reading every entry would raise a fault over the domain, as a quantifier.
+    let system = guarded(
+        r"F == [a |-> [k \in 1..2 |-> IF k = 2 THEN 1 \div (k - 2) = 0 ELSE x = x]]",
+        "F.a[1]",
+    );
+    let faults: Vec<_> = system.actions[0]
+        .branches
+        .iter()
+        .flat_map(|branch| &branch.faults)
+        .collect();
+    assert_ne!(faults.len(), 0);
+    for fault in faults {
+        let conditions = match system.terms.get(fault.when) {
+            Some(Term::And(items)) => items.clone(),
+            _ => vec![fault.when],
+        };
+        assert!(
+            !conditions
+                .iter()
+                .any(|at| matches!(system.terms.get(*at), Some(Term::Quant { .. }))),
+            "a fault over every entry"
+        );
+    }
+    // Another field is still built, as TLC builds the whole record.
+    let system = guarded(
+        r"F == [a |-> [k \in 1..2 |-> x = x], b |-> 1 \div x]",
+        "F.a[1]",
+    );
+    assert_eq!(system.actions[0].branches[0].faults.len(), 2);
+}
+
+#[test]
+fn a_walked_forall_reads_its_first_member_then_the_others_from_the_last() {
+    let system = guarded("", r"(\A m \in {0, 1, 3} : 6 \div (m - 1) # 3)");
+    let read: Vec<_> = system.actions[0].branches[0]
+        .faults
+        .iter()
+        .filter_map(|fault| {
+            let mut at = fault.when;
+            // The divisor `m - 1` of the last condition of the fault. The
+            // fault for building the domain has none.
+            loop {
+                match system.terms.get(at) {
+                    Some(Term::And(items)) => at = items[items.len() - 1],
+                    Some(Term::Eq(divisor, _)) => at = *divisor,
+                    Some(Term::Arith(_, operands)) => at = operands[0],
+                    Some(Term::Const(Datum::Int(member))) => return Some(member.to_string()),
+                    _ => return None,
+                }
+            }
+        })
+        .collect();
+    assert_eq!(read, ["0", "3", "1"]);
+}
+
 #[test]
 fn a_let_definition_used_as_an_action_splits_the_step() {
     let system = lower(

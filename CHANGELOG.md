@@ -158,6 +158,7 @@ are in git history.
 - Symbolic and compiled searches follow a recursive implication in `Init` only while its premise holds.
 - A symbolic counterexample replays when `Init` assigns a variable in the conclusion of an implication. `--strategy auto` could stop with an internal error on such a violation.
 - Transition lowering preserves the choices of configured action guards and accepts finite function entries with nonsequence keys.
+- `--strategy smt` reads only the applied entry of a function that a guard selects from a record, tuple, `LET` or operator. It could refuse a model for an entry without a value that is never applied.
 - Symbolic checks can skip an invalid Boolean operand when no legal state needs its value.
 - Symbolic and compiled searches can copy a sequence from a lookup when
   the assigning action excludes every non-sequence result.
