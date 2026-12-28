@@ -314,7 +314,8 @@ literals ([D-062](../tlc-differences.md#d-062-values-tla-leaves-unspecified)).
 In a default invariant, a local literal containing variables and scalar
 constants can also supply a matching element or a factor of an empty
 product. For example, with an integer variable `x`, `LET s == {x, TRUE} IN x \in s`
-holds, and `{} \X s` is empty. Every factor must still be a defined set.
+holds, and `{} \X s` is empty. Every factor must still have a value. A factor
+after an empty one need not be a set, as in `{} \X x`.
 Counting `s \X {0}` can require comparing the elements of `s` and may be refused.
 
 For a local product built from such literals, you can also check
@@ -430,7 +431,12 @@ element with more than 16384 alternatives, or a function or Boolean
 element, is refused by name. `IsFiniteSet` is
 TRUE for every set the layout holds and for a function, tuple or record, FALSE
 for `Nat`, `Int` and `STRING`, and refused by name for a number, string,
-Boolean or model value, where TLC stops with an error. `FoldSet`,
+Boolean or model value, where TLC stops with an error. For a product, a
+powerset, `Seq(S)`, or a set of records or functions it is decided from the
+operands: `IsFiniteSet(Nat \X {})` is TRUE and `IsFiniteSet(Nat \X {x})` is
+FALSE. `Cardinality` of a powerset, a set of functions, or a product or set of
+records with such a part comes from their sizes, as in
+`Cardinality(SUBSET (1..x)) = 2^x`. `FoldSet`,
 `FoldFunction`, `FoldFunctionOnSet`, `FoldSeq`, `FoldLeft`, `FoldRight` and
 `Quantify` are read, and so `SumSet` and `ProductSet`. A set or function is
 folded in ascending order; where its members are not integers, only `+`, `*`,

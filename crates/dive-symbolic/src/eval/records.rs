@@ -17,7 +17,7 @@ use dive_ir::{Expr, ExprId, Field};
 use crate::bdd::Bdd;
 use crate::dialect;
 use crate::error::{Error, require, require_index_permutation};
-use crate::eval;
+use crate::eval::{self, families::set_shape};
 use crate::input::Profile;
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
@@ -475,17 +475,30 @@ fn product_with_check(
     values: &[Value],
     deferred: Option<Error>,
 ) -> Result<Value, Error> {
+    let default = cx.model.doc.profile == Profile::Default;
     let mut sets = Vec::with_capacity(values.len());
+    // Where every factor so far has a member.
+    let mut open = cx.manager.constant(true);
     for value in values {
-        match value {
-            Value::Members(set) => sets.push(&**set),
-            _ => return Err(Error::refusal("Cartesian product of a non-set")),
+        if let Value::Members(set) = listed_factor(cx, value)? {
+            let present = set_shape::present(cx, &set)?;
+            open = cx.manager.and(&open, &present)?;
+            sets.push(set);
+        } else if default {
+            // A factor after an empty one need not be a set (D-062), as TLC
+            // stops at the first empty factor when it lists a product.
+            ops::partial(cx, &open, NON_SET)?;
+        } else {
+            return Err(Error::refusal(NON_SET));
         }
+    }
+    if sets.len() < values.len() {
+        return Ok(Members::new([], Enumeration::Unique).into());
     }
     if let Some(error) = deferred {
         // Only a proved empty product can ignore comparisons inside
         // a factor. The other factors have all been evaluated above.
-        if cx.model.doc.profile == Profile::Default
+        if default
             && sets
                 .iter()
                 .any(|set| set.items.values().all(|when| cx.manager.is_false(when)))
@@ -509,6 +522,20 @@ fn product_with_check(
         result.tuple_required = Some(cx.manager.constant(true));
     }
     Ok(result.into())
+}
+
+/// A factor by its members. A powerset, function set or set of compound
+/// records is listed under the limit of a finite binder.
+fn listed_factor(cx: &mut Cx<'_>, value: &Value) -> Result<Value, Error> {
+    Ok(match value {
+        Value::PowerSet(power) => ops::subset_choices(cx, &power.domain)?,
+        Value::FunctionSpace(space) => match function_tuples(cx, space)? {
+            Some(tuples) => tuples.into(),
+            None => value.clone(),
+        },
+        Value::RecordSpace(_) => record_choices(cx, value)?.unwrap_or_else(|| value.clone()),
+        _ => value.clone(),
+    })
 }
 
 /// Where a selected set still requires a tuple for membership. A product
@@ -790,6 +817,8 @@ pub fn function_tuples(cx: &mut Cx<'_>, space: &FunctionSpace) -> Result<Option<
     Ok(Some(Members::new(items, enumeration)))
 }
 
+/// The refusal of a product factor that is not a set.
+const NON_SET: &str = "Cartesian product of a non-set";
 /// The size refusals of records and tuples.
 const RECORD_SIZE: &str = "record domain exceeds 16384 alternatives";
 const TUPLE_SIZE: &str = "tuple domain exceeds 16384 alternatives";

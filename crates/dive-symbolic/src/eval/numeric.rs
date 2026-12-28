@@ -40,7 +40,7 @@ use num_traits::ToPrimitive;
 
 use crate::bdd::Bdd;
 use crate::error::{Error, require};
-use crate::eval;
+use crate::eval::{self, families::set_shape};
 use crate::input::Profile;
 use crate::model::{Assigned, Cx, Deferred, Env};
 use crate::ops;
@@ -124,6 +124,9 @@ pub fn apply_std(
                 {
                     return Ok(Value::Bool(cx.manager.constant(n <= bound)));
                 }
+                if let Some(size) = set_shape::cardinality(cx, set, env, assigned)? {
+                    return numeric(cx, op, &[size, upper]);
+                }
                 let members = count_operand(cx, set, env, assigned)?;
                 let truth = cardinality_bound(cx, &members, bound)?;
                 return Ok(Value::Bool(truth));
@@ -138,6 +141,9 @@ pub fn apply_std(
             .and_then(super::comprehension::ProductSize::exact)
         {
             return ops::atom(cx, &Key::Int(n));
+        }
+        if let Some(size) = set_shape::cardinality(cx, set, env, assigned)? {
+            return Ok(size);
         }
         let members = count_operand(cx, set, env, assigned)?;
         return cardinality(cx, &members);

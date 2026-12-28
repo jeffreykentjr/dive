@@ -40,7 +40,7 @@ fn every_strategy_matches_tlc() -> Checked {
     Ok(())
 }
 
-/// Core decides this one; the symbolic search has no layout for `Nat`.
+/// The finiteness of `Nat` is read from its name, without a layout for it.
 #[test]
 fn an_infinite_factor_keeps_the_product_infinite() -> Checked {
     let golden = symbolic_golden::golden(CORPUS, "OpenFactorInfinite")?;
@@ -52,6 +52,6 @@ fn an_infinite_factor_keeps_the_product_infinite() -> Checked {
     let config = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n";
     let (core, status, row) = symbolic_golden::inline("open-infinite", &module, config)?;
     assert_eq!(core["verdict"], "success", "{core}");
-    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(status, Status::Success, "{row:?}");
     Ok(())
 }
