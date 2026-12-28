@@ -42,6 +42,11 @@ pub(crate) enum Event {
 
 pub(crate) struct Driver<'a> {
     pub(crate) initial: bool,
+    /// The claim is the error of a check on one generated step. Its replay
+    /// covers that step alone, so invariants that hold on a state generated
+    /// before the error need no history. An error of Next keeps asking for
+    /// it: that history also proves that no other state ends the search first.
+    pub(crate) step_error: bool,
     pub(crate) model: &'a Model,
     pub(crate) source: &'a State,
     pub(crate) level: usize,
@@ -582,6 +587,7 @@ impl Driver<'_> {
                 if !known_new
                     && (!self.model.invariants.is_empty()
                         || self.initial && !self.model.implied_inits.is_empty())
+                    && !(self.step_error && self.invariants_hold(&here)?)
                 {
                     self.host
                         .needs_history
@@ -643,6 +649,28 @@ impl Driver<'_> {
             *admission = inside;
         }
         Ok(None)
+    }
+
+    /// Whether every invariant is TRUE on the generated state `here`, whenever
+    /// it is evaluated. The search checks the invariants of a new state only;
+    /// if they all hold, the next event is the same for a new state and for
+    /// one found before.
+    fn invariants_hold(&self, here: &St) -> Result<bool, EvalError> {
+        use dive_ir::Effects;
+        let varies = Effects::IMPURE
+            .union(Effects::LIVE_TLCGET)
+            .union(Effects::READS_LEVEL);
+        self.at_site(Site::Invariant);
+        for invariant in &self.model.invariants {
+            let pred = &invariant.pred;
+            if self.model.ir.node(pred.expr).effects.intersects(varies)
+                || self.model.evaluator.scope_has_effects(&pred.scope)
+                || !matches!(self.holds(invariant, here, Site::Invariant)?, Ok(true))
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     fn holds(

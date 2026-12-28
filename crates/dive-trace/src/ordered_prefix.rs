@@ -281,6 +281,7 @@ fn replay(
     history.next = next;
     let init = Driver {
         initial: true,
+        step_error: false,
         model,
         source: initial,
         level: 0,
@@ -328,6 +329,7 @@ fn replay(
         }
         let driver = Driver {
             initial: false,
+            step_error: false,
             model,
             source: &current,
             level,
@@ -352,6 +354,7 @@ fn replay(
     // separately constructed receiver or its normalization lifetime.
     let terminal = Driver {
         initial: false,
+        step_error: false,
         model,
         source: &terminal_source,
         level: terminal_level,

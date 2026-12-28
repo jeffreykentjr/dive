@@ -17,6 +17,8 @@ mod enabled_false_prefix;
 mod fairness_primary;
 #[path = "../initial_temporal_error.rs"]
 mod initial_temporal_error;
+#[path = "../invariant_beside_undefined_step.rs"]
+mod invariant_beside_undefined_step;
 #[path = "../liveness_analyze.rs"]
 mod liveness_analyze;
 #[path = "../liveness_attribution.rs"]

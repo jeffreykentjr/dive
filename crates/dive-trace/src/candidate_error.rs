@@ -25,6 +25,7 @@ pub(crate) fn replay(
     }
     let driver = Driver {
         initial: false,
+        step_error: true,
         model,
         source,
         level: terminal,
