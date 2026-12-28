@@ -40,6 +40,8 @@ mod trace_control_modes;
 mod trace_controls;
 #[path = "../trace_diagnostic_endpoints.rs"]
 mod trace_diagnostic_endpoints;
+#[path = "../trace_init_parameters.rs"]
+mod trace_init_parameters;
 #[path = "../trace_private_composition.rs"]
 mod trace_private_composition;
 #[path = "../trace_private_startup.rs"]
