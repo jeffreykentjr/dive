@@ -1,0 +1,176 @@
+{
+  "sources": [
+    "docs/conformance-corpora.md"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe",
+    "infinite-set"
+  ],
+  "modules": [
+    {
+      "path": "specifications/InfiniteDifference/InfiniteDifference.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/InfiniteDifference/Holds.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InDifferenceBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InInlineBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InRecordBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InRecordUnionBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/IsSubsetBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InPowersetBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InFunctionSetBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InFunctionOfSetsBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InSeqBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InUnionBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InProductBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/ForAllBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/RecordsSubsetBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InArgumentBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InLetBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InIntRecordBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InTwiceBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InIntersectionBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InNonemptySeqBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InNonemptySetsBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/NotInRemovedBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InNegativeBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InRecordOfUnionBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InNestedBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/InfiniteDifference/InfiniteBroken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        }
+      ]
+    }
+  ]
+}

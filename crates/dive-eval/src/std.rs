@@ -1301,7 +1301,7 @@ impl Core {
     }
 
     /// `FiniteSets.IsFiniteSet`: `Value.isFinite()`, class by class.
-    fn is_finite_set(&self, v: &Value) -> Result<bool> {
+    pub(crate) fn is_finite_set(&self, v: &Value) -> Result<bool> {
         let non_set = |what: &str| {
             Err(EvalError::general(format!(
                 "Attempted to check if the {what} {} is a finite set.",
@@ -1331,7 +1331,8 @@ impl Core {
         }
         // The operands decide without an element: a union is finite where
         // both are, an intersection where either is and a difference where
-        // the first is. Other lazy sets are refused below.
+        // the first is, and only there when the second is finite. Other lazy
+        // sets are refused below.
         match crate::lazy::set_op(s) {
             Some((DeferredKind::Cup, a, b)) => {
                 return Ok(self.is_finite_set(a)? && self.is_finite_set(b)?);
@@ -1342,6 +1343,7 @@ impl Core {
                 return Ok(true);
             }
             Some((DeferredKind::Diff, a, _)) if self.is_finite_set(a)? => return Ok(true),
+            Some((DeferredKind::Diff, _, b)) if self.is_finite_set(b)? => return Ok(false),
             _ => {}
         }
         let comps = self.finiteness_components(s)?;

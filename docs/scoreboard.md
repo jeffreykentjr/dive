@@ -52,12 +52,12 @@ CCF's `MCccfraft` needs a TLC JVM property for action composition. The other 25
 have TLC goldens, and 26 modules have SANY goldens. These corpora are measured,
 not developed against.
 
-Core alone, in the default profile at one worker, agrees on 23 of the 25 models
-(12 safety successes, 3 liveness checks that hold, 3 safety violations, 4 deadlocks and
-1 evaluation error), refuses 2, and disagrees on none. All 26 modules agree
-with SANY. Each refusal reason covers one model: `TLCExt!PickSuccessor`
-(`BlockingQueueDebug`) and the difference of an infinite set (TiDB
-`DistributedTransaction/Test3`). Measured on 2026-11-08 with `--tlc-budgets`.
+Core alone, in the default profile at one worker, agrees on 24 of the 25 models
+(13 safety successes, 3 liveness checks that hold, 3 safety violations, 4 deadlocks and
+1 evaluation error), refuses 1, and disagrees on none. All 26 modules agree
+with SANY. The refusal is `TLCExt!PickSuccessor` (`BlockingQueueDebug`).
+Measured on 2026-11-08 with `--tlc-budgets`; TiDB
+`DistributedTransaction/Test3` on 2026-12-28.
 
 Run it with `--impl dive:core --impl-profile dive --tier all` and
 `--corpus holdout-ccf --corpus holdout-etcd-raft --corpus holdout-tidb
@@ -84,7 +84,7 @@ We rechecked nine previously refused configurations on November 22. Seven come f
 
 **The largest measured feature gap is temporal VIEW.** `EWD998ChanID` checks on its certified quotient; `MCDistributedReplicatedLog`, whose `VIEW` is not certified, needs the concrete-graph fallback, and violations under a `VIEW` need traces that close up to the `VIEW`. Count each configuration once. The other two-configuration bucket is the intended no-grant policy (D-017). `TestGraphs` requests the environment and `EWD998ChanTrace` requests a file. [VIEW tracking](https://github.com/jeffreykentjr/dive/issues/428) · [host-input contract](user/modules.md#host-inputs-and-explicit-grants).
 
-The remaining four refusal buckets each affect one configuration. `SmokeEWD998` reaches its effectful temporal simulation property `TDSpec` after the random-operator work. `SmokeEWD998_SC` invokes the host clock at startup and would launch another process. `BlockingQueueDebug` invokes `TLCExt!PickSuccessor`. TiDB's `DistributedTransaction/Test3` needs the difference of an infinite set. These suggest separate work on sampled temporal validation, host services, debugger interaction and symbolic values. [Simulation controls](../conformance/reports/2026-11-21-simulate-conformance.json) · [SmokeEWD998 tracking](https://github.com/jeffreykentjr/dive/issues/1141).
+The remaining four refusal buckets each affect one configuration. `SmokeEWD998` reaches its effectful temporal simulation property `TDSpec` after the random-operator work. `SmokeEWD998_SC` invokes the host clock at startup and would launch another process. `BlockingQueueDebug` invokes `TLCExt!PickSuccessor`. TiDB's `DistributedTransaction/Test3` needed the difference of an infinite set, which Core has since added (#2642). The others suggest separate work on sampled temporal validation, host services, debugger interaction and symbolic values. [Simulation controls](../conformance/reports/2026-11-21-simulate-conformance.json) · [SmokeEWD998 tracking](https://github.com/jeffreykentjr/dive/issues/1141).
 
 The nine were selected from three sources. Six were excluded from the [175-model comparison](../conformance/reports/perf/2026-11-20-r2-procedure-c14687e6.json), including the animation and smoke simulation. The seventh Examples case is the host script from the full R1 selection. The remaining two are the refusals in the [25-model holdout with goldens](#real-world-holdout-854). The [13 historical non-finishes](developer/large-models.md) are a different population. Keep those results, the 235-configuration simulation survey below and individual API refusal assertions out of this denominator.
 
@@ -151,7 +151,7 @@ For a Rust control, run `cargo test -p PACKAGE --test TARGET --locked` from the 
 | Semantic resolution, levels and module/proof syntax | implemented | ✓ | — | — | — |
 | Configuration parsing | implemented | ✓ | — | — | — |
 | Model/configuration binding and startup | partial | ✓ | Bind | CFG roles, initial assumptions and their error precedence → configured `POSTCONDITION` refuses | [final_empty_properties](../crates/dive-api/tests/final_empty_properties.rs) |
-| Values, equality, order, laziness and representation | partial | ✓ | Evaluate | Canonical mixed-shape sets in the default profile → some history-sensitive comparisons refuse in TLC mode; TiDB Test3 separately needs an infinite-set difference | [core_normalization](../crates/dive-api/tests/core_normalization.rs) |
+| Values, equality, order, laziness and representation | partial | ✓ | Evaluate | Canonical mixed-shape sets in the default profile → some history-sensitive comparisons refuse in TLC mode | [core_normalization](../crates/dive-api/tests/core_normalization.rs) |
 | Evaluation scopes, recursion and higher-order operators | partial | ✓ | Evaluate | Lexical scopes on instance calls and primed steps → unproved query captures refuse | [core_instance_scopes](../crates/dive-api/tests/core_instance_scopes.rs) |
 | Finite domains, successor enumeration and independent ENABLED | partial | ✓ | Check / replay | Independent `ENABLED` queries over proved parameter substitutions → nonidentity or hidden instance variables can refuse | [core_enabled_instance](../crates/dive-api/tests/core_enabled_instance.rs) |
 | Native override discovery and installation | partial | ✓ | Bind / evaluate | Hanoi’s SHA-verified local `Bits.class` override → a changed or unknown class refuses | [bits_scope](../crates/dive-api/tests/bits_scope.rs) |

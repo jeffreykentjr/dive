@@ -163,6 +163,11 @@ pub fn fcn_hash(len: usize, sum: u64) -> u64 {
     fin(K_FCN, len as u64, sum)
 }
 
+/// The refusal to enumerate a [`Kind::Minus`].
+pub(crate) fn minus_enumerated() -> Error {
+    Error::unsupported("enumerating a set built on the difference of an infinite set")
+}
+
 impl Heap {
     /// A heap over `store` with a fresh arena.
     #[must_use]
@@ -1044,6 +1049,35 @@ impl Heap {
         self.symbolic(Kind::Union, 0, &[a, b])
     }
 
+    /// `a \ b` for an `a` the heap cannot enumerate, kept symbolic (TLC's
+    /// `SetDiffValue`).
+    pub(crate) fn minus(&mut self, a: Handle, b: Handle) -> Handle {
+        self.symbolic(Kind::Minus, 0, &[a, b])
+    }
+
+    /// Whether `h` is a set built on a [`Kind::Minus`], at any depth of
+    /// symbolic sets: it is not enumerated, and `false` from
+    /// [`Self::is_finite`] does not prove it infinite.
+    pub(crate) fn holds_minus(&self, h: Handle) -> bool {
+        h.is_compound() && {
+            let v = self.view(h);
+            v.kind == Kind::Minus
+                || v.kind.is_symbolic() && v.data.iter().any(|&d| self.holds_minus(d))
+        }
+    }
+
+    /// Whether `h` is or contains a [`Kind::Minus`] anywhere, also inside
+    /// the elements of a set or the values of a function. Two such values may
+    /// be equal although [`Self::eq`], which compares how they are written,
+    /// says no.
+    pub(crate) fn mentions_minus(&self, h: Handle) -> bool {
+        h.is_compound() && {
+            let v = self.view(h);
+            v.flags & flags::CONCRETE == 0
+                && (v.kind == Kind::Minus || v.data.iter().any(|&d| self.mentions_minus(d)))
+        }
+    }
+
     /// The closure of a `Lambda` or `SetPred` node.
     #[must_use]
     pub fn closure(&self, h: Handle) -> Option<Closure<'_>> {
@@ -1166,7 +1200,7 @@ impl Heap {
             | Kind::Interval
             | Kind::BigRange
             | Kind::SetEnum => true,
-            Kind::Nat | Kind::Int => false,
+            Kind::Nat | Kind::Int | Kind::Minus => false,
             Kind::SeqSet => self.view_is_empty_set(v.data[0]),
             Kind::Subset | Kind::FcnSet | Kind::Product => {
                 v.data.iter().all(|&d| self.is_finite(d))
@@ -1505,6 +1539,7 @@ impl Heap {
             Kind::Nat | Kind::Int | Kind::SeqSet => {
                 return Err(Error::eval("attempted to enumerate an infinite set"));
             }
+            Kind::Minus => return Err(minus_enumerated()),
             Kind::IntFcn | Kind::Fcn | Kind::Lambda => {
                 return Err(Error::eval("attempted to enumerate a function as a set"));
             }

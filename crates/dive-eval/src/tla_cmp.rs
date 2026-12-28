@@ -1128,6 +1128,8 @@ fn structural_member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
                 return open_member(core, f, &names, &|_| range.clone(), "a set of functions");
             } else if let Some(same) = certain {
                 same
+            } else if let Some(same) = difference_domain(core, f, dom)? {
+                same
             } else {
                 let fdom = Value::set_canonical(f.iter().map(|(d, _)| d).collect(), core.ctx)?;
                 equals(core, &fdom, dom)?
@@ -1144,6 +1146,72 @@ fn structural_member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
         }
         _ => Ok(false),
     }
+}
+
+/// Whether the domain of the function `f`, which has finitely many
+/// arguments, is `dom`, for a set built on a difference `A \ B` whose `A`
+/// cannot be enumerated; `None` for any other set. The size of `dom` decides,
+/// or an argument outside it.
+///
+/// # Errors
+/// A named refusal when neither decides.
+fn difference_domain(core: &Core, f: &dive_value::Fcn, dom: &Value) -> Result<Option<bool>> {
+    if !holds_difference(dom) {
+        return Ok(None);
+    }
+    if let Some(empty) = difference_is_empty(core, dom) {
+        return Ok(Some(empty && f.is_empty()));
+    }
+    for (argument, _) in f.iter() {
+        if !member(core, &argument, dom)? {
+            return Ok(Some(false));
+        }
+    }
+    Err(crate::EvalError::unsupported(
+        "comparing the domain of a function with a difference of infinite sets",
+    ))
+}
+
+/// Whether `set` is a difference `A \ B` whose `A` cannot be enumerated, or a
+/// lazy set operation on one.
+fn holds_difference(set: &Value) -> bool {
+    let Value::Set(s) = set else {
+        return false;
+    };
+    crate::lazy::set_op(s).is_some_and(|(kind, a, b)| {
+        kind == dive_value::DeferredKind::Diff && !crate::core::is_enumerable(a)
+            || holds_difference(a)
+            || kind != dive_value::DeferredKind::Diff && holds_difference(b)
+    })
+}
+
+/// For `Nat` or `Int` without some sets: TRUE when it is surely empty, FALSE
+/// when it is surely infinite, and `None` for anything else.
+fn difference_is_empty(core: &Core, set: &Value) -> Option<bool> {
+    let is = |v: &Value, kind: SetKind| matches!(v, Value::Set(s) if s.kind() == kind);
+    let mut base = set;
+    let mut removed = Vec::new();
+    while let Value::Set(s) = base
+        && let Some((dive_value::DeferredKind::Diff, a, b)) = crate::lazy::set_op(s)
+    {
+        removed.push(b);
+        base = a;
+    }
+    let naturals = is(base, SetKind::Nat);
+    if !naturals && !is(base, SetKind::Int) {
+        return None;
+    }
+    if removed
+        .iter()
+        .any(|b| is(b, SetKind::Int) || naturals && is(b, SetKind::Nat))
+    {
+        return Some(true);
+    }
+    // `Int` without `Nat` still has every negative integer.
+    removed
+        .iter()
+        .all(|b| is(b, SetKind::Nat) || core.is_finite_set(b).unwrap_or(false))
+        .then_some(false)
 }
 
 /// `1..n` as values.

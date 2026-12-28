@@ -637,6 +637,7 @@ method.
 | `Lambda` | closure id | `[D, captures...]`: `[x \in D \|-> e]` before it is materialized |
 | `SetPred` | closure id | `[S, captures...]`: `{x \in S : P}` before it is enumerated |
 | `Union` | 0 | `[A, B]`: a lazy `A \cup B` |
+| `Minus` | 0 | `[A, B]`: `A \ B` for an `A` the heap cannot enumerate, such as `Nat \ {0}`; it answers membership, and refuses enumeration and comparison |
 | `BigInt` | sign (`1` or `-1`) | the magnitude's 32-bit digits, least significant first, as inline integers; read only through `Heap::big` |
 | `SetEnum` | 0 | legacy symbolic enumeration; normalization produces canonical identity (§8) |
 

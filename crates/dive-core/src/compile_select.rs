@@ -427,7 +427,9 @@ impl Compiler<'_> {
         if let (Some(&Node::Const(x)), Some(&Node::Const(y))) = (
             self.code.nodes.get(a as usize),
             self.code.nodes.get(b as usize),
-        ) {
+        ) && !self.m.heap.mentions_minus(x)
+            && !self.m.heap.mentions_minus(y)
+        {
             return Ok(if self.m.heap.cmp(x, y).is_eq() {
                 Hit::Always
             } else {

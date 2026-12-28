@@ -112,6 +112,15 @@ profiles, with `--impl dive:core`, `--impl dive:symbolic`,
 `FaultInitialInvariant`, all three symbolic strategies agree with TLC: they
 report the error with the initial state that violates the invariant.
 
+## Differences of an infinite set
+
+`infinite-set-difference` has a module of type invariants over
+`Ts == Nat \ {0}` and other differences whose left side is infinite, such as
+`Int \ Nat`: alone, and inside a record set, function set, powerset, `Seq`,
+Cartesian product or union (#2642). `Holds.cfg` checks all of them together.
+Each `...Broken.cfg` checks one on a run that reaches `x = 0`, where it fails.
+`ConfiguredDifference` sets a constant to such a set in the configuration.
+
 ## Next errors before temporal row completion
 
 `next-error-temporal` pins four GenError models (record, tuple, general function
