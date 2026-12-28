@@ -411,24 +411,18 @@ fn assumptions(model: &Model) -> Option<Outcome> {
 }
 
 /// The first implied initial predicate (`PROPERTY` part) the initial state in
-/// `machine.s1` violates, as `dive check` reports it (2108).
+/// `machine.s1` violates or that has no value there, as `dive check` reports
+/// them (2108, 2102).
 fn implied_initial(machine: &mut Machine, plan: &Plan) -> Option<Outcome> {
-    for (index, check) in plan.implied_inits.iter().enumerate() {
-        match predicate(machine, &plan.code, check, false) {
-            Ok(true) => {}
-            Ok(false) => {
-                return Some(Outcome::Violation {
-                    kind: "property",
-                    name: Some(check.name.clone()),
-                    occurrence: occurrence(&plan.implied_inits, index),
-                    code: 2108,
-                    trace: 0,
-                });
-            }
-            Err(error) => return Some(classify(&error, None)),
-        }
-    }
-    None
+    roles(
+        machine,
+        plan,
+        &plan.implied_inits,
+        false,
+        "property",
+        2108,
+        2102,
+    )
 }
 
 #[cfg(test)]

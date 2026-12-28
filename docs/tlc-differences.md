@@ -2591,7 +2591,8 @@ With `PROPERTY x = 1` on a spec whose initial state has `x = 0`, TLC's
 while model checking reports error 2108. `dive simulate` checks it on every
 initial state, after the invariants and before the constraints as
 `dive check` does, and reports the same 2108 with a one-state trace that the
-trace validator checks. It does so in both profiles, because skipping a
+trace validator checks. A property without a value in an initial state is the
+error 2102, as in `dive check`. Both profiles do this, because skipping a
 configured property would report a sample as clean when it is not. The
 receipts are `crates/dive-sim/tests/fixtures/temporal/oracle.json` U12 and
 its model-checking control B-U12, and the `simulation-stops` corpus models
