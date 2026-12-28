@@ -416,3 +416,68 @@ fn constraint_excluded_successors_end_in_a_validated_deadlock() -> Result {
     }
     Ok(())
 }
+
+fn module(name: &str, next: &str, more: &str) -> String {
+    format!(
+        "---- MODULE {name} ----\nEXTENDS Integers, Sequences, TLC\nVARIABLE x\nInit == x = 0\nNext == {next}\n{more}\n====\n"
+    )
+}
+
+fn simulated(name: &str, text: &str, config: &str, compat: bool, generate: bool) -> Result<Value> {
+    let (_scratch, file) = source(name, text, config)?;
+    let mut request = SimulateRequest::default();
+    request.file = file;
+    request.compat_tlc = compat;
+    request.seed = Some(0);
+    request.traces = 3;
+    request.depth = Some(6);
+    request.generation = generate;
+    Ok(simulate_file(&request)?.to_json())
+}
+
+/// TLC's simulator checks invariants and step properties before it reads the
+/// constraints, so the violation stands (#2659).
+#[test]
+fn a_violation_is_reported_where_a_constraint_has_no_value() -> Result {
+    let next = "x < 4 /\\ x' = x + 1";
+    for (more, config, name) in [
+        (
+            "C == 1 \\div (2 - x) # 9\nI == x < 2",
+            "CONSTRAINT C\nINVARIANT I",
+            "I",
+        ),
+        (
+            "C == 1 \\div (2 - x') # 9\nI == x < 2",
+            "ACTION_CONSTRAINT C\nINVARIANT I",
+            "I",
+        ),
+        (
+            "C == 1 \\div (2 - x') # 9\nP == [][x' # 2]_x",
+            "ACTION_CONSTRAINT C\nPROPERTY P",
+            "P",
+        ),
+        (
+            "C == 1 \\div x # 9\nI == x > 0",
+            "CONSTRAINT C\nINVARIANT I",
+            "I",
+        ),
+    ] {
+        let text = module("E", next, more);
+        let config = format!("INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n{config}\n");
+        for compat in [false, true] {
+            let report = simulated("E", &text, &config, compat, false)?;
+            assert_eq!(report["result"], "violation", "{more}: {report}");
+            assert_eq!(report["observed_violation"]["name"], name, "{report}");
+            assert_eq!(report["violation_validated"], true, "{report}");
+        }
+    }
+    let text = "---- MODULE M ----\nEXTENDS Integers\nVARIABLES x, y\nvars == <<x, y>>\nInit == x = 0 /\\ y = 0\nNext == x < 3 /\\ x' = x + 1 /\\ y' = 1 - y\nSpec == Init /\\ [][Next]_vars\nAct == [][y' = y]_x\nLive == <>(y = 0)\nACon == 1 \\div (0 - x) < 5\n====\n";
+    let config = "SPECIFICATION Spec\nCHECK_DEADLOCK FALSE\nACTION_CONSTRAINT ACon\nPROPERTY Live\nPROPERTY Act\n";
+    for compat in [false, true] {
+        let report = simulated("M", text, config, compat, false)?;
+        assert_eq!(report["result"], "violation", "{report}");
+        assert_eq!(report["observed_violation"]["name"], "Act", "{report}");
+        assert_eq!(report["violation_validated"], true, "{report}");
+    }
+    Ok(())
+}
