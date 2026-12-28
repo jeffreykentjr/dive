@@ -120,6 +120,13 @@ pub struct ErrorData {
     /// `None` is an unclassified error, which the engine must not report
     /// as a verdict: it names it as unsupported instead.
     pub tlc: Option<TlcClass>,
+    /// Whether this is an open comparison's error that stands for the failure
+    /// of a later conjunct (D-062): no other operand decides past it, as none
+    /// decides past that failure.
+    pub fails: bool,
+    /// The first open comparison's error, when this is the undecided refusal
+    /// of a result that combines several.
+    pub opened: Option<Error>,
 }
 
 /// How TLC raises an evaluation error: its `EC` code and whether it is an
@@ -157,6 +164,8 @@ impl Error {
             kind,
             message,
             tlc: None,
+            fails: false,
+            opened: None,
         }))
     }
 
@@ -187,7 +196,32 @@ impl Error {
             kind: ErrorKind::Eval,
             message: what.into(),
             tlc: Some(tlc),
+            fails: false,
+            opened: None,
         }))
+    }
+
+    /// This error of an open comparison, standing for the failure of a later
+    /// conjunct ([`ErrorData::fails`]).
+    #[must_use]
+    pub(crate) fn failing(mut self) -> Self {
+        self.0.fails = true;
+        self
+    }
+
+    /// This undecided refusal of a result that combines `first` with other
+    /// open comparisons.
+    #[must_use]
+    pub(crate) fn opened_by(mut self, first: Self) -> Self {
+        self.0.opened = Some(first.first_opened());
+        self
+    }
+
+    /// The error of the first open comparison that this error combines, else
+    /// this error.
+    #[must_use]
+    pub(crate) fn first_opened(mut self) -> Self {
+        self.0.opened.take().unwrap_or(self)
     }
 
     /// TLC's class of an evaluation error the core has classified.

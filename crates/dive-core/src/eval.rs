@@ -4420,6 +4420,19 @@ impl Machine {
     pub fn settle_jointly<T: Copy + PartialEq>(
         &mut self,
         error: Error,
+        run: impl FnMut(&mut Self) -> Result<T, Error>,
+        show: impl Fn(&Self, T) -> String,
+    ) -> Result<T, Error> {
+        self.settle_readings(error, false, run, show)
+    }
+
+    /// [`Self::settle_jointly`]. With `failed`, `run` met a failure after
+    /// `error`: a value under one reading and an error under another are then
+    /// `error`, where the computation stops.
+    fn settle_readings<T: Copy + PartialEq>(
+        &mut self,
+        error: Error,
+        failed: bool,
         mut run: impl FnMut(&mut Self) -> Result<T, Error>,
         show: impl Fn(&Self, T) -> String,
     ) -> Result<T, Error> {
@@ -4432,6 +4445,7 @@ impl Machine {
         let mark = self.heap.mark();
         let speculative = self.heap.set_speculative(true);
         let mut aborted = false;
+        let mut refused = false;
         let verdict = dive_value::readings::explore(|prefix| {
             crate::eq3::begin_reading(prefix);
             let defer = std::mem::replace(&mut self.heap.defer_reclamation, true);
@@ -4443,7 +4457,10 @@ impl Machine {
                     Outcome::Abort
                 }
                 Err(e) if crate::eq3::is_open(&e) => Outcome::Open,
-                Err(e) => Outcome::Error(Failure(e)),
+                Err(e) => {
+                    refused |= e.kind() != crate::ErrorKind::Eval;
+                    Outcome::Error(Failure(e))
+                }
             };
             let finished = crate::eq3::end_reading(&self.heap);
             self.heap.defer_reclamation = defer;
@@ -4474,9 +4491,38 @@ impl Machine {
                     ),
                 ))
             }
-            Verdict::Undecided if aborted => Err(error),
-            Verdict::Undecided => Err(crate::eq3::undecided_after(&error)),
+            Verdict::Mixed if failed && !refused && crate::eq3::is_unspecified(&error) => {
+                Err(error)
+            }
+            Verdict::Mixed | Verdict::Undecided if aborted => Err(error),
+            Verdict::Mixed | Verdict::Undecided => Err(crate::eq3::undecided_after(&error)),
         }
+    }
+
+    /// The result of a conjunction whose conjunct failed with `e` after the
+    /// conjuncts in `open`. `run` evaluates the conjunction. It is what every
+    /// reading makes it, `FALSE` for a contradiction before the failure.
+    /// Otherwise it stops with the first open conjunct's error, where TLC
+    /// stops (D-062), and nothing around it decides past that, as nothing
+    /// decides past `e` alone.
+    ///
+    /// # Errors
+    /// `e` when no conjunct was open, else as above.
+    pub fn settle_failure<T: Copy + PartialEq>(
+        &mut self,
+        open: &mut Open,
+        e: Error,
+        run: impl FnMut(&mut Self) -> Result<T, Error>,
+        show: impl Fn(&Self, T) -> String,
+    ) -> Result<T, Error> {
+        let Some(first) = open.before_failure(&e) else {
+            return Err(e);
+        };
+        if crate::eq3::reading_active() {
+            return Err(first);
+        }
+        self.settle_readings(first, true, run, show)
+            .map_err(Error::failing)
     }
 
     /// Runs `f`, which decides a boolean: an error that depends on an
@@ -4509,8 +4555,18 @@ impl Machine {
         let kleene = self.kleene();
         let mut open = Open::default();
         for &i in items {
-            if self.kleene_bool(code, i, kleene, &mut open)? == Some(!conj) {
-                return Ok(Handle::bool(!conj));
+            match self.kleene_bool(code, i, kleene, &mut open) {
+                Ok(Some(b)) if b != conj => return Ok(Handle::bool(b)),
+                Ok(_) => {}
+                Err(e) if conj => {
+                    return self.settle_failure(
+                        &mut open,
+                        e,
+                        |m| m.junction(code, items, conj),
+                        |m, h| crate::eq3::show(&m.heap, h),
+                    );
+                }
+                Err(e) => return Err(e),
             }
         }
         match open.error() {
@@ -5351,6 +5407,18 @@ impl Open {
         }
     }
 
+    /// The first open operand's error, when `e` is the failure of a later
+    /// one: an evaluation error, which a run where the open operand is false
+    /// would not have met.
+    #[must_use]
+    pub fn before_failure(&mut self, e: &Error) -> Option<Error> {
+        if (e.kind() == crate::ErrorKind::Eval || e.0.fails) && !crate::eq3::is_open(e) {
+            self.first.take().map(Error::first_opened)
+        } else {
+            None
+        }
+    }
+
     /// The error of an undecided result, if any operand was open.
     #[must_use]
     pub fn error(self) -> Option<Error> {
@@ -5358,9 +5426,7 @@ impl Open {
         if !self.several {
             return Some(first);
         }
-        Some(crate::eq3::undecided(
-            "a result that combines several comparisons",
-        ))
+        Some(crate::eq3::undecided("a result that combines several comparisons").opened_by(first))
     }
 }
 

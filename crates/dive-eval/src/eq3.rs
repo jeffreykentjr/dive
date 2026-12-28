@@ -158,12 +158,14 @@ pub(crate) fn undecided(what: &str) -> EvalError {
 
 /// Whether `error` is the kernel's `unspecified-value` error or its
 /// undecided refusal: an answer TLA+ leaves open, which a determined
-/// operand of a Kleene connective may still decide.
+/// operand of a Kleene connective may still decide. Not one that stands for
+/// a later conjunct's failure ([`EvalError::failing`]).
 pub(crate) fn is_open(error: &EvalError) -> bool {
-    error.message().starts_with("unspecified-value: ")
-        || error
-            .message()
-            .starts_with("undecided-unspecified-dependence: ")
+    !error.is_failing()
+        && (error.message().starts_with("unspecified-value: ")
+            || error
+                .message()
+                .starts_with("undecided-unspecified-dependence: "))
 }
 
 /// The open operands of a strong-Kleene connective or quantifier: the
@@ -188,13 +190,24 @@ impl Open {
         }
     }
 
+    /// The first open operand's error, when `e` is the failure of a later
+    /// one: an evaluation error, which a run where the open operand is false
+    /// would not have met.
+    pub(crate) fn before_failure(&mut self, e: &EvalError) -> Option<EvalError> {
+        if (e.is_eval() || e.is_failing()) && !is_open(e) {
+            self.first.take().map(EvalError::first_opened)
+        } else {
+            None
+        }
+    }
+
     /// The error of an undecided result, if any operand was open.
     pub(crate) fn error(self) -> Option<EvalError> {
         let first = self.first?;
         if !self.several {
             return Some(first);
         }
-        Some(undecided("a result that combines several comparisons"))
+        Some(undecided("a result that combines several comparisons").opened_by(first))
     }
 }
 

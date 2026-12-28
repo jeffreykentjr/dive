@@ -222,9 +222,12 @@ pub(crate) fn undecided(what: &str) -> Error {
 /// Whether `e` is the kernel's `unspecified-value` error or its undecided
 /// refusal: an answer TLA+ leaves open, which a determined operand of a
 /// Kleene connective or quantifier may still decide.
+///
+/// Not one that stands for a later conjunct's failure ([`Error::failing`]).
 pub(crate) fn is_open(e: &Error) -> bool {
-    (e.kind() == crate::ErrorKind::Eval && e.message().starts_with(UNSPECIFIED))
-        || (e.kind() == crate::ErrorKind::Unsupported && e.message().starts_with(UNDECIDED))
+    !e.0.fails
+        && ((e.kind() == crate::ErrorKind::Eval && e.message().starts_with(UNSPECIFIED))
+            || (e.kind() == crate::ErrorKind::Unsupported && e.message().starts_with(UNDECIDED)))
 }
 
 /// Whether `e` is an `unspecified-value` error.

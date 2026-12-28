@@ -1234,8 +1234,10 @@ impl Explorer<'_> {
 fn conjuncts_hold(m: &mut Machine, code: &Code, c: &Check) -> Result<bool, Error> {
     let mut open = dive_core::eval::Open::default();
     for conj in &c.conjuncts {
-        if m.eval_conjunct(code, conj.p, &mut open)? == Some(false) {
-            return Ok(false);
+        match m.eval_conjunct(code, conj.p, &mut open) {
+            Ok(Some(false)) => return Ok(false),
+            Ok(_) => {}
+            Err(e) => return Err(open.before_failure(&e).unwrap_or(e)),
         }
     }
     open.error().map_or(Ok(true), Err)
@@ -1276,7 +1278,12 @@ pub(crate) fn eval_check(
                 break;
             }
             Err(e) => {
-                r = Err(e);
+                r = m.settle_failure(
+                    &mut open,
+                    e,
+                    |m| conjuncts_hold(m, code, c),
+                    |_, b| shown(b),
+                );
                 break;
             }
         }
@@ -1449,7 +1456,12 @@ fn check_step(m: &mut Machine, code: &Code, c: &Check) -> Result<bool, Error> {
                 break;
             }
             Err(e) => {
-                r = Err(e);
+                r = m.settle_failure(
+                    &mut open,
+                    e,
+                    |m| conjuncts_hold(m, code, c),
+                    |_, b| shown(b),
+                );
                 break;
             }
         }

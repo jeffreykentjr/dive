@@ -2225,8 +2225,14 @@ equality stops the check only when the others do not decide the result.
 In an action or `Init`, this applies to conjuncts that follow each other with
 no assignment between them, however the conjunction is written: `x = "a"` before
 `x > 0` is decided when `x > 0` is false, on one line or as a list.
-If a later conjunct itself fails, its error is reported: `x = "a"` before
-`Head(<<>>) = 1` exits 255, where TLC stops at `x = "a"` and exits 75.
+If a later conjunct itself fails, the first unspecified comparison's error is
+reported, as in TLC: `x = "a"` before `Head(<<>>) = 1` exits 75. A conjunction
+that is false however TLA+ decides the comparisons is false even then:
+`y = "b" /\ ~(y = "b") /\ 1 \div 0 = 1` is `FALSE`. Both hold for every
+conjunction, including those in invariants. A conjunction is refused by name when
+dive cannot decide an earlier conjunct, such as an `IF` that has a value under
+one reading and an error under another. `ENABLED` of an action that fails after
+an unspecified comparison is refused by name.
 
 When connectives alone do not decide, dive evaluates the expression again
 under each consistent way of deciding the equalities it meets: `TRUE = 1`
