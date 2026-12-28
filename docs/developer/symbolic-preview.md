@@ -159,8 +159,8 @@ independently replays a concrete Core counterexample before forwarding it. The w
 The finite path uses half of physical RAM as its default per-process address
 space limit. Explicit time and memory flags also apply.
 
-Core-specific options such as `--max-states`, `--compat=tlc`,
-`--output human` and `--workers auto` go straight to Core with the supplied
+A request without `--output json`, or with Core-specific options such as
+`--max-states`, `--compat=tlc` and `--workers auto`, goes straight to Core with the supplied
 options, report format and exit convention. The same applies when a Core
 compatibility or diagnostic environment override is set. Core announces
 selection on stderr. Programs consuming both report types can inspect the

@@ -8,7 +8,7 @@ const STRATEGIES: [&[&str]; 4] = [
     &["--strategy", "symbolic"],
     &["--strategy", "compiled"],
     &["--strategy", "symbolic-path", "--path-bound", "4"],
-    &["--strategy", "auto"],
+    &["--strategy", "auto", "--output", "json"],
 ];
 
 fn check(name: &str, options: &[&str]) -> std::io::Result<Output> {

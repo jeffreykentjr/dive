@@ -50,7 +50,7 @@ RecurringOff == []<>(flag = FALSE)
 #[test]
 fn core_keeps_human_output_and_the_fingerprint_store() -> io::Result<()> {
     let model = Model::new("ordinary", FLAG, "INIT Init NEXT Next INVARIANT Bounds")?;
-    for options in [&["--output", "human"][..], &["--store", "fp"][..]] {
+    for options in [&["--output", "human"][..], &["--store", "fp"], &[]] {
         let args = [&["--seed", "0", "--workers", "1"][..], options].concat();
         let plain = model.check(&args)?;
         let auto = model.check(&[args.as_slice(), &["--strategy", "auto"]].concat())?;
@@ -657,6 +657,78 @@ fn auto_takes_the_type_invariant_through_a_fallback() -> Result<(), Box<dyn std:
         }
     }
     Ok(())
+}
+
+/// Without `--output`, auto prints the text report of `dive check`. It ran
+/// a finite strategy and printed a JSON row, whose exit code can differ:
+/// TLC's search order decides the first two models (D-030, D-083).
+#[test]
+fn auto_reports_as_text_by_default() -> io::Result<()> {
+    let models = [
+        (
+            "order",
+            "TypeOK == x \\in 0..2\nInit == x = 0\nNext == x < 2 /\\ x' = x + 1\nSmall == x < 2",
+            "INVARIANTS TypeOK Small",
+        ),
+        (
+            "guard",
+            "TypeOK == x \\in 0..4\nf == [i \\in {0, 1, 2} |-> IF i = 1 THEN 0 ELSE 1]\nAct == (\\A m \\in {0, 1, 2, 3} : f[m] = 1) /\\ x' = x + 1\nInit == x = 0\nNext == (x < 3 /\\ x' = x + 1) \\/ Act",
+            "INVARIANT TypeOK CHECK_DEADLOCK FALSE",
+        ),
+        (
+            "holds",
+            "TypeOK == x \\in 0..2\nInit == x = 0\nNext == x' = (x + 1) % 3",
+            "INVARIANT TypeOK",
+        ),
+    ];
+    for (test, body, cfg) in models {
+        let module = format!("---- MODULE Auto ----\nEXTENDS Integers\nVARIABLE x\n{body}\n====");
+        let model = Model::new(test, &module, &format!("INIT Init NEXT Next {cfg}"))?;
+        for (environment, compat) in [
+            (None, &[][..]),
+            (None, &["--compat=tlc"][..]),
+            (Some("tlc"), &[]),
+        ] {
+            let run = |options: &[&str]| {
+                let mut command = model.command();
+                if let Some(value) = environment {
+                    command.env("DIVE_COMPAT", value);
+                }
+                let common = ["--workers", "1", "--seed", "0"];
+                // `--seed` alone would select Core, so auto runs without it.
+                let common = &common[..if options.contains(&"--strategy") {
+                    2
+                } else {
+                    4
+                }];
+                command.args([common, compat, options].concat()).output()
+            };
+            let default = run(&["--strategy", "auto"])?;
+            let human = run(&["--strategy", "auto", "--output", "human"])?;
+            let plain = run(&[])?;
+            let context = format!("{test} {environment:?} {compat:?}: {default:?} {human:?}");
+            assert_eq!(default.status, human.status, "{context}");
+            assert_eq!(default.status, plain.status, "{context}");
+            assert_eq!(report(&default), report(&human), "{context}");
+            assert_eq!(report(&default), report(&plain), "{context}");
+            assert!(!default.stdout.starts_with(b"{"), "{context}");
+            assert_eq!(default.stderr, human.stderr, "{context}");
+        }
+    }
+    Ok(())
+}
+
+/// The lines of a text report that do not name a time, a seed or memory.
+fn report(run: &Output) -> Vec<String> {
+    String::from_utf8_lossy(&run.stdout)
+        .lines()
+        .filter(|line| {
+            !["seed", "Finished", "Starting", "fp ", "memory", " in "]
+                .iter()
+                .any(|word| line.contains(word))
+        })
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Every option only another finite strategy reads is refused by name
