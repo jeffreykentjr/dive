@@ -715,6 +715,8 @@ formula through one or more definitions such as `ModelSpec == Spec`.
 If the specification has several
 initial predicates, an initial state must satisfy all of them. For example,
 `x \in 0..3 /\ x > 1 /\ [][Next]_x` starts at 2 and 3.
+The predicates can stand anywhere in the conjunction, as in
+`PrintT(N) /\ Spec` with `Spec == Init /\ [][Next]_vars`.
 A `CONSTRAINT` limits which states are
 expanded; invariants are still checked on every emitted state, so an excluded
 state can end a counterexample. The search can find tuple and record bounds

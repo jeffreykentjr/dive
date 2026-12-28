@@ -2,9 +2,10 @@
 //!
 //! A configuration that names a specification is admitted only when the
 //! formula is `Init /\ [][Next]_v` with `v` covering every state variable,
-//! conjoined with any number of assumptions about whole behaviors, such as
-//! `WF` and `SF`: the implicit stutter then preserves every state invariant,
-//! and TLC checks the states without them.
+//! conjoined with any number of state predicates and assumptions about whole
+//! behaviors, such as `WF` and `SF`: an initial state satisfies every state
+//! predicate, the implicit stutter preserves every state invariant, and TLC
+//! checks the states without the assumptions.
 //!
 //! Ported from `scripts/symbolic/engine.py` (`check_specification`), with
 //! its refusals in its order.
@@ -23,7 +24,8 @@ use crate::model::{Assigned, Cx, Env};
 /// # Errors
 ///
 /// A refusal unless `name` is a top-level definition of the root module, its
-/// body is `Init /\ [][A]_v`, possibly conjoined with temporal assumptions,
+/// body is `Init /\ [][A]_v`, possibly conjoined with other state predicates
+/// and temporal assumptions,
 /// with `A` the document's `Next`, and `v` is a
 /// tuple of unprimed state variables, nested through definitions without
 /// arguments, that names every state variable.
@@ -41,7 +43,7 @@ pub fn check_specification(cx: &mut Cx<'_>, name: &str) -> Result<(), Error> {
     // TLC checks invariants and deadlock on the states of
     // `Init /\ [][Next]_v`, whatever else the specification assumes of
     // whole behaviors. Those trailing conjuncts are set aside.
-    let Some(always) = always_conjunct(cx, definition.body, 0) else {
+    let Some(always) = always_conjunct(cx, definition.body, false, 0) else {
         return Err(Error::refusal("expected Init and a stuttering Next action"));
     };
     let Expr::Always(step) = &eval::node(ir, always)?.expr else {
@@ -60,25 +62,33 @@ pub fn check_specification(cx: &mut Cx<'_>, name: &str) -> Result<(), Error> {
     )
 }
 
-/// The second conjunct of `Init /\ [][Next]_v`, once the temporal
-/// assumptions after it are set aside: those of a bulleted list, or of
-/// nested binary conjunctions such as `Init /\ [][Next]_v /\ WF_v(Next)`.
-/// A conjunct that names a definition is read as its body, as in
+/// The conjunct `[][Next]_v` of a specification, once the others are set
+/// aside: the state predicates, which the binding has joined into the
+/// document's `Init`, and the temporal assumptions. The conjuncts are those
+/// of a bulleted list or of nested binary conjunctions, such as
+/// `Init /\ [][Next]_v /\ WF_v(Next)` or `Small /\ (Init /\ [][Next]_v)`. A
+/// conjunct that names a definition is read as its body, as in
 /// `LiveSpec == Spec /\ WF_v(Next)`.
-fn always_conjunct(cx: &Cx<'_>, expr: ExprId, depth: usize) -> Option<ExprId> {
+///
+/// `initial` tells whether an enclosing conjunction has a state predicate.
+/// Where the formula has another shape, the answer is a conjunct that is
+/// not `[][Next]_v`, or none.
+fn always_conjunct(cx: &Cx<'_>, expr: ExprId, initial: bool, depth: usize) -> Option<ExprId> {
     let ir = cx.ir;
     // Toolbox configurations commonly give the entire temporal formula
     // a fresh name. An alias of a state predicate is still just a predicate.
-    if matches!(ir.expr(expr), Expr::Def(def) if ir.def(*def).level != Level::Temporal) {
+    if !initial && matches!(ir.expr(expr), Expr::Def(def) if ir.def(*def).level != Level::Temporal)
+    {
         return None;
     }
+    let formula = unfolded(cx, expr);
     let Expr::Junction {
         kind: JunctionKind::And,
         items,
         ..
-    } = ir.expr(unfolded(cx, expr))
+    } = ir.expr(formula)
     else {
-        return None;
+        return initial.then_some(formula);
     };
     let mut items: &[ExprId] = items;
     while let [rest @ .., last] = items
@@ -87,9 +97,18 @@ fn always_conjunct(cx: &Cx<'_>, expr: ExprId, depth: usize) -> Option<ExprId> {
     {
         items = rest;
     }
+    let mut others = items
+        .iter()
+        .filter(|&&item| ir.node(item).level > Level::State);
+    if let (Some(&other), None) = (others.next(), others.next())
+        && (initial || items.len() > 1)
+        && depth < 64
+    {
+        return always_conjunct(cx, other, true, depth + 1);
+    }
     match *items {
         [first, second] if depth < 64 && assumption(ir, second, 0, &mut HashMap::new()) => {
-            always_conjunct(cx, first, depth + 1).or(Some(unfolded(cx, second)))
+            always_conjunct(cx, first, initial, depth + 1).or(Some(unfolded(cx, second)))
         }
         [_, second] => Some(unfolded(cx, second)),
         _ => None,

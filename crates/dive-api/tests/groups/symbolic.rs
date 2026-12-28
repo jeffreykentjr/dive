@@ -94,6 +94,8 @@ mod symbolic_except_key_shapes;
 mod symbolic_except_model_key;
 #[path = "../symbolic_except_record_tuple_key.rs"]
 mod symbolic_except_record_tuple_key;
+#[path = "../symbolic_extra_init.rs"]
+mod symbolic_extra_init;
 #[path = "../symbolic_finite_open_factor.rs"]
 mod symbolic_finite_open_factor;
 #[path = "../symbolic_finite_set.rs"]
