@@ -123,3 +123,63 @@ fn an_undecided_counterexample_keeps_the_verdict_and_says_why() {
         assert!(report.render_human().contains(&note), "{json}");
     }
 }
+
+/// `C <- D` evaluates `D`'s body at every use, so a definition that reads the
+/// level has another value in the search than at start-up (#2566). The
+/// validator's successor generator must read it as its step check does.
+#[test]
+fn a_constant_that_reads_the_level_is_validated() {
+    let step = "Next == C /\\ x' = (x + 1) % 3 /\\ y' = y";
+    let level = "TLCGet(\"level\")";
+    for (definitions, next, config, exit) in [
+        (
+            format!("D == {level} > 0\nInv == x < 2"),
+            step,
+            "INVARIANT Inv",
+            12,
+        ),
+        (
+            format!("E == {level} > 0\nD == E\nInv == x < 2"),
+            step,
+            "INVARIANT Inv",
+            12,
+        ),
+        (
+            format!("D == {level} < 2\nInv == x < 1"),
+            step,
+            "INVARIANT Inv",
+            12,
+        ),
+        (format!("D == {level} < 2"), step, "", 11),
+        (
+            format!("D == {level}\nInv == x < 3"),
+            "Next == x' = C /\\ y' = y",
+            "INVARIANT Inv",
+            12,
+        ),
+        (
+            format!("D == {level} < 3\nInv == ENABLED (C /\\ x' = x /\\ y' = y)"),
+            "Next == x' = (x + 1) % 3 /\\ y' = y",
+            "INVARIANT Inv",
+            12,
+        ),
+    ] {
+        let body = format!("CONSTANT C\n{definitions}\nInit == x = 0 /\\ y = 0\n{next}");
+        let config = format!("{config}\nCONSTANT C <- D");
+        for compat_tlc in [false, true] {
+            for workers in [1, 4] {
+                let report = check(&body, &config, compat_tlc, workers);
+                let json = report.to_json();
+                assert_eq!(
+                    report.exit_code_for(ExitConvention::Tlc),
+                    exit,
+                    "{definitions}: {json}"
+                );
+                assert_eq!(
+                    json["counterexample"]["validation"], "valid",
+                    "{definitions}: {json}"
+                );
+            }
+        }
+    }
+}

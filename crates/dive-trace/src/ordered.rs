@@ -900,7 +900,7 @@ impl History {
             if old.values == key.values {
                 if self.next && old.fingerprints != key.fingerprints {
                     return Ok(Err(Event::Refused(
-                        "ordered prefix inconsistent key".into(),
+                        "a state before the error has two different fingerprints".into(),
                     )));
                 }
                 return Ok(Ok(false));

@@ -143,6 +143,7 @@ fn empty_negative_suite_receives_no_coverage_credit() {
             validation: Validation::Valid,
             notes: Vec::new(),
             length: 1,
+            fault: None,
         },
         dive_format: Some(Validation::Valid),
         mutants: Vec::new(),

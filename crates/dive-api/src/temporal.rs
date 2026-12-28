@@ -242,7 +242,7 @@ pub enum Error {
         /// The unvalidated selected word, without retained graph storage.
         word: Box<dive_liveness::analyze::periodic::external::NativeWord>,
         /// Actual independent validation result, which is not valid.
-        report: ValidationReport,
+        report: Box<ValidationReport>,
     },
     /// Planning, product construction, atom evaluation or an explicit bound.
     Analysis(AnalysisError),
@@ -252,19 +252,19 @@ pub enum Error {
         /// The candidate whose claim could not be certified.
         candidate: Box<Candidate>,
         /// Independent validation details.
-        report: ValidationReport,
+        report: Box<ValidationReport>,
     },
     /// Independent validation refused or refuted an incomplete-prefix word.
     PrefixValidation {
         /// Actual prefix candidate, never a completed graph.
         candidate: Box<PrefixCandidate>,
         /// Actual independent validator report.
-        report: ValidationReport,
+        report: Box<ValidationReport>,
     },
     /// Independent finite-error endpoint validation, distinct from a lasso.
     EndpointValidation {
         /// Actual independently computed valid/invalid/unsupported result.
-        report: ValidationReport,
+        report: Box<ValidationReport>,
     },
     /// Validation exhausted an actual resource without producing a verdict.
     ValidationResource(dive_eval::EvalError),
@@ -274,8 +274,20 @@ pub enum Error {
     Thread(String),
 }
 impl Error {
-    /// Stable diagnostic code. An invalid independent result has a separate
-    /// internal-error code from an unsupported validation result.
+    /// The bug in dive itself that the replay of a counterexample met.
+    pub(crate) fn replay_bug(&self) -> Option<&str> {
+        match self {
+            Self::NativeValidation { report, .. }
+            | Self::Validation { report, .. }
+            | Self::PrefixValidation { report, .. }
+            | Self::EndpointValidation { report } => report.bug(),
+            _ => None,
+        }
+    }
+
+    /// Stable diagnostic code. An invalid independent result, or a bug the
+    /// replay met, has a separate internal-error code from an unsupported
+    /// validation result.
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
@@ -285,7 +297,8 @@ impl Error {
             | Self::Validation { report, .. }
             | Self::PrefixValidation { report, .. }
             | Self::EndpointValidation { report }
-                if matches!(report.validation, Validation::Invalid(_)) =>
+                if report.bug().is_some()
+                    || matches!(report.validation, Validation::Invalid(_)) =>
             {
                 "DIVE-A0031"
             }
@@ -378,7 +391,42 @@ struct RowValidation {
     report: ValidationReport,
 }
 
+/// Whether an evaluation the temporal analysis kept ended in a bug the
+/// evaluator reports in itself.
+pub(crate) fn evaluator_bug(
+    state: Option<&dive_liveness::analyze::StateEvaluation>,
+    action: Option<&dive_liveness::analyze::ActionEvaluation>,
+) -> bool {
+    let bug = |cause: &dive_eval::EvalError| cause.class() == dive_eval::ErrorClass::Bug;
+    state.is_some_and(|state| bug(state.cause()))
+        || action.is_some_and(|action| bug(action.cause()))
+}
+
+/// Whether `error` reports a bug in the temporal analysis itself.
+pub(crate) fn analysis_bug(error: &AnalysisError) -> bool {
+    use dive_liveness::plan::PlanningError;
+    match error {
+        AnalysisError::Inconsistent(_) | AnalysisError::CaptureThread(_) => true,
+        AnalysisError::Planning(PlanningError::Evaluation { error, .. }) => {
+            error.class() == dive_eval::ErrorClass::Bug
+        }
+        _ => false,
+    }
+}
+
 impl Failure {
+    /// Whether dive reports a bug in itself, in the analysis or in the replay
+    /// of the counterexample.
+    pub(crate) fn is_bug(&self) -> bool {
+        self.error.replay_bug().is_some()
+            || evaluator_bug(self.state_evaluation(), self.action_evaluation())
+            || match &*self.error {
+                Error::Analysis(error) => analysis_bug(error),
+                Error::Thread(_) => true,
+                _ => false,
+            }
+    }
+
     pub(crate) fn capture_row_error(
         &self,
     ) -> Option<(&dive_eval::EvalError, &TraceDoc, &ValidationReport)> {
@@ -773,6 +821,7 @@ fn validate_native_document(
                 },
                 notes: Vec::new(),
                 length: document.states.len(),
+                fault: None,
             });
         }
     };
@@ -907,6 +956,7 @@ fn validate_row(
         .read_controlled(&document, control.clone())
         .map_err(|error| validation_run_error(&control, error))?;
     if report.validation != Validation::Valid {
+        let report = Box::new(report);
         return Err((Error::EndpointValidation { report }, None));
     }
     Ok(RowValidation { document, report })

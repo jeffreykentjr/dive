@@ -331,3 +331,34 @@ fn replay_retains_other_permutation_domains_and_operator_replacements() {
         }
     }
 }
+
+/// A bug in the domain of a quantified property is reported as one (#2566).
+/// A domain dive does not evaluate stays unsupported.
+#[test]
+fn a_bug_in_a_property_domain_is_not_a_missing_feature() {
+    let bound = |domain: &str, bug: bool| {
+        let (ir, cfg) = inputs(
+            &format!("Init == x = 0\nNext == x' = x\nP == \\A i \\in {{{domain}}} : []<>(x = i)"),
+            "INIT Init\nNEXT Next\nPROPERTY P\n",
+        );
+        let mut ir = serde_json::to_value(ir.as_ref()).expect("IR");
+        if bug {
+            // An `@` outside `EXCEPT`, which no specification can write.
+            let nodes = ir["exprs"].as_array_mut().expect("expressions");
+            let mut marked = nodes
+                .iter_mut()
+                .filter(|node| node["expr"] == serde_json::json!({ "Num": "424242" }));
+            marked.next().expect("the mark")["expr"] = serde_json::json!("ExceptAt");
+        }
+        let ir = Arc::new(serde_json::from_value(ir).expect("the same shape"));
+        dive_model::bind(ir, &cfg, &BindOptions::tlc()).map_err(|failure| failure.error.kind)
+    };
+    assert!(bound("424242", false).is_ok());
+    let kind = bound("424242", true).expect_err("a bug");
+    assert!(matches!(kind, dive_model::ErrorKind::Bug), "{kind:?}");
+    let kind = bound("TLCGet(\"config\").mode", false).expect_err("no configuration");
+    assert!(
+        matches!(kind, dive_model::ErrorKind::Unsupported { .. }),
+        "{kind:?}"
+    );
+}

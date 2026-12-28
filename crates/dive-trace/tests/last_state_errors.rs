@@ -316,3 +316,29 @@ fn a_constraint_error_at_a_level_the_search_never_gives_is_refuted() -> TestResu
     }
     Ok(())
 }
+
+/// A constant bound to a definition that reads the level is read at each
+/// state's own level, so a step it forbids there is still refuted.
+#[test]
+fn a_constant_that_reads_the_level_does_not_admit_a_later_step() -> TestResult {
+    let body = |bound: i64| {
+        format!(
+            "CONSTANT C\nD == TLCGet(\"level\") < {bound}\nInit == x = 0 /\\ y = 0\n\
+             Next == C /\\ x' = x + 1 /\\ y' = y\nInv == x < 2"
+        )
+    };
+    let states: Vec<_> = (0..3).map(|x| json!({"x": x, "y": 0})).collect();
+    for tlc in [false, true] {
+        for (bound, valid) in [(3, true), (2, false)] {
+            let config = "INVARIANT Inv\nCONSTANT C <- D";
+            let ending = Ending::Invariant("Inv".into());
+            let result = validate(&body(bound), config, &states, ending, tlc)?;
+            if valid {
+                assert_eq!(result, Validation::Valid, "{tlc}");
+            } else {
+                assert!(failed(&result, Check::Next, 2), "{tlc}: {result:?}");
+            }
+        }
+    }
+    Ok(())
+}

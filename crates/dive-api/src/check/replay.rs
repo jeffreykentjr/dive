@@ -7,7 +7,7 @@ use dive_eval::{HostControl, Interrupted, RunConfig};
 use dive_runtime::budget::{EvaluationControl, Phase as BudgetPhase};
 use dive_runtime::{CheckOptions, CheckResult, Verdict};
 use dive_trace::stream::{StateSource, Streamed};
-use dive_trace::{Check, Ending, Session, TraceDoc, Validation};
+use dive_trace::{Check, Ending, Session, TraceDoc, Validation, ValidationRunError};
 use serde_json::Value;
 
 use super::{CheckReport, Phase, trace_doc};
@@ -30,6 +30,11 @@ pub(super) enum Replay {
     },
     /// The validator cannot decide it, and why.
     Undecided(String),
+    /// The validator or the evaluator reports a bug in itself.
+    Broken {
+        reason: String,
+        trace: Value,
+    },
 }
 
 impl Replay {
@@ -38,7 +43,7 @@ impl Replay {
         match self {
             Self::Valid => "valid",
             Self::Contradicted { .. } => "invalid",
-            Self::Undecided(_) => "undecided",
+            Self::Undecided(_) | Self::Broken { .. } => "undecided",
         }
     }
 
@@ -46,13 +51,16 @@ impl Replay {
     pub(super) fn reason(&self) -> Option<&str> {
         match self {
             Self::Valid => None,
-            Self::Contradicted { reason, .. } | Self::Undecided(reason) => Some(reason),
+            Self::Contradicted { reason, .. }
+            | Self::Undecided(reason)
+            | Self::Broken { reason, .. } => Some(reason),
         }
     }
 }
 
 /// Replays the counterexample of a Core verdict that no earlier rule has
-/// replayed. A refuted one becomes an internal error that keeps its trace;
+/// replayed. A refuted one becomes an internal error that keeps its trace, as
+/// does one whose replay meets a bug in the validator or the evaluator;
 /// an undecided one leaves the verdict as it is and adds a note.
 pub(super) fn settle(
     report: &mut CheckReport,
@@ -85,16 +93,19 @@ fn apply(report: &mut CheckReport, replay: Replay) {
     };
     match &replay {
         Replay::Valid => {}
-        Replay::Contradicted { reason, .. } => {
+        Replay::Contradicted { reason, .. } | Replay::Broken { reason, .. } => {
+            let found = if matches!(replay, Replay::Broken { .. }) {
+                "independent validation of its counterexample failed"
+            } else {
+                "independent validation refutes its counterexample"
+            };
             let property = result
                 .verdict
                 .property()
                 .map(|name| format!(" of {name}"))
                 .unwrap_or_default();
             result.verdict = Verdict::InternalError {
-                message: format!(
-                    "the search reported {claim}{property}, but independent validation refutes its counterexample: {reason}"
-                ),
+                message: format!("the search reported {claim}{property}, but {found}: {reason}"),
             };
             result.tlc_prints_stats = false;
         }
@@ -114,6 +125,55 @@ fn replay(
     options: &CheckOptions,
     limit: u64,
 ) -> Replay {
+    let checked = attempt(report, ir, config, options, limit, Scope::Claim);
+    let Replay::Undecided(reason) = &checked else {
+        return checked;
+    };
+    if !steps_stand_alone(report) {
+        return checked;
+    }
+    // The validator stops at the first check it cannot decide, which may come
+    // before a step that is not one of the specification's.
+    let steps = match attempt(report, ir, config, options, limit, Scope::Steps) {
+        refuted @ (Replay::Contradicted { .. } | Replay::Broken { .. }) => return refuted,
+        Replay::Valid => crate::trace::STEPS_CONFIRMED,
+        Replay::Undecided(_) => crate::trace::STEPS_OPEN,
+    };
+    Replay::Undecided(format!("{reason}{steps}"))
+}
+
+/// What one replay reads of the counterexample.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    /// The behavior and the violation it ends in.
+    Claim,
+    /// The behavior alone: `Init`, and `Next` at every step.
+    Steps,
+}
+
+/// Whether the counterexample's states are a behavior whatever its ending
+/// claims: the search generated each of them from the one before.
+fn steps_stand_alone(report: &CheckReport) -> bool {
+    matches!(
+        &report.phase,
+        Phase::Checked(result) if matches!(
+            result.verdict,
+            Verdict::InvariantViolated { .. }
+                | Verdict::PropertyViolatedInitially { .. }
+                | Verdict::ActionPropertyViolated { .. }
+                | Verdict::Deadlock
+        )
+    )
+}
+
+fn attempt(
+    report: &CheckReport,
+    ir: &Arc<dive_ir::Ir>,
+    config: &dive_config::ModelConfig,
+    options: &CheckOptions,
+    limit: u64,
+    scope: Scope,
+) -> Replay {
     let control = match EvaluationControl::new(&options.budget, BudgetPhase::Validation) {
         Ok(budget) => Arc::new(Bounded {
             budget,
@@ -122,7 +182,7 @@ fn replay(
         }),
         Err(error) => return Replay::Undecided(error.to_string()),
     };
-    let checked = read(report, ir, config, options, &control);
+    let checked = read(report, ir, config, options, &control, scope);
     let stopped = || {
         if control.budget.check().is_err() {
             Some("the run's budget ran out during the replay")
@@ -132,29 +192,39 @@ fn replay(
             None
         }
     };
+    // The document that names the ending Core claimed.
+    let claimed = || {
+        document(report, options)
+            .and_then(Result::ok)
+            .unwrap_or_default()
+    };
     match checked {
-        Ok(Validation::Valid) => Replay::Valid,
+        Ok(Read::Fault(reason)) => Replay::Broken {
+            reason,
+            trace: claimed(),
+        },
+        Ok(Read::Report(Validation::Valid)) => Replay::Valid,
         // The document could not carry a value, which says nothing about
         // the behavior, or the control stopped its reading.
-        Ok(Validation::Invalid(failure)) if failure.check == Check::Shape => {
+        Ok(Read::Report(Validation::Invalid(failure))) if failure.check == Check::Shape => {
             Replay::Undecided(stopped().map_or_else(
                 || format!("the trace does not read back: {}", failure.detail),
                 str::to_owned,
             ))
         }
-        Ok(Validation::Invalid(failure)) => Replay::Contradicted {
+        Ok(Read::Report(Validation::Invalid(failure))) => Replay::Contradicted {
             reason: format!(
                 "state {} (numbered from 1), check `{}`: {}",
                 failure.state + 1,
                 failure.check.name(),
                 failure.detail
             ),
-            trace: document(report, options)
-                .and_then(Result::ok)
-                .unwrap_or_default(),
+            trace: claimed(),
         },
-        Ok(Validation::Unsupported(reason)) => Replay::Undecided(reason),
-        Ok(other) => Replay::Undecided(format!("the validator returned {}", other.kind())),
+        Ok(Read::Report(Validation::Unsupported(reason))) => Replay::Undecided(reason),
+        Ok(Read::Report(other)) => {
+            Replay::Undecided(format!("the validator returned {}", other.kind()))
+        }
         Err(reason) => Replay::Undecided(stopped().map_or(reason, str::to_owned)),
     }
 }
@@ -168,7 +238,8 @@ fn read(
     config: &dive_config::ModelConfig,
     options: &CheckOptions,
     control: &Arc<Bounded>,
-) -> Result<Validation, String> {
+    scope: Scope,
+) -> Result<Read, String> {
     let run = Some(super::candidate_error::run_config(options));
     let Phase::Checked(result) = &report.phase else {
         return Err("the run has no result".into());
@@ -176,7 +247,7 @@ fn read(
     let Some(path) = &result.counterexample else {
         return Err("the counterexample is missing".into());
     };
-    let header = super::trace_header(
+    let mut header = super::trace_header(
         result,
         path.states.len(),
         options.eval.ctx,
@@ -199,6 +270,9 @@ fn read(
         let trace = document(report, options).ok_or("the counterexample is missing")??;
         return validate(&trace, ir, config, options, run, control.clone());
     }
+    if scope == Scope::Steps {
+        header.ending = Some(Ending::Behavior);
+    }
     let states = States {
         result,
         path: &path.states,
@@ -207,9 +281,8 @@ fn read(
     };
     let session = session(ir, config, options, run);
     crate::trace::on_big_stack(|| session.read_safety_source(&header, &states, control.clone()))
-        .map_err(|error| error.to_string())?
-        .map(|checked| checked.validation)
         .map_err(|error| error.to_string())
+        .and_then(Read::of)
 }
 
 /// The states of a counterexample, encoded as they are read.
@@ -287,13 +360,36 @@ pub(super) fn validate(
     options: &CheckOptions,
     run: Option<RunConfig>,
     control: Arc<dyn HostControl>,
-) -> Result<Validation, String> {
+) -> Result<Read, String> {
     let doc = TraceDoc::from_json(trace)?;
     let session = session(ir, config, options, run);
-    let (checked, _) = crate::trace::on_big_stack(|| session.read_controlled(&doc, control))
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
-    Ok(checked.validation)
+    crate::trace::on_big_stack(|| session.read_controlled(&doc, control))
+        .map_err(|error| error.to_string())
+        .and_then(|checked| Read::of(checked.map(|(report, _)| report)))
+}
+
+/// What the validator says about a document.
+pub(super) enum Read {
+    Report(Validation),
+    /// The validator or the evaluator reports a bug in itself.
+    Fault(String),
+}
+
+impl Read {
+    /// # Errors
+    /// Why the validation did not finish.
+    fn of(checked: Result<dive_trace::Report, ValidationRunError>) -> Result<Self, String> {
+        #[cfg(test)]
+        let checked = tests::broken(checked);
+        match checked {
+            Ok(report) => Ok(match report.bug() {
+                Some(bug) => Self::Fault(bug.to_owned()),
+                None => Self::Report(report.validation),
+            }),
+            Err(error) if error.is_fault() => Ok(Self::Fault(error.to_string())),
+            Err(error) => Err(error.to_string()),
+        }
+    }
 }
 
 fn session(
@@ -318,6 +414,26 @@ mod tests {
     use super::*;
     use crate::check::{CheckRequest, FileMode, InitialStates, check_file_in};
 
+    thread_local! {
+        /// The bug that the next replays of this thread meet.
+        static BUG: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// `checked`, or what the validator returns when its `ENABLED` search
+    /// meets the forced bug.
+    pub(super) fn broken(
+        checked: Result<dive_trace::Report, ValidationRunError>,
+    ) -> Result<dive_trace::Report, ValidationRunError> {
+        match BUG.get() {
+            Some(bug) => checked.map(|report| dive_trace::Report {
+                validation: Validation::Unsupported(bug.to_owned()),
+                fault: Some(dive_trace::Fault::Bug(bug.to_owned())),
+                ..report
+            }),
+            None => checked,
+        }
+    }
+
     const CFG: &str = "INIT Init\nNEXT Next\nINVARIANT Inv\n";
 
     fn module(next: &str) -> String {
@@ -329,6 +445,16 @@ mod tests {
     /// Core's report on `reported`, replayed against `actual` as if the
     /// search had read that specification wrongly.
     fn settled(
+        reported: &str,
+        actual: &str,
+        compat_tlc: bool,
+        options: impl FnOnce(&mut CheckOptions),
+    ) -> CheckReport {
+        settled_as(reported, &module(actual), compat_tlc, options)
+    }
+
+    /// [`settled`] against a whole module.
+    fn settled_as(
         reported: &str,
         actual: &str,
         compat_tlc: bool,
@@ -356,8 +482,7 @@ mod tests {
                 .expect("report");
         let _ = std::fs::remove_dir_all(&directory);
         assert_eq!(report.to_json()["counterexample"]["validation"], "valid");
-        let analysis =
-            dive_sema::analyze_source("M.tla", &module(actual), &dive_sema::Options::default());
+        let analysis = dive_sema::analyze_source("M.tla", actual, &dive_sema::Options::default());
         let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
         let config = dive_config::parse(CFG).into_config().expect("config");
         report.replay = None;
@@ -396,6 +521,117 @@ mod tests {
         }
     }
 
+    /// The invariant stops the replay in the first state, before the steps.
+    /// A false step is refuted all the same. A false claim about true steps
+    /// stays unvalidated, and is refuted when the validator can decide it.
+    #[test]
+    fn what_an_undecided_check_hides_is_refuted_or_named() {
+        const LAZY: &str =
+            "LET s == {x, TRUE} IN ~IsFiniteSet([Nat -> ((s \\X {x}) \\cup ({3} \\X {x}))])";
+        let module = |next: &str, invariant: &str| {
+            format!(
+                "---- MODULE M ----\nEXTENDS Integers, FiniteSets\nVARIABLE x\nInit == x = 0\nNext == {next}\nInv == {invariant}\n====\n"
+            )
+        };
+        let (step, false_step) = ("x' = x + 1", "x' = x + 3");
+        let (claim, false_claim) = (format!("{LAZY} => x = 0"), format!("{LAZY} => x < 9"));
+        for compat_tlc in [false, true] {
+            for invariant in [&claim, &false_claim] {
+                let report = settled_as(step, &module(step, invariant), compat_tlc, |_| {});
+                let json = report.to_json();
+                assert_eq!(json["verdict"], "invariant-violation", "{json}");
+                assert_eq!(report.exit_code_for(crate::ExitConvention::Tlc), 12);
+                let counterexample = &json["counterexample"];
+                assert_eq!(counterexample["validation"], "undecided", "{json}");
+                let reason = counterexample["validation_reason"].as_str().expect("why");
+                assert!(reason.ends_with(crate::trace::STEPS_CONFIRMED), "{reason}");
+                let text = report.render_human();
+                assert!(text.contains(&note(reason)), "{text}");
+            }
+            for (next, invariant, state, check) in [
+                (false_step, claim.as_str(), 2, "next"),
+                (false_step, false_claim.as_str(), 2, "next"),
+                (step, "x < 9", 3, "ending"),
+            ] {
+                let report = settled_as(step, &module(next, invariant), compat_tlc, |_| {});
+                let json = report.to_json();
+                assert_eq!(report.exit_code(), 4, "{json}");
+                let counterexample = &json["counterexample"];
+                assert_eq!(counterexample["validation"], "invalid", "{json}");
+                assert_eq!(
+                    counterexample["trace"]["ending"]["kind"], "invariant",
+                    "{json}"
+                );
+                let message = json["message"].as_str().expect("message");
+                let place = format!("state {state} (numbered from 1), check `{check}`");
+                assert!(message.contains(&place), "{message}");
+            }
+        }
+    }
+
+    /// A specification may print dive's own words for a bug.
+    #[test]
+    fn only_a_reported_fault_is_a_bug() {
+        for text in [
+            "internal error: a slot",
+            "internal evaluator error (a bug): a slot",
+        ] {
+            let report = |fault| {
+                Ok(dive_trace::Report {
+                    validation: Validation::Unsupported(text.to_owned()),
+                    notes: vec![text.to_owned()],
+                    length: 1,
+                    fault,
+                })
+            };
+            let read = Read::of(report(None)).expect("a report");
+            assert!(
+                matches!(read, Read::Report(Validation::Unsupported(reason)) if reason == text)
+            );
+            let read =
+                Read::of(report(Some(dive_trace::Fault::Bug(text.to_owned())))).expect("a report");
+            assert!(matches!(read, Read::Fault(bug) if bug == text));
+        }
+        let error = dive_eval::EvalError::bug("a slot");
+        let progress = dive_trace::ValidationProgress {
+            checks_passed: 0,
+            state: None,
+            check: None,
+        };
+        let stopped = ValidationRunError::EvaluationFailure { error, progress };
+        assert!(matches!(Read::of(Err(stopped)), Ok(Read::Fault(_))));
+    }
+
+    #[test]
+    fn a_bug_met_by_the_replay_is_an_internal_error_that_keeps_the_trace() {
+        const FAULT: &str = "DIVE-T0020: ENABLED: unsupported internal error: a slot";
+        for compat_tlc in [false, true] {
+            let report = settled("x' = x + 1", "x' = x + 1", compat_tlc, |_| {
+                BUG.set(Some(FAULT));
+            });
+            BUG.set(None);
+            let json = report.to_json();
+            assert_eq!(report.exit_code(), 4, "{json}");
+            assert_eq!(json["verdict"], "internal-error", "{json}");
+            let counterexample = &json["counterexample"];
+            assert_eq!(counterexample["validation"], "undecided", "{json}");
+            assert_eq!(counterexample["length"], 3, "{json}");
+            assert_eq!(
+                counterexample["trace"]["ending"],
+                serde_json::json!({"kind": "invariant", "name": "Inv"}),
+                "{json}"
+            );
+            let message = json["message"].as_str().expect("message");
+            assert!(
+                message.contains("independent validation of its counterexample failed")
+                    && message.ends_with(FAULT),
+                "{message}"
+            );
+            let text = report.render_human();
+            assert!(text.contains("x = 2") && text.contains(FAULT), "{text}");
+        }
+    }
+
     #[test]
     fn a_replay_that_cannot_finish_leaves_the_violation_and_says_so() {
         let cancel = |options: &mut CheckOptions| {
@@ -411,7 +647,10 @@ mod tests {
         assert_eq!(json["counterexample"]["validation"], "undecided", "{json}");
         assert_eq!(
             json["counterexample"]["validation_reason"],
-            "the run's budget ran out during the replay",
+            format!(
+                "the run's budget ran out during the replay{}",
+                crate::trace::STEPS_OPEN
+            ),
             "{json}"
         );
         assert!(

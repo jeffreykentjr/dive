@@ -164,7 +164,7 @@ fn rejected(word: &NativeWord, report: ValidationReport) -> Failure {
     Failure::before(
         Error::NativeValidation {
             word: Box::new(word.clone()),
-            report,
+            report: Box::new(report),
         },
         Stage::Validation,
     )

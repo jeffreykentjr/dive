@@ -127,9 +127,9 @@ pub use session::Session;
 pub use trace::{ShapeError, ShiftClosure, State, Trace, variables};
 pub use validate::{
     COMPOSITION_UNSUPPORTED, Check, DEADLOCK_UNSUPPORTED, DRAWN_DEADLOCK_UNSUPPORTED, Failure,
-    LAZY_ELEMENTS_UNSUPPORTED, RANDOM_UNSUPPORTED, REGISTERS_UNSUPPORTED,
+    Fault, LAZY_ELEMENTS_UNSUPPORTED, RANDOM_UNSUPPORTED, REGISTERS_UNSUPPORTED,
     RUNTIME_NAMES_UNSUPPORTED, Report, Validation, ValidationProgress, ValidationRunError,
-    reports_bug, validate, validate_controlled,
+    validate, validate_controlled,
 };
 
 /// Reads a document in either format against `model` and validates it.
@@ -147,14 +147,7 @@ pub fn validate_doc(
     // Decoding uses public variable metadata too, so validate structural
     // ownership before reading either document format, not only at replay.
     if let Err(error) = model.validate_context() {
-        return (
-            Report {
-                validation: Validation::Unsupported(error.to_string()),
-                notes: Vec::new(),
-                length: doc.states.len(),
-            },
-            None,
-        );
+        return (Report::unchecked(&error, doc.states.len()), None);
     }
     match doc.source {
         Source::Tlc => {
@@ -174,6 +167,7 @@ pub fn validate_doc(
                         }),
                         notes: Vec::new(),
                         length: doc.states.len(),
+                        fault: None,
                     },
                 ),
                 None,

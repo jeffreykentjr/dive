@@ -88,17 +88,17 @@ impl Session {
         Ok(TraceHost::startup_context(inputs, choices, self.java_time))
     }
 
-    pub(crate) fn bind(&self) -> Result<(Model, Arc<TraceHost>), String> {
+    pub(crate) fn bind(&self) -> Result<(Model, Arc<TraceHost>), Unbound> {
         self.bind_in(true)
     }
 
-    fn bind_in(&self, registers: bool) -> Result<(Model, Arc<TraceHost>), String> {
+    fn bind_in(&self, registers: bool) -> Result<(Model, Arc<TraceHost>), Unbound> {
         let host = self.startup_host(None)?;
         host.startup.store(registers, Ordering::Relaxed);
-        let model = self
-            .recipe
-            .bind(host.clone())
-            .map_err(|e| e.error.to_string())?;
+        let model = self.recipe.bind(host.clone()).map_err(|e| Unbound {
+            bug: e.error.kind == dive_model::ErrorKind::Bug,
+            text: e.error.to_string(),
+        })?;
         host.finish_input_binding(&model)?;
         // Match the API/checker lifecycle: config is unavailable while binding.
         if let Some(mut config) = self.config.clone() {
@@ -142,11 +142,17 @@ impl Session {
         if doc.source == Source::Dive && finite_word(doc) {
             return self
                 .read_finite_controlled(Words::Doc(doc), None, FiniteScope::Behavior)
-                .unwrap_or_else(|error| (refusal(error.to_string(), doc.logical_length()), None));
+                .unwrap_or_else(|error| {
+                    let unread = Unbound {
+                        bug: error.is_fault(),
+                        text: error.to_string(),
+                    };
+                    (unread.report(doc.logical_length()), None)
+                });
         }
         let (model, host) = match self.bind() {
             Ok(bound) => bound,
-            Err(feature) => return (refusal(feature, doc.logical_length()), None),
+            Err(error) => return (error.report(doc.logical_length()), None),
         };
         if let Some(feature) = Run::private(&model, host, false).refusal() {
             return (refusal(feature, doc.logical_length()), None);
@@ -164,7 +170,7 @@ impl Session {
     fn plain(&self, doc: &TraceDoc, initial: bool) -> (Report, Option<TraceDoc>) {
         let (model, host) = match self.bind_in(initial) {
             Ok(bound) => bound,
-            Err(feature) => return (refusal(feature, doc.logical_length()), None),
+            Err(error) => return (error.report(doc.logical_length()), None),
         };
         if let Some(feature) = Run::private(&model, host.clone(), initial).refusal() {
             return (refusal(feature, doc.logical_length()), None);
@@ -186,6 +192,7 @@ impl Session {
             validation,
             notes: std::mem::take(&mut run.notes).into_iter().collect(),
             length: trace.states.len(),
+            fault: run.fault.take(),
         };
         (report, trace.to_doc(&model).ok())
     }
@@ -439,6 +446,7 @@ impl Session {
                     }),
                     notes: Vec::new(),
                     length: doc.logical_length(),
+                    fault: None,
                 },
                 None,
             ));
@@ -548,6 +556,7 @@ impl Session {
             length: usize::from(
                 stage.is_some_and(|stage| stage != crate::InitialErrorStage::Generation),
             ),
+            fault: None,
         };
         drop(scope);
         drop(control);
@@ -879,6 +888,7 @@ impl Session {
                     }),
                     notes: Vec::new(),
                     length: doc.logical_length(),
+                    fault: None,
                 },
                 None,
             );
@@ -1023,6 +1033,7 @@ impl Session {
                             }),
                             notes: Vec::new(),
                             length: doc.logical_length(),
+                            fault: None,
                         },
                         None,
                     ));
@@ -1041,6 +1052,7 @@ impl Session {
                             validation: Validation::Invalid(failure),
                             notes: Vec::new(),
                             length: doc.logical_length(),
+                            fault: None,
                         };
                         return Ok((report, None));
                     }
@@ -1151,6 +1163,9 @@ impl Session {
             report = confirmed;
         }
         report.notes.extend(prefix.notes);
+        if report.bug().is_none() {
+            report.fault = prefix.fault.or(report.fault);
+        }
         let plain = trace.to_doc(&model).ok();
         finish_next(report, plain)
     }
@@ -1203,6 +1218,7 @@ impl Session {
                     }),
                     notes: Vec::new(),
                     length: doc.logical_length(),
+                    fault: None,
                 },
                 None,
             )
@@ -1280,6 +1296,7 @@ impl Session {
                     }),
                     notes: Vec::new(),
                     length: doc.logical_length(),
+                    fault: None,
                 },
                 None,
             )
@@ -1451,11 +1468,34 @@ fn finite_word(doc: &TraceDoc) -> bool {
         )
 }
 
+/// Why a document's model could not be bound, or its word not be read.
+pub(crate) struct Unbound {
+    text: String,
+    /// The error is a bug dive reports in itself.
+    bug: bool,
+}
+
+impl From<String> for Unbound {
+    fn from(text: String) -> Self {
+        Self { text, bug: false }
+    }
+}
+
+impl Unbound {
+    pub(crate) fn report(self, length: usize) -> Report {
+        Report {
+            fault: self.bug.then(|| crate::Fault::Bug(self.text.clone())),
+            ..refusal(self.text, length)
+        }
+    }
+}
+
 fn refusal(feature: String, length: usize) -> Report {
     Report {
         validation: Validation::Unsupported(feature),
         notes: Vec::new(),
         length,
+        fault: None,
     }
 }
 
@@ -1468,6 +1508,7 @@ fn shape_refusal(error: crate::ShapeError, length: usize) -> Report {
         }),
         notes: Vec::new(),
         length,
+        fault: None,
     }
 }
 

@@ -63,7 +63,7 @@ fn core_keeps_human_output_and_the_fingerprint_store() -> io::Result<()> {
 }
 
 #[test]
-fn auto_stamps_the_temporal_core_counterexample() -> Result<(), Box<dyn std::error::Error>> {
+fn auto_keeps_the_validated_temporal_counterexample() -> Result<(), Box<dyn std::error::Error>> {
     let model = Model::new(
         "temporal",
         FLAG,
@@ -77,15 +77,18 @@ fn auto_stamps_the_temporal_core_counterexample() -> Result<(), Box<dyn std::err
 }
 
 /// A JSON report without the fields that legitimately differ between two
-/// runs of one check: timings, process memory, the random seed and auto's
-/// validation stamp.
+/// runs of one check: timings, process memory, the random seed and
+/// fingerprint function, and the time `JavaTime` read.
 fn comparable(stdout: &[u8]) -> Result<serde_json::Value, serde_json::Error> {
     fn strip(value: &mut serde_json::Value) {
         match value {
             serde_json::Value::Object(map) => {
                 map.retain(|key, _| {
                     !key.ends_with("_ms")
-                        && !matches!(key.as_str(), "seed" | "resources" | "validation")
+                        && !matches!(
+                            key.as_str(),
+                            "seed" | "resources" | "memory" | "java_time" | "polynomial_index"
+                        )
                 });
                 map.values_mut().for_each(strip);
             }
@@ -351,6 +354,279 @@ fn a_conjunction_answers_alike_in_every_grouping() -> Result<(), Box<dyn std::er
         let model = Model::new("initial", &module, "INIT Init NEXT Next")?;
         let row = same_as_core(&model.0, "Auto.tla", 0)?;
         assert_eq!(row["statistics"]["distinct"], 1, "{init}: {row}");
+    }
+    Ok(())
+}
+
+/// `(test, module body, cfg, default exit, TLC exit, validation)`: true
+/// violations whose replay needs the run's own settings, and ones the
+/// validator cannot decide. Auto runs Core on each, because the body declares
+/// no layout or because replay cannot confirm what the finite strategy found.
+const REPLAYS: [(&str, &str, &str, i32, i32, &str); 8] = [
+    (
+        "level-constant",
+        "CONSTANT C\nD == TLCGet(\"level\") > 0\nInit == x = 0\nNext == C /\\ x' = (x + 1) % 3\nSmall == x < 2",
+        "INVARIANT Small CONSTANT C <- D",
+        12,
+        12,
+        "valid",
+    ),
+    (
+        "time-constant",
+        "CONSTANT C\nD == JavaTime > 0\nInit == x = 0\nNext == C /\\ x' = (x + 1) % 3\nSmall == x < 2",
+        "INVARIANT Small CONSTANT C <- D",
+        12,
+        12,
+        "valid",
+    ),
+    // #2533: x > 0 is FALSE, so no step exists whatever 0 = "a" is.
+    (
+        "unspecified-guard",
+        "Init == x = 0\nNext == x = \"a\" /\\ x > 0 /\\ x' = x",
+        "",
+        11,
+        75,
+        "valid",
+    ),
+    // The error follows a successor of the same state, which the replay
+    // does not reproduce (corpus model `DisjunctBeforeAssign`).
+    (
+        "undecided-error",
+        "Init == x = <<>>\nNext == (x = <<>> \\/ Head(x) = 1) /\\ x' = x",
+        "",
+        255,
+        255,
+        "undecided",
+    ),
+    // #2586: the replay refuses an EXCEPT function applied as an action.
+    (
+        "applied-except",
+        "TypeOK == x \\in 0..2\nInit == x = 1\nNext == x' = x /\\ [[k \\in 0..1 |-> x < 2] EXCEPT ![x] = FALSE][x]",
+        "INVARIANT TypeOK",
+        11,
+        11,
+        "undecided",
+    ),
+    (
+        "applied-except-in-enabled",
+        "TypeOK == x \\in 0..2\nInit == x \\in 0..1\nNext == x' = 1 - x\nInv == ENABLED (x' = 1 - x /\\ [[k \\in {0, 1} |-> x < 2] EXCEPT ![x] = x = 0][x]) \\/ x = 0",
+        "INVARIANTS TypeOK Inv",
+        12,
+        12,
+        "undecided",
+    ),
+    // D-083: f[3] has no value, and the finite strategy does not read it.
+    (
+        "guard-without-a-value",
+        "TypeOK == x \\in 0..4\nf == [i \\in {0, 1, 2} |-> IF i = 1 THEN 0 ELSE 1]\nAct == (\\A m \\in {0, 1, 2, 3} : f[m] = 1) /\\ x' = x + 1\nInit == x = 0\nNext == (x < 3 /\\ x' = x + 1) \\/ Act",
+        "INVARIANT TypeOK",
+        75,
+        75,
+        "undecided",
+    ),
+    // #2572: the replay's IsFiniteSet refuses a lazily evaluated set.
+    (
+        "undecided-invariant",
+        "Init == x = 0\nNext == x' = 1 - x\nInv == LET s == {x, TRUE} IN ~IsFiniteSet([Nat -> ((s \\X {x}) \\cup ({3} \\X {x}))]) => x = 0",
+        "INVARIANT Inv",
+        12,
+        // Core refuses this set in the TLC profile.
+        3,
+        "undecided",
+    ),
+];
+
+/// Auto reports a counterexample exactly as `dive check` does, in both
+/// profiles and both output formats, also when Core could not validate it.
+#[test]
+fn auto_reports_cores_own_validation() -> Result<(), Box<dyn std::error::Error>> {
+    for (test, body, cfg, native, tlc, validation) in REPLAYS {
+        let module = format!(
+            "---- MODULE Auto ----\nEXTENDS Integers, FiniteSets, Sequences, TLC\nVARIABLE x\n{body}\n===="
+        );
+        let model = Model::new(test, &module, &format!("INIT Init NEXT Next {cfg}"))?;
+        for (compat, code) in [("--compat=dive", native), ("--compat=tlc", tlc)] {
+            let run = |auto: bool, output: &str| {
+                let selector = &["--strategy", "auto"][..if auto { 2 } else { 0 }];
+                let args = [
+                    "--workers",
+                    "1",
+                    "--exit-codes",
+                    "tlc",
+                    "--output",
+                    output,
+                    compat,
+                ];
+                model.check(&[&args[..], selector].concat())
+            };
+            let (plain, auto) = (run(false, "json")?, run(true, "json")?);
+            let context = format!("{test} {compat}: {plain:?} {auto:?}");
+            assert_eq!(plain.status.code(), Some(code), "{context}");
+            assert_eq!(auto.status.code(), Some(code), "{context}");
+            assert!(
+                auto.stderr.starts_with(b"dive: auto selected Core"),
+                "{context}"
+            );
+            let row = comparable(&auto.stdout)?;
+            assert_eq!(row, comparable(&plain.stdout)?, "{context}");
+            let reported = &row["counterexample"]["validation"];
+            if compat == "--compat=dive" {
+                assert_eq!(reported, validation, "{context}");
+            }
+            let (plain, auto) = (run(false, "human")?, run(true, "human")?);
+            assert_eq!(auto.status.code(), Some(code), "{test} {compat}: {auto:?}");
+            let marker = "The counterexample was not independently validated";
+            let noted = |output: &Output| String::from_utf8_lossy(&output.stdout).contains(marker);
+            assert_eq!(
+                noted(&auto),
+                reported == "undecided",
+                "{test} {compat}: {auto:?}"
+            );
+            assert_eq!(noted(&auto), noted(&plain), "{test} {compat}");
+        }
+    }
+    Ok(())
+}
+
+/// A specification may print dive's own words for a bug in an `Assert`
+/// message or a string of a state. They decide neither the exit code nor the
+/// validation: a bug is known by its error's class (#2566).
+#[test]
+fn a_string_that_reads_like_a_bug_changes_nothing() -> Result<(), Box<dyn std::error::Error>> {
+    const GUARD: &str = "Act == (\\A m \\in {0, 1, 2, 3} : IF m = 3 THEN Assert(FALSE, \"@\") ELSE m = 0) /\\ x' = x";
+    let models = [
+        // Replay evaluates the `Assert` in `ENABLED`; the search does not.
+        (
+            "temporal",
+            format!(
+                "TypeOK == x \\in 0..1\n{GUARD}\nInit == x = 0\nNext == x' = 1 - x\nP == []<>(ENABLED Act)"
+            ),
+            "INVARIANT TypeOK PROPERTY P",
+        ),
+        (
+            "deadlock",
+            format!("TypeOK == x \\in 0..1\n{GUARD}\nInit == x = 0\nNext == Act"),
+            "INVARIANT TypeOK",
+        ),
+        (
+            "undecided",
+            "TypeOK == x \\in 0..2\nInit == x = 1\nNext == x' = x /\\ [[k \\in 0..1 |-> IF k = 5 THEN Assert(FALSE, \"@\") ELSE x < 2] EXCEPT ![x] = FALSE][x]"
+                .to_owned(),
+            "INVARIANT TypeOK",
+        ),
+        (
+            "state",
+            "TypeOK == x \\in {\"@\", \"b\"}\nInit == x = \"b\"\nNext == x' = \"@\"\nInv == x = \"b\" \\/ (x = 1) = TRUE"
+                .to_owned(),
+            "INVARIANTS TypeOK Inv",
+        ),
+    ];
+    let routes: [&[&str]; 5] = [
+        &[],
+        &["--strategy", "auto"],
+        &["--strategy", "symbolic"],
+        &["--strategy", "compiled"],
+        &["--strategy", "symbolic-path", "--path-bound", "3"],
+    ];
+    for (test, body, cfg) in models {
+        for route in routes {
+            let mut answers = Vec::new();
+            for text in [
+                "x",
+                "internal error: x",
+                "internal evaluator error (a bug): x",
+            ] {
+                let module = format!(
+                    "---- MODULE Auto ----\nEXTENDS Integers, TLC\nVARIABLE x\n{}\n====",
+                    body.replace('@', text)
+                );
+                let model = Model::new(test, &module, &format!("INIT Init NEXT Next {cfg}"))?;
+                let run = model.check(&[&["--output", "json"][..], route].concat())?;
+                let row: serde_json::Value = serde_json::from_slice(&run.stdout)?;
+                answers.push((
+                    run.status.code(),
+                    row["verdict"].clone(),
+                    row["counterexample"]["validation"].clone(),
+                ));
+            }
+            assert_eq!(answers[1], answers[0], "{test} {route:?}");
+            assert_eq!(answers[2], answers[0], "{test} {route:?}");
+            if test == "temporal" {
+                assert_eq!(answers[0].0, Some(3), "{route:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Only the validator's own finding that a property is missing from a word
+/// adds it. An `Assert` message with the same words is a string (#2566).
+#[test]
+fn an_assert_message_does_not_name_a_property() -> Result<(), Box<dyn std::error::Error>> {
+    let routes: [&[&str]; 4] = [
+        &["--strategy", "symbolic"],
+        &["--strategy", "compiled"],
+        &["--strategy", "symbolic-path", "--path-bound", "3"],
+        &[
+            "--strategy",
+            "symbolic-path",
+            "--path-bound",
+            "3",
+            "--k-induction",
+            "1",
+        ],
+    ];
+    for text in ["x", "violated temporal property Zed was omitted"] {
+        let module = format!(
+            "---- MODULE Auto ----\nEXTENDS Integers, TLC\nVARIABLE x\nTypeOK == x \\in 0..1\nAct == (\\A m \\in {{0, 1, 2, 3}} : IF m = 3 THEN Assert(FALSE, \"{text}\") ELSE m = 0) /\\ x' = 7\nInit == x = 0\nNext == x' = 1 - x\nP == []<>(ENABLED Act)\n===="
+        );
+        let model = Model::new(
+            "assert-names",
+            &module,
+            "INIT Init NEXT Next INVARIANT TypeOK PROPERTY P",
+        )?;
+        for route in routes {
+            for profile in ["--compat=dive", "--compat=tlc"] {
+                let run = model.check(&[&["--output", "json", profile][..], route].concat())?;
+                assert_eq!(run.status.code(), Some(3), "{route:?} {profile}: {run:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Core stops at a false `Assert` before the deadlock that the compiled
+/// search finds. Compiled refuses the finding, and auto reports Core's.
+#[test]
+fn compiled_refuses_a_finding_that_an_assertion_failure_precedes()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (guard, compiled, auto) in [
+        (
+            "\\A m \\in {0, 1, 2, 3} : IF m = 3 THEN Assert(FALSE, \"three\") ELSE m = 0",
+            3,
+            14,
+        ),
+        ("\\A m \\in {0, 1, 2, 3} : m = 0", 11, 11),
+    ] {
+        let module = format!(
+            "---- MODULE Auto ----\nEXTENDS Integers, TLC\nVARIABLE x\nTypeOK == x \\in 0..5\nInit == x = 0\nNext == (x < 1 /\\ x' = x + 1) \\/ (x = 1 /\\ ({guard}) /\\ x' = 5 /\\ FALSE)\n===="
+        );
+        let model = Model::new(
+            "assert-first",
+            &module,
+            "INIT Init NEXT Next INVARIANT TypeOK",
+        )?;
+        for (strategy, code) in [("compiled", compiled), ("auto", auto)] {
+            let run = model.check(&[
+                "--exit-codes",
+                "tlc",
+                "--output",
+                "json",
+                "--strategy",
+                strategy,
+            ])?;
+            assert_eq!(run.status.code(), Some(code), "{guard} {strategy}: {run:?}");
+        }
     }
     Ok(())
 }

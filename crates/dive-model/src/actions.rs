@@ -58,7 +58,7 @@ impl Binder<'_> {
                 self.ev()
                     .predicate_in(&init.pred.scope, init.pred.expr, name, i)
                     .map_err(|e| {
-                        self.eval_error(e, |e| crate::BindError::unsupported(e.to_string()))
+                        self.eval_error(e, |e| crate::BindError::evaluation(&e, e.to_string()))
                     })
             })
             .collect()
@@ -80,7 +80,7 @@ impl Binder<'_> {
                 self.ev()
                     .predicate_in(&next.scope, next.expr, name, first)
                     .map_err(|e| {
-                        self.eval_error(e, |e| crate::BindError::unsupported(e.to_string()))
+                        self.eval_error(e, |e| crate::BindError::evaluation(&e, e.to_string()))
                     })?,
             ]);
         }

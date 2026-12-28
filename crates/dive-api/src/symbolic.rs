@@ -200,11 +200,16 @@ pub enum ExportError {
         /// What is wrong.
         message: String,
     },
-    /// The finite check did not establish its claim: a target invariant is
-    /// false, the predicate is not closed or misses an initial state, an
-    /// admitted state deadlocks, or evaluation raised an error.
+    /// The finite check did not establish its claim: the predicate is not
+    /// closed or misses an initial state, or evaluation raised an error.
     Failed {
         /// What failed.
+        message: String,
+    },
+    /// A state of the finite check makes a target invariant false or
+    /// deadlocks.
+    Violated {
+        /// The invariant or the deadlock, and where.
         message: String,
     },
     /// TLC ends the check in the temporal properties, before it evaluates an
@@ -248,6 +253,7 @@ impl ExportError {
             | Self::Rejected { message }
             | Self::Candidate { message }
             | Self::Failed { message }
+            | Self::Violated { message }
             | Self::Startup { message, .. }
             | Self::Limit { message }
             | Self::Internal { message } => message,
@@ -262,6 +268,7 @@ impl ExportError {
             | Self::Rejected { message }
             | Self::Candidate { message }
             | Self::Failed { message }
+            | Self::Violated { message }
             | Self::Startup { message, .. }
             | Self::Limit { message }
             | Self::Internal { message } => message.insert_str(0, prefix),

@@ -104,7 +104,7 @@ impl Model {
             def.body,
             self.evaluator
                 .scope(definition)
-                .map_err(|e| BindError::unsupported(e.to_string()))?,
+                .map_err(|e| BindError::evaluation(&e, e.to_string()))?,
         );
         let value = self
             .evaluator

@@ -56,12 +56,21 @@ use std::sync::Arc;
 pub use dive_eval::{RunMode, SimulationConfig};
 pub use dive_trace::mutate::{ControlMode, Mutant};
 pub use dive_trace::{
-    Check, DEADLOCK_UNSUPPORTED, Ending, Failure, InitialErrorStage, InitialInvariantClass, Report,
-    SimulationRun, State, Trace, TraceDoc, Validation, ValidationRunError,
+    Check, DEADLOCK_UNSUPPORTED, Ending, Failure, Fault, InitialErrorStage, InitialInvariantClass,
+    Report, SimulationRun, State, Trace, TraceDoc, Validation, ValidationRunError,
 };
 use serde_json::{Value, json};
 
 use crate::ApiError;
+
+/// What an undecided report adds when the steps alone replay: the trace is a
+/// behavior, and only the claimed violation is open.
+pub(crate) const STEPS_CONFIRMED: &str = "; the trace itself is confirmed: it starts in an initial \
+     state and every step follows Next, but the violation it claims is not confirmed";
+
+/// What an undecided report adds when the steps do not replay either.
+pub(crate) const STEPS_OPEN: &str =
+    "; neither the steps of the trace nor the violation it claims is confirmed";
 
 /// Version of the JSON document produced by [`report_json`].
 pub const TRACE_SCHEMA_VERSION: u32 = crate::REPORT_SCHEMA_VERSION;
@@ -786,10 +795,12 @@ fn sema_options(opts: &TraceOptions) -> dive_sema::Options {
 }
 
 fn thread_failed(e: &ApiError, length: usize) -> Report {
+    let text = format!("internal error: {e}");
     Report {
-        validation: Validation::Unsupported(format!("internal error: {e}")),
+        validation: Validation::Unsupported(text.clone()),
         notes: Vec::new(),
         length,
+        fault: Some(dive_trace::Fault::Bug(text)),
     }
 }
 

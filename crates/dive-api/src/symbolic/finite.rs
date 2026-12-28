@@ -306,7 +306,9 @@ fn satisfies(model: &Model, propositions: &[Named], row: &StateVals) -> Result<(
             .eval_boolean(&proposition.pred, &state)
             .map_err(|error| failed(format!("{error:?}")))?
         {
-            return Err(failed(format!("false predicate {}", proposition.name)));
+            return Err(ExportError::Violated {
+                message: format!("false predicate {}", proposition.name),
+            });
         }
     }
     Ok(())
@@ -494,7 +496,9 @@ fn exact_cover(
             ordinal += outcome.emitted;
         }
         if ordinal == 0 && model.settings.check_deadlock {
-            return Err(failed(DEADLOCK));
+            return Err(ExportError::Violated {
+                message: DEADLOCK.into(),
+            });
         }
         coverage.expansions += 1;
     }

@@ -110,6 +110,34 @@ pub struct Failure {
     pub detail: String,
 }
 
+const OMITTED: (&str, &str) = ("violated temporal property ", " was omitted");
+
+impl Failure {
+    fn omits(property: &str) -> String {
+        format!("{}{property}{}", OMITTED.0, OMITTED.1)
+    }
+
+    /// The temporal property the trace violates and does not name.
+    #[must_use]
+    pub fn omitted_property(&self) -> Option<&str> {
+        if self.check != Check::Temporal {
+            return None;
+        }
+        self.detail.strip_prefix(OMITTED.0)?.strip_suffix(OMITTED.1)
+    }
+}
+
+/// What stopped a check of a trace, by the class of the error.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Fault {
+    /// A bug the evaluator or the validator reports in itself. The
+    /// validation is then no statement about the trace.
+    Bug(String),
+    /// A set TLC cannot enumerate, so the failed check may still hold.
+    NotEnumerable,
+}
+
 /// The validator's verdict.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -152,6 +180,30 @@ pub struct Report {
     pub notes: Vec<String>,
     /// The number of states in the trace.
     pub length: usize,
+    /// What stopped a check, when it says more than the verdict.
+    pub fault: Option<Fault>,
+}
+
+impl Report {
+    /// The bug the evaluator or the validator reports in itself.
+    #[must_use]
+    pub fn bug(&self) -> Option<&str> {
+        match &self.fault {
+            Some(Fault::Bug(text)) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// The report of a trace that `error` kept from being checked.
+    pub(crate) fn unchecked(error: &EvalError, length: usize) -> Self {
+        let text = error.to_string();
+        Self {
+            fault: (error.class() == ErrorClass::Bug).then(|| Fault::Bug(text.clone())),
+            validation: Validation::Unsupported(text),
+            notes: Vec::new(),
+            length,
+        }
+    }
 }
 
 /// Actual progress before cooperative validation interruption.
@@ -206,6 +258,18 @@ pub enum ValidationRunError {
     ControlConflict(dive_eval::HostControlConflict),
 }
 
+impl ValidationRunError {
+    /// Whether the evaluator or the validator reports a bug in itself.
+    #[must_use]
+    pub fn is_fault(&self) -> bool {
+        match self {
+            Self::EvaluationFailure { error, .. } => error.class() == ErrorClass::Bug,
+            Self::BindingFailure { .. } => true,
+            _ => false,
+        }
+    }
+}
+
 impl std::fmt::Display for ValidationRunError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -252,6 +316,8 @@ pub const COMPOSITION_UNSUPPORTED: &str = "action composition: independent repla
 pub(crate) enum Stop {
     Invalid(Failure),
     Unsupported(String),
+    /// A bug the evaluator or the validator reports in itself.
+    Fault(String),
     Interrupted {
         error: EvalError,
         state: Option<usize>,
@@ -261,6 +327,27 @@ pub(crate) enum Stop {
 }
 
 impl Stop {
+    /// A check that `error`, worded as `text`, left open.
+    fn open(error: &EvalError, text: String) -> Self {
+        if error.class() == ErrorClass::Bug {
+            Self::Fault(text)
+        } else {
+            Self::Unsupported(text)
+        }
+    }
+
+    /// Why a temporal check gave no truth value. A malformed word fails
+    /// `check` at `state`.
+    fn temporal(error: crate::temporal::TemporalError, state: usize, check: Check) -> Self {
+        use crate::temporal::TemporalError;
+        match error {
+            TemporalError::Invalid(detail) => invalid(state, check, detail),
+            TemporalError::Unsupported(detail) => Self::Unsupported(detail),
+            TemporalError::Fault(detail) => Self::Fault(detail),
+            TemporalError::Interrupted(error) => refused(&error).at(None, check),
+        }
+    }
+
     fn at(self, state: Option<usize>, check: Check) -> Self {
         match self {
             Self::Interrupted { error, .. } => Self::Interrupted {
@@ -277,7 +364,7 @@ impl From<Stop> for Validation {
     fn from(s: Stop) -> Self {
         match s {
             Stop::Invalid(f) => Self::Invalid(f),
-            Stop::Unsupported(u) => Self::Unsupported(u),
+            Stop::Unsupported(u) | Stop::Fault(u) => Self::Unsupported(u),
             Stop::Interrupted { .. } => Self::Unsupported(
                 "the caller interrupted validation; use validate_controlled for typed transport"
                     .into(),
@@ -345,6 +432,10 @@ pub(crate) struct Run<'a> {
     trace_number: i64,
     /// The evaluation error that made the last predicate check fail, if any.
     raised: Option<Raised>,
+    /// The bug that stopped a check ([`Report::fault`]).
+    pub(crate) fault: Option<Fault>,
+    /// The last check that failed because a set cannot be enumerated.
+    unenumerable: Option<Failure>,
 }
 
 /// An evaluation error that made a predicate check fail.
@@ -400,6 +491,8 @@ impl<'a> Run<'a> {
             finite_scope: FiniteScope::Behavior,
             trace_number: -1,
             raised: None,
+            fault: None,
+            unenumerable: None,
         }
     }
 
@@ -425,6 +518,8 @@ impl<'a> Run<'a> {
             finite_scope: FiniteScope::Behavior,
             trace_number: -1,
             raised: None,
+            fault: None,
+            unenumerable: None,
         }
     }
 
@@ -446,13 +541,25 @@ impl<'a> Run<'a> {
         let v = match outcome {
             Ok(v) => v,
             Err(stop @ (Stop::Interrupted { .. } | Stop::ControlConflict(_))) => return Err(stop),
-            Err(stop) => stop.into(),
+            Err(stop) => self.settled(stop),
         };
         let v = self.refusal().map_or(v, Validation::Unsupported);
         if v == Validation::Valid {
             self.poll(None, None)?;
         }
         Ok(v)
+    }
+
+    /// The verdict of a run that `stop` ended, keeping what stopped it.
+    pub(crate) fn settled(&mut self, stop: Stop) -> Validation {
+        match &stop {
+            Stop::Fault(bug) => self.fault = Some(Fault::Bug(bug.clone())),
+            Stop::Invalid(failure) if self.unenumerable.as_ref() == Some(failure) => {
+                self.fault = Some(Fault::NotEnumerable);
+            }
+            _ => {}
+        }
+        stop.into()
     }
 
     /// What `failure` means for the trace. It refutes the trace, unless the
@@ -835,7 +942,7 @@ impl<'a> Run<'a> {
                                     // an infinite set; membership in Init is
                                     // then decided on the given state by the
                                     // predicate path (D-040).
-                                    if not_enumerable(&error)
+                                    if error.is_not_enumerable()
                                         && !self.host.register_used.load(Ordering::Relaxed)
                                     {
                                         self.init_incomplete = true;
@@ -1126,8 +1233,7 @@ impl<'a> Run<'a> {
                     let successor =
                         crate::enabled::deadlock_successor(m, next, &trace.states[last]).or_else(
                             |e| {
-                                if let crate::enabled::EnabledError::Invalid(message) = &e
-                                    && message.contains("non-enumerable quantifier bound")
+                                if matches!(e, crate::enabled::EnabledError::NotEnumerable(_))
                                     && let Some(found) =
                                         crate::integer::enabled(m, next, &trace.states[last])
                                 {
@@ -1150,8 +1256,17 @@ impl<'a> Run<'a> {
                             ));
                         }
                         Err(e) => {
-                            if let crate::enabled::EnabledError::Interrupted(error) = e {
-                                return Err(refused(&error).at(Some(last), Check::Ending));
+                            match e {
+                                crate::enabled::EnabledError::Interrupted(error) => {
+                                    return Err(refused(&error).at(Some(last), Check::Ending));
+                                }
+                                crate::enabled::EnabledError::Fault(_) => {
+                                    return Err(Stop::Fault(e.to_string()));
+                                }
+                                crate::enabled::EnabledError::NotEnumerable(_) => {
+                                    self.fault = Some(Fault::NotEnumerable);
+                                }
+                                _ => {}
                             }
                             self.notes.insert(e.to_string());
                             Some(DEADLOCK_UNSUPPORTED.to_owned())
@@ -1247,6 +1362,7 @@ impl<'a> Run<'a> {
         let check = |pred: &Pred| {
             crate::temporal::check_periodic_context(self.model, pred).map_err(|error| match error {
                 crate::temporal::TemporalError::Interrupted(error) => refused(&error),
+                bug @ crate::temporal::TemporalError::Fault(_) => Stop::Fault(bug.to_string()),
                 other => Stop::Unsupported(other.to_string()),
             })
         };
@@ -1274,7 +1390,7 @@ impl<'a> Run<'a> {
                     if error.class() == ErrorClass::Interrupted {
                         refused(&error).at(None, Check::Assumption)
                     } else {
-                        Stop::Unsupported(error.to_string())
+                        Stop::open(&error, error.to_string())
                     }
                 })?,
             ))?;
@@ -1295,6 +1411,7 @@ impl<'a> Run<'a> {
         let shift_stop = |e| match e {
             crate::temporal::shift::ShiftError::Invalid(why) => invalid(last, Check::Ending, why),
             crate::temporal::shift::ShiftError::Unsupported(why) => Stop::Unsupported(why),
+            crate::temporal::shift::ShiftError::Fault(why) => Stop::Fault(why),
         };
         let closing_shift = match (&trace.shift, &trace.ending) {
             (None, _) => None,
@@ -1373,7 +1490,7 @@ impl<'a> Run<'a> {
         let key =
             |s: &State| ev.eval_scoped(&view.pred.scope, view.pred.expr, &St::state(s.clone()));
         let undecided =
-            |e: dive_eval::EvalError| Stop::Unsupported(format!("evaluating the VIEW: {e}"));
+            |e: dive_eval::EvalError| Stop::open(&e, format!("evaluating the VIEW: {e}"));
         let here = key(&trace.states[k]).map_err(undecided)?;
         for earlier in &trace.states[..k] {
             let value = key(earlier).map_err(undecided)?;
@@ -1406,7 +1523,7 @@ impl<'a> Run<'a> {
             let b = key(&trace.states[back_to])?;
             ev.equal_values(&a, &b)
         })()
-        .map_err(|e| Stop::Unsupported(format!("evaluating the VIEW: {e}")))?;
+        .map_err(|e| Stop::open(&e, format!("evaluating the VIEW: {e}")))?;
         if !same {
             return Err(invalid(
                 n - 1,
@@ -1419,7 +1536,7 @@ impl<'a> Run<'a> {
         }
         let cycle =
             crate::view_cycle::Cycle::prove(self.model, &trace.states[..n - 1], back_to, closing)
-                .map_err(Stop::Unsupported)?;
+                .map_err(|error| Stop::temporal(error, n - 1, Check::Ending))?;
         self.periodic_properties(
             trace,
             back_to,
@@ -1469,11 +1586,7 @@ impl<'a> Run<'a> {
                 ));
             }
             if !claimed && !holds {
-                return Err(invalid(
-                    0,
-                    Check::Temporal,
-                    format!("violated temporal property {} was omitted", p.name),
-                ));
+                return Err(invalid(0, Check::Temporal, Failure::omits(&p.name)));
             }
             self.passed += 1;
         }
@@ -1483,7 +1596,6 @@ impl<'a> Run<'a> {
     /// A `bad-prefix` ending: every state and step passed the safety checks
     /// above; the named claim must be false on every infinite extension.
     fn bad_prefix(&mut self, index: usize, trace: &Trace, last: usize) -> Result<(), Stop> {
-        use crate::temporal::TemporalError;
         let claim = &self.model.property_claims()[index];
         match crate::temporal::refutes_prefix(self.model, &claim.pred, &trace.states) {
             Ok(true) => {
@@ -1498,11 +1610,7 @@ impl<'a> Run<'a> {
                     claim.name
                 ),
             )),
-            Err(TemporalError::Invalid(detail)) => Err(invalid(last, Check::Temporal, detail)),
-            Err(TemporalError::Unsupported(detail)) => Err(Stop::Unsupported(detail)),
-            Err(TemporalError::Interrupted(error)) => {
-                Err(refused(&error).at(None, Check::Temporal))
-            }
+            Err(error) => Err(Stop::temporal(error, last, Check::Temporal)),
         }
     }
 
@@ -1513,7 +1621,6 @@ impl<'a> Run<'a> {
         back: usize,
         view: Option<(&State, crate::temporal::LoopProof<'_>)>,
     ) -> Result<bool, Stop> {
-        use crate::temporal::TemporalError;
         // A VIEW closing successor is the word's last state; a shifted one
         // is computed from the word, which ends with the loop.
         let (states, closing, cycle) = match view {
@@ -1530,11 +1637,7 @@ impl<'a> Run<'a> {
                 .first()
                 .copied()
                 .ok_or_else(|| refused(&EvalError::bug("an empty temporal truth vector"))),
-            Err(TemporalError::Invalid(detail)) => Err(invalid(0, Check::Temporal, detail)),
-            Err(TemporalError::Unsupported(detail)) => Err(Stop::Unsupported(detail)),
-            Err(TemporalError::Interrupted(error)) => {
-                Err(refused(&error).at(None, Check::Temporal))
-            }
+            Err(error) => Err(Stop::temporal(error, 0, Check::Temporal)),
         }
     }
 
@@ -2381,13 +2484,28 @@ impl<'a> Run<'a> {
                 if e.class() != ErrorClass::Eval {
                     return self.evaluation_refusal(&e, Some(last), Check::Ending);
                 }
-                format!(
+                let detail = format!(
                     "evaluating a constraint or property on a successor of the claimed {what} fails: {}",
                     e.message()
-                )
+                );
+                if e.is_not_enumerable() {
+                    return self.unenumerable(last, Check::Ending, detail);
+                }
+                detail
             }
         };
         invalid(last, Check::Ending, detail)
+    }
+
+    /// [`invalid`] for a check that could not enumerate a set.
+    fn unenumerable(&mut self, state: usize, check: Check, detail: String) -> Stop {
+        let failure = Failure {
+            state,
+            check,
+            detail,
+        };
+        self.unenumerable = Some(failure.clone());
+        Stop::Invalid(failure)
     }
 
     fn evaluation_refusal(
@@ -2461,18 +2579,21 @@ impl<'a> Run<'a> {
             )),
             Err(e)
                 if e.class() == ErrorClass::Eval
-                    && not_enumerable(&e)
+                    && e.is_not_enumerable()
                     && matches!(check, Check::Next | Check::Init | Check::Invariant)
                     && let Some(answer) = crate::integer::holds(m, pred, st) =>
             {
                 Ok(answer)
             }
             Err(e) => match e.class() {
-                ErrorClass::Eval => Err(invalid(
-                    k,
-                    check,
-                    format!("evaluating {} fails: {}", m.location(pred), e.message()),
-                )),
+                ErrorClass::Eval => {
+                    let detail = format!("evaluating {} fails: {}", m.location(pred), e.message());
+                    Err(if e.is_not_enumerable() {
+                        self.unenumerable(k, check, detail)
+                    } else {
+                        invalid(k, check, detail)
+                    })
+                }
                 _ => Err(self.evaluation_refusal(&e, Some(k), check)),
             },
         }
@@ -2572,31 +2693,12 @@ fn decided(
 ) -> Result<Option<bool>, Stop> {
     match truth {
         Ok(holds) => Ok(Some(holds)),
-        Err(Stop::Unsupported(reason)) if !reports_bug(&reason) => {
+        Err(Stop::Unsupported(reason)) => {
             undecided.get_or_insert(reason);
             Ok(None)
         }
         Err(stop) => Err(stop),
     }
-}
-
-/// How a refusal names an error of the evaluator that is its own bug.
-const EVALUATOR_BUG: &str = "internal evaluator error (a bug)";
-
-/// Whether `reason`, the text of [`Validation::Unsupported`] or a note of a
-/// [`Report`], reports a bug in the validator or the evaluator. Any other
-/// text names something the validator cannot check.
-///
-/// ```
-/// let bug = dive_eval::EvalError::bug("a slot");
-/// assert!(dive_trace::reports_bug(&format!("fairness ENABLED: {bug}")));
-/// let feature = dive_eval::EvalError::unsupported("a feature");
-/// assert!(!dive_trace::reports_bug(&feature.to_string()));
-/// ```
-#[must_use]
-pub fn reports_bug(reason: &str) -> bool {
-    // The second is `EvalError`'s own text.
-    reason.contains(EVALUATOR_BUG) || reason.contains("internal error: ")
 }
 
 fn refused(e: &EvalError) -> Stop {
@@ -2607,11 +2709,18 @@ fn refused(e: &EvalError) -> Stop {
             check: None,
         };
     }
-    Stop::Unsupported(match e.class() {
-        ErrorClass::Unsupported => format!("the evaluator refuses: {}", e.message()),
-        ErrorClass::ResourceLimit => format!("resource limit: {}", e.message()),
-        _ => format!("{EVALUATOR_BUG}: {e}"),
-    })
+    match e.class() {
+        ErrorClass::Unsupported => {
+            Stop::Unsupported(format!("the evaluator refuses: {}", e.message()))
+        }
+        ErrorClass::ResourceLimit => Stop::Unsupported(format!("resource limit: {}", e.message())),
+        // An error of the specification, such as one the last state's
+        // expansion raises for the recorded draws, decides nothing here.
+        ErrorClass::Eval => Stop::Unsupported(format!("evaluation fails: {}", e.message())),
+        ErrorClass::Bug | ErrorClass::Interrupted => {
+            Stop::Fault(format!("internal evaluator error (a bug): {e}"))
+        }
+    }
 }
 
 impl Drop for Run<'_> {
@@ -2754,12 +2863,6 @@ impl Drop for LevelWatch {
     fn drop(&mut self) {
         self.0.level_watch.store(false, Ordering::Relaxed);
     }
-}
-
-/// Whether `error` is TLC's failure to enumerate an infinite set.
-fn not_enumerable(error: &EvalError) -> bool {
-    let message = error.message();
-    message.contains("is not enumerable") || message.contains("non-enumerable quantifier bound")
 }
 
 /// A cache domain no other replay host has used (0 is ordinary evaluation's).
@@ -3109,11 +3212,7 @@ pub fn validate(model: &Model, trace: &Trace) -> Report {
         Ok(())
     });
     if let Err(error) = admitted {
-        return Report {
-            validation: Validation::Unsupported(error.to_string()),
-            notes: Vec::new(),
-            length: trace.logical_length(),
-        };
+        return Report::unchecked(&error, trace.logical_length());
     }
     let mut run = Run::new(model);
     let validation = run.validate(trace);
@@ -3121,6 +3220,7 @@ pub fn validate(model: &Model, trace: &Trace) -> Report {
         validation,
         notes: std::mem::take(&mut run.notes).into_iter().collect(),
         length: trace.logical_length(),
+        fault: run.fault.take(),
     }
 }
 
@@ -3172,11 +3272,7 @@ pub fn validate_controlled(
                 },
             });
         }
-        return Ok(Report {
-            validation: Validation::Unsupported(error.to_string()),
-            notes: Vec::new(),
-            length: trace.logical_length(),
-        });
+        return Ok(Report::unchecked(&error, trace.logical_length()));
     }
     let mut run = Run::new(model);
     run.control = Some(control);
@@ -3200,6 +3296,7 @@ fn controlled_report(run: &mut Run<'_>, trace: &Trace) -> Result<Report, Validat
                 ),
                 notes: Vec::new(),
                 length: trace.logical_length(),
+                fault: None,
             });
         }
         if !trace.properties.is_empty() {
@@ -3211,6 +3308,7 @@ fn controlled_report(run: &mut Run<'_>, trace: &Trace) -> Result<Report, Validat
                 }),
                 notes: Vec::new(),
                 length: trace.logical_length(),
+                fault: None,
             });
         }
         match crate::row_demand::prepare(run.model, &trace.states, run.control.as_deref()) {
@@ -3233,6 +3331,7 @@ fn controlled_report(run: &mut Run<'_>, trace: &Trace) -> Result<Report, Validat
                 ),
                 notes: Vec::new(),
                 length: trace.logical_length(),
+                fault: None,
             });
         }
         if !trace.properties.is_empty() || trace.states.len() != 1 {
@@ -3244,6 +3343,7 @@ fn controlled_report(run: &mut Run<'_>, trace: &Trace) -> Result<Report, Validat
                 }),
                 notes: Vec::new(),
                 length: trace.logical_length(),
+                fault: None,
             });
         }
         run.endpoint_prepared = true;
@@ -3284,6 +3384,7 @@ fn controlled_report(run: &mut Run<'_>, trace: &Trace) -> Result<Report, Validat
                 }),
                 notes: Vec::new(),
                 length: 0,
+                fault: None,
             });
         };
         let Ending::TemporalStateError { ec, endpoint } = &trace.ending else {
@@ -3291,6 +3392,7 @@ fn controlled_report(run: &mut Run<'_>, trace: &Trace) -> Result<Report, Validat
                 validation: Validation::Unsupported("missing endpoint ending".into()),
                 notes: Vec::new(),
                 length: trace.logical_length(),
+                fault: None,
             });
         };
         match program.replay(
@@ -3326,6 +3428,7 @@ fn controlled_report(run: &mut Run<'_>, trace: &Trace) -> Result<Report, Validat
         validation,
         notes: std::mem::take(&mut run.notes).into_iter().collect(),
         length: trace.logical_length(),
+        fault: run.fault.take(),
     })
 }
 
@@ -3342,6 +3445,7 @@ fn tableau_report(
         validation,
         notes: Vec::new(),
         length: trace.logical_length(),
+        fault: None,
     };
     if !run.host.private {
         return Ok(report(Validation::Unsupported(
@@ -3394,6 +3498,7 @@ fn tableau_report(
         validation,
         notes: std::mem::take(&mut run.notes).into_iter().collect(),
         length: trace.logical_length(),
+        fault: run.fault.take(),
     })
 }
 
@@ -3432,7 +3537,7 @@ fn controlled_result(
         Err(Stop::ControlConflict(error)) => {
             return Err(ValidationRunError::ControlConflict(error));
         }
-        Err(other) => other.into(),
+        Err(other) => run.settled(other),
     };
     Ok(validation)
 }
@@ -3478,6 +3583,7 @@ fn endpoint_refusal(
         validation: Validation::Unsupported(feature),
         notes: Vec::new(),
         length: trace.logical_length(),
+        fault: None,
     })
 }
 
@@ -3548,6 +3654,9 @@ pub(crate) fn validate_next_prefix_controlled(
                 .map(|()| Validation::Valid);
             report.validation = controlled_result(&mut run, result)?;
             report.notes.extend(std::mem::take(&mut run.notes));
+            if report.bug().is_none() {
+                report.fault = run.fault.take().or(report.fault);
+            }
         }
         report.length = trace.logical_length();
     }
@@ -3584,6 +3693,7 @@ pub(crate) fn replay_next_controlled(
             }),
             notes: Vec::new(),
             length: 0,
+            fault: None,
         });
     };
     run.poll(Some(last), Some(Check::Ending))
@@ -3631,6 +3741,7 @@ pub(crate) fn replay_next_controlled(
                     }),
                     notes: Vec::new(),
                     length: trace.logical_length(),
+                    fault: None,
                 });
             };
             crate::candidate_error::replay(
@@ -3698,6 +3809,7 @@ pub(crate) fn replay_next_controlled(
         validation,
         notes: Vec::new(),
         length: trace.logical_length(),
+        fault: run.fault.take(),
     })
 }
 
@@ -3726,6 +3838,7 @@ pub(crate) fn replay_partial_controlled(
             }),
             notes: Vec::new(),
             length: 0,
+            fault: None,
         });
     };
     run.poll(Some(last), Some(Check::Ending))
@@ -3772,6 +3885,7 @@ pub(crate) fn replay_partial_controlled(
         validation,
         notes: Vec::new(),
         length: trace.states.len().saturating_add(1),
+        fault: run.fault.take(),
     })
 }
 
@@ -3843,6 +3957,7 @@ pub(crate) fn replay_initial_partial_controlled(
         validation,
         notes: Vec::new(),
         length: 1,
+        fault: run.fault.take(),
     })
 }
 

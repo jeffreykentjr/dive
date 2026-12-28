@@ -46,6 +46,8 @@ pub enum ShiftError {
     Invalid(String),
     /// The validator cannot prove it.
     Unsupported(String),
+    /// A bug the evaluator reports in itself.
+    Fault(String),
 }
 
 impl From<ShiftError> for TemporalError {
@@ -53,6 +55,7 @@ impl From<ShiftError> for TemporalError {
         match e {
             ShiftError::Invalid(why) => Self::Invalid(why),
             ShiftError::Unsupported(why) => Self::Unsupported(why),
+            ShiftError::Fault(why) => Self::Fault(why),
         }
     }
 }
@@ -61,6 +64,16 @@ fn unsupported(at: &str, why: impl std::fmt::Display) -> ShiftError {
     ShiftError::Unsupported(format!(
         "shifted lasso: {at} is not proved the same for every repetition of the prefix ({why})"
     ))
+}
+
+/// [`unsupported`] for a failed evaluation, or the bug it reports.
+fn failed(at: &str, why: impl std::fmt::Display, fail: &Fail) -> ShiftError {
+    match fail {
+        Fail::Eval(error) if error.class() == dive_eval::ErrorClass::Bug => {
+            ShiftError::Fault(format!("shifted lasso: {at}: {why}"))
+        }
+        _ => unsupported(at, why),
+    }
 }
 
 /// The sequence `v` as a list, if it is one.
@@ -238,12 +251,13 @@ impl Closing {
             let concrete: Vec<Value> = r.iter().flatten().cloned().collect();
             let target: &State = u.get(j + 1).unwrap_or(&u_end);
             let target: Vec<Value> = target.iter().flatten().cloned().collect();
-            let sr = session
-                .shift(&concrete, var)
-                .map_err(|e| unsupported(&step, e))?;
+            let sr = session.shift(&concrete, var).map_err(|e| {
+                let e = Fail::from(e);
+                failed(&step, &e, &e)
+            })?;
             let successors = session
                 .successors(&next.scope, next.expr, &sr)
-                .map_err(|e| unsupported(&step, e))?;
+                .map_err(|e| failed(&step, &e, &e))?;
             let after = successors
                 .into_iter()
                 .find(|t| {
@@ -259,7 +273,7 @@ impl Closing {
                 match session.eval(&pred.scope, pred.expr, &sr, two.then_some(&after)) {
                     Ok(Abs::Known(Value::Bool(true))) => Ok(()),
                     Ok(_) => Err(unsupported(&step, format!("{what} is undecided"))),
-                    Err(e) => Err(unsupported(&step, format!("{what}: {e}"))),
+                    Err(e) => Err(failed(&step, format!("{what}: {e}"), &e)),
                 }
             };
             for c in &model.invariants {
@@ -303,7 +317,7 @@ impl ShiftWord {
                 "shifted lasso: {at} at position {i} differs from its value on the word"
             ))),
             Ok(_) => Err(unsupported(&format!("{at} at position {i}"), "undecided").into()),
-            Err(e) => Err(unsupported(&format!("{at} at position {i}"), e).into()),
+            Err(e) => Err(failed(&format!("{at} at position {i}"), &e, &e).into()),
         }
     }
 

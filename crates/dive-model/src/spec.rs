@@ -64,7 +64,7 @@ impl Binder<'_> {
                             );
                         }
                         let scope = self.ev().scope(d).map_err(|e| {
-                            self.eval_error(e, |e| BindError::unsupported(e.to_string()))
+                            self.eval_error(e, |e| BindError::evaluation(&e, e.to_string()))
                         })?;
                         let body = self.ir().def(d).body;
                         self.spec(body, scope, None)?;
@@ -99,7 +99,7 @@ impl Binder<'_> {
                             .push(Message::warning(Ec::TlcLiveFormulaStateLevel, &[&name]));
                     }
                     let scope = self.ev().scope(d).map_err(|e| {
-                        self.eval_error(e, |e| BindError::unsupported(e.to_string()))
+                        self.eval_error(e, |e| BindError::evaluation(&e, e.to_string()))
                     })?;
                     let body = self.ir().def(d).body;
                     self.props(name.clone(), &name, body, scope.clone(), None)?;
@@ -209,7 +209,7 @@ impl Binder<'_> {
                     let pred = Pred::new(
                         def.body,
                         self.ev().scope(d).map_err(|e| {
-                            self.eval_error(e, |e| BindError::unsupported(e.to_string()))
+                            self.eval_error(e, |e| BindError::evaluation(&e, e.to_string()))
                         })?,
                     );
                     self.invariants.push(Named {
@@ -275,9 +275,9 @@ impl Binder<'_> {
             }
             let pred = Pred::new(
                 self.ir().def(d).body,
-                self.ev()
-                    .scope(d)
-                    .map_err(|e| self.eval_error(e, |e| BindError::unsupported(e.to_string())))?,
+                self.ev().scope(d).map_err(|e| {
+                    self.eval_error(e, |e| BindError::evaluation(&e, e.to_string()))
+                })?,
             );
             if which == "initial predicate" {
                 self.init.push(Init { pred, def: Some(d) });
@@ -303,7 +303,7 @@ impl Binder<'_> {
                     let pred = Pred::new(
                         self.ir().def(d).body,
                         self.ev().scope(d).map_err(|e| {
-                            self.eval_error(e, |e| BindError::unsupported(e.to_string()))
+                            self.eval_error(e, |e| BindError::evaluation(&e, e.to_string()))
                         })?,
                     );
                     out.push(Named {
@@ -353,7 +353,7 @@ impl Binder<'_> {
                 let pred = Pred::new(
                     self.ir().def(d).body,
                     self.ev().scope(d).map_err(|e| {
-                        self.eval_error(e, |e| BindError::unsupported(e.to_string()))
+                        self.eval_error(e, |e| BindError::evaluation(&e, e.to_string()))
                     })?,
                 );
                 Ok(Some(Named {
@@ -401,7 +401,7 @@ impl Binder<'_> {
                     pred: Pred::new(
                         self.ir().def(d).body,
                         self.ev().scope(d).map_err(|e| {
-                            self.eval_error(e, |e| BindError::unsupported(e.to_string()))
+                            self.eval_error(e, |e| BindError::evaluation(&e, e.to_string()))
                         })?,
                     ),
                 })
@@ -418,7 +418,7 @@ impl Binder<'_> {
     fn subst_scope(&self, scope: &Scope, e: ExprId) -> R<Scope> {
         self.ev().scope_subst(scope, e).map_err(|err| {
             self.eval_error(err, |err| {
-                BindError::unsupported(format!("binding instance substitutions: {err}"))
+                BindError::evaluation(&err, format!("binding instance substitutions: {err}"))
             })
         })
     }
@@ -460,7 +460,7 @@ impl Binder<'_> {
                     Look::Literal(lit) => {
                         match self.ev().eval_scoped(
                             &self.ev().scope(*d).map_err(|e| {
-                                self.eval_error(e, |e| BindError::unsupported(e.to_string()))
+                                self.eval_error(e, |e| BindError::evaluation(&e, e.to_string()))
                             })?,
                             lit,
                             &St::constant(),
@@ -997,10 +997,9 @@ impl Binder<'_> {
                 // `opDefEvaluator.contexts(pred1, c)`: the domains in TLC's
                 // context, which does not hold the substitutions; a
                 // `TLCRuntimeException` makes TLC handle the formula below.
-                let plain = self
-                    .ev()
-                    .scope_without_substs(&scope)
-                    .map_err(|e| self.eval_error(e, |e| BindError::unsupported(e.to_string())))?;
+                let plain = self.ev().scope_without_substs(&scope).map_err(|e| {
+                    self.eval_error(e, |e| BindError::evaluation(&e, e.to_string()))
+                })?;
                 match self.ev().scope_bindings(&plain, e, &St::constant()) {
                     Ok(scopes) => {
                         if scopes.is_empty() {
@@ -1021,9 +1020,11 @@ impl Binder<'_> {
                             || err.is_enumeration_cap() => {}
                     Err(err) => {
                         self.propagate_interruption(&err)?;
-                        return Err(BindError::unsupported(format!(
-                            "a PROPERTY quantified over a domain dive cannot enumerate at start-up ({err})"
-                        )).into());
+                        return Err(BindError::evaluation(
+                            &err,
+                            format!("a PROPERTY quantified over a domain dive cannot enumerate at start-up ({err})"),
+                        )
+                        .into());
                     }
                 }
             }
@@ -1176,7 +1177,7 @@ impl Binder<'_> {
                 let r = dive_ir::LocalRef { up: 0, slot };
                 if let SlotView::Value(v) = self.ev().scope_slot(bound, r) {
                     s = self.ev().scope_bind(&s, slot, v).map_err(|e| {
-                        self.eval_error(e, |e| BindError::unsupported(e.to_string()))
+                        self.eval_error(e, |e| BindError::evaluation(&e, e.to_string()))
                     })?;
                 }
             }

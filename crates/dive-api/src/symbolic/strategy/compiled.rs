@@ -608,8 +608,8 @@ fn safety(
         &depths,
         request.budget.cancel.clone(),
     )?;
-    let replayed =
-        validate::replay_value(revision, &found.trace, Replay::of(request.profile())).is_ok();
+    validate::replay_value(revision, &found.trace, Replay::of(request.profile()))
+        .map_err(|rejected| rejected.error(|_| NOT_VALIDATED.to_owned()))?;
     let trace = validate::from_value(&found.trace);
     let states = found
         .trace
@@ -617,7 +617,7 @@ fn safety(
         .and_then(serde_json::Value::as_array)
         .map_or(0, Vec::len);
     let ending = trace.get("ending").cloned().unwrap_or(Json::Null);
-    let row = finding(&found.verdict, &ending, states, replayed)?;
+    let row = finding(&found.verdict, &ending, states, true)?;
     Ok((row, trace, "core"))
 }
 

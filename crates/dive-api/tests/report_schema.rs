@@ -83,6 +83,7 @@ fn operation_reports_share_version_three_without_changing_trace_payloads() -> Re
         validation: Validation::Unsupported("unsupported control".into()),
         notes: Vec::new(),
         length: 0,
+        fault: None,
     });
     envelope(&refused, "validate-trace");
     assert_eq!(refused["result"], "unsupported");

@@ -59,16 +59,16 @@ impl Cycle {
         states: &[State],
         back: usize,
         closing: &State,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, TemporalError> {
         let Some(view) = &model.view else {
-            return Err("a VIEW closure needs a VIEW".into());
+            return Err(open("a VIEW closure needs a VIEW"));
         };
         let session = model.evaluator.hidden_session();
-        let concrete = |s: &State| -> Result<Vec<Value>, String> {
+        let concrete = |s: &State| -> Result<Vec<Value>, TemporalError> {
             s.iter()
                 .cloned()
                 .collect::<Option<Vec<Value>>>()
-                .ok_or_else(|| "a state does not assign every variable".to_owned())
+                .ok_or_else(|| open("a state does not assign every variable"))
         };
         let cycle: Vec<Vec<Value>> = states[back..]
             .iter()
@@ -78,8 +78,8 @@ impl Cycle {
         let mut masks = Vec::with_capacity(cycle.len());
         let mut masked = Vec::with_capacity(cycle.len());
         for c in &cycle {
-            let mask = mask(&session, &view.pred, c).map_err(|e| e.to_string())?;
-            masked.push(session.mask(c, &mask).map_err(|e| e.to_string())?);
+            let mask = mask(&session, &view.pred, c).map_err(TemporalError::from)?;
+            masked.push(session.mask(c, &mask).map_err(TemporalError::from)?);
             masks.push(mask);
         }
         let mut succ = Vec::with_capacity(cycle.len());
@@ -361,34 +361,39 @@ fn step(
     m: &Masked,
     next: &[Value],
     position: usize,
-) -> Result<Masked, String> {
+) -> Result<Masked, TemporalError> {
     let fail = |f: &Fail| {
-        format!(
-            "the loop closes on the VIEW, and at state {}: {}",
-            position + 1,
-            located(model, f)
+        failed(
+            f,
+            format!(
+                "the loop closes on the VIEW, and at state {}: {}",
+                position + 1,
+                located(model, f)
+            ),
         )
     };
     // The next-state relation itself: a trace session binds predicates only,
     // without the checker's split actions.
     let Some(relation) = &model.next else {
-        return Err("the loop closes on the VIEW, but the model has no next-state relation".into());
+        return Err(open(
+            "the loop closes on the VIEW, but the model has no next-state relation",
+        ));
     };
     let successors = session
         .successors(&relation.scope, relation.expr, m)
         .map_err(|f| fail(&f))?;
     for s in successors {
-        if !covers(model, &s, next).map_err(|e| e.to_string())? {
+        if !covers(model, &s, next).map_err(TemporalError::from)? {
             continue;
         }
         if in_model(session, model, m, &s).map_err(|f| fail(&f))? {
             return Ok(s);
         }
     }
-    Err(format!(
+    Err(open(format!(
         "the loop closes on the VIEW, and the step from state {} is not one of its successors with the data the VIEW drops hidden",
         position + 1
-    ))
+    )))
 }
 
 /// Step 2: `s` agrees with `rep` outside `mask` and hides nothing outside it.
@@ -398,7 +403,7 @@ fn lands(
     mask: &Mask,
     rep: &[Value],
     position: usize,
-) -> Result<(), String> {
+) -> Result<(), TemporalError> {
     let ev = &model.evaluator;
     let ctx = ev.options().ctx;
     let name = |var: usize| {
@@ -409,26 +414,26 @@ fn lands(
     };
     for (var, (a, r)) in s.iter().zip(rep).enumerate() {
         let Some(a) = a else {
-            return Err("a loop successor with an unassigned variable".into());
+            return Err(open("a loop successor with an unassigned variable"));
         };
         let mut a = a.clone();
         for (_, p) in mask.iter().filter(|(w, _)| *w == var) {
-            a = a.hide(p, ctx).map_err(|e| e.to_string())?;
+            a = a.hide(p, ctx).map_err(TemporalError::from)?;
         }
-        if !a.covers(r, ev).map_err(|e| e.to_string())? {
-            return Err(format!(
+        if !a.covers(r, ev).map_err(TemporalError::from)? {
+            return Err(open(format!(
                 "the loop closes on the VIEW, and the step from state {} sets `{}` in a way that depends on data the VIEW drops",
                 position + 1,
                 name(var)
-            ));
+            )));
         }
         for q in a.hidden_paths() {
             if !mask.iter().any(|(w, p)| *w == var && q.starts_with(p)) {
-                return Err(format!(
+                return Err(open(format!(
                     "the loop closes on the VIEW, and the step from state {} copies data the VIEW drops into a part of `{}` the VIEW keeps",
                     position + 1,
                     name(var)
-                ));
+                )));
             }
         }
     }
@@ -511,10 +516,24 @@ fn located(model: &Model, f: &Fail) -> String {
 }
 
 fn undecided(model: &Model, f: &Fail) -> TemporalError {
-    TemporalError::Unsupported(format!(
-        "the loop closes on the VIEW, and {}",
-        located(model, f)
-    ))
+    failed(
+        f,
+        format!("the loop closes on the VIEW, and {}", located(model, f)),
+    )
+}
+
+fn open(why: impl Into<String>) -> TemporalError {
+    TemporalError::Unsupported(why.into())
+}
+
+/// `f`, worded as `text`: open, or a bug the evaluator reports in itself.
+fn failed(f: &Fail, text: String) -> TemporalError {
+    match f {
+        Fail::Eval(error) if error.class() == dive_eval::ErrorClass::Bug => {
+            TemporalError::Fault(text)
+        }
+        _ => open(text),
+    }
 }
 
 #[cfg(test)]

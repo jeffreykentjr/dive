@@ -1104,7 +1104,13 @@ fn check_configured_inner(
     // Under a VIEW only a completed analysis is reported: its candidate word
     // is lifted to a concrete behavior closing on the VIEW and validated
     // independently (`crate::temporal::native`).
-    if model.view.is_some() && !matches!(analysis, Ok((NativeAnalysis::Final(_), _))) {
+    let bug = analysis.as_ref().is_err_and(|failure| {
+        crate::temporal::evaluator_bug(
+            failure.failure.state_evaluation(),
+            failure.failure.action_evaluation(),
+        ) || model.view.is_none() && crate::temporal::analysis_bug(&failure.failure.failure().error)
+    });
+    if model.view.is_some() && !bug && !matches!(analysis, Ok((NativeAnalysis::Final(_), _))) {
         // An analysis the run's budget ended is a stop, never a violation.
         let stop = match options.budget.poll() {
             Ok(None) => None,
@@ -1147,6 +1153,7 @@ fn check_configured_inner(
         return refused(format!("{} (core)", state.cause().message()), options, ir);
     }
     if let Err(failure) = &analysis
+        && !bug
         && !report_analysis_error(
             &failure.failure.failure().error,
             failure.failure.state_evaluation(),
@@ -1649,7 +1656,8 @@ fn report_outcome(
         },
         Err(failure)
             if matches!(failure.error(), crate::temporal::Error::Analysis(error)
-                if report_analysis_error(error, failure.state_evaluation())) =>
+                if report_analysis_error(error, failure.state_evaluation()))
+                || failure.is_bug() =>
         {
             CoreOutcome::TemporalFailure(Box::new(failure))
         }
@@ -1756,7 +1764,7 @@ fn internal(message: &str, options: &CheckOptions, ir: &Ir) -> CoreOutcome {
 
 #[cfg(test)]
 #[path = "core_temporal_resource_tests.rs"]
-mod resource_tests;
+pub(crate) mod resource_tests;
 
 #[cfg(test)]
 #[path = "core_temporal_name_tests.rs"]

@@ -354,7 +354,13 @@ pub fn dfid_file(req: &DfidRequest) -> Result<DfidReport, crate::ApiError> {
         ) {
             Ok((trace, validation)) => {
                 document["counterexample"] = json!({"trace": trace.to_json(), "validation": crate::trace::report_json(&validation)});
+                let bug = validation.bug().map(str::to_owned);
                 match validation.validation {
+                    _ if bug.is_some() => {
+                        kind = "internal-error";
+                        exit = 4;
+                        message = bug;
+                    }
                     Validation::Valid => violation_validated = true,
                     Validation::Unsupported(feature) => {
                         kind = "unsupported";

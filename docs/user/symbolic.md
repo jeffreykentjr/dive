@@ -1619,18 +1619,17 @@ search or Core. If `auto` picks symbolic or occupancy, the search uses one
 worker and reports `"workers_used": 1` when you asked for several.
 
 When no finite strategy admits the model, or the one it picked then refuses
-it or outgrows its decision-diagram node budget, `auto` prints
+it, outgrows its decision-diagram node budget or finds a counterexample that
+independent replay cannot decide, `auto` prints
 `dive: auto selected Core (REASON)` on standard error and runs ordinary
 `dive check` with the same arguments, store and output format, so the result
-is Core's report and exit code, the same as plain `dive check --output json`.
-A JSON counterexample for a false invariant or property, a deadlock or a
-liveness word is also replayed independently and carries
-`counterexample.validation: "valid"`. Evaluation errors, assertions and
-incomplete states are Core's report unchanged.
+is Core's report and exit code, the same as plain `dive check`. That includes
+its counterexample and whether independent validation accepts it
+([reports](reports-and-errors.md)).
 Core gets what is left of `--time-limit` after the finite attempt, under the
 same `--max-memory`. A time limit, a memory limit on the whole process or an
 interrupt ends the check without running Core, and so does a counterexample
-that independent validation rejects. `auto`
+of the finite strategy that independent validation rejects. `auto`
 checks one configuration exhaustively. `--type-invariant NAME` selects the
 finite layout; Core checks every configured invariant and does not read it.
 `auto` refuses, by name, the options only another strategy reads, such as

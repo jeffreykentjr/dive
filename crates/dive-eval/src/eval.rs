@@ -2442,7 +2442,7 @@ impl Core {
                 "TLC encountered the non-enumerable quantifier bound\n{p}\n{loc}\nThe set {set} contains infinitely many elements. As a result, TLC cannot evaluate expressions that\nuniversally (\\A) or existentially (\\E) quantify over {p}, because this would require checking an\ninfinite number of cases. Note that TLC handles set membership like T \\subseteq {set} for any finite set T."
             )
         };
-        EvalError::general(match kind {
+        EvalError::unenumerable(match kind {
             Some(dive_value::SetKind::Nat) => infinite("Nat"),
             Some(dive_value::SetKind::Int) => infinite("Int"),
             Some(dive_value::SetKind::Seq) => format!(
@@ -2970,7 +2970,7 @@ impl Core {
     }
 
     fn filter_not_enumerable(&self, f: &Filter) -> EvalError {
-        EvalError::general(format!(
+        EvalError::unenumerable(format!(
             "Attempted to enumerate {{ x \\in S : p(x) }} when S:\n{}\nis not enumerable",
             self.ppr(&f.in_val)
         ))
@@ -4442,7 +4442,7 @@ impl Core {
             }
             DeferredKind::Diff => {
                 if !is_enumerable(&op.a) {
-                    return Err(EvalError::general(format!(
+                    return Err(EvalError::unenumerable(format!(
                         "Attempted to enumerate S \\ T when S:\n{}\nis not enumerable.",
                         self.ppr(&op.a)
                     )));
