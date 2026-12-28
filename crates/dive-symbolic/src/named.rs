@@ -43,6 +43,7 @@ use crate::count::{self, Identities};
 use crate::dialect::{self, Binder, Dialect, EmitBinding, EmitBranch, EmitChoice};
 use crate::error::{Error, require};
 use crate::eval;
+use crate::eval::families::recursion;
 use crate::formats;
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
@@ -157,6 +158,10 @@ impl Induction {
         env: &Env,
         assigned: &Assigned,
     ) -> Result<Value, Error> {
+        if let Some(function) = recursion::named(cx, fcn, env)? {
+            let argument = eval::eval(cx, arg, env, assigned)?;
+            return recursion::apply(cx, &function, &argument, assigned);
+        }
         let value = eval::eval(cx, fcn, env, assigned)?;
         let argument = eval::eval(cx, arg, env, assigned)?;
         // A sequence, and an index that depends on the state, are applied as

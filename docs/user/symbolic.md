@@ -546,7 +546,7 @@ such as `UNCHANGED <<x, vars>>`, `IF`, `CASE` around actions or as a value
 operators, whose recursion must end in the states that reach it (compiled
 deadlock replay through a recursive action requires Core to follow the
 action, as it can for a fixed integer countdown that reaches its assignment
-within 64 tests), conjuncts that
+within 64 tests), recursive functions (below), conjuncts that
 apply a standard operator the checker reads, such as
 `IsPrefix(<<"SYN">>, network[p])`, `EXCEPT` through indices and record
 fields with any number of clauses, also an index that depends on the state,
@@ -567,6 +567,20 @@ so is an `IF` between a set or function and a scalar.
 `node` set and an `edge` set of ordered pairs. Nodes and edges can depend
 on the current state. Each present node must be able to reach every other
 present node. An empty graph satisfies this test.
+
+A recursive function `f[x \in S] == e` is read where it is applied. `f[a]`
+reads the body at `a` only, so a body that has no value at another argument does
+no harm, and `a` may depend on the state. An argument outside `S` is an error, as
+for any function. The recursion must end in every state that applies `f`;
+otherwise the refusal names it: `recursive function f does not end within the
+depth limit`. A function defined in a `LET` inside `e` is read at every member
+of its own domain, so `f` is refused where that applies `f` without end. As a
+conjunct of `Init` or `Next`, `f[a]` is walked like an
+operator's body, so each disjunct that holds generates a state, as in TLC. `S`
+may be infinite, such as `Nat`: the argument is tested, and `S` is not listed.
+Comparing or assigning `f` itself reads the body at every member of `S`, which
+is refused by name when `S` is infinite. So is a body that prints, draws at
+random or reads `TLCGet` or `JavaTime`.
 
 A finite set can be checked against a powerset without listing all
 subsets. For example, `seen \in SUBSET [ext : Seq(Nat)]` checks each

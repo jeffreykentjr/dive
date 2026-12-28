@@ -48,18 +48,23 @@ use crate::dialect::{self, Binder, EmitBinding};
 use crate::error::{Error, require};
 use crate::eval;
 use crate::eval::comprehension::{Checkpoint, read_or_defer};
+use crate::eval::families::recursion;
 use crate::eval::families::sets::{align_sets, set_operand, subset_operand};
 use crate::eval::named_sets;
 use crate::eval::queries::reads_successor;
 use crate::input::Profile;
 use crate::model::{
     Assigned, Closure, Cx, Env, Forced, LAZY_READINGS, LAZY_READINGS_REASON, Lazy, ReadingKey,
-    Scope,
+    Recorded, Scope, Unrolling,
 };
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
 use crate::value::{Atom, Enumeration, Function, Members, Value};
+
+/// The refusal of a table of values for a function whose domain depends on
+/// the state and is not of integers.
+pub(crate) const VARYING_KEYS: &str = "symbolic function domain";
 
 /// The most bindings one binder may enumerate.
 pub const BINDING_LIMIT: u128 = 100_000;
@@ -211,7 +216,7 @@ pub fn stale(cx: &Cx<'_>, expr: ExprId, before: u64) -> bool {
 /// Inside `e'`, the refusal of a binding made outside it to a value of the
 /// current state; outside, a count of the read, so that a binding read from
 /// it is stale too.
-pub(super) fn read_stale(cx: &mut Cx<'_>, stale: bool) -> Result<(), Error> {
+pub(crate) fn read_stale(cx: &mut Cx<'_>, stale: bool) -> Result<(), Error> {
     if stale {
         require(!cx.model.priming, STALE_PRIME)?;
         cx.model.stale_reads = cx.model.stale_reads.wrapping_add(1);
@@ -260,14 +265,7 @@ pub fn local(
 ///
 /// The definition's refusals, and a stop.
 fn force(cx: &mut Cx<'_>, lazy: &Lazy, assigned: &Assigned) -> Result<Value, Error> {
-    let key: ReadingKey = (
-        cx.context.clone(),
-        cx.model.choose_guard.clone(),
-        cx.model.deferring,
-        cx.action_formula,
-        cx.model.reading_init,
-        cx.model.priming,
-    );
+    let key = reading_key(cx);
     let initial = cx.model.init_query.then(|| cx.model.state.clone());
     let earlier = lazy.memo.borrow().get(&key).and_then(|readings| {
         readings
@@ -276,11 +274,7 @@ fn force(cx: &mut Cx<'_>, lazy: &Lazy, assigned: &Assigned) -> Result<Value, Err
             .cloned()
     });
     if let Some(forced) = earlier {
-        for (deferred, reason, bad) in &forced.recorded {
-            cx.model.partials_met += 1;
-            ops::record(cx, *deferred, reason, bad)?;
-        }
-        return Ok(forced.value);
+        return replay(cx, forced);
     }
     if lazy.readings.get() >= LAZY_READINGS {
         return Err(Error::refusal(LAZY_READINGS_REASON));
@@ -288,14 +282,7 @@ fn force(cx: &mut Cx<'_>, lazy: &Lazy, assigned: &Assigned) -> Result<Value, Err
     lazy.readings.set(lazy.readings.get() + 1);
     cx.model.partial_logs.push(OrderedMap::new());
     let value = eval::eval(cx, lazy.body, &lazy.env, assigned);
-    let recorded = cx
-        .model
-        .partial_logs
-        .pop()
-        .unwrap_or_default()
-        .iter()
-        .map(|((deferred, reason), bad)| (*deferred, reason.clone(), bad.clone()))
-        .collect();
+    let recorded = recorded(cx);
     let value = value?;
     lazy.memo.borrow_mut().entry(key).or_default().push(Forced {
         assigned: assigned.clone(),
@@ -304,6 +291,53 @@ fn force(cx: &mut Cx<'_>, lazy: &Lazy, assigned: &Assigned) -> Result<Value, Err
         recorded,
     });
     Ok(value)
+}
+
+/// The conditions a lazy reading is made under.
+pub(crate) fn reading_key(cx: &Cx<'_>) -> ReadingKey {
+    (
+        cx.context.clone(),
+        cx.model.choose_guard.clone(),
+        cx.model.deferring,
+        cx.action_formula,
+        cx.model.reading_init,
+        cx.model.priming,
+    )
+}
+
+/// The value of an earlier reading, with the partial operator states it
+/// recorded joined again.
+///
+/// # Errors
+///
+/// A stop.
+fn replay(cx: &mut Cx<'_>, forced: Forced) -> Result<Value, Error> {
+    rejoin(cx, &forced.recorded)?;
+    Ok(forced.value)
+}
+
+/// Joins again the partial operator states an earlier reading recorded.
+///
+/// # Errors
+///
+/// A stop.
+pub(crate) fn rejoin(cx: &mut Cx<'_>, recorded: &[Recorded]) -> Result<(), Error> {
+    for (deferred, reason, bad) in recorded {
+        cx.model.partials_met += 1;
+        ops::record(cx, *deferred, reason, bad)?;
+    }
+    Ok(())
+}
+
+/// What the innermost reading recorded, whose log ends here.
+pub(crate) fn recorded(cx: &mut Cx<'_>) -> Vec<Recorded> {
+    cx.model
+        .partial_logs
+        .pop()
+        .unwrap_or_default()
+        .iter()
+        .map(|((deferred, reason), bad)| (*deferred, reason.clone(), bad.clone()))
+        .collect()
 }
 
 /// A declared constant (`Const`).
@@ -378,7 +412,7 @@ pub fn apply(
 }
 
 /// `result` of reading the body of `frame`'s operator, with a nesting refusal
-/// inside a `RECURSIVE` operator naming it: nothing showed that its recursion
+/// inside a recursive definition naming it: nothing showed that its recursion
 /// ends, and it is never cut short.
 ///
 /// # Errors
@@ -389,20 +423,41 @@ pub(crate) fn named_recursion<T>(
     frame: &Env,
     result: Result<T, Error>,
 ) -> Result<T, Error> {
-    let (Some(def), Err(Error::Refusal(reason))) = (frame.unrolling, &result) else {
+    let (Some(unrolling), Err(Error::Refusal(reason))) = (frame.unrolling, &result) else {
         return result;
     };
-    if !reason.starts_with("expression nesting exceeds") {
+    if !reason.starts_with(NESTING) {
         return result;
     }
-    Err(Error::refusal(recursion_limit(cx, def)))
+    Err(Error::refusal(recursion_limit(cx, unrolling)))
 }
 
-fn recursion_limit(cx: &Cx<'_>, def: DefId) -> String {
-    format!(
-        "RECURSIVE operator {} does not end within the depth limit",
-        cx.ir.def(def).name
-    )
+fn recursion_limit(cx: &Cx<'_>, unrolling: Unrolling) -> String {
+    let definition = match unrolling {
+        Unrolling::Operator(def) => format!("RECURSIVE operator {}", cx.ir.def(def).name),
+        Unrolling::Function(body) => format!("{ENDLESS_FUNCTION}{}", recursion::name(cx, body)),
+    };
+    format!("{definition}{ENDLESS}")
+}
+
+/// How the refusals of an expression nested too deeply begin.
+const NESTING: &str = "expression nesting exceeds";
+/// How such a refusal ends once [`named_recursion`] has named the recursion.
+const ENDLESS: &str = " does not end within the depth limit";
+
+/// How the name of a recursive function begins there.
+const ENDLESS_FUNCTION: &str = "recursive function ";
+
+/// Whether `error` refuses a recursive function that does not end.
+pub(crate) fn endless_function(error: &Error) -> bool {
+    matches!(error, Error::Refusal(reason)
+        if reason.starts_with(ENDLESS_FUNCTION) && reason.ends_with(ENDLESS))
+}
+
+/// Whether `error` refuses an expression nested too deeply, named or not.
+pub(crate) fn too_deep(error: &Error) -> bool {
+    matches!(error, Error::Refusal(reason)
+        if reason.starts_with(NESTING) || reason.ends_with(ENDLESS))
 }
 
 /// The operator an operator names, with the frame it encloses: a user
@@ -567,6 +622,12 @@ fn call_frame(
                 match arg {
                     Arg::Expr { expr, .. } => {
                         let before = cx.model.stale_reads;
+                        // A recursive function stands for its definition.
+                        if let Some(function) = recursion::named(cx, *expr, env)? {
+                            frame.mark_stale(Slot(slot), stale(cx, *expr, before));
+                            frame.bind_shared(Slot(slot), function);
+                            continue;
+                        }
                         let value = read_or_defer(cx, *expr, env, assigned)?;
                         frame.mark_stale(Slot(slot), stale(cx, *expr, before));
                         match value {
@@ -633,7 +694,7 @@ fn open_frame(
     )?;
     require(count == definition.params.len(), "operator arity")?;
     let mut frame = Env::default();
-    frame.unrolling = definition.recursive.then_some(def);
+    frame.unrolling = definition.recursive.then_some(Unrolling::Operator(def));
     let mut operators = OrderedMap::new();
     fill(cx, &mut frame, &mut operators)?;
     // A body written inside an update and applied under another reads the
@@ -871,7 +932,7 @@ pub fn fcn_cons(
         if key.is_padding() {
             let legal = legal_codes(cx)?;
             let reached = cx.manager.and(&guard, &legal)?;
-            require(cx.manager.is_false(&reached), "symbolic function domain")?;
+            require(cx.manager.is_false(&reached), VARYING_KEYS)?;
             return Ok(());
         }
         let value = if cx.manager.is_true(&guard) {
@@ -883,7 +944,7 @@ pub fn fcn_cons(
             if cx.manager.is_false(&guard) {
                 return Ok(());
             }
-            require(matches!(key, Key::Int(_)), "symbolic function domain")?;
+            require(matches!(key, Key::Int(_)), VARYING_KEYS)?;
             let value = ops::narrowed(cx, &guard, |cx| eval::eval(cx, body, scope, assigned))?;
             conditional.insert(key.clone(), guard);
             value
@@ -901,7 +962,7 @@ pub fn fcn_cons(
     // so the remaining results stay at their original indices.
     let mut sparse = crate::value::SparseFunction::default();
     for (key, value) in out {
-        require(key.as_integer().is_some(), "symbolic function domain")?;
+        require(key.as_integer().is_some(), VARYING_KEYS)?;
         let present = conditional
             .get(&key)
             .cloned()
@@ -949,7 +1010,9 @@ pub fn quant(
     // walks every disjunct, whether or not one has decided.
     let checkpoint = Checkpoint::new(cx);
     let mut ordered = forall || !cx.action_formula;
-    let walked = quant_walk(cx, forall, &binder, body, env, assigned, &mut ordered);
+    let walked = checkpoint.read(cx, |cx| {
+        quant_walk(cx, forall, &binder, body, env, assigned, &mut ordered)
+    });
     let result = if ordered && checkpoint.rewind_if_partial(cx, &walked) {
         stopping_walk(cx, forall, &binder, body, env, assigned)?
     } else {
@@ -1062,6 +1125,10 @@ pub fn fcn_apply(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Value, Error> {
+    if let Some(function) = recursion::named(cx, fcn, env)? {
+        let argument = eval::eval(cx, arg, env, assigned)?;
+        return recursion::apply(cx, &function, &argument, assigned);
+    }
     let function = eval::eval(cx, fcn, env, assigned)?;
     if !matches!(
         function,
@@ -2134,8 +2201,8 @@ pub fn if_then_else(
                 callee: OpRef::Def(def),
                 ..
             } = cx.ir.expr(other)
-            && Some(*def) == env.unrolling
-            && *reason == recursion_limit(cx, *def)
+            && Some(Unrolling::Operator(*def)) == env.unrolling
+            && *reason == recursion_limit(cx, Unrolling::Operator(*def))
         {
             let reached = cx.manager.constant(true);
             ops::partial(cx, &reached, reason)?;
@@ -2558,7 +2625,7 @@ fn sequence_membership(
 /// function where a function set expects one) and
 /// [`INTEGER_ALTERNATIVES`], and those of the domains, codomains and
 /// predicates.
-fn pointwise_membership(
+pub(crate) fn pointwise_membership(
     cx: &mut Cx<'_>,
     value: &Value,
     set: ExprId,
@@ -2660,6 +2727,45 @@ fn pointwise_membership(
             ops::contains(cx, value, &space)
         }
     }
+}
+
+/// Whether `value`, already evaluated, is in `set`, which is not one that
+/// membership reads point by point ([`by_member`]).
+///
+/// # Errors
+///
+/// Those of `set` and of the comparison helpers.
+pub(crate) fn member(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    if let Some(inside) = literal_membership(cx, value, set, env, assigned)? {
+        return Ok(inside);
+    }
+    let space = eval::eval(cx, set, env, assigned)?;
+    finite_member(cx, value.clone(), space, set, env, assigned)
+}
+
+/// Whether `value` is in `space`, the value of `set`.
+fn finite_member(
+    cx: &mut Cx<'_>,
+    value: Value,
+    space: Value,
+    set: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<Bdd, Error> {
+    let space = set_operand(cx, space)?;
+    let value = if matches!(space, Value::PowerSet(_)) {
+        set_operand(cx, value)?
+    } else {
+        value
+    };
+    let inside = finite_membership(cx, &value, &space, set, env, assigned);
+    ops::source_comparison(cx, inside, &value, &space, true)
 }
 
 /// A function on 1..n is a tuple when the candidates are tuples.
@@ -2901,14 +3007,7 @@ pub fn builtin(
             }
         }
         BuiltinOp::In | BuiltinOp::NotIn => {
-            let b = set_operand(cx, b)?;
-            let a = if matches!(b, Value::PowerSet(_)) {
-                set_operand(cx, a)?
-            } else {
-                a
-            };
-            let result = finite_membership(cx, &a, &b, second, env, assigned);
-            let inside = ops::source_comparison(cx, result, &a, &b, true)?;
+            let inside = finite_member(cx, a, b, second, env, assigned)?;
             if op == BuiltinOp::In {
                 Ok(Value::Bool(inside))
             } else {

@@ -1393,6 +1393,12 @@ empty queue. Its exact model/default registration declares only verdict,
 class, error-prefix presence and exit pair 255→0. It does not authorize count,
 property or independent word-validation differences.
 
+This entry lets Core skip an undefined arm only inside a recursive Boolean
+predicate that assigns no variable and that an earlier arm or witness has
+decided, as at `n = 0` in the guard `f[n \in Nat] == n = 0 \/ f[n - 1]`, so the
+arm cannot change the answer. An undefined arm that could give another
+successor stops the run with its error or is refused.
+
 Core keeps Boolean evaluation under nominal `--compat=tlc`; strict comparison
 reports these count and short-circuit differences as findings, without registry
 credit. Calls, including argument evaluation, poll run control and refuse beyond

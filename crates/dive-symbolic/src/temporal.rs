@@ -14,7 +14,6 @@
     reason = "a node and an edge index several parallel tables"
 )]
 
-use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 
 mod explicit;
@@ -194,15 +193,7 @@ fn environment(cx: &mut Cx<'_>, slots: &[(u32, Binding)]) -> Result<Env, Error> 
             }
             Binding::Lazy(body, inner) => {
                 let scope = environment(cx, inner)?;
-                env.bind_lazy(
-                    Slot(*slot),
-                    Lazy {
-                        body: *body,
-                        env: scope,
-                        memo: RefCell::default(),
-                        readings: Cell::default(),
-                    },
-                );
+                env.bind_lazy(Slot(*slot), Lazy::new(*body, scope));
             }
         }
     }

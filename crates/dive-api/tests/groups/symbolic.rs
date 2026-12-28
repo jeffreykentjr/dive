@@ -222,6 +222,8 @@ mod symbolic_recursion;
 mod symbolic_recursive_action;
 #[path = "../symbolic_recursive_action_temporal.rs"]
 mod symbolic_recursive_action_temporal;
+#[path = "../symbolic_recursive_functions.rs"]
+mod symbolic_recursive_functions;
 #[path = "../symbolic_refinement.rs"]
 mod symbolic_refinement;
 #[path = "../symbolic_rejection_diagnostics.rs"]

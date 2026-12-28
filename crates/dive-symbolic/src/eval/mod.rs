@@ -148,6 +148,7 @@ pub fn base(cx: &mut Cx<'_>, expr: ExprId, env: &Env, assigned: &Assigned) -> Re
         Expr::Unchanged(operand) => {
             crate::step_box::unchanged(cx, *operand, env, assigned).map(Value::Bool)
         }
+        Expr::RecFcn { .. } => families::recursion::whole(cx, expr, env, assigned),
         other => families::expr(cx, other, env, assigned)
             .unwrap_or_else(|| Err(Error::Refusal(format!("IR expression {}", other.tag())))),
     }

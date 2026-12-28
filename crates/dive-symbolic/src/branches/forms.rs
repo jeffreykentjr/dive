@@ -1,6 +1,8 @@
 //! The hook for expression forms the action walk has no arm for: support for
 //! one is added here, not in [`super::base`].
 
+use std::rc::Rc;
+
 use dive_ir::{DefScope, Expr, ExprId, Level};
 
 use super::guard::one_test;
@@ -9,7 +11,8 @@ use crate::bdd::Bdd;
 use crate::dialect::{self, Binder, EmitBranch};
 use crate::error::{Error, require};
 use crate::eval;
-use crate::model::{Cx, Env};
+use crate::eval::families::recursion;
+use crate::model::{Cx, Env, Lazy};
 use crate::ops;
 use crate::value::Value;
 
@@ -125,6 +128,11 @@ fn application(
     arg: ExprId,
     emit: &mut EmitBranch<'_>,
 ) -> Result<bool, Error> {
+    if let Some(function) = recursion::named(cx, fcn, call.env)?
+        && matches!(cx.ir.expr(function.body), Expr::RecFcn { .. })
+    {
+        return recursive(cx, call, &function, arg, emit);
+    }
     let ir = cx.ir;
     let replacement = ir.walked(fcn);
     if call.init {
@@ -176,6 +184,41 @@ fn application(
         };
         cx.nested(|cx| dialect::branches(cx, &walked, emit))?;
     }
+    Ok(true)
+}
+
+/// `f[e]` for a recursive function. TLC never turns one into a table of its
+/// values, so in `Init` and `Next` alike it walks the body at the argument,
+/// also that of a constant function computed at start-up.
+fn recursive(
+    cx: &mut Cx<'_>,
+    call: &Call<'_>,
+    function: &Rc<Lazy>,
+    arg: ExprId,
+    emit: &mut EmitBranch<'_>,
+) -> Result<bool, Error> {
+    if !call.init && call.assigned.len() >= cx.model.names.len() {
+        yield_guard(cx, call, emit)?;
+        return Ok(true);
+    }
+    let argument = evaluated(cx, call, arg)?;
+    let entered = super::within(cx, call, |cx| {
+        recursion::enter(cx, function, &argument, call.assigned)
+    })?;
+    let guard = cx.manager.and(&call.guard, &entered.present)?;
+    if cx.manager.is_false(&guard) {
+        return Ok(true);
+    }
+    let walked = Call {
+        expr: entered.body,
+        env: &entered.env,
+        init: call.init,
+        guard,
+        assigned: call.assigned,
+        action_conjunct: call.action_conjunct,
+    };
+    let result = cx.nested(|cx| dialect::branches(cx, &walked, emit));
+    eval::core::named_recursion(cx, &entered.env, result)?;
     Ok(true)
 }
 
