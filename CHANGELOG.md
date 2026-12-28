@@ -30,6 +30,7 @@ are in git history.
 - `--strategy compiled` checks temporal properties under `WF` and `SF`, action properties `[][A]_v` and specifications used as properties. It refused every model with one of these.
 - The symbolic strategies check a specification used as a property when its `INSTANCE` binds a variable to an expression with a bound name, such as `pc <- [p \in Procs |-> Label(p)]`.
 - `--strategy compiled` names the violated property, the depth and the limit when a counterexample has too many states to decode and replay. It ended with `memory exhausted`.
+- The symbolic strategies and `compiled` check `WF_v(A)` and `SF_v(A)` when `A` leaves a variable outside `v` unassigned, as in `WF_x(x' = x + 1)` beside a variable `y`.
 - `--strategy symbolic` could report that a temporal property holds when no type invariant declares the layout and a fairness action takes a variable to a value that no reached state has. Such a step no longer counts as taken.
 - `dive validate-trace` and the symbolic strategies replay a violation that depends on `IsFiniteSet` of a product, a function set, a union or a difference built from a literal such as `{0, TRUE}`, whose elements TLA+ does not compare. Such a finding ended with exit 4 and no trace.
 - The symbolic strategies evaluate `ENABLED` in `Init` in the initial state being built. A test after an assignment, as in `ENABLED (x' = 1 /\ x = 1)`, read the successor's value, so `--strategy symbolic` and `compiled` admitted initial states that TLC rejects.

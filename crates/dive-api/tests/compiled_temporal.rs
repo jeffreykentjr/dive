@@ -167,7 +167,6 @@ fn each_form_holds_and_fails_as_in_tlc() {
             ),
             ("Refused/RefusedActionConstraint", "ACTION_CONSTRAINT"),
             ("Refused/RefusedView", "temporal or implied obligations"),
-            ("Refused/RefusedEnabled", "incomplete state assignment"),
         ],
     );
 }
@@ -185,6 +184,12 @@ fn the_symbolic_searchs_models_agree_with_tlc() {
 fn an_instance_that_binds_a_function_of_a_bound_name_agrees_with_tlc() {
     agrees("symbolic-instance-binding", &[]);
     agrees_with(&Strategy::Symbolic, "symbolic-instance-binding", &[]);
+}
+
+#[test]
+fn fairness_on_an_action_that_leaves_a_variable_unassigned_agrees_with_tlc() {
+    agrees("symbolic-partial-fairness", &[]);
+    agrees_with(&Strategy::Symbolic, "symbolic-partial-fairness", &[]);
 }
 
 /// The word of a finite refutation ends the check with exit 12, and its

@@ -15,6 +15,7 @@
 )]
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 
 mod explicit;
 mod projected;
@@ -269,11 +270,26 @@ impl Truth {
     }
 }
 
-/// Where the effects `left` and `right` give the same successor.
-fn same_effect(cx: &mut Cx<'_>, left: &[(Bit, Bdd)], right: &[(Bit, Bdd)]) -> Result<Bdd, Error> {
+/// A step an action allows: where, to which values, and the bits of the
+/// variables it says nothing about.
+struct Allowed {
+    guard: Bdd,
+    effect: Effect,
+    free: BTreeSet<Bit>,
+}
+
+/// Where the effects `left` and `right` give the same successor, apart from
+/// the bits in `free`.
+fn same_effect(
+    cx: &mut Cx<'_>,
+    left: &[(Bit, Bdd)],
+    right: &[(Bit, Bdd)],
+    free: &BTreeSet<Bit>,
+) -> Result<Bdd, Error> {
     let mut bits: Vec<Bit> = left.iter().chain(right).map(|(bit, _)| *bit).collect();
     bits.sort_by_key(|bit| bit.0);
     bits.dedup();
+    bits.retain(|bit| !free.contains(bit));
     let mut same = cx.manager.constant(true);
     for bit in bits {
         let current = cx.manager.current(bit)?;
@@ -325,9 +341,9 @@ fn atom(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<Tr
             let mut per = Vec::with_capacity(edges.len());
             for edge in edges {
                 let mut holds = cx.manager.constant(false);
-                for (guard, effect) in &witnesses {
-                    let same = same_effect(cx, &edge.change, effect)?;
-                    let both = cx.manager.and(guard, &same)?;
+                for allowed in &witnesses {
+                    let same = same_effect(cx, &edge.change, &allowed.effect, &allowed.free)?;
+                    let both = cx.manager.and(&allowed.guard, &same)?;
                     holds = cx.manager.or(&holds, &both)?;
                 }
                 per.push(holds);
@@ -337,16 +353,21 @@ fn atom(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<Tr
     })
 }
 
-/// The effect of the step to `values` where `guard` holds, without the
-/// sources from which it leaves the layout: no edge of the graph, whose
-/// states are all inside, is that step. A declared layout records those
-/// sources as invalid, an inferred one as escaped.
-fn witness(cx: &mut Cx<'_>, guard: &Bdd, values: &Assigned) -> Result<(Bdd, Effect), Error> {
+/// The step to `values` where `guard` holds, without the sources from which
+/// it leaves the layout: no edge of the graph, whose states are all inside,
+/// is that step. A declared layout records those sources as invalid, an
+/// inferred one as escaped.
+///
+/// A variable the action leaves unassigned can take any value, so an edge is
+/// the action's step whatever that variable does on it. The walk refuses a
+/// guard or a subscript that reads such a value.
+fn witness(cx: &mut Cx<'_>, guard: &Bdd, values: &Assigned) -> Result<Allowed, Error> {
+    let (values, free) = completed(cx, values)?;
     let none = cx.manager.constant(false);
     let recorded = cx.model.swap_invalid(none);
     let escaped = cx.model.swap_escaped(Vec::new());
     cx.model.comparing = true;
-    let change = dialect::encode(cx, values, Some(guard));
+    let change = dialect::encode(cx, &values, Some(guard));
     cx.model.comparing = false;
     let mut outside = cx.model.swap_invalid(recorded);
     let left = cx.model.swap_escaped(escaped);
@@ -355,8 +376,34 @@ fn witness(cx: &mut Cx<'_>, guard: &Bdd, values: &Assigned) -> Result<(Bdd, Effe
         outside = cx.manager.or(&outside, sources)?;
     }
     let inside = cx.manager.not(&outside)?;
-    let guard = cx.manager.and(guard, &inside)?;
-    Ok((guard, partition::effect(&change)))
+    Ok(Allowed {
+        guard: cx.manager.and(guard, &inside)?,
+        effect: partition::effect(&change),
+        free,
+    })
+}
+
+/// `values` with the current value of every variable it leaves out, and the
+/// bits of those variables.
+fn completed(cx: &Cx<'_>, values: &Assigned) -> Result<(Assigned, BTreeSet<Bit>), Error> {
+    let mut all = values.clone();
+    let mut names = BTreeSet::new();
+    for (var, value) in cx.model.state.iter() {
+        if values.get(var).is_none() {
+            all.insert(*var, value.clone());
+            let name = cx.model.names.get(var.index());
+            names.insert(name.ok_or_else(|| Error::Bug("a variable without a name".to_owned()))?);
+        }
+    }
+    let mut free = BTreeSet::new();
+    if !names.is_empty() {
+        for (path, leaf) in cx.model.layout.iter() {
+            if matches!(path.first(), Some(Key::Model(name)) if names.contains(name)) {
+                free.extend(&leaf.bits);
+            }
+        }
+    }
+    Ok((all, free))
 }
 
 fn condition(cx: &mut Cx<'_>, cond: &Cond, atoms: &[Truth], edge: usize) -> Result<Bdd, Error> {

@@ -1193,6 +1193,13 @@ path = "conformance/corpus/symbolic-instance-binding"
 license = "MIT"
 layout = "examples-manifest"
 
+# Fairness on actions that leave a variable unassigned.
+[[corpus]]
+id = "symbolic-partial-fairness"
+path = "conformance/corpus/symbolic-partial-fairness"
+license = "MIT"
+layout = "examples-manifest"
+
 # Guards that TLC walks along several paths.
 [[corpus]]
 id = "symbolic-quantified-guard"
