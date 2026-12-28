@@ -118,6 +118,14 @@ const CASES: &[Case] = &[
         number: (2, 2),
         qualified: None,
     },
+    Case {
+        name: "quantified",
+        body: "Prop == \\A n \\in 1..3 : [](n = 1 \\/ y # n - 1)",
+        checks: "PROPERTY Prop",
+        y: 0,
+        number: (2, 3),
+        qualified: None,
+    },
 ];
 
 impl Case {
