@@ -479,6 +479,12 @@ instead of reproducing TLC's missed and false violations. The declared symmetry 
 are reported separately. Reduced checking with `VIEW` is not supported. See
 [symmetry with temporal properties](user/temporal.md#symmetry-with-temporal-properties).
 
+`--strategy symbolic-path` does the same for every `PROPERTY`, temporal or not,
+in both profiles, and lists `SYMMETRY` in `not_applied`. It has no
+`--symmetry-liveness` option. Without a `PROPERTY` it still checks that the
+symmetry preserves the model. The other symbolic strategies refuse `SYMMETRY`
+with a `PROPERTY`.
+
 **Reproduce.** `SymLiveMissed`, `SymLiveMissedNone`, `SymLiveSymProp` and
 `SymLiveWarn` in `crates/dive-liveness/tests/fixtures/tlc-probes/`.
 

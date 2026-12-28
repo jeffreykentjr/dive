@@ -1372,8 +1372,11 @@ With `--k-induction` larger than the largest bound, the layers up to that length
 are searched too. A violation found only there is reported with every bound
 `unsat`.
 `--k-induction` proves safety only, so `model_proved` stays `false` when the
-model has temporal properties. `--simulate`, `--max-error`, `SYMMETRY` and `VIEW` are refused with
-temporal properties.
+model has temporal properties. `--simulate`, `--max-error` and `VIEW` are
+refused with temporal properties. `SYMMETRY` is not applied when the
+configuration has a `PROPERTY`: the search keeps every state, so it finds
+violations that TLC can miss
+([D-005](../tlc-differences.md#d-005-symmetry-with-liveness-uses-the-full-state-space)).
 
 ### Several counterexamples and samples
 
@@ -1486,7 +1489,7 @@ configured `TypeInvariant`.
 `--verify-path-receipt FILE` repeats the query on the current files and fails
 unless the answer is the same.
 
-With `SYMMETRY`, declare a finite layout in a configured invariant. The checker
+With `SYMMETRY` and no `PROPERTY`, declare a finite layout in a configured invariant. The checker
 verifies the group on the initial states, predicates and actions before
 building layers. Each bound counts labeled states, including each choice of
 process name. A counterexample keeps those names for independent replay.
@@ -1724,7 +1727,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
-| `not_applied` | Lists unused options. The checker ignores `ALIAS` to show the original states and `VIEW` to keep all states distinct ([D-067](../tlc-differences.md#d-067-symbolic-checks-do-not-apply-view)). Property proofs also list `SYMMETRY` when they keep every labeling ([D-075](../tlc-differences.md#d-075-property-proofs-check-unreduced-states)). |
+| `not_applied` | Lists unused options. The checker ignores `ALIAS` to show the original states and `VIEW` to keep all states distinct ([D-067](../tlc-differences.md#d-067-symbolic-checks-do-not-apply-view)). Property proofs also list `SYMMETRY` when they keep every labeling ([D-075](../tlc-differences.md#d-075-property-proofs-check-unreduced-states)), and so does `symbolic-path` when it checks a `PROPERTY` ([D-005](../tlc-differences.md#d-005-symmetry-with-liveness-uses-the-full-state-space)). |
 | `ending`, `trace` or `trace_file`, `trace_validated` | The counterexample, always validated |
 | `strategy` | The route that ran. `auto` reports its selected finite strategy |
 | `reused`, `reused_layer_images` | Reuse across `--recheck` revisions |

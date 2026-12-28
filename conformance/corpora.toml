@@ -1193,6 +1193,13 @@ path = "conformance/corpus/compiled-temporal"
 license = "MIT"
 layout = "examples-manifest"
 
+# Properties of a symmetric model with and without SYMMETRY (D-005).
+[[corpus]]
+id = "symbolic-path-symmetry"
+path = "conformance/corpus/symbolic-path-symmetry"
+license = "MIT"
+layout = "examples-manifest"
+
 # A specification used as a property: refinement in the symbolic strategies.
 [[corpus]]
 id = "symbolic-refinement"

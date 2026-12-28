@@ -590,3 +590,42 @@ fn a_stop_keeps_the_answered_bounds() {
     assert!(row.get("temporal_bound").is_none(), "{row:?}");
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+/// With a property, `SYMMETRY` is not applied: TLC without it is the judge.
+/// Its reduced run misses three violations and reports one that does not
+/// exist. The trace keeps the names of the
+/// processes, so it replays against the model without `SYMMETRY` too.
+#[test]
+fn symmetry_does_not_hide_a_violation_of_a_property() {
+    let corpus = "symbolic-path-symmetry";
+    for (config, code) in [("Missed", 13), ("Fair", 0), ("Step", 13), ("Unsafe", 12)] {
+        let expected = golden(corpus, "Token", config);
+        assert_eq!(expected["exit_code"].as_u64(), Some(code), "{config}");
+        let plain = request(corpus, "Token", config, 4);
+        let reduced = request(corpus, "Token", &format!("{config}Reduced"), 4);
+        assert_eq!(check(&plain).1, code, "{config}");
+        for compat_tlc in [false, true] {
+            let mut reduced = reduced.clone();
+            reduced.compat_tlc = compat_tlc;
+            let (row, found) = check(&reduced);
+            assert_eq!(found, code, "{config}: {row:?}");
+            let named = Json::Array(vec![Json::from("SYMMETRY")]);
+            assert_eq!(row.get("not_applied"), Some(&named), "{config}: {row:?}");
+            if code == 0 {
+                assert!(bounded(&row, 4), "{row:?}");
+                continue;
+            }
+            assert_eq!(row.get("trace_validated"), Some(&Json::from(true)));
+            symbolic::validate_trace(
+                &plain.revisions[0],
+                row.get("trace").unwrap(),
+                symbolic::Replay::Default,
+            )
+            .unwrap_or_else(|error| panic!("{config}: {error} {row:?}"));
+        }
+    }
+    for (config, code) in [("Missed", 0), ("Fair", 13), ("Step", 0), ("Unsafe", 0)] {
+        let folded = golden(corpus, "Token", &format!("{config}Reduced"));
+        assert_eq!(folded["exit_code"].as_u64(), Some(code), "{config}");
+    }
+}

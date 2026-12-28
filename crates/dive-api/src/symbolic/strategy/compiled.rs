@@ -172,6 +172,7 @@ fn check(
             action_constraints: false,
             action_properties: true,
             temporal: true,
+            unreduced: false,
         },
         request.budget.cancel.as_ref(),
     ) {

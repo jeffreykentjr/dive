@@ -1906,3 +1906,86 @@ exit_code_pair = { expected = 255, actual = 10 }
 fields = ["verdict", "error_class"]
 justification = "D-076, a compat gap (ADR 0153): TLC evaluates the constant part 1 \\div 0 = 0 of P at start-up and reports the division by zero. Core evaluates the ASSUME first and reports that 1 = 2 is false. The failure has no trace; TLC reports it too when P is removed."
 link = "docs/tlc-differences.md#d-076-two-faults-one-in-a-temporal-property"
+
+# D-005: a property of a configuration with SYMMETRY is checked on the states
+# without the reduction. The twin configuration without SYMMETRY is the judge.
+
+[[divergence]]
+id = "symmetry-property-unreduced-missed"
+pattern = "specifications/Token/MissedReduced.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "D-005: TLC folds the three holders into one state and misses the violation of FirstReturns. TLC gives dive's answer on Missed.cfg, which has no SYMMETRY. Independent trace validation still applies."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "symmetry-property-unreduced-missed-tlc"
+pattern = "specifications/Token/MissedReduced.cfg"
+profile = "tlc"
+expected_verdict = "liveness-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "D-005, a compat gap (ADR 0153): TLC folds the three holders into one state and misses the violation of FirstReturns. TLC gives dive's answer on Missed.cfg, which has no SYMMETRY. Independent trace validation still applies."
+link = "docs/tlc-differences.md#d-005-symmetry-with-liveness-uses-the-full-state-space"
+
+[[divergence]]
+id = "symmetry-property-unreduced-fair"
+pattern = "specifications/Token/FairReduced.cfg"
+profile = "dive"
+expected_verdict = "success"
+exit_code_pair = { expected = 13, actual = 0 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "D-005: TLC folds the three holders into one state and reports a violation of AllReturn that the fairness condition forbids. TLC gives dive's answer on Fair.cfg, which has no SYMMETRY. Independent trace validation still applies."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "symmetry-property-unreduced-fair-tlc"
+pattern = "specifications/Token/FairReduced.cfg"
+profile = "tlc"
+expected_verdict = "success"
+exit_code_pair = { expected = 13, actual = 0 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "D-005, a compat gap (ADR 0153): TLC folds the three holders into one state and reports a violation of AllReturn that the fairness condition forbids. TLC gives dive's answer on Fair.cfg, which has no SYMMETRY. Independent trace validation still applies."
+link = "docs/tlc-differences.md#d-005-symmetry-with-liveness-uses-the-full-state-space"
+
+[[divergence]]
+id = "symmetry-property-unreduced-step"
+pattern = "specifications/Token/StepReduced.cfg"
+profile = "dive"
+expected_verdict = "action-property-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "D-005: TLC folds the three holders into one state and misses the step that breaks NeverFirst. TLC gives dive's answer on Step.cfg, which has no SYMMETRY. Independent trace validation still applies."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "symmetry-property-unreduced-step-tlc"
+pattern = "specifications/Token/StepReduced.cfg"
+profile = "tlc"
+expected_verdict = "action-property-violation"
+exit_code_pair = { expected = 0, actual = 13 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "D-005, a compat gap (ADR 0153): TLC folds the three holders into one state and misses the step that breaks NeverFirst. TLC gives dive's answer on Step.cfg, which has no SYMMETRY. Independent trace validation still applies."
+link = "docs/tlc-differences.md#d-005-symmetry-with-liveness-uses-the-full-state-space"
+
+[[divergence]]
+id = "symmetry-property-unreduced-unsafe"
+pattern = "specifications/Token/UnsafeReduced.cfg"
+profile = "dive"
+expected_verdict = "safety-violation"
+exit_code_pair = { expected = 0, actual = 12 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "D-005: TLC folds the three holders into one state and misses the initial state that breaks NotFirst. TLC gives dive's answer on Unsafe.cfg, which has no SYMMETRY. Independent trace validation still applies."
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "symmetry-property-unreduced-unsafe-tlc"
+pattern = "specifications/Token/UnsafeReduced.cfg"
+profile = "tlc"
+expected_verdict = "safety-violation"
+exit_code_pair = { expected = 0, actual = 12 }
+fields = ["verdict", "error_class", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "D-005, a compat gap (ADR 0153): TLC folds the three holders into one state and misses the initial state that breaks NotFirst. TLC gives dive's answer on Unsafe.cfg, which has no SYMMETRY. Independent trace validation still applies."
+link = "docs/tlc-differences.md#d-005-symmetry-with-liveness-uses-the-full-state-space"

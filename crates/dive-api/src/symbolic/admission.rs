@@ -126,15 +126,13 @@ pub(super) fn check_config(
     if cfg.view.is_some() && profile == Profile::Tlc {
         return Err(unsupported("VIEW under --compat=tlc"));
     }
-    if !cfg.action_constraints.is_empty() && (!applies.action_constraints || cfg.symmetry.is_some())
-    {
+    let reduced = cfg.symmetry.is_some() && !applies.drops_symmetry(cfg);
+    if !cfg.action_constraints.is_empty() && (!applies.action_constraints || reduced) {
         return Err(unsupported(
             "ACTION_CONSTRAINT outside an exhaustive symbolic or symbolic-path search without symmetry",
         ));
     }
-    if (!orbits
-        && !cfg.properties.is_empty()
-        && (!applies.action_properties || cfg.symmetry.is_some()))
+    if (!orbits && !cfg.properties.is_empty() && (!applies.action_properties || reduced))
         || !cfg.postconditions.is_empty()
         || cfg.periodic.is_some()
         || cfg.rl_reward.is_some()
@@ -211,6 +209,12 @@ pub(super) fn check_substitutions(
 pub(super) use dive_symbolic::VIEW_OBLIGATION;
 
 impl Applies {
+    /// Whether the run searches the states without the `SYMMETRY` of `cfg`
+    /// (D-075).
+    pub(super) fn drops_symmetry(self, cfg: &dive_config::ModelConfig) -> bool {
+        self.unreduced && cfg.symmetry.is_some() && !cfg.properties.is_empty()
+    }
+
     pub(super) fn bind_model(
         self,
         ir: &std::sync::Arc<Ir>,
