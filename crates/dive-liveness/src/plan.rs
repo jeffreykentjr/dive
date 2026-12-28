@@ -384,7 +384,9 @@ impl Lower<'_> {
             Some(ConstBinding::Def(def)) => {
                 let def = self.checked_definition(expr, def)?;
                 let target = self.model.ir.def(def);
-                if target.level != Level::Constant || target.recursive || !target.params.is_empty()
+                if target.level != Level::Constant
+                    || ev.is_recursive(def)
+                    || !target.params.is_empty()
                 {
                     return Err(self.refused(
                         expr,
@@ -501,11 +503,7 @@ impl Lower<'_> {
     /// The level of a recursive leaf's own body. Only a proof that it is a
     /// state predicate makes it less than an action.
     fn leaf_level(&self, def: DefId) -> Level {
-        if self.model.evaluator.recursive_leaf(def) {
-            self.model.ir.def(def).level
-        } else {
-            Level::Action
-        }
+        self.model.evaluator.recursive_leaf_level(def)
     }
 
     // Constants remain value-bound. Pure state/action arguments stay lazy so priming
@@ -529,7 +527,7 @@ impl Lower<'_> {
         let ev = &self.model.evaluator;
         let def = self.checked_definition(expr, def)?;
         let d = self.model.ir.def(def);
-        if d.recursive || d.std.is_some() || ev.is_value_override(def) {
+        if ev.is_recursive(def) || d.std.is_some() || ev.is_value_override(def) {
             return Err(self.refused_use_in(
                 expr,
                 scope.has_substitutions(),
@@ -922,7 +920,7 @@ impl Lower<'_> {
                     OpRef::Def(d) => {
                         let d = self.checked_definition(e, d)?;
                         let def = ir.def(d);
-                        if def.recursive || ev.is_value_override(d) {
+                        if ev.is_recursive(d) || ev.is_value_override(d) {
                             return Err(
                                 self.refused_use(e, "recursive/overridden forwarded temporal call")
                             );
@@ -1609,7 +1607,7 @@ impl Lower<'_> {
                         // A configured or start-up-fixed value is a leaf.
                         if !ev.is_value_override(d) && !ev.startup_fixed(d) && def.std.is_none() {
                             let sc = if inspect_only {
-                                if def.recursive
+                                if ev.is_recursive(d)
                                     || args.iter().any(|arg| matches!(arg, Arg::Op { .. }))
                                 {
                                     return Err(self.refused_use(
@@ -2004,7 +2002,7 @@ impl Lower<'_> {
             }
             Expr::Def(d) => {
                 let d = self.checked_definition(expr, *d)?;
-                if ev.is_value_override(d) || ir.def(d).recursive || !ir.def(d).params.is_empty() {
+                if ev.is_value_override(d) || ev.is_recursive(d) || !ir.def(d).params.is_empty() {
                     return Err(self.refused_use(
                         expr,
                         "overridden, recursive or parameterized temporal definition",

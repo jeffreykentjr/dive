@@ -2081,7 +2081,9 @@ partial states and shared work without retaining the memo itself.
 `94d0c5070852b37b801bb8998c436383ab7ee37b`: recursive calls at most action
 level are left to `Tool.eval` rather than recursively expanded. Pure state and
 action bodies are admitted (`recursive_action_leaf`), with caller arguments
-checked separately.
+checked separately. A definition that calls itself through a configured
+replacement (`CONSTANT Op <- B`) is a leaf by the same proof; that rule is
+native.
 The conservative level/effect/binding proof is native analysis; no TLC code
 structure or termination heuristic is copied. `INSTANCE` substitutions,
 `LET`-local recursion and runtime effects remain unproved.

@@ -457,7 +457,7 @@ impl Guard<'_> {
         let target = ev.admit_def(def)?;
         if ev.redirected(def) != def
             || ev.is_value_override(def)
-            || target.recursive
+            || ev.is_recursive(def)
             || target.std.is_some()
         {
             return Ok(ResultKind::Unknown);
@@ -1019,7 +1019,7 @@ impl Guard<'_> {
                         }
                         return Ok(());
                     }
-                    if def.recursive {
+                    if ev.is_recursive(d) {
                         return Err(EvalError::unsupported(
                             "recursive/higher-order finite binding",
                         ));

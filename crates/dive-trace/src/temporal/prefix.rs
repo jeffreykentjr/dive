@@ -369,7 +369,7 @@ impl Word<'_> {
             }
             Expr::Def(d) => {
                 let d = self.checked_definition(*d)?;
-                if ev.is_value_override(d) || self.model.ir.def(d).recursive {
+                if ev.is_value_override(d) || ev.is_recursive(d) {
                     return Err(TemporalError::Unsupported(
                         "overridden or recursive temporal definition".into(),
                     ));

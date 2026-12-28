@@ -1242,14 +1242,25 @@ fn report_initial_temporal_error(
         }
         Ok(None) => {}
         Err(error) => {
-            result.verdict = control
-                .verdict(&error)
-                .unwrap_or_else(|| Verdict::InternalError {
-                    message: format!("the initial temporal states failed: {error}"),
-                });
+            result.verdict = roots_failure(control, &error);
             result.counterexample = None;
         }
     }
+}
+
+/// A failure to evaluate a temporal part on an initial state. A recursion that
+/// does not end within the evaluator's limit is refused by that name.
+fn roots_failure(control: &EvaluationControl, error: &dive_eval::EvalError) -> Verdict {
+    control.verdict(error).unwrap_or_else(|| {
+        if error.class() == dive_eval::ErrorClass::ResourceLimit {
+            return Verdict::Unsupported {
+                feature: format!("a temporal property on an initial state: {error} (core)"),
+            };
+        }
+        Verdict::InternalError {
+            message: format!("the initial temporal states failed: {error}"),
+        }
+    })
 }
 
 /// What the capture's initial states show ([`report_initial_temporal_error`]).
@@ -1281,13 +1292,7 @@ fn classify_roots(
         .map_err(|error| Verdict::InternalError {
             message: format!("could not control the initial temporal states: {error}"),
         })?;
-    let failed = |error: &dive_eval::EvalError| {
-        control
-            .verdict(error)
-            .unwrap_or_else(|| Verdict::InternalError {
-                message: format!("the initial temporal states failed: {error}"),
-            })
-    };
+    let failed = |error: &dive_eval::EvalError| roots_failure(control, error);
     let input = graph.input();
     let mut errors = 0_usize;
     // A failure the walk does not order. After a successful search the

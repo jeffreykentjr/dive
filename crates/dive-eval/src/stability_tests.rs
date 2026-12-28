@@ -517,3 +517,20 @@ fn guarded_action_inspection_keeps_bounded_constructor_effect_and_foreign_scope_
         );
     }
 }
+
+/// The proof expands each call, and this one has no last call (#2556).
+#[test]
+fn a_replacement_that_calls_what_it_replaces_is_refused() {
+    let source = "---- MODULE Stable ----\nEXTENDS Naturals\nVARIABLE x\nOp(n) == n\n\
+        B(n) == IF n = 0 THEN 1 ELSE Op(n - 1)\nInit == x = 0\nNext == x' = Op(0) - 1\n\
+        P == x = x\n====\n";
+    let analysis = dive_sema::analyze_source("Stable.tla", source, &dive_sema::Options::default());
+    let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+    let def = |name| ir.root_def(name).expect("definition");
+    let (op, b) = (def("Op"), def("B"));
+    let (init, next, pred) = (def("Init"), def("Next"), def("P"));
+    let mut model = Model::new(ir);
+    model.redirects.insert(op, b);
+    let evaluator = Evaluator::new(model, Options::tlc()).expect("evaluator");
+    assert!(proof(&evaluator, init, next, pred).is_none());
+}

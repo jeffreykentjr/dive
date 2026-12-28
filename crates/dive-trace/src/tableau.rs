@@ -73,7 +73,9 @@ pub fn eventually_state_predicate(model: &Model) -> Option<Pred> {
             Expr::Def(def) => {
                 let target = ev.redirected(*def);
                 let definition = model.ir.def(target);
-                if definition.recursive || definition.std.is_some() || ev.is_value_override(target)
+                if ev.is_recursive(target)
+                    || definition.std.is_some()
+                    || ev.is_value_override(target)
                 {
                     return None;
                 }

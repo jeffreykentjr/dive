@@ -517,6 +517,10 @@ The body may also be an action, in the formula and in `Next`, and it may use
 `[]<><<A(x)>>_x` and `<>[](~ENABLED <<A(x)>>_x)` are checked as for any other
 action, and the validator evaluates the call on each step of a counterexample.
 
+An operator is also recursive when the configuration replaces it with one that
+calls it, as `CONSTANT Op <- B` does with
+`B(n) == IF n = 0 THEN 1 ELSE Op(n - 1)`. The same rules apply to it.
+
 Temporal bodies, runtime effects such as `PrintT`, action composition
 (`\cdot`), a recursive operator defined in a `LET`, and one from an `INSTANCE`
 with substitutions refuse. The message names

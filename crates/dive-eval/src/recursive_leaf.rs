@@ -21,14 +21,168 @@
 //! states, so action-level bodies are leaves there too
 //! ([`Evaluator::recursive_action_leaf`]), and they may use `ENABLED`,
 //! operator arguments and configured definitions.
+//!
+//! A definition can also be recursive without `RECURSIVE`: `CONSTANT Op <- B`
+//! makes `B(n) == IF n = 0 THEN 1 ELSE Op(n - 1)` call itself. Inlining it
+//! has no end either, so [`Evaluator::is_recursive`] covers both kinds.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use dive_ir::{Arg, BuiltinOp, DefId, DefScope, Effects, Expr, ExprId, Level, OpRef};
 
+use crate::core::Core;
 use crate::{ConstBinding, Evaluator};
 
+impl Core {
+    /// The definitions on a call cycle that a configured replacement closes.
+    /// A cycle through a `RECURSIVE` definition is not one: expansion stops
+    /// there. Every other cycle passes through a configured definition, so
+    /// only those are followed.
+    fn replacement_cycles(&self) -> &BTreeSet<DefId> {
+        self.replacement_cycles.get_or_init(|| {
+            let bound = self.consts.iter().flatten().filter_map(|b| match b {
+                ConstBinding::Def(target) => Some(*target),
+                ConstBinding::Value(_) => None,
+            });
+            let targets: BTreeSet<DefId> = self
+                .redirects
+                .values()
+                .copied()
+                .chain(bound)
+                .map(|target| self.redirect(target))
+                .collect();
+            let mut calls: BTreeMap<DefId, BTreeSet<DefId>> = BTreeMap::new();
+            let mut cycles = BTreeSet::new();
+            for target in targets {
+                if cycles.contains(&target) {
+                    continue;
+                }
+                let mut callers: BTreeMap<DefId, Vec<DefId>> = BTreeMap::new();
+                let mut seen = BTreeSet::from([target]);
+                let mut todo = vec![target];
+                while let Some(def) = todo.pop() {
+                    let called = calls.entry(def).or_insert_with(|| self.expanded_calls(def));
+                    for &callee in called.iter() {
+                        callers.entry(callee).or_default().push(def);
+                        if seen.insert(callee) {
+                            todo.push(callee);
+                        }
+                    }
+                }
+                // Back from the target: what it reaches and what reaches it.
+                let mut todo = callers.get(&target).cloned().unwrap_or_default();
+                while let Some(def) = todo.pop() {
+                    if cycles.insert(def) {
+                        todo.extend(callers.get(&def).into_iter().flatten());
+                    }
+                }
+            }
+            cycles
+        })
+    }
+
+    /// The definitions that expanding `def` meets, with configured
+    /// replacements applied; none for one that is not expanded.
+    fn expanded_calls(&self, def: DefId) -> BTreeSet<DefId> {
+        let mut called = BTreeSet::new();
+        let Some(info) = self.ir.defs().get(def.index()) else {
+            return called;
+        };
+        if info.recursive || info.std.is_some() || self.def_values.contains_key(&def) {
+            return called;
+        }
+        let constant = |c: dive_ir::ConstId| match self.consts.get(c.index()) {
+            Some(Some(ConstBinding::Def(target))) => Some(self.redirect(*target)),
+            _ => None,
+        };
+        let operator = |op: &OpRef| match op {
+            OpRef::Def(def) => Some(self.redirect(*def)),
+            OpRef::Const(c) => constant(*c),
+            _ => None,
+        };
+        let mut seen = BTreeSet::new();
+        let mut todo = vec![info.body];
+        while let Some(expr) = todo.pop() {
+            if !seen.insert(expr) {
+                continue;
+            }
+            let Some(node) = self.ir.nodes().get(expr.index()) else {
+                continue;
+            };
+            match &node.expr {
+                Expr::Def(def) => {
+                    called.insert(self.redirect(*def));
+                }
+                Expr::Const(c) => called.extend(constant(*c)),
+                Expr::Apply { callee, args } => {
+                    called.extend(operator(callee));
+                    called.extend(args.iter().filter_map(|arg| match arg {
+                        Arg::Op { op, .. } => operator(op),
+                        Arg::Expr { .. } => None,
+                    }));
+                }
+                _ => {}
+            }
+            node.expr.for_each_child(|child| todo.push(child));
+        }
+        called
+    }
+}
+
 impl Evaluator {
+    /// Whether expanding calls of `def` in place has no end: it is
+    /// `RECURSIVE`, or the configuration replaces an operator it calls, itself
+    /// or through others, with `def`, as `CONSTANT Op <- B` does for
+    /// `B(n) == IF n = 0 THEN 1 ELSE Op(n - 1)`. `def` is the definition that
+    /// runs ([`Self::redirected`]).
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use dive_eval::{Evaluator, Model, Options};
+    /// let source = "---- MODULE M ----\nEXTENDS Naturals\nOp(n) == n\n\
+    ///     B(n) == IF n = 0 THEN 1 ELSE Op(n - 1)\nUse(n) == Op(n)\n====\n";
+    /// let analysis = dive_sema::analyze_source("M.tla", source, &dive_sema::Options::default());
+    /// let ir = dive_ir::lower(&analysis).expect("IR");
+    /// let def = |name| ir.root_def(name).expect("definition");
+    /// let (op, b, user) = (def("Op"), def("B"), def("Use"));
+    /// let mut model = Model::new(Arc::new(ir));
+    /// let plain = Evaluator::new(model.clone(), Options::tlc()).expect("context");
+    /// assert!(!plain.is_recursive(b));
+    /// model.redirects.insert(op, b);
+    /// let configured = Evaluator::new(model, Options::tlc()).expect("context");
+    /// assert!(configured.is_recursive(b));
+    /// assert!(!configured.is_recursive(user));
+    /// ```
+    #[must_use]
+    pub fn is_recursive(&self, def: DefId) -> bool {
+        self.ir()
+            .defs()
+            .get(def.index())
+            .is_some_and(|info| info.recursive)
+            || self.core.replacement_cycles().contains(&def)
+    }
+
+    /// The level of a call of `def`, a recursive leaf
+    /// ([`Self::recursive_action_leaf`]), apart from its arguments: the least
+    /// one proved for everything it reaches, with configured definitions in
+    /// place of what they replace. It is an action where a lower level is not
+    /// proved, as when `def` takes an operator.
+    #[must_use]
+    pub fn recursive_leaf_level(&self, def: DefId) -> Level {
+        if self.recursive_leaf(def) {
+            return self.ir().def(def).level;
+        }
+        let excluded = Effects::IMPURE | Effects::TEMPORAL | Effects::USES_ENABLED;
+        let first_order = |def: DefId| self.ir().def(def).params.iter().all(|p| p.arity == 0);
+        [Level::Constant, Level::State]
+            .into_iter()
+            .find(|&level| {
+                self.closed_recursion(def, level, excluded, true)
+                    && first_order(self.redirected(def))
+            })
+            .unwrap_or(Level::Action)
+    }
+
     /// Whether a call of `def`, a top-level `RECURSIVE` operator, is a pure
     /// state-level evaluation leaf: its body and every definition it reaches
     /// are at most state level, with no operator argument, `ENABLED`,
@@ -66,11 +220,12 @@ impl Evaluator {
         )
     }
 
-    /// Whether a call of `def`, a top-level `RECURSIVE` operator, is a
-    /// function of the step it is evaluated on: as [`Self::recursive_leaf`],
-    /// but its body may be an action, may use `ENABLED`, and may read
-    /// configured definitions and operator parameters, though `def` itself
-    /// must not be configured. The caller checks the operators it passes.
+    /// Whether a call of `def`, a top-level recursive operator
+    /// ([`Self::is_recursive`]), is a function of the step it is evaluated
+    /// on: as [`Self::recursive_leaf`], but its body may be an action, may
+    /// use `ENABLED`, and may read configured definitions and operator
+    /// parameters. A configured `def` stands for its replacement. The caller
+    /// checks the operators it passes.
     /// Action composition is not admitted.
     ///
     /// ```
@@ -108,14 +263,16 @@ impl Evaluator {
             Expression(ExprId),
         }
         let ir = self.ir();
-        let Some(info) = ir.defs().get(def.index()) else {
+        let target = self.redirected(def);
+        let Some(info) = ir.defs().get(target.index()) else {
             return false;
         };
-        if !info.recursive
-            || info.scope != DefScope::TopLevel
-            || info.std.is_some()
-            || self.redirected(def) != def
-        {
+        let recursive = if follow {
+            self.is_recursive(target)
+        } else {
+            info.recursive && target == def
+        };
+        if !recursive || info.scope != DefScope::TopLevel || info.std.is_some() {
             return false;
         }
         let mut seen_defs = BTreeSet::new();

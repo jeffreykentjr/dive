@@ -144,9 +144,9 @@ Redirected == <>R(v,0)
             );
         }
     }
-    // A definition redirect must not erase the configured call's origin
-    // before the recursive-leaf proof. Its pure replacement does not certify
-    // the original configured call as an ordinary recursive leaf.
+    // A configured call is a leaf by the proof of its replacement, whose body
+    // is the one evaluated: `R` is `S` here, and TLC reports `<>R(v,0)`
+    // violated where `v` stays FALSE.
     let cfg = dive_config::parse("INIT Init\nNEXT Next\nCONSTANT R <- S\n")
         .into_config()
         .expect("redirect cfg");
@@ -158,15 +158,18 @@ Redirected == <>R(v,0)
         let def = ir.root_def("Redirected").expect("property");
         let pred =
             dive_model::Pred::new(ir.def(def).body, model.evaluator.scope(def).expect("scope"));
-        let states = vec![Arc::from([Some(false.into())])];
-        assert!(
-            dive_liveness::plan::lower(
-                &model,
-                &pred,
-                dive_liveness::analyze::Limits::default().formula
-            )
-            .is_err()
-        );
-        assert!(dive_trace::temporal::evaluate_lasso(&model, &pred, &states, 0).is_err());
+        dive_liveness::plan::lower(
+            &model,
+            &pred,
+            dive_liveness::analyze::Limits::default().formula,
+        )
+        .expect("planner");
+        let mut states: Vec<dive_trace::State> = vec![Arc::from([Some(false.into())])];
+        for expected in [false, true] {
+            let values =
+                dive_trace::temporal::evaluate_lasso(&model, &pred, &states, 0).expect("validator");
+            assert_eq!(values[0], expected);
+            states.push(Arc::from([Some(true.into())]));
+        }
     }
 }

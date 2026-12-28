@@ -470,7 +470,9 @@ as an action. Calls retain their caller's argument context and are
 computed by the ordinary evaluator. Bodies may use `ENABLED`, operator
 arguments and configured definitions. Temporal bodies, effects, action
 composition, `LET`-local recursion and `INSTANCE` substitutions retain explicit
-refusals. Value-bound constants are permitted. Admission does
+refusals. Value-bound constants are permitted. `Evaluator::is_recursive` also
+counts a definition that a configured replacement makes call itself, which
+planning and validation must not expand either. Admission does
 not prove termination or suppress ordinary evaluation errors/resource limits.
 See [the temporal user guide](user/temporal.md#recursive-operators)
 for the checked CLI fixture and both-profile success/validated-violation tests.
