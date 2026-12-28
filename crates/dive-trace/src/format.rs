@@ -362,10 +362,8 @@ impl Ending {
                 return Ok(Self::InitialTemporalError {
                     ec: j["ec"]
                         .as_str()
-                        .filter(|ec| {
-                            matches!(*ec, "TLC_MODULE_DIVISION_BY_ZERO" | "TLC_MODULE_EVALUATING")
-                        })
-                        .ok_or("unsupported initial temporal error class")?
+                        .filter(|ec| !ec.is_empty())
+                        .ok_or("an initial temporal error needs its class")?
                         .to_owned(),
                     endpoint: crate::TemporalStateEndpoint::from_initial_json(&j["endpoint"])?,
                 });

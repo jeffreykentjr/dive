@@ -2213,7 +2213,9 @@ The error names the expression and both outcomes, for example "a set holding
 TRUE and 1 has no determined size: they are one element if TRUE = 1 and two if
 TRUE # 1; TLA+ does not say which". It uses TLC's evaluation-error exit code,
 so the verdict agrees with TLC wherever TLC also errors. Its class is dive's
-general `TLC_NESTED_EXPRESSION` (2103), reported with `tlc.verified` false. Some specs that TLC completes now stop with it because their result
+general `TLC_NESTED_EXPRESSION` (2103), reported with `tlc.verified` false. In a
+temporal property on an initial state it is `TLC_INITIAL_STATE` (2102, exit
+255), also with `tlc.verified` false. Some specs that TLC completes now stop with it because their result
 depends on such a set: the controls listed under
 [D-028](#d-028-canonical-finite-sets).
 

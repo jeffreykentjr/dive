@@ -1374,6 +1374,13 @@ mod tests {
         }
         let (diffs, _) = judge("InvLater", &changed(&row, "/trace", Value::Null));
         assert_eq!(diffs, ["trace.length", "trace.ending"]);
+        // TLC names the state in the error here, and reports 2102.
+        let state = changed(&row, "/tlc_code", json!(2102));
+        let state = changed(&state, "/error_class", json!("TLC_INITIAL_STATE"));
+        let (diffs, check) = judge("FcnInv", &state);
+        assert_eq!((diffs, check.validated), (Vec::new(), true), "{check:?}");
+        assert!(!judge("FcnInv", &row).1.validated);
+        assert!(!judge("InvLater", &state).1.validated);
         // TLC reports the violation here and no error.
         let first = changed(&row, "/trace/states/0/values/x", json!(0));
         assert!(!judge("InvOther", &first).1.validated);

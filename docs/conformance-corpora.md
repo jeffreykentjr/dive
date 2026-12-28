@@ -66,8 +66,9 @@ with `--corpus temporal-startup-shapes --tier all` in both profiles.
 ## Temporal errors on initial states
 
 `temporal-init-error-order` pins when `tlc-2026.10.06.014338` evaluates a
-temporal property's state predicates on the initial states (#1716): eighteen
-small models whose temporal properties divide by zero on an initial state.
+temporal property's state predicates on the initial states (#1716): small
+models with a temporal property that fails to evaluate on an initial state,
+most of them by a division by zero.
 TLC enumerates Init first, checking invariants and skipping states a
 `CONSTRAINT` excludes, then evaluates the tableau on the queued states.
 
@@ -79,8 +80,11 @@ TLC enumerates Init first, checking invariants and skipping states a
   the error would fall on the second, which TLC never queues.
 - GENERAL 1000, exit 255 after a printed 2107 trace: `InvSame` and
   `InvLater`, where the error falls on or before the violating state. Core and
-  symbolic checking report the error with that state.
-
+  symbolic checking report the error with that state. `HeadInv` is the same
+  with `Head` of an empty sequence, and `HeadEmpty` has no violation.
+- TLC_INITIAL_STATE 2102, exit 255, with the erring state in the message:
+  `FcnDomain` (a function applied outside its domain), `RecField` (a missing
+  record field) and `FcnInv`, where TLC also prints the violating state.
 - GENERAL 1000, exit 255, with the excluded states generated but not
   distinct: `ConsDead`, `ConsInv` and `ConsOnly`, under a `CONSTRAINT`. Core
   reports these. `ConDrop`, whose only erring state the constraint excludes,
