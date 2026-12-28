@@ -1029,8 +1029,24 @@ fn over_records(
 ///
 /// # Errors
 ///
-/// A refusal unless both are sets with members of one kind.
+/// A refusal unless both are sets with members of one kind, or `right` is a
+/// powerset and the members of `left` are sets.
 pub fn subset(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> {
+    if let (Value::Members(sets), Value::PowerSet(_)) = (left, right) {
+        // A powerset is tested member by member, so its size does not matter.
+        let mut inside = cx.manager.constant(true);
+        for (key, when) in sets.items.iter() {
+            if key.is_padding() || cx.manager.is_false(when) {
+                continue;
+            }
+            let set = bound_value(cx, key)?;
+            let holds = narrowed(cx, when, |cx| cx.nested(|cx| contains(cx, &set, right)))?;
+            let absent = cx.manager.not(when)?;
+            let term = cx.manager.or(&absent, &holds)?;
+            inside = cx.manager.and(&inside, &term)?;
+        }
+        return Ok(inside);
+    }
     let a = records::record_choices(cx, left)?;
     let b = records::record_choices(cx, right)?;
     let (Value::Members(a), Value::Members(b)) =

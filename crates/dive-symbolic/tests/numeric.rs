@@ -459,7 +459,7 @@ fn every_refusal_carries_the_python_text() -> Outcome<()> {
             ("Cardinality(3) = 1", "Cardinality requires a finite set"),
             ("Cardinality(3) <= 1", "Cardinality requires a finite set"),
             (
-                "Cardinality(SUBSET {1}) = 1",
+                "Cardinality(SUBSET 3) = 1",
                 "Cardinality requires a finite set",
             ),
         ],

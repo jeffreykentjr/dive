@@ -24,6 +24,7 @@ mod graphs;
 mod instances;
 mod node_connectivity;
 mod recursion;
+pub(crate) mod set_shape;
 pub(crate) mod sets;
 mod tlc;
 

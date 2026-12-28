@@ -253,6 +253,21 @@ const UNEQUAL_LENGTHS: [&str; 2] = [
     r#"{"function":[[["int",1],{"atom":[[["int",1],"T"]]}]]}, {"atom":[[["tuple",[["string","s"],["int",1]]],"T"]]}"#,
 ];
 
+/// A set of sets against a powerset, which Python refused: the operation, the
+/// positions of the operands in the table, and the answer.
+const POWERSET_MEMBERS: [(&str, usize, usize, &str); 10] = [
+    ("subset", 24, 52, r#"={"bdd": "T"}"#),
+    ("subset", 24, 53, r#"={"bdd": "T"}"#),
+    ("subset", 24, 54, r#"={"bdd": "T"}"#),
+    ("subset", 32, 52, r#"={"bdd": "T"}"#),
+    ("subset", 32, 53, "!incomparable finite values"),
+    ("subset", 33, 52, "!incomparable finite values"),
+    ("subset", 33, 53, r#"={"bdd": "T"}"#),
+    ("contains", 24, 54, r#"={"bdd": "T"}"#),
+    ("contains", 32, 54, r#"={"bdd": "T"}"#),
+    ("contains", 33, 54, "!incomparable finite values"),
+];
+
 /// The four configured typed values declared in FIX2069. Keep both
 /// Python's exact refusal and the new complete value encoding under test.
 const TYPED_LITERALS: [(&str, &str); 4] = [
@@ -308,6 +323,12 @@ impl Table {
             && UNEQUAL_LENGTHS.contains(&case)
             && expected == "!incomparable finite values"
             && found == r#"={"bdd": "F"}"#;
+        let values = self.rows("values")?.len();
+        let declared = declared
+            || (expected == "!subset of non-set"
+                && POWERSET_MEMBERS.iter().any(|&(op, i, j, answer)| {
+                    op == name && i * values + j == position && answer == found
+                }));
         if expected != found && !declared {
             self.failures
                 .push(format!("{name}({case}): Python {expected}, Rust {found}"));

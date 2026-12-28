@@ -2287,7 +2287,7 @@ fn infinite_membership(
 
 /// The `S` of `set` when it is `Seq(S)` and the configuration keeps `Seq`
 /// (`Seq <- BoundedSeq` replaces it with a finite set).
-fn seq_range(cx: &Cx<'_>, set: ExprId) -> Result<Option<ExprId>, Error> {
+pub(super) fn seq_range(cx: &Cx<'_>, set: ExprId) -> Result<Option<ExprId>, Error> {
     let replaced = cx
         .model
         .overrides
@@ -2917,7 +2917,11 @@ pub fn builtin(
         }
         BuiltinOp::Subseteq => {
             let a = subset_operand(cx, &a)?;
-            let b = subset_operand(cx, &b)?;
+            let b = if matches!(b, Value::PowerSet(_)) {
+                b
+            } else {
+                subset_operand(cx, &b)?
+            };
             Ok(Value::Bool(ops::subset(cx, &a, &b)?))
         }
         BuiltinOp::Cup | BuiltinOp::Cap | BuiltinOp::SetMinus => set_operation(cx, op, &a, &b),
