@@ -2382,8 +2382,9 @@ when `Init` reads strings, model values or records, because TLC's order of
 those names decides which initial state comes first (D-010).
 `crates/dive-api/tests/symbolic_startup.rs` covers TLC's error, exit 75 on two
 states, and the other fault where the order decides. Core reports TLC's error
-there only for `<>S`, and refuses when an invariant also fails on an initial
-state (`temporal-init-error-order`).
+there only for `<>S`, with the violating state when an invariant also fails on an
+initial state (`temporal-init-error-order`). It refuses errors on two initial
+states, and an initial violation whose place TLC's order of names decides.
 See [the user explanation](tlc-differences.md#d-076-two-faults-one-in-a-temporal-property).
 
 ## D-079: A function built inside a cached argument

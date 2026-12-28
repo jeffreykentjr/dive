@@ -2644,6 +2644,7 @@ pub(crate) fn counterexample(
     Ok(dive_runtime::Counterexample {
         states,
         ending_draws: Vec::new(),
+        violates: None,
     })
 }
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_run_id": "20261226T041123243-dive-small",
+  "source_run_id": "20261228T080610402-dive-small",
   "implementation": "dive",
   "profile": "tlc",
   "engine": "core",
@@ -23,7 +23,9 @@
     "comparison-receiver-primary:specifications/NextLiteral/NextLiteral.tla": "agree",
     "comparison-receiver-primary:specifications/RecordLiteral/RecordLiteral.tla": "agree",
     "comparison-receiver-primary:specifications/SubsequentInvariant/SubsequentInvariant.tla": "agree",
+    "compound-domain-emptiness:specifications/EmptyProductBeforeNonSet/EmptyProductBeforeNonSet.tla": "agree",
     "compound-domain-emptiness:specifications/EmptyProductSkipsMixedInit/EmptyProductSkipsMixedInit.tla": "agree",
+    "compound-domain-emptiness:specifications/EmptyRecordBeforeNonSet/EmptyRecordBeforeNonSet.tla": "agree",
     "compound-domain-emptiness:specifications/EmptyRecordSkipsMixedInit/EmptyRecordSkipsMixedInit.tla": "agree",
     "compound-domain-streaming:specifications/WideFunctionSetInit/WideFunctionSetInit.tla": "agree",
     "compound-domain-streaming:specifications/WideProductInit/WideProductInit.tla": "agree",

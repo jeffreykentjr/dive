@@ -3126,8 +3126,9 @@ report another one than TLC: with `P == <>(x = 0) \/ 1 \div x = 1` and a
 deadlock at `x = 0`, TLC reports the division by zero and dive the deadlock.
 When `Init` reads strings, model values or records, dive reports a violated
 initial state first. Core gives TLC's error for a property of the form `<>S`,
-or refuses when an invariant also fails on an initial state. For other forms it
-may report that invariant.
+with the violating state when an invariant also fails on an initial state, and
+refuses when the order of such names decides. For other forms it may report that
+invariant.
 
 dive reports another fault in place of TLC's error only when that fault is
 real. The trace of a deadlock or violation replays from the specification, and

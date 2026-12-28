@@ -12,7 +12,7 @@
 //! stop applies whatever other properties are configured (#2517).
 #![allow(clippy::expect_used, clippy::panic, reason = "test setup")]
 
-use crate::{core_final, refused};
+use crate::core_final;
 
 use core_final::Files;
 use dive_api::ExitConvention;
@@ -393,10 +393,10 @@ fn a_property_undefined_on_one_initial_state_comes_before_the_stop() {
     }
 }
 
-/// TLC prints the initial state that violates `Inv` and then the error. Core
-/// refuses that pair by name, also beside a property that a prefix refutes.
+/// TLC reports the error and prints the initial state that violates `Inv`, also
+/// beside a property that a prefix refutes.
 #[test]
-fn an_undefined_property_behind_an_initial_violation_is_refused_beside_a_prefix() {
+fn an_undefined_property_behind_an_initial_violation_carries_the_state_beside_a_prefix() {
     for refuted in ["~<>TRUE", "[](x = 0 => [](x = 0))"] {
         for names in ["P Q", "Q P"] {
             let files = Files::new(
@@ -410,11 +410,14 @@ fn an_undefined_property_behind_an_initial_violation_is_refused_beside_a_prefix(
             );
             for tlc in [false, true] {
                 let report = check(&files, tlc, 1);
-                refused::assert_refused(
-                    &report.to_json(),
-                    report.exit_code(),
-                    "a temporal property's error on an initial state at or before one that violates an invariant",
-                );
+                let json = report.to_json_with_exit_convention(ExitConvention::Tlc);
+                let at = format!("{refuted} {names} {tlc}: {json}");
+                assert_eq!(json["exit_code"], 255, "{at}");
+                assert_eq!(json["verdict"], "evaluation-error", "{at}");
+                let word = &json["counterexample"];
+                assert_eq!(word["validation"], "valid", "{at}");
+                assert_eq!(word["states"][0]["values"]["x"], 1, "{at}");
+                assert_eq!(word["trace"]["ending"]["name"], "Inv", "{at}");
             }
         }
     }

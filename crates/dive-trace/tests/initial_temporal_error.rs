@@ -18,6 +18,10 @@ struct Input {
 
 impl Input {
     fn new(body: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::configured(body, "PROPERTY Live\n")
+    }
+
+    fn configured(body: &str, checks: &str) -> Result<Self, Box<dyn std::error::Error>> {
         let text =
             format!("---- MODULE Initial ----\nEXTENDS Naturals\nVARIABLE x\n{body}\n====\n");
         let source =
@@ -25,7 +29,7 @@ impl Input {
         assert!(source.accepted(), "{source:?}");
         Ok(Self {
             ir: Arc::new(dive_ir::lower(&source)?),
-            config: dive_config::parse("INIT Init\nNEXT Next\nPROPERTY Live\n")
+            config: dive_config::parse(&format!("INIT Init\nNEXT Next\n{checks}"))
                 .into_config()
                 .ok_or("config")?,
         })
@@ -142,6 +146,33 @@ fn forged_witnesses_are_rejected() -> TestResult {
     let total = Input::new(&SPEC.replace("Live == <>Bad", "Live == <>(x = 0)"))?;
     let doc = input.witness(Options::tlc(), &[1])?;
     assert!(invalid(&total.validation(Options::tlc(), &doc)?));
+    Ok(())
+}
+
+/// TLC queues the initial state that violates an invariant and evaluates the
+/// temporal properties on it, unless a constraint excludes it or an invariant
+/// before the violated one has no value there.
+#[test]
+fn an_error_on_the_violating_state_itself_validates() -> TestResult {
+    let body = format!("{SPEC}\nInv == x # 1\nPartial == 1 \\div (x - 1) # 7");
+    for (checks, valid) in [
+        ("INVARIANT Inv\nPROPERTY Live\n", true),
+        ("PROPERTY Inv Live\n", true),
+        ("INVARIANT Inv Partial\nPROPERTY Live\n", true),
+        ("INVARIANT Partial Inv\nPROPERTY Live\n", false),
+        ("CONSTRAINT Inv\nINVARIANT Inv\nPROPERTY Live\n", false),
+    ] {
+        let input = Input::configured(&body, checks)?;
+        for options in [Options::dive(), Options::tlc()] {
+            let doc = input.witness(options, &[1])?;
+            let validation = input.validation(options, &doc)?;
+            assert_eq!(
+                validation == Validation::Valid,
+                valid,
+                "{checks}: {validation:?}"
+            );
+        }
+    }
     Ok(())
 }
 

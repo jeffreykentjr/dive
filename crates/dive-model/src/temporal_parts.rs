@@ -395,6 +395,9 @@ pub struct InitialViolation {
     pub name: String,
     /// Whether that predicate is an invariant.
     pub invariant: bool,
+    /// Which of the predicates of its kind that share the name it is
+    /// ([`crate::occurrence`]).
+    pub occurrence: Option<usize>,
 }
 
 /// Whether Init can be enumerated again here: it has no effects and no
@@ -546,18 +549,17 @@ fn init_phase(
         if kept {
             queued.push(state.clone());
         }
-        let invariants = model.invariants.iter().map(|named| (named, true));
-        let implied = model.implied_inits.iter().map(|named| (named, false));
-        for (named, invariant) in invariants.chain(implied) {
+        let invariants = model.invariants.iter().enumerate();
+        let implied = model.implied_inits.iter().enumerate();
+        for (invariant, (index, named)) in invariants
+            .map(|named| (true, named))
+            .chain(implied.map(|named| (false, named)))
+        {
             let pred = &named.pred;
             match evaluated(model.evaluator.eval_scoped(&pred.scope, pred.expr, &st))? {
                 Some(Value::Bool(true)) => {}
                 Some(Value::Bool(false)) => {
-                    violation = Some(InitialViolation {
-                        state,
-                        name: named.name.clone(),
-                        invariant,
-                    });
+                    violation = Some(violated(model, state, invariant, index));
                     return Ok(Some(Flow::Stop));
                 }
                 _ => return Ok(None),
@@ -609,6 +611,28 @@ fn init_phase(
         violation,
         generated,
     }))
+}
+
+/// The violation by `state` of invariant `index`, or of that implied initial
+/// predicate.
+fn violated(
+    model: &Model,
+    state: Arc<[Option<Value>]>,
+    invariant: bool,
+    index: usize,
+) -> InitialViolation {
+    let checks = if invariant {
+        &model.invariants
+    } else {
+        &model.implied_inits
+    };
+    let names = checks.iter().map(|named| named.name.as_str());
+    InitialViolation {
+        state,
+        name: checks[index].name.clone(),
+        invariant,
+        occurrence: crate::occurrence(names, index),
+    }
 }
 
 /// The most initial states

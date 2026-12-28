@@ -413,6 +413,21 @@ pub struct Counterexample {
     /// order: hints for the independent validator, as [`TraceState::draws`]
     /// are. Empty when nothing was drawn.
     pub ending_draws: Vec<Vec<Value>>,
+    /// What the one state violates when the verdict is a temporal property's
+    /// error on an initial state (`ErrorSite::InitialTemporal`), which TLC
+    /// reports together with an initial state that violates a predicate.
+    /// `None` when the verdict says what the behavior shows.
+    pub violates: Option<ViolatedInitially>,
+}
+
+/// The predicate that an initial state violates ([`Counterexample::violates`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ViolatedInitially {
+    /// Its name.
+    pub name: String,
+    /// Whether it is an invariant. Otherwise a property requires it of the
+    /// initial states.
+    pub invariant: bool,
 }
 
 /// The original initial-state diagnostic context, not a formal counterexample.

@@ -15,9 +15,11 @@
 //! in it has the wrong value, so that every order meets the error.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use dive_eval::{ErrorClass, EvalError, St};
 use dive_model::{InitialViolation, Model, Pred};
+use dive_value::Value;
 
 use crate::formula::{self, Atom, AtomKind, Formula, Limits, Literal, Node};
 use crate::plan::{self, AtomError, AtomTest, PredicateAtom};
@@ -40,6 +42,8 @@ pub enum InitialEvent {
 pub struct InitialError {
     /// The first error, or the predicate's non-Boolean value.
     pub error: EvalError,
+    /// The initial state it is on.
+    pub state: Arc<[Option<Value>]>,
     /// Whether TLC reports it as a failure of the initial state (2102) and
     /// not as the error it is (1000).
     pub initial_state: bool,
@@ -94,10 +98,10 @@ pub fn first_event(
     let mut found: Option<InitialError> = None;
     for state in &queue.queued {
         poll()?;
-        let state = St::state(state.clone());
+        let here = St::state(state.clone());
         let Err(failed) = properties
             .iter()
-            .try_for_each(|property| property.evaluate(model, &state))
+            .try_for_each(|property| property.evaluate(model, &here))
         else {
             continue;
         };
@@ -115,6 +119,7 @@ pub fn first_event(
         found = Some(InitialError {
             initial_state: not_boolean || !error.is_eval_exception(),
             error,
+            state: state.clone(),
             repeated: false,
             generated: queue.generated,
             distinct: queue.distinct,

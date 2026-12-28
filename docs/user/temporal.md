@@ -404,14 +404,19 @@ enumerates Init, and dive refuses by name. An initial state that a
 `CONSTRAINT` excludes is neither counted nor checked, as in TLC.
 
 An invariant violation on an earlier initial state still wins. When the error
-falls on the violating state or an earlier one, TLC prints the violation and
-then reports the error; dive refuses that case by name. A state predicate that
-fails on an initial state in any other shape is refused by name rather than
-reported with the check's own ending. That covers a predicate under another
+falls on the violating state or an earlier one, TLC reports the error and also
+prints the violating state, and so does dive: the verdict is the error, exit
+255, and `counterexample` holds that state, validated, with the invariant's name
+in `trace.ending`. When `Init` reads strings, model values or records, TLC's
+order of the initial states is not known and dive refuses by name.
+
+A state predicate that fails on an initial state in any other shape is refused
+by name rather than reported with the check's own ending. That covers a predicate under another
 temporal operator, such as `(x = 1) \/ <>Bad`, `P ~> Q` or
 `WF_x(Next) => <>Bad`, an operator with arguments, an `INSTANCE`d property,
 and an `S` that is not a Boolean. When the search itself succeeds, the
-liveness check meets such a failure on its own and reports or refuses it.
+liveness check meets such a failure on its own and reports or refuses it. When an
+initial state violates an invariant, dive reports that violation.
 
 ## Language support
 
