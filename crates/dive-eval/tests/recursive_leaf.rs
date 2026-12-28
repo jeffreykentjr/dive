@@ -190,3 +190,49 @@ fn an_action_leaf_reads_its_step_alone() {
          R(n) == IF n = 0 THEN Apply(Loud,v) ELSE R(n-1)"
     ));
 }
+
+/// `CONSTANT Op <- B` with a `B` that calls `Op`: recursive without
+/// `RECURSIVE`, at the level its replacements give it.
+#[test]
+fn a_replacement_that_calls_what_it_replaces_is_a_recursive_leaf() {
+    let level = |body: &str, redirects: &[(&str, &str)]| {
+        let mut model = model(body);
+        let def = |name: &str| model.ir.root_def(name).expect("definition");
+        let (op, b) = (def("Op"), def("B"));
+        let redirects: Vec<_> = redirects.iter().map(|(a, b)| (def(a), def(b))).collect();
+        model.redirects.extend(redirects);
+        let ev = Evaluator::new(model, Options::tlc()).expect("evaluator");
+        assert!(!ev.recursive_leaf(op), "{body}");
+        assert_eq!(ev.recursive_action_leaf(op), ev.recursive_action_leaf(b));
+        (ev.is_recursive(b) && ev.recursive_action_leaf(op)).then(|| ev.recursive_leaf_level(op))
+    };
+    let own = [("Op", "B")];
+    for (base, expected) in [
+        ("1", dive_ir::Level::Constant),
+        ("v", dive_ir::Level::State),
+        ("v'", dive_ir::Level::Action),
+    ] {
+        let body = format!("Op(n) == n\nB(n) == IF n = 0 THEN {base} ELSE Op(n - 1)");
+        assert_eq!(level(&body, &own), Some(expected), "{base}");
+    }
+    // The level of a definition does not show what replaces one it reads.
+    let hidden = "H == 1\nH2 == v\nOp(n) == n\nB(n) == IF n = 0 THEN H ELSE Op(n - 1)";
+    assert_eq!(
+        level(hidden, &[("Op", "B"), ("H", "H2")]),
+        Some(dive_ir::Level::State)
+    );
+    // Through a second replacement, and as an operator argument.
+    let two = "Op(n) == n\nH(n) == n\nB(n) == H(n - 1)\nC(n) == IF n < 1 THEN 1 ELSE Op(n)";
+    assert_eq!(
+        level(two, &[("Op", "B"), ("H", "C")]),
+        Some(dive_ir::Level::Constant)
+    );
+    let passed = "Ap(F(_), n) == F(n)\nOp(n) == n\nB(n) == IF n = 0 THEN 1 ELSE Ap(Op, n - 1)";
+    assert_eq!(level(passed, &own), Some(dive_ir::Level::Constant));
+    // A replacement that does not come back is not recursive, and an effect
+    // is not admitted.
+    let plain = "Op(n) == n\nB(n) == IF n = 0 THEN 1 ELSE n";
+    assert_eq!(level(plain, &own), None);
+    let loud = "Op(n) == n\nB(n) == IF n = 0 THEN PrintT(n) ELSE Op(n - 1)";
+    assert_eq!(level(loud, &own), None);
+}

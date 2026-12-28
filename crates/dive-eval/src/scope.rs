@@ -473,7 +473,7 @@ impl Evaluator {
         }) {
             return Ok(None);
         }
-        if target.recursive
+        if self.is_recursive(def)
             || target.std.is_some()
             || self.is_value_override(def)
             || target.params.iter().any(|param| param.arity != 0)

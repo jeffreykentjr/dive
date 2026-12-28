@@ -539,7 +539,7 @@ impl Walk<'_> {
                     let Some(definition) = ev.ir().defs().get(def.index()) else {
                         return Ok(false);
                     };
-                    if definition.std.is_some() || definition.recursive {
+                    if definition.std.is_some() || ev.is_recursive(ev.redirected(*def)) {
                         return Ok(false);
                     }
                     let base = if let Some(parent) = parent {
@@ -1450,7 +1450,7 @@ impl Walk<'_> {
                 let Some(definition) = ev.ir().defs().get(def.index()) else {
                     return Ok(false);
                 };
-                if definition.recursive {
+                if ev.is_recursive(ev.redirected(def)) {
                     return Ok(false);
                 }
                 let mut tasks = Vec::new();

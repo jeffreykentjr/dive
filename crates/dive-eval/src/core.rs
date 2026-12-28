@@ -89,6 +89,9 @@ pub(crate) struct Core {
     /// [`Self::redirects`] by definition index, for the lookup every call
     /// makes ([`Core::redirect`]).
     pub(crate) redirect_table: Box<[Option<DefId>]>,
+    /// The definitions that call themselves only through a configured
+    /// replacement (`Core::replacement_cycles`), built on first use.
+    pub(crate) replacement_cycles: OnceLock<std::collections::BTreeSet<DefId>>,
     pub(crate) lits: Vec<Lit>,
     /// Interned field names of record constructors, record sets and record
     /// selections, by node.
@@ -243,7 +246,6 @@ impl Core {
         }) && model.redirects.values().all(constant_pure);
         let startup = (0..ir.defs().len()).map(|_| OnceLock::new()).collect();
         let startup_eager = (0..ir.defs().len()).map(|_| OnceLock::new()).collect();
-        let isolates_enabled = crate::enabled_scope::isolates(&ir, &opts);
         let configured_state = configured_state(&ir, &model.constants, &model.redirects);
         let std_redirects = std_redirects(&ir, &model.redirects);
         let mut std_redirect_table = vec![None; dive_ir::StdOp::ALL.len()].into_boxed_slice();
@@ -265,6 +267,7 @@ impl Core {
             environment_initialized: std::sync::atomic::AtomicBool::new(false),
             input_name_baseline: names.len(),
             receiver_domain: dive_value::ReceiverDomain::new(),
+            isolates_enabled: crate::enabled_scope::isolates(&ir, &opts),
             ir,
             ctx: opts.ctx,
             opts,
@@ -275,6 +278,7 @@ impl Core {
             std_redirects,
             std_redirect_table,
             redirect_table,
+            replacement_cycles: OnceLock::new(),
             lits,
             fields,
             frame_owners,
@@ -285,7 +289,6 @@ impl Core {
             startup_calls: Mutex::default(),
             startup_call_hits: std::sync::atomic::AtomicU64::new(0),
             open_ok,
-            isolates_enabled,
             configured_state,
             warned: Mutex::default(),
             startup,

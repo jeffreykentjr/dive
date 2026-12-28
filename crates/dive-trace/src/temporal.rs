@@ -639,7 +639,7 @@ impl Word<'_> {
             }
             Expr::Def(d) => {
                 let d = self.checked_definition(*d)?;
-                if ev.is_value_override(d) || self.model.ir.def(d).recursive {
+                if ev.is_value_override(d) || ev.is_recursive(d) {
                     return Err(TemporalError::Unsupported(
                         "overridden or recursive temporal definition".into(),
                     ));
@@ -728,7 +728,7 @@ impl Word<'_> {
                 let def = ir.def(target);
                 if def.scope != DefScope::TopLevel
                     || def.std.is_some()
-                    || def.recursive
+                    || ev.is_recursive(target)
                     || !def.params.is_empty()
                     || ev.is_value_override(d)
                     || ev.is_value_override(target)
@@ -905,7 +905,9 @@ impl Word<'_> {
             Some(ConstBinding::Def(def)) => {
                 let def = self.checked_definition(def)?;
                 let target = self.model.ir.def(def);
-                if target.level != Level::Constant || target.recursive || !target.params.is_empty()
+                if target.level != Level::Constant
+                    || ev.is_recursive(def)
+                    || !target.params.is_empty()
                 {
                     return Err(TemporalError::Unsupported(
                         "nonconstant/recursive/parameterized constant override".into(),
@@ -934,11 +936,7 @@ impl Word<'_> {
     /// The level of a recursive leaf's own body. Only a proof that it is a
     /// state predicate makes it less than an action.
     fn leaf_level(&self, def: DefId) -> Level {
-        if self.model.evaluator.recursive_leaf(def) {
-            self.model.ir.def(def).level
-        } else {
-            Level::Action
-        }
+        self.model.evaluator.recursive_leaf_level(def)
     }
 
     fn checked_definition(&self, def: DefId) -> Result<DefId, TemporalError> {
@@ -1050,7 +1048,7 @@ impl Word<'_> {
         let d = self.model.ir.def(def);
         if depth > 256
             || args.len() > 4096
-            || d.recursive
+            || ev.is_recursive(def)
             || d.std.is_some()
             || ev.is_value_override(def)
         {
@@ -1397,7 +1395,7 @@ impl Word<'_> {
                     OpRef::Def(d) => {
                         let d = self.checked_definition(d)?;
                         let def = ir.def(d);
-                        if def.recursive || ev.is_value_override(d) {
+                        if ev.is_recursive(d) || ev.is_value_override(d) {
                             return Err(TemporalError::Unsupported(
                                 "recursive/overridden forwarded temporal call".into(),
                             ));
@@ -2093,7 +2091,7 @@ impl Word<'_> {
                         let def = ir.def(d);
                         if !ev.is_value_override(d) && def.std.is_none() {
                             let sc = if inspect_only {
-                                if def.recursive
+                                if ev.is_recursive(d)
                                     || args.iter().any(|arg| matches!(arg, Arg::Op { .. }))
                                 {
                                     return Err(TemporalError::Unsupported(

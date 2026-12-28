@@ -8,6 +8,8 @@ mod alone;
 
 #[path = "../compiled_temporal.rs"]
 mod compiled_temporal;
+#[path = "../self_replacement.rs"]
+mod self_replacement;
 #[path = "../symbolic_action_agreement.rs"]
 mod symbolic_action_agreement;
 #[path = "../symbolic_action_constraint.rs"]

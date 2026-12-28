@@ -554,12 +554,13 @@ fn a_violation_replay_cannot_decide_is_refused_by_name() {
     std::fs::remove_dir_all(directory).unwrap();
 }
 
-/// Definitions the cfg replaces, in the action or the initial predicate. The
-/// validator refuses a configured definition that recurs through itself, and a
-/// replaced standard operator passed to an instance. TLC reports each
-/// violation, so neither may end as an internal error.
+/// Definitions the cfg replaces, in the action or the initial predicate. TLC
+/// reports each violation. The validator replays one beside a configured
+/// definition that recurs through itself (#2556). It refuses a replaced
+/// standard operator passed to an instance, which may not end as an internal
+/// error.
 #[test]
-fn a_violation_beside_a_replaced_definition_is_refused_by_name() {
+fn a_violation_beside_a_replaced_definition_is_replayed_or_refused_by_name() {
     let directory =
         std::env::temp_dir().join(format!("dive-replaced-temporal-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
@@ -607,6 +608,8 @@ fn a_violation_beside_a_replaced_definition_is_refused_by_name() {
             let row = rows.pop().unwrap();
             let expected = if holds {
                 Status::Success
+            } else if replaced == "Op" {
+                Status::Violation
             } else {
                 Status::Unsupported
             };
@@ -615,7 +618,14 @@ fn a_violation_beside_a_replaced_definition_is_refused_by_name() {
                 Outcome::Done(expected),
                 "{replaced} {goal} {compat_tlc} {row:?}"
             );
-            if !holds {
+            if expected == Status::Violation {
+                assert_eq!(
+                    row.get("trace_validated"),
+                    Some(&Json::Bool(true)),
+                    "{row:?}"
+                );
+            }
+            if expected == Status::Unsupported {
                 let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
                 assert!(
                     reason.starts_with("the search found a counterexample to Prop"),
