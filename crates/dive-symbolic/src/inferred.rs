@@ -7,16 +7,18 @@
 //! exact source guard, so the search refuses only when an admitted reachable
 //! state takes one; the next trial then binds over the layout grown by the
 //! recorded alternatives. A search that ends without that refusal is exact.
-//! The packed strategy runs the same loop ([`over_layouts`]).
+//! The packed strategy runs the same loop ([`over_packed_layouts`]).
 
 use std::sync::Arc;
 
 use crate::bdd::{Bdd, Manager};
+use crate::bind::SEARCH_BIT_LIMIT;
 use crate::error::{Error, LayoutExit, require};
 use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::model::{Bound, Cx, Path};
 use crate::ordered::OrderedMap;
+use crate::packed::lower::STATE_BIT_LIMIT;
 use crate::path::{self, InferredPathDialect};
 use crate::property::infer;
 use crate::pyrepr::Key;
@@ -102,7 +104,7 @@ pub fn search(
     image_threads: usize,
     limits: &Limits,
 ) -> Result<(Row, Option<(Trace, bool)>), Error> {
-    trials(input, limits, true, |cx| {
+    trials(input, SEARCH_BIT_LIMIT, limits, true, |cx| {
         cx.image_threads = image_threads;
         let (mut row, trace) = search::step(cx)?;
         let found = temporal::finish(cx, &input.temporal, &mut row, trace)?;
@@ -135,11 +137,38 @@ pub fn over_layouts<T>(
     limits: &Limits,
     attempt: impl FnMut(&mut Cx<'_>) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    trials(input, limits, false, attempt)
+    trials(input, SEARCH_BIT_LIMIT, limits, false, attempt)
+}
+
+/// [`over_layouts`] for a packed program. A layout of more than
+/// [`STATE_BIT_LIMIT`] bits is refused as soon as it is sized, before the
+/// model's actions and properties are bound over it.
+///
+/// ```no_run
+/// # fn run(input: &dive_symbolic::SymbolicInput) -> Result<(), dive_symbolic::Error> {
+/// use dive_symbolic::packed::checked::CheckedProgram;
+///
+/// let limits = dive_symbolic::Limits::default();
+/// let program = dive_symbolic::over_packed_layouts(input, &limits, CheckedProgram::lower)?;
+/// # let _ = program;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// As [`over_layouts`].
+pub fn over_packed_layouts<T>(
+    input: &SymbolicInput,
+    limits: &Limits,
+    attempt: impl FnMut(&mut Cx<'_>) -> Result<T, Error>,
+) -> Result<T, Error> {
+    trials(input, STATE_BIT_LIMIT, limits, false, attempt)
 }
 
 fn trials<T>(
     input: &SymbolicInput,
+    state_bits: u32,
     limits: &Limits,
     reached_only: bool,
     mut attempt: impl FnMut(&mut Cx<'_>) -> Result<T, Error>,
@@ -150,8 +179,14 @@ fn trials<T>(
     for _ in 0..TRIALS {
         limits.check()?;
         let mut manager = Manager::new(limits)?;
-        let mut bound =
-            path::bind_inferred(&mut manager, input, layout.take(), reached_only, limits)?;
+        let mut bound = path::bind_inferred(
+            &mut manager,
+            input,
+            layout.take(),
+            reached_only,
+            state_bits,
+            limits,
+        )?;
         let outcome = {
             let ir = Arc::clone(&bound.model.doc.ir);
             let mut cx = Cx::new(&ir, &mut manager, &mut bound.model, &*bound.dialect, limits);

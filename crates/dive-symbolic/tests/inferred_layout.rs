@@ -326,3 +326,31 @@ fn nonground_values_are_refused() -> Outcome<()> {
     );
     Ok(())
 }
+
+/// Sizing a layout costs nothing beside binding the actions over it, so the
+/// packed search refuses one that is too wide before it reads `Next`.
+#[test]
+fn a_packed_layout_is_sized_before_the_actions_are_bound() -> Outcome<()> {
+    let refusal = |fields: usize| -> Outcome<String> {
+        let input = document(&format!(
+            "---- MODULE Wide ----\nEXTENDS Naturals\nVARIABLE f\n\
+             Init == f = [i \\in 1..{fields} |-> FALSE]\n\
+             Next == \\E n \\in Nat : f' = [f EXCEPT ![1] = n > 1]\n\
+             Safe == ~f[1]\n====\n"
+        ))?;
+        let answer =
+            dive_symbolic::over_packed_layouts(&input, &Limits::default(), |cx| Ok(cx.model.width));
+        match answer {
+            Err(Error::Refusal(reason)) => Ok(reason),
+            other => Err(format!("{other:?}")),
+        }
+    };
+    assert_eq!(
+        refusal(64)?,
+        "finite layout exceeds 63 state bits at f (64 bits so far)"
+    );
+    // A layout that fits is refused for what `Next` does.
+    let fits = refusal(63)?;
+    assert!(!fits.contains("finite layout"), "{fits}");
+    Ok(())
+}

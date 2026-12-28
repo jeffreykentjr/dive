@@ -35,7 +35,7 @@ use dive_symbolic::path::INFERRED_LAYOUT;
 use dive_symbolic::report::Ending;
 use dive_symbolic::temporal::Explicit;
 use dive_symbolic::witness::Trace;
-use dive_symbolic::{Error, InputFormat, Json, Row, Status, formats, over_layouts, pyjson};
+use dive_symbolic::{Error, InputFormat, Json, Row, Status, formats, over_packed_layouts, pyjson};
 
 use super::super::budget::{self, Watch};
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
@@ -266,7 +266,7 @@ fn inferred(
     // Once an inferred layout binds, keep a refusal from the reached
     // rows, including the name of an operator that failed there.
     let mut search_refused = false;
-    let answered = over_layouts(&source.input, watch.limits(), |cx| {
+    let answered = over_packed_layouts(&source.input, watch.limits(), |cx| {
         let program = CheckedProgram::lower(cx)?;
         let result = search_bound(
             request,
