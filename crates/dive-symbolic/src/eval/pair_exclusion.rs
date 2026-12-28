@@ -20,8 +20,8 @@
 use dive_ir::{Bound, BuiltinOp, Expr, ExprId, JunctionKind, QuantKind, Slot, VarId};
 
 use crate::dialect;
-use crate::error::{Error, require};
-use crate::eval::{self, core::BINDING_LIMIT};
+use crate::error::Error;
+use crate::eval;
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::pyrepr::Key;
@@ -163,10 +163,7 @@ pub fn pair_exclusion(
         return Ok(None);
     }
     let size = u128::try_from(members.len()).unwrap_or(u128::MAX);
-    require(
-        size.saturating_mul(2) <= BINDING_LIMIT,
-        "quantifier exceeds 100000 bindings",
-    )?;
+    cx.limits.bindings(size.saturating_mul(2))?;
     let mut matches = Vec::with_capacity(2);
     for (term, (slot, _)) in [(left, left_test), (right, right_test)] {
         let mut found = cx.manager.constant(false);

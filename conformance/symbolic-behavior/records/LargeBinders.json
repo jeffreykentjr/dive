@@ -1,0 +1,4 @@
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"Large symbolic quantifiers are counted on the budget for larger values","slice":"LargeBinders","entries":[
+{"answers":[{"depth":4,"distinct":4,"generated":4,"invariants":["TypeInvariant","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"large-binder","tlc":[{"depth":4,"distinct":4,"generated":4,"verdict":"success"}]},
+{"answers":[{"depth":4,"ending":{"kind":"invariant","name":"Safe"},"length":4,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"large-binder-broken","tlc":[{"depth":4,"distinct":4,"generated":4,"length":4,"property":"Safe","verdict":"safety-violation"}]}
+]}

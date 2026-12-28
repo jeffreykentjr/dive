@@ -67,7 +67,8 @@ use crate::value::{Atom, Enumeration, Function, Members, Value};
 /// the state and is not of integers.
 pub(crate) const VARYING_KEYS: &str = "symbolic function domain";
 
-/// The most bindings one binder may enumerate.
+/// The bindings one binder may enumerate at no cost. More draw on
+/// [`Limits::large_values`](crate::Limits::large_values).
 pub const BINDING_LIMIT: u128 = 100_000;
 
 /// A number literal (`Num`).
@@ -1045,7 +1046,7 @@ pub fn bindings(
             product.saturating_mul(u128::try_from(size).unwrap_or(u128::MAX))
         })
     };
-    require(total <= BINDING_LIMIT, "quantifier exceeds 100000 bindings")?;
+    cx.limits.bindings(total)?;
     if total == 0 {
         return Ok(());
     }

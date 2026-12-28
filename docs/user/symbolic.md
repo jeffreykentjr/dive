@@ -1854,7 +1854,7 @@ the search up to that depth to rebuild the trace.
 | Direct induction (`--prove-inductive`) | 2,048 state bits |
 | Allocated layout | 16,384 fields |
 | Explicit expansion of `Next` | 100,000 action witnesses |
-| Explicit enumeration by a quantifier | 100,000 bindings |
+| Explicit enumeration by a quantifier | 100,000 bindings; more share the budget below |
 | Integer intervals enumerated as sets | 16,384 members |
 | Enumerated record, tuple or sequence values | 16,384 alternatives each; larger ones share the budget below |
 | Set-domain refinement | 512 learned members across all refined fields |
@@ -1879,8 +1879,9 @@ the checker tries and one for each component it keeps. Any one value may take
 512 MiB, or half of `--max-memory` if that is less, estimated from the
 components at every level of its alternatives. This applies whatever the number
 of alternatives. An inferred field with more than 256 alternatives takes 32,768
-units for each of them from the same budget, every time it grows. The budget
-counts work and
+units for each of them from the same budget, every time it grows. A quantifier
+with more than 100,000 bindings takes 32 units for each of them, every time it is
+evaluated. The budget counts work and
 not time, so a slower machine refuses the same models. `--strategy auto` leaves
 a model that needs the budget to Core.
 
