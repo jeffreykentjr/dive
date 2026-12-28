@@ -321,6 +321,8 @@ struct ThunkOrigin {
 enum Sb {
     Unset,
     Flat(u32),
+    /// A value fixed for the whole role: a parameter of a check.
+    Value(Handle),
     /// A large named constant supplied as an evaluated split argument.
     SplitConstant(DefId),
     /// An evaluated split filter in its original scalar environment.
@@ -1079,6 +1081,7 @@ fn compile_once(
         bound_guards: BoundGuards::default(),
         with_target_guard,
         bound_preset: test.map(|_| Vec::new()),
+        fixed_slots: false,
     };
     c.startup_values();
     // The initial predicates are conjoined, as TLC's (and the reference
@@ -1364,6 +1367,8 @@ struct Compiler<'a> {
     /// `Some` while compiling one bound optional atom: the frame slots its
     /// role binds, with their values, which the caller installs.
     bound_preset: Option<Vec<(u32, Handle)>>,
+    /// Whether a role's parameters are bound as constants (`Sb::Value`).
+    fixed_slots: bool,
     bound_guards: BoundGuards,
     with_target_guard: bool,
 }
@@ -3440,8 +3445,12 @@ impl Compiler<'_> {
                     "a large deferred split argument without a pure constant binding (core)",
                 ));
             }
-            let flat = self.alloc();
             let h = self.convert(v)?;
+            if self.fixed_slots {
+                self.bind(env, slot.index(), Sb::Value(h));
+                continue;
+            }
+            let flat = self.alloc();
             if let Some(s) = self.envs[env].slots.get_mut(slot.index()) {
                 *s = Sb::Flat(flat);
             }
@@ -3600,13 +3609,16 @@ impl Compiler<'_> {
 
     fn check(&mut self, r: &Role) -> Result<Check, Error> {
         self.init_mode = false;
-        let (env, preset) = self.role_env(r, false)?;
+        // The parameters of a check, such as those of one copy of a property
+        // `\A i \in S : P(i)`, have one value for the whole run, so they are
+        // constants of the compiled check. An optional atom's are installed
+        // by its caller.
+        self.fixed_slots = self.bound_preset.is_none();
+        let bound = self.role_env(r, false);
+        self.fixed_slots = false;
+        let (env, preset) = bound?;
         if let Some(bound) = &mut self.bound_preset {
             bound.extend(preset);
-        } else if !preset.is_empty() {
-            return Err(Error::unsupported(
-                "an invariant with bound parameters (M0 core)",
-            ));
         }
         let mut parts = Vec::new();
         self.conjuncts(r.expr, env, &mut parts)?;
@@ -4531,8 +4543,23 @@ impl Compiler<'_> {
         Ok(e)
     }
 
+    /// The value of a parameter fixed for the whole role, also where a
+    /// recursive definition would capture it.
+    fn fixed_value(&self, mut env: usize, mut slot: usize) -> Option<Handle> {
+        loop {
+            match self.envs[env].slots.get(slot)? {
+                Sb::Value(h) => return Some(*h),
+                &Sb::Enclosing { env: e, slot: s } => (env, slot) = (e, s),
+                _ => return None,
+            }
+        }
+    }
+
     fn local(&mut self, r: LocalRef, env: usize, mode: Mode) -> Result<P, Error> {
         let fe = self.frame_env(env, r.up)?;
+        if let Some(h) = self.fixed_value(fe, r.slot.index()) {
+            return self.konst(h);
+        }
         if self.foreign(fe, r.slot.index()) {
             return self.capture(fe, r.slot.index(), mode);
         }
@@ -4543,6 +4570,7 @@ impl Compiler<'_> {
             .unwrap_or(Sb::Unset);
         match sb {
             Sb::Flat(f) => self.push(Node::Slot(f)),
+            Sb::Value(h) => self.konst(h),
             Sb::Late { slot, arg } => self.push(Node::Late { slot, arg }),
             // The argument was a constant before the role's substitutions.
             Sb::SplitConstant(d) => self.outside(0, |c| c.def_use(d, fe, Mode::Plain)),
