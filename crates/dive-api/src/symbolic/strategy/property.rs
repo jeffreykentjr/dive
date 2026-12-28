@@ -8,50 +8,28 @@
 //!
 //! Ported from `scripts/symbolic/property_proof.py` (`check_revisions`).
 
-use std::sync::mpsc;
 use std::time::Instant;
 
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::report::Ending;
-use dive_symbolic::{Error, Finding, Flow, Json, Row, Session, StopReason, formats, pyjson};
+use dive_symbolic::{Error, Finding, Flow, Json, Row, Session, formats, pyjson};
 
-use super::super::budget;
+use super::super::budget::{self, Output};
 use super::super::request::{CheckRequest, Fallback, Held, Mode, Outcome, Replay, Revision};
 use super::super::{core_search, files, validate};
-use super::symbolic::{deliver, export, options, printed, python_path, read_predicate, settle};
+use super::symbolic::{export, options, printed, python_path, read_predicate, settle};
 
 /// Refusal: the validator rejected the counterexample candidate.
 pub(in crate::symbolic) const UNVALIDATED: &str =
     "projected witness could not be validated on the original model";
 
 /// Runs the strategy, delivering its rows.
-pub(in crate::symbolic) fn run(
-    request: &CheckRequest,
-    rows: &mut dyn FnMut(&Row),
-) -> Result<Outcome, Error> {
-    let (sender, receiver) = mpsc::channel::<Row>();
-    std::thread::scope(|scope| {
-        let engine = std::thread::Builder::new()
-            .name("dive-property-proof".to_owned())
-            .spawn_scoped(scope, move || {
-                on_engine_stack(move || session(request, &sender)).and_then(|result| result)
-            })
-            .map_err(|_| {
-                Error::Stopped(StopReason::Budget(
-                    "the system did not start an engine thread".to_owned(),
-                ))
-            })?;
-        for row in receiver {
-            rows(&row);
-        }
-        engine
-            .join()
-            .map_err(|_| Error::Bug("the engine thread panicked".to_owned()))?
-    })
+pub(in crate::symbolic) fn run(request: &CheckRequest, out: Output<'_>) -> Result<Outcome, Error> {
+    on_engine_stack(|| session(request, out)).and_then(|result| result)
 }
 
 /// `check_revisions` over the request's revisions, on the engine stack.
-fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, Error> {
+fn session(request: &CheckRequest, out: Output<'_>) -> Result<Outcome, Error> {
     let watch = budget::limits(&request.budget)?;
     let options = options(request)?;
     let mut engine = Session::new(watch.limits().clone());
@@ -88,8 +66,7 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
                 .map_err(|error| watch.reason(error))?;
             row.envelope(formats::PROPERTY_PROOF, &module, &config)
                 .seconds(started.elapsed().as_secs_f64());
-            deliver(rows, row)?;
-            return Ok(Outcome::Done(dive_symbolic::Status::Violation));
+            return Ok(out.answer(row, dive_symbolic::Status::Violation));
         }
         let step = step?;
         let mut row = step.row;
@@ -121,9 +98,12 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
             .map_err(|error| watch.reason(error))?;
         row.envelope(formats::PROPERTY_PROOF, &module, &config)
             .seconds(started.elapsed().as_secs_f64());
-        deliver(rows, row)?;
-        if let Flow::Stop(status) = step.flow {
-            return Ok(Outcome::Done(status));
+        match step.flow {
+            Flow::Stop(status) => return Ok(out.answer(row, status)),
+            Flow::Continue if index + 1 == request.revisions.len() => {
+                return Ok(out.answer(row, engine.finish()));
+            }
+            Flow::Continue => out.row(row),
         }
     }
     Ok(Outcome::Done(engine.finish()))

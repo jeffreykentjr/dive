@@ -8,7 +8,8 @@
 //! The whole session runs on the engine's stack
 //! ([`on_engine_stack`]): engine values are not `Send`, so the session is
 //! built there and every row crosses back to the caller's thread, which
-//! delivers it as soon as it is made.
+//! delivers it as soon as it is made. The last row goes out before the session
+//! frees its diagrams.
 //!
 //! Ported from `scripts/symbolic/engine.py` (`run`, `check_revisions`,
 //! `validate_finding`).
@@ -16,17 +17,15 @@
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::Path;
-use std::sync::mpsc;
 use std::time::Instant;
 
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::temporal::Refuted;
 use dive_symbolic::{
-    Error, Finding, Flow, InputFormat, Mode, Options, Row, Session, Step, StopReason, formats,
-    pyjson, pyrepr,
+    Error, Finding, Flow, InputFormat, Mode, Options, Row, Session, Step, formats, pyjson, pyrepr,
 };
 
-use super::super::budget;
+use super::super::budget::{self, Output};
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
 use super::super::{Applies, ExportError, files, keyfile, read_and_bind, startup, validate};
 
@@ -34,29 +33,8 @@ use super::super::{Applies, ExportError, files, keyfile, read_and_bind, startup,
 pub(in crate::symbolic) const FRONTEND: &str = "Dive frontend: ";
 
 /// Runs the strategy, delivering its rows.
-pub(in crate::symbolic) fn run(
-    request: &CheckRequest,
-    rows: &mut dyn FnMut(&Row),
-) -> Result<Outcome, Error> {
-    let (sender, receiver) = mpsc::channel::<Row>();
-    std::thread::scope(|scope| {
-        let engine = std::thread::Builder::new()
-            .name("dive-symbolic-session".to_owned())
-            .spawn_scoped(scope, move || {
-                on_engine_stack(move || session(request, &sender)).and_then(|result| result)
-            })
-            .map_err(|_| {
-                Error::Stopped(StopReason::Budget(
-                    "the system did not start an engine thread".to_owned(),
-                ))
-            })?;
-        for row in receiver {
-            rows(&row);
-        }
-        engine
-            .join()
-            .map_err(|_| Error::Bug("the engine thread panicked".to_owned()))?
-    })
+pub(in crate::symbolic) fn run(request: &CheckRequest, out: Output<'_>) -> Result<Outcome, Error> {
+    on_engine_stack(|| session(request, out)).and_then(|result| result)
 }
 
 /// The refusal of `refined_search` for an option set-domain refinement
@@ -65,8 +43,8 @@ pub(in crate::symbolic) const REFINE_ONLY: &str =
     "set-domain refinement supports reachability and validated traces";
 
 /// `engine.py`'s `run` and `check_revisions` over the request's
-/// revisions, on the engine stack. Each finished row goes to `rows`.
-fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, Error> {
+/// revisions, on the engine stack. Each finished row goes to `out`.
+fn session(request: &CheckRequest, out: Output<'_>) -> Result<Outcome, Error> {
     if request.refine_domains
         && (request.verify_predicate.is_some()
             || request.mode == dive_symbolic::Mode::ProveInductive
@@ -85,10 +63,10 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
         let started = Instant::now();
         let module = printed(index, &revision.module);
         let config = printed(index, &revision.config);
-        let report = |mut row: Row| {
+        let envelope = |mut row: Row| {
             row.envelope(formats::REPORT, &module, &config)
                 .seconds(started.elapsed().as_secs_f64());
-            deliver(rows, row)
+            row
         };
         let mut bound = match bound(request, revision) {
             Ok(input) => input,
@@ -96,8 +74,7 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
                 let ended = startup::row(&error);
                 let error = settle(&watch, refused(&error));
                 if let Some(row) = ended.filter(|_| !matches!(error, Error::Stopped(_))) {
-                    report(row)?;
-                    return Ok(Outcome::Done(dive_symbolic::Status::Violation));
+                    return Ok(out.answer(envelope(row), dive_symbolic::Status::Violation));
                 }
                 if !request.refine_domains || matches!(error, Error::Stopped(_)) {
                     return Err(error);
@@ -119,8 +96,7 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
                     .insert("learned_members", 0_u64)
                     .insert("initial_hint_members", 0_u64)
                     .seconds(started.elapsed().as_secs_f64());
-                deliver(rows, row)?;
-                return Ok(Outcome::Done(error.status()));
+                return Ok(out.answer(row, error.status()));
             }
         };
         let mut options = options.clone();
@@ -137,8 +113,7 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
             Attempt::Done(step) => *step,
             Attempt::Error(row) => {
                 stopped(&watch)?;
-                report(row)?;
-                return Ok(Outcome::Done(dive_symbolic::Status::Violation));
+                return Ok(out.answer(envelope(row), dive_symbolic::Status::Violation));
             }
         };
         let mut row = step.row;
@@ -152,9 +127,13 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
                 .map_err(|error| settle(&watch, error))?;
         }
         stopped(&watch)?;
-        report(row)?;
-        if let Flow::Stop(status) = step.flow {
-            return Ok(Outcome::Done(status));
+        let row = envelope(row);
+        match step.flow {
+            Flow::Stop(status) => return Ok(out.answer(row, status)),
+            Flow::Continue if index + 1 == request.revisions.len() => {
+                return Ok(out.answer(row, engine.finish()));
+            }
+            Flow::Continue => out.row(row),
         }
     }
     Ok(Outcome::Done(engine.finish()))
@@ -162,12 +141,6 @@ fn session(request: &CheckRequest, rows: &mpsc::Sender<Row>) -> Result<Outcome, 
 
 fn stopped(watch: &budget::Watch) -> Result<(), Error> {
     watch.limits().check().map_err(|error| watch.reason(error))
-}
-
-/// Hands `row` to the caller's thread.
-pub(super) fn deliver(rows: &mpsc::Sender<Row>, row: Row) -> Result<(), Error> {
-    rows.send(row)
-        .map_err(|_| Error::Bug("the caller stopped taking rows".to_owned()))
 }
 
 /// `error`, or the stop of a deadline or interrupt that came first: Python's

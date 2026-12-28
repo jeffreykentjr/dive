@@ -25,9 +25,10 @@ use dive_symbolic::{
     CancelHook, Error, Json, Limits, Row, Status, StopReason, formats, pyjson, pyrepr, seal,
 };
 
+use super::super::budget::{self, Output};
 use super::super::finite::{self, FiniteQuestion};
 use super::super::request::{CheckRequest, Outcome, Revision};
-use super::super::{ExportError, budget, core_search, files, keyfile};
+use super::super::{ExportError, core_search, files, keyfile};
 
 /// How often the caller's thread looks at the budget while it waits.
 const POLL: Duration = Duration::from_millis(5);
@@ -59,18 +60,20 @@ static NULL: Value = Value::Null;
 
 /// What the worker thread sends the caller's thread.
 enum Message {
-    /// A finished row.
-    Row(Row),
-    /// The end of the check.
+    /// The answer: the check's one row and its status.
+    Answer(Row, Status),
+    /// The end of a check without an answer.
     Done(Result<Status, Error>),
 }
 
 /// Runs the strategy, delivering its rows.
-pub(in crate::symbolic) fn run(
-    request: &CheckRequest,
-    rows: &mut dyn FnMut(&Row),
-) -> Result<Outcome, Error> {
-    started(request, rows).0
+pub(in crate::symbolic) fn run(request: &CheckRequest, out: Output<'_>) -> Result<Outcome, Error> {
+    let mut last = None;
+    let outcome = started(request, &mut |row| last = Some(row.clone())).0?;
+    Ok(match (last, &outcome) {
+        (Some(row), Outcome::Done(status)) => out.answer(row, *status),
+        _ => outcome,
+    })
 }
 
 /// [`run`], and the gate the check's thread holds until it exits.
@@ -112,7 +115,12 @@ fn watched(
         })?;
     loop {
         match receiver.recv_timeout(POLL) {
-            Ok(Message::Row(row)) => rows(&row),
+            // No stop replaces an answer once the check has given it.
+            Ok(Message::Answer(row, status)) => {
+                rows(&row);
+                budget::retire(worker);
+                return Ok(Outcome::Done(status));
+            }
             Ok(Message::Done(result)) => {
                 budget::retire(worker);
                 return result
@@ -295,16 +303,12 @@ impl<'a> Job<'a> {
     }
 
     /// Sends `row` with its `seconds` and ends with `status`.
-    fn report(&self, row: Row, status: Status) -> Result<Status, Error> {
-        self.send(row)?;
-        Ok(status)
-    }
-
-    fn send(&self, mut row: Row) -> Result<(), Error> {
+    fn report(&self, mut row: Row, status: Status) -> Result<Status, Error> {
         row.seconds(self.started.elapsed().as_secs_f64());
         self.sender
-            .send(Message::Row(row))
-            .map_err(|_| Error::Bug("the caller stopped taking rows".to_owned()))
+            .send(Message::Answer(row, status))
+            .map_err(|_| Error::Bug("the caller stopped taking rows".to_owned()))?;
+        Ok(status)
     }
 
     /// Stops at a deadline, an interrupt or a reported stop.

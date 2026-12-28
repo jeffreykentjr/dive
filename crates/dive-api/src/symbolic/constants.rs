@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use dive_symbolic::{Json, Mode, Row, formats};
 
+use super::budget::Output;
 use super::request::{CheckRequest, Outcome, Revision, Status, Strategy};
 use super::strategy::symbolic::printed;
 use crate::ExitConvention;
@@ -20,7 +21,7 @@ use crate::ExitConvention;
 const TLC_ASSUMPTION: u8 = 10;
 
 /// The outcome of `request` when its model has no behavior.
-pub(super) fn run(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Option<Outcome> {
+pub(super) fn run(request: &CheckRequest, out: Output<'_>) -> Option<Outcome> {
     let started = Instant::now();
     let asked = matches!(
         request.strategy,
@@ -106,8 +107,7 @@ pub(super) fn run(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Option<
         &printed(0, &revision.config),
     )
     .seconds(started.elapsed().as_secs_f64());
-    rows(&row);
-    Some(Outcome::Done(status))
+    Some(out.answer(row, status))
 }
 
 /// Whether the configuration names nothing to explore. A file that cannot

@@ -23,7 +23,7 @@ use dive_symbolic::report::Ending;
 use dive_symbolic::temporal::Refuted;
 use dive_symbolic::{Error, InputFormat, Json, Row, Status, pyjson, pyrepr};
 
-use super::super::budget::{self, Watch};
+use super::super::budget::{self, Output, Watch};
 use super::super::request::{CheckRequest, Outcome, PathReceipt, Replay, Revision, Strategy};
 use super::super::{Applies, BoundInput, ExportError, files, read_and_bind, startup, validate};
 
@@ -38,10 +38,7 @@ const INCONCLUSIVE: &str = "induction-inconclusive";
 pub(in crate::symbolic) const CHANGED: &str = "source or CFG changed during binding";
 
 /// Runs the strategy, delivering its row.
-pub(in crate::symbolic) fn run(
-    request: &CheckRequest,
-    rows: &mut dyn FnMut(&Row),
-) -> Result<Outcome, Error> {
+pub(in crate::symbolic) fn run(request: &CheckRequest, out: Output<'_>) -> Result<Outcome, Error> {
     let Strategy::SymbolicPath {
         bounds,
         k_induction,
@@ -56,8 +53,7 @@ pub(in crate::symbolic) fn run(
     // stack and only the finished row comes back.
     let (row, status) =
         on_engine_stack(move || check(request, bounds, *k_induction, receipt)).and_then(|r| r)?;
-    rows(&row);
-    Ok(Outcome::Done(status))
+    Ok(out.answer(row, status))
 }
 
 /// `bounded_path.py`'s `main` and `check`, on the engine stack.

@@ -15,10 +15,11 @@ use dive_symbolic::{
 use dive_symbolic::{StopReason, formats};
 use serde_json::Value;
 
+use super::budget::{self, Ended, Output};
 use super::request::{
     Budget, CheckOptions, CheckRequest, Fallback, Mode, Outcome, Status, Strategy, UsageError,
 };
-use super::{Flags, budget, constants, files, strategy, usage};
+use super::{Flags, constants, files, strategy, usage};
 
 /// Version the public row after the strategy and supervisor have finished
 /// assembling it. A stop can happen before a strategy even sees the request.
@@ -68,7 +69,8 @@ fn describe(row: &mut Row, request: &CheckRequest, seconds: f64) {
 /// flag is set, or when the process has grown by more than `max_memory`,
 /// the check ends at once as [`Status::Stopped`] with a `time limit`,
 /// `interrupted` or `memory exhausted` row, after the rows delivered
-/// before it. The compiled strategy publishes its trace file after the
+/// before it. Once the last row is delivered the outcome is its own, and no
+/// later stop adds a row. The compiled strategy publishes its trace file after the
 /// supervisor accepts the terminal finding.
 ///
 /// ```
@@ -198,11 +200,11 @@ fn run_check(
     {
         request.budget.search_progress = Some(dive_symbolic::search::Progress::default());
     }
-    let result =
-        budget::supervise(&request, rows, progress, dispatch).map(|finished| match finished {
-            Finished::Ordinary(outcome) => outcome,
-            Finished::Compiled(completion) => completion.deliver(rows),
-        });
+    let result = budget::supervise(&request, rows, progress, dispatch).map(|ended| match ended {
+        Ended::Answered(status) => Outcome::Done(status),
+        Ended::Returned(Finished::Ordinary(outcome)) => outcome,
+        Ended::Returned(Finished::Compiled(completion)) => completion.deliver(rows),
+    });
     Ok(result.unwrap_or_else(|error| {
         if let Some(status) = report_held(&fallback, &error, rows) {
             return Outcome::Done(status);
@@ -294,24 +296,24 @@ enum Finished {
 
 /// The strategy of `request`, run on the thread [`budget::supervise`]
 /// starts.
-fn dispatch(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Finished, Error> {
+fn dispatch(request: &CheckRequest, out: Output<'_>) -> Result<Finished, Error> {
     if request.induction_names.is_some() {
-        return strategy::induction::run(request, rows).map(Finished::Ordinary);
+        return strategy::induction::run(request, out).map(Finished::Ordinary);
     }
-    if let Some(outcome) = constants::run(request, rows) {
+    if let Some(outcome) = constants::run(request, out) {
         return Ok(Finished::Ordinary(outcome));
     }
     match (&request.strategy, &request.mode) {
-        (Strategy::Auto { .. }, _) => strategy::auto::run(request, rows),
-        (Strategy::Symbolic, Mode::PropertyProof { .. }) => strategy::property::run(request, rows),
-        (Strategy::Symbolic, _) => strategy::symbolic::run(request, rows),
-        (Strategy::Occupancy { .. }, _) => strategy::occupancy::run(request, rows),
+        (Strategy::Auto { .. }, _) => strategy::auto::run(request, out),
+        (Strategy::Symbolic, Mode::PropertyProof { .. }) => strategy::property::run(request, out),
+        (Strategy::Symbolic, _) => strategy::symbolic::run(request, out),
+        (Strategy::Occupancy { .. }, _) => strategy::occupancy::run(request, out),
         (Strategy::Compiled { .. }, _) => {
             return strategy::compiled::run(request).map(Finished::Compiled);
         }
-        (Strategy::FiniteInduction, _) => strategy::finite_induction::run(request, rows),
-        (Strategy::SymbolicPath { .. }, _) => strategy::path::run(request, rows),
-        (Strategy::Smt { .. }, _) => strategy::smt::run(request, rows),
+        (Strategy::FiniteInduction, _) => strategy::finite_induction::run(request, out),
+        (Strategy::SymbolicPath { .. }, _) => strategy::path::run(request, out),
+        (Strategy::Smt { .. }, _) => strategy::smt::run(request, out),
     }
     .map(Finished::Ordinary)
 }
@@ -338,18 +340,24 @@ fn dispatch(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Finish
 /// ```
 #[must_use]
 pub fn check_input(input: &SymbolicInput, options: &CheckOptions) -> (Status, Row) {
-    let (status, mut row) =
-        budget::supervise_job(options.budget.clone(), &mut |_| {}, None, || {
-            let input = on_engine_stack(|| {
-                validate_input(input)?;
-                Ok::<_, Error>(input.clone())
-            })??;
-            let options = options.clone();
-            Ok(move |budget, _rows: &mut dyn FnMut(&Row)| {
-                on_engine_stack(|| in_memory(&input, &options, &budget))?
-            })
+    let mut answer = Row::new();
+    let mut keep = |row: &Row| answer = row.clone();
+    let ended = budget::supervise_job(options.budget.clone(), &mut keep, None, || {
+        let input = on_engine_stack(|| {
+            validate_input(input)?;
+            Ok::<_, Error>(input.clone())
+        })??;
+        let options = options.clone();
+        Ok(move |budget, out: Output<'_>| {
+            let (status, row) = on_engine_stack(|| in_memory(&input, &options, &budget))??;
+            out.answer(row, status);
+            Ok(status)
         })
-        .unwrap_or_else(|error| (error.status(), Row::terminal(&error)));
+    });
+    let (status, mut row) = match ended {
+        Ok(Ended::Answered(status) | Ended::Returned(status)) => (status, answer),
+        Err(error) => (error.status(), Row::terminal(&error)),
+    };
     version(&mut row, formats::REPORT);
     (status, row)
 }
@@ -509,7 +517,7 @@ Perms == Permutations(P)
         let mut rows = Vec::new();
         let mut keep = |row: &Row| rows.push(row.clone());
         let finished = super::budget::supervise(&request, &mut keep, None, super::dispatch)?;
-        if let super::Finished::Compiled(completion) = finished {
+        if let super::Ended::Returned(super::Finished::Compiled(completion)) = finished {
             completion.deliver(&mut keep);
         }
         std::fs::remove_dir_all(&folder)?;

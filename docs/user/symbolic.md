@@ -1799,7 +1799,9 @@ checks in one process, their memory use can count against each other.
 
 When you interrupt a check or it reaches a limit, the supervisor signals
 the worker and allows up to 50 ms for cleanup. A worker blocked in a system
-call can outlive the check. Any later rows are discarded.
+call can outlive the check. Any later rows are discarded. A limit or an
+interrupt that comes after the last row changes nothing: the check ends with
+the exit code of that row.
 
 For a single safety check, `--strategy symbolic` keeps the search layers
 needed to reconstruct a counterexample while the decision diagrams fit a
