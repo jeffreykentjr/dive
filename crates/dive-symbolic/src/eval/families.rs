@@ -13,7 +13,7 @@
 //! | [`graphs`] | directed strong connectivity |
 //! | [`node_connectivity`] | connectivity determined by the node set |
 //! | [`instances`] | `Subst`, `SubstRef`, `Selected` (`INSTANCE`) |
-//! | [`recursion`] | `RecFcn` |
+//! | [`recursion`] | `RecFcn`, applied and as a value |
 //! | [`sets`] | `UNION`, `IsFiniteSet` |
 //! | [`tlc`] | `TLC` operators: `:>`, `@@`, `Assert`, `Print`, `PrintT` |
 
@@ -23,7 +23,7 @@ mod folds;
 mod graphs;
 mod instances;
 mod node_connectivity;
-mod recursion;
+pub(crate) mod recursion;
 pub(crate) mod set_shape;
 pub(crate) mod sets;
 mod tlc;
@@ -41,7 +41,6 @@ type Taken = Option<Result<Value, Error>>;
 pub(super) fn expr(cx: &mut Cx<'_>, expr: &Expr, env: &Env, assigned: &Assigned) -> Taken {
     control::expr(cx, expr, env, assigned)
         .or_else(|| instances::expr(cx, expr, env, assigned))
-        .or_else(|| recursion::expr(cx, expr, env, assigned))
         .or_else(|| enabled::expr(cx, expr, env, assigned))
 }
 

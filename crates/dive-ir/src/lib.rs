@@ -1163,6 +1163,7 @@ impl Ir {
                         kind: QuantKind::Exists,
                         ..
                     } | Expr::FcnCons { .. }
+                        | Expr::RecFcn { .. }
                         // A local or passed argument may itself be a lazy
                         // expression. Only the walk has its binding.
                         | Expr::Local(_)

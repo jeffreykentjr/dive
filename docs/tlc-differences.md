@@ -1824,6 +1824,12 @@ evaluate a later `1 \div 0` alternative: it succeeds with 1 distinct and 2
 generated states, depth 1, exit 0, where TLC reports division by zero (2179,
 exit 255).
 
+This entry lets dive skip an undefined arm only inside a recursive Boolean
+predicate that assigns no variable and that an earlier arm or witness has
+decided, as at `n = 0` in the guard `f[n \in Nat] == n = 0 \/ f[n - 1]`, so the
+arm cannot change the answer. An undefined arm that could give another
+successor stops the run with its error or is refused.
+
 `--compat=tlc` uses the same evaluation and does not rebuild TLC's duplicate
 witnesses; see [compat gaps](#compat-gaps). Plans with effects (registers,
 randomness or output) or unproved calls refuse. Recursive evaluation, including
@@ -1831,6 +1837,10 @@ arguments, polls budgets and refuses beyond 64 active calls instead of
 exhausting the stack. Escaping recursive functions, primed applications,
 unproved captures, nested recursion and other unsupported contexts refuse by
 name.
+
+This is Core. The symbolic strategies walk the function's body as TLC does, so
+they generate TLC's states: 318,877 for `byzpaxos/VoteProof.cfg`. Where TLC stops
+with an error in an alternative it need not read, they stop or refuse.
 
 ## D-047: Forced Boolean formals
 

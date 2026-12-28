@@ -49,11 +49,29 @@ impl Checkpoint {
         }
     }
 
+    /// `reading`, which [`Self::rewind_if_partial`] may ask to repeat.
+    pub fn read<'a, T>(&self, cx: &mut Cx<'a>, reading: impl FnOnce(&mut Cx<'a>) -> T) -> T {
+        let outer = std::mem::replace(&mut cx.model.repeatable, true);
+        let result = reading(cx);
+        cx.model.repeatable = outer;
+        result
+    }
+
     /// Whether the reading since, which gave `result`, met a partial
     /// operator's failing alternative. Its value or refusal is then to be
     /// dropped, and what it recorded is undone here.
+    ///
+    /// A recursion that reached the depth limit would be read twice at each
+    /// of its levels, and so `2^levels` times at the innermost one. A
+    /// recursive function is therefore refused at once. Any other recursion
+    /// is repeated by the outermost of the nested readings only.
     pub fn rewind_if_partial<T>(self, cx: &mut Cx<'_>, result: &Result<T, Error>) -> bool {
         if cx.model.partials_met == self.met || !matches!(result, Ok(_) | Err(Error::Refusal(_))) {
+            return false;
+        }
+        if let Err(error) = result
+            && (core::endless_function(error) || cx.model.repeatable && core::too_deep(error))
+        {
             return false;
         }
         (cx.model.invariant_partials, cx.model.action_partials) = self.recorded;
@@ -95,7 +113,7 @@ pub fn read_or_defer(
     // value. A Boolean in an action still keeps its expression below.
     let action = std::mem::take(&mut cx.action_formula);
     let ahead = std::mem::replace(&mut cx.model.reading_ahead, true);
-    let value = eval::eval(cx, body, env, assigned);
+    let value = checkpoint.read(cx, |cx| eval::eval(cx, body, env, assigned));
     cx.model.reading_ahead = ahead;
     cx.action_formula = action;
     if checkpoint.rewind_if_partial(cx, &value) {
@@ -177,6 +195,14 @@ pub fn let_scope(
             }
             _ => return Err(Error::refusal("non-value or recursive LET")),
         };
+        // A recursive function is read where it is applied, argument by
+        // argument.
+        let before = cx.model.stale_reads;
+        if let Some(function) = super::families::recursion::binding(cx, definition.body, &local)? {
+            local.mark_stale(slot, core::stale(cx, definition.body, before));
+            local.bind_shared(slot, function);
+            continue;
+        }
         // A set that membership reads point by point has no value to bind.
         // A tuple carrying a Cartesian product must also keep the original
         // expression for uses that consume the product without listing it.
@@ -203,7 +229,19 @@ pub fn let_scope(
                 .is_ok()
                 .then(|| set.into())
         } else {
-            read_or_defer(cx, definition.body, &local, assigned)?
+            match read_or_defer(cx, definition.body, &local, assigned) {
+                Err(Error::Refusal(reason))
+                    if reason == core::VARYING_KEYS
+                        && matches!(ir.expr(definition.body), Expr::FcnCons { .. }) =>
+                {
+                    let mut function = Lazy::new(definition.body, local.clone());
+                    function.by_argument = true;
+                    local.mark_stale(slot, core::stale(cx, definition.body, before));
+                    local.bind_lazy(slot, function);
+                    continue;
+                }
+                value => value?,
+            }
         };
         // Eager or lazy, a value bound here outside `e'` to a current-state
         // reading is refused inside `e'` (`core::stale`).

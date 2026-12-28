@@ -210,6 +210,19 @@ fn inline_as(
     Ok((core, status, row))
 }
 
+/// One strategy's result on an inline model.
+pub fn strategy(name: &str, module: &str, config: &str, strategy: Strategy) -> Run {
+    let folder = std::env::temp_dir().join(format!("dive-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&folder)?;
+    let file = folder.join("Model.tla");
+    let cfg = folder.join("Model.cfg");
+    std::fs::write(&file, module)?;
+    std::fs::write(&cfg, config)?;
+    let answer = run(file, cfg, strategy, false)?;
+    std::fs::remove_dir_all(&folder)?;
+    Ok(answer)
+}
+
 /// An evaluation error with a word, including the layer and search counts
 /// of the pinned diagnostic.
 pub fn reached_error_matches_tlc(corpus: &str, name: &str) -> Checked {

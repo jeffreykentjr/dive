@@ -85,9 +85,19 @@ pub struct Env {
     /// A comparison argument has no TLA+ body or enclosing frame. Keep
     /// it apart from the user closures, shared across copies of the frame.
     comparisons: Option<Rc<OrderedMap<Slot, StdOp>>>,
-    /// The `RECURSIVE` operator whose frame this is, or a scope inside one. There a branch no state takes is not read, which ends the
+    /// The recursive definition whose body this is the frame of, or a scope
+    /// inside one. There a branch no state takes is not read, which ends the
     /// recursion.
-    pub unrolling: Option<DefId>,
+    pub unrolling: Option<Unrolling>,
+}
+
+/// A definition that names itself, being read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unrolling {
+    /// A `RECURSIVE` operator.
+    Operator(DefId),
+    /// A recursive function, by its `RecFcn` expression.
+    Function(ExprId),
 }
 
 /// The value `@` stands for inside an `EXCEPT` update, and which update
@@ -271,6 +281,11 @@ impl Env {
         Rc::make_mut(self.lazy.get_or_insert_with(Rc::default)).insert(slot, Rc::new(lazy));
     }
 
+    /// Binds `slot` to a definition shared with other names of it.
+    pub(crate) fn bind_shared(&mut self, slot: Slot, lazy: Rc<Lazy>) {
+        Rc::make_mut(self.lazy.get_or_insert_with(Rc::default)).insert(slot, lazy);
+    }
+
     /// Keeps the expression of the value in `slot`, read at `query`, for the
     /// uses inside a deeper `ENABLED`.
     pub fn bind_source(&mut self, slot: Slot, lazy: Lazy, query: u32) {
@@ -369,6 +384,12 @@ pub struct Lazy {
     pub memo: RefCell<HashMap<ReadingKey, Vec<Forced>>>,
     /// How many times the body has been read; at most [`LAZY_READINGS`].
     pub readings: Cell<usize>,
+    /// For a recursive function, the applications so far.
+    pub(crate) calls: RefCell<HashMap<CallKey, Vec<FunctionCall>>>,
+    /// Whether this is a function read where it is applied, argument by
+    /// argument, though not recursive: one over a set that depends on the
+    /// state has no finite table of values.
+    pub(crate) by_argument: bool,
 }
 
 impl Lazy {
@@ -380,6 +401,8 @@ impl Lazy {
             env,
             memo: RefCell::default(),
             readings: Cell::default(),
+            calls: RefCell::default(),
+            by_argument: false,
         }
     }
 }
@@ -396,6 +419,41 @@ pub const LAZY_READINGS_REASON: &str = "a LET value read under too many contexts
 /// [`Cx::context`], [`Model::choose_guard`], [`Model::deferring`],
 /// [`Cx::action_formula`], [`Model::reading_init`] and [`Model::priming`].
 pub type ReadingKey = (Option<Bdd>, Option<Bdd>, Option<Deferred>, bool, bool, bool);
+
+/// What reading a recursive function's body depends on besides its argument,
+/// the assignments and what its definition captured, which the [`Lazy`] that
+/// keeps the readings owns.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct CallKey {
+    /// What any lazy reading depends on.
+    pub reading: ReadingKey,
+    /// [`Model::query`].
+    pub query: u32,
+    /// [`Model::enumerating`].
+    pub enumerating: bool,
+    /// [`Model::reading_ahead`].
+    pub reading_ahead: bool,
+}
+
+/// One application of a recursive function.
+#[derive(Clone, Debug)]
+pub(crate) struct FunctionCall {
+    /// The argument.
+    pub argument: Value,
+    /// Whether the body read a binding that `e'` must not.
+    pub stale: bool,
+    /// The use's assignments.
+    pub assigned: Assigned,
+    /// The state it was read in, as in [`Forced::initial`].
+    pub initial: Option<Assigned>,
+    /// The value, or the reason it was refused for. A nesting refusal is not
+    /// kept: a call made with fewer levels above it may end.
+    pub value: Result<Value, String>,
+    /// The partial operator states recorded while the body was read.
+    pub recorded: Vec<Recorded>,
+    /// Whether the body met a partial operator's failing alternative.
+    pub met: bool,
+}
 
 impl PartialEq for Lazy {
     fn eq(&self, other: &Self) -> bool {
@@ -524,6 +582,9 @@ pub struct Model {
     /// Whether the value of a binding is being read before its use
     /// ([`crate::eval::comprehension::read_or_defer`]).
     pub reading_ahead: bool,
+    /// Whether the reading in progress is repeated another way when it meets
+    /// a partial operator ([`crate::eval::comprehension::Checkpoint`]).
+    pub(crate) repeatable: bool,
     /// How many reads of a stale binding ([`Env::is_stale`]) have been made:
     /// a binding whose reading moved it holds a current-state value too.
     pub stale_reads: u64,
@@ -674,6 +735,7 @@ impl Model {
             multiplicity: None,
             has_queries,
             reading_ahead: false,
+            repeatable: false,
             stale_reads: 0,
             updates: 0,
             choose_guard: None,

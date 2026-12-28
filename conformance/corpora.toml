@@ -1396,3 +1396,10 @@ id = "temporal-action-argument"
 path = "conformance/corpus/temporal-action-argument"
 license = "MIT"
 layout = "examples-manifest"
+
+# Recursive functions `f[x \in S] == e` in the symbolic strategies.
+[[corpus]]
+id = "symbolic-recursive-functions"
+path = "conformance/corpus/symbolic-recursive-functions"
+license = "MIT"
+layout = "examples-manifest"

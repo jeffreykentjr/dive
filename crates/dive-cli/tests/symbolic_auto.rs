@@ -884,6 +884,30 @@ fn auto_falls_back_to_core_after_a_late_refusal() -> Result<(), Box<dyn std::err
     Ok(())
 }
 
+/// A recursion without an end is refused by the finite strategies and by
+/// Core: no verdict, and no internal error.
+#[test]
+fn auto_refuses_a_recursion_without_an_end() -> Result<(), Box<dyn std::error::Error>> {
+    for (test, body, next, invariant) in [
+        ("invariant", "f[n]", "TRUE", "f[x] = 0"),
+        ("guard", "f[(n + 1) % 3]", "f[x] = 0", "TRUE"),
+        ("predicate", "x = 3 \\/ f[n]", "f[x]", "TRUE"),
+    ] {
+        let model = Model::new(
+            &format!("endless-{test}"),
+            &format!(
+                "---- MODULE Auto ----\nEXTENDS Integers\nVARIABLE x\nf[n \\in 0..2] == {body}\nTypeOK == x \\in 0..2\nInit == x = 0\nNext == {next} /\\ x' = (x + 1) % 3\nInv == {invariant}\n===="
+            ),
+            "INIT Init NEXT Next INVARIANTS TypeOK Inv CHECK_DEADLOCK FALSE",
+        )?;
+        let run = model.check(&["--strategy", "auto", "--output", "json"])?;
+        let row: serde_json::Value = serde_json::from_slice(&run.stdout)?;
+        assert_eq!(row["verdict"], "unsupported", "{test}: {run:?}");
+        assert_eq!(run.status.code(), Some(3), "{test}: {run:?}");
+    }
+    Ok(())
+}
+
 /// Spellings of the default profile and of the default budget keep auto's
 /// finite strategies; only the TLC profile sends it to Core.
 #[test]
