@@ -1448,7 +1448,14 @@ fn execute(
     if let Some(type_invariant) = query.type_invariant {
         let started = clock();
         let dialect = Box::new(PathDialect);
-        let mut bound = match bind_path(manager, input, Some(type_invariant), dialect, limits) {
+        let mut bound = match bind_path(
+            manager,
+            input,
+            Some(type_invariant),
+            dialect,
+            SEARCH_BIT_LIMIT,
+            limits,
+        ) {
             Ok(bound) => bound,
             // The configured predicate can omit a variable, for example
             // the control location of a process. It remains an invariant
@@ -1495,7 +1502,14 @@ fn execute(
         fresh(manager, &mut binds, limits)?;
         let started = clock();
         let dialect = Box::new(PathDialect);
-        let mut bound = match bind_path(manager, input, Some(&invariant.name), dialect, limits) {
+        let mut bound = match bind_path(
+            manager,
+            input,
+            Some(&invariant.name),
+            dialect,
+            SEARCH_BIT_LIMIT,
+            limits,
+        ) {
             Ok(bound) => bound,
             Err(error) if error.is_unsupported() => {
                 // A later safety predicate may fail as a layout itself.
@@ -1581,6 +1595,7 @@ fn inferred(
             input,
             layout.take(),
             query.k_induction.is_none(),
+            SEARCH_BIT_LIMIT,
             limits,
         )?;
         match answer(manager, &mut bound, query, limits, clock, started, mode) {
@@ -1618,6 +1633,7 @@ pub(crate) fn bind_inferred(
     input: &SymbolicInput,
     layout: Option<Types>,
     reached_only: bool,
+    state_bits: u32,
     limits: &Limits,
 ) -> Result<Bound, Error> {
     let sequences = Rc::new(RefCell::new(BTreeSet::new()));
@@ -1632,19 +1648,21 @@ pub(crate) fn bind_inferred(
             Rc::clone(&sparse),
         );
         let before = count();
-        let result = bind_path(manager, input, None, Box::new(trial), limits);
+        let result = bind_path(manager, input, None, Box::new(trial), state_bits, limits);
         if !matches!(result, Err(Error::Refusal(_))) || count() == before {
             return result;
         }
     }
 }
 
-/// Binds `input` with `dialect` for a path query.
+/// Binds `input` with `dialect` for a path query, over a layout of at most
+/// `state_bits` bits.
 pub(crate) fn bind_path(
     manager: &mut Manager,
     input: &SymbolicInput,
     type_invariant: Option<&str>,
     dialect: Box<dyn Dialect>,
+    state_bits: u32,
     limits: &Limits,
 ) -> Result<Bound, Error> {
     let request = bind::Request {
@@ -1666,7 +1684,7 @@ pub(crate) fn bind_path(
     let plan = Plan {
         order_by_path: false,
         table_order: Some(TableOrder::Inner),
-        state_bit_limit: SEARCH_BIT_LIMIT,
+        state_bit_limit: state_bits,
     };
     bind::source_model(manager, &request, dialect, &plan, limits)
 }
