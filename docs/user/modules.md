@@ -394,13 +394,14 @@ startup refuses the model only in two cases: checking can reach that definition
 from the configuration's roles, assumptions or bindings, or its evaluation
 could leave an effect, such as output, a random draw, a register or a file. A
 definition such as `PN == CHOOSE s \in 1..10 : ToString(s) = IOEnv.PN` that
-nothing checked uses does not need `--allow-io=env`. `--compat=tlc` still
+nothing checked uses does not stop the check. `--compat=tlc` still
 refuses it: TLC's evaluation creates strings that change TLC's later value
 order.
 
 dive does not implement external inputs. A specification that reaches
-`IOUtils!IOEnv` or `IOUtils!Deserialize` refuses without a grant, naming the
-`--allow-io` category it needs; with the grant, dive refuses the run by name
+`IOUtils!IOEnv` or `IOUtils!Deserialize` is refused with a message that names
+the operator and what it does, such as "IOUtils!IOEnv reads environment
+variables, which Core does not support"; with the grant, dive refuses the run
 ("external inputs ... are not implemented on Core", exit 3) before any host
 operation. `dive validate-trace --inputs RUN.json` still replays the
 `external_inputs` records of an existing report offline, with exact

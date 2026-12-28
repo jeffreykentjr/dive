@@ -76,7 +76,11 @@ fn assert_env_refusal((code, report): (Option<i32>, serde_json::Value)) {
     assert_eq!(code, Some(3), "{report}");
     assert_eq!(report["verdict"], "unsupported", "{report}");
     let message = report["message"].as_str().expect("refusal");
-    assert!(message.contains("--allow-io=env"), "{report}");
+    assert!(
+        message.contains("IOUtils!IOEnv reads environment variables, which Core does not support"),
+        "{report}"
+    );
+    assert!(!message.contains("--allow-io"), "{report}");
 }
 
 #[test]
@@ -93,7 +97,7 @@ fn compatibility_order_keeps_an_unreachable_environment_read_refused() {
 }
 
 #[test]
-fn a_reachable_environment_read_still_needs_the_grant() {
+fn a_reachable_environment_read_is_refused_with_and_without_a_grant() {
     let defs = format!("{READ}\nUses == x \\in BF \\cup 0..2");
     let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Uses\n";
     for tlc in [false, true] {
