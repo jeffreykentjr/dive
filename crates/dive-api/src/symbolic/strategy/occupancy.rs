@@ -22,7 +22,7 @@ use dive_symbolic::{
     Error, InputFormat, Json, Mode, Row, Status, StopReason, SymbolicInput, formats, pyjson,
 };
 
-use super::super::budget;
+use super::super::budget::{self, Output};
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
 use super::super::{Applies, ExportError, files, finite, read_and_bind, validate};
 use super::symbolic::{os_error, python_path};
@@ -59,10 +59,7 @@ const MAX_ORBITS: u64 = 1_000_000;
 const WITNESS_BYTES: usize = 16 << 20;
 
 /// Runs the strategy, delivering its row.
-pub(in crate::symbolic) fn run(
-    request: &CheckRequest,
-    rows: &mut dyn FnMut(&Row),
-) -> Result<Outcome, Error> {
+pub(in crate::symbolic) fn run(request: &CheckRequest, out: Output<'_>) -> Result<Outcome, Error> {
     let started = Instant::now();
     let watch = budget::limits(&request.budget)?;
     let result = on_engine_stack(|| check(request, &watch)).and_then(|result| result);
@@ -82,8 +79,7 @@ pub(in crate::symbolic) fn run(
         .insert("module", python_path(&revision.module))
         .insert("config", python_path(&revision.config))
         .seconds(started.elapsed().as_secs_f64());
-    rows(&row);
-    Ok(Outcome::Done(status))
+    Ok(out.answer(row, status))
 }
 
 /// The checked revision.

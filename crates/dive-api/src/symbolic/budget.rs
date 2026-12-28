@@ -9,6 +9,10 @@
 //! joins a cooperative worker and discards subsequent rows. A stalled
 //! worker cannot delay the caller indefinitely (see [`retire`]).
 //!
+//! A strategy marks its last row as the answer ([`Output::answer`]). The
+//! answer ends the check: a stop that comes while the strategy frees its
+//! diagrams only cuts that short.
+//!
 //! [`limits`] gives a strategy its engine limits: the cancel hook, which
 //! fires at the deadline or when the supervisor stops, and the share of
 //! `--max-memory` the decision diagrams may use, as a node budget and a
@@ -32,7 +36,7 @@ use dive_symbolic::limits::{DEFAULT_MEMORY_ESTIMATE, RECOMMENDED_STACK};
 use dive_symbolic::packed::search::{BITSET_EXHAUSTED, MEMORY_EXHAUSTED};
 use dive_symbolic::{Error, Limits, Row, StopReason};
 
-use super::request::{Budget, CheckRequest};
+use super::request::{Budget, CheckRequest, Outcome, Status};
 
 /// The stop reason of a deadline, as the Python worker words it.
 pub(super) const TIME_LIMIT: &str = "time limit";
@@ -200,10 +204,45 @@ pub(super) fn bounded(max_memory: Option<u64>) -> Option<u64> {
     max_memory.filter(|bytes| *bytes != u64::MAX)
 }
 
+/// A row on its way to the caller.
+enum Event {
+    /// A finished row that others may follow.
+    Row(Row),
+    /// The last row, and the status of the check.
+    Answer(Row, Status),
+}
+
+/// Where a strategy delivers its rows.
+#[derive(Clone, Copy)]
+pub(super) struct Output<'a>(&'a (dyn Fn(Event) + Sync));
+
+impl Output<'_> {
+    /// Delivers a row that others may follow.
+    pub(super) fn row(&self, row: Row) {
+        (self.0)(Event::Row(row));
+    }
+
+    /// Delivers the last row of a check that ends with `status`, and returns
+    /// that outcome. Nothing may be reported after it.
+    pub(super) fn answer(&self, row: Row, status: Status) -> Outcome {
+        (self.0)(Event::Answer(row, status));
+        Outcome::Done(status)
+    }
+}
+
+/// How a job that no stop ended has ended.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Ended<T> {
+    /// Its last row is delivered.
+    Answered(Status),
+    /// It returned a value without giving an answer.
+    Returned(T),
+}
+
 /// What the check's thread sends the supervisor.
 enum Message<T> {
-    /// A finished row.
-    Row(Row),
+    /// A row.
+    Event(Event),
     /// The end of the check.
     Done(Result<T, Error>),
 }
@@ -264,7 +303,8 @@ pub(super) fn default_memory() -> Option<u64> {
 /// stop wins: an interrupt (`interrupted`), the deadline (`time limit`) or
 /// memory (`memory exhausted`). The budget is looked at before each row is
 /// delivered, so no row made after the stop is printed, and a check whose
-/// budget is already spent stops before it reads its files.
+/// budget is already spent stops before it reads its files. Once an
+/// answer is delivered, no later stop or error replaces it.
 ///
 /// # Errors
 ///
@@ -273,16 +313,16 @@ pub(super) fn supervise<T: Send + 'static>(
     request: &CheckRequest,
     rows: &mut dyn FnMut(&Row),
     report: Option<&mut dyn FnMut(&str)>,
-    run: impl FnOnce(&CheckRequest, &mut dyn FnMut(&Row)) -> Result<T, Error> + Send + 'static,
-) -> Result<T, Error> {
+    run: impl FnOnce(&CheckRequest, Output<'_>) -> Result<T, Error> + Send + 'static,
+) -> Result<Ended<T>, Error> {
     let mut budget = request.budget.clone();
     let stage = super::files::TraceStage::default();
     budget.trace_stage = stage.clone();
     let result = supervise_job(budget, rows, report, || {
         let mut request = request.clone();
-        Ok(move |budget, rows: &mut dyn FnMut(&Row)| {
+        Ok(move |budget, out: Output<'_>| {
             request.budget = budget;
-            run(&request, rows)
+            run(&request, out)
         })
     });
     if result.is_err() {
@@ -298,9 +338,9 @@ pub(super) fn supervise_job<T: Send + 'static, F>(
     rows: &mut dyn FnMut(&Row),
     mut report: Option<&mut dyn FnMut(&str)>,
     prepare: impl FnOnce() -> Result<F, Error>,
-) -> Result<T, Error>
+) -> Result<Ended<T>, Error>
 where
-    F: FnOnce(Budget, &mut dyn FnMut(&Row)) -> Result<T, Error> + Send + 'static,
+    F: FnOnce(Budget, Output<'_>) -> Result<T, Error> + Send + 'static,
 {
     let started = Instant::now();
     budget.max_memory = budget.max_memory.or_else(default_memory);
@@ -327,10 +367,10 @@ where
         .name("dive-symbolic-check".to_owned())
         .stack_size(RECOMMENDED_STACK)
         .spawn(move || {
-            let mut deliver = |row: &Row| {
-                let _ = sender.send(Message::Row(row.clone()));
+            let deliver = |event| {
+                let _ = sender.send(Message::Event(event));
             };
-            let result = run(budget, &mut deliver);
+            let result = run(budget, Output(&deliver));
             let _ = sender.send(Message::Done(result));
         })
         .map_err(|_| Error::Stopped(StopReason::Budget(NO_THREAD.to_owned())))?;
@@ -364,14 +404,31 @@ where
             }
         }
         match message {
-            Ok(Message::Row(row)) => rows(&row),
-            Ok(Message::Done(result)) => return result,
+            Ok(Message::Event(Event::Row(row))) => rows(&row),
+            Ok(Message::Event(Event::Answer(row, status))) => {
+                rows(&row);
+                release(&receiver, &monitor);
+                stop.store(true, Ordering::Relaxed);
+                retire(worker);
+                return Ok(Ended::Answered(status));
+            }
+            Ok(Message::Done(result)) => return result.map(Ended::Returned),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
                 return Err(Error::Bug("the check thread panicked".to_owned()));
             }
         }
     }
+}
+
+/// Waits for an answered check to free what it holds, for as long as its
+/// budget lasts.
+fn release<T>(receiver: &mpsc::Receiver<Message<T>>, monitor: &Monitor) {
+    while matches!(
+        receiver.recv_timeout(POLL),
+        Err(RecvTimeoutError::Timeout) | Ok(Message::Event(_))
+    ) && monitor.check().is_ok()
+    {}
 }
 
 fn due(elapsed: Duration, reported: Duration) -> bool {
@@ -419,7 +476,7 @@ mod tests {
     use dive_symbolic::{Error, Row, StopReason};
 
     use super::super::request::{Budget, CheckRequest, Outcome, Status, Strategy};
-    use super::{limits, supervise};
+    use super::{Ended, Output, limits, supervise};
 
     #[test]
     fn progress_uses_the_elapsed_interval_and_only_observed_metrics() {
@@ -544,13 +601,10 @@ mod tests {
     }
 
     #[allow(clippy::unnecessary_wraps, reason = "a strategy's signature")]
-    fn rows_then_wait(
-        request: &CheckRequest,
-        rows: &mut dyn FnMut(&Row),
-    ) -> Result<Outcome, Error> {
+    fn rows_then_wait(request: &CheckRequest, out: Output<'_>) -> Result<Outcome, Error> {
         let mut row = Row::default();
         row.insert("verdict", "partial");
-        rows(&row);
+        out.row(row);
         while !request
             .budget
             .cancel
@@ -562,19 +616,60 @@ mod tests {
         // Simulate cleanup after noticing cancellation. A worker that
         // was simply detached would still hold its request on return.
         std::thread::sleep(Duration::from_millis(10));
-        rows(&Row::default());
+        out.row(Row::default());
         Ok(Outcome::Done(Status::Success))
     }
 
     #[allow(clippy::unnecessary_wraps, reason = "a strategy's signature")]
-    fn finished(_: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outcome, Error> {
+    fn finished(_: &CheckRequest, out: Output<'_>) -> Result<Outcome, Error> {
         let mut row = Row::default();
         row.insert("verdict", "success");
-        rows(&row);
-        Ok(Outcome::Done(Status::Success))
+        Ok(out.answer(row, Status::Success))
     }
 
-    fn never(_: &CheckRequest, _: &mut dyn FnMut(&Row)) -> Result<Outcome, Error> {
+    /// Answers, holds on until the supervisor signals a stop, and then does
+    /// everything that must not reach the caller.
+    fn answered_then_wait(request: &CheckRequest, out: Output<'_>) -> Result<Outcome, Error> {
+        finished(request, out)?;
+        while !request
+            .budget
+            .cancel
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+        {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        out.row(Row::default());
+        Err(Error::Bug("the clean-up failed".to_owned()))
+    }
+
+    /// The caller raises the flag while it takes the answer, so the stop
+    /// always falls between the answer and the end of the worker.
+    #[test]
+    fn a_stop_after_the_answer_changes_nothing() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let checked = request(Budget {
+            cancel: Some(Arc::clone(&flag)),
+            ..Budget::default()
+        });
+        for run in [finished, answered_then_wait] {
+            flag.store(false, Ordering::Relaxed);
+            let mut printed = Vec::new();
+            let result = supervise(
+                &checked,
+                &mut |row| {
+                    printed.extend(row.dumps());
+                    flag.store(true, Ordering::Relaxed);
+                },
+                None,
+                run,
+            );
+            assert_eq!(result, Ok(Ended::Answered(Status::Success)));
+            assert_eq!(printed, [r#"{"verdict": "success"}"#]);
+        }
+    }
+
+    fn never(_: &CheckRequest, _: Output<'_>) -> Result<Outcome, Error> {
         Err(Error::Bug("the check ran".to_owned()))
     }
 
@@ -669,19 +764,18 @@ mod tests {
             None,
             finished,
         );
-        assert_eq!(result, Ok(Outcome::Done(Status::Success)));
+        assert_eq!(result, Ok(Ended::Answered(Status::Success)));
         assert_eq!(printed, [r#"{"verdict": "success"}"#]);
     }
 
     #[allow(clippy::unnecessary_wraps, reason = "a strategy's signature")]
-    fn memory(request: &CheckRequest, rows: &mut dyn FnMut(&Row)) -> Result<Outcome, Error> {
+    fn memory(request: &CheckRequest, out: Output<'_>) -> Result<Outcome, Error> {
         let mut row = Row::default();
         match request.budget.max_memory {
             Some(bytes) => row.insert("max_memory", bytes),
             None => row.insert("max_memory", "none"),
         };
-        rows(&row);
-        Ok(Outcome::Done(Status::Success))
+        Ok(out.answer(row, Status::Success))
     }
 
     fn budget_seen(strategy: Strategy, max_memory: Option<u64>) -> Vec<String> {

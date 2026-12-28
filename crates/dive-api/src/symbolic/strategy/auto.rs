@@ -9,16 +9,13 @@ use dive_symbolic::select::{self, Admitted, Bits};
 use dive_symbolic::witness::Trace;
 use dive_symbolic::{Error, Row, Status, StopReason, formats, search, whole};
 
-use super::super::budget::{self, Watch};
+use super::super::budget::{self, Output, Watch};
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
 use super::super::validate;
 use super::symbolic::{FRONTEND, python_path};
 
 /// Runs the single fresh exhaustive check selected by `auto`.
-pub(in crate::symbolic) fn run(
-    request: &CheckRequest,
-    rows: &mut dyn FnMut(&Row),
-) -> Result<Outcome, Error> {
+pub(in crate::symbolic) fn run(request: &CheckRequest, out: Output<'_>) -> Result<Outcome, Error> {
     let Strategy::Auto { workers } = request.strategy else {
         return Err(Error::Bug("expected an auto check".to_owned()));
     };
@@ -57,8 +54,7 @@ pub(in crate::symbolic) fn run(
         .insert("module", python_path(&revision.module))
         .insert("config", python_path(&revision.config))
         .seconds(started.elapsed().as_secs_f64());
-    rows(&row);
-    Ok(Outcome::Done(status))
+    Ok(out.answer(row, status))
 }
 
 /// Why Core answers instead of a finite strategy that ended in `error`: a

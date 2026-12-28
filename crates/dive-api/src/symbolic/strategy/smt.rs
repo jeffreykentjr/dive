@@ -17,16 +17,13 @@ use dive_symbolic::witness::Trace;
 use dive_symbolic::{Error, Json, Row, Status, pyjson};
 
 use self::solver::{RESOURCE_LIMIT, Solver};
-use super::super::budget;
+use super::super::budget::{self, Output};
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
 use super::super::{ExportError, files, smt_input, validate};
 
 const INCONCLUSIVE: &str = "inconclusive";
 
-pub(in crate::symbolic) fn run(
-    request: &CheckRequest,
-    rows: &mut dyn FnMut(&Row),
-) -> Result<Outcome, Error> {
+pub(in crate::symbolic) fn run(request: &CheckRequest, out: Output<'_>) -> Result<Outcome, Error> {
     let Strategy::Smt { bound, solver } = &request.strategy else {
         return Err(Error::Bug(
             "the smt strategy ran another strategy".to_owned(),
@@ -35,8 +32,7 @@ pub(in crate::symbolic) fn run(
     let solver = solver.clone().map_or(Solver::Sail, Solver::Direct);
     let (row, status) =
         on_engine_stack(move || check(request, *bound, &solver)).and_then(|result| result)?;
-    rows(&row);
-    Ok(Outcome::Done(status))
+    Ok(out.answer(row, status))
 }
 
 fn check(

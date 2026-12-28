@@ -3,7 +3,8 @@
 //!
 //! A model that outgrows a small memory budget ends `stopped` with no
 //! counts; a large budget changes nothing; a spent time limit stops before
-//! the files are read; an interrupt keeps the rows printed before it; and a
+//! the files are read; an interrupt keeps the rows printed before it, and
+//! after the last of them changes nothing; and a
 //! cancel hook that fires at each of the engine's polls in turn, through
 //! binding, search and the witness, always ends in a clean stop. The last
 //! replaces `test_compiled.py`'s fake-compiler phases, which have no
@@ -15,7 +16,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use dive_api::symbolic::{
-    self, CheckRequest, InputFormat, Mode, Outcome, ProofKey, Revision, Row, Status, Strategy,
+    self, CheckRequest, InputFormat, Mode, Outcome, PathReceipt, ProofKey, Revision, Row, Status,
+    Strategy,
 };
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::{Error, Limits, Options, Session, StopReason};
@@ -222,6 +224,146 @@ fn an_interrupt_keeps_the_rows_printed_before_it() -> Checked {
         stopped,
         r#"{"verdict": "stopped", "reason": "interrupted", "format": "dive-symbolic-terminal-report-v1", "profile": "dive"}"#
     );
+    Ok(())
+}
+
+const COUNTER: &str = r"---- MODULE Counter ----
+EXTENDS Integers
+CONSTANT N
+VARIABLE x
+TypeOK == x \in 0..3
+Low == x < N
+Init == x = 0
+Next == x < 3 /\ x' = x + 1
+Spec == Init /\ [][Next]_x
+Reaches == <>(x = 3)
+====
+";
+
+/// The outcome and rows of `request` with an interrupt that arrives as its
+/// row number `at` is delivered; `at` 0 is before the check starts.
+fn interrupted(
+    request: &CheckRequest,
+    at: usize,
+) -> Result<(Outcome, Vec<serde_json::Value>), Box<dyn std::error::Error>> {
+    let mut request = request.clone();
+    let flag = Arc::new(AtomicBool::new(at == 0));
+    request.budget.cancel = Some(Arc::clone(&flag));
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row: &Row| {
+        rows.extend(row.dumps());
+        flag.store(rows.len() == at, Ordering::Relaxed);
+    })?;
+    let verdicts = untimed(&rows)
+        .iter()
+        .map(|row| row["verdict"].clone())
+        .collect();
+    Ok((outcome, verdicts))
+}
+
+/// Every way to run a symbolic check, on a counter.
+fn counters(folder: &Path) -> std::io::Result<Vec<(&'static str, CheckRequest)>> {
+    let module = folder.join("Counter.tla");
+    std::fs::write(&module, COUNTER)?;
+    let safety = "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\nINVARIANT TypeOK\n";
+    for (name, text) in [
+        ("safe", format!("CONSTANT N = 4\n{safety}INVARIANT Low\n")),
+        ("bad", format!("CONSTANT N = 2\n{safety}INVARIANT Low\n")),
+        (
+            "live",
+            "CONSTANT N = 4\nSPECIFICATION Spec\nCHECK_DEADLOCK FALSE\nINVARIANT TypeOK\nPROPERTY Reaches\n"
+                .to_owned(),
+        ),
+        ("constant", "CONSTANT N = 4\n".to_owned()),
+    ] {
+        std::fs::write(folder.join(format!("{name}.cfg")), text)?;
+    }
+    let request = |config: &str, strategy| {
+        let mut request = CheckRequest::new(
+            module.clone(),
+            folder.join(format!("{config}.cfg")),
+            strategy,
+        );
+        request.proof_key = ProofKey::None;
+        if request.strategy == Strategy::Symbolic {
+            request.type_invariant = Some("TypeOK".to_owned());
+        }
+        request
+    };
+    let path = |bounds: &[u32], k_induction| {
+        Strategy::symbolic_path(bounds.to_vec(), k_induction, PathReceipt::default())
+    };
+    let mut all = vec![
+        ("path", request("safe", path(&[1, 2, 5], None))),
+        ("path violation", request("bad", path(&[1, 5], None))),
+        ("path lasso", request("live", path(&[1, 5], None))),
+        ("k-induction", request("safe", path(&[1], Some(1)))),
+        ("symbolic", request("safe", Strategy::Symbolic)),
+        ("symbolic violation", request("bad", Strategy::Symbolic)),
+        ("symbolic lasso", request("live", Strategy::Symbolic)),
+        ("compiled", request("safe", Strategy::compiled(1))),
+        ("compiled violation", request("bad", Strategy::compiled(1))),
+        ("auto", request("safe", Strategy::auto(1))),
+        ("occupancy", request("safe", Strategy::occupancy(None))),
+        (
+            "finite induction",
+            request("safe", Strategy::FiniteInduction),
+        ),
+        ("constant", request("constant", Strategy::Symbolic)),
+    ];
+    for (name, config) in [("proof", "safe"), ("proof violation", "bad")] {
+        let mut proof = request(config, Strategy::Symbolic);
+        proof.mode = Mode::PropertyProof {
+            property: "Low".to_owned(),
+        };
+        all.push((name, proof));
+    }
+    let mut inductive = request("safe", Strategy::Symbolic);
+    inductive.mode = Mode::ProveInductive;
+    all.push(("inductive", inductive));
+    let mut refined = request("safe", Strategy::Symbolic);
+    refined.refine_domains = true;
+    all.push(("refined", refined));
+    let mut named = request("safe", Strategy::Symbolic);
+    named.mode = Mode::ProveInductive;
+    named.induction_names = Some(("TypeOK".to_owned(), "Low".to_owned()));
+    all.push(("named induction", named));
+    for (name, config) in [("recheck", "safe"), ("recheck violation", "bad")] {
+        let mut recheck = request("safe", Strategy::Symbolic);
+        recheck.revisions.push(Revision::new(
+            module.clone(),
+            folder.join(format!("{config}.cfg")),
+        ));
+        all.push((name, recheck));
+    }
+    Ok(all)
+}
+
+#[test]
+fn an_interrupt_after_the_last_row_keeps_the_answer() -> Checked {
+    let folder = kvs("answered")?;
+    for (name, request) in counters(&folder.0)? {
+        let (outcome, verdicts) = interrupted(&request, usize::MAX)?;
+        let rows = verdicts.len();
+        assert_eq!(
+            rows,
+            1 + usize::from(name.starts_with("recheck")),
+            "{name}: {verdicts:?}"
+        );
+        assert_ne!(outcome, Outcome::Done(Status::Error), "{name}");
+        assert_ne!(outcome, Outcome::Done(Status::Stopped), "{name}");
+        assert_eq!(
+            interrupted(&request, rows)?,
+            (outcome, verdicts.clone()),
+            "{name}"
+        );
+        // Before the last row, the check still stops.
+        let (outcome, stopped) = interrupted(&request, rows - 1)?;
+        assert_eq!(outcome, Outcome::Done(Status::Stopped), "{name}");
+        assert_eq!(stopped.len(), rows, "{name}: {stopped:?}");
+        assert_eq!(stopped[..rows - 1], verdicts[..rows - 1], "{name}");
+        assert_eq!(stopped[rows - 1], "stopped", "{name}");
+    }
     Ok(())
 }
 

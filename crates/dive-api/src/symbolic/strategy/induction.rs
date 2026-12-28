@@ -1,6 +1,6 @@
 //! A failed proof is a diagnostic. Its candidate state need not be reachable.
 
-use super::super::budget;
+use super::super::budget::{self, Output};
 use super::super::request::{CheckRequest, Outcome, Revision};
 use super::super::{export, profile_options, search_options, validate};
 use crate::trace::{SpecModel, TraceDoc, TraceOptions};
@@ -10,13 +10,9 @@ use dive_symbolic::named::{self, Failure, Obligation, Question};
 use dive_symbolic::{Error, InputFormat, Json, Profile, Row, Status};
 use dive_trace::induction::{self, Configured, Failure as Claim};
 
-pub(in crate::symbolic) fn run(
-    request: &CheckRequest,
-    rows: &mut dyn FnMut(&Row),
-) -> Result<Outcome, Error> {
+pub(in crate::symbolic) fn run(request: &CheckRequest, out: Output<'_>) -> Result<Outcome, Error> {
     let (status, row) = on_engine_stack(move || check(request)).and_then(|r| r)?;
-    rows(&row);
-    Ok(Outcome::Done(status))
+    Ok(out.answer(row, status))
 }
 
 // Bind a selected source invariant through the usual role checker. Keep
