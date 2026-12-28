@@ -11,13 +11,13 @@ use dive_runtime::CheckOptions;
 /// `x` cycles through 0, 1, 2 and 3.
 fn check(body: &str, exit: u8) {
     let source = format!(
-        "---- MODULE M ----\nEXTENDS Integers, Sequences\nVARIABLE x\n\
+        "---- MODULE M ----\nEXTENDS Integers, Sequences\nCONSTANT N\nVARIABLE x\n\
          ---- MODULE Abs ----\nEXTENDS Integers\nCONSTANT K\nVARIABLE y\nBox == [](y < K)\n\
          All == \\A i \\in 1..2 : [](y < i + K)\n====\n\
          J(k) == INSTANCE Abs WITH y <- x, K <- k\n\
          Init == x = 0\nNext == x' = (x + 1) % 4\nSpec == Init /\\ [][Next]_x\n{body}\n====\n"
     );
-    let cfg = "SPECIFICATION Spec\nPROPERTY P\nCHECK_DEADLOCK FALSE\n";
+    let cfg = "CONSTANT N = 2\nSPECIFICATION Spec\nPROPERTY P\nCHECK_DEADLOCK FALSE\n";
     for options in [CheckOptions::dive(0), CheckOptions::tlc(0, 0)] {
         for workers in [1, 4] {
             let options = CheckOptions {
@@ -31,7 +31,8 @@ fn check(body: &str, exit: u8) {
                 exit,
                 "{body}: {json}"
             );
-            if exit != 0 {
+            // TLC reports a property without checks before the search.
+            if !matches!(exit, 0 | 77) {
                 assert_eq!(
                     json["counterexample"]["validation"], "valid",
                     "{body}: {json}"
@@ -100,4 +101,46 @@ fn instances() {
     check("P == J(2)!All", 12);
     check("P == \\A i \\in 4..5 : J(i)!Box", 0);
     check("P == \\A i \\in 3..5 : J(i)!Box", 12);
+}
+
+/// The set may be empty or depend on a constant, and any copy may fail.
+#[test]
+fn sets() {
+    check("P == \\A i \\in {} : [](x < i)", 77);
+    check("P == \\A i \\in {} : x < i", 77);
+    check("P == \\A i \\in 1..N : [](x < i + 3)", 0);
+    check("P == \\A i \\in 1..N : [](x < 5 - i)", 12);
+    check(
+        "P == \\A i \\in 1..N : \\A j \\in i..N : [](x < i + j + 2)",
+        0,
+    );
+    check(
+        "P == \\A i \\in 1..N : \\A j \\in i..N : [](x < 7 - i - j)",
+        12,
+    );
+    // Only the last copy is ever false.
+    check("P == \\A i \\in 1..3 : [](x # 6 - i)", 12);
+    check("P == \\A i \\in 1..3 : [][x' # 6 - i]_x", 13);
+}
+
+/// The copies are checked in the order of the set: at `x = 1` one is false
+/// and the other has no value, and the first of them decides.
+#[test]
+fn a_copy_without_a_value() {
+    check(
+        "P == \\A i \\in 1..2 : [](x = 0 \\/ (i = 2 /\\ 1 \\div 0 = 1))",
+        12,
+    );
+    check(
+        "P == \\A i \\in 1..2 : [](x = 0 \\/ (i = 1 /\\ 1 \\div 0 = 1))",
+        76,
+    );
+    check(
+        "P == \\A i \\in 1..2 : [][x = 0 \\/ (i = 2 /\\ 1 \\div 0 = 1)]_x",
+        13,
+    );
+    check(
+        "P == \\A i \\in 1..2 : [][x = 0 \\/ (i = 1 /\\ 1 \\div 0 = 1)]_x",
+        255,
+    );
 }
