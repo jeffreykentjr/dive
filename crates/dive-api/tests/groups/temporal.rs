@@ -71,6 +71,8 @@ mod temporal_forwarding;
 mod temporal_next_certification;
 #[path = "../temporal_operators.rs"]
 mod temporal_operators;
+#[path = "../temporal_refusal_reasons.rs"]
+mod temporal_refusal_reasons;
 #[path = "../temporal_row_demand.rs"]
 mod temporal_row_demand;
 #[path = "../temporal_startup.rs"]

@@ -226,7 +226,10 @@ fn unsupported_planning_never_executes_effects_or_guesses_a_scope() {
     assert_eq!(error.ec().code(), 2215);
     assert!(source.origin.begin.0 > 0);
     assert_eq!(error.origin(), Some(source.expr));
-    assert_eq!(source.location, model.evaluator.location(source.expr));
+    assert_eq!(
+        source.location,
+        "line 17, col 10 to line 17, col 10 of module Refusal"
+    );
     assert_eq!(
         error.message(),
         "TLC expected a boolean value, but did not find one.\n1"

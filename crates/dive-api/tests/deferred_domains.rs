@@ -145,11 +145,7 @@ fn startup_fixed_recursive_domains_plan_and_never_claim_unvalidated_words() {
                 );
             } else {
                 let stop = result.expect_err("an unvalidated word is not a violation");
-                refused::assert_refused(
-                    &stop.json(),
-                    stop.exit_code(),
-                    refused::TEMPORAL_VALIDATION_FAILURE_REPORT,
-                );
+                refused::assert_refused(&stop.json(), stop.exit_code(), refused::UNCONFIRMED_WORD);
             }
         }
     }

@@ -55,13 +55,12 @@ pub const TEMPORAL_SPILLED_STORE: &str =
     "spilled or reclaimed native temporal storage under the core engine";
 /// A configured `POSTCONDITION`.
 pub const POSTCONDITION: &str = "POSTCONDITION (M0 core engine)";
-/// A temporal validation failure (an error while checking temporal
-/// properties at start-up) whose report Core does not build.
-pub const TEMPORAL_VALIDATION_FAILURE_REPORT: &str =
-    "a temporal validation failure (core): its report is not implemented";
-/// A temporal failure whose report Core does not build.
-pub const TEMPORAL_FAILURE_REPORT: &str =
-    "a temporal failure (core): its report is not implemented";
+/// A temporal counterexample the independent validator did not accept.
+pub const UNCONFIRMED_WORD: &str =
+    "the search found a temporal counterexample that independent replay could not confirm: ";
+/// The comparison that several pinned models stop at.
+pub const RECORD_WITH_TUPLE: &str =
+    "Attempted to check equality of record:\n[a |-> 0]\nwith non-record\n<<0, 0>>";
 /// An evaluation error whose TLC context Core does not reproduce.
 pub const UNREPRODUCED_ERROR: &str =
     "an evaluation error that independent validation does not reproduce";

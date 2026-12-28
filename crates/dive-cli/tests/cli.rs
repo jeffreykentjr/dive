@@ -979,7 +979,7 @@ fn numeric_temporal_operand_is_a_named_core_refusal() {
         assert_eq!(report["verdict"], "unsupported");
         assert_eq!(
             report["message"],
-            "a temporal validation failure (core): its report is not implemented on Core"
+            "DIVE-L0023 at line 5, col 10 to line 5, col 10 of module BadTemporal: TLC_EXPECTED_VALUE (2215): TLC expected a boolean value, but did not find one.\n1"
         );
         assert!(report["tlc"].is_null());
         assert!(report["statistics"].is_null());
@@ -1089,10 +1089,8 @@ fn final_temporal_mode_preserves_safety_stops_and_refuses_incomplete_options() {
     assert_eq!(rejected["verdict"], "unsupported");
     assert!(rejected["counterexample"].is_null());
     assert!(rejected["statistics"].is_null());
-    assert_eq!(
-        rejected["message"],
-        "a temporal validation failure (core): its report is not implemented on Core"
-    );
+    let message = rejected["message"].to_string();
+    assert!(message.contains("the recursive operator `T`"), "{rejected}");
 }
 
 #[test]

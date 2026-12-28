@@ -33,10 +33,50 @@ pub(crate) type Route = Option<(
     dive_explore::storage::InitialStates,
 )>;
 
-/// The refusal of a temporal validation failure, whose report Core does not
-/// build (TLC's start-up and planning errors among them).
-pub(crate) const VALIDATION_FAILURE: &str =
-    "a temporal validation failure (core): its report is not implemented on Core";
+/// The refusal of a start-up tautology on a route that does not report it.
+pub(crate) const STARTUP_TAUTOLOGY: &str =
+    "temporal properties that hold for every behavior (TLC error 2253) on this route (core)";
+
+/// What a temporal analysis that Core does not report as an error or a
+/// verdict could not do: the reason the analysis gave, with its source
+/// position when it has one.
+fn unreported(error: &dive_liveness::analyze::AnalysisError) -> String {
+    use dive_liveness::analyze::AnalysisError;
+    match error {
+        AnalysisError::StartupTautology { .. } => STARTUP_TAUTOLOGY.into(),
+        AnalysisError::Exploration(result) => match &result.verdict {
+            Verdict::Unsupported { feature } => feature.clone(),
+            _ => error.to_string(),
+        },
+        _ => error.to_string(),
+    }
+}
+
+/// [`unreported`] for a failure of the whole temporal check. A word that
+/// independent validation did not accept is never a verdict.
+fn unconfirmed(error: &crate::temporal::Error) -> String {
+    use crate::temporal::Error;
+    use dive_trace::Validation;
+    match error {
+        Error::Analysis(error) => unreported(error),
+        Error::NativeValidation { report, .. }
+        | Error::Validation { report, .. }
+        | Error::PrefixValidation { report, .. }
+        | Error::EndpointValidation { report } => {
+            let found = "the search found a temporal counterexample that independent replay";
+            match &report.validation {
+                Validation::Unsupported(reason) => format!("{found} could not confirm: {reason}"),
+                Validation::Invalid(failure) => format!(
+                    "{found} rejected at its {} check: {}",
+                    failure.check.name(),
+                    failure.detail
+                ),
+                _ => error.to_string(),
+            }
+        }
+        _ => error.to_string(),
+    }
+}
 
 fn refused(feature: impl Into<String>, options: &CheckOptions, ir: &Ir) -> CoreOutcome {
     CoreOutcome::Checked(Box::new(crate::core_engine::result(
@@ -1077,17 +1117,13 @@ fn check_configured_inner(
     {
         return refused(format!("{} (core)", state.cause().message()), options, ir);
     }
-    if analysis.as_ref().is_err_and(|failure| {
-        !report_analysis_error(
+    if let Err(failure) = &analysis
+        && !report_analysis_error(
             &failure.failure.failure().error,
             failure.failure.state_evaluation(),
         )
-    }) {
-        return refused(
-            "a temporal failure (core): its report is not implemented on Core",
-            options,
-            ir,
-        );
+    {
+        return refused(unreported(&failure.failure.failure().error), options, ir);
     }
     // Analysis owns only the selected converted word and sealed facts now.
     // Release the native capture/store before fresh independent rebinding.
@@ -1518,18 +1554,7 @@ fn report_outcome(
         {
             CoreOutcome::TemporalFailure(Box::new(failure))
         }
-        Err(failure) => match failure.error() {
-            crate::temporal::Error::Analysis(dive_liveness::analyze::AnalysisError::Planning(
-                planning @ dive_liveness::plan::PlanningError::Formula {
-                    error: dive_liveness::formula::FormulaError::Limit(_),
-                    ..
-                },
-            )) => refused(planning.to_string(), options, ir),
-            crate::temporal::Error::Analysis(dive_liveness::analyze::AnalysisError::Tableau(
-                limit @ dive_liveness::formula::FormulaError::Limit(_),
-            )) => refused(limit.to_string(), options, ir),
-            _ => refused(VALIDATION_FAILURE, options, ir),
-        },
+        Err(failure) => refused(unconfirmed(failure.error()), options, ir),
     }
 }
 

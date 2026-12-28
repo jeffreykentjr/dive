@@ -82,7 +82,7 @@ fn required_action_error_is_general255_while_state_and_selected_function_succeed
                 refused::assert_refused(
                     &report.to_json(),
                     report.exit_code(),
-                    refused::TEMPORAL_FAILURE_REPORT,
+                    refused::RECORD_WITH_TUPLE,
                 );
                 continue;
             }
@@ -104,11 +104,7 @@ fn residual_state_error_remains_validation_refusal_without_a_false_word() -> Tes
     let spec = Spec::new("Next", "EventuallyEqual", "")?;
     let report = core_ordinary(spec.request(true, refused::Mode::FinalShort))?;
     let value = report.to_json();
-    refused::assert_refused(
-        &value,
-        report.exit_code(),
-        refused::TEMPORAL_VALIDATION_FAILURE_REPORT,
-    );
+    refused::assert_refused(&value, report.exit_code(), refused::UNCONFIRMED_WORD);
     assert!(value["tlc"].is_null());
     assert!(value["counterexample"].is_null());
     Ok(())
@@ -126,7 +122,7 @@ fn state_nonboolean_and_uncertain_multi_property_errors_are_not_verified_tlc_err
         let cause = if property == "NonBoolean" {
             "liveness atom for NonBoolean"
         } else {
-            refused::TEMPORAL_FAILURE_REPORT
+            refused::RECORD_WITH_TUPLE
         };
         refused::assert_refused(&value, report.exit_code(), cause);
         assert_eq!(report.exit_code_for(ExitConvention::Tlc), 3);
@@ -157,7 +153,7 @@ fn eliminated_false_action_candidate_still_refuses_attribution_without_a_word() 
         assert_eq!(report.exit_code_for(ExitConvention::Tlc), 3);
         assert!(value["tlc"].is_null());
         assert!(value["counterexample"].is_null());
-        refused::assert_refused(&value, report.exit_code(), refused::TEMPORAL_FAILURE_REPORT);
+        refused::assert_refused(&value, report.exit_code(), refused::RECORD_WITH_TUPLE);
     }
     Ok(())
 }

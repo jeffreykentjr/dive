@@ -54,7 +54,11 @@ fn complete_primary_selection_preserves_counts_truth_and_fresh_replay() {
                 refused::assert_refused(
                     &json,
                     report.exit_code(),
-                    refused::TEMPORAL_VALIDATION_FAILURE_REPORT,
+                    if name == "configured_action_capture_holds" {
+                        "SelectSeq primed callback"
+                    } else {
+                        "TLC!Print, which has effects"
+                    },
                 );
                 continue;
             }

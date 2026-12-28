@@ -6,6 +6,7 @@ are in git history.
 ## Unreleased
 
 - `dive validate-trace --compat=tlc` refuses, by name, a violation that depends on `IsFiniteSet` of a set whose elements include a lazy set operation it cannot compare, as in `IsFiniteSet([Nat -> {F \cap F, F}])`. It called some true violations invalid.
+- A temporal check that Core refuses names what it refuses and where, such as `TLC!PrintT`, `TLC!TLCGet`, a recursive operator defined in a `LET` or from an `INSTANCE`, or action composition. When independent replay cannot confirm a temporal counterexample, the message says so and gives the reason. Core said only that the report of a temporal validation failure is not implemented.
 - Core runs a recursive `LET` definition that uses `ENABLED` on an argument its calls swap, on a captured `LET` value inside a recursive operator, or on an argument its caller changes, such as `S(n, a, b) == IF n = 0 THEN ENABLED (a /\ ~b) ELSE S(n - 1, b, a)`. It refused them.
 - `--prove-inductive` with `--strategy symbolic` or `smt` shows the state or step on which the induction fails, after independent replay. It named only the failed obligation. The state may be unreachable, and the verdict and exit code are unchanged.
 - `--run-dir` with `--max-error` writes files for every counterexample in the report. It wrote only the first one and did not say so.
