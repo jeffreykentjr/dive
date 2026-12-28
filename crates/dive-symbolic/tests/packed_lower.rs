@@ -8,7 +8,8 @@
 //! same modules, lower them with [`packed::lower`], render the program as
 //! the generator would and compare every field.
 //!
-//! The generator refused state constraints; the port lowers them.
+//! The generator refused state constraints and more than 8,192 decision nodes;
+//! the port lowers both, the second up to [`lower::NODE_LIMIT`].
 //!
 //! Three refusals cannot be reached through a document the bind accepts;
 //! they are checked on a bound model with its lanes or invariants altered.
@@ -398,6 +399,16 @@ fn every_model_lowers_as_the_python_generator_does() -> Outcome<()> {
                 if *expected == "wide compiled states require proved index symmetry" =>
             {
                 assert_eq!(program.membership_bits, 0, "{id}: rows");
+            }
+            // And programs past the generator's node limit.
+            (Ok(program), Some(expected))
+                if *expected == "generated decision DAG exceeds 8192 nodes" =>
+            {
+                assert!(
+                    (8193..=lower::NODE_LIMIT).contains(&program.decision_nodes),
+                    "{id}: {} nodes",
+                    program.decision_nodes
+                );
             }
             (Err(reason), Some(expected)) => assert_eq!(reason, *expected, "{id}"),
             (Ok(program), None) => {

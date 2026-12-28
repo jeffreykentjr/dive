@@ -1825,6 +1825,7 @@ the search up to that depth to rebuild the trace.
 | Inferred layout trials | 8 for property proofs, 256 for inferred search, and the longest path or induction bound plus 2 (minimum 8, maximum 256) for paths |
 | Finite induction API | 100,000 distinct candidate states, 100,000 distinct boundary states and 5,000,000 generated states including initial states |
 | Compiled layouts | 63 state bits |
+| Compiled actions and invariants | 512 actions and 65,536 decision nodes in all |
 | Compiled temporal checks | 2^32 pairs of a state and a tableau node, 1,048,576 decision nodes per property |
 | Counterexample of a compiled check | the states that fit in half of `--max-memory`, at about 2 KiB each and 1 KiB more per field of the layout; at most 1,000,000 for a temporal property |
 | Symmetry | Up to six model values per group |

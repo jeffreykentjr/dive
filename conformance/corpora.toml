@@ -1077,6 +1077,13 @@ path = "conformance/corpus/symbolic-quantifier-decided"
 license = "MIT"
 layout = "examples-manifest"
 
+# Compiled programs of more than 8,192 decision nodes.
+[[corpus]]
+id = "symbolic-compiled-nodes"
+path = "conformance/corpus/symbolic-compiled-nodes"
+license = "MIT"
+layout = "examples-manifest"
+
 # Reached evaluation errors and a skipped guard in finite searches.
 [[corpus]]
 id = "symbolic-reached-errors"

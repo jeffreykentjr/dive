@@ -34,7 +34,7 @@ pub const STATE_BIT_LIMIT: u32 = 63;
 
 /// The most decision nodes the generator emits, over all actions and
 /// invariants.
-pub const NODE_LIMIT: usize = 8192;
+pub const NODE_LIMIT: usize = 65_536;
 
 /// The most actions a program may have after lowering. See [`lower_weighted`].
 pub const ACTION_LIMIT: u64 = 512;
@@ -146,7 +146,7 @@ pub(crate) struct Lowering {
 }
 
 /// The refusal past [`NODE_LIMIT`].
-const TOO_MANY_NODES: &str = "generated decision DAG exceeds 8192 nodes";
+const TOO_MANY_NODES: &str = "generated decision DAG exceeds 65536 nodes";
 
 impl Lowering {
     /// A lowering of more predicates on the rows of `program`, with a node
@@ -501,7 +501,7 @@ pub fn lower_weighted(cx: &mut Cx<'_>) -> Result<WeightedProgram, Error> {
 /// The generator's refusals, in its order: `expected one to 63 state bits`,
 /// `too many symmetry lanes`,
 /// `unequal compiled symmetry lanes`, `generated worker exceeds 512 action
-/// witnesses`, `generated decision DAG exceeds 8192 nodes`, then on a
+/// witnesses`, `generated decision DAG exceeds 65536 nodes`, then on a
 /// 64-bit word with two symmetric lanes `wide compiled states require fixed
 /// fields and symmetry lanes narrower than 16 bits`, `asymmetric projected
 /// compiled ranks` and `exact dense orbit membership exceeds 8 GiB`. Or a
