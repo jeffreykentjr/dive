@@ -40,6 +40,7 @@ are in git history.
 - `--strategy symbolic`, `compiled` and `symbolic-path` read a part of a definition named by position or label, such as `Inv!1`, which they refused as `IR expression Selected`. Most parts that take values, such as `Op(1)!1` or `Op!(2)`, are still refused.
 - `--strategy symbolic-path` checks a `PROPERTY` of a configuration with `SYMMETRY`, on the states without the reduction. TLC can miss a violation there. It refused every such configuration.
 - The symbolic strategies accept a specification with temporal conjuncts other than `WF` and `SF`, such as `<>[][A]_v` or `c => WF_v(A)`, and check temporal properties under them. They refused such a specification.
+- The symbolic strategies read a primed predicate, such as `Safe'`, as a guard of an action. They refused it as `unsupported action guard: Prime`.
 - `--strategy symbolic` and `--strategy symbolic-path` check properties that name a step, such as `[]<><<Tick>>_hr`. They refused them.
 - `--strategy compiled` checks temporal properties under `WF` and `SF`, action properties `[][A]_v` and specifications used as properties. It refused every model with one of these.
 - The symbolic strategies check a specification used as a property when its `INSTANCE` binds a variable to an expression with a bound name, such as `pc <- [p \in Procs |-> Label(p)]`.
