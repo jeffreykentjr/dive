@@ -232,17 +232,26 @@ fn candidate_error_header(ec: &str, deciding: Option<u32>) -> Option<Ending> {
 }
 
 fn source_error_header(ec: &str, result: &OracleResult, reported: Option<&Ending>) -> bool {
-    ec == "GENERAL"
-        && result.verdict == crate::tlc::result::Verdict::OtherError
-        && result.verdict_code == Some(1000)
-        && result.exit_code == Some(255)
-        && result.error_class.as_deref() == Some("GENERAL")
-        && result.violated_property.is_none()
-        && matches!(reported, Some(Ending::Error { ec: Some(code) }) if code == "GENERAL")
+    ec == "GENERAL" && general_error_header(1000, ec, result, reported)
 }
 
-/// TLC ends with a temporal property's error on an initial state (1000) and
-/// also prints the state at which an invariant ended its enumeration of Init
+/// An error that ends the check with `code`, named `name`, and exit 255.
+fn general_error_header(
+    code: i32,
+    name: &str,
+    result: &OracleResult,
+    reported: Option<&Ending>,
+) -> bool {
+    result.verdict == crate::tlc::result::Verdict::OtherError
+        && result.verdict_code == Some(code)
+        && result.exit_code == Some(255)
+        && result.error_class.as_deref() == Some(name)
+        && result.violated_property.is_none()
+        && matches!(reported, Some(Ending::Error { ec: Some(class) }) if class == name)
+}
+
+/// TLC ends with a temporal property's error on an initial state (1000, or 2102
+/// when its evaluator raises the error itself) and also prints the state at which an invariant ended its enumeration of Init
 /// (2107). The word of such a result claims that violation: only where the
 /// oracle reports both, in the state it prints, and by the first configured
 /// invariant that fails there. TLC checks them in that order.
@@ -265,8 +274,12 @@ fn initial_violation_header(
         [state] => Some(spec.state_text(state)),
         _ => None,
     });
-    source_error_header("GENERAL", result, reported)
-        && golden.error_codes == [1000, 2107]
+    let error = match golden.error_codes.as_slice() {
+        [1000, 2107] => (1000, "GENERAL"),
+        [2102, 2107] => (2102, "TLC_INITIAL_STATE"),
+        _ => return false,
+    };
+    general_error_header(error.0, error.1, result, reported)
         && printed.is_some()
         && claimed.as_deref().map(str::trim_end) == printed
         && first_broken_invariant(spec, doc) == doc.ending

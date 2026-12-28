@@ -105,8 +105,8 @@ pub(super) fn row(error: &ExportError) -> Option<Row> {
 /// crate because `dive-symbolic` does not depend on the evaluator.
 ///
 /// The enumeration of the initial states may have ended at a violation. TLC
-/// prints that state with an error it reports as 1000, and the result then
-/// carries it as a validated word.
+/// prints that state with the error, and the result then carries it as a
+/// validated word.
 ///
 /// # Errors
 ///
@@ -166,7 +166,7 @@ pub(super) fn before_finding(
             .insert("left_on_queue", found.distinct);
     }
     let trace = match &found.violation {
-        Some(violation) if code == 1000 => violating(request, revision, model, violation)?,
+        Some(violation) if !found.repeated => violating(request, revision, model, violation)?,
         _ => None,
     };
     watch.limits().check()?;

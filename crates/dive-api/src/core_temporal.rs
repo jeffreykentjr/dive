@@ -1329,7 +1329,7 @@ fn report_error_beside_initial_violation(
             capture::refuse_initial_temporal(result, capture::INITIAL_TEMPORAL_SEVERAL);
             return;
         }
-        Ok(InitialEvent::Error(found)) if !found.initial_state => found,
+        Ok(InitialEvent::Error(found)) => found,
         Ok(_) => {
             capture::refuse_initial_temporal(result, capture::INITIAL_TEMPORAL_BEHIND_VIOLATION);
             return;
@@ -1355,7 +1355,10 @@ fn report_error_beside_initial_violation(
         }
     };
     let count = |states: usize| u64::try_from(states).unwrap_or(u64::MAX);
-    result.verdict = dive_runtime::class::initial_temporal_error(&found.error);
+    result.verdict = dive_runtime::class::initial_temporal_error(
+        &found.error,
+        &crate::core_ending::state_text(model, &found.state),
+    );
     result.stats = Some(dive_runtime::Stats {
         generated: count(found.generated),
         distinct: count(found.distinct),

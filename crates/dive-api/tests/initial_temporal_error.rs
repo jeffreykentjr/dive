@@ -286,6 +286,83 @@ fn an_error_behind_an_initial_violation_carries_the_violating_state() -> TestRes
     Ok(())
 }
 
+/// TLC ends with exit 255 for every kind of error. One its evaluator raises
+/// itself, such as a function applied outside its domain, it reports with the
+/// state it is on. In both cases it prints a violating state too.
+#[test]
+fn every_error_of_an_eventuality_on_an_initial_state_is_reported() -> TestResult {
+    for (name, class, state, violates) in [
+        ("HeadEmpty", "TLC_MODULE_APPLY_EMPTY_SEQ", None, false),
+        ("HeadInv", "TLC_MODULE_APPLY_EMPTY_SEQ", None, true),
+        ("FcnDomain", "GENERAL", Some(0), false),
+        ("FcnInv", "GENERAL", Some(0), true),
+        ("RecField", "GENERAL", Some(0), false),
+    ] {
+        let expected = &golden(name)?["result"];
+        assert_eq!(expected["exit_code"], 255, "{name}");
+        for tlc in [false, true] {
+            for workers in [1, 4] {
+                let actual = report(name, tlc, workers)?;
+                let at = format!("{name}/tlc={tlc}/w{workers}: {actual}");
+                assert_eq!(actual["exit_code"], 255, "{at}");
+                assert_eq!(actual["tlc"]["name"], expected["error_class"], "{at}");
+                assert_eq!(actual["tlc"]["verified"], true, "{at}");
+                let witness = &actual["error_witness"];
+                assert_eq!(witness["version"], 9, "{at}");
+                assert_eq!(witness["ending"]["ec"], class, "{at}");
+                assert_eq!(witness["states"][0]["values"]["x"], 0, "{at}");
+                for (field, oracle) in [
+                    ("distinct", "distinct_states"),
+                    ("generated", "states_generated"),
+                    ("depth", "depth"),
+                ] {
+                    assert_eq!(
+                        actual["statistics"][field], expected["counts"][oracle],
+                        "{field} {at}"
+                    );
+                }
+                let message = actual["message"].as_str().unwrap_or_default();
+                let shown = state.map(|x| format!("While working on the initial state:\nx = {x}"));
+                assert_eq!(
+                    message.contains("While working on the initial state"),
+                    shown.is_some(),
+                    "{at}"
+                );
+                assert!(shown.is_none_or(|text| message.contains(&text)), "{at}");
+                let word = &actual["counterexample"];
+                assert_eq!(word["validation"] == "valid", violates, "{at}");
+                let printed = expected["trace"]["steps"][0]["state"].as_str();
+                assert_eq!(printed, violates.then_some("x = 1"), "{at}");
+                if violates {
+                    assert_eq!(word["states"][0]["values"]["x"], 1, "{at}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// TLA+ does not say whether `0 = "a"`, so in the default profile the error is
+/// dive's own (D-062), and its class is not claimed to be TLC's.
+#[test]
+fn an_unspecified_value_on_an_initial_state_is_not_tlcs_class() -> TestResult {
+    let module = "EXTENDS Naturals\nVARIABLE x\nInit == x \\in {0, 1}\nNext == x' = x\n\
+         Spec == Init /\\ [][Next]_x\nLive == <>(x = 0 => x = \"a\")";
+    for (index, actual) in reports(module, "SPECIFICATION Spec\nPROPERTY Live\n")?
+        .iter()
+        .enumerate()
+    {
+        let tlc = index >= 2;
+        assert_eq!(actual["exit_code"], 255, "{actual}");
+        assert_eq!(actual["tlc"]["name"], "TLC_INITIAL_STATE", "{actual}");
+        assert_eq!(actual["tlc"]["verified"], tlc, "{actual}");
+        assert_eq!(actual["error_witness"]["ending"]["ec"], "GENERAL");
+        let message = actual["message"].as_str().unwrap_or_default();
+        assert_eq!(message.contains("unspecified-value: "), !tlc, "{actual}");
+    }
+    Ok(())
+}
+
 /// The state is TLC's: the first that violates a predicate, and the first
 /// predicate it violates. The exits and states are the pinned TLC's.
 #[test]

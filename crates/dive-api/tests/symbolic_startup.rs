@@ -202,6 +202,11 @@ fn an_undefined_property_on_an_initial_state_ends_the_check_as_in_tlc() {
         "LeadsTo",
         "LiveViol",
         "OpArgs",
+        "FcnDomain",
+        "FcnInv",
+        "HeadEmpty",
+        "HeadInv",
+        "RecField",
         "WfImplies",
     ] {
         let golden = std::fs::read(root.join(format!(
@@ -267,6 +272,13 @@ fn an_error_carries_the_initial_state_that_breaks_a_predicate() {
             255,
             Some(("invariant", "Inv")),
         ),
+        // The evaluator's own error, with the violating state.
+        (
+            "<>(x = 0 => [i \\in {1} |-> i][x] = 1)".to_owned(),
+            "INVARIANT Inv",
+            255,
+            Some(("invariant", "Inv")),
+        ),
         (sum(0, 0), "INVARIANT Any", 255, None),
         // Errors on two states, and a value that is not a Boolean.
         (
@@ -279,7 +291,7 @@ fn an_error_carries_the_initial_state_that_breaks_a_predicate() {
             "<>(IF x = 0 THEN x ELSE FALSE)".to_owned(),
             "INVARIANT Inv",
             255,
-            None,
+            Some(("invariant", "Inv")),
         ),
     ] {
         for compat in [false, true] {

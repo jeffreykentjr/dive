@@ -67,16 +67,13 @@ impl TemporalStateEndpoint {
     }
 
     /// Records the source context of an error in a temporal property's state
-    /// predicate on an initial state, without certifying it (#1716).
+    /// predicate on an initial state, without certifying it (#1716). `None`
+    /// when the error has no source.
     #[must_use]
     pub fn from_initial_error(ir: &dive_ir::Ir, error: &EvalError) -> Option<Self> {
-        if error.class() != ErrorClass::Eval
-            || !error.is_eval_exception()
-            || !matches!(error.ec(), Ec::DivisionByZero | Ec::ModuleEvaluating)
-        {
-            return None;
-        }
-        Self::from_origin(ir, error)
+        (error.class() == ErrorClass::Eval)
+            .then(|| Self::from_origin(ir, error))
+            .flatten()
     }
 
     pub(crate) fn to_json(&self) -> Value {

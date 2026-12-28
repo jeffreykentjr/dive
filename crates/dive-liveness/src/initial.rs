@@ -55,7 +55,7 @@ pub struct InitialError {
     /// Distinct initial states.
     pub distinct: usize,
     /// The violation at which the enumeration of the initial states ended.
-    /// TLC prints its state beside an error it reports as 1000.
+    /// TLC prints its state beside the error.
     pub violation: Option<InitialViolation>,
 }
 

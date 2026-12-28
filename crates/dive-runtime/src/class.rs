@@ -378,21 +378,37 @@ pub fn assumption_error(e: &EvalError, message: String) -> Verdict {
 }
 
 /// A temporal property's state predicate that fails to evaluate on an
-/// initial state. TLC evaluates the tableau on the queued initial states after
-/// `doInit`, so no Init replay follows, and reports `GENERAL` around the error
-/// (exit 255; corpus `temporal-init-error-order`, #1716).
+/// initial state, whose text is `state`. TLC evaluates the tableau on the
+/// queued initial states after `doInit`, so no Init replay follows. It reports
+/// `GENERAL` around an error of a module operator, and `TLC_INITIAL_STATE`
+/// with the state around one its evaluator raises itself. The exit status is
+/// 255 for both (corpus `temporal-init-error-order`, #1716).
 #[must_use]
 #[doc(hidden)]
-pub fn initial_temporal_error(e: &EvalError) -> Verdict {
+pub fn initial_temporal_error(e: &EvalError, state: &str) -> Verdict {
     if let Some(v) = not_eval(e) {
         return v;
     }
+    let (code, message) = if e.is_eval_exception() {
+        (1000, e.tool_text())
+    } else {
+        let text = e.tool_text();
+        (
+            2102,
+            format!("{text}\nWhile working on the initial state:\n{state}"),
+        )
+    };
+    // TLC exits with the status of an error it reports with the state. An
+    // `unspecified-value` error is dive's own (D-062): TLC may have an answer.
+    let verified = code == 1000
+        || (crate::tlc_exit_status(e.ec().code()) == 255
+            && !e.message().starts_with("unspecified-value: "));
     verdict(
         ErrorSite::InitialTemporal,
-        1000,
-        e.is_eval_exception(),
-        1000,
-        e.tool_text(),
+        code,
+        verified,
+        code,
+        message,
         e,
         None,
     )

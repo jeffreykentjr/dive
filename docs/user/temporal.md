@@ -391,8 +391,9 @@ TLC first enumerates Init, checking the invariants on each new state and
 stopping at the first violation. It then evaluates the tableau's state
 predicates on each queued initial state, in order, before it expands any
 state. For a property `<>S`, that evaluates `S` on every initial state. If `S`
-fails there, both profiles report the error as TLC does: `GENERAL` (exit
-255), with the Init counts, depth 1 and no behavior. It comes ahead of a
+fails there, both profiles report the error as TLC does: `GENERAL`, or
+`TLC_INITIAL_STATE` with the state in the message for an error such as a
+function applied outside its domain. The exit status is 255 for both, with the Init counts, depth 1 and no behavior. It comes ahead of a
 deadlock, a `Next` error, a later violation and a liveness verdict. The
 report's `error_witness` (trace format version 9) names the initial state and
 the error's source. Before reporting, `dive-trace` evaluates the properties on

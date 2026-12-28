@@ -43,7 +43,7 @@ pub(crate) fn replay(
                     "an initial temporal state predicate that is not a Boolean".into(),
                 ));
             }
-            Err(error) if error.class() == ErrorClass::Eval && error.is_eval_exception() => {
+            Err(error) if error.class() == ErrorClass::Eval => {
                 if error.ec().name() != ec {
                     return Ok(Err(format!(
                         "the first independent temporal error on this initial state is {}, not {ec}",

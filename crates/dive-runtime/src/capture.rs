@@ -138,8 +138,8 @@ pub fn refuse_later_incomplete_successor_under_temporal(
 /// TLC enumerates Init, checking the invariants, and then evaluates the
 /// tableau's state predicates on each queued initial state before it expands
 /// any of them ([`Model::first_initial_temporal_error`]). An error there is
-/// `GENERAL` (exit 255) with the Init counts and no trace, ahead of a
-/// deadlock, a Next error, a later violation or a liveness verdict. A check
+/// `GENERAL` or `TLC_INITIAL_STATE` (exit 255) with the Init counts and no
+/// trace, ahead of a deadlock, a Next error, a later violation or a liveness verdict. A check
 /// that ends on an initial state that violates an invariant is the caller's
 /// ([`ends_initially_violated`]).
 ///
@@ -168,7 +168,9 @@ pub fn report_initial_temporal_error(
     }
     match model.first_initial_temporal_error(poll)? {
         dive_model::InitialTemporalOrder::Error(found) => {
-            result.verdict = crate::class::initial_temporal_error(&found.error);
+            let text =
+                crate::diagnostic::state_text(model, &found.state, model.evaluator.options().ctx);
+            result.verdict = crate::class::initial_temporal_error(&found.error, &text);
             result.stats = Some(Stats {
                 generated: found.generated,
                 distinct: found.distinct,
