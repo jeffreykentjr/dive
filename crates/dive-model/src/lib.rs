@@ -83,6 +83,7 @@ pub mod intern;
 mod java_time;
 pub mod level;
 mod model;
+mod operator_tables;
 mod periodic;
 mod randomness;
 mod reach;
@@ -104,6 +105,7 @@ pub use core_bind::{CoreBindFailure, bind_for_core};
 pub use error::{BindError, Ec, ErrorKind, Failure, Message};
 pub use java_time::reads_java_time;
 pub use model::{Init, Model, Named, Pred, Settings, Unsupported, UnsupportedKind, occurrence};
+pub use operator_tables::with_operator_tables;
 pub use randomness::transformed_randomness;
 pub use reach::TLC_CDOT;
 pub use symmetry::{SymmetryLiveness, SymmetryLivenessResolution};
@@ -654,9 +656,11 @@ fn bind_in_deferring(
     defer: Option<defer::Mode>,
     concrete: bool,
 ) -> Result<Model, ControlledBindError> {
+    let mut written = None;
     let mut b = binder(
         ir,
         cfg,
+        &mut written,
         opts,
         predicates_only,
         control,
@@ -673,13 +677,17 @@ fn bind_in_deferring(
 }
 
 /// The structural checks before any evaluation, and the binder they admit.
+/// `written` holds the configuration it reads when that gives an operator
+/// its values.
 #[allow(
+    clippy::too_many_arguments,
     clippy::fn_params_excessive_bools,
     reason = "the switches of bind_in_deferring it applies before binding"
 )]
 fn binder<'a>(
     ir: Arc<Ir>,
     cfg: &'a ModelConfig,
+    written: &'a mut Option<ModelConfig>,
     opts: &'a BindOptions,
     predicates_only: bool,
     control: Option<Arc<dyn dive_eval::HostControl>>,
@@ -714,7 +722,6 @@ fn binder<'a>(
         })?;
         walk::process_constants(&t, opts.eval.ctx.int_mode)
     };
-    let ir: Arc<Ir> = ir;
     if let Some(error) = walk.error {
         return Err(Box::new(Failure {
             error,
@@ -724,6 +731,10 @@ fn binder<'a>(
     }
     let feed = intern::feed(&ir, cfg);
     let names = Arc::new(feed);
+    let (ir, cfg) = match with_operator_tables(&ir, cfg) {
+        Some((ir, tables)) => (ir, &*written.insert(tables)),
+        None => (ir, cfg),
+    };
     bind::Binder::new(ir, cfg, opts, names, control, fallible_errors)
         .map_err(|error| error.with_output(Vec::new()))
 }

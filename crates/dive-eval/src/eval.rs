@@ -2242,6 +2242,12 @@ impl Core {
         }
         match other {
             Some(o) => self.eval(env, st, o),
+            None if let Some(operator) = self.ir.operator_of_table(e) => {
+                Err(EvalError::general(format!(
+                    "Attempted to apply the operator {operator} to arguments for which the configuration gives no value.\n{}",
+                    self.loc(e)
+                )))
+            }
             None => Err(EvalError::general(format!(
                 "Attempted to evaluate a CASE with no conditions true.\n{}",
                 self.loc(e)

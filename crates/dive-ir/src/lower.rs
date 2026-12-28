@@ -1896,6 +1896,7 @@ impl<'a> Lowerer<'a> {
             prime_origins: self.prime_origins,
             lexical_at: self.lexical_at,
             bound_consts: std::collections::BTreeMap::new(),
+            tables: std::collections::BTreeMap::new(),
             bound_defs: std::collections::BTreeMap::new(),
             precomputed_functions: std::collections::BTreeSet::new(),
             other_std_uses: self.other_std_uses,

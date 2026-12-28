@@ -93,12 +93,8 @@ pub(super) fn check_config(
         ));
     }
     // A module-scoped entry binds as TLC binds it; the model records what
-    // it redirects or assigns.
-    if cfg.constants.iter().any(|entry| {
-        matches!(entry, dive_config::ConstantEntry::Assignment { args, .. } if !args.is_empty())
-    }) {
-        return Err(unsupported("unsupported operator constant binding"));
-    }
+    // it redirects or assigns. The binder reports the values of an operator
+    // that are not a table.
     Ok(())
 }
 

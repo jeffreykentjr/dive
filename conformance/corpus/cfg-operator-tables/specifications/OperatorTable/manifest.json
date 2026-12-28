@@ -1,0 +1,43 @@
+{
+  "sources": [
+    "https://github.com/jeffreykentjr/dive/issues/2193"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/OperatorTable/OperatorTable.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/OperatorTable/Table.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        },
+        {
+          "path": "specifications/OperatorTable/Broken.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "safety failure"
+        },
+        {
+          "path": "specifications/OperatorTable/Definition.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        },
+        {
+          "path": "specifications/OperatorTable/Lengths.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}
