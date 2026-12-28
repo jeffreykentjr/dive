@@ -1437,10 +1437,20 @@ fn by_index(
         // Only spare codes no legal state holds: any value will do.
         return Ok(Atom::default().into());
     };
+    let among = index_size(&alternatives);
     for (when, chosen) in values.iter().rev() {
-        value = ops::select(cx, when, chosen, &value)?;
+        value = ops::select_among(cx, among, when, chosen, &value)?;
     }
     Ok(value)
+}
+
+/// The number of alternatives of an index that is a tuple or a record. One
+/// that is a plain scalar counts for nothing, whatever its size.
+fn index_size(alternatives: &[(Key, Bdd)]) -> usize {
+    match alternatives.first() {
+        Some((Key::Tuple(_) | Key::Record(_), _)) => alternatives.len(),
+        _ => 0,
+    }
 }
 
 /// `f[x]` for a scalar `x` with more than one live alternative, or one
@@ -1474,8 +1484,9 @@ fn state_index(
             None => Atom(OrderedMap::new()).into(),
         }));
     };
+    let among = index_size(&live);
     for (when, chosen) in members.iter().rev() {
-        value = ops::select(cx, when, chosen, &value)?;
+        value = ops::select_among(cx, among, when, chosen, &value)?;
     }
     Ok(Some(value))
 }
@@ -2174,6 +2185,10 @@ pub fn except(
         }
         let mut paths: Vec<(Vec<Key>, Bdd)> = vec![(Vec::new(), cx.manager.constant(true))];
         for step in &steps {
+            if step.len() > ALTERNATIVES {
+                cx.limits
+                    .reread(paths.len().saturating_mul(step.len()), EXCEPT_PATHS)?;
+            }
             let mut longer = Vec::new();
             for (path, when) in &paths {
                 for (key, condition) in step {
@@ -2186,10 +2201,7 @@ pub fn except(
                     longer.push((extended, both));
                 }
             }
-            require(
-                longer.len() <= EXCEPT_PATH_LIMIT,
-                "EXCEPT path exceeds 16384 alternatives",
-            )?;
+            require(longer.len() <= EXCEPT_PATH_LIMIT, EXCEPT_PATHS)?;
             paths = longer;
         }
         value = replace_paths(cx, value, &paths, update.value, env, assigned)?;
@@ -2199,6 +2211,9 @@ pub fn except(
 
 /// The most index combinations one `EXCEPT` clause may take.
 const EXCEPT_PATH_LIMIT: usize = 16_384;
+
+/// The refusal of an `EXCEPT` clause with more.
+const EXCEPT_PATHS: &str = "EXCEPT path exceeds 16384 alternatives";
 
 /// `value` with one `EXCEPT` clause applied along each path, each under
 /// its condition: `[f EXCEPT ![k] = e]` is

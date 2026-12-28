@@ -189,6 +189,7 @@ impl Fold<'_> {
             .map(|(items, guard)| (items.to_vec(), guard.clone()))
             .collect();
         let arguments = ordered(cx, op, indices)?;
+        let total = alternatives.len();
         let mut result: Option<Value> = None;
         for (items, guard) in alternatives {
             let folded = ops::narrowed(cx, &guard, |cx| {
@@ -209,7 +210,7 @@ impl Fold<'_> {
                 Ok(acc)
             })?;
             result = Some(match result {
-                Some(earlier) => ops::select(cx, &guard, &folded, &earlier)?,
+                Some(earlier) => ops::select_among(cx, total, &guard, &folded, &earlier)?,
                 None => folded,
             });
         }
@@ -252,6 +253,7 @@ impl Fold<'_> {
             .into_iter()
             .map(|(items, guard)| (items.to_vec(), guard.clone()))
             .collect();
+        let total = alternatives.len();
         let mut result: Option<Value> = None;
         for (mut items, guard) in alternatives {
             if along == Along::Right {
@@ -271,7 +273,7 @@ impl Fold<'_> {
                 Ok(acc)
             })?;
             result = Some(match result {
-                Some(earlier) => ops::select(cx, &guard, &folded, &earlier)?,
+                Some(earlier) => ops::select_among(cx, total, &guard, &folded, &earlier)?,
                 None => folded,
             });
         }

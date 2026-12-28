@@ -1,4 +1,4 @@
-{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"SUBSET of a powerset is enumerated; values with more than 16384 alternatives are built within a budget","slice":"LargeValues","entries":[
+{"format":"dive-symbolic-behavior-v1","oracle":"tlc-2026.10.06.014338","reason":"Values with more than 16,384 alternatives that are read once for each binding are counted on the budget for large values.","slice":"LargeValues","entries":[
 {"answers":[{"depth":151,"distinct":151,"generated":151,"invariants":["TypeInvariant","Safe"],"layout":"inferred","reused":false,"verdict":"success"}],"exit":0,"id":"large-record","tlc":[{"depth":151,"distinct":151,"generated":151,"verdict":"success"}]},
 {"answers":[{"depth":103,"ending":{"kind":"invariant","name":"Safe"},"layout":"inferred","length":103,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"large-record-broken","tlc":[{"depth":103,"distinct":103,"generated":103,"length":103,"property":"Safe","verdict":"safety-violation"}]},
 {"answers":[{"depth":151,"distinct":151,"generated":151,"invariants":["TypeInvariant","Safe"],"reused":false,"verdict":"success"}],"exit":0,"id":"large-product","tlc":[{"depth":151,"distinct":151,"generated":151,"verdict":"success"}]},
@@ -12,5 +12,8 @@
 {"answers":[{"depth":1,"distinct":16770,"generated":33540,"invariants":["TypeOK","Safe"],"layout":"invariant:TypeOK","reused":false,"verdict":"success"}],"exit":0,"id":"large-concat","tlc":[{"depth":1,"distinct":16770,"generated":33540,"verdict":"success"}]},
 {"answers":[{"depth":1,"ending":{"kind":"invariant","name":"Safe"},"layout":"invariant:TypeOK","length":1,"reused":false,"verdict":"invariant-violation"}],"exit":12,"id":"large-concat-broken","tlc":[{"length":1,"property":"Safe","verdict":"safety-violation"}]},
 {"answers":[{"reason":"sequence operator exceeds 16384 alternatives and the budget for larger values","verdict":"unsupported"}],"exit":3,"id":"large-concat-pairs"},
-{"answers":[{"reason":"sequence operator exceeds 16384 alternatives and the budget for larger values","verdict":"unsupported"}],"exit":3,"id":"large-append-pairs"}
+{"answers":[{"reason":"sequence operator exceeds 16384 alternatives and the budget for larger values","verdict":"unsupported"}],"exit":3,"id":"large-append-pairs"},
+{"answers":[{"reason":"tuple domain exceeds 16384 alternatives and the budget for larger values","verdict":"unsupported"}],"exit":3,"id":"large-equal-each"},
+{"answers":[{"reason":"tuple domain exceeds 16384 alternatives and the budget for larger values","verdict":"unsupported"}],"exit":3,"id":"large-index"},
+{"answers":[{"reason":"tuple domain exceeds 16384 alternatives and the budget for larger values","verdict":"unsupported"}],"exit":3,"id":"large-fold"}
 ]}

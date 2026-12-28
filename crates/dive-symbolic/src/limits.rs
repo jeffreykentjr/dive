@@ -11,7 +11,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use dive_bdd::{CancelHook, Config};
 
+use crate::bdd::Bdd;
 use crate::error::{Error, StopReason};
+use crate::ordered::OrderedMap;
+use crate::pyrepr::Key;
 
 /// Memory a manager plans for when the caller gives no estimate, in bytes.
 /// The Python engine gives CUDD the same figure.
@@ -395,6 +398,43 @@ impl Limits {
             return Ok(());
         }
         self.large_value(left.saturating_mul(right), too_many)
+    }
+
+    /// Counts one reading of every alternative of `atom`, which costs nothing
+    /// up to [`ALTERNATIVES`], and for values of any number of integers or
+    /// other plain scalars. A quantifier, a fold or a choice may read one value
+    /// once for each of its own members.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Limits::large_value`].
+    pub(crate) fn reading(&self, atom: &OrderedMap<Key, Bdd>) -> Result<(), Error> {
+        if atom.len() <= ALTERNATIVES {
+            return Ok(());
+        }
+        match atom.keys().find(|key| !key.is_padding()) {
+            Some(Key::Tuple(_)) => {
+                self.reread(atom.len(), "tuple domain exceeds 16384 alternatives")
+            }
+            Some(Key::Record(_)) => {
+                self.reread(atom.len(), "record domain exceeds 16384 alternatives")
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Counts `units` of reading a large value again. Without a budget for
+    /// building one, the only large values are those a declared layout stores,
+    /// which are read freely.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Limits::large_value`].
+    pub(crate) fn reread(&self, units: usize, too_many: &str) -> Result<(), Error> {
+        if self.large_values == 0 {
+            return Ok(());
+        }
+        self.large_value(units, too_many)
     }
 
     /// Counts one more alternative of `components` components

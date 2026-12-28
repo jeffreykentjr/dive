@@ -39,6 +39,7 @@ use crate::dialect;
 use crate::error::{Error, require};
 use crate::eval::{records, sparse, structural};
 use crate::input::Profile;
+use crate::limits::ALTERNATIVES;
 use crate::model::{Cx, Deferred};
 use crate::ordered::OrderedMap;
 use crate::pyrepr::{self, Key};
@@ -893,6 +894,8 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
             {
                 return Ok(equal);
             }
+            cx.limits.reading(&a.0)?;
+            cx.limits.reading(&b.0)?;
             comparable([a.0.keys(), b.0.keys()])?;
             pointwise(cx, &a.0, &b.0)
         }
@@ -1181,6 +1184,7 @@ pub fn contains(cx: &mut Cx<'_>, value: &Value, space: &Value) -> Result<Bdd, Er
             let (Value::Members(set), Value::Atom(atom)) = (space, value) else {
                 return Err(Error::refusal("membership kind"));
             };
+            cx.limits.reading(&atom.0)?;
             typed_domain(&atom.0, set)?;
             comparable_elements(&[&atom.0, &set.items])?;
             // The Python engine reads each term through `boolean`, which
@@ -1291,6 +1295,39 @@ pub(crate) fn select_branch(
     select(cx, cond, then, other)
 }
 
+/// [`select`] of `chosen` where `when` holds and `value` elsewhere, for one of
+/// the `among` alternatives of an index or of a folded sequence. Among more
+/// than [`ALTERNATIVES`] tuples or records, each choice counts what `value`
+/// has so far, which can grow with every one.
+///
+/// # Errors
+///
+/// Those of [`select`], and the refusal of a value too large for the check.
+pub(crate) fn select_among(
+    cx: &mut Cx<'_>,
+    among: usize,
+    when: &Bdd,
+    chosen: &Value,
+    value: &Value,
+) -> Result<Value, Error> {
+    if among > ALTERNATIVES {
+        cx.limits
+            .reread(weight(value), "tuple domain exceeds 16384 alternatives")?;
+    }
+    select(cx, when, chosen, value)
+}
+
+/// The conditions `value` holds.
+fn weight(value: &Value) -> usize {
+    match value {
+        Value::Atom(atom) => atom.0.len(),
+        Value::Members(set) => set.items.len(),
+        Value::Function(function) => function.0.values().map(weight).sum(),
+        Value::Sequence(sequence) => sequence.slots.iter().map(weight).sum(),
+        _ => 1,
+    }
+}
+
 /// `IF cond THEN then ELSE other` on values of one kind. A Boolean
 /// expression against a scalar is first lifted into the scalar, which tags
 /// each alternative's kind by its key. A chosen set is a new set: its
@@ -1325,7 +1362,11 @@ pub fn select(cx: &mut Cx<'_>, cond: &Bdd, then: &Value, other: &Value) -> Resul
     }
     require(then.same_kind(other), "mixed-type IF")?;
     match (then, other) {
-        (Value::Atom(a), Value::Atom(b)) => Ok(Atom(choose(cx, cond, &a.0, &b.0)?).into()),
+        (Value::Atom(a), Value::Atom(b)) => {
+            cx.limits.reading(&a.0)?;
+            cx.limits.reading(&b.0)?;
+            Ok(Atom(choose(cx, cond, &a.0, &b.0)?).into())
+        }
         (Value::Members(a), Value::Members(b)) => Ok(Members {
             items: choose(cx, cond, &a.items, &b.items)?,
             enumeration: Enumeration::Unproved,

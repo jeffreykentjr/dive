@@ -359,3 +359,75 @@ NEXT Next
 INVARIANTS TypeOK Safe
 CHECK_DEADLOCK FALSE
 '''
+
+[[entry]]
+id = "large-equal-each"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers, Sequences
+VARIABLES a, b
+Init == a \in 0..199 /\ b \in 0..199
+Next == UNCHANGED <<a, b>>
+TypeOK == a \in 0..199 /\ b \in 0..199
+Safe == LET p == <<a, b>> IN \E q \in (0..199) \X (0..199) : p = q
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeOK Safe
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "large-index"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers, Sequences
+VARIABLES a, b
+Init == a \in 0..199 /\ b \in 0..199
+Next == UNCHANGED <<a, b>>
+TypeOK == a \in 0..199 /\ b \in 0..199
+Safe == [q \in (0..199) \X (0..199) |-> q[1] * 200 + q[2]][<<a, b>>] = a * 200 + b
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeOK Safe
+CHECK_DEADLOCK FALSE
+'''
+
+[[entry]]
+id = "large-fold"
+kind = "source"
+revisions = [["M.tla", "M.cfg"]]
+[entry.options]
+[entry.files."M.tla"]
+text = '''
+---- MODULE M ----
+EXTENDS Integers, Sequences, SequencesExt
+VARIABLES a, b
+Init == a \in 0..199 /\ b \in 0..199
+Next == UNCHANGED <<a, b>>
+TypeOK == a \in 0..199 /\ b \in 0..199
+Safe == FoldLeft(LAMBDA x, y : Append(x, y), <<>>, <<a, b>>) = <<a, b>>
+====
+'''
+[entry.files."M.cfg"]
+text = '''
+INIT Init
+NEXT Next
+INVARIANTS TypeOK Safe
+CHECK_DEADLOCK FALSE
+'''
