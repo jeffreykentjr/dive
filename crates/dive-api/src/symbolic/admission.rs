@@ -65,56 +65,6 @@ fn binding_failed(failure: &dive_model::Failure) -> ExportError {
     super::startup::while_binding(failure).unwrap_or_else(|| rejected(format!("{failure:?}")))
 }
 
-/// Whether `e` is a fairness condition: `WF_v(A)` or `SF_v(A)`, under
-/// conjunctions, universal quantifiers, labels, instance substitutions and
-/// definitions.
-///
-/// `seen` holds the definitions already decided, so a definition shared by
-/// several conjuncts is walked once.
-pub(super) fn fairness(
-    ir: &Ir,
-    e: ExprId,
-    depth: usize,
-    seen: &mut std::collections::HashMap<DefId, bool>,
-) -> bool {
-    use dive_ir::{Expr, JunctionKind, OpRef, QuantKind};
-    if depth > 64 {
-        return false;
-    }
-    let mut def_body = |d: DefId| {
-        if let Some(&known) = seen.get(&d) {
-            return known;
-        }
-        let def = ir.def(d);
-        let fair = def.std.is_none() && fairness(ir, def.body, depth + 1, seen);
-        seen.insert(d, fair);
-        fair
-    };
-    match ir.expr(e) {
-        Expr::Wf { .. } | Expr::Sf { .. } => true,
-        Expr::Quant {
-            kind: QuantKind::Forall,
-            body,
-            ..
-        }
-        | Expr::Label { body, .. }
-        | Expr::Subst { body, .. } => fairness(ir, *body, depth + 1, seen),
-        Expr::Junction {
-            kind: JunctionKind::And,
-            items,
-            ..
-        } => items
-            .iter()
-            .all(|&item| fairness(ir, item, depth + 1, seen)),
-        Expr::Def(d)
-        | Expr::Apply {
-            callee: OpRef::Def(d),
-            ..
-        } => def_body(*d),
-        _ => false,
-    }
-}
-
 pub(super) fn check_config(
     cfg: &dive_config::ModelConfig,
     orbits: bool,
@@ -210,7 +160,7 @@ pub(super) use dive_symbolic::VIEW_OBLIGATION;
 
 impl Applies {
     /// Whether the run searches the states without the `SYMMETRY` of `cfg`
-    /// (D-075).
+    /// (D-005).
     pub(super) fn drops_symmetry(self, cfg: &dive_config::ModelConfig) -> bool {
         self.unreduced && cfg.symmetry.is_some() && !cfg.properties.is_empty()
     }
@@ -366,11 +316,10 @@ fn total(m: &dive_model::Model, e: ExprId, depth: usize) -> bool {
     }
 }
 
-/// Fairness in the behavior specification constrains infinite behaviors
-/// only; Core and TLC check invariants and deadlock on the reachable states
-/// without it. Any other temporal premise keeps the refusal.
+/// The specification's temporal conjuncts, such as fairness, assume something
+/// of whole behaviors. The plan of each temporal property reads them; Core and
+/// TLC check invariants and deadlock on the reachable states without them.
 pub(super) fn safety_only(
-    ir: &Ir,
     m: &dive_model::Model,
     orbits: bool,
     searches: bool,
@@ -379,12 +328,7 @@ pub(super) fn safety_only(
     // The orbit prover reads the steps of a property and not its initial
     // predicate, so a document with one would hold vacuously there.
     let (actions, inits) = (orbits || searches, searches && !orbits);
-    let mut seen = std::collections::HashMap::new();
-    if !m
-        .temporals
-        .iter()
-        .all(|t| fairness(ir, t.pred.expr, 0, &mut seen))
-        || (!actions && !m.implied_actions.is_empty())
+    if (!actions && !m.implied_actions.is_empty())
         || (!inits && !m.implied_inits.is_empty())
         || (!temporal && !m.implied_temporals.is_empty())
     {

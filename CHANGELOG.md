@@ -39,6 +39,7 @@ are in git history.
 - `--strategy symbolic-path` checks temporal properties with fairness within its path bound. It reports a lasso, stuttering or a finite prefix that violates a property, and otherwise that none was found up to that depth. With several bounds it stops at the smallest one that has a violation. It refused every model with a temporal property.
 - `--strategy symbolic`, `compiled` and `symbolic-path` read a part of a definition named by position or label, such as `Inv!1`, which they refused as `IR expression Selected`. Most parts that take values, such as `Op(1)!1` or `Op!(2)`, are still refused.
 - `--strategy symbolic-path` checks a `PROPERTY` of a configuration with `SYMMETRY`, on the states without the reduction. TLC can miss a violation there. It refused every such configuration.
+- The symbolic strategies accept a specification with temporal conjuncts other than `WF` and `SF`, such as `<>[][A]_v` or `c => WF_v(A)`, and check temporal properties under them. They refused such a specification.
 - `--strategy symbolic` and `--strategy symbolic-path` check properties that name a step, such as `[]<><<Tick>>_hr`. They refused them.
 - `--strategy compiled` checks temporal properties under `WF` and `SF`, action properties `[][A]_v` and specifications used as properties. It refused every model with one of these.
 - The symbolic strategies check a specification used as a property when its `INSTANCE` binds a variable to an expression with a bound name, such as `pc <- [p \in Procs |-> Label(p)]`.
