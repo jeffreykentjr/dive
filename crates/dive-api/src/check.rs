@@ -940,7 +940,7 @@ fn check_file_on_stack(
                 ..armed.clone()
             };
             let (fallback, fallback_run) = core(&concrete, &capped);
-            if decided(&fallback) {
+            if decided(&fallback) || internal_error(&fallback) {
                 (result, run) = (fallback, fallback_run);
                 report.view_liveness = Some(reason);
             } else if let crate::core_engine::CoreOutcome::Checked(refused) = &mut result
@@ -979,6 +979,8 @@ fn check_file_on_stack(
         feature.push_str("; ");
         feature.push_str(reason);
     }
+    #[cfg(test)]
+    let ir = crate::core_temporal::resource_tests::planted(&ir);
     if let Phase::Checked(result) = &mut report.phase {
         certify_next_receiver(&ir, &model, &armed, result);
     }
@@ -1297,6 +1299,19 @@ fn decided(outcome: &crate::core_engine::CoreOutcome) -> bool {
         crate::core_engine::CoreOutcome::Checked(result) => result.verdict.is_verdict(),
         crate::core_engine::CoreOutcome::Temporal(report) => report.decided(),
         crate::core_engine::CoreOutcome::TemporalFailure(_) => false,
+    }
+}
+
+/// Whether a core run ended in a bug in dive, which no other result hides.
+fn internal_error(outcome: &crate::core_engine::CoreOutcome) -> bool {
+    match outcome {
+        crate::core_engine::CoreOutcome::Checked(result) => {
+            matches!(result.verdict, Verdict::InternalError { .. })
+        }
+        crate::core_engine::CoreOutcome::Temporal(_) => false,
+        crate::core_engine::CoreOutcome::TemporalFailure(failure) => {
+            temporal_failure_kind(failure) == "internal-error"
+        }
     }
 }
 

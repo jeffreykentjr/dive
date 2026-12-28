@@ -69,6 +69,9 @@ pub enum Check {
     /// The claimed ending does not hold: the invariant or property is not
     /// violated, or the model has no such invariant or property.
     Ending,
+    /// The error stands, but the second evaluation, which TLC makes to print
+    /// it, does not end in the error the trace claims for it.
+    Diagnostic,
     /// A temporal conjunct of the behavior specification is false.
     Fairness,
     /// A claimed temporal property holds, or a violated property was omitted.
@@ -92,6 +95,7 @@ impl Check {
             Self::ImpliedInit => "implied-init",
             Self::ImpliedAction => "implied-action",
             Self::Ending => "ending",
+            Self::Diagnostic => "diagnostic",
             Self::Fairness => "fairness",
             Self::Temporal => "temporal",
         }
@@ -199,6 +203,20 @@ impl Report {
             Some(Fault::Bug(text)) => Some(text),
             _ => None,
         }
+    }
+
+    /// Whether a check that the validator decided refutes the trace. A word
+    /// that does not read back and a check that an error stopped refute
+    /// nothing, and the error TLC meets while it prints another one says
+    /// nothing about the trace.
+    #[must_use]
+    pub fn contradicts(&self) -> bool {
+        self.fault.is_none()
+            && matches!(
+                &self.validation,
+                Validation::Invalid(failure)
+                    if !matches!(failure.check, Check::Shape | Check::Diagnostic)
+            )
     }
 
     /// The evaluation error that stopped the failed check, or the claim that
@@ -1954,8 +1972,8 @@ impl<'a> Run<'a> {
                 format!("the step is labeled `{name}`, but `{name}` is false on it"),
             )),
             Err(error)
-                if matches!(error.class(), ErrorClass::ResourceLimit | ErrorClass::Bug)
-                    && self.endpoint_prepared =>
+                if error.class() == ErrorClass::Bug
+                    || (error.class() == ErrorClass::ResourceLimit && self.endpoint_prepared) =>
             {
                 Err(self.evaluation_refusal(&error, Some(k), Check::Label))
             }
@@ -2720,6 +2738,24 @@ fn invalid(state: usize, check: Check, detail: impl Into<String>) -> Stop {
         check,
         detail: detail.into(),
     })
+}
+
+/// The second evaluation, which prints an error, does not end in the error
+/// claimed for it ([`Check::Diagnostic`]).
+pub(crate) fn other_diagnostic(state: usize, detail: &str) -> Validation {
+    Validation::Invalid(Failure {
+        state,
+        check: Check::Diagnostic,
+        detail: detail.into(),
+    })
+}
+
+/// The result of a second evaluation that did not end in an error.
+pub(crate) fn of_diagnostic(validation: Validation) -> Validation {
+    match validation {
+        Validation::Invalid(failure) => other_diagnostic(failure.state, &failure.detail),
+        validation => validation,
+    }
 }
 
 /// The truth value of a temporal check, or `None` when it cannot be decided;

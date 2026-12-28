@@ -212,6 +212,14 @@ fn attempt(
                 str::to_owned,
             ))
         }
+        // The trace and its error stand. TLC evaluates the step again to
+        // print the error, and may then stop with another one.
+        Ok(Read::Report(Validation::Invalid(failure))) if failure.check == Check::Diagnostic => {
+            Replay::Undecided(format!(
+                "evaluating the error again does not end in the same error: {}",
+                failure.detail
+            ))
+        }
         Ok(Read::Report(Validation::Invalid(failure))) => Replay::Contradicted {
             reason: format!(
                 "state {} (numbered from 1), check `{}`: {}",

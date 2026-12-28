@@ -319,7 +319,13 @@ fn validate_trace(request: &dive_api::CheckRequest, doc: &mut Value) -> Result<(
         .unwrap_or_else(|| request.file.with_extension("cfg"));
     let model = dive_api::trace::SpecModel::load(&request.file, &config, &options)
         .map_err(|e| Failure::Unsupported(format!("independent counterexample validation: {e}")))?;
-    match model.validate(&trace).validation {
+    let report = model.validate(&trace);
+    if let Some(bug) = report.bug() {
+        return Err(Failure::Invalid(format!(
+            "independent counterexample validation: {bug}"
+        )));
+    }
+    match report.validation {
         dive_api::trace::Validation::Valid => {
             doc["counterexample"]["validation"] = json!("valid");
             Ok(())

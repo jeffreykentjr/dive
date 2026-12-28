@@ -179,6 +179,14 @@ pub fn check_file(request: &Request) -> Result<Report, ApiError> {
                 Ok((_, validation)) if validation.bug().is_some() => {
                     ("internal-error", validation.bug().map(str::to_owned), 4)
                 }
+                Ok((_, validation)) if validation.contradicts() => (
+                    "internal-error",
+                    Some(format!(
+                        "independent bounded path replay rejected the counterexample: {:?}",
+                        validation.validation
+                    )),
+                    4,
+                ),
                 Ok((_, validation)) => (
                     "unsupported",
                     Some(format!(

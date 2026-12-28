@@ -141,7 +141,7 @@ pub(crate) fn replay(
             error,
             ..
         } => error,
-        event => return Ok(event_result(event, 1)),
+        event => return Ok(crate::validate::of_diagnostic(event_result(event, 1))),
     };
     if !primitive(&diagnostic)
         || diagnostic.origin() != primary.origin()

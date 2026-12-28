@@ -19,10 +19,6 @@ use super::super::request::{CheckRequest, Fallback, Held, Mode, Outcome, Replay,
 use super::super::{core_search, files, validate};
 use super::symbolic::{export, options, printed, python_path, read_predicate, settle};
 
-/// Refusal: the validator rejected the counterexample candidate.
-pub(in crate::symbolic) const UNVALIDATED: &str =
-    "projected witness could not be validated on the original model";
-
 /// Runs the strategy, delivering its rows.
 pub(in crate::symbolic) fn run(request: &CheckRequest, out: Output<'_>) -> Result<Outcome, Error> {
     on_engine_stack(|| session(request, out)).and_then(|result| result)
@@ -145,9 +141,7 @@ fn validated(
         release(&request.budget.fallback);
         return Ok(());
     }
-    if checked().is_err() {
-        return Err(Error::refusal(UNVALIDATED));
-    }
+    checked().map_err(|rejected| rejected.quoted())?;
     publish(request, row, trace)
 }
 
@@ -193,9 +187,8 @@ fn unproved(row: &Row) -> bool {
 fn reachable(request: &CheckRequest, revision: &Revision, row: &mut Row) -> Result<(), Error> {
     let (found, status) =
         core_search::first_failure(revision, request.profile(), request.budget.cancel.clone())?;
-    if validate::replay_value(revision, &found.trace, Replay::of(request.profile())).is_err() {
-        return Err(Error::refusal(UNVALIDATED));
-    }
+    validate::replay_value(revision, &found.trace, Replay::of(request.profile()))
+        .map_err(|rejected| rejected.quoted())?;
     let trace = validate::from_value(&found.trace);
     let depth = found
         .trace

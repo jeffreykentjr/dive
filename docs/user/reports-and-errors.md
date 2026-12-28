@@ -83,6 +83,11 @@ in dive: the verdict is `internal-error`, the exit code is 4, and `message` give
 `DIVE-A0031` with the state and the failed check. One that the replay cannot
 decide is `unsupported` with exit 3, and `message` gives the reason.
 
+The same holds wherever dive replays what a search found: `--path-bound`,
+`dive dfid`, `dive simulate`, the finite strategies, `--property-proof` and the trace of
+an evaluation error in an invariant, a constraint or a `VIEW`. A bug in dive or
+a replay that contradicts the search ends with exit 4.
+
 An evaluation error is `valid` when a `CONSTRAINT` of the last state raises it.
 One that another check or `Next` raises can be `undecided`.
 

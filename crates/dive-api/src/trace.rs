@@ -1086,8 +1086,17 @@ mod finite_witness_tests {
             length: 3,
             fault: None,
         };
+        let rejected = Report {
+            validation: Validation::Invalid(super::Failure {
+                state: 1,
+                check: super::Check::Next,
+                detail: text.to_owned(),
+            }),
+            ..undecided.clone()
+        };
         for (replay, exit, result) in [
             (None, 10, None),
+            (Some(rejected), 4, Some("internal-error")),
             (Some(broken(text.to_owned(), 3)), 4, Some("internal-error")),
             (Some(undecided), 3, Some("unsupported")),
         ] {
@@ -1102,7 +1111,10 @@ mod finite_witness_tests {
                 if let Some(result) = result {
                     assert_eq!(document["result"], result, "{name}: {document}");
                     let message = document["message"].as_str().expect("message");
-                    assert!(message.contains(text), "{name}: {message}");
+                    assert!(
+                        message.contains(text) || message.contains("rejected the"),
+                        "{name}: {message}"
+                    );
                 }
             }
         }

@@ -531,6 +531,16 @@ pub(crate) fn with_bug(ir: &Ir) -> Arc<Ir> {
     Arc::new(serde_json::from_value(ir).expect("the same shape"))
 }
 
+/// What replay reads of a module named `PlantedReplay`: [`with_bug`]. The
+/// search reads the module itself.
+pub(crate) fn planted(ir: &Arc<Ir>) -> Arc<Ir> {
+    if ir.module(ir.root()).name == "PlantedReplay" {
+        with_bug(ir)
+    } else {
+        ir.clone()
+    }
+}
+
 /// The IR of the counter modulo 4 with this `Next` and `P`.
 fn counter(next: &str, property: &str) -> Arc<Ir> {
     let source = format!(
@@ -686,5 +696,54 @@ fn an_inconsistent_analysis_is_an_internal_error_without_a_view() {
         );
         let (kind, text) = kind(report_outcome(Err(failure), &options, &ir));
         assert_eq!(kind, expected, "{text}");
+    }
+}
+
+/// A bug that replay meets on the concrete graph, which decides a property
+/// when the `VIEW` does not certify it, is not a graph that did not finish
+/// (#2566).
+#[test]
+fn a_bug_on_the_concrete_graph_of_a_view_is_an_internal_error() {
+    for (name, expected) in [
+        ("HonestReplay", "liveness-violation"),
+        ("PlantedReplay", "internal-error"),
+    ] {
+        for view in ["x", "<<x, y % 2>>"] {
+            let folder = std::env::temp_dir().join(format!(
+                "dive-view-replay-{name}-{}-{}",
+                view.len(),
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&folder).expect("directory");
+            let file = folder.join(format!("{name}.tla"));
+            std::fs::write(
+                &file,
+                format!(
+                    "---- MODULE {name} ----\nEXTENDS Integers\nVARIABLES x, y\nInit == x = 0 /\\ y = 0\nNext == x' = (x + 1) % 2 /\\ y' = (y + 1) % 4\nSpec == Init /\\ [][Next]_<<x, y>> /\\ WF_<<x, y>>(Next)\nView == {view}\nP == <>(x = 424242)\n====\n"
+                ),
+            )
+            .expect("module");
+            std::fs::write(
+                file.with_extension("cfg"),
+                "SPECIFICATION Spec\nVIEW View\nPROPERTY P\n",
+            )
+            .expect("configuration");
+            let request = crate::check::CheckRequest {
+                file,
+                compat_tlc: true,
+                seed: Some(0),
+                workers: Some(1),
+                ..crate::check::CheckRequest::default()
+            };
+            let report = crate::check::check_file(&request).expect("report");
+            let _ = std::fs::remove_dir_all(&folder);
+            let json = report.to_json();
+            assert_eq!(json["verdict"], expected, "{view}: {json}");
+            if name == "PlantedReplay" {
+                assert_eq!(report.exit_code(), 4, "{view}: {json}");
+                let message = json["message"].as_str().expect("message");
+                assert!(message.contains("@ outside EXCEPT"), "{view}: {message}");
+            }
+        }
     }
 }

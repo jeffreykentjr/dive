@@ -3,6 +3,7 @@
 use dive_eval::{ErrorClass, EvalError};
 use dive_model::Model;
 
+use crate::validate::other_diagnostic;
 use crate::{Check, Failure, NextStateEndpoint, State, Validation};
 
 #[allow(
@@ -181,7 +182,7 @@ fn check_diagnostic(
                 ));
             }
             _ => {
-                return Ok(invalid(
+                return Ok(other_diagnostic(
                     state_index,
                     "diagnostic replay completes or stops quietly instead of the claimed error",
                 ));
@@ -212,7 +213,7 @@ fn check_diagnostic(
             }
         };
         if actual_deciding != deciding {
-            return Ok(invalid(
+            return Ok(other_diagnostic(
                 state_index,
                 "deciding wrapper differs from the actual diagnostic exception",
             ));

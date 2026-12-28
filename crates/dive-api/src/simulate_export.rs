@@ -289,8 +289,20 @@ impl crate::core_modes::sample::TraceExport for TraceDir<'_> {
             sample,
             self.control.clone(),
         )
-        .map_err(|error| refused("validation interrupted", error.to_string()))?
+        .map_err(|error| {
+            if error.is_fault() {
+                Outcome::Internal(format!("--trace-dir trace {}: {error}", trace.id))
+            } else {
+                refused("validation interrupted", error.to_string())
+            }
+        })?
         .map_err(|error| refused("serialization", error))?;
+        if let Some(bug) = validated.bug() {
+            return Err(Outcome::Internal(format!(
+                "independent simulation trace validation: trace {}: {bug}",
+                trace.id
+            )));
+        }
         let validation = crate::trace::report_json(&validated);
         match validation["result"].as_str() {
             _ if !sample => {}

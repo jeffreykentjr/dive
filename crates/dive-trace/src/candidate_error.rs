@@ -4,6 +4,7 @@ use dive_eval::{ErrorClass, EvalError, ExceptionKind, HostControl};
 use dive_model::Model;
 
 use crate::ordered::{Driver, Event, Site};
+use crate::validate::other_diagnostic;
 use crate::{CandidateErrorSite, CandidateStateEndpoint, Check, Failure, State, Validation};
 
 #[allow(
@@ -158,7 +159,7 @@ fn check_diagnostic(
             ));
         }
         _ => {
-            return Ok(invalid(
+            return Ok(other_diagnostic(
                 terminal,
                 "diagnostic execution does not raise the claimed deciding error",
             ));
@@ -180,7 +181,7 @@ fn check_diagnostic(
         }
     };
     if secondary.class() != ErrorClass::Eval || actual_deciding != deciding {
-        return Ok(invalid(
+        return Ok(other_diagnostic(
             terminal,
             "deciding wrapper differs from the actual diagnostic exception",
         ));

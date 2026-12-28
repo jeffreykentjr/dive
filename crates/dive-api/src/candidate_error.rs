@@ -100,8 +100,8 @@ pub(super) fn certify_view(
 /// the result is refused. An unverified class stays unverified: that replay
 /// does not model every TLC diagnostic wrapper (a tuple error it classifies as
 /// 2103 is TLC's 2147), so it never promotes one. Its word is published only if
-/// ordinary independent validation accepts it; a word it rejects refuses the
-/// result, and a word it cannot check is withheld with the reason in the notes.
+/// ordinary independent validation accepts it; a word it rejects is an internal
+/// error, and a word it cannot check is withheld with the reason in the notes.
 pub(super) fn certify_invariant(
     report: &mut CheckReport,
     ir: &Arc<dive_ir::Ir>,
@@ -157,9 +157,9 @@ pub(super) fn certify_invariant(
                 return match validate_document(&document, recipe, options, &control)? {
                     Checked::Read(Validation::Valid) => Ok(Word::Valid),
                     Checked::Read(Validation::Unsupported(reason)) => Ok(Word::Withheld(reason)),
-                    Checked::Bug(bug) => Ok(Word::Broken(bug)),
-                    Checked::Read(rejected) => Err(unsupported(format!(
-                        "independent validation rejects the invariant error word: {rejected:?}"
+                    Checked::Broken(why) => Ok(Word::Broken(why)),
+                    Checked::Read(open) => Err(unsupported(format!(
+                        "independent validation cannot read the invariant error word: {open:?}"
                     ))),
                 };
             }
@@ -186,8 +186,8 @@ pub(super) fn certify_invariant(
                     checkpoint(&control)?;
                     Ok(Word::Valid)
                 }
-                Ok((report, _)) => match report.bug() {
-                    Some(bug) => Ok(Word::Broken(bug.to_owned())),
+                Ok((report, _)) => match broken(&report) {
+                    Some(why) => Ok(Word::Broken(why)),
                     None => Err(unsupported(format!(
                         "invariant diagnostic identity is unproved: {:?}",
                         report.validation
@@ -243,15 +243,26 @@ enum Word {
     Valid,
     /// The validator cannot check the word, so it is not published.
     Withheld(String),
-    /// The validator or the evaluator reports a bug in itself.
+    /// [`broken`].
     Broken(String),
 }
 
 /// What the ordinary validator made of a word.
 enum Checked {
     Read(Validation),
-    /// A bug the validator or the evaluator reports in itself.
-    Bug(String),
+    /// [`broken`].
+    Broken(String),
+}
+
+/// Why the replay of a word shows a bug in dive: the validator or the
+/// evaluator reports one in itself, or the replay contradicts the search.
+fn broken(report: &dive_trace::Report) -> Option<String> {
+    match report.bug() {
+        Some(bug) => Some(bug.to_owned()),
+        None => report
+            .contradicts()
+            .then(|| format!("{:?}", report.validation)),
+    }
 }
 
 /// Ordinary independent validation of `document`, as `dive validate-trace`
@@ -279,8 +290,8 @@ fn validate_document(
     match validation {
         Ok((report, _)) => {
             checkpoint(control)?;
-            Ok(match report.bug() {
-                Some(bug) => Checked::Bug(bug.to_owned()),
+            Ok(match broken(&report) {
+                Some(why) => Checked::Broken(why),
                 None => Checked::Read(report.validation),
             })
         }
@@ -471,10 +482,10 @@ fn verify_document(
     })?;
     match validation {
         Ok((report, _)) if report.validation == Validation::Valid => checkpoint(control),
-        Ok((report, _)) => Err(match report.bug() {
-            Some(bug) => Verdict::InternalError {
+        Ok((report, _)) => Err(match broken(&report) {
+            Some(why) => Verdict::InternalError {
                 message: format!(
-                    "the search reported an evaluation error, but independent validation of its trace failed: {bug}"
+                    "the search reported an evaluation error, but independent validation of its trace failed: {why}"
                 ),
             },
             None => unsupported(format!("{:?}", report.validation)),
@@ -576,9 +587,6 @@ mod tests {
         ));
     }
 
-    /// A bug that the replay of an evaluation error's trace meets is an
-    /// internal error that keeps the trace. A replay that decides or cannot
-    /// decide the trace is not (#2566).
     /// Core's report on a module, with the inputs of its replay.
     #[allow(clippy::expect_used, reason = "test fixtures")]
     fn searched(
@@ -614,6 +622,9 @@ mod tests {
         (report, ir, config)
     }
 
+    /// A bug that the replay of an evaluation error's trace meets is an
+    /// internal error that keeps the trace. A replay that decides or cannot
+    /// decide the trace is not (#2566).
     #[test]
     #[allow(clippy::expect_used, reason = "test fixtures")]
     fn a_bug_in_the_replay_of_an_evaluation_error_is_an_internal_error() {
@@ -644,6 +655,43 @@ mod tests {
                 } else {
                     // The default profile refuses that expression by name.
                     assert_ne!(json["verdict"], "internal-error", "{context}: {json}");
+                }
+            }
+        }
+    }
+
+    /// A replay that rejects the trace of an evaluation error contradicts the
+    /// search, which is an internal error (#2566).
+    #[test]
+    #[allow(clippy::expect_used, reason = "test fixtures")]
+    fn an_evaluation_error_whose_trace_replay_rejects_is_an_internal_error() {
+        for (name, wrong) in [
+            ("head-next", "Head(<<>>) = 1"),
+            ("sum-next", "\"a\" + 1 = 2"),
+        ] {
+            for compat_tlc in [false, true] {
+                let model = |step: u8, inv: &str| {
+                    searched(
+                        name,
+                        &format!(
+                            "VARIABLE x\nInit == x = 0\nNext == x' = x + {step}\nInv == x < 2 \\/ {inv}"
+                        ),
+                        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+                        compat_tlc,
+                    )
+                };
+                let context = format!("{wrong} {compat_tlc}");
+                // The replay reads another step, or an invariant with a value.
+                let (_, faster, _) = model(2, wrong);
+                let (_, defined, _) = model(1, "x = 2");
+                for ir in [faster, defined] {
+                    let (mut report, _, config) = model(1, wrong);
+                    let options = report.opts.clone();
+                    certify_invariant(&mut report, &ir, &config, &options);
+                    let json = report.to_json();
+                    assert_eq!(report.exit_code(), 4, "{context}: {json}");
+                    assert_eq!(json["verdict"], "internal-error", "{context}: {json}");
+                    assert_eq!(json["counterexample"]["length"], 3, "{context}: {json}");
                 }
             }
         }

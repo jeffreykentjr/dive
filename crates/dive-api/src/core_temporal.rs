@@ -268,6 +268,8 @@ fn check_configured(
     run: &mut CoreRun,
     configuration: crate::temporal::Configuration,
 ) -> CoreOutcome {
+    #[cfg(test)]
+    let ir = &resource_tests::planted(ir);
     // Hold the exact reference Arc used by GraphCheck and its model's scopes.
     // It is append-only; no successful branch can hide an intervening new token.
     let names = Arc::clone(&prepared.model.names);
