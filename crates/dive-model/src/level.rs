@@ -71,13 +71,13 @@ impl<'a> LevelCx<'a> {
     pub(crate) fn try_level(&mut self, e: ExprId, scope: &Scope) -> crate::bind::R<u8> {
         self.t.ev().validate_scope(scope).map_err(|e| {
             self.t
-                .eval_error(e, |e| crate::BindError::unsupported(e.to_string()))
+                .eval_error(e, |e| crate::BindError::evaluation(&e, e.to_string()))
         })?;
         let level = self.level(e, scope);
         if let Some(e) = self.error.take() {
             Err(self
                 .t
-                .eval_error(e, |e| crate::BindError::unsupported(e.to_string())))
+                .eval_error(e, |e| crate::BindError::evaluation(&e, e.to_string())))
         } else {
             Ok(level)
         }

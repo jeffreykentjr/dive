@@ -4,8 +4,6 @@
 use std::process::ExitCode;
 use std::time::Duration;
 
-use dive_api::symbolic::{Profile, Replay, Revision, Row};
-
 // Only a single explicit selector may be removed. Leave duplicates for the
 // regular strategy parser to reject, even when the first selector is auto.
 pub(super) fn without_auto(args: &[String]) -> Option<Vec<String>> {
@@ -170,87 +168,21 @@ pub(super) fn json_output(args: &[String]) -> bool {
     json
 }
 
-/// The counterexample endings `dive-trace` validates in full, whose Core
-/// traces auto replays: a false invariant or action property, a deadlock, a
-/// lasso or stuttering liveness word, and a bad prefix.
-const REPLAYED: [&str; 6] = [
-    "invariant",
-    "property",
-    "deadlock",
-    "lasso",
-    "stuttering",
-    "bad-prefix",
-];
-
 /// The Core check of `args`, the user's arguments without the selector,
-/// after the engine found no finite representation of `revision`: the same
-/// store and output format the user asked for (#1412). A JSON report's
-/// counterexample is replayed independently with Core's seed and stamped
-/// `counterexample.validation` when `dive-trace` validates its ending in
-/// full ([`REPLAYED`]). Any other report, such as an evaluation error, an
-/// assertion or an incomplete state, is Core's report unchanged, as plain
-/// `dive check --output json` prints it.
+/// after the engine found no finite representation: exactly what plain
+/// `dive check` does, with the store and output format the user asked for
+/// (#1412). Core has already replayed its counterexample with the run's own
+/// settings, such as its seed and `JavaTime`, and says in the report whether
+/// it is validated. Auto must not judge it again: a second replay without
+/// those settings can reject a true violation (#2566).
 pub(super) fn use_core(
     args: &[String],
-    revision: &Revision,
     reason: &str,
     out: &mut impl std::io::Write,
     err: &mut impl std::io::Write,
 ) -> ExitCode {
     let _ = writeln!(err, "dive: auto selected Core ({reason})");
-    if !json_output(args) {
-        return super::super::check_command(args, out, err);
-    }
-    let mut printed = Vec::new();
-    let status = super::super::check_command(args, &mut printed, err);
-    let Ok(mut report) = serde_json::from_slice::<serde_json::Value>(&printed) else {
-        let _ = out.write_all(&printed);
-        return status;
-    };
-    let seed = report["options"]["seed"]
-        .as_i64()
-        .map(|seed| u64::from_ne_bytes(seed.to_ne_bytes()));
-    let profile = if report["options"]["profile"] == "tlc" {
-        Profile::Tlc
-    } else {
-        Profile::Default
-    };
-    let counterexample = &mut report["counterexample"];
-    // Core has already refuted an `invalid` one and exits 4 with its trace.
-    if let Some(trace) = counterexample
-        .get("trace")
-        .filter(|_| counterexample["validation"] != "invalid")
-        .filter(|trace| REPLAYED.contains(&trace["ending"]["kind"].as_str().unwrap_or_default()))
-    {
-        let trace = dive_api::symbolic::Json::from(trace);
-        let replayed = dive_api::symbolic::validate_trace(
-            revision,
-            &trace,
-            Replay::seeded(profile, seed.unwrap_or(0), 0),
-        );
-        if let Err(reason) = replayed {
-            let mut row = Row::new();
-            row.insert("verdict", "error").insert(
-                "reason",
-                format!("RuntimeError: independent Core trace validation failed: {reason}"),
-            );
-            super::print(out, &row);
-            return ExitCode::from(dive_api::exit::INTERNAL);
-        }
-        counterexample["validation"] = serde_json::Value::from("valid");
-        // Core may have left the counterexample undecided, and said why.
-        let undecided = counterexample
-            .as_object_mut()
-            .and_then(|fields| fields.remove("validation_reason"));
-        if let (Some(reason), Some(notes)) = (
-            undecided.as_ref().and_then(serde_json::Value::as_str),
-            report["notes"].as_array_mut(),
-        ) {
-            notes.retain(|note| note.as_str().is_none_or(|note| !note.ends_with(reason)));
-        }
-    }
-    let _ = writeln!(out, "{report}");
-    status
+    super::super::check_command(args, out, err)
 }
 
 #[cfg(test)]

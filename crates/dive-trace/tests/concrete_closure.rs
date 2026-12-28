@@ -23,7 +23,9 @@ fn bound(source: &str, cfg: &str) -> Model {
 }
 
 fn result(model: &Model, doc: &TraceDoc) -> Validation {
-    validate_doc(model, doc, &[]).0.validation
+    let report = validate_doc(model, doc, &[]).0;
+    assert_eq!(report.fault, None);
+    report.validation
 }
 
 const REFUSAL: &str =
@@ -139,7 +141,7 @@ fn a_wrong_claim_is_rejected_beside_an_undecided_one() {
         let cfg = format!("SPECIFICATION {spec}\nPROPERTIES {properties}\nCHECK_DEADLOCK FALSE\n");
         result(&bound(source, &cfg), &word(claims))
     };
-    let undecided = |found: &Validation| matches!(found, Validation::Unsupported(why) if why.contains("ENABLED") && !dive_trace::reports_bug(why));
+    let undecided = |found: &Validation| matches!(found, Validation::Unsupported(why) if why.contains("ENABLED"));
     let rejected = |found: &Validation, text: &str| matches!(found, Validation::Invalid(failure) if failure.check == Check::Temporal && failure.detail.contains(text));
     for properties in ["Q P", "P Q"] {
         let found = judge("Spec", properties, &["Q"]);

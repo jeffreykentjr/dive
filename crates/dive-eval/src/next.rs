@@ -1950,7 +1950,7 @@ impl Gen<'_, '_, '_> {
     }
 
     fn not_enumerable_in(&self, e: ExprId) -> EvalError {
-        EvalError::general(format!(
+        EvalError::unenumerable(format!(
             "In computing {}, the right side of \\IN is not enumerable.\n{}",
             self.what(),
             self.core.loc(e)
@@ -3855,7 +3855,7 @@ impl Enab {
                                 core.in_elements(set)?
                             }
                             _ => {
-                                return Err(EvalError::general(format!(
+                                return Err(EvalError::unenumerable(format!(
                                     "The right side of \\IN is not enumerable.\n{}",
                                     self.loc(e)
                                 )));

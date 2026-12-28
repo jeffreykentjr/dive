@@ -155,9 +155,10 @@ pub(super) fn certify_invariant(
                 // The class stays unverified: publish the word only if the
                 // ordinary validator, as `dive validate-trace` runs it, accepts it.
                 return match validate_document(&document, recipe, options, &control)? {
-                    Validation::Valid => Ok(Word::Valid),
-                    Validation::Unsupported(reason) => Ok(Word::Withheld(reason)),
-                    rejected => Err(unsupported(format!(
+                    Checked::Read(Validation::Valid) => Ok(Word::Valid),
+                    Checked::Read(Validation::Unsupported(reason)) => Ok(Word::Withheld(reason)),
+                    Checked::Bug(bug) => Ok(Word::Broken(bug)),
+                    Checked::Read(rejected) => Err(unsupported(format!(
                         "independent validation rejects the invariant error word: {rejected:?}"
                     ))),
                 };
@@ -185,10 +186,13 @@ pub(super) fn certify_invariant(
                     checkpoint(&control)?;
                     Ok(Word::Valid)
                 }
-                Ok((report, _)) => Err(unsupported(format!(
-                    "invariant diagnostic identity is unproved: {:?}",
-                    report.validation
-                ))),
+                Ok((report, _)) => match report.bug() {
+                    Some(bug) => Ok(Word::Broken(bug.to_owned())),
+                    None => Err(unsupported(format!(
+                        "invariant diagnostic identity is unproved: {:?}",
+                        report.validation
+                    ))),
+                },
                 Err(error) => Err(failed(&control, error)),
             }
         })();
@@ -212,6 +216,15 @@ fn publish(result: &mut CheckResult, verification: Result<Word, Verdict>) {
             ));
             result.counterexample = None;
         }
+        // The word is kept for the bug report.
+        Ok(Word::Broken(bug)) => {
+            result.verdict = Verdict::InternalError {
+                message: format!(
+                    "the search reported an evaluation error, but independent validation of its counterexample failed: {bug}"
+                ),
+            };
+            result.tlc_prints_stats = false;
+        }
         Err(verdict) => {
             result.notes.push(format!(
                 "Observed invariant primary before unproved bounded replay: {:?}",
@@ -230,6 +243,15 @@ enum Word {
     Valid,
     /// The validator cannot check the word, so it is not published.
     Withheld(String),
+    /// The validator or the evaluator reports a bug in itself.
+    Broken(String),
+}
+
+/// What the ordinary validator made of a word.
+enum Checked {
+    Read(Validation),
+    /// A bug the validator or the evaluator reports in itself.
+    Bug(String),
 }
 
 /// Ordinary independent validation of `document`, as `dive validate-trace`
@@ -240,7 +262,7 @@ fn validate_document(
     recipe: dive_model::Recipe,
     options: &CheckOptions,
     control: &Arc<EvaluationControl>,
-) -> Result<Validation, Verdict> {
+) -> Result<Checked, Verdict> {
     checkpoint(control)?;
     let validation = std::thread::scope(|scope| {
         dive_core::spawn_worker(scope, || {
@@ -257,7 +279,10 @@ fn validate_document(
     match validation {
         Ok((report, _)) => {
             checkpoint(control)?;
-            Ok(report.validation)
+            Ok(match report.bug() {
+                Some(bug) => Checked::Bug(bug.to_owned()),
+                None => Checked::Read(report.validation),
+            })
         }
         Err(error) => Err(failed(control, error)),
     }
@@ -446,7 +471,14 @@ fn verify_document(
     })?;
     match validation {
         Ok((report, _)) if report.validation == Validation::Valid => checkpoint(control),
-        Ok((report, _)) => Err(unsupported(format!("{:?}", report.validation))),
+        Ok((report, _)) => Err(match report.bug() {
+            Some(bug) => Verdict::InternalError {
+                message: format!(
+                    "the search reported an evaluation error, but independent validation of its trace failed: {bug}"
+                ),
+            },
+            None => unsupported(format!("{:?}", report.validation)),
+        }),
         Err(error) => Err(failed(control, error)),
     }
 }
@@ -542,5 +574,63 @@ mod tests {
             failed(&owner, resource),
             Verdict::ResourceLimit { .. }
         ));
+    }
+
+    /// A bug that the replay of an evaluation error's trace meets is an
+    /// internal error that keeps the trace. A replay that decides or cannot
+    /// decide the trace is not (#2566).
+    #[test]
+    #[allow(clippy::expect_used, reason = "test fixtures")]
+    fn a_bug_in_the_replay_of_an_evaluation_error_is_an_internal_error() {
+        use crate::check::{CheckRequest, FileMode, InitialStates, check_file_in};
+        for (number, wrong) in ["Head(<<>>) = 1", "\"a\" + 1 = 2"].into_iter().enumerate() {
+            for compat_tlc in [false, true] {
+                let source = format!(
+                    "---- MODULE M ----\nEXTENDS Integers, Sequences\nVARIABLE x\nInit == x = 0\nNext == x' = x + 1 /\\ 424242 > 0\nInv == x < 2 \\/ {wrong}\n====\n"
+                );
+                let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\n";
+                let directory = std::env::temp_dir().join(format!(
+                    "dive-error-replay-{}-{number}-{compat_tlc}",
+                    std::process::id()
+                ));
+                std::fs::create_dir_all(&directory).expect("directory");
+                let file = directory.join("M.tla");
+                std::fs::write(&file, &source).expect("module");
+                std::fs::write(file.with_extension("cfg"), cfg).expect("configuration");
+                let request = CheckRequest {
+                    file,
+                    compat_tlc,
+                    seed: Some(0),
+                    workers: Some(1),
+                    ..CheckRequest::default()
+                };
+                let mut report =
+                    check_file_in(&request, None, FileMode::Ordinary, None, InitialStates::All)
+                        .expect("report");
+                let _ = std::fs::remove_dir_all(&directory);
+                let context = format!("{wrong} {compat_tlc}");
+                assert_eq!(report.verdict(), "evaluation-error", "{context}");
+                let analysis =
+                    dive_sema::analyze_source("M.tla", &source, &dive_sema::Options::default());
+                let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+                let config = dive_config::parse(cfg).into_config().expect("config");
+                let options = report.opts.clone();
+                certify_invariant(&mut report, &ir, &config, &options);
+                assert_eq!(report.verdict(), "evaluation-error", "{context}");
+                let planted = crate::core_temporal::resource_tests::with_bug(&ir);
+                certify_invariant(&mut report, &planted, &config, &options);
+                let json = report.to_json();
+                if compat_tlc {
+                    assert_eq!(report.exit_code(), 4, "{context}: {json}");
+                    assert_eq!(json["verdict"], "internal-error", "{context}: {json}");
+                    assert_eq!(json["counterexample"]["length"], 3, "{context}: {json}");
+                    let message = json["message"].as_str().expect("message");
+                    assert!(message.contains("@ outside EXCEPT"), "{context}: {message}");
+                } else {
+                    // The default profile refuses that expression by name.
+                    assert_ne!(json["verdict"], "internal-error", "{context}: {json}");
+                }
+            }
+        }
     }
 }

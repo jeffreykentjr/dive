@@ -457,12 +457,13 @@ fn validate_tlc_in(
         validation,
         notes,
         length,
+        fault: None,
     };
     // Validate public metadata before the interpretation heuristic indexes
     // expressions or evaluates a predicate, just as native replay does.
     if let Err(error) = model.validate_context() {
         return TlcReading {
-            report: report(Validation::Unsupported(error.to_string()), Vec::new()),
+            report: Report::unchecked(&error, length),
             trace: None,
         };
     }
@@ -492,10 +493,14 @@ fn validate_tlc_in(
     if !doc.properties.is_empty() {
         // The interpretation heuristic scores initial predicates. Preflight
         // before that evaluation too, so a refusal cannot execute effects.
-        let preflight = Run::new(model).prepare_periodic(&ending, &doc.properties, false);
-        if let Err(stop) = preflight {
+        let mut run = Run::new(model);
+        if let Err(stop) = run.prepare_periodic(&ending, &doc.properties, false) {
+            let validation = run.settled(stop);
             return TlcReading {
-                report: report(stop.into(), Vec::new()),
+                report: Report {
+                    fault: run.fault.take(),
+                    ..report(validation, Vec::new())
+                },
                 trace: None,
             };
         }
@@ -594,6 +599,11 @@ fn validate_tlc_in(
                 .join(", ")
         ));
     }
+    let fault = if best.valid() {
+        None
+    } else {
+        best.fault.take().or_else(|| first.fault.clone())
+    };
     let (validation, trace) = if best.valid() {
         (Validation::Valid, best.trace)
     } else if best.unsupported() {
@@ -624,7 +634,13 @@ fn validate_tlc_in(
     notes.dedup();
     // An interpretation tried after the verdict's may have created a name.
     TlcReading {
-        report: crate::validate::guard_runtime_names(model, report(validation, notes)),
+        report: crate::validate::guard_runtime_names(
+            model,
+            Report {
+                fault,
+                ..report(validation, notes)
+            },
+        ),
         trace,
     }
 }
@@ -635,6 +651,7 @@ struct Outcome {
     score: (u64, u64),
     trace: Option<Trace>,
     notes: Vec<String>,
+    fault: Option<crate::Fault>,
 }
 
 impl Outcome {
@@ -707,12 +724,14 @@ impl Search<'_> {
         let private_model = if let Some(session) = self.session {
             match session.bind() {
                 Ok((model, _)) => Some(model),
-                Err(feature) => {
+                Err(error) => {
+                    let report = error.report(self.states.len());
                     return Outcome {
-                        validation: Validation::Unsupported(feature),
+                        validation: report.validation,
                         score: (0, 0),
                         trace: None,
                         notes: Vec::new(),
+                        fault: report.fault,
                     };
                 }
             }
@@ -740,6 +759,7 @@ impl Search<'_> {
                         score: (0, 0),
                         trace: None,
                         notes: Vec::new(),
+                        fault: None,
                     };
                 }
             }
@@ -776,6 +796,7 @@ impl Search<'_> {
                         score: (0, 0),
                         trace: None,
                         notes: Vec::new(),
+                        fault: None,
                     };
                 }
             };
@@ -787,6 +808,7 @@ impl Search<'_> {
                 score: (0, 0),
                 trace,
                 notes: report.notes,
+                fault: report.fault,
             };
         }
         let validation = run.validate(&trace);
@@ -795,6 +817,7 @@ impl Search<'_> {
             score: (init_true, run.passed),
             trace: Some(trace),
             notes: std::mem::take(&mut run.notes).into_iter().collect(),
+            fault: run.fault.take(),
         }
     }
 }

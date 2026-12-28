@@ -337,6 +337,17 @@ impl BindError {
         }
     }
 
+    /// What `error` keeps the model from binding, worded as `text`: a bug the
+    /// evaluator reports in itself, or a feature dive does not support.
+    #[must_use]
+    pub fn evaluation(error: &dive_eval::EvalError, text: impl Into<String>) -> Self {
+        if error.class() == dive_eval::ErrorClass::Bug {
+            Self::bug(text)
+        } else {
+            Self::unsupported(text)
+        }
+    }
+
     /// An internal error.
     #[must_use]
     pub fn bug(message: impl Into<String>) -> Self {

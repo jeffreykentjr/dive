@@ -272,12 +272,14 @@ pub(super) fn core_witness(
         )));
     }
     // TLC stops here, before the finding: a guard or an invariant reads an
-    // expression without a value that the compiled search did not need.
-    if verdict == "evaluation-error" {
+    // expression without a value, or a false `Assert`, that the compiled
+    // search did not need.
+    if matches!(verdict, "evaluation-error" | "assertion-failure") {
         let message = checked.report.get("message").and_then(Value::as_str);
         return Err(Error::refusal(format!(
             "the compiled search found a counterexample that Core could not confirm, because \
-             Core stops with an evaluation error first: {}",
+             Core stops with an {} first: {}",
+            verdict.replace('-', " "),
             message.unwrap_or(verdict)
         )));
     }

@@ -503,11 +503,7 @@ impl<'a> Job<'a> {
                 let reason = message.trim_start_matches(finite::ASSUMPTION);
                 return self.assumption_failed(reason);
             }
-            Err(ExportError::Failed { message })
-                if message.contains("false predicate ") || message.contains(finite::DEADLOCK) =>
-            {
-                return self.reachable_failure();
-            }
+            Err(ExportError::Violated { .. }) => return self.reachable_failure(),
             Err(ExportError::Limit { message }) => {
                 return Err(Error::Stopped(StopReason::Budget(message)));
             }

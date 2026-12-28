@@ -339,17 +339,17 @@ pub(super) fn run(
             }
             ExitCode::from(exit.code(status, convention))
         }
-        Ok(Outcome::UseCore { reason, .. }) => match (&core, request.revisions.first()) {
-            (Some(core), Some(revision)) => {
+        Ok(Outcome::UseCore { reason, .. }) => match &core {
+            Some(core) => {
                 // Core gets what is left of the invocation's time limit.
                 let remaining = request
                     .budget
                     .time_limit
                     .map(|limit| limit.saturating_sub(started.elapsed()));
                 let core = auto::with_time_limit(core, remaining);
-                auto::use_core(&core, revision, &reason, out, err)
+                auto::use_core(&core, &reason, out, err)
             }
-            _ => super::simulation_usage_error(err, "auto selected Core without a Core request"),
+            None => super::simulation_usage_error(err, "auto selected Core without a Core request"),
         },
         Ok(_) => ExitCode::from(dive_api::exit::UNSUPPORTED),
     }

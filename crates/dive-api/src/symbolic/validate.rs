@@ -39,25 +39,29 @@ pub(super) const FAILED: &str = "independent trace validation failed: ";
 pub(super) const NO_VALUE: &str = "the search found a counterexample that independent replay could \
      not confirm, because replay stops with an evaluation error: ";
 
+/// The prefix of the refusal of a finding that replay cannot decide.
+pub(super) const UNDECIDED: &str = "the search found a counterexample that independent replay could \
+     not confirm, because replay cannot decide it: ";
+
 /// Why the validator did not accept a candidate.
 #[derive(Debug, PartialEq)]
 pub(super) struct Rejected {
     /// Its report, as `dive validate-trace --output json` prints it, or why
     /// the trace could not be replayed.
     pub(super) report: String,
-    /// The evaluation error that stopped the replay, if one did.
-    no_value: Option<String>,
+    /// The refusal of a finding the replay neither confirms nor contradicts.
+    refusal: Option<String>,
 }
 
 impl Rejected {
     /// The error of a route whose finding was rejected. The validator reads
     /// each expression in TLC's order. Where one has no value TLC stops too,
-    /// so the finding is neither confirmed nor wrong: a refusal, which `auto`
-    /// answers with Core. Any other rejection is a fault of the search,
-    /// worded by `bug`.
+    /// so the finding is neither confirmed nor wrong. Nor is one the validator
+    /// cannot decide. Both are a refusal, which `auto` answers with Core. Any
+    /// other rejection is a fault of the search, worded by `bug`.
     pub(super) fn error(&self, bug: impl FnOnce(&str) -> String) -> Error {
-        match &self.no_value {
-            Some(detail) => Error::refusal(format!("{NO_VALUE}{detail}")),
+        match &self.refusal {
+            Some(reason) => Error::refusal(reason.clone()),
             None => Error::Bug(bug(&self.report)),
         }
     }
@@ -149,12 +153,12 @@ pub(super) fn complete(
         let Err(text) = accepted(&report) else {
             return Ok(());
         };
-        if named(trace, &text) {
+        if named(trace, &report) {
             continue;
         }
         return Err(match undecided(ending, &report) {
             Some(reason) => Error::refusal(reason),
-            None => rejected(&report, text).quoted(),
+            None => rejected(revision, &document, replay, &report, text).quoted(),
         });
     }
 }
@@ -168,17 +172,7 @@ fn undecided(ending: Option<&Ending>, report: &Report) -> Option<String> {
     let Some(Ending::Lasso { property, .. } | Ending::Stuttering { property }) = ending else {
         return None;
     };
-    let Validation::Unsupported(reason) = &report.validation else {
-        return None;
-    };
-    if dive_trace::reports_bug(reason)
-        || report
-            .notes
-            .iter()
-            .any(|note| dive_trace::reports_bug(note))
-    {
-        return None;
-    }
+    let reason = open(report)?;
     Some(format!(
         "the search found a counterexample to {property}, and independent trace replay cannot \
          decide it: {}",
@@ -188,12 +182,11 @@ fn undecided(ending: Option<&Ending>, report: &Report) -> Option<String> {
 
 /// Adds to a word's `properties` the one the validator's `report` says it
 /// also violates.
-fn named(trace: &mut Json, report: &str) -> bool {
-    let Some(name) = report
-        .split_once("violated temporal property ")
-        .and_then(|(_, rest)| rest.split_once(" was omitted"))
-        .map(|(name, _)| Json::from(name))
-    else {
+fn named(trace: &mut Json, report: &Report) -> bool {
+    let Validation::Invalid(failure) = &report.validation else {
+        return false;
+    };
+    let Some(name) = failure.omitted_property().map(Json::from) else {
         return false;
     };
     let Json::Object(members) = trace else {
@@ -268,7 +261,7 @@ pub(super) fn replay_value(
 fn unread(report: String) -> Rejected {
     Rejected {
         report,
-        no_value: None,
+        refusal: None,
     }
 }
 
@@ -282,15 +275,62 @@ fn replay_checks(
     generated: Option<&mut Json>,
 ) -> Result<(), Rejected> {
     let report = replay_report(revision, trace, replay, only, generated).map_err(unread)?;
-    accepted(&report).map_err(|text| rejected(&report, text))
+    accepted(&report).map_err(|text| rejected(revision, trace, replay, &report, text))
 }
 
-/// The rejection `report` gives, printed as `text`.
-pub(super) fn rejected(report: &crate::trace::Report, text: String) -> Rejected {
+/// The rejection of `trace` that `report`, printed as `text`, gives. The
+/// validator stops at the first check it cannot decide, which may come before
+/// a step that is not one of the model's, so the steps of a finite word are
+/// then read alone. A temporal word may stutter where `Next` does not, so its
+/// steps are not.
+pub(super) fn rejected(
+    revision: &Revision,
+    trace: &Value,
+    replay: Replay,
+    report: &Report,
+    text: String,
+) -> Rejected {
+    let mut refusal = no_value(report).map(|detail| format!("{NO_VALUE}{detail}"));
+    if refusal.is_none()
+        && let Some(reason) = open(report)
+    {
+        let mut steps = "";
+        if matches!(
+            trace["ending"]["kind"].as_str(),
+            Some("invariant" | "property" | "deadlock")
+        ) {
+            let mut word = trace.clone();
+            word["ending"] = serde_json::json!({"kind": "behavior"});
+            steps = crate::trace::STEPS_OPEN;
+            if let Ok(alone) = replay_report(revision, &word, replay, None, None) {
+                match &alone.validation {
+                    Validation::Valid => steps = crate::trace::STEPS_CONFIRMED,
+                    Validation::Unsupported(_) if open(&alone).is_some() => {}
+                    _ => {
+                        return Rejected {
+                            refusal: no_value(&alone).map(|detail| format!("{NO_VALUE}{detail}")),
+                            report: format!("{}\n", report_json(&alone)),
+                        };
+                    }
+                }
+            }
+        }
+        refusal = Some(format!("{UNDECIDED}{}{steps}", tail(reason)));
+    }
     Rejected {
         report: text,
-        no_value: no_value(report),
+        refusal,
     }
+}
+
+/// Why replay neither confirms nor contradicts a trace. A trace the validator
+/// rejects gives no reason, and neither does a bug the evaluator or the
+/// validator reports in itself.
+fn open(report: &Report) -> Option<&str> {
+    let Validation::Unsupported(reason) = &report.validation else {
+        return None;
+    };
+    report.bug().is_none().then_some(reason)
 }
 
 /// Keep the typed failure for bounded searches with skipped invariant checks.
@@ -328,9 +368,12 @@ pub(super) fn replay_report(
         crate::trace::on_big_stack(|| label_steps(&model, &mut document, candidate))
             .map_err(|e| e.to_string())?;
     }
-    model
+    let report = model
         .try_validate(&document)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string());
+    #[cfg(test)]
+    let report = report.map(|report| tests::broken(revision, report));
+    report
 }
 
 pub(super) fn accepted(report: &Report) -> Result<(), String> {
@@ -539,12 +582,23 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::{
-        Ending, FAILED, FORGED, QUOTED, Report, Validation, from_value, tail, to_value, undecided,
+        Ending, FAILED, FORGED, QUOTED, Report, Validation, from_value, open, replay_value, tail,
+        to_value, undecided,
     };
-    use dive_symbolic::{Json, Row, Status};
+    use dive_symbolic::{Error, Json, Row, Status};
 
     use super::super::check;
-    use super::super::request::{CheckRequest, Outcome, PathReceipt, Strategy};
+    use super::super::request::{CheckRequest, Outcome, PathReceipt, Replay, Revision, Strategy};
+
+    /// The replay of a module named `ForgedBug` meets a bug in dive.
+    pub(super) fn broken(revision: &Revision, mut report: Report) -> Report {
+        if revision.module.file_stem() == Some("ForgedBug".as_ref()) {
+            let text = "a planted bug";
+            report.validation = Validation::Unsupported(text.to_owned());
+            report.fault = Some(dive_trace::Fault::Bug(text.to_owned()));
+        }
+        report
+    }
 
     const MODEL: &str = r"EXTENDS Naturals
 VARIABLE x
@@ -711,8 +765,8 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
     /// `P` is undefined on `x = 0`, and `x = 1` ends the enumeration of Init. The
     /// row carries that state. A state that does not violate `Inv` or is not
-    /// initial is an internal error, and one that replay cannot evaluate, as
-    /// `Inv` at `x = 2`, leaves the row without a trace.
+    /// initial is an internal error, as is a bug in the replay. One that replay
+    /// cannot evaluate, as `Inv` at `x = 2`, leaves the row without a trace.
     #[test]
     fn the_violating_initial_state_is_carried_only_if_replay_confirms_it() {
         let folder = std::env::temp_dir().join(format!("dive-initial-{}", std::process::id()));
@@ -720,6 +774,7 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
         for (name, expected) in [
             ("HonestInitial", Some(true)),
             ("ForgedInitial1", Some(true)),
+            ("ForgedBug", None),
             ("ForgedInitial0", None),
             ("ForgedInitial5", None),
             ("ForgedInitial2", Some(false)),
@@ -732,25 +787,33 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
             std::fs::write(&module, text).expect("the module");
             std::fs::write(&config, "SPECIFICATION Spec\nINVARIANT Inv\nPROPERTY P\n")
                 .expect("the configuration");
-            let request = CheckRequest::new(module, config, Strategy::Symbolic);
-            let mut rows = Vec::new();
-            let outcome = check(&request, &mut |row| rows.push(row.clone())).expect("an outcome");
-            let Outcome::Done(status) = outcome else {
-                unreachable!("{outcome:?} {rows:?}")
-            };
-            let row = rows.pop().expect("a row");
-            let at = format!("{name} {row:?}");
-            let Some(carried) = expected else {
-                assert_eq!(status, Status::Error, "{at}");
-                let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
-                assert!(reason.starts_with(FAILED), "{at}");
-                continue;
-            };
-            assert_eq!(status, Status::Violation, "{at}");
-            let verdict = row.get("verdict").and_then(Json::as_str);
-            assert_eq!(verdict, Some("evaluation-error"), "{at}");
-            for field in ["trace", "trace_validated", "ending"] {
-                assert_eq!(row.get(field).is_some(), carried, "{field} {at}");
+            for strategy in [
+                Strategy::Symbolic,
+                Strategy::symbolic_path(vec![3], None, PathReceipt::default()),
+                Strategy::compiled(1),
+            ] {
+                let route = strategy.name();
+                let request = CheckRequest::new(module.clone(), config.clone(), strategy);
+                let mut rows = Vec::new();
+                let outcome =
+                    check(&request, &mut |row| rows.push(row.clone())).expect("an outcome");
+                let Outcome::Done(status) = outcome else {
+                    unreachable!("{outcome:?} {rows:?}")
+                };
+                let row = rows.pop().expect("a row");
+                let at = format!("{name} {route} {row:?}");
+                let Some(carried) = expected else {
+                    assert_eq!(status, Status::Error, "{at}");
+                    let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
+                    assert!(reason.starts_with(FAILED), "{at}");
+                    continue;
+                };
+                assert_eq!(status, Status::Violation, "{at}");
+                let verdict = row.get("verdict").and_then(Json::as_str);
+                assert_eq!(verdict, Some("evaluation-error"), "{at}");
+                for field in ["trace", "trace_validated", "ending"] {
+                    assert_eq!(row.get(field).is_some(), carried, "{field} {at}");
+                }
             }
         }
         let _ = std::fs::remove_dir_all(&folder);
@@ -856,6 +919,7 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
             validation: Validation::Unsupported(reason.to_owned()),
             notes: notes.iter().map(|&note| note.to_owned()).collect(),
             length: 1,
+            fault: None,
         };
         let stuttering = Ending::Stuttering {
             property: "Live".to_owned(),
@@ -882,22 +946,99 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
                 "{ending:?}"
             );
         }
-        for (reason, note) in [
-            ("internal evaluator error (a bug): a slot", ""),
-            ("fairness ENABLED: internal error: a slot", ""),
-            (refusal, "internal error: a slot"),
-        ] {
-            assert_eq!(
-                undecided(Some(&lasso), &report(reason, &[note])),
-                None,
-                "{reason}"
-            );
-        }
+        let bug = Report {
+            fault: Some(dive_trace::Fault::Bug(refusal.to_owned())),
+            ..report(refusal, &[])
+        };
+        assert_eq!(undecided(Some(&lasso), &bug), None);
         let valid = Report {
             validation: Validation::Valid,
             ..report(refusal, &[])
         };
         assert_eq!(undecided(Some(&lasso), &valid), None);
+    }
+
+    /// A specification may print dive's own words for a bug.
+    #[test]
+    fn a_bug_in_replay_is_not_undecided() {
+        for text in [
+            "the evaluator refuses: IsFiniteSet of a lazily evaluated set",
+            "internal evaluator error (a bug): a slot",
+            "internal error: a slot",
+        ] {
+            let mut report = Report {
+                validation: Validation::Unsupported(text.to_owned()),
+                notes: vec![text.to_owned()],
+                length: 1,
+                fault: None,
+            };
+            assert_eq!(open(&report), Some(text));
+            report.fault = Some(dive_trace::Fault::Bug(text.to_owned()));
+            assert_eq!(open(&report), None);
+        }
+    }
+
+    #[test]
+    fn replay_tells_undecided_from_rejected() {
+        let folder =
+            std::env::temp_dir().join(format!("dive-replay-undecided-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("a test directory");
+        let (module, config) = (folder.join("Undecided.tla"), folder.join("Undecided.cfg"));
+        std::fs::write(
+            &module,
+            r"---- MODULE Undecided ----
+EXTENDS Integers, FiniteSets
+VARIABLE x
+Init == x = 0
+Next == x' = 1 - x
+Inv == LET s == {x, TRUE}
+       IN ~IsFiniteSet([Nat -> ((s \X {x}) \cup ({3} \X {x}))]) => x = 0
+Sure == x < 5
+====
+",
+        )
+        .expect("the module");
+        std::fs::write(&config, "INIT Init\nNEXT Next\nINVARIANT Inv\n")
+            .expect("the configuration");
+        let revision = Revision::new(module, config);
+        let replay = |revision: &Revision, name: &str, states: &[i64]| {
+            let states: Vec<_> = states
+                .iter()
+                .map(|x| serde_json::json!({"values": {"x": x}}))
+                .collect();
+            let trace = serde_json::json!({
+                "format": "dive-trace", "version": 1, "variables": ["x"],
+                "states": states, "ending": {"kind": "invariant", "name": name}
+            });
+            replay_value(revision, &trace, Replay::Default).map_err(|rejected| rejected.quoted())
+        };
+        // `Inv` cannot be decided, and it is TRUE in the first state.
+        let unsettled = [
+            replay(&revision, "Inv", &[0, 1]),
+            replay(&revision, "Inv", &[0]),
+        ];
+        let sure = Revision::new(revision.module.clone(), folder.join("Sure.cfg"));
+        std::fs::write(&sure.config, "INIT Init\nNEXT Next\nINVARIANT Sure\n")
+            .expect("the configuration");
+        let wrong = [
+            replay(&revision, "Inv", &[0, 0]),
+            replay(&revision, "Other", &[0, 1]),
+            replay(&sure, "Sure", &[0, 1]),
+        ];
+        let _ = std::fs::remove_dir_all(&folder);
+        for found in unsettled {
+            assert!(
+                matches!(&found, Err(Error::Refusal(reason))
+                    if reason.starts_with(super::UNDECIDED)
+                        && reason.contains("IsFiniteSet")
+                        && reason.ends_with(crate::trace::STEPS_CONFIRMED)),
+                "{found:?}"
+            );
+        }
+        for found in wrong {
+            assert!(matches!(found, Err(Error::Bug(_))), "{found:?}");
+        }
     }
 
     #[test]

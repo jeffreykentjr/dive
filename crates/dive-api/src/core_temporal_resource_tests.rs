@@ -516,3 +516,79 @@ fn interrupted_capture_factories_keep_real_complete_and_prefix_statistics() {
         assert_eq!(values.metrics()["read_rows"], 0);
     }
 }
+
+/// `ir` where the evaluator reports a bug in itself when it reads 424242: an
+/// `@` outside `EXCEPT`, which no specification can write.
+pub(crate) fn with_bug(ir: &Ir) -> Arc<Ir> {
+    let mut ir = serde_json::to_value(ir).expect("IR");
+    let marked = ir["exprs"]
+        .as_array_mut()
+        .expect("expressions")
+        .iter_mut()
+        .find(|node| node["expr"] == serde_json::json!({ "Num": "424242" }))
+        .expect("the mark");
+    marked["expr"] = serde_json::json!("ExceptAt");
+    Arc::new(serde_json::from_value(ir).expect("the same shape"))
+}
+
+/// The outcome of Core's search on `property`. With `bug`, the
+/// evaluator reports a bug in itself where the replay reads 424242.
+fn replayed(property: &str, tlc: bool, bug: bool) -> (String, String) {
+    let source = format!(
+        "---- MODULE Capacity ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == x' = (x + 1) % 4\nP == {property}\n====\n"
+    );
+    let analysis =
+        dive_sema::analyze_source("Capacity.tla", &source, &dive_sema::Options::default());
+    let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+    let (_, config, options) = inputs(tlc);
+    let opts = (tlc, dive_core::Opts::default());
+    let prepared =
+        crate::core_engine::prepare(&ir, &config, &options, tlc, opts.1, true).expect("prepared");
+    let replayed = if bug { with_bug(&ir) } else { ir };
+    let outcome = check(
+        &replayed,
+        &config,
+        &options,
+        opts,
+        prepared,
+        None,
+        &mut CoreRun::default(),
+    );
+    match outcome {
+        CoreOutcome::Temporal(report) => {
+            assert!(matches!(
+                report.outcome(),
+                crate::temporal::Outcome::NativeViolation(_)
+            ));
+            ("violation".into(), String::new())
+        }
+        CoreOutcome::TemporalFailure(failure) => (
+            crate::check::temporal_failure_kind(&failure).into(),
+            failure.to_string(),
+        ),
+        CoreOutcome::Checked(result) => match result.verdict {
+            Verdict::Unsupported { feature } => ("unsupported".into(), feature),
+            other => panic!("{other:?}"),
+        },
+    }
+}
+
+/// A bug that the replay of a temporal counterexample meets is an internal
+/// error. A replay that cannot decide the counterexample refuses it (#2566).
+#[test]
+fn a_bug_in_the_replay_of_a_temporal_counterexample_is_an_internal_error() {
+    let property = "[]<>(x = 424242)";
+    for tlc in [false, true] {
+        assert_eq!(replayed(property, tlc, false).0, "violation");
+    }
+    let (kind, text) = replayed(property, true, true);
+    assert_eq!(kind, "internal-error", "{text}");
+    assert!(
+        text.contains("DIVE-A0031") && text.contains("@ outside EXCEPT"),
+        "{text}"
+    );
+    // The default profile refuses that expression by name.
+    let (kind, text) = replayed(property, false, true);
+    assert_eq!(kind, "unsupported", "{text}");
+    assert!(text.contains("could not confirm"), "{text}");
+}

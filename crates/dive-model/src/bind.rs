@@ -927,7 +927,7 @@ impl<'a> Binder<'a> {
                 Err(e) => {
                     self.propagate_interruption(&e)?;
                     let scope = self.ev().scope(def).map_err(|e| {
-                        self.eval_error(e, |e| BindError::unsupported(e.to_string()))
+                        self.eval_error(e, |e| BindError::evaluation(&e, e.to_string()))
                     })?;
                     let level = LevelCx::new(&self.t).try_level(ir.def(def).body, &scope)?;
                     if level > 0 {
@@ -975,7 +975,7 @@ impl<'a> Binder<'a> {
             let scope = self
                 .ev()
                 .scope(real)
-                .map_err(|e| self.eval_error(e, |e| BindError::unsupported(e.to_string())))?;
+                .map_err(|e| self.eval_error(e, |e| BindError::evaluation(&e, e.to_string())))?;
             let level = LevelCx::new(&self.t).try_level(ir.def(real).body, &scope)?;
             if level != 0 {
                 continue;

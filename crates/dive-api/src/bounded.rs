@@ -176,6 +176,9 @@ pub fn check_file(request: &Request) -> Result<Report, ApiError> {
                     document["violation_depth"] = json!(run.witness.len().saturating_sub(1));
                     ("invariant-violation", None, 10)
                 }
+                Ok((_, validation)) if validation.bug().is_some() => {
+                    ("internal-error", validation.bug().map(str::to_owned), 4)
+                }
                 Ok((_, validation)) => (
                     "unsupported",
                     Some(format!(

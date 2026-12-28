@@ -300,6 +300,8 @@ struct Inner {
     receiver: Option<dive_value::ReceiverFailure>,
     /// See [`EvalError::is_in_lazy_elements`].
     lazy_elements: bool,
+    /// See [`EvalError::is_not_enumerable`].
+    not_enumerable: bool,
 }
 
 const ANALYSIS_ONLY: &str = "analysis-only binder has no runtime value";
@@ -325,6 +327,7 @@ impl EvalError {
             value_method: None,
             receiver: None,
             lazy_elements: false,
+            not_enumerable: false,
         }))
     }
 
@@ -335,6 +338,25 @@ impl EvalError {
         let mut error = Self::make(ErrorClass::Eval, Ec::General, message.into(), false);
         error.0.exception_kind = Some(ExceptionKind::ToolRuntime);
         error
+    }
+
+    /// [`Self::general`] for a set TLC cannot enumerate.
+    pub(crate) fn unenumerable(message: impl Into<String>) -> Self {
+        let mut error = Self::general(message);
+        error.0.not_enumerable = true;
+        error
+    }
+
+    /// Whether this is TLC's failure to enumerate a set, whatever its text
+    /// quotes from the specification.
+    ///
+    /// ```
+    /// use dive_eval::EvalError;
+    /// assert!(!EvalError::general("Nat is not enumerable").is_not_enumerable());
+    /// ```
+    #[must_use]
+    pub fn is_not_enumerable(&self) -> bool {
+        self.0.not_enumerable
     }
 
     /// An evaluation error with a specific code, as `Assert.fail(EC, params)`
@@ -415,6 +437,7 @@ impl EvalError {
         let mut error = Self::coded(Ec::JavaMethodOverride, message);
         error.0.override_cause = Some((operator, cause.ec()));
         error.0.lazy_elements = cause.0.lazy_elements;
+        error.0.not_enumerable = cause.0.not_enumerable;
         error
     }
 

@@ -68,6 +68,16 @@ and one for each successor it generates. A replay may use 32,768 units, plus one
 each state of the trace. Past a limit the counterexample is `undecided`, and
 `validation_reason` names the limit.
 
+When the validator cannot decide a violated invariant or property or a deadlock,
+it still checks that the trace starts in an initial state and follows `Next`. A
+false step is refuted unless an earlier step cannot be decided. Otherwise the
+counterexample stays `undecided`, and `validation_reason` says whether the steps are confirmed. The violation
+itself is not.
+
+If the replay meets a bug in dive itself, the verdict is `internal-error` and
+the exit code is 4. `message` names the bug. The states and `trace` of a finite
+counterexample are kept, and `validation` is `undecided`.
+
 An evaluation error is `valid` when a `CONSTRAINT` of the last state raises it.
 One that another check or `Next` raises can be `undecided`.
 

@@ -17,7 +17,7 @@ use super::budget::Watch;
 use super::request::{CheckRequest, Replay, Revision};
 use super::strategy::Diagnostic;
 use super::{BoundInput, ExportError, Row, validate};
-use crate::trace::{Ending, TraceDoc, Validation};
+use crate::trace::{Ending, TraceDoc};
 
 /// The error that ends the check of `m` before its first `ASSUME`.
 pub(super) fn before_assumptions(m: &Model) -> Result<(), ExportError> {
@@ -177,7 +177,11 @@ pub(super) fn before_finding(
 }
 
 /// The one-state word of `violation`, once the validator confirms it. `None`
-/// when the state cannot be written or replayed.
+/// when the state cannot be written or replayed, or replay cannot decide it.
+///
+/// # Errors
+///
+/// Replay rejects the word, or meets a bug in dive.
 fn violating(
     request: &CheckRequest,
     revision: &Revision,
@@ -189,16 +193,17 @@ fn violating(
     };
     let trace = validate::candidate(revision, validate::from_value(&word.to_json()));
     let replay = Replay::of(request.profile());
-    let Ok(report) = validate::to_value(&trace)
-        .and_then(|document| validate::replay_report(revision, &document, replay, None, None))
-    else {
+    let Ok(document) = validate::to_value(&trace) else {
+        return Ok(None);
+    };
+    let Ok(report) = validate::replay_report(revision, &document, replay, None, None) else {
         return Ok(None);
     };
     let Err(text) = validate::accepted(&report) else {
         return Ok(Some(trace));
     };
-    let error = validate::rejected(&report, text).quoted();
-    if error.is_unsupported() || matches!(report.validation, Validation::Unsupported(_)) {
+    let error = validate::rejected(revision, &document, replay, &report, text).quoted();
+    if error.is_unsupported() {
         return Ok(None);
     }
     Err(error)

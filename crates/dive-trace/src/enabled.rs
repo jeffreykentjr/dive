@@ -26,16 +26,30 @@ pub enum EnabledError {
     Unsupported(String),
     /// A malformed state, or a TLC evaluation error raised by the search.
     Invalid(String),
+    /// [`Self::Invalid`] for a set TLC cannot enumerate.
+    NotEnumerable(String),
+    /// A bug the evaluator reports in itself.
+    Fault(String),
 }
 
 impl EnabledError {
+    /// An error of the search that decides nothing.
+    fn open(error: dive_eval::EvalError) -> Self {
+        match error.class() {
+            dive_eval::ErrorClass::Interrupted => Self::Interrupted(error),
+            dive_eval::ErrorClass::Bug => Self::Fault(error.to_string()),
+            _ => Self::Unsupported(error.to_string()),
+        }
+    }
+
     /// Stable diagnostic code.
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
             Self::Unsupported(_) => "DIVE-T0020",
-            Self::Invalid(_) => "DIVE-T0021",
+            Self::Invalid(_) | Self::NotEnumerable(_) => "DIVE-T0021",
             Self::Interrupted(_) => "DIVE-T0022",
+            Self::Fault(_) => "DIVE-T0023",
         }
     }
 }
@@ -45,7 +59,8 @@ impl std::fmt::Display for EnabledError {
         write!(f, "{}: ENABLED: ", self.code())?;
         match self {
             Self::Unsupported(s) => write!(f, "unsupported {s}"),
-            Self::Invalid(s) => write!(f, "invalid {s}"),
+            Self::Invalid(s) | Self::NotEnumerable(s) => write!(f, "invalid {s}"),
+            Self::Fault(s) => f.write_str(s),
             Self::Interrupted(error) => error.fmt(f),
         }
     }
@@ -103,23 +118,16 @@ fn enabled_query(
     state: &State,
     deadlock: bool,
 ) -> Result<bool, EnabledError> {
-    let unsupported = |e: dive_eval::EvalError| {
-        if e.class() == dive_eval::ErrorClass::Interrupted {
-            EnabledError::Interrupted(e)
-        } else {
-            EnabledError::Unsupported(e.to_string())
-        }
-    };
-    model.validate_context().map_err(unsupported)?;
+    model.validate_context().map_err(EnabledError::open)?;
     model
         .evaluator
         .validate_predicate(&action.scope, action.expr)
-        .map_err(unsupported)?;
+        .map_err(EnabledError::open)?;
     if let Some(sub) = nonstuttering {
         model
             .evaluator
             .validate_predicate(&action.scope, sub)
-            .map_err(unsupported)?;
+            .map_err(EnabledError::open)?;
     }
     if state.len() != model.ir.vars().len() || state.iter().any(Option::is_none) {
         return Err(EnabledError::Invalid(
@@ -190,10 +198,12 @@ fn enabled_query(
         ));
     }
     result.map_err(|e| {
-        if e.class() == dive_eval::ErrorClass::Eval {
+        if e.is_not_enumerable() {
+            EnabledError::NotEnumerable(e.to_string())
+        } else if e.class() == dive_eval::ErrorClass::Eval {
             EnabledError::Invalid(e.to_string())
         } else {
-            EnabledError::Unsupported(e.to_string())
+            EnabledError::open(e)
         }
     })
 }

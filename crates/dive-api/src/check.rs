@@ -1212,8 +1212,9 @@ fn independent_check(
         )
         .map_err(|error| error.to_string())?;
         match replay::validate(&value, ir, config, options, None, control)? {
-            dive_trace::Validation::Valid => Ok(()),
-            invalid => Err(format!("{invalid:?}")),
+            replay::Read::Report(dive_trace::Validation::Valid) => Ok(()),
+            replay::Read::Report(invalid) => Err(format!("{invalid:?}")),
+            replay::Read::Fault(bug) => Err(bug),
         }
     });
     if checked.is_ok() {
@@ -1399,6 +1400,15 @@ fn certify_next_receiver(
                 *name = "TLC_FINGERPRINT_EXCEPTION";
                 *verified = true;
             }
+        }
+        Ok((report, _)) if report.bug().is_some() => {
+            result.verdict = Verdict::InternalError {
+                message: format!(
+                    "the search reported an evaluation error, but independent validation of its trace failed: {}",
+                    report.bug().unwrap_or_default()
+                ),
+            };
+            result.tlc_prints_stats = false;
         }
         Ok((report, _)) => result.notes.push(format!(
             "Next function receiver diagnostic lifetime remains unproved: {:?}",
@@ -2301,20 +2311,23 @@ impl CheckReport {
                         .collect();
                     // A refuted trace names the ending the search claimed,
                     // which the verdict no longer does.
-                    let transported =
-                        if let Some(replay::Replay::Contradicted { trace, .. }) = &self.replay {
-                            Ok(trace.clone())
-                        } else {
-                            trace_doc(
-                                r,
-                                &cx.states,
-                                ctx,
-                                self.next_error_endpoint.as_ref(),
-                                self.partial_terminal_endpoint.as_ref(),
-                                self.candidate_error_endpoint.as_ref(),
-                                self.view_error_endpoint.as_ref(),
-                            )
-                        };
+                    let transported = if let Some(
+                        replay::Replay::Contradicted { trace, .. }
+                        | replay::Replay::Broken { trace, .. },
+                    ) = &self.replay
+                    {
+                        Ok(trace.clone())
+                    } else {
+                        trace_doc(
+                            r,
+                            &cx.states,
+                            ctx,
+                            self.next_error_endpoint.as_ref(),
+                            self.partial_terminal_endpoint.as_ref(),
+                            self.candidate_error_endpoint.as_ref(),
+                            self.view_error_endpoint.as_ref(),
+                        )
+                    };
                     doc["counterexample"] = json!({
                         "length": states.len(),
                         "ending": "finite",
@@ -2849,7 +2862,7 @@ fn temporal_startup_tautology(failure: &crate::temporal::Failure) -> bool {
     }
 }
 
-fn temporal_failure_kind(failure: &crate::temporal::Failure) -> &'static str {
+pub(crate) fn temporal_failure_kind(failure: &crate::temporal::Failure) -> &'static str {
     use crate::temporal::Error;
     use dive_liveness::analyze::AnalysisError;
     use dive_liveness::formula::FormulaError;
@@ -2860,6 +2873,9 @@ fn temporal_failure_kind(failure: &crate::temporal::Failure) -> &'static str {
     }
     if temporal_startup_tautology(failure) || failure.capture_row_error().is_some() {
         return "evaluation-error";
+    }
+    if failure.is_bug() {
+        return "internal-error";
     }
     if let Some(action) = failure.action_evaluation() {
         return match action.cause().class() {

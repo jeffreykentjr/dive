@@ -309,6 +309,7 @@ fn accepted_or_refused_mutants_are_control_failures() {
                 validation: Validation::Valid,
                 notes: Vec::new(),
                 length: 2,
+                fault: None,
             },
             dive_format: Some(Validation::Valid),
             mutants: vec![("forged-step".to_owned(), verdict)],

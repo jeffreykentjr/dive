@@ -349,7 +349,10 @@ fn permutation_argument(
                 &St::constant(),
             )
             .map_err(|error| {
-                BindError::unsupported(format!("SYMMETRY unused argument: {}", error.message()))
+                BindError::evaluation(
+                    &error,
+                    format!("SYMMETRY unused argument: {}", error.message()),
+                )
             })?,
         Expr::SubstRef { .. } => {
             return Err(BindError::unsupported(

@@ -267,27 +267,12 @@ impl Check<'_> {
 /// Boolean. A false transition, a false claim and a bug the evaluator reports
 /// in itself give no reason here and remain an internal error.
 fn undecided(report: &crate::trace::Report) -> Option<String> {
-    use crate::trace::{Check as TraceCheck, Validation};
+    use crate::trace::{Check as TraceCheck, Fault, Validation};
 
-    let says = |text: &str| match &report.validation {
-        Validation::Invalid(failure) => failure.detail.contains(text),
-        Validation::Unsupported(reason) => {
-            reason.contains(text) || report.notes.iter().any(|note| note.contains(text))
-        }
-        _ => false,
-    };
-    // Replay's own words for such a bug, and `EvalError`'s, which an `ENABLED`
-    // search passes on.
-    if says("internal evaluator error (a bug)") || says("internal error: ") {
+    if report.bug().is_some() {
         return None;
     }
-    if says("non-enumerable quantifier bound") {
-        return Some(
-            "independent trace replay cannot decide this non-enumerable quantifier bound"
-                .to_owned(),
-        );
-    }
-    if says("is not enumerable") {
+    if report.fault == Some(Fault::NotEnumerable) {
         return Some(
             "the solver found a counterexample, and independent trace replay cannot enumerate \
              the infinite set it depends on"
@@ -392,7 +377,7 @@ mod as_written_tests {
 
     use super::super::super::request::Replay;
     use super::super::super::{Profile, Revision, smt_input, validate};
-    use crate::trace::{Report, Validation};
+    use crate::trace::{Fault, Report, Validation};
 
     /// Whether the questions for a model include a fault. `definitions` are
     /// added to a module with one variable and `lines` to its configuration.
@@ -519,29 +504,24 @@ mod as_written_tests {
         Ok(())
     }
 
+    /// A specification may print dive's own words for a bug.
     #[test]
     fn a_bug_in_the_evaluator_is_never_left_undecided() {
-        let report = |reason: &str, notes: &[&str]| Report {
-            validation: Validation::Unsupported(reason.to_owned()),
-            notes: notes.iter().map(|&note| note.to_owned()).collect(),
-            length: 1,
-        };
-        let refusal = "the evaluator refuses: an operator";
-        assert!(super::undecided(&report(refusal, &[])).is_some());
-        for (reason, notes) in [
-            (
-                "internal evaluator error (a bug): internal error: a slot",
-                &[][..],
-            ),
-            ("ENABLED: internal error: a slot", &[]),
-            (refusal, &["internal error: a slot"]),
-            // The reasons above it do not hide it.
-            (
-                "internal evaluator error (a bug): internal error: Nat is not enumerable",
-                &[],
-            ),
+        for text in [
+            "the evaluator refuses: an operator",
+            "internal evaluator error (a bug): internal error: a slot",
+            "internal error: a slot",
+            "internal error: Nat is not enumerable",
         ] {
-            assert_eq!(super::undecided(&report(reason, notes)), None, "{reason}");
+            let mut report = Report {
+                validation: Validation::Unsupported(text.to_owned()),
+                notes: vec![text.to_owned()],
+                length: 1,
+                fault: None,
+            };
+            assert!(super::undecided(&report).is_some(), "{text}");
+            report.fault = Some(Fault::Bug(text.to_owned()));
+            assert_eq!(super::undecided(&report), None, "{text}");
         }
     }
 

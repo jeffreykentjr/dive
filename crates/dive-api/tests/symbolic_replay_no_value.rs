@@ -133,3 +133,67 @@ fn a_violation_before_the_guard_is_read_is_reported() -> Checked {
     );
     Ok(())
 }
+
+/// A true violation whose replay cannot apply an `EXCEPT` function as an
+/// action is refused by name, and `auto` leaves the answer to Core (#2586).
+#[test]
+fn an_applied_except_in_the_replay_is_refused_by_name() -> Checked {
+    for (name, body, deadlock, verdict) in [
+        (
+            "except-deadlock",
+            "Init == x = 1\nNext == x' = x /\\ [[k \\in 0..1 |-> x < 2] EXCEPT ![x] = FALSE][x]\nInv == TRUE",
+            "",
+            "deadlock",
+        ),
+        (
+            "except-invariant",
+            "Init == x \\in 0..1\nNext == x' = 1 - x\nInv == ENABLED (x' = 1 - x /\\ [[k \\in {0, 1} |-> x < 2] EXCEPT ![x] = x = 0][x]) \\/ x = 0",
+            "CHECK_DEADLOCK FALSE\n",
+            "invariant-violation",
+        ),
+    ] {
+        let dir = Directory(
+            std::env::temp_dir().join(format!("dive-replay-{name}-{}", std::process::id())),
+        );
+        std::fs::create_dir_all(&dir.0)?;
+        std::fs::write(
+            dir.0.join("M.tla"),
+            format!(
+                "---- MODULE M ----\nEXTENDS Integers\nVARIABLE x\nTypeOK == x \\in 0..2\n{body}\n====\n"
+            ),
+        )?;
+        std::fs::write(
+            dir.0.join("M.cfg"),
+            format!("INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n{deadlock}"),
+        )?;
+        let found = core(&dir.0)?;
+        assert_eq!(found["verdict"], verdict, "{found}");
+        assert_eq!(
+            found["counterexample"]["validation"], "undecided",
+            "{found}"
+        );
+        for compat_tlc in [false, true] {
+            for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+                let mut rows = Vec::new();
+                let request = request(&dir.0, strategy, compat_tlc);
+                let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+                assert!(
+                    matches!(outcome, Outcome::Done(Status::Unsupported)),
+                    "{name}: {outcome:?} {rows:?}"
+                );
+                let row = rows.pop().ok_or("no row")?;
+                let reason = row.get("reason").and_then(Json::as_str).unwrap_or_default();
+                for part in ["found a counterexample", "could not confirm"] {
+                    assert!(reason.contains(part), "{name}: {part}: {row:?}");
+                }
+            }
+            let request = request(&dir.0, Strategy::auto(1), compat_tlc);
+            let outcome = symbolic::check(&request, &mut |_| ())?;
+            assert!(
+                matches!(outcome, Outcome::UseCore { .. }),
+                "{name}: {outcome:?}"
+            );
+        }
+    }
+    Ok(())
+}

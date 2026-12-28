@@ -34,6 +34,8 @@ pub enum TemporalError {
     Invalid(String),
     /// A named feature cannot be decided independently yet.
     Unsupported(String),
+    /// A bug the evaluator reports in itself, never a truth value/refusal.
+    Fault(String),
 }
 
 impl std::fmt::Display for TemporalError {
@@ -41,6 +43,7 @@ impl std::fmt::Display for TemporalError {
         match self {
             Self::Invalid(s) => write!(f, "invalid temporal word: {s}"),
             Self::Unsupported(s) => write!(f, "unsupported temporal validation: {s}"),
+            Self::Fault(s) => write!(f, "temporal validation failed: {s}"),
             Self::Interrupted(error) => error.fmt(f),
         }
     }
@@ -61,11 +64,11 @@ impl TemporalError {
         dive_eval::EvalError::bug(what).into()
     }
 
-    fn evaluation(error: dive_eval::EvalError, context: &str) -> Self {
-        if error.class() == dive_eval::ErrorClass::Interrupted {
-            Self::Interrupted(error)
-        } else {
-            Self::Unsupported(format!("{context}{error}"))
+    pub(crate) fn evaluation(error: dive_eval::EvalError, context: &str) -> Self {
+        match error.class() {
+            dive_eval::ErrorClass::Interrupted => Self::Interrupted(error),
+            dive_eval::ErrorClass::Bug => Self::Fault(format!("{context}{error}")),
+            _ => Self::Unsupported(format!("{context}{error}")),
         }
     }
 }
@@ -254,6 +257,7 @@ fn enabled_refusal(e: &crate::enabled::EnabledError, context: &str) -> TemporalE
         {
             TemporalError::Unsupported(feature.clone())
         }
+        crate::enabled::EnabledError::Fault(_) => TemporalError::Fault(format!("{context}{e}")),
         _ => TemporalError::Unsupported(format!("{context}{e}")),
     }
 }
