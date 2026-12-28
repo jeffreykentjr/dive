@@ -1,0 +1,28 @@
+{
+  "sources": [],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/BindAllBad/BindAllBad.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/BindAllBad/BindAllBad.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    },
+    {
+      "path": "specifications/BindAllBad/AbsPhase.tla",
+      "features": [],
+      "models": []
+    }
+  ]
+}
