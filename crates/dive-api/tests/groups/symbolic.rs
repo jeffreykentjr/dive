@@ -54,6 +54,8 @@ mod symbolic_choose_dead;
 mod symbolic_choose_guard;
 #[path = "../symbolic_closures.rs"]
 mod symbolic_closures;
+#[path = "../symbolic_compiled_nodes.rs"]
+mod symbolic_compiled_nodes;
 #[path = "../symbolic_const_init.rs"]
 mod symbolic_const_init;
 #[path = "../symbolic_constants.rs"]
