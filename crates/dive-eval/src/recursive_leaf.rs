@@ -165,22 +165,77 @@ impl Evaluator {
     /// The level of a call of `def`, a recursive leaf
     /// ([`Self::recursive_action_leaf`]), apart from its arguments: the least
     /// one proved for everything it reaches, with configured definitions in
-    /// place of what they replace. It is an action where a lower level is not
-    /// proved, as when `def` takes an operator.
+    /// place of what they replace. `None` where neither constant nor state
+    /// level is proved, as when `def` takes an operator or uses `ENABLED`:
+    /// the call may be an action, and evaluating it on a step is right in
+    /// either case. [`Self::recursive_call_level`] decides more.
     #[must_use]
-    pub fn recursive_leaf_level(&self, def: DefId) -> Level {
+    pub fn recursive_leaf_level(&self, def: DefId) -> Option<Level> {
         if self.recursive_leaf(def) {
-            return self.ir().def(def).level;
+            return Some(self.ir().def(def).level);
         }
         let excluded = Effects::IMPURE | Effects::TEMPORAL | Effects::USES_ENABLED;
         let first_order = |def: DefId| self.ir().def(def).params.iter().all(|p| p.arity == 0);
-        [Level::Constant, Level::State]
+        [Level::Constant, Level::State].into_iter().find(|&level| {
+            self.closed_recursion(def, level, excluded, true) && first_order(self.redirected(def))
+        })
+    }
+
+    /// The level of a call of `def` with `args`, a recursive leaf
+    /// ([`Self::recursive_action_leaf`]), apart from the arguments that are
+    /// expressions. `ENABLED A` is at state level whatever `A` is, and the
+    /// operators in `args` count with their own level. The level is
+    /// [`Level::Action`] only where an action occurs, and `None` where it is
+    /// not decided, as for a `LAMBDA`.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use dive_eval::{Evaluator, Model, Options};
+    /// use dive_ir::Level;
+    /// let source = "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE v\n\
+    ///     RECURSIVE S(_)\nS(n) == IF n = 0 THEN ENABLED (v' = v + 1) ELSE S(n - 1)\n\
+    ///     RECURSIVE T(_)\nT(n) == IF n = 0 THEN v' = v ELSE T(n - 1)\n====\n";
+    /// let analysis = dive_sema::analyze_source("M.tla", source, &dive_sema::Options::default());
+    /// let ir = dive_ir::lower(&analysis).expect("IR");
+    /// let (s, t) = (ir.root_def("S").expect("S"), ir.root_def("T").expect("T"));
+    /// let evaluator = Evaluator::new(Model::new(Arc::new(ir)), Options::tlc()).expect("context");
+    /// assert_eq!(evaluator.recursive_leaf_level(s), None);
+    /// assert_eq!(evaluator.recursive_call_level(s, &[]), Some(Level::State));
+    /// assert_eq!(evaluator.recursive_call_level(t, &[]), Some(Level::Action));
+    /// ```
+    #[must_use]
+    pub fn recursive_call_level(&self, def: DefId, args: &[Arg]) -> Option<Level> {
+        if !self.recursive_action_leaf(def) {
+            return None;
+        }
+        let mut level = self.least_level(def)?;
+        for arg in args {
+            level = level.max(match arg {
+                Arg::Expr { .. } => continue,
+                Arg::Op {
+                    op: OpRef::Std(op), ..
+                } if pure_native(*op) => Level::Constant,
+                Arg::Op {
+                    op: OpRef::Def(passed),
+                    ..
+                } => self.least_level(*passed)?,
+                Arg::Op { .. } => return None,
+            });
+        }
+        Some(level)
+    }
+
+    /// The least level proved for the body of `def`, a top-level definition,
+    /// looking into `ENABLED`.
+    fn least_level(&self, def: DefId) -> Option<Level> {
+        let target = self.ir().defs().get(self.redirected(def).index())?;
+        if target.scope != DefScope::TopLevel {
+            return None;
+        }
+        let excluded = Effects::IMPURE | Effects::TEMPORAL;
+        [Level::Constant, Level::State, Level::Action]
             .into_iter()
-            .find(|&level| {
-                self.closed_recursion(def, level, excluded, true)
-                    && first_order(self.redirected(def))
-            })
-            .unwrap_or(Level::Action)
+            .find(|&level| self.closed(def, level, excluded, true, true))
     }
 
     /// Whether a call of `def`, a top-level `RECURSIVE` operator, is a pure
@@ -256,15 +311,8 @@ impl Evaluator {
     /// substitution. With `follow`, configured definitions are walked and
     /// operator parameters admitted; without it, both are refused.
     fn closed_recursion(&self, def: DefId, level: Level, excluded: Effects, follow: bool) -> bool {
-        // Both definition and expression edges use a work list: cyclic
-        // recursion and long acyclic helper chains cannot consume Rust stack.
-        enum Work {
-            Definition(DefId),
-            Expression(ExprId),
-        }
-        let ir = self.ir();
         let target = self.redirected(def);
-        let Some(info) = ir.defs().get(target.index()) else {
+        let Some(info) = self.ir().defs().get(target.index()) else {
             return false;
         };
         let recursive = if follow {
@@ -272,16 +320,37 @@ impl Evaluator {
         } else {
             info.recursive && target == def
         };
-        if !recursive || info.scope != DefScope::TopLevel || info.std.is_some() {
-            return false;
+        recursive
+            && info.scope == DefScope::TopLevel
+            && info.std.is_none()
+            && self.closed(def, level, excluded, follow, false)
+    }
+
+    /// [`Self::closed_recursion`] for any `def`. With `enabled`, the operand
+    /// of an `ENABLED` may be an action: the `ENABLED` is at state level.
+    fn closed(
+        &self,
+        def: DefId,
+        level: Level,
+        excluded: Effects,
+        follow: bool,
+        enabled: bool,
+    ) -> bool {
+        // Both definition and expression edges use a work list: cyclic
+        // recursion and long acyclic helper chains cannot consume Rust stack.
+        enum Work {
+            Definition(DefId),
+            Expression(ExprId),
         }
+        let ir = self.ir();
         let mut seen_defs = BTreeSet::new();
         let mut seen_exprs = BTreeSet::new();
-        let mut todo = vec![Work::Definition(def)];
-        while let Some(work) = todo.pop() {
+        // Each with the level allowed where it occurs.
+        let mut todo = vec![(Work::Definition(def), level)];
+        while let Some((work, level)) = todo.pop() {
             let expr = match work {
                 Work::Definition(def) => {
-                    if !seen_defs.insert(def) {
+                    if !seen_defs.insert((def, level)) {
                         continue;
                     }
                     let Some(info) = ir.defs().get(def.index()) else {
@@ -289,7 +358,7 @@ impl Evaluator {
                     };
                     let target = self.redirected(def);
                     if follow && target != def {
-                        todo.push(Work::Definition(target));
+                        todo.push((Work::Definition(target), level));
                         continue;
                     }
                     if self.is_value_override(def) || target != def {
@@ -313,7 +382,7 @@ impl Evaluator {
                 }
                 Work::Expression(expr) => expr,
             };
-            if !seen_exprs.insert(expr) {
+            if !seen_exprs.insert((expr, level)) {
                 continue;
             }
             let Some(node) = ir.nodes().get(expr.index()) else {
@@ -326,21 +395,21 @@ impl Evaluator {
                 Expr::Const(constant) => match self.constant_binding(*constant) {
                     Some(ConstBinding::Value(_)) => {}
                     Some(ConstBinding::Def(target)) if follow => {
-                        todo.push(Work::Definition(target));
+                        todo.push((Work::Definition(target), level));
                     }
                     _ => return false,
                 },
-                Expr::Def(def) => todo.push(Work::Definition(*def)),
+                Expr::Def(def) => todo.push((Work::Definition(*def), level)),
                 Expr::Apply { callee, args } => {
                     let Some(defs) = self.called(callee, args, follow) else {
                         return false;
                     };
-                    todo.extend(defs.into_iter().map(Work::Definition));
+                    todo.extend(defs.into_iter().map(|def| (Work::Definition(def), level)));
                 }
                 Expr::Let { defs, .. } => {
                     // Inspect even unused local definitions. Their lexical
                     // scope is part of this closed body's proof.
-                    todo.extend(defs.iter().copied().map(Work::Definition));
+                    todo.extend(defs.iter().map(|&def| (Work::Definition(def), level)));
                 }
                 // A substituted declaration can obtain a different level or
                 // effect from its dynamic context. Static metadata cannot
@@ -358,8 +427,21 @@ impl Evaluator {
                 // and below, including binders and lazy function bodies.
                 _ => {}
             }
+            let query = matches!(
+                &node.expr,
+                Expr::Enabled(_)
+                    | Expr::Builtin {
+                        op: BuiltinOp::Enabled,
+                        ..
+                    }
+            );
+            let level = if enabled && query {
+                Level::Action
+            } else {
+                level
+            };
             node.expr
-                .for_each_child(|child| todo.push(Work::Expression(child)));
+                .for_each_child(|child| todo.push((Work::Expression(child), level)));
         }
         true
     }

@@ -27,11 +27,13 @@ pub(super) fn before_assumptions(m: &Model) -> Result<(), ExportError> {
     let tlc = m.evaluator.options().is_tlc();
     let options = CheckOptions::tlc(0, 0);
     let limits = crate::temporal::core_file_configuration().limits;
-    if tlc
-        && let Some(error) = dive_liveness::analyze::startup_formula_error(m, &options, limits)
-        && let Some(error) = reported(&error)
-    {
-        return Err(error);
+    if tlc && let Some(error) = dive_liveness::analyze::startup_formula_error(m, &options, limits) {
+        if let ErrorKind::Unsupported { feature } = error.kind {
+            return Err(ExportError::Unsupported { feature });
+        }
+        if let Some(error) = reported(&error) {
+            return Err(error);
+        }
     }
     if dive_liveness::analyze::startup_tautology(m, &options, limits)
         && let Some(error) = reported(&BindError::tlc(Ec::TlcLiveFormulaTautology, &[]))

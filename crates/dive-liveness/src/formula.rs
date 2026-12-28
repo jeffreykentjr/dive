@@ -162,6 +162,17 @@ impl Formula {
         self.root
     }
 
+    /// This formula with the kind of each atom given by `kind`.
+    pub(crate) fn with_kinds(&self, mut kind: impl FnMut(&Atom) -> AtomKind) -> Self {
+        let mut out = self.clone();
+        for node in &mut out.nodes {
+            if let Node::Atom(atom) = node {
+                atom.kind = kind(atom);
+            }
+        }
+        out
+    }
+
     pub(crate) fn terms(&self) -> usize {
         self.nodes.iter().fold(self.nodes.len(), |count, n| {
             let children = match n {
