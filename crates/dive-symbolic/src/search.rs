@@ -512,7 +512,7 @@ fn walk(
 }
 
 /// At depth one an initial property comes after invariants, before deadlock.
-fn layer_violation(
+pub(crate) fn layer_violation(
     cx: &mut Cx<'_>,
     depth: usize,
     frontier: &Bdd,
@@ -731,6 +731,34 @@ fn rejected_violation(
         }
     }
     Ok(None)
+}
+
+/// Whether a step from `sources` ends the check: a successor, also one an
+/// `ACTION_CONSTRAINT` rejects, fails an invariant, or the step breaks an
+/// action property.
+pub(crate) fn unsafe_step(cx: &mut Cx<'_>, sources: &Bdd) -> Result<bool, Error> {
+    let mut successors = cx.manager.constant(false);
+    for (guard, parts) in actions(cx)? {
+        let emitted = image(cx, sources, &guard, &parts)?;
+        successors = cx.manager.or(&successors, &emitted)?;
+    }
+    if let Some(rejected) = rejected_successors(cx, sources)? {
+        successors = cx.manager.or(&successors, &rejected)?;
+    }
+    let inside = cx.manager.and(&successors, &cx.model.constraint)?;
+    cx.model
+        .check_state_partials(cx.manager, &successors, &inside)?;
+    for (name, property) in &cx.model.properties {
+        if name == VIEW_OBLIGATION {
+            continue;
+        }
+        let bad = cx.manager.not(property)?;
+        let shown = cx.manager.and(&successors, &bad)?;
+        if !cx.manager.is_false(&shown) {
+            return Ok(true);
+        }
+    }
+    Ok(step_box::violation(cx, sources)?.is_some())
 }
 
 fn closure_counts(cx: &mut Cx<'_>, reached: &Bdd) -> Result<(Bdd, Counts), Error> {

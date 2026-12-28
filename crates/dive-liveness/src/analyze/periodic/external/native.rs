@@ -5,8 +5,8 @@ use dive_runtime::{CheckResult, Stats, capture};
 use super::{GraphCheck, NativeAnalysis, NativeRead, NativeReader};
 use crate::analyze::periodic::{Checks, PeriodicFailure, budget_failure, failure};
 use crate::analyze::{
-    AnalysisError, EvaluationErrors, ExplorationEvidence, Stage, analyze_native, bad_prefix_native,
-    bad_prefix_possible, finish,
+    AnalysisError, BadPrefixWord, EvaluationErrors, ExplorationEvidence, Stage, analyze_native,
+    bad_prefix_claims, bad_prefix_native, finish,
 };
 
 fn facts(result: &CheckResult, stats: Stats) -> ExplorationEvidence {
@@ -91,16 +91,17 @@ impl GraphCheck<'_> {
         self.d.decision.is_some()
     }
 
-    /// Whether the one configured property, without behavior fairness, has a
-    /// violation tableau that a finite prefix can complete: a node that
-    /// accepts every continuation, reached with no cycle condition left.
+    /// Whether a configured property not in `unproved`, without behavior
+    /// fairness, has a violation tableau that a finite prefix can complete: a
+    /// node that accepts every continuation, reached with no cycle condition
+    /// left.
     #[must_use]
-    pub fn bad_prefix_possible(&self) -> bool {
-        bad_prefix_possible(self.model, &self.plans)
+    pub fn bad_prefix_possible(&self, unproved: &std::collections::BTreeSet<String>) -> bool {
+        bad_prefix_claims(self.model, &self.plans).any(|(claim, _)| !unproved.contains(&claim.name))
     }
 
     /// The shortest finite prefix of a committed boundary whose product with
-    /// the violation tableau reaches a node that accepts every continuation,
+    /// the violation tableau of a property not in `unproved` reaches a node that accepts every continuation,
     /// as original states. Its labels and errors are this search's own and
     /// change no level-check decision. Only a word that fresh independent
     /// validation refutes may end a search.
@@ -109,14 +110,16 @@ impl GraphCheck<'_> {
     /// Atom, product, resource and budget failures of this search.
     pub fn bad_prefix_native_with_reader(
         &self,
+        unproved: &std::collections::BTreeSet<String>,
         graph: &capture::CsrCapture<'_>,
         read: &mut dyn NativeReader,
-    ) -> Result<Option<Vec<dive_eval::next::StateVals>>, AnalysisError> {
+    ) -> Result<Option<BadPrefixWord>, AnalysisError> {
         let _budget = crate::budget::enter(&self.options.budget);
         match self.control.enter(&self.model.evaluator) {
             Ok(_registration) => bad_prefix_native(
                 self.model,
                 &self.plans,
+                unproved,
                 graph,
                 read,
                 self.limits,

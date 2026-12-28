@@ -33,7 +33,7 @@ use dive_symbolic::packed::{graph, lower};
 
 use dive_symbolic::path::INFERRED_LAYOUT;
 use dive_symbolic::report::Ending;
-use dive_symbolic::temporal::Explicit;
+use dive_symbolic::temporal::{self, Explicit};
 use dive_symbolic::witness::Trace;
 use dive_symbolic::{
     Error, InputFormat, Json, Row, Status, StopReason, formats, over_packed_layouts, pyjson,
@@ -327,6 +327,16 @@ pub(super) fn search_bound(
 ) -> Result<(Row, Status, Option<files::TraceStage>), Error> {
     watch.bitset(program.bitset_bytes())?;
     let searched = Instant::now();
+    match decided(request, revision, source, watch, cx)? {
+        Some(Decided::Violated(mut row, trace)) => {
+            let staged = stage_trace(request, &mut row, trace)?;
+            row.insert("witness_strategy", STRATEGY);
+            sizes(&mut row, workers, program, searched.elapsed().as_secs_f64());
+            return Ok((row, Status::Violation, staged));
+        }
+        Some(Decided::Undefined(found)) => return diagnosed(request, found),
+        None => {}
+    }
     let (found, reached) = program.search_graph(workers, watch.sparse_rows(), cx.limits)?;
     let search_seconds = searched.elapsed().as_secs_f64();
     let (mut row, status, staged) = match (found, reached) {
@@ -379,13 +389,62 @@ pub(super) fn search_bound(
             (row, Status::Violation, staged)
         }
     };
-    // No compiler runs: the program is searched as soon as it is lowered.
+    sizes(&mut row, workers, program, search_seconds);
+    Ok((row, status, staged))
+}
+
+/// Puts in `row` the size of `program` and the time of its search. No compiler
+/// runs: the program is searched as soon as it is lowered.
+fn sizes(row: &mut Row, workers: u8, program: &CheckedProgram, search_seconds: f64) {
     row.insert("workers_requested", u64::from(workers))
         .insert("state_bits", program.bits().len())
         .insert("membership_bits", program.membership_bits())
         .insert("compile_seconds", rounded(0.0))
         .insert("search_seconds", rounded(search_seconds));
-    Ok((row, status, staged))
+}
+
+/// What the temporal properties come to before the search.
+enum Decided {
+    /// The row of a property that no behavior satisfies, and its replayed word.
+    Violated(Row, Json),
+    /// The error that one ends with on an initial state.
+    Undefined(super::Diagnostic),
+}
+
+/// The violation of a temporal property that no behavior satisfies, or the
+/// error that comes before it. TLC reports it once it has expanded one
+/// initial state, so a deeper finding of the search does not come first.
+/// `None` leaves the check to the search.
+fn decided(
+    request: &CheckRequest,
+    revision: &Revision,
+    source: Option<&BoundInput>,
+    watch: &Watch,
+    cx: &mut Cx<'_>,
+) -> Result<Option<Decided>, Error> {
+    let (found, trace) = match temporal::decided(cx) {
+        Ok(Some(found)) => found,
+        Ok(None) => return Ok(None),
+        // The search meets the same operator, or never reaches it.
+        Err(refusal) if refusal.is_unsupported() => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if let Some(found) = undefined_first(request, revision, source, watch)? {
+        return Ok(Some(Decided::Undefined(found)));
+    }
+    let replay = Replay::of(request.profile());
+    if validate::unproved_prefix(revision, &trace, replay) {
+        return Ok(None);
+    }
+    let mut document = validate::candidate(revision, trace.to_json());
+    validate::complete(revision, &mut document, Some(&trace.ending), replay)?;
+    let mut row = Row::new();
+    for key in ["verdict", "distinct", "generated", "depth", "ending"] {
+        if let Some(value) = found.get(key) {
+            row.insert(key, value.clone());
+        }
+    }
+    Ok(Some(Decided::Violated(row, document)))
 }
 
 /// The error of a temporal property on an initial state that comes before a
@@ -426,18 +485,20 @@ fn temporal(
 ) -> Result<Temporal, Error> {
     let replay = Replay::of(request.profile());
     let closed = row.clone();
-    let mut found = graph.check(cx, row, true)?;
+    let mut properties = cx.model.doc.temporal.clone();
+    let mut found = graph.check(cx, row, &properties)?;
     if found.is_some()
         && let Some(found) = undefined()?
     {
         return Ok(Temporal::Undefined(found));
     }
-    if let Some(trace) = &found
-        && validate::unproved_prefix(revision, trace, replay)
+    // A violation the validator does not prove from its prefix needs its
+    // infinite word, as on Core (D-055).
+    while let Some(trace) = &found
+        && validate::needs_lasso(revision, trace, replay, &mut properties)
     {
-        // The violation then needs its infinite word, as on Core (D-055).
         row.clone_from(&closed);
-        found = graph.check(cx, row, false)?;
+        found = graph.check(cx, row, &properties)?;
     }
     let Some(trace) = found else {
         return Ok(Temporal::Hold);

@@ -20,7 +20,6 @@ use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::path::{self as engine, Query};
 use dive_symbolic::predicate;
 use dive_symbolic::report::Ending;
-use dive_symbolic::temporal::Refuted;
 use dive_symbolic::{Error, InputFormat, Json, Row, Status, pyjson, pyrepr};
 
 use super::super::budget::{self, Output, Watch};
@@ -280,8 +279,8 @@ enum Answered {
 
 /// [`explore`]. A temporal property undefined on an initial state comes before
 /// what the search found. When the validator does not prove that a finite
-/// prefix refutes its property, the violation needs its lasso, looked for over
-/// the same bound.
+/// prefix refutes its property, that property needs its lasso. A search over
+/// the same bound looks for one, or for the prefix of another property.
 fn answered(
     request: &CheckRequest,
     revision: &Revision,
@@ -289,20 +288,20 @@ fn answered(
     query: &Query<'_>,
     watch: &Watch,
 ) -> Result<Answered, Error> {
-    let mut answer = explore(request, &bound.input, query, watch)?;
-    if let Some(trace) = &answer.trace
-        && !bound.input.temporal.is_empty()
+    let answer = explore(request, &bound.input, query, watch)?;
+    if answer.trace.is_none() || bound.input.temporal.is_empty() {
+        return Ok(Answered::Search(Box::new(answer)));
+    }
+    if let Some(found) = startup::before_finding(request, revision, bound, watch)? {
+        return Ok(Answered::Error(found.published(request, true)?));
+    }
+    let replay = Replay::of(request.profile());
+    let mut answer = answer;
+    let mut input = bound.input.clone();
+    while let Some(trace) = &answer.trace
+        && validate::needs_lasso(revision, trace, replay, &mut input.temporal)
     {
-        if let Some(found) = startup::before_finding(request, revision, bound, watch)? {
-            return Ok(Answered::Error(found.published(request, true)?));
-        }
-        if validate::unproved_prefix(revision, trace, Replay::of(request.profile())) {
-            let mut input = bound.input.clone();
-            for property in &mut input.temporal {
-                property.refuted = Refuted::Never;
-            }
-            answer = explore(request, &input, query, watch)?;
-        }
+        answer = explore(request, &input, query, watch)?;
     }
     Ok(Answered::Search(Box::new(answer)))
 }

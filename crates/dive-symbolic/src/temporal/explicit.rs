@@ -78,7 +78,8 @@ impl<'a> Explicit<'a> {
     /// if let Some(reached) = reached {
     ///     let mut row = outcome.row();
     ///     let mut graph = Explicit::new(cx, &program, reached, 1 << 30)?;
-    ///     let violation = graph.check(cx, &mut row, true)?;
+    ///     let properties = cx.model.doc.temporal.clone();
+    ///     let violation = graph.check(cx, &mut row, &properties)?;
     /// }
     /// # Ok(())
     /// # }
@@ -114,11 +115,11 @@ impl<'a> Explicit<'a> {
         })
     }
 
-    /// Searches the graph for a behavior that violates one of the
-    /// document's temporal properties, in their order, as
-    /// `--strategy symbolic` does: `row` then reports it, and the trace is
-    /// its candidate. A row without one names the properties that hold.
-    /// Without `prefixes` a violation is always an infinite behavior.
+    /// Searches the graph for a behavior that violates one of `properties`,
+    /// as `--strategy symbolic` does: `row` then reports it, and the trace is
+    /// its candidate. The shortest finite prefix that refutes one comes
+    /// first, then the first property with an infinite behavior. A row
+    /// without a violation names the properties that hold.
     ///
     /// # Errors
     ///
@@ -127,56 +128,109 @@ impl<'a> Explicit<'a> {
         &mut self,
         cx: &mut Cx<'_>,
         row: &mut Row,
-        prefixes: bool,
+        properties: &[Property],
     ) -> Result<Option<Trace>, Error> {
         // An operator undefined in a state an atom is read in refuses the
         // property: the search has already checked the reads it recorded.
         cx.model.deferring = None;
-        let properties = cx.model.doc.temporal.clone();
+        if let Some(property) = properties.iter().find(|p| p.refuted == Refuted::Always) {
+            return self.always(cx, property, row).map(Some);
+        }
         let near = self.near(cx)?;
         let mut exact = None;
-        for property in &properties {
-            let obligation = match self.lower(cx, property, &near) {
-                Err(refusal) if refusal.is_unsupported() && self.graph.len() <= EXACT_STATES => {
-                    if exact.is_none() {
-                        exact = Some(self.exact(cx)?);
-                    }
-                    self.lower(cx, property, exact.as_ref().unwrap_or(&near))?
-                }
-                lowered => lowered?,
+        let mut shortest: Option<(&Property, Vec<u64>)> = None;
+        let mut obligations = Vec::with_capacity(properties.len());
+        for property in properties {
+            let Refuted::At(ends) = &property.refuted else {
+                obligations.push(None);
+                continue;
             };
-            let moves = Moves::new(self.program.program(), &self.actions);
-            let violated = format!("property {}", property.name);
-            let search = Search {
-                graph: &self.graph,
-                moves: &moves,
-                initial: &self.initial,
-                obligation: &obligation,
-                limits: cx.limits,
-                violated: &violated,
-                longest: longest(self.room.0, cx.model).min(WORD_LIMIT),
-                ticks: Cell::new(0),
+            let obligation = match self.obligation(cx, property, &near, &mut exact) {
+                Ok(obligation) => obligation,
+                // Refused below, unless an earlier property has a lasso.
+                Err(error) if error.is_unsupported() => {
+                    obligations.push(None);
+                    continue;
+                }
+                Err(error) => return Err(error),
             };
             let left = self.room.0;
-            if prefixes {
-                let prefix = match &property.refuted {
-                    Refuted::Never => None,
-                    Refuted::Always => return self.always(cx, property, row).map(Some),
-                    Refuted::At(ends) => search.prefix(ends, &mut self.room)?,
-                };
-                if let Some(rows) = prefix {
-                    self.count(row, rows.len());
-                    return self.refuted(cx, property, row, &rows).map(Some);
-                }
+            let prefix = self.searching(cx, property, &obligation, |search, room| {
+                search.prefix(ends, room)
+            })?;
+            self.room.0 = left;
+            if let Some(rows) = prefix
+                && shortest
+                    .as_ref()
+                    .is_none_or(|(_, least)| rows.len() < least.len())
+            {
+                shortest = Some((property, rows));
             }
-            let word = search.violation(&mut self.room)?;
+            obligations.push(Some(obligation));
+        }
+        if let Some((property, rows)) = shortest {
+            self.count(row, rows.len());
+            return self.refuted(cx, property, row, &rows).map(Some);
+        }
+        for (property, obligation) in properties.iter().zip(obligations) {
+            let obligation = match obligation {
+                Some(obligation) => obligation,
+                None => self.obligation(cx, property, &near, &mut exact)?,
+            };
+            let left = self.room.0;
+            let word = self.searching(cx, property, &obligation, |search, room| {
+                search.violation(room)
+            })?;
             self.room.0 = left;
             if let Some(word) = word {
                 return self.violated(cx, property, row, &word).map(Some);
             }
         }
-        row.insert("temporal_properties", held(&properties));
+        row.insert("temporal_properties", held(properties));
         Ok(None)
+    }
+
+    /// `property` lowered over the states `near` the graph, or over exactly
+    /// its states, kept in `exact`, when it is refused there.
+    fn obligation(
+        &self,
+        cx: &mut Cx<'_>,
+        property: &Property,
+        near: &Domain,
+        exact: &mut Option<Domain>,
+    ) -> Result<Obligation, Error> {
+        match self.lower(cx, property, near) {
+            Err(refusal) if refusal.is_unsupported() && self.graph.len() <= EXACT_STATES => {
+                if exact.is_none() {
+                    *exact = Some(self.exact(cx)?);
+                }
+                self.lower(cx, property, exact.as_ref().unwrap_or(near))
+            }
+            lowered => lowered,
+        }
+    }
+
+    /// Runs `find` on the search of the graph for a violation of `property`.
+    fn searching<T>(
+        &mut self,
+        cx: &Cx<'_>,
+        property: &Property,
+        obligation: &Obligation,
+        find: impl FnOnce(&Search<'_>, &mut Room) -> Result<Option<T>, Error>,
+    ) -> Result<Option<T>, Error> {
+        let moves = Moves::new(self.program.program(), &self.actions);
+        let violated = format!("property {}", property.name);
+        let search = Search {
+            graph: &self.graph,
+            moves: &moves,
+            initial: &self.initial,
+            obligation,
+            limits: cx.limits,
+            violated: &violated,
+            longest: longest(self.room.0, cx.model).min(WORD_LIMIT),
+            ticks: Cell::new(0),
+        };
+        find(&search, &mut self.room)
     }
 
     fn domain(&self, cx: &mut Cx<'_>, states: Bdd) -> Result<Domain, Error> {
@@ -316,7 +370,9 @@ impl<'a> Explicit<'a> {
     }
 
     /// The finite trace of a property that is false of every behavior: TLC
-    /// stops once it has expanded one initial state.
+    /// stops once it has expanded one initial state. The strategy asks
+    /// [`decided`](super::decided) before it searches; this is for a model
+    /// that leaves the question to the search.
     fn always(&self, cx: &mut Cx<'_>, property: &Property, row: &mut Row) -> Result<Trace, Error> {
         let missing = || Error::Bug("no initial state to refute a property".to_owned());
         let program = self.program.program();

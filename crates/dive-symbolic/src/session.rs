@@ -16,7 +16,7 @@
 //! | bind, with the value-permutation retry | [`bind::step`] | K5, E4 |
 //! | whole-values fallback | [`whole::whole_record_layout`], [`whole::bind`], [`whole::recheck`], [`whole::step`] | W1, W2 |
 //! | `--verify-predicate`, `--prove-inductive` | [`predicate::step`], [`whole::verify`] | E5, W2 |
-//! | fresh search | [`search::step`] | K6 |
+//! | fresh search | [`step`](crate::search::step) | K6 |
 //! | search after a previous revision | [`recheck::step`] | E6 |
 //! | `--refine-domains` | [`refine::step`], [`refine::recheck`], [`refine::domain_members`] | E7 |
 //! | `--write-predicate` | [`predicate::store`], [`whole::save`] | E5, W2 |
@@ -39,7 +39,6 @@ use crate::property;
 use crate::recheck;
 use crate::refine;
 use crate::report::{Row, Status};
-use crate::search;
 use crate::temporal;
 use crate::whole;
 use crate::witness::Trace;
@@ -671,7 +670,7 @@ impl Session {
                 } else if let Some(previous) = previous {
                     recheck::step(&mut cx, previous)?
                 } else {
-                    search::step(&mut cx)?
+                    temporal::search(&mut cx, &input.temporal)?
                 };
                 if options.refine_domains {
                     // The members each narrowed field kept: the next
