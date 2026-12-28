@@ -146,7 +146,9 @@ impl Core {
             | Expr::Const(_)
             | Expr::SubstRef { primed: false, .. } => match self.op_target(env, st, e)? {
                 OpTarget::Body(inner, body) => self.unbuilt_body(&inner, st, body, path),
-                OpTarget::Thunk(t) => self.unbuilt_body(&t.env, st, t.expr, path),
+                OpTarget::Thunk(t) => {
+                    self.unbuilt_body(&self.captured(st, &t.env), st, t.expr, path)
+                }
                 OpTarget::Value(_) => Ok(None),
             },
             _ => Ok(None),

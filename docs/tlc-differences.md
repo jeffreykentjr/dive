@@ -3106,3 +3106,43 @@ applies the function as an action, takes the step and finds 2 distinct states
 from `Init == x = 0`. dive takes no step, in both profiles. TLC gives the right
 answer for `[F EXCEPT ![1] = FALSE][1] = TRUE`. See
 [compat gaps](#compat-gaps).
+
+## D-081: Primed arguments under ENABLED in a renamed instance
+
+| | |
+|---|---|
+| **Kind** | Different answer |
+| **Default** | A primed variable in an argument written in the instantiated module is the instance's own; an `ENABLED` that mixes them with those of another module is refused by name if its answer can depend on it |
+| **TLC behavior** | `--compat=tlc` |
+| **Status** | default |
+
+```tla
+---- MODULE Inner ----
+EXTENDS Naturals
+VARIABLE v
+Can(A) == ENABLED (v' = 0 /\ A)
+Passed == Can(v' = 1)
+====
+---- MODULE Renamed ----
+VARIABLE x
+I == INSTANCE Inner WITH v <- x
+Init == x = 0
+Next == UNCHANGED x
+Passed == []<>I!Passed
+NotPassed == []<>(~I!Passed)
+====
+```
+
+**What TLC does.** TLC reports that `Passed` holds and `NotPassed` is violated. It reads the `v'` in the argument as `x'`, and the `v'` in `Can` as another variable, so nothing contradicts `v' = 0`. Without the renaming (`VARIABLE v` in the root and `INSTANCE Inner`), or with the action written inside the `ENABLED`, TLC gives the opposite answers.
+
+**What dive does.** No step makes `v'` both 0 and 1, so `Passed` is violated and `NotPassed` holds, with or without the renaming. The same applies to a `LET` value, a `LAMBDA` or an operator passed as an argument. If the argument comes from outside the instance and has all the primed variables of the `ENABLED`, as with `Can(A) == ENABLED A`, dive and TLC give the same answer. If the `ENABLED` also uses a primed variable of the instance, as in `I!Can(x' = 1)` in the root module, `v'` and `x'` may be one variable or two. dive answers when both give the same result, as for `I!Can(x' = 0)`, and otherwise refuses by name.
+
+Core's invariants and the symbolic strategies refuse `ENABLED` inside a renamed instance by name, in both profiles.
+
+`--compat=tlc` gives TLC's answer with one gap: for some temporal properties built from a state formula with a `LET` around its `ENABLED`, such as `[]<>I!P` with `P == LET s == v IN ENABLED <<A>>_s`, it gives the TLA+ answer where TLC does not.
+
+TLC has a second error in such a module. It tries values for `v'` one after another, but keeps the first one for a `LET` value or an argument that reads `v'`. `ENABLED (LET z == v' IN v' \in 0..2 /\ v' # z)` is then true, although no value differs from itself. dive reads `z` again for each value, so it is false.
+
+`WF_v(A)` and `SF_v(A)` contain `ENABLED <<A>>_v`, so they differ in the same way: `WF_v(Act(v'))` holds in dive and is violated in TLC.
+
+**Reproduce.** `instance-enabled-argument` `RenamedPassed.cfg` and `RenamedNotPassed.cfg`; `SameNamePassed.cfg` is the same module without the renaming. `CapturedLet.cfg` and `CapturedArgument.cfg` show the kept value.

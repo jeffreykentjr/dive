@@ -589,6 +589,10 @@ fn pinned_hidden_lazy_cache_queries_preserve_default_primary_outcomes() {
     ];
     for options in [Options::tlc(), Options::default()] {
         for (name, enabled) in cases {
+            // TLC keeps the cut of the first candidate, `a' = 1`. The default
+            // profile reads it again for `a' = 2`, which removes 2 (D-027,
+            // D-081).
+            let enabled = enabled || (!options.is_tlc() && name == "hidden_remove_two");
             let path = corpus.join(name).join("CallbackEnabled.tla");
             let analysis = dive_sema::analyze_file(&path, &dive_sema::Options::default())
                 .expect("primary fixture");
@@ -610,16 +614,15 @@ fn pinned_hidden_lazy_cache_queries_preserve_default_primary_outcomes() {
                 ev.eval_def(inv, &St::state(state.into()))
                     .expect("actual initial invariant"),
                 Value::Bool(enabled),
-                "{name}: pinned default TLC, {options:?}"
+                "{name}: {options:?}"
             );
         }
     }
 }
 
-/// `ENABLED <<v' = 0>>_v` through `v <- x` asks whether `v` is nonzero. An
-/// argument or a `LET` value bound outside the `ENABLED` applies the
-/// substitution to its own primed variables only (TLC stops on the other
-/// name), so the free-variable rule must not answer TRUE there (#2504).
+/// `ENABLED <<v' = 0>>_v` through `v <- x` asks whether `v` is nonzero, also
+/// where the action or the subscript is an argument or a `LET` value bound
+/// outside the `ENABLED` (#2504, D-081).
 #[test]
 fn renamed_subscripts_are_free_only_when_their_own_name_is_unassigned() {
     let text = r"---- MODULE Renamed ----
@@ -693,27 +696,28 @@ NestedInner == ENABLED (A!Inner /\ x' = 0)
         ev.eval_def(def, &St::state(Arc::from([Some(x.into())])))
     };
     for x in [0, 1] {
-        for name in ["Direct", "Tuple", "Within", "ArgumentBound"] {
+        for name in [
+            "Direct",
+            "Tuple",
+            "Within",
+            "ArgumentBound",
+            "Action",
+            "Subscript",
+            "Inner",
+            "NestedAction",
+            "NestedSubscript",
+            "NestedInner",
+            "Local",
+            "WithinLet",
+            "Lambda",
+            "Operator",
+        ] {
             assert_eq!(at(name, x).expect(name), Value::Bool(x != 0), "{name} {x}");
         }
         // An argument the action does not reach changes nothing.
         for name in ["Free", "FreeArgument", "Unused", "UnusedLocal", "Argument"] {
             assert_eq!(at(name, x).expect(name), Value::TRUE, "{name} {x}");
         }
-    }
-    for name in [
-        "Action",
-        "Subscript",
-        "Inner",
-        "NestedAction",
-        "NestedSubscript",
-        "NestedInner",
-        "Local",
-        "WithinLet",
-        "Lambda",
-        "Operator",
-    ] {
-        assert_ne!(at(name, 0).ok(), Some(Value::TRUE), "{name}");
     }
 }
 

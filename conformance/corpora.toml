@@ -1352,3 +1352,11 @@ id = "temporal-fault-order"
 path = "conformance/corpus/temporal-fault-order"
 license = "MIT"
 layout = "examples-manifest"
+
+# An argument with a primed variable under ENABLED in an INSTANCE that renames
+# that variable, and the same module without the renaming (D-081).
+[[corpus]]
+id = "instance-enabled-argument"
+path = "conformance/corpus/instance-enabled-argument"
+license = "MIT"
+layout = "examples-manifest"

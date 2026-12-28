@@ -1,0 +1,96 @@
+{
+  "sources": [
+    "https://github.com/jeffreykentjr/dive/issues/2535",
+    "https://github.com/jeffreykentjr/dive/issues/2611"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/EnabledArgument/Inner.tla",
+      "features": [],
+      "models": []
+    },
+    {
+      "path": "specifications/EnabledArgument/Renamed.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/EnabledArgument/RenamedPassed.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        },
+        {
+          "path": "specifications/EnabledArgument/RenamedNotPassed.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        },
+        {
+          "path": "specifications/EnabledArgument/RenamedDirect.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        }
+      ]
+    },
+    {
+      "path": "specifications/EnabledArgument/SameName.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/EnabledArgument/SameNamePassed.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        },
+        {
+          "path": "specifications/EnabledArgument/SameNameNotPassed.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        }
+      ]
+    },
+    {
+      "path": "specifications/EnabledArgument/Candidates.tla",
+      "features": [],
+      "models": []
+    },
+    {
+      "path": "specifications/EnabledArgument/Captured.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/EnabledArgument/CapturedLet.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        },
+        {
+          "path": "specifications/EnabledArgument/CapturedNotLet.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        },
+        {
+          "path": "specifications/EnabledArgument/CapturedArgument.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "success"
+        },
+        {
+          "path": "specifications/EnabledArgument/CapturedNotArgument.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "liveness failure"
+        }
+      ]
+    }
+  ]
+}

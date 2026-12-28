@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use dive_ir::{BuiltinOp, ConstId, DeclId, DefId, ExprId, StdOp};
 use dive_value::Value;
 
+use crate::enabled_scope::EnabledScope;
 use crate::lazy::LazyFcn;
 
 /// TLC's `EvalControl` flags.
@@ -110,6 +111,21 @@ impl StateRef {
             _ => false,
         }
     }
+
+    /// [`Self::includes`], and the names that are not root variables agree
+    /// too. An `ENABLED` in a renamed instance assigns those for each
+    /// candidate, and a captured expression can read them (D-081).
+    fn includes_names(&self, cached: &Self) -> bool {
+        self.includes(cached)
+            && match (self, cached) {
+                (Self::Named(s), Self::Named(c)) => {
+                    Arc::ptr_eq(s, c)
+                        || c.assignments()
+                            .all(|(name, value)| s.get(name) == Some(value))
+                }
+                _ => true,
+            }
+    }
 }
 
 /// The states and control flags an expression is evaluated under: TLC's
@@ -121,6 +137,9 @@ pub struct St {
     /// The successor (`s1`).
     pub s1: StateRef,
     pub(crate) control: u8,
+    /// The `ENABLED` being decided, where the default profile keeps the
+    /// variables of a renamed instance apart (`crate::enabled_scope`).
+    pub(crate) enabled: Option<Arc<EnabledScope>>,
 }
 
 impl St {
@@ -141,6 +160,7 @@ impl St {
             s0: StateRef::Empty,
             s1: StateRef::Empty,
             control: control::CONST,
+            enabled: None,
         }
     }
 
@@ -153,6 +173,7 @@ impl St {
             s0: StateRef::Empty,
             s1: StateRef::Empty,
             control: control::CLEAR,
+            enabled: None,
         }
     }
 
@@ -163,6 +184,7 @@ impl St {
             s0: StateRef::Vals(state),
             s1: StateRef::Empty,
             control: control::CLEAR,
+            enabled: None,
         }
     }
 
@@ -192,6 +214,7 @@ impl St {
             s0: StateRef::Vals(s0),
             s1: StateRef::Vals(s1),
             control: control::CLEAR,
+            enabled: None,
         }
     }
 
@@ -224,6 +247,7 @@ impl St {
             s0: self.s1.clone(),
             s1: StateRef::Null,
             control: Self::primed_if_enabled(self.control),
+            enabled: self.enabled.clone(),
         }
     }
 
@@ -278,7 +302,7 @@ pub(crate) enum OpVal {
         def: DefId,
         parent: Option<Arc<Frame>>,
         /// The dynamic context it was passed in (TLC's `OpLambdaValue` keeps
-        /// its context).
+        /// its context), where its body is evaluated.
         dynamic: Option<Dyn>,
     },
     /// A Java override.
@@ -449,6 +473,12 @@ pub(crate) struct Dyn {
     /// enumerator's `getVar`) stops there, so substitutions made outside the
     /// `ENABLED`, those at depth `<=` this, are hidden from it.
     pub(crate) cut: Option<usize>,
+    /// The `ENABLED` this context is inside, as far as
+    /// `crate::enabled_scope` has brought it.
+    pub(crate) enabled: Option<Arc<EnabledScope>>,
+    /// The context is an argument from outside the instance whose `ENABLED`
+    /// that is, so its primed variables are not the instance's.
+    pub(crate) foreign: bool,
 }
 
 impl Dyn {
@@ -554,6 +584,8 @@ pub(crate) struct Cached {
     pub(crate) control: u8,
     /// The [`crate::Host::expression_cache_domain`] it was computed under.
     pub(crate) domain: u64,
+    /// The `ENABLED` it was computed in ([`St::enabled`]).
+    pub(crate) enabled: Option<Arc<EnabledScope>>,
 }
 
 /// TLC's `LazyValue`: an expression with its environment, forced at most once
@@ -621,11 +653,6 @@ impl Thunk {
         })
     }
 
-    /// Whether this is a temporal `LET` value under a substitution.
-    pub(crate) fn follows_reader(&self) -> bool {
-        self.within_enabled.is_some()
-    }
-
     fn slot(&self, domain: u64) -> &Mutex<Option<Cached>> {
         if domain == 0 {
             &self.cache
@@ -644,11 +671,17 @@ impl Thunk {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let c = cache.as_ref()?;
+        let includes = if st.enabled.is_some() {
+            StateRef::includes_names
+        } else {
+            StateRef::includes
+        };
         (c.domain == domain
-            && st.s0.includes(&c.s0)
-            && st.s1.includes(&c.s1)
+            && includes(&st.s0, &c.s0)
+            && includes(&st.s1, &c.s1)
             && (domain == 0 || (st.s0.replay_agrees(&c.s0) && st.s1.replay_agrees(&c.s1)))
-            && control::equivalent(st.control, c.control))
+            && control::equivalent(st.control, c.control)
+            && crate::enabled_scope::same(st.enabled.as_ref(), c.enabled.as_ref()))
         .then(|| c.val.clone())
     }
 
@@ -669,6 +702,7 @@ impl Thunk {
             s1: st.s1.clone(),
             control: st.control,
             domain,
+            enabled: st.enabled.clone(),
         });
     }
 }

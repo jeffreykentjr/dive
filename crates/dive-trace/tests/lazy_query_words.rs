@@ -7,6 +7,17 @@ use dive_model::BindOptions;
 use dive_trace::{Check, Ending, Trace, TraceDoc, Validation};
 use dive_value::Value;
 
+/// The cases where the default profile's answer is the opposite of TLC's
+/// (D-081): `Inner` binds `Cut == a'` outside its `ENABLED`, and the root maps
+/// `a` to `b`. TLC reads that `a'` as the 42 assigned to `b'`. It is the `a'`
+/// the action sets to 1, as in the `inside_argument` twins.
+const OWN_VARIABLE: [&str; 4] = [
+    "outside_let_unchanged",
+    "outside_let_remove_one",
+    "outside_let_alias_unchanged",
+    "outside_let_alias_remove_one",
+];
+
 #[test]
 #[allow(
     clippy::too_many_lines,
@@ -120,6 +131,7 @@ fn fresh_violation(name: &str, pinned: bool) -> bool {
         | "membership_argument_remove_two"
         | "delayed_helper_remove_two"
         | "delayed_let_remove_two"
+        | "delayed_let_nested"
         | "delayed_let_sibling_or"
         | "leading_helper_remove_two" => {
             assert!(pinned);
@@ -153,11 +165,12 @@ fn check_words(cases: &[(&str, &str, bool)]) {
         };
         for options in [BindOptions::tlc(), BindOptions::dive()] {
             // Keep every pinned TLC answer. In the default profile, the
-            // second candidate can supply its own cut even for a lazy read.
+            // second candidate can supply its own cut even for a lazy read,
+            // and an instance's primed variables are its own (D-081).
             let violation = if options.eval.is_tlc() {
                 violation
             } else {
-                fresh_violation(name, violation)
+                fresh_violation(name, violation) != OWN_VARIABLE.contains(&name)
             };
             let analysis = dive_sema::analyze_file(
                 &fixture.join("CallbackEnabled.tla"),

@@ -53,6 +53,7 @@ mod context;
 mod core;
 pub use context::{ContextError, ContextErrorKind, validate_ir};
 mod concrete_update;
+mod enabled_scope;
 mod env;
 mod eq3;
 mod error;

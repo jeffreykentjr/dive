@@ -90,12 +90,15 @@ pub enum FreePrimes {
     /// `--compat=tlc`: a literal `ENABLED` raises TLC's own error, which
     /// names `WF_v(A)` and `SF_v(A)` in every placement; a fairness or temporal
     /// `ENABLED <<A>>_v`, which TLC raises during its liveness pass, is
-    /// refused by name.
+    /// refused by name. An argument of an `ENABLED` in an `INSTANCE` that
+    /// renames variables reads its primed variables through the renaming.
     Refuse,
     /// Decide where a sound rule applies: when `v`, by the walk of
     /// `dive_ir::subscript`, is a free variable or a tuple with one as a
     /// component, a primed value different from the current one exists,
     /// so `v` can change and the answer is TRUE. Refuse by name otherwise.
+    /// An `ENABLED` in an `INSTANCE` that renames variables keeps the
+    /// instance's own primed variables, also in an argument (D-081).
     /// The default profile's setting.
     Decide,
 }

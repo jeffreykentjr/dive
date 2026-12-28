@@ -17,6 +17,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | A walked `\A` that a defined element makes FALSE (D-083) | While a variable is still to be assigned, reads the first element of `S`, then the others from last to first, and stops with an evaluation error at an element without a value even when another makes `\A` FALSE | Core reports TLC's error; the symbolic strategies take the guard as FALSE and answer | None | changing | default (standing owner ruling) | `symbolic-quantifier-decided`; `crates/dive-api/tests/symbolic_quantifier_decided.rs` |
 | Another fault beside a temporal property with no value in some state (D-076) | Stops with the property's evaluation error (255, or 75 when it fails on two initial states) | Core and symbolic checking can report the model's deadlock or violation instead, with a trace that independent replay confirms, and Core a failed `ASSUME` | `--compat=tlc` does the same; a documented gap | changing | default (standing correct-by-default ruling) | `temporal-fault-order` (`FaultDeadlock`, `FaultInvariant`, `FaultProperty`, `FaultInitialInvariant`, `FaultAssumption`); `crates/dive-api/tests/temporal_fault_order.rs`; D-076 |
 | `--property-proof` with `SYMMETRY` (D-075) | Checking one representative per symmetry class can hide an asymmetric invariant violation | The proof and its search for the first failure use the unreduced states | Same under `--compat=tlc` where supported | changing | default (standing correct-by-default ruling) | `symbolic-proof-symmetry`, `crates/dive-api/tests/symbolic_property_others.rs`, [D-075](tlc-differences.md#d-075-property-proofs-check-unreduced-states) |
+| Primed arguments under `ENABLED` in a renamed instance (D-081) | With `INSTANCE M WITH v <- x`, an argument, `LET` value or operator bound outside the `ENABLED` keeps the substitution, so its `v'` and the action's own `v'` are two unknowns and `ENABLED (v' = 0 /\ A)` is true for `A` = `v' = 1` | `ENABLED` binds the instance's own `v'`, also in an argument written in that module. An `ENABLED` over primed variables of two module levels is refused by name if its answer can depend on whether two of them are one variable | `--compat=tlc` keeps TLC's answer | changing | default (standing correct-by-default ruling) | `instance-enabled-argument`; `crates/dive-eval/tests/enabled_instances.rs`; `crates/dive-api/tests/core_free_primes.rs`; D-081 |
 | Initial function guard errors (D-074) | Diagnostic replay gives 2147 | Core reports 2103 with exit 75 and the original division error | The same under `--compat=tlc` | changing | default (standing owner ruling) | `indexed-init-guard` (`PartialInit/Before`, `PartialInit/Direct`, `PartialInit/Finite`, `PartialInit/EagerUnion`) |
 | A level read through an operator argument (D-086) | A definition that reads `TLCGet("level")` only through an operator argument is evaluated once, at level 1, and keeps that value | The definition is evaluated where it is used, at the level of the state | Same under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `level-operator-argument`; `crates/dive-api/tests/symbolic_substitution.rs`; [D-086](tlc-differences.md#d-086-a-level-read-through-an-operator-argument) |
 | `EXCEPT` at a model value (D-070) | An untyped model value as key of a tuple, a record or a function on an interval `a..b` stops with an error | Core and symbolic checking leave the value unchanged because the key is outside the domain | Symbolic checking reports `unsupported` under `--compat=tlc`, also for a function whose domain is consecutive integers written another way. Core errors on a tuple, accepts the record and can refuse a shifted interval | changing | default (ADR 0172) | `except-model-key`; `crates/dive-api/tests/core_except_model_key.rs`; `crates/dive-api/tests/symbolic_except_model_key.rs`; D-070 |
@@ -2388,3 +2389,43 @@ Without that disjunct TLC finds 2 distinct states and Core 1. An update of
 another index changes nothing: both enumerate the body. Tests:
 `crates/dive-api/tests/core_selected_function.rs`. See
 [the user explanation](tlc-differences.md#d-080-except-of-a-function-applied-as-an-action).
+
+## D-081 Primed arguments under ENABLED in a renamed instance
+
+`ENABLED` binds the primed variables of its action. In a module instantiated
+with `v <- x` those are the module's own, and the substitution applies only
+to the unprimed `v`. An expression that the module passes to an operator of
+its own that applies `ENABLED` to the parameter is part of that action, so its
+`v'` is the same variable. TLC evaluates the argument in the context it was
+passed in, which still maps `v` to `x`, and treats the two as unrelated
+(#2535). `Renamed` and `SameName` in `instance-enabled-argument` differ only
+in the renaming, and TLC's answers differ.
+
+TLC also keeps the value of a captured `v'`, in a `LET` value or an argument,
+from the first value it tries for `v'` in such an instance, because its cache
+compares the variables of the root module only (#2611). `ENABLED (v' \in 0..2 /\
+v' # z)` with `z == v'` is then true. The default profile compares the
+instance's own variables too and reads `z` again for each value, as Core does
+for the closed actions of D-027. `Captured` in the same corpus shows it.
+
+`WF_v(A)` and `SF_v(A)` contain `ENABLED <<A>>_v`, so they differ in the same
+way: `WF_v(Act(v'))` holds in dive and is violated in TLC.
+
+The default profile brings each captured context inside the `ENABLED` when it
+is entered (`dive_eval::enabled_scope`). When the substitutions around the
+argument and around the `ENABLED` differ only in constants and in variables
+mapped to the same name, its primed variables are the instance's own.
+Otherwise the argument comes from another module level. An `ENABLED` whose
+primed variables are all of one level is decided. With those of two levels the
+search takes them as unrelated unknowns. If it finds no step, there is none
+when two of them are one variable either. If it finds a step that gives such
+two one value, the `ENABLED` is true either way. Otherwise it is refused by
+name. So are action composition inside such an `ENABLED` and a configuration
+that binds a name to a definition that reads variables. The rule applies only to specifications
+with an `INSTANCE` that renames a variable. The liveness checker and the trace
+validator use the same evaluator. Core's compiled invariants and the symbolic
+strategies refuse `ENABLED` in a renamed instance in both profiles.
+`--compat=tlc` keeps TLC's answer, with one documented gap: the planner and the
+trace validator bind the `LET` values of a state formula under `[]<>` as they do
+those of a temporal formula, so some checks get the TLA+ answer there too. See
+[the user explanation](tlc-differences.md#d-081-primed-arguments-under-enabled-in-a-renamed-instance).

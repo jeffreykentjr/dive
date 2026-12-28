@@ -562,6 +562,13 @@ impl EvalError {
         self.0.class == ErrorClass::Unsupported && self.0.message.starts_with(FREE_PRIMES)
     }
 
+    /// Whether this is a refusal of `ENABLED` in an instance that renames
+    /// variables (D-081).
+    #[must_use]
+    pub fn is_renamed_enabled(&self) -> bool {
+        self.0.class == ErrorClass::Unsupported && self.0.message.contains(RENAMED_ENABLED)
+    }
+
     /// The default profile's refusal of `ENABLED <<A>>_v` with a free primed
     /// variable `v` reads, at the subscript's location.
     #[must_use]
@@ -720,6 +727,7 @@ const ENUMERATION_CAP: &str = "a set larger than dive's enumeration limit of ";
 pub(crate) const UNDEFINED_PREFIX: &str = "In evaluation, the identifier ";
 pub(crate) const UNDEFINED_SUFFIX: &str = " is either undefined or not an operator.\n";
 
+const RENAMED_ENABLED: &str = "INSTANCE that renames variables";
 const FREE_PRIMES: &str =
     "ENABLED <<A>>_v where A leaves a primed variable that v reads unspecified";
 

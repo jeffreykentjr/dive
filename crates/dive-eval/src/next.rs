@@ -94,6 +94,7 @@
     reason = "each rule ports one TLC method and is kept together for comparison, with the short names of the TLC code"
 )]
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use dive_ir::actions::{ActionName, ActionTree, Split, label};
@@ -101,6 +102,7 @@ use dive_ir::{Arg, BuiltinOp, DefId, DefScope, Expr, ExprId, JunctionKind, OpRef
 use dive_value::Value;
 
 use crate::core::{Core, is_enumerable};
+use crate::enabled_scope::EnabledScope;
 use crate::env::{Env, Ev, OpVal, St, StateRef, Sv, Thunk, control};
 use crate::error::{Ec, ErrorClass, EvalError, Result};
 pub use crate::scope::Scope;
@@ -791,6 +793,7 @@ impl Gen<'_, '_, '_> {
                     } else {
                         0
                     },
+                enabled: None,
             }
         } else {
             St {
@@ -801,6 +804,7 @@ impl Gen<'_, '_, '_> {
                 } else {
                     control::CLEAR
                 },
+                enabled: None,
             }
         }
     }
@@ -813,6 +817,7 @@ impl Gen<'_, '_, '_> {
                 s0: StateRef::Vals(self.s1.clone()),
                 s1: StateRef::Null,
                 control: control::CLEAR,
+                enabled: None,
             }
         } else {
             self.st()
@@ -983,11 +988,13 @@ impl Gen<'_, '_, '_> {
             s0: self.s0.clone(),
             s1: StateRef::Empty,
             control: control::CLEAR,
+            enabled: None,
         };
         let s1 = St {
             s0: StateRef::Vals(self.s1.clone()),
             s1: StateRef::Empty,
             control: control::CLEAR,
+            enabled: None,
         };
         let v1 = self.core.eval_v(&mut item.env.clone(), &s0, item.expr)?;
         let v2 = self.core.eval_v(&mut item.env.clone(), &s1, item.expr)?;
@@ -2049,11 +2056,13 @@ impl Gen<'_, '_, '_> {
             s0: self.s0.clone(),
             s1: StateRef::Empty,
             control: control::CLEAR,
+            enabled: None,
         };
         let st1 = St {
             s0: StateRef::Vals(self.s1.clone()),
             s1: StateRef::Null,
             control: control::CLEAR,
+            enabled: None,
         };
         let v0 = self.core.eval_v(&mut env.clone(), &st0, e)?;
         let v1 = self.core.eval_v(&mut env.clone(), &st1, e)?;
@@ -2294,11 +2303,10 @@ impl Core {
                 }
                 // As `apply_op`: an operator passed with its context is
                 // applied in that context.
-                let mut caller = env.clone();
+                let mut env1 = self.callee_env(env, st, *def, parent.clone(), args)?;
                 if let Some(d) = dynamic {
-                    caller.dynamic = d.clone();
+                    env1.dynamic = self.op_dynamic(st, &env.dynamic, d);
                 }
-                let env1 = self.callee_env(&mut caller, st, *def, parent.clone(), args)?;
                 Ok(OpTarget::Body(env1, self.ir.def(*def).body))
             }
             OpVal::Const(c) => match self.consts.get(c.index()).and_then(Option::as_ref) {
@@ -2417,7 +2425,7 @@ impl Core {
         self: &Arc<Self>,
         env: &Env,
         e: ExprId,
-        mode: VariableLookup,
+        mode: VariableLookup<'_>,
         primed: bool,
         depth: u32,
     ) -> Result<Option<dive_ir::DeclId>> {
@@ -2430,6 +2438,7 @@ impl Core {
         let next = |core: &Arc<Self>, env: &Env, e: ExprId| {
             core.var_lookup(env, e, mode, primed, depth + 1)
         };
+        let env = &*EnabledScope::inside(mode.scope(), env);
         match &self.ir.node(e).expr {
             Expr::Subst { bindings, body } => {
                 let env1 = self.bind_subst(env, &St::default(), bindings, false)?;
@@ -2441,7 +2450,12 @@ impl Core {
             }
             Expr::Label { body, .. } => next(self, env, *body),
             Expr::Var { var, primed: p } => {
-                Ok((*p == primed).then_some(self.ir.vars()[var.index()]))
+                if *p != primed {
+                    return Ok(None);
+                }
+                let decl = self.ir.vars()[var.index()];
+                self.admit_primed(mode.scope(), env, &self.ir.decl(decl).name, e)?;
+                Ok(Some(decl))
             }
             Expr::Prime(a) if primed => self.var_lookup(env, *a, mode, false, depth + 1),
             Expr::SubstRef { decl, primed: p } => {
@@ -2458,7 +2472,8 @@ impl Core {
                     }
                     Some(_) => Ok(None),
                     None if d.variable && !as_primed => {
-                        if d.var.is_some() || matches!(mode, VariableLookup::Enabled) {
+                        self.admit_primed(mode.scope(), env, &d.name, e)?;
+                        if d.var.is_some() || matches!(mode, VariableLookup::Enabled(_)) {
                             return Ok(Some(*decl));
                         }
                         match self.root_var_named(&d.name) {
@@ -2500,6 +2515,17 @@ impl Core {
             },
             _ => Ok(None),
         }
+    }
+
+    /// The variable of the root module that the variable `e` stands for,
+    /// through every substitution around it.
+    pub(crate) fn root_variable(self: &Arc<Self>, env: &Env, e: ExprId) -> Option<dive_ir::DeclId> {
+        let (Expr::Var { primed, .. } | Expr::SubstRef { primed, .. }) = &self.ir.node(e).expr
+        else {
+            return None;
+        };
+        self.var_lookup(env, e, VariableLookup::Root(false), *primed, 0)
+            .ok()?
     }
 
     /// Binds a `LET`'s zero-arity definitions as uncached lazy values: the
@@ -2787,6 +2813,7 @@ impl Expander<'_> {
             s0: StateRef::Empty,
             s1: StateRef::Empty,
             control: control::CLEAR,
+            enabled: None,
         };
         match t {
             ActionTree::Leaf { expr, name } => self.push(*expr, env, *name),
@@ -2908,6 +2935,7 @@ impl Expander<'_> {
             s0: StateRef::Empty,
             s1: StateRef::Empty,
             control: control::CLEAR,
+            enabled: None,
         };
         let d = core.ir.def(def);
         // `eval(args[i], con, TLCState.Empty)`: values, not lazy values.
@@ -2915,7 +2943,7 @@ impl Expander<'_> {
         for a in args {
             vals.push(match a {
                 Arg::Expr { expr, .. } => Sv::from(core.eval(&mut env.clone(), &st, *expr)?),
-                Arg::Op { op, .. } => Sv::op(core.op_value(env, op)?),
+                Arg::Op { op, .. } => Sv::op(core.op_argument(env, op)?),
             });
         }
         let parent = match d.scope {
@@ -3101,22 +3129,22 @@ impl Evaluator {
             ));
         }
         let mut env = scope.env.clone();
-        env.dynamic.branch();
+        let enabled = self.core.open_enabled(&mut env.dynamic)?;
         let acts = sub.and_then(|sub| cons(&None, Kind::Changed, sub, &env));
         let mut en = Enab {
             core: self.core.clone(),
             s0: StateRef::Vals(state),
             fairness: sub.is_some(),
-            outer: Some(Outer {
-                env: scope.env.clone(),
-                action,
-                sub,
-            }),
             kleene: false,
+            scope: enabled,
         };
         let empty = || crate::NamedState::empty(&self.core);
-        match en.enabled(action, &acts, &env, empty()) {
-            Ok(found) => Ok(found.is_some()),
+        let mut step = None;
+        let found = match en.enabled(action, &acts, &env, empty()) {
+            Ok(found) => {
+                step = found;
+                Ok(step.is_some())
+            }
             // The search stopped at a comparison TLA+ leaves open. Search
             // again with each test decided as a whole, then under each
             // reading, as an ENABLED inside an expression is (ADR 0172).
@@ -3128,14 +3156,16 @@ impl Evaluator {
                 };
                 let found = match search() {
                     Err(error) if crate::eq3::is_open(&error) => {
-                        self.core.settle_jointly(error, search)?
+                        self.core.settle_jointly(error, search)
                     }
-                    found => found?,
+                    found => found,
                 };
-                Ok(found == Value::Bool(true))
+                found.map(|found| found == Value::Bool(true))
             }
             Err(error) => Err(error),
-        }
+        };
+        self.core
+            .settle_levels(en.scope.as_ref(), found, step.as_deref(), action)
     }
 }
 
@@ -3150,35 +3180,43 @@ impl Core {
         _e: ExprId,
     ) -> Result<Ev> {
         let mut env1 = env.clone();
-        env1.dynamic.branch();
+        let scope = self.open_enabled(&mut env1.dynamic)?;
         let s1 = crate::NamedState::empty(self);
         let en = Enab {
             core: self.clone(),
             s0: st.s0.clone(),
             fairness: false,
-            outer: Some(Outer {
-                env: env.clone(),
-                action: a,
-                sub: None,
-            }),
             kleene: false,
+            scope,
         };
-        let found = en.enabled(a, &None, &env1, s1)?;
-        Ok(Ev::V(Value::Bool(found.is_some())))
+        let (found, step) = match en.enabled(a, &None, &env1, s1) {
+            Ok(step) => (Ok(step.is_some()), step),
+            Err(error) => (Err(error), None),
+        };
+        let found = self.settle_levels(en.scope.as_ref(), found, step.as_deref(), a)?;
+        Ok(Ev::V(Value::Bool(found)))
     }
 }
 
 #[derive(Clone, Copy)]
-enum VariableLookup {
+enum VariableLookup<'a> {
     Root(bool),
-    Enabled,
+    Enabled(Option<&'a Arc<EnabledScope>>),
 }
 
-impl VariableLookup {
+impl<'a> VariableLookup<'a> {
+    /// The `ENABLED` that captured environments are brought inside.
+    fn scope(self) -> Option<&'a Arc<EnabledScope>> {
+        match self {
+            Self::Root(_) => None,
+            Self::Enabled(scope) => scope,
+        }
+    }
+
     fn cutoff(self) -> bool {
         match self {
             Self::Root(cutoff) => cutoff,
-            Self::Enabled => true,
+            Self::Enabled(_) => true,
         }
     }
 }
@@ -3193,205 +3231,12 @@ struct Enab {
     /// TLC's error is the WF/SF-specific one dive does not reproduce. A
     /// literal `ENABLED` evaluated as an expression is not.
     fairness: bool,
-    /// The `ENABLED` itself, for [`Outer::captures_substitution`]. `None`
-    /// when no variable can be free.
-    outer: Option<Outer>,
     /// Whether a part of the action that assigns nothing is evaluated as one
     /// strong-Kleene test, so that a false conjunct decides it whatever an
     /// earlier open one is. Set once a search has met an open comparison.
     kleene: bool,
-}
-
-/// An `ENABLED` about to be decided.
-#[derive(Clone)]
-struct Outer {
-    /// Where it is, before its branch.
-    env: Env,
-    action: ExprId,
-    sub: Option<ExprId>,
-}
-
-/// Where a body reached from an `ENABLED` finds its slots: `inner` frames
-/// made inside the `ENABLED`, then `frame`.
-#[derive(Clone, Copy)]
-struct Reach<'a> {
-    frame: &'a Arc<crate::env::Frame>,
-    inner: u32,
-}
-
-impl<'a> Reach<'a> {
-    /// The slot, unless a frame made inside the `ENABLED` holds it.
-    fn slot(self, lr: dive_ir::LocalRef) -> Option<&'a Sv> {
-        let mut frame = self.frame;
-        for _ in 0..lr.up.checked_sub(self.inner)? {
-            frame = frame.parent.as_ref()?;
-        }
-        frame.slots.get(lr.slot.index())
-    }
-
-    /// What evaluating `slot`, bound at this `ENABLED`, evaluates.
-    fn body(self, ir: &dive_ir::Ir, slot: &'a Sv) -> Option<(ExprId, Self)> {
-        let closed = |frame| Self { frame, inner: 0 };
-        match slot {
-            Sv::Thunk(t) => Some((t.expr, closed(&t.env.frame))),
-            Sv::Fcn(f) => Some((f.body, closed(&f.env.frame))),
-            Sv::Op(op) => {
-                let OpVal::Def { def, parent, .. } = &**op else {
-                    return None;
-                };
-                let def = ir.def(*def);
-                let at = match (parent, def.scope) {
-                    (Some(frame), _) => Self { frame, inner: 1 },
-                    (None, DefScope::TopLevel) => return None,
-                    (None, _) => self.local(def.depth),
-                };
-                Some((def.body, at))
-            }
-            _ => None,
-        }
-    }
-
-    /// The body of a `LET` operator or `LAMBDA` of frame depth `depth`.
-    fn local(self, depth: u32) -> Self {
-        let mut frame = self.frame;
-        while frame.depth >= depth
-            && let Some(parent) = &frame.parent
-        {
-            frame = parent;
-        }
-        Self {
-            frame,
-            inner: depth.saturating_sub(frame.depth),
-        }
-    }
-}
-
-impl Outer {
-    /// Whether the action or the subscript reaches an argument or a `LET`
-    /// value that reads or assigns a variable through an instance
-    /// substitution made before this `ENABLED`. TLC applies the substitution
-    /// to such a value's primed variables but not to the rest of the
-    /// action's, so with `v <- x` one may assign `x` while the other reads
-    /// `v`, and an unassigned name proves nothing.
-    fn captures_substitution(&self, ir: &dive_ir::Ir) -> bool {
-        self.holds_substitution(ir) && self.reaches_substitution(ir)
-    }
-
-    fn visible(d: &crate::env::Dyn) -> bool {
-        d.subst
-            .as_ref()
-            .is_some_and(|link| link.depth > d.cut.unwrap_or(0))
-    }
-
-    /// Whether any frame around the `ENABLED` holds such a value, which is
-    /// rare and cheaper to rule out than what the action reaches.
-    fn holds_substitution(&self, ir: &dive_ir::Ir) -> bool {
-        if self.env.dynamic.subst.is_none() {
-            return false;
-        }
-        let mut seen = std::collections::HashSet::new();
-        let mut frames = vec![&self.env.frame];
-        while let Some(frame) = frames.pop() {
-            if !seen.insert(Arc::as_ptr(frame)) {
-                continue;
-            }
-            frames.extend(&frame.parent);
-            for slot in &frame.slots {
-                if self.substituted(ir, slot) {
-                    return true;
-                }
-                match slot {
-                    Sv::Thunk(t) => frames.push(&t.env.frame),
-                    Sv::Fcn(f) => frames.push(&f.env.frame),
-                    Sv::Op(op) => {
-                        if let OpVal::Def { parent, .. } = &**op {
-                            frames.extend(parent);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        false
-    }
-
-    /// Whether the value `slot` holds sees such a substitution itself.
-    fn substituted(&self, ir: &dive_ir::Ir, slot: &Sv) -> bool {
-        match slot {
-            Sv::Thunk(t) => {
-                // A temporal `LET` value named here is read inside the
-                // `ENABLED`, which hides the substitution from it.
-                !t.follows_reader()
-                    && ir.node(t.expr).level != dive_ir::Level::Constant
-                    && Self::visible(&t.env.dynamic)
-            }
-            Sv::Op(op) => matches!(
-                &**op,
-                OpVal::Def { dynamic, .. }
-                    if Self::visible(dynamic.as_ref().unwrap_or(&self.env.dynamic))
-            ),
-            Sv::Fcn(f) => Self::visible(&f.env.dynamic),
-            _ => false,
-        }
-    }
-
-    /// The walk over what the `ENABLED` can evaluate. A module-level
-    /// definition sees no frame but its own, so only its arguments, part of
-    /// the application, are followed. A substituted variable is not followed
-    /// either: the `ENABLED` hides its substitution where it is primed, and
-    /// elsewhere it is read in the current state.
-    fn reaches_substitution(&self, ir: &dive_ir::Ir) -> bool {
-        let root = Reach {
-            frame: &self.env.frame,
-            inner: 0,
-        };
-        let mut seen = std::collections::HashSet::new();
-        let mut todo: Vec<(ExprId, Reach<'_>)> = vec![(self.action, root)];
-        todo.extend(self.sub.map(|sub| (sub, root)));
-        while let Some((e, at)) = todo.pop() {
-            if !seen.insert((e, Arc::as_ptr(at.frame), at.inner)) {
-                continue;
-            }
-            let node = &ir.node(e).expr;
-            node.for_each_child(|child| todo.push((child, at)));
-            let mut slots = Vec::new();
-            let mut defs = Vec::new();
-            match node {
-                Expr::Local(lr) => slots.extend(at.slot(*lr)),
-                Expr::Def(d) => defs.push(*d),
-                Expr::Let { defs: bound, .. } => defs.extend(
-                    bound
-                        .iter()
-                        .filter(|d| matches!(ir.def(**d).scope, DefScope::LetValue { .. })),
-                ),
-                _ => {}
-            }
-            for op in node.op_refs() {
-                match op {
-                    OpRef::Def(d) => defs.push(*d),
-                    OpRef::Param(lr) => slots.extend(at.slot(*lr)),
-                    _ => {}
-                }
-            }
-            for d in defs {
-                let def = ir.def(d);
-                match def.scope {
-                    DefScope::TopLevel => {}
-                    DefScope::LetValue { .. } => todo.push((def.body, at)),
-                    DefScope::Local { .. } | DefScope::Inline { .. } => {
-                        todo.push((def.body, at.local(def.depth)));
-                    }
-                }
-            }
-            for slot in slots {
-                if self.substituted(ir, slot) {
-                    return true;
-                }
-                todo.extend(root.body(ir, slot));
-            }
-        }
-        false
-    }
+    /// The `ENABLED` itself, for bringing the arguments it reaches inside it.
+    scope: Option<Arc<EnabledScope>>,
 }
 
 impl Enab {
@@ -3400,7 +3245,13 @@ impl Enab {
             s0: self.s0.clone(),
             s1: StateRef::Named(s1.clone()),
             control: control::ENABLED,
+            enabled: self.scope.clone(),
         }
+    }
+
+    /// A captured environment, inside this `ENABLED`.
+    fn captured<'e>(&self, env: &'e Env) -> Cow<'e, Env> {
+        EnabledScope::inside(self.scope.as_ref(), env)
     }
 
     fn eval(&self, env: &Env, s1: &EnabledState, e: ExprId) -> Result<Ev> {
@@ -3428,18 +3279,18 @@ impl Enab {
                     s0: self.s0.clone(),
                     s1: StateRef::Empty,
                     control: control::ENABLED,
+                    enabled: self.scope.clone(),
                 };
                 let st1 = St {
                     s0: StateRef::Named(s1.clone()),
                     s1: StateRef::Null,
                     control: control::PRIMED,
+                    enabled: self.scope.clone(),
                 };
                 let v1 = self.core.eval_v(&mut item.env.clone(), &st0, item.expr)?;
                 if item.next.is_none()
                     && self.core.opts.free_primes == crate::FreePrimes::Decide
-                    && let Some(outer) = &self.outer
                     && self.free_component(&item.env, &s1, item.expr, 0)?
-                    && !outer.captures_substitution(&self.core.ir)
                 {
                     // A primed value different from the current one exists for
                     // a free component, so the subscript can change.
@@ -3493,6 +3344,7 @@ impl Enab {
         match step(ir, e) {
             Step::Var(var) => {
                 let name = &ir.decl(ir.vars()[var.index()]).name;
+                self.core.admit_primed(self.scope.as_ref(), env, name, e)?;
                 Ok(s1.get(name).is_none())
             }
             Step::Tuple(items) => {
@@ -3521,14 +3373,22 @@ impl Enab {
                     && ir.decl(*decl).variable
                 {
                     return match env.dynamic.lookup_cut(*decl, true) {
-                        Some(Sv::Thunk(t)) => self.free_component(&t.env, s1, t.expr, depth + 1),
+                        Some(Sv::Thunk(t)) => {
+                            self.free_component(&self.captured(&t.env), s1, t.expr, depth + 1)
+                        }
                         Some(_) => Ok(false),
-                        None => Ok(s1.get(&ir.decl(*decl).name).is_none()),
+                        None => {
+                            let name = &ir.decl(*decl).name;
+                            self.core.admit_primed(self.scope.as_ref(), env, name, e)?;
+                            Ok(s1.get(name).is_none())
+                        }
                     };
                 }
                 match self.core.op_target(env, &self.st(s1), e)? {
                     OpTarget::Body(env1, body) => self.free_component(&env1, s1, body, depth + 1),
-                    OpTarget::Thunk(t) => self.free_component(&t.env, s1, t.expr, depth + 1),
+                    OpTarget::Thunk(t) => {
+                        self.free_component(&self.captured(&t.env), s1, t.expr, depth + 1)
+                    }
                     OpTarget::Value(_) => Ok(false),
                 }
             }
@@ -3629,7 +3489,7 @@ impl Enab {
             | Expr::SubstRef { primed: false, .. } => {
                 match core.op_target(env, &self.st(&s1), e)? {
                     OpTarget::Body(env1, body) => self.enabled(body, acts, &env1, s1),
-                    OpTarget::Thunk(t) => self.enabled(t.expr, acts, &t.env, s1),
+                    OpTarget::Thunk(t) => self.enabled(t.expr, acts, &self.captured(&t.env), s1),
                     OpTarget::Value(v) => self.after_bool(&v, acts, s1, e),
                 }
             }
@@ -3761,7 +3621,9 @@ impl Enab {
                 };
                 let f = core.eval(&mut env.clone(), &st, *fcn);
                 let f = match core.selected_body(env, &self.st(&s1), *fcn, *arg, f)? {
-                    Ok((inner, body)) => return self.enabled(body, acts, &inner, s1),
+                    Ok((inner, body)) => {
+                        return self.enabled(body, acts, &self.captured(&inner), s1);
+                    }
                     Err(value) => value,
                 };
                 let fv = match f {
@@ -3771,7 +3633,7 @@ impl Enab {
                         } else {
                             let a = core.force_fcn(self.eval(env, &s1, *arg)?)?;
                             let env1 = core.fcn_context(&lf, &a, e)?;
-                            return self.enabled(lf.body, acts, &env1, s1);
+                            return self.enabled(lf.body, acts, &self.captured(&env1), s1);
                         }
                     }
                     Ev::V(v) => v,
@@ -3904,7 +3766,14 @@ impl Enab {
         s1: EnabledState,
     ) -> Result<Option<EnabledState>> {
         let core = &self.core;
-        let Some(var) = core.var_lookup(env, lhs, VariableLookup::Enabled, true, 0)? else {
+        let Some(var) = core.var_lookup(
+            env,
+            lhs,
+            VariableLookup::Enabled(self.scope.as_ref()),
+            true,
+            0,
+        )?
+        else {
             return match self.eval(env, &s1, e)? {
                 Ev::V(Value::Bool(true)) => self.cont(acts, s1),
                 Ev::V(Value::Bool(false)) => Ok(None),
@@ -4024,7 +3893,13 @@ impl Enab {
     ) -> Result<Option<EnabledState>> {
         let core = &self.core;
         let _g = core.enter(e)?;
-        if let Some(var) = core.var_lookup(env, e, VariableLookup::Enabled, false, 0)? {
+        if let Some(var) = core.var_lookup(
+            env,
+            e,
+            VariableLookup::Enabled(self.scope.as_ref()),
+            false,
+            0,
+        )? {
             let v0 = core.force_fcn(self.eval(env, &s1, e)?)?;
             return match s1.get(&core.ir.decl(var).name).cloned() {
                 None => {
@@ -4059,7 +3934,9 @@ impl Enab {
             | Expr::Const(_)
             | Expr::SubstRef { primed: false, .. } => {
                 match core.zero_arity_target(env, e)? {
-                    Target::Body(env1, body) => self.unchanged(body, acts, &env1, s1),
+                    Target::Body(env1, body) => {
+                        self.unchanged(body, acts, &self.captured(&env1), s1)
+                    }
                     // Any other value of a zero-arity name is unchanged.
                     Target::Value => self.cont(acts, s1),
                 }
@@ -4069,11 +3946,13 @@ impl Enab {
                     s0: self.s0.clone(),
                     s1: StateRef::Empty,
                     control: control::ENABLED,
+                    enabled: self.scope.clone(),
                 };
                 let st1 = St {
                     s0: StateRef::Named(s1.clone()),
                     s1: StateRef::Empty,
                     control: control::PRIMED,
+                    enabled: self.scope.clone(),
                 };
                 let v0 = core.eval_v(&mut env.clone(), &st0, e)?;
                 let v1 = core.eval_v(&mut env.clone(), &st1, e)?;
