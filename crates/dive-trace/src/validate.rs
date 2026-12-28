@@ -135,7 +135,14 @@ pub enum Fault {
     /// validation is then no statement about the trace.
     Bug(String),
     /// A set TLC cannot enumerate, so the failed check may still hold.
-    NotEnumerable,
+    NotEnumerable(String),
+    /// An evaluation error: an expression the check reads has no value.
+    NoValue(String),
+    /// An evaluation error in the elements of a set that TLC may never
+    /// compute.
+    LazyElements(String),
+    /// A predicate whose value is not a boolean.
+    NotBoolean(String),
 }
 
 /// The validator's verdict.
@@ -190,6 +197,28 @@ impl Report {
     pub fn bug(&self) -> Option<&str> {
         match &self.fault {
             Some(Fault::Bug(text)) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// The evaluation error that stopped the failed check, or the claim that
+    /// the last state has no successor.
+    #[must_use]
+    pub fn no_value(&self) -> Option<&str> {
+        match (&self.validation, &self.fault) {
+            (
+                Validation::Invalid(_),
+                Some(Fault::NoValue(text) | Fault::NotEnumerable(text) | Fault::LazyElements(text)),
+            ) => Some(text),
+            (Validation::Unsupported(reason), Some(Fault::LazyElements(text)))
+                if reason == text =>
+            {
+                Some(text)
+            }
+            (
+                Validation::Unsupported(reason),
+                Some(Fault::NoValue(text) | Fault::NotEnumerable(text)),
+            ) if reason == DEADLOCK_UNSUPPORTED => Some(text),
             _ => None,
         }
     }
@@ -431,19 +460,11 @@ pub(crate) struct Run<'a> {
     /// The simulation trace's number, or -1 ([`Trace::trace_number`]).
     trace_number: i64,
     /// The evaluation error that made the last predicate check fail, if any.
-    raised: Option<Raised>,
+    raised: Option<dive_eval::Ec>,
     /// The bug that stopped a check ([`Report::fault`]).
     pub(crate) fault: Option<Fault>,
-    /// The last check that failed because a set cannot be enumerated.
-    unenumerable: Option<Failure>,
-}
-
-/// An evaluation error that made a predicate check fail.
-#[derive(Clone, Copy)]
-struct Raised {
-    ec: dive_eval::Ec,
-    /// [`EvalError::is_in_lazy_elements`].
-    lazily: bool,
+    /// The last check that failed without deciding its predicate, and why.
+    undecided: Option<(Failure, Fault)>,
 }
 
 impl<'a> Run<'a> {
@@ -492,7 +513,7 @@ impl<'a> Run<'a> {
             trace_number: -1,
             raised: None,
             fault: None,
-            unenumerable: None,
+            undecided: None,
         }
     }
 
@@ -519,7 +540,7 @@ impl<'a> Run<'a> {
             trace_number: -1,
             raised: None,
             fault: None,
-            unenumerable: None,
+            undecided: None,
         }
     }
 
@@ -554,8 +575,12 @@ impl<'a> Run<'a> {
     pub(crate) fn settled(&mut self, stop: Stop) -> Validation {
         match &stop {
             Stop::Fault(bug) => self.fault = Some(Fault::Bug(bug.clone())),
-            Stop::Invalid(failure) if self.unenumerable.as_ref() == Some(failure) => {
-                self.fault = Some(Fault::NotEnumerable);
+            Stop::Invalid(failure) => {
+                self.fault = self
+                    .undecided
+                    .take()
+                    .filter(|(undecided, _)| undecided == failure)
+                    .map(|(_, fault)| fault);
             }
             _ => {}
         }
@@ -576,18 +601,19 @@ impl<'a> Run<'a> {
             Ending::Assertion => Some(dive_eval::Ec::AssertFailed.name()),
             // TLC computes those elements only where it needs them, so the
             // error does not refute the trace.
-            _ if self.raised.is_some_and(|raised| raised.lazily)
-                && failure.detail.starts_with("evaluating ") =>
+            _ if matches!(
+                &self.undecided,
+                Some((undecided, Fault::LazyElements(_))) if *undecided == failure
+            ) =>
             {
-                return Ok(Validation::Unsupported(format!(
-                    "{LAZY_ELEMENTS_UNSUPPORTED}: {}",
-                    failure.detail
-                )));
+                let reason = format!("{LAZY_ELEMENTS_UNSUPPORTED}: {}", failure.detail);
+                self.fault = Some(Fault::LazyElements(reason.clone()));
+                return Ok(Validation::Unsupported(reason));
             }
             _ => return Err(Stop::Invalid(failure)),
         };
         let last = trace.states.len() - 1;
-        let raised = claimed.is_some() && claimed == self.raised.map(|raised| raised.ec.name());
+        let raised = claimed.is_some() && claimed == self.raised.map(dive_eval::Ec::name);
         // TLC evaluates the constraints and the action properties on every
         // successor, and the invariants only on one it has not recorded.
         let mode = match failure.check {
@@ -1264,9 +1290,12 @@ impl<'a> Run<'a> {
                                     return Err(Stop::Fault(e.to_string()));
                                 }
                                 crate::enabled::EnabledError::NotEnumerable(_) => {
-                                    self.fault = Some(Fault::NotEnumerable);
+                                    self.fault = Some(Fault::NotEnumerable(e.to_string()));
                                 }
-                                _ => {}
+                                crate::enabled::EnabledError::Invalid(_) => {
+                                    self.fault = Some(Fault::NoValue(e.to_string()));
+                                }
+                                crate::enabled::EnabledError::Unsupported(_) => {}
                             }
                             self.notes.insert(e.to_string());
                             Some(DEADLOCK_UNSUPPORTED.to_owned())
@@ -2479,7 +2508,9 @@ impl<'a> Run<'a> {
             Found::Incomplete => {
                 format!("the claimed {what} has a successor that does not assign every variable")
             }
-            Found::NotBoolean(detail) => detail,
+            Found::NotBoolean(detail) => {
+                return self.undecided(last, Check::Ending, detail, Fault::NotBoolean);
+            }
             Found::Error(e) => {
                 if e.class() != ErrorClass::Eval {
                     return self.evaluation_refusal(&e, Some(last), Check::Ending);
@@ -2488,23 +2519,27 @@ impl<'a> Run<'a> {
                     "evaluating a constraint or property on a successor of the claimed {what} fails: {}",
                     e.message()
                 );
-                if e.is_not_enumerable() {
-                    return self.unenumerable(last, Check::Ending, detail);
-                }
-                detail
+                return self.undecided(last, Check::Ending, detail, without_value(&e));
             }
         };
         invalid(last, Check::Ending, detail)
     }
 
-    /// [`invalid`] for a check that could not enumerate a set.
-    fn unenumerable(&mut self, state: usize, check: Check, detail: String) -> Stop {
+    /// [`invalid`] for a check that did not decide its predicate.
+    fn undecided(
+        &mut self,
+        state: usize,
+        check: Check,
+        detail: String,
+        fault: fn(String) -> Fault,
+    ) -> Stop {
+        let fault = fault(detail.clone());
         let failure = Failure {
             state,
             check,
             detail,
         };
-        self.unenumerable = Some(failure.clone());
+        self.undecided = Some((failure.clone(), fault));
         Stop::Invalid(failure)
     }
 
@@ -2562,21 +2597,17 @@ impl<'a> Run<'a> {
             .as_ref()
             .err()
             .filter(|error| error.class() == ErrorClass::Eval)
-            .map(|error| Raised {
-                ec: error.ec(),
-                lazily: error.is_in_lazy_elements(),
-            });
+            .map(EvalError::ec);
         match result {
             Ok(Value::Bool(b)) => Ok(b),
-            Ok(v) => Err(invalid(
-                k,
-                check,
-                format!(
+            Ok(v) => {
+                let detail = format!(
                     "{} is not a boolean here: {}",
                     m.location(pred),
                     v.kind_name()
-                ),
-            )),
+                );
+                Err(self.undecided(k, check, detail, Fault::NotBoolean))
+            }
             Err(e)
                 if e.class() == ErrorClass::Eval
                     && e.is_not_enumerable()
@@ -2588,11 +2619,7 @@ impl<'a> Run<'a> {
             Err(e) => match e.class() {
                 ErrorClass::Eval => {
                     let detail = format!("evaluating {} fails: {}", m.location(pred), e.message());
-                    Err(if e.is_not_enumerable() {
-                        self.unenumerable(k, check, detail)
-                    } else {
-                        invalid(k, check, detail)
-                    })
+                    Err(self.undecided(k, check, detail, without_value(&e)))
                 }
                 _ => Err(self.evaluation_refusal(&e, Some(k), check)),
             },
@@ -2674,6 +2701,17 @@ fn admitted(
         }
     }
     Ok(false)
+}
+
+/// The fault of a check that `error`, of the specification, stopped.
+fn without_value(error: &EvalError) -> fn(String) -> Fault {
+    if error.is_in_lazy_elements() {
+        Fault::LazyElements
+    } else if error.is_not_enumerable() {
+        Fault::NotEnumerable
+    } else {
+        Fault::NoValue
+    }
 }
 
 fn invalid(state: usize, check: Check, detail: impl Into<String>) -> Stop {

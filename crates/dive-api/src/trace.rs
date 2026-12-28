@@ -795,7 +795,11 @@ fn sema_options(opts: &TraceOptions) -> dive_sema::Options {
 }
 
 fn thread_failed(e: &ApiError, length: usize) -> Report {
-    let text = format!("internal error: {e}");
+    broken(format!("internal error: {e}"), length)
+}
+
+/// The report of a replay that met `text`, a bug in dive itself.
+fn broken(text: String, length: usize) -> Report {
     Report {
         validation: Validation::Unsupported(text.clone()),
         notes: Vec::new(),
@@ -839,9 +843,13 @@ pub(crate) fn finite_witness(
         .with_ending(ending)
         .with_occurrence(occurrence)
         .with_java_time(recorded_java_time(model.model()));
-    let validation = model
-        .validate_mode(&document, control)
-        .map_err(|error| error.to_string())?;
+    let validation = match model.validate_mode(&document, control) {
+        Ok(report) => report,
+        Err(error) if error.is_fault() => broken(error.to_string(), states.len()),
+        Err(error) => return Err(error.to_string()),
+    };
+    #[cfg(test)]
+    let validation = finite_witness_tests::REPLAY.take().unwrap_or(validation);
     Ok((document, validation))
 }
 
@@ -1023,5 +1031,81 @@ impl SpecModel {
             dive_format,
             mutants,
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, reason = "test fixtures")]
+mod finite_witness_tests {
+    use super::{Report, Validation, broken};
+    use std::cell::RefCell;
+
+    thread_local! {
+        /// What the next replay of a finite witness on this thread returns.
+        pub(super) static REPLAY: RefCell<Option<Report>> = const { RefCell::new(None) };
+    }
+
+    /// `--path-bound` and `--dfid` end in 4 when the replay of their witness
+    /// meets a bug in dive, and refuse one that it cannot decide (#2566).
+    #[test]
+    fn a_bug_in_the_replay_of_a_finite_witness_is_an_internal_error() {
+        let directory =
+            std::env::temp_dir().join(format!("dive-witness-replay-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).expect("directory");
+        let file = directory.join("M.tla");
+        let source = "---- MODULE M ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == x' = x + 1\nInv == x < 2\n====\n";
+        std::fs::write(&file, source).expect("module");
+        std::fs::write(
+            file.with_extension("cfg"),
+            "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+        )
+        .expect("configuration");
+        let bounded = || {
+            let request = crate::bounded::Request {
+                file: file.clone(),
+                path_bound: 3,
+                ..crate::bounded::Request::default()
+            };
+            let report = crate::bounded::check_file(&request).expect("report");
+            (report.exit_status(), report.to_json().clone())
+        };
+        let dfid = || {
+            let request = crate::dfid::DfidRequest {
+                file: file.clone(),
+                max_level: 5,
+                seed: Some(0),
+                ..crate::dfid::DfidRequest::default()
+            };
+            let report = crate::dfid::dfid_file(&request).expect("report");
+            (report.exit_status(), report.to_json())
+        };
+        let text = "a slot";
+        let undecided = Report {
+            validation: Validation::Unsupported(text.to_owned()),
+            notes: Vec::new(),
+            length: 3,
+            fault: None,
+        };
+        for (replay, exit, result) in [
+            (None, 10, None),
+            (Some(broken(text.to_owned(), 3)), 4, Some("internal-error")),
+            (Some(undecided), 3, Some("unsupported")),
+        ] {
+            for (name, run) in [
+                ("bounded", &bounded as &dyn Fn() -> (u8, serde_json::Value)),
+                ("dfid", &dfid),
+            ] {
+                REPLAY.set(replay.clone());
+                let (code, document) = run();
+                assert!(REPLAY.take().is_none(), "{name}: not replayed");
+                assert_eq!(code, exit, "{name}: {document}");
+                if let Some(result) = result {
+                    assert_eq!(document["result"], result, "{name}: {document}");
+                    let message = document["message"].as_str().expect("message");
+                    assert!(message.contains(text), "{name}: {message}");
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&directory);
     }
 }

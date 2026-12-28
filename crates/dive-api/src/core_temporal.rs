@@ -1109,7 +1109,7 @@ fn check_configured_inner(
         crate::temporal::evaluator_bug(
             failure.failure.state_evaluation(),
             failure.failure.action_evaluation(),
-        ) || model.view.is_none() && crate::temporal::analysis_bug(&failure.failure.failure().error)
+        ) || contradicts(&failure.failure.failure().error, model.view.is_some())
     });
     if model.view.is_some() && !bug && !matches!(analysis, Ok((NativeAnalysis::Final(_), _))) {
         // An analysis the run's budget ended is a stop, never a violation.
@@ -1643,6 +1643,12 @@ fn prefix_level_expanded(prefix: &[dive_trace::State], stats: dive_runtime::Stat
 /// final graph.
 fn bad_prefix_due(distinct: u64, last: u64) -> bool {
     distinct > last && (distinct <= 1 << 12 || distinct >= last.saturating_mul(2))
+}
+
+/// Whether a failed analysis contradicts itself. Under a `VIEW` that merges
+/// unlike states the graph can be inconsistent without a bug.
+fn contradicts(error: &dive_liveness::analyze::AnalysisError, view: bool) -> bool {
+    !view && crate::temporal::analysis_bug(error)
 }
 
 fn report_outcome(

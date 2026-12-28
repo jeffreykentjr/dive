@@ -579,41 +579,56 @@ mod tests {
     /// A bug that the replay of an evaluation error's trace meets is an
     /// internal error that keeps the trace. A replay that decides or cannot
     /// decide the trace is not (#2566).
+    /// Core's report on a module, with the inputs of its replay.
+    #[allow(clippy::expect_used, reason = "test fixtures")]
+    fn searched(
+        name: &str,
+        body: &str,
+        cfg: &str,
+        compat_tlc: bool,
+    ) -> (CheckReport, Arc<dive_ir::Ir>, dive_config::ModelConfig) {
+        use crate::check::{CheckRequest, FileMode, InitialStates, check_file_in};
+        let source =
+            format!("---- MODULE M ----\nEXTENDS Integers, Sequences, TLC\n{body}\n====\n");
+        let directory = std::env::temp_dir().join(format!(
+            "dive-error-replay-{}-{name}-{compat_tlc}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).expect("directory");
+        let file = directory.join("M.tla");
+        std::fs::write(&file, &source).expect("module");
+        std::fs::write(file.with_extension("cfg"), cfg).expect("configuration");
+        let request = CheckRequest {
+            file,
+            compat_tlc,
+            seed: Some(0),
+            workers: Some(1),
+            ..CheckRequest::default()
+        };
+        let report = check_file_in(&request, None, FileMode::Ordinary, None, InitialStates::All)
+            .expect("report");
+        let _ = std::fs::remove_dir_all(&directory);
+        let analysis = dive_sema::analyze_source("M.tla", &source, &dive_sema::Options::default());
+        let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+        let config = dive_config::parse(cfg).into_config().expect("config");
+        (report, ir, config)
+    }
+
     #[test]
     #[allow(clippy::expect_used, reason = "test fixtures")]
     fn a_bug_in_the_replay_of_an_evaluation_error_is_an_internal_error() {
-        use crate::check::{CheckRequest, FileMode, InitialStates, check_file_in};
-        for (number, wrong) in ["Head(<<>>) = 1", "\"a\" + 1 = 2"].into_iter().enumerate() {
+        for (name, wrong) in [("head", "Head(<<>>) = 1"), ("sum", "\"a\" + 1 = 2")] {
             for compat_tlc in [false, true] {
-                let source = format!(
-                    "---- MODULE M ----\nEXTENDS Integers, Sequences\nVARIABLE x\nInit == x = 0\nNext == x' = x + 1 /\\ 424242 > 0\nInv == x < 2 \\/ {wrong}\n====\n"
-                );
-                let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\n";
-                let directory = std::env::temp_dir().join(format!(
-                    "dive-error-replay-{}-{number}-{compat_tlc}",
-                    std::process::id()
-                ));
-                std::fs::create_dir_all(&directory).expect("directory");
-                let file = directory.join("M.tla");
-                std::fs::write(&file, &source).expect("module");
-                std::fs::write(file.with_extension("cfg"), cfg).expect("configuration");
-                let request = CheckRequest {
-                    file,
+                let (mut report, ir, config) = searched(
+                    name,
+                    &format!(
+                        "VARIABLE x\nInit == x = 0\nNext == x' = x + 1 /\\ 424242 > 0\nInv == x < 2 \\/ {wrong}"
+                    ),
+                    "INIT Init\nNEXT Next\nINVARIANT Inv\n",
                     compat_tlc,
-                    seed: Some(0),
-                    workers: Some(1),
-                    ..CheckRequest::default()
-                };
-                let mut report =
-                    check_file_in(&request, None, FileMode::Ordinary, None, InitialStates::All)
-                        .expect("report");
-                let _ = std::fs::remove_dir_all(&directory);
+                );
                 let context = format!("{wrong} {compat_tlc}");
                 assert_eq!(report.verdict(), "evaluation-error", "{context}");
-                let analysis =
-                    dive_sema::analyze_source("M.tla", &source, &dive_sema::Options::default());
-                let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
-                let config = dive_config::parse(cfg).into_config().expect("config");
                 let options = report.opts.clone();
                 certify_invariant(&mut report, &ir, &config, &options);
                 assert_eq!(report.verdict(), "evaluation-error", "{context}");
@@ -631,6 +646,66 @@ mod tests {
                     assert_ne!(json["verdict"], "internal-error", "{context}: {json}");
                 }
             }
+        }
+    }
+
+    /// The certifiers of an `ACTION_CONSTRAINT`, a `VIEW` and a function that
+    /// `Next` reads each report a bug that their replay meets (#2566).
+    #[test]
+    #[allow(clippy::expect_used, reason = "test fixtures")]
+    fn a_bug_in_the_replay_of_a_certified_error_is_an_internal_error() {
+        type Certify =
+            fn(&mut CheckReport, &Arc<dive_ir::Ir>, &dive_config::ModelConfig, &CheckOptions);
+        let receiver: Certify = |report, ir, config, options| {
+            let Phase::Checked(result) = &mut report.phase else {
+                return;
+            };
+            // The certifier reads only an error it has not verified yet.
+            if let Verdict::EvaluationError { verified, .. } = &mut result.verdict {
+                *verified = false;
+            }
+            super::super::certify_next_receiver(ir, config, options, result);
+        };
+        let counter = "VARIABLES x, y\nInit == x = 0 /\\ y = 0\nNext == 424242 > 0 /\\ x < 3 /\\ x' = x + 1 /\\ y' = y";
+        let cases: [(&str, String, &str, Certify); 3] = [
+            (
+                "constraint",
+                format!("{counter}\nCon == x # 2 \\/ 1 \\div (x - 2) = 0"),
+                "ACTION_CONSTRAINT Con",
+                certify,
+            ),
+            (
+                "view",
+                format!(
+                    "{counter}\nView == IF x # 2 \\/ (CHOOSE i \\in {{1, 2}} : i > 5) = 1 THEN <<x, y>> ELSE <<y, x>>"
+                ),
+                "VIEW View",
+                certify_view,
+            ),
+            (
+                "receiver",
+                "VARIABLES x, y\nInit == x = {} /\\ y = 0\nNext == 424242 > 0 /\\ [i \\in 1..2 |-> 1 \\div 0] \\notin x /\\ x' = x /\\ y' = y"
+                    .to_owned(),
+                "",
+                receiver,
+            ),
+        ];
+        for (name, body, cfg, certify) in cases {
+            let cfg = format!("INIT Init\nNEXT Next\n{cfg}\nCHECK_DEADLOCK FALSE\n");
+            let (mut report, ir, config) = searched(name, &body, &cfg, true);
+            let options = report.opts.clone();
+            assert_eq!(report.to_json()["tlc"]["verified"], true, "{name}");
+            certify(&mut report, &ir, &config, &options);
+            let json = report.to_json();
+            assert_eq!(json["verdict"], "evaluation-error", "{name}: {json}");
+            assert_eq!(json["tlc"]["verified"], true, "{name}: {json}");
+            let planted = crate::core_temporal::resource_tests::with_bug(&ir);
+            certify(&mut report, &planted, &config, &options);
+            let json = report.to_json();
+            assert_eq!(report.exit_code(), 4, "{name}: {json}");
+            assert_eq!(json["verdict"], "internal-error", "{name}: {json}");
+            let message = json["message"].as_str().expect("message");
+            assert!(message.contains("@ outside EXCEPT"), "{name}: {message}");
         }
     }
 }

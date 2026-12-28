@@ -272,7 +272,7 @@ fn undecided(report: &crate::trace::Report) -> Option<String> {
     if report.bug().is_some() {
         return None;
     }
-    if report.fault == Some(Fault::NotEnumerable) {
+    if let Some(Fault::NotEnumerable(_)) = report.fault {
         return Some(
             "the solver found a counterexample, and independent trace replay cannot enumerate \
              the infinite set it depends on"
@@ -285,8 +285,7 @@ fn undecided(report: &crate::trace::Report) -> Option<String> {
         )),
         Validation::Invalid(failure)
             if failure.check == TraceCheck::Constraint
-                && (failure.detail.starts_with("evaluating ")
-                    || failure.detail.contains(" is not a boolean here: ")) =>
+                && matches!(report.fault, Some(Fault::NoValue(_) | Fault::NotBoolean(_))) =>
         {
             Some(format!(
                 "a constraint cannot be evaluated in a state of the solver's counterexample: {}",

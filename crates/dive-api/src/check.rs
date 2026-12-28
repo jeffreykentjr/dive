@@ -1393,22 +1393,27 @@ fn certify_next_receiver(
     )
     .with_symmetry_liveness(options.symmetry_liveness);
     let session = dive_trace::Session::new(recipe, None).with_java_time(options.java_time);
-    match session.read_controlled(&document, control) {
+    let checked = session.read_controlled(&document, control);
+    let bug = match &checked {
+        Ok((report, _)) => report.bug().map(str::to_owned),
+        Err(error) => error.is_fault().then(|| error.to_string()),
+    };
+    if let Some(bug) = bug {
+        result.verdict = Verdict::InternalError {
+            message: format!(
+                "the search reported an evaluation error, but independent validation of its trace failed: {bug}"
+            ),
+        };
+        result.tlc_prints_stats = false;
+        return;
+    }
+    match checked {
         Ok((report, _)) if report.validation == dive_trace::Validation::Valid => {
             if let Verdict::EvaluationError { code, name, verified, .. } = &mut result.verdict {
                 *code = 2147;
                 *name = "TLC_FINGERPRINT_EXCEPTION";
                 *verified = true;
             }
-        }
-        Ok((report, _)) if report.bug().is_some() => {
-            result.verdict = Verdict::InternalError {
-                message: format!(
-                    "the search reported an evaluation error, but independent validation of its trace failed: {}",
-                    report.bug().unwrap_or_default()
-                ),
-            };
-            result.tlc_prints_stats = false;
         }
         Ok((report, _)) => result.notes.push(format!(
             "Next function receiver diagnostic lifetime remains unproved: {:?}",
