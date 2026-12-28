@@ -189,6 +189,18 @@ fields = ["verdict", "error_class", "counts.distinct_states", "counts.depth"]
 justification = "Unbounded integers (D-004): explicit outer Cardinality computes 4294967296 without TLC's 32-bit size overflow; the unchanged model has 1 distinct / 2 generated states and depth 1"
 link = "docs/divergences.md#registry"
 
+# The path search reports no state counts. An answer with counts never matches.
+[[divergence]]
+id = "d004-nested-powerset-cardinality-path"
+pattern = "specifications/ExplicitOuterPowersetCardinality/ExplicitOuterPowersetCardinality.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+error_class_pair = { expected = "GENERAL", actual = "TLC_SUCCESS" }
+expected_verdict = "success"
+fields = ["verdict"]
+justification = "Unbounded integers (D-004) in a bounded path search: Cardinality is 4294967296, past TLC's 32-bit size, and no behavior violates the invariant. The search reports no state counts."
+link = "docs/divergences.md#registry"
+
 [[divergence]]
 id = "d006-p2-choose-str"
 pattern = "specifications/P2Choose/P2Choose_str.cfg"
@@ -1348,6 +1360,18 @@ fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_lef
 justification = "D-062: x is in no product with an empty factor, whatever x is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops on the initial state with TLC_FINGERPRINT_EXCEPTION because x is not a tuple. No trace or TLC-profile difference is authorized."
 link = "docs/divergences.md#registry"
 
+# The path search reports no state counts. An answer with counts never matches.
+[[divergence]]
+id = "d062-empty-product-record-member-after-path"
+pattern = "specifications/RecordMemberAfter/RecordMemberAfter.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_SUCCESS" }
+expected_verdict = "success"
+fields = ["verdict"]
+justification = "D-062 in a bounded path search: x is in no product with an empty factor, whatever x is; TLC stops because x is not a tuple. The search reports no state counts."
+link = "docs/divergences.md#registry"
+
 [[divergence]]
 id = "d062-empty-product-record-member-before"
 pattern = "specifications/RecordMemberBefore/RecordMemberBefore.cfg"
@@ -1357,6 +1381,18 @@ generated_count_pair = { expected = 1, actual = 3 }
 expected_verdict = "success"
 fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_left_on_queue", "counts.depth"]
 justification = "D-062: x is in no product with an empty factor, whatever x is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops on the initial state with TLC_FINGERPRINT_EXCEPTION because x is not a tuple. No trace or TLC-profile difference is authorized."
+link = "docs/divergences.md#registry"
+
+# The path search reports no state counts. An answer with counts never matches.
+[[divergence]]
+id = "d062-empty-product-record-member-before-path"
+pattern = "specifications/RecordMemberBefore/RecordMemberBefore.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_SUCCESS" }
+expected_verdict = "success"
+fields = ["verdict"]
+justification = "D-062 in a bounded path search: x is in no product with an empty factor, whatever x is; TLC stops because x is not a tuple. The search reports no state counts."
 link = "docs/divergences.md#registry"
 
 [[divergence]]
@@ -1370,6 +1406,18 @@ fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_lef
 justification = "D-062: x is in no product with an empty factor, whatever x is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops on the initial state with TLC_FINGERPRINT_EXCEPTION because x is not a tuple. No trace or TLC-profile difference is authorized."
 link = "docs/divergences.md#registry"
 
+# The path search reports no state counts. An answer with counts never matches.
+[[divergence]]
+id = "d062-empty-product-tuple-member-after-path"
+pattern = "specifications/TupleMemberAfter/TupleMemberAfter.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_SUCCESS" }
+expected_verdict = "success"
+fields = ["verdict"]
+justification = "D-062 in a bounded path search: x is in no product with an empty factor, whatever x is; TLC stops because x is not a tuple. The search reports no state counts."
+link = "docs/divergences.md#registry"
+
 [[divergence]]
 id = "d062-empty-product-tuple-member-before"
 pattern = "specifications/TupleMemberBefore/TupleMemberBefore.cfg"
@@ -1379,6 +1427,18 @@ generated_count_pair = { expected = 1, actual = 3 }
 expected_verdict = "success"
 fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_left_on_queue", "counts.depth"]
 justification = "D-062: x is in no product with an empty factor, whatever x is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops on the initial state with TLC_FINGERPRINT_EXCEPTION because x is not a tuple. No trace or TLC-profile difference is authorized."
+link = "docs/divergences.md#registry"
+
+# The path search reports no state counts. An answer with counts never matches.
+[[divergence]]
+id = "d062-empty-product-tuple-member-before-path"
+pattern = "specifications/TupleMemberBefore/TupleMemberBefore.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_SUCCESS" }
+expected_verdict = "success"
+fields = ["verdict"]
+justification = "D-062 in a bounded path search: x is in no product with an empty factor, whatever x is; TLC stops because x is not a tuple. The search reports no state counts."
 link = "docs/divergences.md#registry"
 
 [[divergence]]
@@ -1401,6 +1461,18 @@ generated_count_pair = { expected = 1, actual = 3 }
 expected_verdict = "success"
 fields = ["verdict", "error_class", "counts.distinct_states", "counts.states_left_on_queue", "counts.depth"]
 justification = "D-062: x is in no product with an empty factor, whatever x is, so the invariant holds on all 3 states (3 distinct, depth 3); TLC stops on the initial state with TLC_FINGERPRINT_EXCEPTION because x is not a tuple. No trace or TLC-profile difference is authorized."
+link = "docs/divergences.md#registry"
+
+# The path search reports no state counts. An answer with counts never matches.
+[[divergence]]
+id = "d062-empty-product-receiver-after-finiteness-path"
+pattern = "specifications/ReceiverAfterFiniteness/ReceiverAfterFiniteness.cfg"
+profile = "dive"
+exit_code_pair = { expected = 75, actual = 0 }
+error_class_pair = { expected = "TLC_FINGERPRINT_EXCEPTION", actual = "TLC_SUCCESS" }
+expected_verdict = "success"
+fields = ["verdict"]
+justification = "D-062 in a bounded path search: x is in no product with an empty factor, whatever x is; TLC stops because x is not a tuple. The search reports no state counts."
 link = "docs/divergences.md#registry"
 
 [[divergence]]
