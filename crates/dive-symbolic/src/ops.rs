@@ -1266,6 +1266,39 @@ fn choose(
     Ok(chosen)
 }
 
+/// The branches of an IF or CASE, each with the states that take it, without
+/// those no state of the layout gives a value, such as a field that no record
+/// there has. They are refused by name where a reached state takes one. They
+/// stay beside scalars only, which can be absent themselves.
+///
+/// # Errors
+///
+/// A refusal outside a deferred reading; a stop.
+pub(crate) fn valued_branches(
+    cx: &mut Cx<'_>,
+    branches: Vec<(Bdd, Value)>,
+) -> Result<Vec<(Bdd, Value)>, Error> {
+    let valueless = |value: &Value| matches!(value, Value::Atom(atom) if atom.0.is_empty());
+    if branches
+        .iter()
+        .all(|(_, value)| matches!(value, Value::Atom(_)))
+        || !branches.iter().any(|(_, value)| valueless(value))
+    {
+        return Ok(branches);
+    }
+    let legal = crate::branches::legal_codes(cx)?;
+    let mut kept = Vec::with_capacity(branches.len());
+    for (taken, value) in branches {
+        if valueless(&value) {
+            let taken = cx.manager.and(&legal, &taken)?;
+            partial(cx, &taken, "IF or CASE branch has no value")?;
+        } else {
+            kept.push((taken, value));
+        }
+    }
+    Ok(kept)
+}
+
 /// An IF or CASE expression can return functions with distinct domains.
 /// Keep that choice at the expression boundary. Selecting cells within
 /// a fixed layout still requires a common domain.
