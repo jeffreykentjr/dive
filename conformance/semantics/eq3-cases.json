@@ -2176,6 +2176,104 @@
    "expect": "TRUE",
    "level": 1,
    "why": "\"\" and <<>> are one value"
+  },
+  {
+   "id": "k-forced-fcnset",
+   "expr": "~({<<\"a\", 1>>, 2} \\subseteq [1..2 -> 1..1])",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "one value of another kind makes two others equal, and so an equality inside them"
+  },
+  {
+   "id": "k-forced-fcnset-negated",
+   "expr": "~(~({<<\"a\", 1>>, 2} \\subseteq [1..2 -> 1..1]))",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "one value of another kind makes two others equal, and so an equality inside them"
+  },
+  {
+   "id": "k-forced-subseteq",
+   "expr": "{<<FALSE>>, {2}} \\subseteq {<<1>>}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "one value of another kind makes two others equal, and so an equality inside them"
+  },
+  {
+   "id": "k-forced-subseteq-negated",
+   "expr": "~({<<FALSE>>, {2}} \\subseteq {<<1>>})",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "one value of another kind makes two others equal, and so an equality inside them"
+  },
+  {
+   "id": "k-forced-fcnset-bool",
+   "expr": "{<<FALSE, 1>>, 2} \\subseteq [1..2 -> 1..1]",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "one value of another kind makes two others equal, and so an equality inside them"
+  },
+  {
+   "id": "k-forced-fcnset-bool-negated",
+   "expr": "~({<<FALSE, 1>>, 2} \\subseteq [1..2 -> 1..1])",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "one value of another kind makes two others equal, and so an equality inside them"
+  },
+  {
+   "id": "k-forced-cardinality",
+   "expr": "Cardinality({<<1>>, <<FALSE>>, {2}}) > 1",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "one value of another kind makes two others equal, and so an equality inside them"
+  },
+  {
+   "id": "k-forced-cardinality-negated",
+   "expr": "~(Cardinality({<<1>>, <<FALSE>>, {2}}) > 1)",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "one value of another kind makes two others equal, and so an equality inside them"
+  },
+  {
+   "id": "k-forced-cap",
+   "expr": "{0} \\in ({TRUE, 1, 2} \\cap {{TRUE}})",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "one value of another kind makes two others equal, and so an equality inside them"
+  },
+  {
+   "id": "k-forced-cap-negated",
+   "expr": "~({0} \\in ({TRUE, 1, 2} \\cap {{TRUE}}))",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "one value of another kind makes two others equal, and so an equality inside them"
+  },
+  {
+   "id": "k-forced-product",
+   "expr": "\\A e \\in {3, 2, <<TRUE, \"a\">>} : e \\in ({1, \"a\"} \\X {TRUE})",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "one value of another kind makes two others equal, and so an equality inside them"
+  },
+  {
+   "id": "k-forced-product-negated",
+   "expr": "~(\\A e \\in {3, 2, <<TRUE, \"a\">>} : e \\in ({1, \"a\"} \\X {TRUE}))",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "one value of another kind makes two others equal, and so an equality inside them"
+  },
+  {
+   "id": "k-forced-eq",
+   "expr": "{<<1, 2>>, 3} = {<<1, FALSE>>}",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "one value of another kind makes two others equal, and so an equality inside them"
+  },
+  {
+   "id": "k-forced-eq-negated",
+   "expr": "~({<<1, 2>>, 3} = {<<1, FALSE>>})",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "one value of another kind makes two others equal, and so an equality inside them"
   }
  ]
 }

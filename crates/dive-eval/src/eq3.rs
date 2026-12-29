@@ -104,6 +104,39 @@ impl Form {
             Self::Not(inner) => !inner.holds(assign),
         }
     }
+
+    /// The value under an assignment of the atoms in the mask `known`, or
+    /// `None` when it depends on another atom.
+    fn holds_known(&self, assign: u64, known: u64) -> Option<bool> {
+        match self {
+            Self::T => Some(true),
+            Self::F => Some(false),
+            Self::Atom(i) => ((known >> i) & 1 == 1).then_some((assign >> i) & 1 == 1),
+            Self::And(parts) => {
+                let mut all = Some(true);
+                for p in parts {
+                    match p.holds_known(assign, known) {
+                        Some(false) => return Some(false),
+                        Some(true) => {}
+                        None => all = None,
+                    }
+                }
+                all
+            }
+            Self::Or(parts) => {
+                let mut any = Some(false);
+                for p in parts {
+                    match p.holds_known(assign, known) {
+                        Some(true) => return Some(true),
+                        Some(false) => {}
+                        None => any = None,
+                    }
+                }
+                any
+            }
+            Self::Not(inner) => inner.holds_known(assign, known).map(|b| !b),
+        }
+    }
 }
 
 /// A settled formula.
@@ -121,6 +154,10 @@ pub(crate) enum Resolved {
 enum Consistency {
     Consistent,
     Inconsistent,
+    /// It depends on equalities that are not among the atoms, which the
+    /// kernel notes ([`Kernel::unmet`]): `{2} = <<1>>` and `{2} = <<TRUE>>`
+    /// hold together only if `TRUE = 1` does.
+    Depends,
     Unknown,
 }
 
@@ -270,6 +307,8 @@ pub(crate) struct Kernel<'a> {
     atoms: Vec<(Value, Value)>,
     steps: usize,
     poll: Option<Poll<'a>>,
+    /// The equalities the last [`Consistency::Depends`] names.
+    unmet: Vec<(Value, Value)>,
 }
 
 impl<'a> Kernel<'a> {
@@ -279,6 +318,7 @@ impl<'a> Kernel<'a> {
             atoms: Vec::new(),
             steps: 0,
             poll: None,
+            unmet: Vec::new(),
         }
     }
 
@@ -289,6 +329,7 @@ impl<'a> Kernel<'a> {
             atoms: Vec::new(),
             steps: 0,
             poll: Some(poll),
+            unmet: Vec::new(),
         }
     }
 
@@ -608,37 +649,44 @@ impl<'a> Kernel<'a> {
             }
             return Ok(Resolved::Bool(f.holds(assign)));
         }
-        let n = self.atoms.len();
-        if n > ATOM_BOUND {
-            return Err(undecided(what));
-        }
-        let (mut yes, mut no) = (None, None);
-        let (mut maybe_yes, mut maybe_no) = (false, false);
-        for assign in 0..1u64 << n {
-            let value = f.holds(assign);
-            match self.consistency(assign)? {
-                Consistency::Inconsistent => {}
-                Consistency::Consistent => {
-                    if value {
-                        yes.get_or_insert(assign);
-                    } else {
-                        no.get_or_insert(assign);
+        loop {
+            let n = self.atoms.len();
+            if n > ATOM_BOUND {
+                return Err(undecided(what));
+            }
+            let (mut yes, mut no) = (None, None);
+            let (mut maybe_yes, mut maybe_no) = (false, false);
+            let mut unmet = Vec::new();
+            for assign in 0..1u64 << n {
+                let value = f.holds(assign);
+                match self.consistency(assign)? {
+                    Consistency::Inconsistent => continue,
+                    Consistency::Consistent => {
+                        let seen = if value { &mut yes } else { &mut no };
+                        seen.get_or_insert(assign);
+                        continue;
                     }
+                    Consistency::Depends => unmet.append(&mut self.unmet),
+                    Consistency::Unknown => {}
                 }
-                Consistency::Unknown => {
-                    if value {
-                        maybe_yes = true;
-                    } else {
-                        maybe_no = true;
+                if value {
+                    maybe_yes = true;
+                } else {
+                    maybe_no = true;
+                }
+            }
+            match (yes, no) {
+                (Some(yes), Some(no)) => return Ok(Resolved::Unspecified { yes, no }),
+                (Some(_), None) if !maybe_no => return Ok(Resolved::Bool(true)),
+                (None, Some(_)) if !maybe_yes => return Ok(Resolved::Bool(false)),
+                _ if unmet.is_empty() => return Err(undecided(what)),
+                // Decide those equalities too.
+                _ => {
+                    for (a, b) in unmet {
+                        self.atom(&a, &b);
                     }
                 }
             }
-        }
-        match (yes, no) {
-            (Some(yes), Some(no)) => Ok(Resolved::Unspecified { yes, no }),
-            (Some(_), None) if !maybe_no => Ok(Resolved::Bool(true)),
-            (None, Some(_)) if !maybe_yes => Ok(Resolved::Bool(false)),
-            _ => Err(undecided(what)),
         }
     }
 
@@ -647,6 +695,7 @@ impl<'a> Kernel<'a> {
         reason = "one check per axiom a model must satisfy"
     )]
     fn consistency(&mut self, assign: u64) -> Result<Consistency> {
+        self.unmet.clear();
         let mut nodes: Vec<Value> = Vec::new();
         let index = |v: &Value, nodes: &mut Vec<Value>| {
             nodes.iter().position(|n| n == v).unwrap_or_else(|| {
@@ -667,7 +716,7 @@ impl<'a> Kernel<'a> {
                 parent[ra] = rb;
             }
         }
-        let mut unknown = self.extensionality(&nodes, &mut parent)?;
+        let mut unknown = self.extensionality(&nodes, &ends, assign, &mut parent)?;
         for (i, &(a, b)) in ends.iter().enumerate() {
             if (assign >> i) & 1 == 0 && find(&mut parent, a) == find(&mut parent, b) {
                 return Ok(Consistency::Inconsistent);
@@ -697,41 +746,17 @@ impl<'a> Kernel<'a> {
                     atoms: Vec::new(),
                     steps: 0,
                     poll: self.poll,
+                    unmet: Vec::new(),
                 };
                 let f = sub.eq(&nodes[i], &nodes[j])?;
-                match f.constant() {
-                    Some(true) => {}
-                    Some(false) => return Ok(Consistency::Inconsistent),
-                    None => {
-                        // The sub-query's atoms hold exactly between values
-                        // of one class; a scalar outside every atom is only
-                        // itself, a compound outside them is not settled.
-                        let mut sub_assign = 0u64;
-                        let mut open = false;
-                        for (s, (x, y)) in sub.atoms.iter().enumerate() {
-                            let ix = nodes.iter().position(|n| n == x);
-                            let iy = nodes.iter().position(|n| n == y);
-                            let compound = |v: &Value| matches!(v, Value::Set(_) | Value::Fcn(_));
-                            match (ix, iy) {
-                                (Some(ix), Some(iy)) => {
-                                    if find(&mut parent, ix) == find(&mut parent, iy) {
-                                        sub_assign |= 1 << s;
-                                    }
-                                }
-                                _ if (ix.is_none() && compound(x))
-                                    || (iy.is_none() && compound(y)) =>
-                                {
-                                    open = true;
-                                }
-                                _ => {}
-                            }
-                        }
-                        if open || sub.atoms.len() > 63 {
-                            unknown = true;
-                        } else if !f.holds(sub_assign) {
-                            return Ok(Consistency::Inconsistent);
-                        }
-                    }
+                if sub.atoms.len() > 63 {
+                    unknown = true;
+                    continue;
+                }
+                match Self::under(&f, &sub.atoms, &nodes, &ends, assign, &mut parent) {
+                    Ok(true) => {}
+                    Ok(false) => return Ok(Consistency::Inconsistent),
+                    Err(unmet) => self.unmet.extend(unmet),
                 }
             }
         }
@@ -754,7 +779,9 @@ impl<'a> Kernel<'a> {
                 return Ok(Consistency::Inconsistent);
             }
         }
-        Ok(if unknown {
+        Ok(if !self.unmet.is_empty() {
+            Consistency::Depends
+        } else if unknown {
             Consistency::Unknown
         } else {
             Consistency::Consistent
@@ -773,15 +800,15 @@ impl<'a> Kernel<'a> {
             }
         }
         let mut parent: Vec<usize> = (0..nodes.len()).collect();
-        for (i, (a, b)) in self.atoms.clone().iter().enumerate() {
+        let at = |v: &Value| nodes.iter().position(|n| n == v).unwrap_or(0);
+        let ends: Vec<(usize, usize)> = self.atoms.iter().map(|(a, b)| (at(a), at(b))).collect();
+        for (i, &(a, b)) in ends.iter().enumerate() {
             if (assign >> i) & 1 == 1 {
-                let ia = nodes.iter().position(|n| n == a).unwrap_or(0);
-                let ib = nodes.iter().position(|n| n == b).unwrap_or(0);
-                let (ra, rb) = (find(&mut parent, ia), find(&mut parent, ib));
+                let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
                 parent[ra] = rb;
             }
         }
-        self.extensionality(&nodes, &mut parent)?;
+        self.extensionality(&nodes, &ends, assign, &mut parent)?;
         let roots: Vec<usize> = (0..nodes.len()).map(|i| find(&mut parent, i)).collect();
         let mut groups: Vec<(usize, Vec<Value>)> = Vec::new();
         for (i, n) in nodes.into_iter().enumerate() {
@@ -797,13 +824,92 @@ impl<'a> Kernel<'a> {
             .collect())
     }
 
+    /// Whether `x = y` under the identification `assign` with the classes in
+    /// `parent`: known when both are in one class, or when their classes hold
+    /// two values that a decided atom or the kinds keep apart.
+    fn known(
+        x: &Value,
+        y: &Value,
+        nodes: &[Value],
+        ends: &[(usize, usize)],
+        assign: u64,
+        parent: &mut [usize],
+    ) -> Option<bool> {
+        let class_of = |v: &Value, parent: &mut [usize]| {
+            let at = nodes.iter().position(|n| n == v)?;
+            let root = find(parent, at);
+            Some(
+                (0..nodes.len())
+                    .filter(|&i| find(parent, i) == root)
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let (xs, ys) = (class_of(x, parent), class_of(y, parent));
+        if let (Some(xs), Some(ys)) = (&xs, &ys) {
+            if xs.first() == ys.first() {
+                return Some(true);
+            }
+            let apart = ends.iter().enumerate().any(|(i, (a, b))| {
+                (assign >> i) & 1 == 0
+                    && ((xs.contains(a) && ys.contains(b)) || (xs.contains(b) && ys.contains(a)))
+            });
+            if apart {
+                return Some(false);
+            }
+        }
+        let members = |class: Option<Vec<usize>>, v: &Value| {
+            class.map_or_else(
+                || vec![v.clone()],
+                |c| c.into_iter().map(|i| nodes[i].clone()).collect(),
+            )
+        };
+        let (xs, ys) = (members(xs, x), members(ys, y));
+        xs.iter()
+            .any(|m| ys.iter().any(|n| Self::quick_unequal(m, n)))
+            .then_some(false)
+    }
+
+    /// The value of `f`, a comparison of two values whose atoms are `atoms`,
+    /// under the identification `assign`: `Err` with the atoms it depends on
+    /// that the identification does not decide.
+    #[allow(clippy::type_complexity, reason = "a value, or the atoms it takes")]
+    fn under(
+        f: &Form,
+        atoms: &[(Value, Value)],
+        nodes: &[Value],
+        ends: &[(usize, usize)],
+        assign: u64,
+        parent: &mut [usize],
+    ) -> std::result::Result<bool, Vec<(Value, Value)>> {
+        let (mut value, mut known) = (0u64, 0u64);
+        let mut unmet = Vec::new();
+        for (s, (x, y)) in atoms.iter().enumerate() {
+            match Self::known(x, y, nodes, ends, assign, parent) {
+                Some(same) if s < 64 => {
+                    known |= 1 << s;
+                    value |= u64::from(same) << s;
+                }
+                Some(_) => {}
+                None => unmet.push((x.clone(), y.clone())),
+            }
+        }
+        f.holds_known(value, known).ok_or(unmet)
+    }
+
     /// Extensionality: merges the classes of two sets, or two functions,
     /// that the identification in `parent` makes equal, until none is left
     /// (`{TRUE} = {1}` once `TRUE = 1`). Returns whether some comparison
     /// reached a compound outside the atoms, which leaves consistency
     /// unknown.
-    fn extensionality(&mut self, nodes: &[Value], parent: &mut [usize]) -> Result<bool> {
+    fn extensionality(
+        &mut self,
+        nodes: &[Value],
+        ends: &[(usize, usize)],
+        assign: u64,
+        parent: &mut [usize],
+    ) -> Result<bool> {
         let compound = |v: &Value| matches!(v, Value::Set(_) | Value::Fcn(_));
+        let outside = |v: &Value| compound(v) && !nodes.contains(v);
         let mut unknown = false;
         loop {
             let mut merged = false;
@@ -822,35 +928,34 @@ impl<'a> Kernel<'a> {
                         atoms: Vec::new(),
                         steps: 0,
                         poll: self.poll,
+                        unmet: Vec::new(),
                     };
                     let f = sub.eq(&nodes[i], &nodes[j])?;
-                    let holds = if let Some(b) = f.constant() {
-                        b
-                    } else {
-                        let mut sub_assign = 0u64;
-                        let mut open = sub.atoms.len() > 63;
-                        for (s, (x, y)) in sub.atoms.iter().enumerate() {
-                            let ix = nodes.iter().position(|n| n == x);
-                            let iy = nodes.iter().position(|n| n == y);
-                            match (ix, iy) {
-                                (Some(ix), Some(iy)) => {
-                                    if s < 64 && find(parent, ix) == find(parent, iy) {
-                                        sub_assign |= 1 << s;
-                                    }
-                                }
-                                _ if (ix.is_none() && compound(x))
-                                    || (iy.is_none() && compound(y)) =>
-                                {
-                                    open = true;
-                                }
-                                _ => {}
-                            }
-                        }
-                        if open {
+                    if sub.atoms.len() > 63 {
+                        unknown = true;
+                        continue;
+                    }
+                    let holds = match Self::under(&f, &sub.atoms, nodes, ends, assign, parent) {
+                        Ok(holds) => holds,
+                        // A compound outside the atoms may equal one of them
+                        // through its parts.
+                        Err(unmet) if unmet.iter().any(|(x, y)| outside(x) || outside(y)) => {
                             unknown = true;
                             false
-                        } else {
-                            f.holds(sub_assign)
+                        }
+                        Err(unmet) => {
+                            // An equality nothing asks for is taken as FALSE.
+                            // A pair that this makes equal depends on it.
+                            let mut same = 0u64;
+                            for (s, (x, y)) in sub.atoms.iter().enumerate() {
+                                if Self::known(x, y, nodes, ends, assign, parent) == Some(true) {
+                                    same |= 1 << s;
+                                }
+                            }
+                            if f.holds(same) {
+                                self.unmet.extend(unmet);
+                            }
+                            false
                         }
                     };
                     if holds {
@@ -1175,22 +1280,31 @@ fn decide_in(ctx: Ctx, st: &mut Reading, a: &Value, b: &Value) -> Result<bool> {
         atoms: st.atoms.clone(),
         steps: 0,
         poll: None,
+        unmet: Vec::new(),
     };
-    let checked = kernel
-        .consistency(base)
-        .and_then(|off| Ok((off, kernel.consistency(base | 1 << i)?)));
+    let checked = kernel.consistency(base).and_then(|off| {
+        let unmet = std::mem::take(&mut kernel.unmet);
+        let on = kernel.consistency(base | 1 << i)?;
+        Ok((off, on, unmet))
+    });
+    let on_unmet = std::mem::take(&mut kernel.unmet);
     // A check that fails proves nothing: both decisions stay possible and
     // the run is never shown realizable, so it cannot witness a difference
     // and, differing from another, keeps the readings undecided. Only a
     // proven inconsistency drops a reading (ADR 0172).
-    let (off, on) = checked.unwrap_or((Consistency::Unknown, Consistency::Unknown));
+    let (off, on, off_unmet) =
+        checked.unwrap_or((Consistency::Unknown, Consistency::Unknown, Vec::new()));
+    let mut assumed_open = false;
     // A value the run assumed is no integer stays apart from the integers.
     let on = match (on, keeps_no_integers(&mut kernel, st, base | 1 << i)) {
         (Consistency::Inconsistent, _) | (_, Consistency::Inconsistent) => {
             Consistency::Inconsistent
         }
-        (Consistency::Unknown, _) | (_, Consistency::Unknown) => Consistency::Unknown,
-        _ => Consistency::Consistent,
+        (on, Consistency::Unknown) => {
+            assumed_open = true;
+            on
+        }
+        (on, _) => on,
     };
     let possible = |c: Consistency| c != Consistency::Inconsistent;
     let same = match st.prefix.get(i) {
@@ -1205,8 +1319,9 @@ fn decide_in(ctx: Ctx, st: &mut Reading, a: &Value, b: &Value) -> Result<bool> {
             return Err(undecided("an inconsistent reading"));
         }
         Consistency::Unknown => st.unknown = true,
-        Consistency::Consistent => {}
+        Consistency::Consistent | Consistency::Depends => {}
     }
+    st.unknown |= same && assumed_open;
     let assign = if same { base | 1 << i } else { base };
     let Ok(nodes) = kernel.identified(assign) else {
         st.unknown = true;
@@ -1214,6 +1329,12 @@ fn decide_in(ctx: Ctx, st: &mut Reading, a: &Value, b: &Value) -> Result<bool> {
     };
     st.identified = nodes.iter().flatten().cloned().collect();
     st.classes = nodes;
+    if c == Consistency::Depends {
+        // The decision holds only with equalities the run has not met.
+        for (a, b) in if same { on_unmet } else { off_unmet } {
+            decide_in(ctx, st, &a, &b)?;
+        }
+    }
     Ok(same)
 }
 
