@@ -1647,6 +1647,8 @@ an invariant, or when some operator could be applied outside its domain or
 type or some values that do not compare could be compared. For example,
 when `x` is an integer, `x \notin [a : {}]` tests a non-record for membership
 in a record set. The check is inconclusive even though the set is empty.
+A typed model value such as `A_1` compares only with model values of its type
+and with untyped ones.
 A counterexample
 with an integer beyond 64 bits is also `inconclusive`. Constructs without an encoding are refused by name, among them recursive
 operators, folds, `ACTION_CONSTRAINT`, `CHOOSE` with more than one witness

@@ -41,7 +41,7 @@ WRAPPERS = (
 )
 
 #: What the state variable, which is 1, is compared with.
-ATOMS = ("1", "2", '"a"', "TRUE", "{1}", "<<1>>")
+ATOMS = ("1", "2", '"a"', "TRUE", "{1}", "<<1>>", "a1")
 
 #: Each operator compares its operands.
 OPERATORS = (
@@ -131,6 +131,19 @@ SPECIAL = (
     '\\A a \\in {} : \\A b \\in Nat : TRUE',
     '\\A a \\in {}, b \\in [{} -> Nat] : TRUE',
     '\\A a \\in {}, b \\in Nat \\X {} : TRUE',
+    'x = 1 /\\ a1 # a2',
+    'x = 1 /\\ a1 # m2',
+    'x = 1 /\\ a1 # b1',
+    'x = 1 /\\ a1 # "a"',
+    'x = 1 /\\ a1 \\notin {a2, m2}',
+    'x = 1 /\\ a1 \\notin {b1}',
+    'x = 1 /\\ (a1 \\notin {b1, a1} \\/ TRUE)',
+    'x = 1 /\\ a1 \\notin Nat',
+    'x = 1 /\\ a1 \\notin SUBSET {x}',
+    'x = 1 /\\ a1 \\notin [a : {}]',
+    'x = 1 /\\ a1 \\notin ({} \\X {x})',
+    'x = 1 /\\ [v \\in {a1} |-> x][b1] = x',
+    'x = 1 /\\ [v \\in {a1} |-> x][a1] = x',
 )
 
 #: TLC exit codes: no error, a false invariant, and an evaluation error.
@@ -218,7 +231,7 @@ def cases() -> list[str]:
 
 def module(predicate: str) -> tuple[str, str]:
     """The module and configuration of one case."""
-    constants, extra, lines = "m2", "", ""
+    constants, extra, lines = "m2, a1, a2, b1", "", ""
     inv, step = predicate, "x' = x"
     if predicate.startswith(ACTION):
         # The second disjunct keeps a false predicate from being a deadlock.
@@ -229,7 +242,7 @@ def module(predicate: str) -> tuple[str, str]:
             if mark == CONSTRAINT:
                 lines = "CONSTRAINT Bad\n"
             else:
-                constants, lines = "m2, K", "CONSTANT K <- Bad\n"
+                constants, lines = "m2, a1, a2, b1, K", "CONSTANT K <- Bad\n"
     text = (
         "---- MODULE Case ----\n"
         "EXTENDS Integers, Sequences, FiniteSets\n"
@@ -242,7 +255,7 @@ def module(predicate: str) -> tuple[str, str]:
         f"Next == {step}\n"
         "====\n"
     )
-    config = "CONSTANT m2 = m2\nINIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n"
+    config = "CONSTANTS m2 = m2 a1 = A_1 a2 = A_2 b1 = B_1\nINIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n"
     return text, config + lines
 
 
