@@ -1,11 +1,12 @@
 //! Saved proofs over a sequence of edits: safe, faulty, safe again, a safe
-//! edit of an action, faulty.
+//! edit of an action, faulty, and faulty in an assigned value alone.
 //!
 //! The module is edited in place. At each step a fresh run must give the
 //! answer of the pinned TLC, and every proof saved so far must agree with it:
 //! it proves the safe revisions and never the faulty one. The safe edit
 //! changes the transition, so a proof saved before it is not simply the same
-//! question again.
+//! question again. The last edit keeps every guard of the first revision, so an
+//! answer kept for an action must depend on what the action assigns.
 
 use std::path::{Path, PathBuf};
 
@@ -23,12 +24,13 @@ type Tried<T> = Result<T, Box<dyn std::error::Error>>;
 /// A corpus and one of its models.
 type Source = (&'static str, &'static str);
 
-const COMMIT: [Source; 3] = [
+const COMMIT: &[Source] = &[
     ("symbolic-smt", "TCommit"),
     ("symbolic-smt", "TCommitMutant"),
     ("symbolic-proof-edits", "TCommitEdited"),
+    ("symbolic-proof-edits", "TCommitAssigned"),
 ];
-const WHOLE: [Source; 3] = [
+const WHOLE: &[Source] = &[
     ("symbolic-whole-proof", "WholeProof"),
     ("symbolic-whole-proof", "WholeProofBad"),
     ("symbolic-proof-edits", "WholeProofEdited"),
@@ -36,16 +38,21 @@ const WHOLE: [Source; 3] = [
 const SAFE: usize = 0;
 const FAULTY: usize = 1;
 const EDITED: usize = 2;
-const STEPS: [usize; 5] = [SAFE, FAULTY, SAFE, EDITED, FAULTY];
+const ASSIGNED: usize = 3;
+const STEPS: [usize; 6] = [SAFE, FAULTY, SAFE, EDITED, FAULTY, ASSIGNED];
+
+fn is_safe(which: usize) -> bool {
+    matches!(which, SAFE | EDITED)
+}
 
 /// The files of one sequence: a module edited in place and its proofs.
 struct Edits {
     folder: PathBuf,
-    sources: [Source; 3],
+    sources: &'static [Source],
 }
 
 impl Edits {
-    fn new(name: &str, sources: [Source; 3]) -> Tried<Self> {
+    fn new(name: &str, sources: &'static [Source]) -> Tried<Self> {
         let folder =
             std::env::temp_dir().join(format!("dive-proof-edits-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder)?;
@@ -54,6 +61,15 @@ impl Edits {
 
     fn path(&self, name: &str) -> PathBuf {
         self.folder.join(name)
+    }
+
+    /// The revisions in order. Not every sequence has the last one.
+    fn steps(&self) -> impl Iterator<Item = (usize, usize)> {
+        let known = self.sources.len();
+        STEPS
+            .into_iter()
+            .filter(move |&which| which < known)
+            .enumerate()
     }
 
     /// Writes revision `which` over the module and gives TLC's result for it.
@@ -68,10 +84,10 @@ impl Edits {
         std::fs::write(self.path("Model.tla"), text)?;
         std::fs::copy(model.with_extension("cfg"), self.path("Model.cfg"))?;
         let result = golden(corpus, name)?;
-        let verdict = if which == FAULTY {
-            "safety-violation"
-        } else {
+        let verdict = if is_safe(which) {
             "success"
+        } else {
+            "safety-violation"
         };
         assert_eq!(result["verdict"], verdict, "{name}");
         Ok(result)
@@ -189,13 +205,13 @@ impl Route {
         Ok(new)
     }
 
-    fn follow(&self, name: &str, sources: [Source; 3]) -> Checked {
+    fn follow(&self, name: &str, sources: &'static [Source]) -> Checked {
         let edits = Edits::new(name, sources)?;
         // Each saved proof and the revision it was made for.
         let mut saved: Vec<(PathBuf, usize)> = Vec::new();
-        for (step, which) in STEPS.into_iter().enumerate() {
+        for (step, which) in edits.steps() {
             let tlc = edits.edit(which)?;
-            let safe = which != FAULTY;
+            let safe = is_safe(which);
             let fresh = edits.path(&format!("fresh-{step}.json"));
             let (code, row) = self.check(&edits, None, Some(&fresh))?;
             self.agrees_with_tlc(code, &row, &tlc);
@@ -301,9 +317,9 @@ fn a_named_certificate_and_its_cache_follow_the_edits() -> Checked {
         Ok((status, row, reuse))
     };
     let mut saved: Vec<(PathBuf, usize)> = Vec::new();
-    for (step, which) in STEPS.into_iter().enumerate() {
+    for (step, which) in edits.steps() {
         edits.edit(which)?;
-        let safe = which != FAULTY;
+        let safe = is_safe(which);
         let certificate = edits.path(&format!("certificate-{step}.json"));
         let mut fresh = NamedInduction::new(request.clone());
         fresh.save = Some(certificate.clone());
