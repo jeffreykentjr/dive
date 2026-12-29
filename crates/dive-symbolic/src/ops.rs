@@ -402,7 +402,8 @@ enum Step {
 
 /// TLC gives a name such as `A_1` the type `A`, using UTF-16 units.
 /// Names ending at the underscore remain untyped.
-pub(crate) fn model_type(name: &str) -> Option<u16> {
+#[must_use]
+pub fn model_type(name: &str) -> Option<u16> {
     let mut units = name.encode_utf16();
     let first = units.next()?;
     (units.next() == Some(u16::from(b'_')) && units.next().is_some()).then_some(first)

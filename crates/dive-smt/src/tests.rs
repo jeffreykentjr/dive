@@ -460,3 +460,74 @@ fn even_a_universal_integer_test_checks_for_an_undefined_instance_first() {
         Verdict::Unknown(_)
     ));
 }
+
+/// The first state's questions about `x = left`, `x' = x` with an invariant
+/// that compares `left` with `right` and holds if they differ.
+fn compared(left: Datum, right: Datum, member: bool) -> usize {
+    let mut system = counter(2, 3, false);
+    let terms = &mut system.terms;
+    let start = terms.intern(Term::Const(left));
+    let x = terms.intern(Term::Read {
+        var: VarId(0),
+        frame: Frame::Current,
+    });
+    let yes = terms.intern(Term::Const(Datum::Bool(true)));
+    let other = terms.intern(Term::Const(right));
+    let same = if member {
+        let set = terms.intern(Term::Enumerate(vec![(yes, other)]));
+        terms.intern(Term::Member(x, set))
+    } else {
+        terms.intern(Term::Eq(x, other))
+    };
+    let differs = terms.intern(Term::Not(same));
+    system.init[0].updates = vec![Update::Assign(start)];
+    system.actions[0].branches[0].guard = yes;
+    system.actions[0].branches[0].updates = vec![Update::Assign(x)];
+    system.invariants = vec![Predicate {
+        name: "Differs".to_owned(),
+        holds: differs,
+        faults: Vec::new(),
+    }];
+    questions(&system, 1).len()
+}
+
+/// TLC stops at a comparison of a typed model value with anything but a
+/// model value of its type or an untyped one (#2795).
+#[test]
+fn a_typed_model_value_compares_only_within_its_type() {
+    let model = |name: &str| Datum::Model(name.to_owned());
+    let one = || Datum::Int(1.into());
+    let text = || Datum::Str("a".to_owned());
+    for member in [false, true] {
+        for (left, right) in [
+            (model("A_1"), one()),
+            (one(), model("A_1")),
+            (model("A_1"), text()),
+            (model("A_1"), Datum::Bool(true)),
+            (model("A_1"), Datum::set(vec![one()])),
+            (model("A_1"), Datum::Tuple(vec![one()])),
+            (model("A_1"), model("B_1")),
+            (Datum::Tuple(vec![model("A_1")]), Datum::Tuple(vec![one()])),
+            (Datum::set(vec![model("A_1")]), Datum::set(vec![text()])),
+        ] {
+            assert_ne!(
+                compared(left.clone(), right.clone(), member),
+                0,
+                "{left:?} with {right:?} is not asked about"
+            );
+        }
+        for (left, right) in [
+            (model("A_1"), model("A_2")),
+            (model("A_1"), model("m")),
+            (model("m"), one()),
+            (model("A_"), text()),
+            (model("m"), Datum::set(vec![one()])),
+        ] {
+            assert_eq!(
+                compared(left.clone(), right.clone(), member),
+                0,
+                "{left:?} with {right:?} is asked about"
+            );
+        }
+    }
+}

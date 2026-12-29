@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use dive_symbolic::datum::Datum;
+use dive_symbolic::ops::model_type;
 use dive_symbolic::system::System;
 use dive_symbolic::term::{
     ArithOp, BindId, CmpOp, Frame, Infinite, QuantKind, SeqOp, SetOp, Term, TermId,
@@ -51,11 +52,13 @@ fn datums_comparable(a: &Datum, b: &Datum) -> bool {
         })
     };
     match (a, b) {
-        (D::Model(_), _)
-        | (_, D::Model(_))
-        | (D::Bool(_), D::Bool(_))
-        | (D::Int(_), D::Int(_))
-        | (D::Str(_), D::Str(_)) => true,
+        (D::Model(x), D::Model(y)) => match (model_type(x), model_type(y)) {
+            (Some(x), Some(y)) => x == y,
+            _ => true,
+        },
+        // A typed model value compares with model values only.
+        (D::Model(x), _) | (_, D::Model(x)) => model_type(x).is_none(),
+        (D::Bool(_), D::Bool(_)) | (D::Int(_), D::Int(_)) | (D::Str(_), D::Str(_)) => true,
         (D::Set(x), D::Set(y)) => x.iter().all(|a| y.iter().all(|b| datums_comparable(a, b))),
         _ => {
             let (Some(x), Some(y)) = (graph(a), graph(b)) else {
@@ -89,7 +92,8 @@ enum Kind {
     Bool,
     Int,
     Str,
-    Model,
+    /// A model value, with its type if it has one.
+    Model(Option<u16>),
     Fun,
     Set,
 }
@@ -225,10 +229,9 @@ impl<'a> Eval<'a> {
             out.push((Kind::Int, guard.clone()));
         }
         for (atom, guard) in &value.atoms {
-            let kind = if matches!(atom, Datum::Model(_)) {
-                Kind::Model
-            } else {
-                Kind::Str
+            let kind = match atom {
+                Datum::Model(name) => Kind::Model(model_type(name)),
+                _ => Kind::Str,
             };
             out.push((kind, guard.clone()));
         }
@@ -270,7 +273,8 @@ impl<'a> Eval<'a> {
     }
 
     /// The condition under which TLC compares `x` with `y` without an error:
-    /// values of different kinds do not compare unless one is a model value;
+    /// values of different kinds do not compare unless one is an untyped model
+    /// value;
     /// functions compare their domains and, for equal domains, their values;
     /// sets compare their members.
     fn comparable(&mut self, x: &Value, y: &Value) -> Name {
@@ -278,7 +282,7 @@ impl<'a> Eval<'a> {
         let mut ok = Script::truth(true);
         for (a, g) in Self::kinds(x) {
             for (b, h) in Self::kinds(y) {
-                if a != b && a != Kind::Model && b != Kind::Model {
+                if a != b && a != Kind::Model(None) && b != Kind::Model(None) {
                     let both = self.script.and(&g, &h);
                     ok = self.also(&ok, &both, &no);
                 }
@@ -552,7 +556,7 @@ impl<'a> Eval<'a> {
             }
         }
         for (atom, guard) in &x.atoms {
-            if matches!(atom, Datum::Model(_)) {
+            if matches!(atom, Datum::Model(name) if model_type(name).is_none()) {
                 valid = self.script.or(&valid, guard);
             }
         }

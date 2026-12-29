@@ -328,6 +328,7 @@ are in git history.
 - `dive check` keeps a large named, inline, or configured filter lazy when passed to a split action such as `Step(Big)`. This includes a pure inline filter capturing only scalar parameters when the action has several branches. Each action label can show the name or source location of the set without listing its elements.
 - Symbolic searches and bounded paths can now infer small layouts even when unreachable combinations of fields would generate too many values.
 - A module-scoped entry that also reaches an unused parameterized `INSTANCE` copy no longer refuses the model.
+- `--strategy smt` no longer compares a typed model value such as `A_1` with a number, a string or a model value of another type. TLC stops with an error there. `smt` could report the model safe, or an invariant as proved.
 - `--strategy smt` checks the kind of a value tested for membership in a record set or Cartesian product even when the set is empty. It could report success where TLC reports an evaluation error.
 - A module-scoped value on a definition is kept when a substitution such as `K <- Op` also targets it.
 - `dive check` no longer runs out of memory on a very large constant set that an action names and never enumerates, such as `f \in {g \in [1..9 -> 1..9] : TRUE}`. Building a constant tuple or record containing the filter also leaves it lazy. Core tests membership through [fixed fields and indices](docs/user/checking.md) without enumerating the filter. Some other uses of such a set still run out of memory.
