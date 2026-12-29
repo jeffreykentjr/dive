@@ -1234,10 +1234,10 @@ a variable bounded by `x \subseteq {}` can only be the empty set.
 The compiled search still checks every assignment, counts repeated
 witnesses and checks the initial state for violations and deadlock.
 
-A packed program holds up to 512 guarded updates. When more than 512 action
-witnesses expand to the same 512 or fewer guard and update pairs, the search
-checks each pair once per state and counts every enabled witness. The
-100,000-witness expansion limit still applies.
+A packed program holds up to 16,384 guarded updates and 1,048,576 decision
+nodes. When there are more than 512 action witnesses, the search checks each
+distinct guard and update pair once per state and counts every enabled
+witness. The 100,000-witness expansion limit still applies.
 
 The row adds `state_bits`, `membership_bits` and `workers_requested`. Its
 `compile_seconds` field is zero. A
@@ -1867,7 +1867,7 @@ the search up to that depth to rebuild the trace.
 | Inferred layout trials | 8 for property proofs, 256 for inferred search, and the longest path or induction bound plus 2 (minimum 8, maximum 16,384) for paths |
 | Finite induction API | 100,000 distinct candidate states, 100,000 distinct boundary states and 5,000,000 generated states including initial states |
 | Compiled layouts | 63 state bits |
-| Compiled actions and invariants | 512 actions and 65,536 decision nodes in all |
+| Compiled programs | 1,048,576 decision nodes, 16,384 guarded updates |
 | Compiled temporal checks | 2^32 pairs of a state and a tableau node, 1,048,576 decision nodes per property |
 | Counterexample of a compiled check | the states that fit in half of `--max-memory`, at about 2 KiB each and 1 KiB more per field of the layout; at most 1,000,000 for a temporal property |
 | Symmetry | Up to six model values per group |
