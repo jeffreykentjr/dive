@@ -318,6 +318,7 @@ fn truth(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<T
                 return Err(Error::refusal("temporal action predicate atom"));
             };
             // `[A]_v` is `<<A>>_v` or a step that leaves `v` unchanged.
+            step_box::read_subscript(cx, sub, &env)?;
             let taken = steps(cx, action, sub, &env, states, edges)?;
             let kept = keeping(cx, sub, edges)?;
             let mut per = Vec::with_capacity(edges.len());
@@ -334,6 +335,9 @@ fn truth(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<T
         }
         Test::Nonstuttering(sub) => {
             require(atom.action, "a state atom over a step")?;
+            // Every state has a stuttering edge, so TLC reads the subscript in
+            // each of them, whatever the action allows.
+            step_box::read_subscript(cx, sub, &env)?;
             Truth::Action(steps(cx, atom.expr, sub, &env, states, edges)?)
         }
     })
