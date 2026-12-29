@@ -932,6 +932,24 @@ fields = ["trace.length"]
 justification = "Nominal compat gap (ADR 0153): under --compat=tlc Core takes the same D-055 stop. Core and TLC end with the same counts (3 distinct, 4 generated, depth 3) and exit 12; Core reports the validated 3-state bad prefix x = 0, 1, 2, where TLC prints the 4-state finite trace x = 0, 1, 2, 0 that its tableau bookkeeping records."
 link = "docs/tlc-differences.md#compat-gaps"
 
+[[divergence]]
+id = "d055-second-level"
+pattern = "specifications/TfpSecondLevel/TfpSecondLevel.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+fields = ["counts.states_generated"]
+justification = "D-055: TLC stops inside the last level, after 7 generated states. dive expands every state of that level first and counts 10. Verdict, exit 12, distinct states, depth and trace length agree."
+link = "docs/divergences.md#d-055-early-stop-on-a-safety-only-property"
+
+[[divergence]]
+id = "d055-second-level-tlc"
+pattern = "specifications/TfpSecondLevel/TfpSecondLevel.cfg"
+profile = "tlc"
+expected_verdict = "liveness-violation"
+fields = ["counts.states_generated"]
+justification = "Nominal compat gap (ADR 0153): under --compat=tlc Core takes the same D-055 stop. TLC stops inside the last level, after 7 generated states. dive expands every state of that level first and counts 10. Verdict, exit 12, distinct states, depth and trace length agree."
+link = "docs/tlc-differences.md#compat-gaps"
+
 # The same model and property as TfpSafetyTableau.
 [[divergence]]
 id = "d055-path-prefix"

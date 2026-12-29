@@ -2080,7 +2080,8 @@ lasso path. The run continues until every state at the depth of the path's
 last state has been expanded and its successors checked, so a deadlock,
 `Next` error, `Assert`, invariant or `[][A]_v` violation that TLC reaches
 first is reported first, by the ordinary path. TLC can stop earlier, inside that
-level, so dive's counts can be larger than TLC's on a model of any size. Core
+level, so dive's counts can be larger than TLC's on a model of any size
+(`TfpSecondLevel`: 10 generated states, 7 in TLC). Core
 then stops at that completed level, or at the end of the search if nothing is
 left, and reports the path as a `bad-prefix` word: 2116, exit 12 under the
 TLC convention, with the counters there. Up to 4096 distinct states the

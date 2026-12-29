@@ -247,11 +247,13 @@ fn a_finite_refutation_ends_the_check_as_in_tlc() {
             ("generated", "states_generated"),
             ("depth", "depth"),
         ] {
-            assert_eq!(
-                number(&row, field),
-                expected["counts"][name].as_u64(),
-                "{model} {field}: {row:?}"
-            );
+            let mut count = expected["counts"][name].as_u64();
+            if model.ends_with("TfpSecondLevel") && field == "generated" {
+                // TLC stops inside the last level, which dive finishes (D-055).
+                assert_eq!(count, Some(7));
+                count = Some(10);
+            }
+            assert_eq!(number(&row, field), count, "{model} {field}: {row:?}");
         }
         let kind = row.get("ending").and_then(|ending| ending.get("kind"));
         assert_eq!(
