@@ -4211,8 +4211,9 @@ impl Core {
                     self.equals(&a, &b)
                 })();
                 let eq = match compared {
-                    Err(_)
-                        if self.opts.comparisons == Comparisons::Tla
+                    Err(error)
+                        if error.interruption().is_none()
+                            && self.opts.comparisons == Comparisons::Tla
                             && self.ir.same_pure_expression(l, r) =>
                     {
                         // `e = e` holds by Leibniz whatever the value, even

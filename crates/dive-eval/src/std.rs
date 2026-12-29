@@ -155,7 +155,9 @@ impl Core {
                         return Err(error);
                     };
                     let s = self.eval_v(env, st, set)?;
-                    let Some((lo, hi)) = crate::tla_cmp::size_bounds(&s, self.ctx, 0) else {
+                    let Some((lo, hi)) =
+                        crate::tla_cmp::size_bounds(&s, self.ctx, &|| self.loop_work())?
+                    else {
                         return Err(error);
                     };
                     ends.push((i128::from(lo), i128::from(hi)));
@@ -613,7 +615,8 @@ impl Core {
                 let Value::Set(set) = s else {
                     return Err(EvalError::bug("enumerable non-set"));
                 };
-                if let Some(n) = crate::tla_cmp::unbuilt_size(set, self.ctx)? {
+                if let Some(n) = crate::tla_cmp::unbuilt_size(set, self.ctx, &|| self.loop_work())?
+                {
                     return Ok(Value::int(Int::from(n)));
                 }
                 self.size_guard(set)?;

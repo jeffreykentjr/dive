@@ -339,6 +339,9 @@ Joined == (Ones \cup Twos) # {}
 Filtered == {s \in SUBSET (1..17) : 18 \notin s} # {{}}
 Few == {<<i>> : i \in 1..600}
 Paired == Cardinality(Few \cup {<<"a">>}) > 1
+Mixed == Cardinality((1..300000) \cup {<<1>>}) > 1
+Same == ((1..300000) \cup {<<1>>}) = ((1..300000) \cup {<<1>>})
+Differ == ((1..30000) \cup {<<1>>}) = ((1..30000) \cup {<<2>>})
 ====
 "#;
     let analysis = dive_sema::analyze_source("Steps.tla", source, &dive_sema::Options::default());
@@ -358,22 +361,37 @@ Paired == Cardinality(Few \cup {<<"a">>}) > 1
         ("Joined", parts, 125),
         ("Filtered", 0, 200),
         ("Paired", 0, 100),
+        ("Mixed", 0, 1000),
+        ("Same", 0, 500),
+        ("Differ", 0, 200),
     ] {
         let (value, polls) = polls(name);
-        // `Paired` has too many readings to be decided.
+        // `Paired` has too many readings to be decided, and TLA+ leaves
+        // `Differ` open.
         assert!(
-            value.map_or(name == "Paired", |value| value == Value::TRUE),
+            value.map_or(matches!(name, "Paired" | "Differ"), |value| value
+                == Value::TRUE),
             "{name}"
         );
         assert!(
             polls >= more + least,
             "{name}: {polls} polls, {more} before"
         );
-        for at in [1, polls / 3, polls / 2, polls - 1, polls] {
+        // The evaluator polls at every 1024th step of its thread, so that a
+        // second evaluation of a mixed set may end a poll or two earlier.
+        let last = if matches!(name, "Mixed" | "Same" | "Differ") {
+            polls - 2
+        } else {
+            polls
+        };
+        for at in [1, polls / 3, polls / 2, last - 1, last] {
             let ev = fresh();
             let control = Arc::new(StopAt(AtomicUsize::new(at)));
             let _scope = ev.host_control(Some(control)).expect("owner");
-            let error = run(&ev, name).expect_err("interruption");
+            let error = run(&ev, name).map_or_else(
+                |error| error,
+                |value| panic!("{name}, {at} of {polls}: {value:?}"),
+            );
             assert_eq!(
                 error.class(),
                 ErrorClass::Interrupted,
