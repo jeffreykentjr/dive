@@ -3272,7 +3272,7 @@ NotPassed == []<>(~I!Passed)
 ====
 ```
 
-**What TLC does.** TLC reports that `Passed` holds and `NotPassed` is violated. It reads the `v'` in the argument as `x'`, and the `v'` in `Can` as another variable, so nothing contradicts `v' = 0`. Without the renaming (`VARIABLE v` in the root and `INSTANCE Inner`), or with the action written inside the `ENABLED`, TLC gives the opposite answers. If `Can(A)` is `WF_v(A)`, TLC finds no value for `v'` and stops with exit 255.
+**What TLC does.** TLC reports that `Passed` holds and `NotPassed` is violated. It reads the `v'` in the argument as `x'`, and the `v'` in `Can` as another variable, so nothing contradicts `v' = 0`. Without the renaming (`VARIABLE v` in the root and `INSTANCE Inner`), or with the action written inside the `ENABLED`, TLC gives the opposite answers. It makes the same mistake when the module passes its variable and the operator primes it, as in `Both(v)` with `Both(p) == ENABLED (p' = 0 /\ v' = 1)`. If `Can(A)` is `WF_v(A)`, TLC finds no value for `v'` and stops with exit 255.
 
 **What dive does.** No step makes `v'` both 0 and 1, so `Passed` is violated and `NotPassed` holds, with or without the renaming. The same applies to a `LET` value, a `LAMBDA` or an operator passed as an argument. If the argument comes from outside the instance and has all the primed variables of the `ENABLED`, as with `Can(A) == ENABLED A`, dive and TLC give the same answer. If the `ENABLED` also uses a primed variable of the instance, as in `I!Can(x' = 1)` in the root module, `v'` and `x'` may be one variable or two. dive answers when both give the same result, as for `I!Can(x' = 0)`, and otherwise refuses by name.
 
@@ -3284,4 +3284,4 @@ TLC has a second error in such a module. It tries values for `v'` one after anot
 
 `WF_v(A)` and `SF_v(A)` contain `ENABLED <<A>>_v`, so they differ in the same way: with `Act(e) == v' \in 0..2 /\ w' \in 0..2 /\ v' # e`, `WF_v(Act(v'))` holds in dive and is violated in TLC.
 
-**Reproduce.** `instance-enabled-argument` `RenamedPassed.cfg` and `RenamedNotPassed.cfg`; `SameNamePassed.cfg` is the same module without the renaming. `CapturedLet.cfg` and `CapturedArgument.cfg` show the kept value.
+**Reproduce.** `instance-enabled-argument` `RenamedPassed.cfg` and `RenamedNotPassed.cfg`; `SameNamePassed.cfg` is the same module without the renaming. `RenamedNamed.cfg` passes the variable itself. `CapturedLet.cfg` and `CapturedArgument.cfg` show the kept value.

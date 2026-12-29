@@ -54,7 +54,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:f6f60cec795bc1b0d45dda124f75063ebe39f4c0e3918ab4a8acee184cde243e",
+    "corpus_commit": "sha256:b4e38230235bdca820d69edb0583660df6eaf28fa095dfb0017272dd3ccaacc5",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -72,9 +72,9 @@
       "Renamed.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "captured primed terms for D-081 (#2611)",
+    "reason": "a variable passed to an operator that primes it under ENABLED (#2723)",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-27T20:06:17Z",
-    "elapsed_ms": 178
+    "generated_at": "2026-12-28T22:09:59Z",
+    "elapsed_ms": 179
   }
 }

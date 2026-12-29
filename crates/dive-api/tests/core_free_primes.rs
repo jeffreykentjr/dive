@@ -573,8 +573,8 @@ fn let_values_passed_into_enabled_match_tlc() {
     }
 }
 
-/// An action passed to an operator that applies `ENABLED` to it, in a module
-/// whose variable an `INSTANCE` renames (D-081). The default profile gives the
+/// An action, or a variable, passed to an operator that reads it under
+/// `ENABLED`, in a module whose variable an `INSTANCE` renames (D-081). The default profile gives the
 /// answer of the same module without the renaming; `--compat=tlc` gives TLC's.
 #[test]
 fn renamed_instance_enabled_argument_names_the_instance_variable() {
@@ -601,6 +601,20 @@ fn renamed_instance_enabled_argument_names_the_instance_variable() {
             "liveness-violation",
         ),
         ("SameName", "SameNameNotPassed", "success", "success"),
+        ("Renamed", "RenamedNamed", "liveness-violation", "success"),
+        (
+            "Renamed",
+            "RenamedNotNamed",
+            "success",
+            "liveness-violation",
+        ),
+        (
+            "SameName",
+            "SameNameNamed",
+            "liveness-violation",
+            "liveness-violation",
+        ),
+        ("SameName", "SameNameNotNamed", "success", "success"),
     ] {
         for (compat_tlc, verdict) in [(false, default), (true, compat)] {
             for workers in [1, 4] {
