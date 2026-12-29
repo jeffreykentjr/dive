@@ -23,8 +23,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-use dive_eval::{AssumptionOutcome, ConstBinding, St};
+use dive_eval::{AssumptionOutcome, ConstBinding, HostControl, HostControlScope, St};
 use dive_ir::{BuiltinOp, ConstId, DefId, Expr, ExprId, Ir, JunctionKind, Level, OpRef, StdOp};
+use dive_model::ControlledBindError;
 use dive_symbolic::{Error, Json, Profile, Row, StopReason, formats, pyjson};
 use serde_json::Value;
 
@@ -595,12 +596,27 @@ struct Source {
     base: String,
     open: Vec<String>,
     profile: Profile,
+    control: Option<Arc<dyn HostControl>>,
+}
+
+/// A bound model, whose evaluator the run's limits stop.
+struct Watched {
+    model: dive_model::Model,
+    _scope: Option<HostControlScope>,
+}
+
+impl std::ops::Deref for Watched {
+    type Target = dive_model::Model;
+
+    fn deref(&self) -> &Self::Target {
+        &self.model
+    }
 }
 
 impl Source {
     /// The model bound with `assigned`; the open constants not in it hold a
     /// placeholder that nothing evaluated here reads.
-    fn bind(&self, assigned: &Assignment) -> Result<dive_model::Model, Error> {
+    fn bind(&self, assigned: &Assignment) -> Result<Watched, Error> {
         let unassigned: Vec<String> = self
             .open
             .iter()
@@ -619,8 +635,26 @@ impl Source {
         // invariant of the constants must not be read against a placeholder.
         cfg.invariants.clear();
         cfg.properties.clear();
-        dive_model::bind_reachable(self.ir.clone(), &cfg, &binding)
-            .map_err(|error| Error::refusal(format!("{error:?}")))
+        let model = dive_model::bind_reachable_controlled(
+            self.ir.clone(),
+            &cfg,
+            &binding,
+            self.control.clone(),
+        )
+        .map_err(|error| match error {
+            ControlledBindError::Binding(failure) => Error::refusal(format!("{failure:?}")),
+            other => Error::refusal(other.to_string()),
+        })?;
+        let scope = self
+            .control
+            .clone()
+            .map(|control| model.evaluator.host_control(Some(control)))
+            .transpose()
+            .map_err(|error| Error::Bug(error.to_string()))?;
+        Ok(Watched {
+            model,
+            _scope: scope,
+        })
     }
 }
 
@@ -738,7 +772,11 @@ fn root(model: &dive_model::Model, name: &str) -> Result<(DefId, ExprId), Error>
 }
 
 /// The source, the bounding conjuncts and the filters of `name`.
-fn plan(request: &CheckRequest, name: &str) -> Result<(Source, Vec<Bound>, Vec<Conjunct>), Error> {
+fn plan(
+    request: &CheckRequest,
+    name: &str,
+    control: Option<Arc<dyn HostControl>>,
+) -> Result<(Source, Vec<Bound>, Vec<Conjunct>), Error> {
     let revision = request
         .revisions
         .first()
@@ -763,6 +801,7 @@ fn plan(request: &CheckRequest, name: &str) -> Result<(Source, Vec<Bound>, Vec<C
         base,
         open,
         profile,
+        control,
     };
     // Every open constant holds a placeholder here: the walks below read only
     // the shape of the definitions, as the configuration resolves them.
@@ -826,9 +865,31 @@ fn plan(request: &CheckRequest, name: &str) -> Result<(Source, Vec<Bound>, Vec<C
 }
 
 /// Every member of the family of `name`.
+///
+/// The run's limits end the evaluation of the constants too.
 fn enumerate(request: &CheckRequest, name: &str, started: Instant) -> Result<Family, Error> {
+    let watchdog = super::budget::watch_startup(&request.budget)
+        .map_err(|error| Error::refusal(format!("the run's limits cannot be watched: {error}")))?;
+    let control = super::budget::startup_control(watchdog.as_ref())
+        .map_err(|error| Error::Bug(error.to_string()))?;
+    let family = enumerate_watched(request, name, started, control.as_ref());
+    // What the stop cut short is no answer.
+    family.map_err(|error| {
+        watchdog
+            .as_ref()
+            .and_then(super::budget::startup_stop)
+            .unwrap_or(error)
+    })
+}
+
+fn enumerate_watched(
+    request: &CheckRequest,
+    name: &str,
+    started: Instant,
+    control: Option<&Arc<dyn HostControl>>,
+) -> Result<Family, Error> {
     on_binding_stack(|| {
-        let (source, bounds, filters) = plan(request, name)?;
+        let (source, bounds, filters) = plan(request, name, control.cloned())?;
         let mut partial: Vec<Assignment> = vec![Vec::new()];
         for bound in &bounds {
             let mut next = Vec::new();

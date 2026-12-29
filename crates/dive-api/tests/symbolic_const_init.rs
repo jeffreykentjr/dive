@@ -355,3 +355,49 @@ fn a_constant_without_a_bound_is_refused_by_name() {
     let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
     assert_eq!(outcome, Outcome::Done(Status::Unsupported), "{rows:?}");
 }
+
+/// The limits end the evaluation of a constant that no run finishes, whether
+/// the members are being listed or checked (#2681).
+#[test]
+fn the_limits_stop_the_evaluation_of_constants() {
+    let folder = std::env::temp_dir().join(format!("dive-family-limits-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    // Without `N` it is evaluated when the member is bound.
+    let fixed = r"\A a \in 1..60000 : \A b \in 1..60000 : a + b > 0";
+    let slow = r"\A a \in 1..60000 : \A b \in 1..60000 : a + b > N - N";
+    for (name, bound, assumed, guard) in [
+        (
+            "Bound",
+            format!("N \\in {{1, 2}} /\\ ({slow})"),
+            "TRUE",
+            "TRUE",
+        ),
+        ("Assume", "N \\in {1, 2}".into(), slow, "TRUE"),
+        ("Guard", "N \\in {1, 2}".into(), "TRUE", fixed),
+    ] {
+        let module = folder.join(format!("{name}.tla"));
+        std::fs::write(
+            &module,
+            format!(
+                "---- MODULE {name} ----\nEXTENDS Integers\nCONSTANT N\nVARIABLE x\nPick == {bound}\nASSUME {assumed}\n\
+                 Slow == {guard}\nInit == x = 0\nNext == Slow /\\ x < N /\\ x' = x + 1\n====\n"
+            ),
+        )
+        .unwrap();
+        let config = module.with_extension("cfg");
+        std::fs::write(&config, "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n").unwrap();
+        let mut request = CheckRequest::new(module, config, Strategy::Symbolic);
+        request.const_init = Some("Pick".to_owned());
+        request.budget.time_limit = Some(std::time::Duration::from_millis(500));
+        let started = std::time::Instant::now();
+        let mut rows = Vec::new();
+        let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+        assert_eq!(outcome, Outcome::Done(Status::Stopped), "{name}: {rows:?}");
+        let late = started.elapsed();
+        assert!(
+            late < std::time::Duration::from_secs(20),
+            "{name}: {late:?}"
+        );
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}

@@ -1463,14 +1463,9 @@ fn startup_for(
     let Ok(watchdog) = budget::watch_startup(budget) else {
         return none;
     };
-    let control = watchdog.as_ref().map(|watchdog| {
-        let phase = dive_runtime::budget::Phase::Startup;
-        dive_runtime::budget::EvaluationControl::new(watchdog.budget(), phase)
-    });
-    let Ok(control) = control.transpose() else {
+    let Ok(control) = budget::startup_control(watchdog.as_ref()) else {
         return none;
     };
-    let control = control.map(|control| control as Arc<dyn dive_eval::HostControl>);
     let Ok(analysis) = dive_sema::analyze_file(&revision.module, &search_options(revision)) else {
         return none;
     };

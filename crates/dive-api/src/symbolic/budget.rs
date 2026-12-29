@@ -342,6 +342,28 @@ pub(super) fn watch_startup(
         .start()
 }
 
+/// The control that ends an evaluation at `watchdog`'s stop.
+pub(super) fn startup_control(
+    watchdog: Option<&dive_runtime::budget::Watchdog>,
+) -> Result<Option<Arc<dyn dive_eval::HostControl>>, dive_eval::HostControlConflict> {
+    use dive_runtime::budget::{EvaluationControl, Phase};
+    watchdog
+        .map(|watchdog| EvaluationControl::new(watchdog.budget(), Phase::Startup))
+        .transpose()
+        .map(|control| control.map(|control| control as Arc<dyn dive_eval::HostControl>))
+}
+
+/// The stop that `watchdog` calls for, worded as [`Monitor::check`] does.
+pub(super) fn startup_stop(watchdog: &dive_runtime::budget::Watchdog) -> Option<Error> {
+    use dive_runtime::budget::Resource;
+    let reason = match watchdog.budget().poll().ok()??.resource {
+        Resource::Canceled => StopReason::Canceled,
+        Resource::Memory => StopReason::Budget(MEMORY_EXHAUSTED.to_owned()),
+        _ => StopReason::Budget(TIME_LIMIT.to_owned()),
+    };
+    Some(Error::Stopped(reason))
+}
+
 /// The memory budget of every strategy that is given none: half of the
 /// memory the process may use, which a control group may hold below the
 /// physical memory Core's default halves; in whole MiB and at least one.
