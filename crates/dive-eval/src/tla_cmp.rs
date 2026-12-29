@@ -272,6 +272,79 @@ impl dive_value::DeferredSet for Unbuilt {
     }
 }
 
+/// What a value is made of, for values that compare by value alone when they
+/// are made alike.
+#[derive(PartialEq, Eq)]
+enum Make {
+    Scalar(u8),
+    Tuple(Vec<Make>),
+}
+
+fn make(v: &Value) -> Option<Make> {
+    match class(v) {
+        // A model value has its own rules.
+        Class::Scalar(kind) if !matches!(v, Value::Model(_)) => Some(Make::Scalar(kind)),
+        Class::Fcn => match v {
+            Value::Fcn(f) => Some(Make::Tuple(
+                f.as_tuple()?.iter().map(make).collect::<Option<_>>()?,
+            )),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The elements of a set that are all made alike, such as integers or pairs
+/// of integers. Whether a value made as they are is one of them is settled by
+/// value.
+pub(crate) struct Alike<'a> {
+    make: Make,
+    sorted: Vec<&'a Value>,
+}
+
+impl<'a> Alike<'a> {
+    /// `None` when `elems` is empty or not made alike.
+    pub(crate) fn of(elems: &'a [Value]) -> Option<Self> {
+        let first = make(elems.first()?)?;
+        if !elems.iter().all(|e| make(e).as_ref() == Some(&first)) {
+            return None;
+        }
+        let mut sorted: Vec<&Value> = elems.iter().collect();
+        sorted.sort_by(|a, b| a.cmp_with(b, ORDER));
+        Some(Self {
+            make: first,
+            sorted,
+        })
+    }
+
+    /// Whether `x` is one of them; `None` when `x` is not made as they are.
+    pub(crate) fn holds(&self, x: &Value) -> Option<bool> {
+        (make(x).as_ref() == Some(&self.make)).then(|| {
+            self.sorted
+                .binary_search_by(|e| e.cmp_with(x, ORDER))
+                .is_ok()
+        })
+    }
+}
+
+const INTEGER: Class = Class::Scalar(1);
+/// Any total order serves [`Alike`], and integers have the same one in every
+/// order of names.
+const ORDER: dive_value::ValueOrder = dive_value::ValueOrder::Canonical;
+
+/// `x \in s` for an integer `x` and a stored set `s` of integers, without
+/// reading all of `s`; `None` for any other operands.
+fn integer_member(x: &Value, s: &Set) -> Option<bool> {
+    if s.kind() != SetKind::Enum || class(x) != INTEGER {
+        return None;
+    }
+    let elems = s.stored_elements()?;
+    // Stored elements are sorted, and the order keeps integers together.
+    let (first, last) = (elems.first()?, elems.last()?);
+    (class(first) == INTEGER && class(last) == INTEGER)
+        .then(|| elems.binary_search_by(|e| e.cmp_with(x, ORDER)).is_ok())
+}
+
 /// The elements of a set as the set operators read it (ADR 0172 rule 1):
 /// an unbuilt literal's as written, a stored or raw set's own. `None` for
 /// any other set.
@@ -662,6 +735,9 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
             Ok(true)
         }
         SetKind::Enum | SetKind::Raw => {
+            if let Some(held) = integer_member(elem, s) {
+                return Ok(held);
+            }
             let elem = kernel_operand(core, elem)?;
             if has_unbuilt(set, 0)
                 && let Some(elems) = s.stored_elements()
@@ -671,6 +747,9 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
                 }
                 return member_of(core, &elem, elems);
             }
+            #[cfg(test)]
+            tests::READ
+                .with(|read| read.set(read.get() + s.stored_elements().map_or(0, <[_]>::len)));
             set.require_materialized(core.ctx)?;
             let materialized = set.materialized_for_equality(core.ctx)?;
             let Value::Set(materialized_set) = &materialized else {
@@ -1372,4 +1451,42 @@ fn open_member(
     settle(&mut kernel, &form, &|| {
         format!("{} \\in {what}", show(&shown, core.ctx))
     })
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, reason = "finite assertions")]
+mod tests {
+    use std::cell::Cell;
+    use std::sync::Arc;
+
+    use dive_value::Value;
+
+    thread_local! {
+        /// The elements of the sets that a membership test read in full.
+        pub(super) static READ: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// Reading the set for each of its elements would be quadratic.
+    #[test]
+    fn a_set_used_twice_is_not_read_for_each_element() {
+        let source = "---- MODULE Twice ----\nEXTENDS Naturals, FiniteSets\n\
+             D == {} \\cup {y \\in 0..1000 : y > 0}\n\
+             P == {<<y, \"a\">> : y \\in D}\n\
+             I == Cardinality(D \\cap D) + Cardinality(D \\ D)\n\
+             J == Cardinality({z \\in 0..1000 : z \\in D})\n\
+             K == Cardinality(P \\cap P) + Cardinality(P \\ P)\n====\n";
+        let analysis =
+            dive_sema::analyze_source("Twice.tla", source, &dive_sema::Options::default());
+        let ir = Arc::new(dive_ir::lower(&analysis).expect("lower"));
+        let ev = crate::Evaluator::new(crate::Model::new(ir), crate::Options::dive())
+            .expect("evaluator");
+        READ.with(|read| read.set(0));
+        for name in ["I", "J", "K"] {
+            let def = ev.ir().root_def(name).expect("definition");
+            let value = ev.eval_in(def, ev.ir().def(def).body, &crate::St::constant());
+            assert_eq!(value.expect(name), Value::Int(1000), "{name}");
+        }
+        let read = READ.with(Cell::get);
+        assert!(read < 10_000, "{read} elements read");
+    }
 }
