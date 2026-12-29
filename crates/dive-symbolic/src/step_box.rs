@@ -10,6 +10,7 @@ use crate::dialect;
 use crate::error::{Error, require};
 use crate::eval;
 use crate::model::{Assigned, Cx, Effect, Env, Parts};
+use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::partition;
 use crate::report::Ending;
@@ -51,10 +52,14 @@ pub fn read(
             return Err(Error::refusal("unsupported bound step property"));
         };
         let (action, sub) = (action, sub);
-        let value = eval::eval(cx, action, env, assigned)?;
-        let taken = dialect::boolean(cx, &value)?;
-        let stutters = unchanged(cx, sub, &Env::default(), assigned)?;
-        let holds = cx.manager.or(&taken, &stutters)?;
+        // Elsewhere the witness assigns values no step has, on which the
+        // property may have no value.
+        let holds = ops::narrowed(cx, guard, |cx| {
+            let value = eval::eval(cx, action, env, assigned)?;
+            let taken = dialect::boolean(cx, &value)?;
+            let stutters = unchanged(cx, sub, &Env::default(), assigned)?;
+            cx.manager.or(&taken, &stutters)
+        })?;
         let fails = cx.manager.not(&holds)?;
         let bad = cx.manager.and(guard, &fails)?;
         if cx.manager.is_false(&bad) {

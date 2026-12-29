@@ -1492,3 +1492,11 @@ id = "empty-axis-enumeration"
 path = "conformance/corpus/empty-axis-enumeration"
 license = "MIT"
 layout = "examples-manifest"
+
+# A step property with no value where its action is disabled, under the
+# symbolic strategies.
+[[corpus]]
+id = "symbolic-step-guard"
+path = "conformance/corpus/symbolic-step-guard"
+license = "MIT"
+layout = "examples-manifest"
