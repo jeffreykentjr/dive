@@ -1563,3 +1563,10 @@ id = "symbolic-step-box-action"
 path = "conformance/corpus/symbolic-step-box-action"
 license = "MIT"
 layout = "examples-manifest"
+
+# A filter that selects the partitions of a set of positions, under the symbolic strategies.
+[[corpus]]
+id = "symbolic-partition-filter"
+path = "conformance/corpus/symbolic-partition-filter"
+license = "MIT"
+layout = "examples-manifest"

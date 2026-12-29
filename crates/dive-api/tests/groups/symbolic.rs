@@ -182,6 +182,8 @@ mod symbolic_operator_arguments;
 mod symbolic_parameter_primes;
 #[path = "../symbolic_partial.rs"]
 mod symbolic_partial;
+#[path = "../symbolic_partition_filter.rs"]
+mod symbolic_partition_filter;
 #[path = "../symbolic_path_layout.rs"]
 mod symbolic_path_layout;
 #[path = "../symbolic_path_sequences.rs"]

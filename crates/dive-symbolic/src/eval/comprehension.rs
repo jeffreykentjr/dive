@@ -8,7 +8,7 @@
 use std::rc::Rc;
 
 use dive_ir::{
-    Arg, Bound, DefId, DefScope, Expr, ExprId, Ir, JunctionKind, OpRef, QuantKind, Slot,
+    Arg, Bound, BuiltinOp, DefId, DefScope, Expr, ExprId, Ir, JunctionKind, OpRef, QuantKind, Slot,
 };
 
 use crate::bdd::Bdd;
@@ -369,6 +369,11 @@ fn filtered(
 /// `q` may not read `E`. The singletons `{e}` make the filter read `q` of
 /// every member, so this reads nothing more; where some `q` is refused or
 /// undefined, the filter is read as written.
+///
+/// A conjunct `UNION E = T` may come before `\A e \in E : q`, as in a set of
+/// partitions. It has a value for every `E` when the members of `S` are sets
+/// whose elements compare with those of `T` ([`covers_compare`]), so leaving
+/// out an `E` that fails `q` leaves out no error.
 fn narrowed_subsets(
     cx: &mut Cx<'_>,
     domain: &Value,
@@ -386,13 +391,17 @@ fn narrowed_subsets(
         _ => return Ok(None),
     }
     let mut leading = Vec::new();
-    member_tests(cx.ir, pred, *set, &mut leading)?;
+    let mut covers = Vec::new();
+    member_tests(cx.ir, pred, *set, &mut leading, &mut covers)?;
     if leading.is_empty() {
         return Ok(None);
     }
     let before = Checkpoint::new(cx);
     let mut narrow = || {
         let mut members = core::binder_domain(cx, power.domain.clone())?;
+        for whole in &covers {
+            covers_compare(cx, &members, *whole, env, assigned)?;
+        }
         for (inner, holds) in &leading {
             members = filtered(cx, inner, members, *holds, env, assigned)?;
         }
@@ -410,14 +419,22 @@ fn narrowed_subsets(
 }
 
 /// Collects the leading conjuncts `\A e \in E : q` of `pred`, for `E` the
-/// local in `set`, whose `q` does not read `E`. Returns whether every
-/// conjunct was one.
+/// local in `set`, whose `q` does not read `E`, and into `covers` the `T` of
+/// each `UNION E = T` among them whose `T` does not read `E`. Returns whether
+/// every conjunct was one of the two.
 fn member_tests<'ir>(
     ir: &'ir Ir,
     pred: ExprId,
     set: Slot,
     out: &mut Vec<(&'ir Bound, ExprId)>,
+    covers: &mut Vec<ExprId>,
 ) -> Result<bool, Error> {
+    let is_set = |expr: ExprId| -> Result<bool, Error> {
+        Ok(matches!(
+            &eval::node(ir, expr)?.expr,
+            Expr::Local(local) if local.up == 0 && local.slot == set
+        ))
+    };
     match &eval::node(ir, pred)?.expr {
         Expr::Junction {
             kind: JunctionKind::And,
@@ -425,7 +442,7 @@ fn member_tests<'ir>(
             ..
         } => {
             for item in items {
-                if !member_tests(ir, *item, set, out)? {
+                if !member_tests(ir, *item, set, out, covers)? {
                     return Ok(false);
                 }
             }
@@ -442,18 +459,61 @@ fn member_tests<'ir>(
             let Some(over) = bound.domain else {
                 return Ok(false);
             };
-            let ranges = matches!(
-                &eval::node(ir, over)?.expr,
-                Expr::Local(local) if local.up == 0 && local.slot == set
-            );
-            let test = ranges && bound.vars.len() == 1 && !reads_local(ir, *body, set)?;
+            let test = is_set(over)? && bound.vars.len() == 1 && !reads_local(ir, *body, set)?;
             if test {
                 out.push((bound, *body));
             }
             Ok(test)
         }
+        Expr::Builtin {
+            op: BuiltinOp::Eq,
+            args,
+        } => {
+            let &[union, whole] = &**args else {
+                return Ok(false);
+            };
+            let Expr::Builtin {
+                op: BuiltinOp::BigUnion,
+                args: operand,
+            } = &eval::node(ir, union)?.expr
+            else {
+                return Ok(false);
+            };
+            let &[operand] = &**operand else {
+                return Ok(false);
+            };
+            let cover = is_set(operand)? && !reads_local(ir, whole, set)?;
+            if cover {
+                covers.push(whole);
+            }
+            Ok(cover)
+        }
         _ => Ok(false),
     }
+}
+
+/// Refuses unless `UNION E = whole` has a value for every `E` of
+/// `SUBSET members`: the members are sets, `whole` is a set, and the
+/// elements of all of them compare with each other.
+fn covers_compare(
+    cx: &mut Cx<'_>,
+    members: &Value,
+    whole: ExprId,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<(), Error> {
+    let whole = eval::eval(cx, whole, env, assigned)?;
+    let (Value::Members(members), Value::Members(whole)) = (members, &whole) else {
+        return Err(Error::refusal("a cover that is not a finite set"));
+    };
+    let mut elements: Vec<&Key> = whole.items.keys().collect();
+    for member in members.items.keys() {
+        let Key::Subset(inner) = member else {
+            return Err(Error::refusal("a member that is not a set"));
+        };
+        elements.extend(inner);
+    }
+    ops::comparable([elements])
 }
 
 /// Whether `expr` may read the local in `slot`. Operators and definitions
