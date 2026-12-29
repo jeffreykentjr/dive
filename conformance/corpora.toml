@@ -1033,6 +1033,13 @@ path = "conformance/corpus/symbolic-folds"
 license = "MIT"
 layout = "examples-manifest"
 
+# `AreConnectedIn` and `ConnectedComponents` in the symbolic strategies.
+[[corpus]]
+id = "symbolic-graph-paths"
+path = "conformance/corpus/symbolic-graph-paths"
+license = "MIT"
+layout = "examples-manifest"
+
 # Set maps and functions over several bound variables (#1960).
 [[corpus]]
 id = "symbolic-multiple-binders"

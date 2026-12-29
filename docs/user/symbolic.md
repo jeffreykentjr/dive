@@ -576,6 +576,12 @@ so is an `IF` between a set or function and a scalar.
 `node` set and an `edge` set of ordered pairs. Nodes and edges can depend
 on the current state. Each present node must be able to reach every other
 present node. An empty graph satisfies this test.
+`AreConnectedIn` of `Graphs` and `UndirectedGraphs`, and
+`ConnectedComponents` of `UndirectedGraphs`, are read in the same way. The
+two end points of a path may depend on the state. `IsStronglyConnected` of
+`UndirectedGraphs` needs a node set that is the same in every state. An edge that
+is not a pair, or in an undirected graph not a set of one or two nodes, is
+refused by name.
 
 A recursive function `f[x \in S] == e` is read where it is applied. `f[a]`
 reads the body at `a` only, so a body that has no value at another argument does
