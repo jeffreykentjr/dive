@@ -242,6 +242,8 @@ mod symbolic_rejection_diagnostics;
 mod symbolic_repeated_assignment;
 #[path = "../symbolic_replay_no_value.rs"]
 mod symbolic_replay_no_value;
+#[path = "../symbolic_select_seq.rs"]
+mod symbolic_select_seq;
 #[path = "../symbolic_selectors.rs"]
 mod symbolic_selectors;
 #[path = "../symbolic_seq_membership.rs"]
