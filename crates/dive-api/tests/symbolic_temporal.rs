@@ -483,12 +483,12 @@ fn a_violation_replay_cannot_decide_is_refused_by_name() {
     let directory =
         std::env::temp_dir().join(format!("dive-undecided-fairness-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
-    let boolean = |bound: u8| {
+    let boolean = |bound: u8, kept: &str| {
         format!(
             "VARIABLES x, y\nTypeInvariant == x \\in 0..3 /\\ y \\in 0..1\nvars == <<x, y>>\n\
              Init == x = 0 /\\ y = 0\nNext == x < {bound} /\\ x' = x + 1 /\\ y' = y\n\
              Done == x = 3\n\
-             Act ==\n  /\\ y = 0\n  /\\ Done' = TRUE\n  /\\ UNCHANGED <<y>>\n\
+             Act ==\n  /\\ y = 0\n  /\\ Done' = TRUE\n  /\\ UNCHANGED {kept}\n\
              Prop == WF_<<y, Done>>(Act)\n"
         )
     };
@@ -500,8 +500,10 @@ fn a_violation_replay_cannot_decide_is_refused_by_name() {
         )
     };
     for (form, body, holds) in [
-        ("Boolean", boolean(3), true),
-        ("Boolean", boolean(2), false),
+        ("Boolean", boolean(3, "<<y>>"), true),
+        ("Boolean", boolean(2, "<<y>>"), false),
+        ("one variable", boolean(3, "y"), true),
+        ("one variable", boolean(2, "y"), false),
         ("scalar", scalar(3), true),
         ("scalar", scalar(2), false),
     ] {

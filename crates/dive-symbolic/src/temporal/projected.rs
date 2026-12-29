@@ -159,8 +159,11 @@ fn boolean(
     let (_, Expr::Unchanged(tuple)) = body(cx, keep)? else {
         return None;
     };
-    let (_, Expr::Tuple(fixed)) = body(cx, *tuple)? else {
-        return None;
+    let fixed = match body(cx, *tuple)?.1 {
+        Expr::Tuple(fixed) => fixed.as_ref(),
+        // `UNCHANGED x` is `UNCHANGED <<x>>`.
+        Expr::Var { primed: false, .. } => std::slice::from_ref(tuple),
+        _ => return None,
     };
     let (_, Expr::Tuple(vars)) = body(cx, sub)? else {
         return None;
