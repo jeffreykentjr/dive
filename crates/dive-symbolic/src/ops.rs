@@ -1059,6 +1059,7 @@ pub fn subset(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error
     };
     typed_domain(&a.items, b)?;
     comparable([a.items.keys(), b.items.keys()])?;
+    records::check_empty_product_members(cx, a, b)?;
     let absent = cx.manager.constant(false);
     let mut inside = cx.manager.constant(true);
     for (key, when) in a.items.iter() {
@@ -1371,6 +1372,7 @@ pub fn select(cx: &mut Cx<'_>, cond: &Bdd, then: &Value, other: &Value) -> Resul
             items: choose(cx, cond, &a.items, &b.items)?,
             enumeration: Enumeration::Unproved,
             tuple_required: records::selected_product(cx, cond, a, b)?,
+            empty_products: records::selected_empty_products(cx, cond, a, b)?,
         }
         .into()),
         (Value::Function(a), Value::Function(b)) => {

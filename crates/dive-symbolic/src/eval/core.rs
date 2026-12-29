@@ -3378,6 +3378,9 @@ fn set_operation(cx: &mut Cx<'_>, op: BuiltinOp, a: &Value, b: &Value) -> Result
     };
     typed_operands(op, &left, &right)?;
     ops::check_members(cx, &left, &right, false)?;
+    if op != BuiltinOp::Cup {
+        super::records::check_empty_product_members(cx, &left, &right)?;
+    }
     let absent = cx.manager.constant(false);
     let mut items = OrderedMap::new();
     for key in ops::merged_keys(&left.items, &right.items) {

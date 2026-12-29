@@ -49,6 +49,7 @@ pub fn literal(cx: &mut Cx<'_>, value: &serde_json::Value) -> Result<Value, Erro
                         items,
                         enumeration: Enumeration::Reducible,
                         tuple_required: None,
+                        empty_products: Vec::new(),
                     }
                     .into())
                 }
