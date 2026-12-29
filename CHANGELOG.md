@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- The symbolic strategies and `compiled` take `[A]_v` as part of an action, as in `Next == [Advance]_now /\ [Tick]_hour`. They refused it with `unsupported action guard: StepBox`.
 - The symbolic strategies and `compiled` build functions over a set held in a variable that no step changes, as PlusCal specifications keep their participants. They refused these with `symbolic function domain`.
 - The symbolic strategies and `compiled` read `p'` and `UNCHANGED p` where `p` is an operator parameter or a `LET` value: `Lose(q) == q' = Tail(q)` applied to a variable assigns that variable. They refused these with `prime of an operator argument or LET value bound outside it` or `UNCHANGED of non-variable`.
 - `dive simulate` reports the result of a trace that passes a state where another action of `Next` has an evaluation error, such as `B` steps past `x = 1` with `Next == A \/ B` and `A == x = 1 /\ x' = 1 \div 0`. `dive validate-trace` accepts the trace. The simulation ended with an internal error (exit 4).

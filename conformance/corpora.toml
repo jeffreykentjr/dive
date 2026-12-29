@@ -1556,3 +1556,10 @@ id = "symbolic-fixed-set"
 path = "conformance/corpus/symbolic-fixed-set"
 license = "MIT"
 layout = "examples-manifest"
+
+# Next-state relations with [A]_v as a conjunct, under the symbolic strategies.
+[[corpus]]
+id = "symbolic-step-box-action"
+path = "conformance/corpus/symbolic-step-box-action"
+license = "MIT"
+layout = "examples-manifest"

@@ -7,6 +7,7 @@ use dive_ir::{DefScope, Expr, ExprId, Level};
 
 use super::composition::composition;
 use super::guard::one_test;
+use super::unchanged::unchanged;
 use super::{Call, evaluated, names_state, yield_guard};
 use crate::bdd::Bdd;
 use crate::dialect::{self, Binder, EmitBranch};
@@ -33,8 +34,32 @@ pub(super) fn walk(
         Expr::Implies(premise, conclusion) => implication(cx, call, *premise, *conclusion, emit),
         Expr::FcnApply { fcn, arg } => application(cx, call, *fcn, *arg, emit),
         Expr::Cdot(first, second) => composition(cx, call, *first, *second, emit),
+        Expr::StepBox { action, sub } if !call.init => {
+            step_or_unchanged(cx, call, *action, *sub, emit)?;
+            Ok(true)
+        }
         _ => Ok(false),
     }
+}
+
+/// `[A]_v` as a conjunct or disjunct of an action: the witnesses of `A`, then
+/// that of `UNCHANGED v`. TLC walks both, so a step that satisfies both counts
+/// twice, also where the variables are assigned already and an arm only tests
+/// them.
+fn step_or_unchanged(
+    cx: &mut Cx<'_>,
+    call: &Call<'_>,
+    action: ExprId,
+    sub: ExprId,
+    emit: &mut EmitBranch<'_>,
+) -> Result<(), Error> {
+    let taken = Call {
+        expr: action,
+        action_conjunct: false,
+        ..call.clone()
+    };
+    cx.nested(|cx| dialect::branches(cx, &taken, emit))?;
+    unchanged(cx, call, sub, emit)
 }
 
 /// A constant definition can remain lazy if an entry of its function
