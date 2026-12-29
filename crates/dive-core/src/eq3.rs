@@ -422,7 +422,14 @@ impl<'h> Kernel<'h> {
     /// The index of the atom `a = b`, added if new.
     fn atom(&mut self, a: Handle, b: Handle) -> Form {
         let heap = self.heap;
-        let found = self.atoms.iter().position(|&(x, y)| {
+        // A query of more than 63 atoms is left undecided, so that a repeated
+        // one need not be found.
+        let known = if self.atoms.len() > 63 {
+            &[]
+        } else {
+            self.atoms.as_slice()
+        };
+        let found = known.iter().position(|&(x, y)| {
             (heap.eq(x, a) && heap.eq(y, b)) || (heap.eq(x, b) && heap.eq(y, a))
         });
         let i = found.unwrap_or_else(|| {
@@ -583,6 +590,7 @@ impl<'h> Kernel<'h> {
             .then(|| heap.view(x))
             .filter(|view| view.kind == Kind::IntFcn && view.lo == 1 && !view.is_lazy());
         for &e in elems {
+            heap.work_poll()?;
             if e.is_compound()
                 && tuple.as_ref().is_some_and(|query| {
                     let mut remaining = 64;
@@ -615,14 +623,20 @@ impl<'h> Kernel<'h> {
         }
         // An unbuilt literal's size lies between its certainly distinct
         // elements and its written ones.
-        let (la, ha) = self.size_bounds(&xs, ua);
-        let (lb, hb) = self.size_bounds(&ys, ub);
+        let (la, ha) = self.size_bounds(&xs, ua)?;
+        let (lb, hb) = self.size_bounds(&ys, ub)?;
         if ha < lb || hb < la {
             return Ok(Form::F);
         }
+        // An unbuilt set is written in order too, unless it is a literal.
+        let ordered = |set: &[Handle]| {
+            set.is_sorted_by(|&a, &b| self.heap.cmp(a, b) == std::cmp::Ordering::Less)
+        };
+        let (ordered_a, ordered_b) = (!ua || ordered(&xs), !ub || ordered(&ys));
         let mut parts = Vec::new();
-        for ((from, into), sorted) in [((&xs, &ys), !ub), ((&ys, &xs), !ua)] {
+        for ((from, into), sorted) in [((&xs, &ys), ordered_b), ((&ys, &xs), ordered_a)] {
             for &x in from {
+                self.heap.work_poll()?;
                 let found = if sorted {
                     into.binary_search_by(|&e| self.heap.cmp(e, x)).is_ok()
                 } else {
@@ -650,22 +664,64 @@ impl<'h> Kernel<'h> {
     /// a built set; for an unbuilt one (`unbuilt`), the size of a greedy
     /// family of pairwise certainly distinct elements, and the number of
     /// distinct written ones.
-    pub(crate) fn size_bounds(&self, xs: &[Handle], unbuilt: bool) -> (usize, usize) {
+    ///
+    /// # Errors
+    /// The caller's stop.
+    pub(crate) fn size_bounds(
+        &self,
+        xs: &[Handle],
+        unbuilt: bool,
+    ) -> Result<(usize, usize), Error> {
         if !unbuilt {
-            return (xs.len(), xs.len());
+            return Ok((xs.len(), xs.len()));
         }
+        // Integers in ascending order are distinct, and there may be
+        // millions: they are compared only with the other elements.
+        let ascending = xs
+            .iter()
+            .filter_map(|x| x.as_int())
+            .is_sorted_by(|a, b| a < b);
+        let (integers, others): (Vec<Handle>, Vec<Handle>) =
+            xs.iter().partition(|x| ascending && x.as_int().is_some());
         let mut written: Vec<Handle> = Vec::new();
         let mut apart: Vec<Handle> = Vec::new();
-        for &x in xs {
-            if written.iter().any(|&w| self.heap.eq(w, x)) {
+        for &x in &others {
+            if self.any(&written, |w| self.heap.eq(w, x))? {
                 continue;
             }
             written.push(x);
-            if apart.iter().all(|&y| self.quick_unequal(x, y)) {
+            if !self.any(&apart, |y| !self.quick_unequal(x, y))? {
                 apart.push(x);
             }
         }
-        (apart.len(), written.len())
+        let most = integers.len() + written.len();
+        // The larger family of two: one keeps every integer, the other all
+        // of `apart`.
+        let mut with_integers = integers.len();
+        for &x in &apart {
+            if !self.any(&integers, |y| !self.quick_unequal(x, y))? {
+                with_integers += 1;
+            }
+        }
+        let mut with_others = apart.len();
+        for &x in &integers {
+            if !self.any(&apart, |y| !self.quick_unequal(x, y))? {
+                with_others += 1;
+            }
+        }
+        Ok((with_integers.max(with_others), most))
+    }
+
+    /// Whether `test` holds of one of `xs`, polling the caller's stop.
+    fn any(&self, xs: &[Handle], test: impl Fn(Handle) -> bool) -> Result<bool, Error> {
+        self.heap.work_poll()?;
+        for &x in xs {
+            self.heap.work_poll()?;
+            if test(x) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The domain of a function as (key, value) pairs.

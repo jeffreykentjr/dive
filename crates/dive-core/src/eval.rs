@@ -2633,6 +2633,9 @@ impl Machine {
             Ok(Some(mut kept)) => Ok(self.heap.set_from(&mut kept)),
             Err(_) => {
                 let data = self.heap.view(r).data.to_vec();
+                if !self.heap.arena.try_room(data.len()) {
+                    return Err(Error::no_room());
+                }
                 Ok(self.heap.set_enum(&data))
             }
         }
@@ -3586,7 +3589,9 @@ impl Machine {
                 }
                 let mut v = self.work_elements(x)?;
                 v.extend(self.work_elements(y)?);
-                let r = self.heap.set_from(&mut v);
+                self.sort_distinct(&mut v)?;
+                let r = self.heap.build_sorted(&v)?;
+                drop(v);
                 self.built_or_unbuilt(r)
             }
             SetOp::Cap => {
@@ -4416,6 +4421,8 @@ impl Machine {
                     };
                     let set = self.eval(code, set)?;
                     let Some((lo, hi)) = self.size_bounds(set, 0) else {
+                        // A stop leaves no bounds either.
+                        self.poll_work()?;
                         return Err(err);
                     };
                     ends[k] = (i128::from(lo), i128::from(hi));
@@ -4468,7 +4475,7 @@ impl Machine {
             }
             Kind::SetEnum => {
                 let kernel = crate::eq3::Kernel::new(&self.heap);
-                let (lo, hi) = kernel.size_bounds(&data, true);
+                let (lo, hi) = kernel.size_bounds(&data, true).ok()?;
                 Some((u64::try_from(lo).ok()?, u64::try_from(hi).ok()?))
             }
             Kind::Interval | Kind::BigRange => {

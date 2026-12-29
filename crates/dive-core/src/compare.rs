@@ -634,8 +634,10 @@ pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<Option<Vec
         return reading_classes(heap, elems);
     }
     let probe = crate::eq3::Kernel::new(heap);
+    let mut run = 0;
     for (i, &a) in elems.iter().enumerate() {
-        for &b in &elems[i + 1..] {
+        heap.work_poll()?;
+        for &b in &elems[after_integers(elems, i, &mut run)..] {
             heap.work_poll()?;
             if probe.quick_unequal(a, b) {
                 continue;
@@ -679,6 +681,20 @@ pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<Option<Vec
     Ok(None)
 }
 
+/// The first of the distinct `elems` after `i` that `elems[i]` has to be
+/// compared with: integers differ from each other, and there may be millions.
+/// `run` is the end of the integers seen last.
+fn after_integers(elems: &[Handle], i: usize, run: &mut usize) -> usize {
+    if elems[i].as_int().is_none() {
+        return i + 1;
+    }
+    if *run <= i {
+        let integers = elems[i..].iter().take_while(|e| e.as_int().is_some());
+        *run = i + integers.count();
+    }
+    *run
+}
+
 /// [`check_identity`] under an assumed reading: the least element of each
 /// class of the sorted `elems` the reading makes one value, or `None` when
 /// all stay apart.
@@ -686,11 +702,14 @@ fn reading_classes(heap: &Heap, elems: &[Handle]) -> Result<Option<Vec<Handle>>,
     let probe = crate::eq3::Kernel::new(heap);
     let mut root: Vec<usize> = (0..elems.len()).collect();
     let mut merged = false;
+    let mut run = 0;
     for (i, &a) in elems.iter().enumerate() {
+        heap.work_poll()?;
         if root[i] != i {
             continue;
         }
-        for (j, &b) in elems.iter().enumerate().skip(i + 1) {
+        let from = after_integers(elems, i, &mut run);
+        for (j, &b) in elems.iter().enumerate().skip(from) {
             heap.work_poll()?;
             if root[j] != j || probe.quick_unequal(a, b) {
                 continue;
