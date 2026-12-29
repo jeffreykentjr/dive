@@ -10,6 +10,7 @@ are in git history.
 - `dive test` accepts the literals `TRUE` and `FALSE` as the assertion, as in `dive test M.tla Init Next TRUE`. It rejected them.
 - `dive simulate` reports a violated invariant or step property when a constraint has no value on the same step, as `ACTION_CONSTRAINT 1 \div (0 - x) < 5` with `x = 0`. It ended with an internal error (exit 4).
 - `dive simulate` reports an evaluation error in `Next` or in a constraint, with the trace up to the state before it. It refused the run.
+- `--time-limit` and `--max-memory` stop `dive simulate` and `dive dfid` while they evaluate a constant with a recursive operator, such as `ASSUME F(70) > 0` with `F(n) == IF n < 2 THEN n ELSE F(n - 1) + F(n - 2)`. The run went on until the evaluation ended.
 - `dive simulate` reports the error of a `PROPERTY` that is checked on the initial states and has no value there, such as `6 \div (x - 1) # 99` with `x = 1`, as `dive check` does. It refused the simulation.
 - `dive check --compat=tlc` stops with TLC's error, exit 75, when a value is tested against an empty set that TLC keeps lazy, as in `(({x, 2} \X {}) \cup {}) \cap {x}` or `x \in ({1} \X {}) \cup {}`. Core took the set for `{}`: it ended with exit 4, or reported success.
 - The symbolic strategies accept a `SPECIFICATION` with state predicates beside `Init`, before or after `[][Next]_v`, as in `TestSpec == PrintT(N) /\ Spec`. They refused it with `expected Init and a stuttering Next action` or `expected always-action specification`.

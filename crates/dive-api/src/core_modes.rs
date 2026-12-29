@@ -58,11 +58,17 @@ impl Native {
         budget: &dive_runtime::budget::Budget,
         control: Arc<dyn dive_eval::HostControl>,
     ) -> Result<Self, SetupError> {
-        let fresh = model.preparation_model(seed, mode, control);
+        let fresh = model.preparation_model(seed, mode, control.clone());
         if budget.poll() != Ok(None) {
             return Err(SetupError::Stopped);
         }
-        Self::prepare(&fresh.map_err(SetupError::Unsupported)?, budget)
+        let fresh = fresh.map_err(SetupError::Unsupported)?;
+        // The plan asks this evaluator for the constants Core leaves to it.
+        let _controlled = fresh
+            .evaluator
+            .host_control(Some(control))
+            .map_err(|error| SetupError::Internal(error.to_string()))?;
+        Self::prepare(&fresh, budget)
     }
 
     /// Preparation does not check assumptions, generate states or emit output.

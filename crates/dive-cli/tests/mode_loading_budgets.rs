@@ -3,22 +3,37 @@
 
 use std::process::Command;
 
-/// No test finishes evaluating `Slow`.
-const SLOW: &str = r"Slow == \A a \in 1..60000 : \A b \in 1..60000 : a + b > 0";
+/// No test finishes evaluating `Slow`: a loop, and a recursion, which Core
+/// leaves to the independent evaluator when it prepares its plan.
+const SLOW: [(&str, &str); 2] = [
+    (
+        "Loop",
+        r"Slow == \A a \in 1..60000 : \A b \in 1..60000 : a + b > 0",
+    ),
+    (
+        "Recursion",
+        "RECURSIVE F(_)\nF(n) == IF n < 2 THEN n ELSE F(n - 1) + F(n - 2)\nSlow == F(70) > 0",
+    ),
+];
 
 #[test]
 fn a_time_limit_stops_the_evaluation_of_constants() -> Result<(), Box<dyn std::error::Error>> {
     let folder = std::env::temp_dir().join(format!("dive-mode-loading-{}", std::process::id()));
     std::fs::create_dir_all(&folder)?;
-    for (name, text, role) in [
+    let places = [
         ("Guard", "Next == Slow /\\ x' = 1 - x", ""),
         ("Invariant", "Next == x' = 1 - x", "INVARIANT Slow\n"),
         ("Assume", "Next == x' = 1 - x\nASSUME Slow", ""),
-    ] {
+    ];
+    let models = SLOW
+        .iter()
+        .flat_map(|slow| places.iter().map(move |place| (slow, place)));
+    for ((kind, slow), (place, text, role)) in models {
+        let name = format!("{kind}{place}");
         std::fs::write(
             folder.join(format!("{name}.tla")),
             format!(
-                "---- MODULE {name} ----\nEXTENDS Integers\nVARIABLE x\n{SLOW}\nInit == x = 0\n{text}\n====\n"
+                "---- MODULE {name} ----\nEXTENDS Integers\nVARIABLE x\n{slow}\nInit == x = 0\n{text}\n====\n"
             ),
         )?;
         std::fs::write(
