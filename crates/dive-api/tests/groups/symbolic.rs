@@ -270,6 +270,8 @@ mod symbolic_state_guards;
 mod symbolic_state_index;
 #[path = "../symbolic_std_guards.rs"]
 mod symbolic_std_guards;
+#[path = "../symbolic_step_guard.rs"]
+mod symbolic_step_guard;
 #[path = "../symbolic_subset_binders.rs"]
 mod symbolic_subset_binders;
 #[path = "../symbolic_substitution.rs"]
