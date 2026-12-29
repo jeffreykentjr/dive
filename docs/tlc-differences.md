@@ -1906,6 +1906,12 @@ both tools: `=>` and `~` of temporal formulas, `[][A]_v`, `[]<><<A>>_v` and
 `<>[][A]_v` are checked, and `<>A` or `[]A` of a bare action, `[]<<A>>_v`,
 `<>[A]_v` and `<<A>>_v ~> P` are rejected when the module is analyzed.
 
+TLC also stops with 2214 on a step property `[][A]_v` that an operator with
+arguments gives inside a second instance, such as `I!Step(0)` where `I` defines
+`Step(p) == A!Step(p)` with `A == INSTANCE G`. Through one instance it checks
+it. dive checks both as step properties: a violation ends with exit 13 and
+`action-property-violation`.
+
 TLC also refuses `~(\A i \in {} : []TRUE)` with 2214. This is a limit of TLC:
 nothing is in `{}`, so the `\A` is true, its negation is false, and every
 behavior violates the property. dive reports that violation in both profiles.

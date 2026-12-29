@@ -912,6 +912,56 @@ impl Binder<'_> {
         (operator && !self.instances.is_empty()).then(|| format!("{}{base}", self.instances))
     }
 
+    /// Whether a call of `callee` inside an instance gives a property with a
+    /// step formula `[][A]_v` among its conjuncts. TLC does not open such a
+    /// call, takes the whole property for a temporal one and refuses the
+    /// action in it (2214, D-048). The default profile opens it, so the
+    /// property is the step property it is when written out.
+    fn opens_step_property(&self, callee: &OpRef) -> bool {
+        let OpRef::Def(callee) = callee else {
+            return false;
+        };
+        if self.opts.eval.comparisons == dive_eval::Comparisons::Tlc {
+            return false;
+        }
+        let ir = self.ir();
+        let mut seen = std::collections::HashSet::new();
+        let mut bodies = Vec::new();
+        let mut open = |d: DefId, bodies: &mut Vec<ExprId>| {
+            if let Look::Def(d) = self.t.lookup_def(d)
+                && seen.insert(d)
+            {
+                bodies.push(ir.def(d).body);
+            }
+        };
+        open(*callee, &mut bodies);
+        while let Some(e) = bodies.pop() {
+            match ir.expr(e) {
+                Expr::Always(a) if matches!(ir.expr(*a), Expr::StepBox { .. }) => return true,
+                Expr::Subst { body, .. }
+                | Expr::Let { body, .. }
+                | Expr::Selected(body)
+                | Expr::Quant {
+                    kind: QuantKind::Forall,
+                    body,
+                    ..
+                } => bodies.push(*body),
+                Expr::Junction {
+                    kind: JunctionKind::And,
+                    items,
+                    ..
+                } => bodies.extend(items.iter().copied()),
+                Expr::Def(d)
+                | Expr::Apply {
+                    callee: OpRef::Def(d),
+                    ..
+                } => open(*d, &mut bodies),
+                _ => {}
+            }
+        }
+        false
+    }
+
     #[allow(clippy::too_many_lines, reason = "one arm per case of TLC's method")]
     fn props_of(
         &mut self,
@@ -982,7 +1032,7 @@ impl Binder<'_> {
         }
         match ir.expr(e) {
             Expr::Apply { callee, args } if !args.is_empty() => {
-                if wrap.is_none()
+                if (wrap.is_none() || self.opens_step_property(callee))
                     && let Some((d, s, op_name)) = self.inline_scope(callee, args, &scope)?
                 {
                     return self.props_in(op_name, config_name, ir.def(d).body, s, wrap);

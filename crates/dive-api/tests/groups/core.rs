@@ -109,6 +109,8 @@ mod core_literal_history;
 mod core_liveness;
 #[path = "../core_nested_queries.rs"]
 mod core_nested_queries;
+#[path = "../core_nested_step_property.rs"]
+mod core_nested_step_property;
 #[path = "../core_no_next.rs"]
 mod core_no_next;
 #[path = "../core_normalization.rs"]
