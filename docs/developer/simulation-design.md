@@ -223,8 +223,8 @@ enumerates the state space. The parity gaps are in the branching:
   under `--generate` build each trace's initial state constructively with
   `run_action_generation`, which TLC does not do.
 - Init or successor sets over `Nat` or `Int`: TLC fails with GENERAL 1000,
-  exit 255 (G3 to G6). dive refuses with "unverified native finite
-  evaluation-error context". Parity: report the same error class. Better:
+  exit 255 (G3 to G6), as it does for every evaluation error in Next or in a
+  constraint. dive reports the same class. Better:
   an opt-in option that samples unbounded sets with a stated distribution
   (D-040, §9).
 
@@ -645,8 +645,7 @@ not enough to lift that refusal: the validator's periodic replay refuses any
    the named refusal. `--sample-unbounded=off` turns it off.
 5. **Not enumerable under compat.** With `--compat=tlc` (or
    `--sample-unbounded=off`), an Init or successor set over such a domain
-   reports TLC's error class (GENERAL 1000, exit 255 under TLC exit codes)
-   instead of "unverified native finite evaluation-error context".
+   reports TLC's error class (GENERAL 1000, exit 255 under TLC exit codes).
 
 ## 10. Report scale and trace output
 

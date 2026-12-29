@@ -127,6 +127,11 @@ impl<'a> SimStates<'a> {
         Ok(document)
     }
 
+    /// The run ended on an evaluation error in the step out of the last state.
+    fn step_error(&self) -> bool {
+        self.trace.step_error
+    }
+
     /// True for a lasso or stuttering word.
     fn periodic(&self) -> bool {
         matches!(
@@ -274,7 +279,8 @@ pub(crate) fn deciding_ending(outcome: &Outcome, trace: &dive_sim::Trace) -> Cla
 }
 
 /// Independently validates `source`'s trace, whose document is `header`:
-/// a sample or a finite violation (`sample`) as simulation found it, or a
+/// a sample or a finite violation (`sample`) as simulation found it, a prefix
+/// whose next step has an evaluation error with that error, or another
 /// diagnostic error prefix as an ordinary finite word. A lasso or stuttering
 /// word is checked whole on a fresh session: every step including the
 /// closing one, fairness, and the complete false-property set.
@@ -298,7 +304,11 @@ pub(crate) fn validate(
             .document(header)
             .map(|document| model.validate(&document)));
     }
-    if sample {
+    if source.step_error() {
+        model
+            .validate_sample_error_source(header, source, control)
+            .map(Ok)
+    } else if sample {
         model
             .validate_sample_source(header, source, control)
             .map(Ok)

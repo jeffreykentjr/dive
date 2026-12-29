@@ -437,7 +437,28 @@ impl Session {
         self.read_sample_words(Words::Doc(doc), control, FiniteScope::SampledDeadlock)
     }
 
-    /// A sampled behavior (`FiniteScope::Sample`) or sampled deadlock.
+    /// Independently checks a simulated prefix, given as `header` and the
+    /// states of `states`, whose next step met an evaluation error: every row
+    /// is checked as by [`Self::read_sampled`], and the word is valid when
+    /// generating the last state's successors, or reading a constraint on
+    /// one, has no value. Otherwise the error is not confirmed, and the word
+    /// is refused by name.
+    ///
+    /// # Errors
+    /// The same as [`Self::read_controlled`].
+    pub fn read_sampled_error_source(
+        &self,
+        header: &TraceDoc,
+        states: &dyn crate::stream::StateSource,
+        control: Option<Arc<dyn dive_eval::HostControl>>,
+    ) -> Result<Report, crate::ValidationRunError> {
+        let words = Words::Source { header, states };
+        self.read_sample_words(words, control, FiniteScope::SampledError)
+            .map(|(report, _)| report)
+    }
+
+    /// A sampled behavior (`FiniteScope::Sample`), a sampled deadlock or a
+    /// sample that an evaluation error ended.
     fn read_sample_words(
         &self,
         doc: Words<'_>,
@@ -1025,7 +1046,10 @@ impl Session {
             }
             let (model, host) = match self.fresh_binding_choices(
                 control,
-                if scope == FiniteScope::SampledDeadlock {
+                if matches!(
+                    scope,
+                    FiniteScope::SampledDeadlock | FiniteScope::SampledError
+                ) {
                     FreshMode::FiniteSuccessors(initial)
                 } else {
                     FreshMode::Finite(initial)

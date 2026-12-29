@@ -457,6 +457,10 @@ pub(crate) enum FiniteScope {
     /// A simulation deadlock, or a terminal sample: no successor satisfies
     /// the model's constraints, and every row passed the safety checks.
     SampledDeadlock,
+    /// A sample whose next step met an evaluation error: every row passed the
+    /// safety checks, and generating the last state's successors, or reading
+    /// a constraint on one, has no value.
+    SampledError,
 }
 
 pub(crate) struct Run<'a> {
@@ -1241,6 +1245,9 @@ impl<'a> Run<'a> {
         if let Goal::BadPrefix(index) = goal {
             self.bad_prefix(index, trace, last)?;
             return Ok(None);
+        }
+        if self.finite_scope == FiniteScope::SampledError {
+            return self.sampled_error(&trace.states[last], last);
         }
         let what = if matches!(goal, Goal::Terminal) {
             "terminal state"
@@ -2544,6 +2551,75 @@ impl<'a> Run<'a> {
         Ok(None)
     }
 
+    /// An evaluation error that stopped a simulation on the step out of the
+    /// last state. The state's successors are regenerated, and the
+    /// constraints read on each as TLC's simulator reads them; the claim
+    /// stands when one of these has no value. A set that only this evaluator
+    /// cannot enumerate confirms nothing.
+    fn sampled_error(&mut self, state: &crate::State, last: usize) -> Result<Option<String>, Stop> {
+        const UNCONFIRMED: &str =
+            "no step out of the last state has the evaluation error the simulation met";
+        let m = self.model;
+        if m.next.is_none() || m.actions.is_empty() {
+            return Ok(Some(UNCONFIRMED.to_owned()));
+        }
+        let _diameter = DiameterScope::enter(&self.host, self.trace_number);
+        let source_level = last.saturating_add(1);
+        let mut ordinal = 0u64;
+        for action in &m.actions {
+            self.poll(Some(last), Some(Check::Ending))?;
+            let host = &self.host;
+            host.set_replay_level(source_level);
+            let mut met = None;
+            let mut sink = |candidate: &dive_eval::next::Successor<'_>| {
+                if !candidate.complete() {
+                    return dive_eval::next::Flow::Continue;
+                }
+                let successor: crate::State = candidate.state.iter().cloned().collect();
+                let here = St::state(successor.clone());
+                let step = St::action(state.clone(), successor);
+                let read = inside(m, host, &here, &step, source_level);
+                // Generation continues at the last state's level.
+                host.set_replay_level(source_level);
+                match read {
+                    Ok(_) => dive_eval::next::Flow::Continue,
+                    Err(found) => {
+                        met = Some(found);
+                        dive_eval::next::Flow::Stop
+                    }
+                }
+            };
+            let outcome = m.evaluator.next_states(action, state, ordinal, &mut sink);
+            let error = match (met, outcome) {
+                (Some(Found::Error(error)), _) => error,
+                (Some(_), _) => return Ok(self.confirmed_error()),
+                (None, Err(e)) => e.error,
+                (None, Ok(o)) => {
+                    ordinal = ordinal.saturating_add(o.emitted);
+                    continue;
+                }
+            };
+            if error.class() != ErrorClass::Eval {
+                return Err(self.evaluation_refusal(&error, Some(last), Check::Ending));
+            }
+            if !error.is_not_enumerable() && !error.is_in_lazy_elements() {
+                return Ok(self.confirmed_error());
+            }
+        }
+        Ok(Some(UNCONFIRMED.to_owned()))
+    }
+
+    fn confirmed_error(&mut self) -> Option<String> {
+        if self.model.has_runtime_names() {
+            return Some(crate::RUNTIME_NAMES_UNSUPPORTED.to_owned());
+        }
+        self.notes.insert(
+            "Simulation error: a step out of the last state, or a constraint on it, has no value"
+                .to_owned(),
+        );
+        None
+    }
+
     /// Why a regenerated successor refutes a claimed simulation ending.
     fn refuted_ending(&mut self, found: Found, last: usize, what: &str) -> Stop {
         let detail = match found {
@@ -2693,6 +2769,44 @@ enum Found {
     Error(EvalError),
 }
 
+/// The value of a check on a regenerated successor.
+fn truth(m: &Model, pred: &Pred, st: &St) -> Result<bool, Found> {
+    match m.eval(pred, st) {
+        Ok(Value::Bool(b)) => Ok(b),
+        Ok(v) => Err(Found::NotBoolean(format!(
+            "{} is not a boolean on a successor of the last state: {}",
+            m.location(pred),
+            v.kind_name()
+        ))),
+        Err(e) => Err(Found::Error(e)),
+    }
+}
+
+/// Whether a successor satisfies every `CONSTRAINT` at its own level and then
+/// every `ACTION_CONSTRAINT` at the level of the state it succeeds, stopping
+/// at the first false one.
+fn inside(
+    m: &Model,
+    host: &TraceHost,
+    here: &St,
+    step: &St,
+    source_level: usize,
+) -> Result<bool, Found> {
+    host.set_replay_level(source_level.saturating_add(1));
+    for constraint in &m.constraints {
+        if !truth(m, &constraint.pred, here)? {
+            return Ok(false);
+        }
+    }
+    host.set_replay_level(source_level);
+    for constraint in &m.action_constraints {
+        if !truth(m, &constraint.pred, step)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Whether a successor satisfies every `CONSTRAINT` and then every
 /// `ACTION_CONSTRAINT`, stopping at the first false one, as TLC's simulator
 /// does. The simulator still checks invariants and implied actions on a
@@ -2706,45 +2820,18 @@ fn admitted(
     step: &St,
     source_level: usize,
 ) -> Result<bool, Found> {
-    let truth = |pred: &Pred, st: &St| match m.eval(pred, st) {
-        Ok(Value::Bool(b)) => Ok(b),
-        Ok(v) => Err(Found::NotBoolean(format!(
-            "{} is not a boolean on a successor of the claimed deadlock: {}",
-            m.location(pred),
-            v.kind_name()
-        ))),
-        Err(e) => Err(Found::Error(e)),
-    };
-    let successor_level = source_level.saturating_add(1);
-    host.set_replay_level(successor_level);
-    let mut inside = true;
-    for constraint in &m.constraints {
-        if !truth(&constraint.pred, here)? {
-            inside = false;
-            break;
-        }
-    }
-    host.set_replay_level(source_level);
-    if inside {
-        for constraint in &m.action_constraints {
-            if !truth(&constraint.pred, step)? {
-                inside = false;
-                break;
-            }
-        }
-    }
-    if inside {
+    if inside(m, host, here, step, source_level)? {
         return Ok(true);
     }
-    host.set_replay_level(successor_level);
+    host.set_replay_level(source_level.saturating_add(1));
     for inv in &m.invariants {
-        if !truth(&inv.pred, here)? {
+        if !truth(m, &inv.pred, here)? {
             return Err(Found::Violates(inv.name.clone()));
         }
     }
     host.set_replay_level(source_level);
     for p in &m.implied_actions {
-        if !truth(&p.pred, step)? {
+        if !truth(m, &p.pred, step)? {
             return Err(Found::Violates(p.name.clone()));
         }
     }

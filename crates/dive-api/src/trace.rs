@@ -608,6 +608,21 @@ impl SpecModel {
         .map_err(|error| ValidationRunError::ThreadFailure(error.to_string()))?
     }
 
+    /// Validates the prefix of a simulation that an evaluation error ended on
+    /// the step out of its last state, and that the step has such an error.
+    pub(crate) fn validate_sample_error_source(
+        &self,
+        header: &TraceDoc,
+        states: &dyn dive_trace::stream::StateSource,
+        control: Arc<dyn dive_eval::HostControl>,
+    ) -> Result<Report, ValidationRunError> {
+        on_big_stack(|| {
+            self.session
+                .read_sampled_error_source(header, states, Some(control))
+        })
+        .map_err(|error| ValidationRunError::ThreadFailure(error.to_string()))?
+    }
+
     /// Independently checks every finite sampled row, including configured
     /// constraints, invariants and implied finite properties, on fresh source.
     /// Unlike ordinary behavior validity, this operation rejects a prefix that

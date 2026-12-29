@@ -198,6 +198,8 @@ struct Run {
     end: End,
     /// The last state had no admitted successor.
     terminal: bool,
+    /// The step out of the last state met an evaluation error.
+    step_error: bool,
     /// The trace continued past the depth (`--liveness-extend`).
     extended: bool,
     /// The trace graph, once built for the temporal check.
@@ -272,6 +274,8 @@ struct Kept {
     word: Option<Word>,
     /// The last state had no admitted successor ([`Trace::terminal`]).
     terminal: bool,
+    /// The next step met an evaluation error ([`Trace::step_error`]).
+    step_error: bool,
 }
 
 /// The committed prefix of the run.
@@ -611,6 +615,7 @@ impl Native {
         )
         .map(|trace| Trace {
             terminal: kept.terminal,
+            step_error: kept.step_error,
             ..trace
         })
     }
@@ -673,6 +678,7 @@ fn trace_values(
         draws,
         temporal: None,
         terminal: false,
+        step_error: false,
     })
 }
 
@@ -687,6 +693,7 @@ fn word_trace(id: u64, generated: u64, word: Word) -> Trace {
         draws: Vec::new(),
         temporal: Some((word.ending, word.properties)),
         terminal: false,
+        step_error: false,
     }
 }
 
@@ -717,6 +724,7 @@ fn export(machine: &mut Machine, cx: &Context<'_>, run: &mut Run) {
         )
         .map(|trace| Trace {
             terminal: run.terminal,
+            step_error: run.step_error,
             ..trace
         })
     };
@@ -848,6 +856,7 @@ fn enumerate_init(
                     draws: Vec::new(),
                     temporal: None,
                     terminal: false,
+                    step_error: false,
                 }),
                 Err(message) => report.outcome = Outcome::Unsupported(message),
             }
@@ -857,7 +866,7 @@ fn enumerate_init(
             Ok(true) => eligible.push((state, action)),
             Ok(false) => {}
             Err(error) => {
-                report.outcome = classify(&error, None);
+                report.outcome = classify_init(&error);
                 return None;
             }
         }
@@ -1003,6 +1012,7 @@ impl Commit {
             exported,
             end,
             terminal,
+            step_error,
             class,
             coverage,
             word,
@@ -1088,6 +1098,7 @@ impl Commit {
             draws,
             word,
             terminal,
+            step_error,
         };
         let fits = self
             .retained
@@ -1185,6 +1196,7 @@ fn trace(
         exported: false,
         end: End::Completed,
         terminal: false,
+        step_error: false,
         extended: false,
         graph: None,
         verdict: None,
@@ -1637,6 +1649,18 @@ fn sample_into(
                 {
                     failed = Some(match error.kind() {
                         ErrorKind::Stop if poll() => return End::Stopped,
+                        // A step that drew values cannot be generated again
+                        // to confirm its error. TLC gives every other error
+                        // here one code, whatever its class.
+                        ErrorKind::Eval
+                            if drew == 0 && cx.random.is_none() && !not_enumerable(&error) =>
+                        {
+                            run.step_error = true;
+                            Outcome::Error {
+                                code: 1000,
+                                message: error.to_string(),
+                            }
+                        }
                         _ => classify_step(&error, None),
                     });
                 }
