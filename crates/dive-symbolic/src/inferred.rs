@@ -233,6 +233,43 @@ fn located<T>(
     })
 }
 
+/// [`over_packed_layouts`], growing the layout only by the values that the
+/// states of the layer that left it need. Other values count toward the
+/// width of every later layout, so this layout can fit where that one does
+/// not. It takes more trials.
+///
+/// `attempt` must search with
+/// [`CheckedProgram::search_growing`](crate::packed::checked::CheckedProgram::search_growing),
+/// which records those values; an exit without any is refused.
+///
+/// ```no_run
+/// # fn run(input: &dive_symbolic::SymbolicInput) -> Result<(), dive_symbolic::Error> {
+/// use dive_symbolic::packed::checked::CheckedProgram;
+///
+/// let limits = dive_symbolic::Limits::default();
+/// let (outcome, _) = dive_symbolic::over_reached_packed_layouts(input, &limits, |cx| {
+///     CheckedProgram::lower(cx)?.search_growing(cx, 1, 100_000)
+/// })
+/// .map_err(|unanswered| unanswered.error)?;
+/// # let _ = outcome;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// As [`over_packed_layouts`].
+pub fn over_reached_packed_layouts<T>(
+    input: &SymbolicInput,
+    limits: &Limits,
+    attempt: impl FnMut(&mut Cx<'_>) -> Result<T, Error>,
+) -> Result<T, Unanswered> {
+    // A failed attempt with other layouts does not count.
+    limits.discard_bounds();
+    limits.reset_large_values();
+    located(input, STATE_BIT_LIMIT, limits, true, attempt)
+}
+
 fn trials<T>(
     input: &SymbolicInput,
     state_bits: u32,

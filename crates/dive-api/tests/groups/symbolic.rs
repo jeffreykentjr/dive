@@ -6,6 +6,8 @@
 #[path = "../support/alone.rs"]
 mod alone;
 
+#[path = "../compiled_reached_layout.rs"]
+mod compiled_reached_layout;
 #[path = "../compiled_temporal.rs"]
 mod compiled_temporal;
 #[path = "../instance_replacement.rs"]

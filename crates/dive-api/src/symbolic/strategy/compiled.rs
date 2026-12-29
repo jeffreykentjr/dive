@@ -20,6 +20,7 @@
 //!
 //! Ported from `scripts/symbolic/compiled.py`.
 
+use std::cell::Cell;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -36,8 +37,8 @@ use dive_symbolic::report::Ending;
 use dive_symbolic::temporal::{self, Explicit};
 use dive_symbolic::witness::Trace;
 use dive_symbolic::{
-    Error, InputFormat, Json, Row, Status, StopReason, Unanswered, formats, over_packed_layouts,
-    pyjson,
+    Error, InputFormat, Json, LAYOUT_TRIALS, Row, Status, StopReason, Unanswered, formats,
+    over_packed_layouts, over_reached_packed_layouts, pyjson,
 };
 
 use super::super::budget::{self, Watch};
@@ -293,7 +294,10 @@ fn inferred(
     // Once an inferred layout binds, keep a refusal from the reached
     // rows, including the name of an operator that failed there.
     let mut search_refused = false;
-    let answered = over_packed_layouts(&source.input, watch.limits(), |cx| {
+    // The layouts a reached state left, and whether the last search refused
+    // for another reason.
+    let (left, refused_state) = (Cell::new(0), Cell::new(false));
+    let mut attempt = |cx: &mut Cx<'_>| {
         let program = CheckedProgram::lower(cx)?;
         let result = search_bound(
             request,
@@ -305,8 +309,24 @@ fn inferred(
             &program,
         );
         search_refused = result.as_ref().is_err_and(Error::is_unsupported);
+        let leaves = matches!(result, Err(Error::LeavesLayout(_)));
+        left.set(left.get() + usize::from(leaves));
+        refused_state.set(search_refused && !leaves);
         result
-    });
+    };
+    let mut answered = over_packed_layouts(&source.input, watch.limits(), &mut attempt);
+    // Growing by the values of every encodable state takes the fewest layouts.
+    // When one of them is refused, the values that reached states need may
+    // still fit, unless the search ran out of layouts.
+    let grew = (1..LAYOUT_TRIALS).contains(&left.get());
+    if grew
+        && !refused_state.get()
+        && answered
+            .as_ref()
+            .is_err_and(|unanswered| unanswered.error.is_unsupported())
+    {
+        answered = over_reached_packed_layouts(&source.input, watch.limits(), &mut attempt);
+    }
     match answered {
         // The layout bound successfully. Keep the reached layer for
         // independent confirmation of this failure in the source model.
@@ -356,7 +376,7 @@ pub(super) fn search_bound(
         Some(Decided::Undefined(found)) => return diagnosed(request, found),
         None => {}
     }
-    let (found, reached) = program.search_graph(workers, watch.sparse_rows(), cx.limits)?;
+    let (found, reached) = program.search_growing(cx, workers, watch.sparse_rows())?;
     let search_seconds = searched.elapsed().as_secs_f64();
     let (mut row, status, staged) = match (found, reached) {
         (Found::Success(_), reached) => {
