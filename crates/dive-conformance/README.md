@@ -289,6 +289,7 @@ is not reinterpreted by this feature.
 - `symbolic-action-partials` (`conformance/corpus/symbolic-action-partials/`, `examples-manifest` layout) checks when an action constraint is read and which excluded successors still violate an invariant. Run it with `--corpus symbolic-action-partials --tier all`.
 - `symbolic-subscript` (`conformance/corpus/symbolic-subscript/`, `examples-manifest` layout): specifications whose `[][Next]_v` leaves a variable out of `v`, in the symbolic strategies.
 - `symbolic-single-union` (`conformance/corpus/symbolic-single-union/`, `examples-manifest` layout): `UNION {S}`, and model values tested against `Nat` and `Int`, in the symbolic strategies.
+- `symbolic-symmetric-properties` (`conformance/corpus/symbolic-symmetric-properties/`, `examples-manifest` layout): a `PROPERTY` without temporal operators other than `[][A]_v`, under `SYMMETRY`, in the symbolic strategies.
 - `symbolic-step` (`conformance/corpus/symbolic-step/`, `examples-manifest` layout): action properties in the symbolic strategies. Run it with `--corpus symbolic-step --tier all`.
 - `symbolic-proof-symmetry` (`conformance/corpus/symbolic-proof-symmetry/`, `examples-manifest` layout) checks the same asymmetric invariant with and without symmetry reduction. Run it with `--corpus symbolic-proof-symmetry --tier all`.
 - `symbolic-instance-fairness` (`conformance/corpus/symbolic-instance-fairness/`, `examples-manifest` layout) checks fairness on the actions of a named and an unnamed `INSTANCE`. Run it with `--corpus symbolic-instance-fairness --tier all`.

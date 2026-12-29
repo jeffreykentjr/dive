@@ -24,6 +24,9 @@ use crate::partition::Update;
 /// A witness as a multiset element: its guard and its change in bit order.
 type Witness = (Bdd, Vec<(Bit, Bdd)>);
 
+/// The refusal of a property that a permutation does not preserve.
+pub(crate) const ASYMMETRIC_PROPERTY: &str = "asymmetric property";
+
 /// How often each witness occurs: Python's `Counter` of
 /// `(guard, frozenset(change.items()))`.
 fn multiset(witnesses: impl IntoIterator<Item = (Witness, u64)>) -> HashMap<Witness, u64> {
@@ -40,8 +43,8 @@ fn multiset(witnesses: impl IntoIterator<Item = (Witness, u64)>) -> HashMap<Witn
 ///
 /// # Errors
 ///
-/// The refusals `asymmetric Init, constraint or invariant` and `asymmetric
-/// action witnesses`, or a stop.
+/// The refusals `asymmetric Init, constraint or invariant`, `asymmetric
+/// property` and `asymmetric action witnesses`, or a stop.
 pub fn check_equivariance(cx: &mut Cx<'_>, updates: &[Update]) -> Result<(), Error> {
     // The swaps are proved on every legal state, where a recorded partial
     // operator leaves the relation undefined.
@@ -83,6 +86,12 @@ pub fn check_equivariance(cx: &mut Cx<'_>, updates: &[Update]) -> Result<(), Err
             }
         }
         require(symmetric, "asymmetric Init, constraint or invariant")?;
+        for states in cx.model.property_states(cx.manager)? {
+            require(
+                cx.manager.rename(&states, &renaming)? == states,
+                ASYMMETRIC_PROPERTY,
+            )?;
+        }
         let mut permuted = Vec::with_capacity(updates.len());
         for update in updates {
             let guard = cx.manager.rename(&update.guard, &renaming)?;

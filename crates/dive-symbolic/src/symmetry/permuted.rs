@@ -34,6 +34,7 @@ use crate::ordered::OrderedMap;
 use crate::partition;
 use crate::recheck;
 use crate::symmetry::group::{self, Group, rename_value};
+use crate::symmetry::index::ASYMMETRIC_PROPERTY;
 use crate::value::Value;
 
 /// The bit map of each group element, by permutation in sorted order: each
@@ -471,7 +472,7 @@ fn back(cx: &mut Cx<'_>, reverse: &Bits, f: &Bdd) -> Result<Bdd, Error> {
 }
 
 /// Refuses a generator that does not preserve `Init`, the constraint, an
-/// invariant or, for each effect, the number of witnesses enabled in each
+/// invariant, the states that break a property or, for each effect, the number of witnesses enabled in each
 /// state. The renamed update is `P o Update o P^-1`.
 ///
 /// `Init`, the constraint, the invariants, the witnesses' guards and their
@@ -503,6 +504,14 @@ fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(
         }
     }
     require(symmetric, "asymmetric Init, constraint or invariant")?;
+    for states in cx.model.property_states(cx.manager)? {
+        let renamed = back(cx, reverse, &states)?;
+        let renamed = cx.manager.and(&renamed, &legal)?;
+        require(
+            renamed == cx.manager.and(&states, &legal)?,
+            ASYMMETRIC_PROPERTY,
+        )?;
+    }
 
     let effects: Vec<((Bdd, Effect), u64)> = cx
         .model

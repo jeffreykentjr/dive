@@ -41,7 +41,7 @@ an action constraint. A rejected step can still violate an invariant.
 Proofs and domain refinement refuse action constraints.
 
 Action properties, `PROPERTY [][A]_v`, are checked by that exhaustive
-`symbolic` search and by `compiled`, both without symmetry, and by
+`symbolic` search and by `compiled`, also under `SYMMETRY`, and by
 `symbolic-path` within its bounds and in its induction step. As in TLC, every step is checked, also one to a
 state already reached, one that leaves the `CONSTRAINT` and one an
 `ACTION_CONSTRAINT` rejects. A violation is `verdict:
@@ -724,12 +724,15 @@ A `CONSTRAINT` limits which states are
 expanded; invariants are still checked on every emitted state, so an excluded
 state can end a counterexample. The search can find tuple and record bounds
 under `SYMMETRY` in a configured invariant such as `TypeOK` even when
-`--type-invariant` is omitted. `SYMMETRY` over up to six model values is
-supported. The report counts symmetry classes. For this search,
-`Init`, the constraint, the invariants and the
+`--type-invariant` is omitted. `SYMMETRY` with up to 720
+permutations is supported: all orders of six model values, or of four and of
+three others. The report counts symmetry classes. For this search,
+`Init`, the constraint, the invariants, the action properties and the
 actions must be symmetric on every state whose fields hold real values.
 An asymmetric one is refused as
-`asymmetric Init, constraint or invariant` or `asymmetric action witnesses`.
+`asymmetric Init, constraint or invariant`, `asymmetric property` or
+`asymmetric action witnesses`. A temporal property under `SYMMETRY` is refused.
+TLC's warning about a set too small to permute is printed, and the check goes on.
 
 For a single safety search with four to six interchangeable indices and
 one or two bits per index, `symbolic` can keep just one state per class.
@@ -1870,7 +1873,7 @@ the search up to that depth to rebuild the trace.
 | Compiled programs | 1,048,576 decision nodes, 16,384 guarded updates |
 | Compiled temporal checks | 2^32 pairs of a state and a tableau node, 1,048,576 decision nodes per property |
 | Counterexample of a compiled check | the states that fit in half of `--max-memory`, at about 2 KiB each and 1 KiB more per field of the layout; at most 1,000,000 for a temporal property |
-| Symmetry | Up to six model values per group |
+| Symmetry | 720 permutations per group |
 | Occupancy | 8 statuses, 8,192 processes, `--max-orbits` default 1,000,000 |
 | Portable predicate files | 100,000 nodes and 16 MiB |
 | `SUBSET` binders | 12 possible members |

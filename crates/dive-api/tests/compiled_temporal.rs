@@ -194,7 +194,7 @@ fn each_form_holds_and_fails_as_in_tlc() {
         &[
             (
                 "Refused/RefusedSymmetry",
-                "admits safety invariants and deadlock only",
+                "temporal properties under SYMMETRY",
             ),
             ("Refused/RefusedView", "temporal or implied obligations"),
         ],
@@ -205,6 +205,39 @@ fn each_form_holds_and_fails_as_in_tlc() {
 fn the_symbolic_searchs_models_agree_with_tlc() {
     agrees("symbolic-temporal", &[("PartialAtom/PartialAtom", "")]);
     agrees("symbolic-refinement", &[]);
+}
+
+/// Under `SYMMETRY` a property that a permutation does not preserve is
+/// refused: TLC misses the violations that the reduction hides.
+#[test]
+fn step_and_initial_properties_under_symmetry_agree_with_tlc() {
+    let refused = [
+        ("Slots/SlotsAsymmetric", "asymmetric property"),
+        ("Token/TokenAsymmetric", "asymmetric property"),
+    ];
+    for strategy in [Strategy::compiled(1), Strategy::Symbolic] {
+        agrees_with(&strategy, "symbolic-symmetric-properties", &refused);
+    }
+}
+
+#[test]
+fn a_symmetry_set_that_is_too_small_is_a_warning() {
+    let corpus = "symbolic-symmetric-properties";
+    for (model, sets) in [
+        ("Votes/Votes", 0),
+        ("Votes/VotesOneValue", 1),
+        ("Votes/VotesTooSmall", 1),
+    ] {
+        let request = request(corpus, model, 1);
+        let symbolic::Startup::Warnings(warnings) = request.startup(&request.revisions[0]) else {
+            panic!("{model}: no warnings");
+        };
+        assert_eq!(warnings.len(), sets, "{model}: {warnings:?}");
+        assert!(
+            warnings.iter().all(|text| text.contains("symmetry set")),
+            "{model}: {warnings:?}"
+        );
+    }
 }
 
 #[test]
