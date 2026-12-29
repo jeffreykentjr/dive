@@ -1222,13 +1222,14 @@ fn decide_in(ctx: Ctx, st: &mut Reading, a: &Value, b: &Value) -> Result<bool> {
 /// observe which representative stands for it is not congruent with the
 /// reading.
 pub(crate) fn identified_inside(v: &Value) -> bool {
-    READING.with(|r| {
-        let r = r.borrow();
-        let Some(st) = r.as_ref() else {
-            return false;
-        };
-        !st.identified.is_empty() && holds_any(v, &st.identified, 0)
-    })
+    // Comparing a lazy set lists it, which may decide an equality of the
+    // reading, so the reading is not borrowed meanwhile.
+    let identified = READING.with(|r| {
+        r.borrow()
+            .as_ref()
+            .map_or_else(Vec::new, |st| st.identified.clone())
+    });
+    !identified.is_empty() && holds_any(v, &identified, 0)
 }
 
 /// The most ways [`representatives`] lists; Core's bound too.

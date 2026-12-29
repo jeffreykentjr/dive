@@ -115,6 +115,26 @@ fn a_size_that_depends_on_the_reading_is_never_confirmed() -> TestResult {
     Ok(())
 }
 
+/// A choice from a lazy set lists it while a reading of `0 = {1}` is assumed.
+#[test]
+fn a_choice_from_a_lazy_set_under_a_reading_is_no_panic() -> TestResult {
+    let (f, g) = (r"{e \in {0} : e = {1}}", "[1..2 -> 1..2]");
+    for op in ["=", "#"] {
+        let claim = format!(
+            r"(CHOOSE e \in ({f} \cup {g}) : TRUE) {op} (CHOOSE e \in ({g} \cup {f}) : TRUE)"
+        );
+        let read = replay(&claim)?;
+        assert!(
+            matches!(
+                read,
+                Validation::Valid | Validation::Invalid(_) | Validation::Unsupported(_)
+            ),
+            "{claim}: {read:?}"
+        );
+    }
+    Ok(())
+}
+
 /// Whether these sets are empty takes a comparison of their elements. Its
 /// error says nothing about the trace.
 #[test]
