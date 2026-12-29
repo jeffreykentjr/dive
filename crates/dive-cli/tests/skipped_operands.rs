@@ -179,6 +179,47 @@ fn a_condition_that_nothing_evaluates_changes_no_answer() -> TestResult {
     Ok(())
 }
 
+/// An untyped model value is unequal to every set. A typed one cannot be
+/// compared with a set, which stops the run unless the set asked about is
+/// itself a member, or there is no member.
+#[test]
+fn a_model_value_beside_a_powerset() -> TestResult {
+    for (name, inv, exit) in [
+        ("untyped", format!(r"d \notin {S}"), 0),
+        ("untyped-violated", format!(r"d \in {S}"), 12),
+        ("untyped-union", format!(r"d \in ({S} \cup {{{{3}}}})"), 12),
+        ("typed", format!(r"{{1}} \in ({S} \cup {{e}})"), 0),
+        ("typed-not", format!(r"{{1}} \notin ({S} \cup {{e}})"), 12),
+        (
+            "typed-left-not",
+            format!(r"{{1}} \notin ({{e}} \cup {S})"),
+            12,
+        ),
+        (
+            "typed-absent",
+            format!(r"{{3}} \notin ({S} \cup {{e}})"),
+            75,
+        ),
+        ("typed-empty", format!(r"e \in ({S} \ {S})"), 12),
+        ("typed-other", format!(r"e \in ({S} \ {{{{1}}}})"), 75),
+        (
+            "typed-disjoint",
+            format!(r"e \in (({{1, 2}} \X {{d}}) \cap [1..2 -> {S}])"),
+            12,
+        ),
+    ] {
+        let found = check_with(
+            name,
+            "CONSTANTS d, e",
+            "CONSTANTS d = d e = T_e\n",
+            "TRUE",
+            &format!("x < 5 /\\ {inv}"),
+        )?;
+        assert_eq!(found, Some(exit), "{inv}");
+    }
+    Ok(())
+}
+
 /// A set used twice is built and asked once. Doing so per use would take 2^30
 /// steps here.
 #[test]

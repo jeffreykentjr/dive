@@ -757,7 +757,9 @@ comparison. Some heterogeneous set literals still refuse; see
 For example, with a configured model value `a`, `a \in {1,a}` is `TRUE` by
 reflexivity: the default finishes with two states, while TLC hits a
 typed-model comparison error before reaching that element and exits 75 after
-one state (`ModelBadPrefix`). Ten comparison models in
+one state (`ModelBadPrefix`). A union is read the same way:
+`{1} \in SUBSET {1, 2} \cup {T_a}` is `TRUE` although TLC cannot compare `{1}`
+with the typed model value `T_a`. Ten comparison models in
 `conformance/corpus/comparison-receiver-primary/` compare a tuple with a
 record of the same size, or nested integer and Boolean tuples: dive stops
 with `unspecified-value` where TLC stops with a fingerprint error, at the same

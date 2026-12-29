@@ -600,8 +600,17 @@ impl Machine {
                 let decides = *op == SetOp::Cup;
                 let mut open = Open::default();
                 let left = |m: &mut Self| m.member_of_built(code, x, a, asked);
-                if self.kleene_try(&mut open, left)? == Some(decides) {
-                    return Ok(decides);
+                match self.kleene_try(&mut open, left) {
+                    Err(e) if decides && crate::eq3::is_typed(&e) => {
+                        return if self.member_of_built(code, x, b, asked)? {
+                            Ok(true)
+                        } else {
+                            Err(e)
+                        };
+                    }
+                    Err(e) => return Err(e),
+                    Ok(Some(held)) if held == decides => return Ok(decides),
+                    Ok(_) => {}
                 }
                 let right = |m: &mut Self| {
                     m.member_of_built(code, x, b, asked)

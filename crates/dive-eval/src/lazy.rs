@@ -412,7 +412,8 @@ impl DeferredSet for SetOp {
                 DeferredKind::Cup | DeferredKind::Cap | DeferredKind::Diff
             )
         {
-            return Some(self.kleene_member(elem).map_err(to_value_error));
+            let answer = self.kleene_member(elem);
+            return Some(crate::tla_cmp::beside_typed(self, elem, answer).map_err(to_value_error));
         }
         Some(match self.kind {
             DeferredKind::Cup => tlc::member(elem, &self.a, ctx).and_then(|m| {

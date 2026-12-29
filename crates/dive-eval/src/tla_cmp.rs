@@ -637,7 +637,11 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
             Ok(structural_member(core, elem, set)?)
         }
         SetKind::Subset => {
-            if matches!(elem, Value::Model(_)) {
+            if let Value::Model(m) = elem {
+                // An untyped model value is unequal to every set.
+                if m.mv_type().is_none() {
+                    return Ok(false);
+                }
                 return Ok(tlc::member(elem, set, core.ctx)?);
             }
             if class(elem) != Class::Set {
@@ -1004,7 +1008,50 @@ fn set_op_member(core: &Core, elem: &Value, set: &dive_value::Set) -> Option<Res
             _ => combine(a, b.map(|n| !n), false),
         }
     })();
-    Some(answer)
+    Some(beside_typed(op, elem, answer))
+}
+
+/// The `answer` of `elem \in A \cup B`, `A \cap B` or `A \ B`, except where it
+/// is the error of a typed model value that does not count (D-062): a union
+/// holds `elem` when an operand does, as `{1} \in SUBSET {1} \cup {A_x}`, and a
+/// typed model value is in no empty set. Core lists a small set first.
+pub(crate) fn beside_typed(
+    op: &crate::lazy::SetOp,
+    elem: &Value,
+    answer: Result<bool>,
+) -> Result<bool> {
+    use dive_value::DeferredKind as K;
+    let Err(error) = &answer else {
+        return answer;
+    };
+    let typed = matches!(elem, Value::Model(m) if m.mv_type().is_some());
+    if op.kind == K::Cup {
+        let counts = !typed && !error.message().contains("typed model value");
+        let holds = |s: &Value| matches!(member(&op.core, elem, s), Ok(true));
+        return if !counts && (holds(&op.a) || holds(&op.b)) {
+            Ok(true)
+        } else {
+            answer
+        };
+    }
+    // No element of the small set `from` is left when each is in `other`, or not.
+    let none_left = |from: &Value, other: &Value, held: bool| {
+        let Value::Set(set) = from else { return false };
+        set.enumeration_bound(op.core.ctx)
+            .is_some_and(|n| n <= 1 << 12)
+            && op.core.explore_unsized(set).is_ok_and(|elems| {
+                let mut elems = elems.iter();
+                elems.all(|x| matches!(member(&op.core, x, other), Ok(is) if is == held))
+            })
+    };
+    let empty = match op.kind {
+        K::Cap => none_left(&op.a, &op.b, false) || none_left(&op.b, &op.a, false),
+        _ => none_left(&op.a, &op.b, true),
+    };
+    if typed && empty {
+        return Ok(false);
+    }
+    answer
 }
 
 /// Inside a concrete record, values of different scalar kinds are unequal.
