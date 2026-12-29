@@ -342,6 +342,13 @@ Paired == Cardinality(Few \cup {<<"a">>}) > 1
 Mixed == Cardinality((1..300000) \cup {<<1>>}) > 1
 Same == ((1..300000) \cup {<<1>>}) = ((1..300000) \cup {<<1>>})
 Differ == ((1..30000) \cup {<<1>>}) = ((1..30000) \cup {<<2>>})
+Meet == Cardinality((Nat \ {1}) \cap (1..100000)) = 99999
+Less == Cardinality((1..100000) \ {1}) = 99999
+Kept == Cardinality({2 * i : i \in 1..100000} \cap (1..100000)) = 50000
+Shared == Cardinality([1..2 -> 1..400] \cap [1..2 -> 2..500]) = 159201
+Dropped == Cardinality([1..2 -> 1..400] \ {<<1, 1>>}) = 159999
+Readings == ((1..1000) \cap {"a"}) = {}
+Within == {i + 1 : i \in 1..100000} \subseteq 1..200000
 ====
 "#;
     let analysis = dive_sema::analyze_source("Steps.tla", source, &dive_sema::Options::default());
@@ -361,16 +368,25 @@ Differ == ((1..30000) \cup {<<1>>}) = ((1..30000) \cup {<<2>>})
         ("Joined", parts, 125),
         ("Filtered", 0, 200),
         ("Paired", 0, 100),
-        ("Mixed", 0, 1000),
+        ("Mixed", 0, 11_000),
         ("Same", 0, 500),
-        ("Differ", 0, 200),
+        ("Differ", 0, 11_850),
+        ("Meet", 0, 90),
+        ("Less", 0, 90),
+        ("Kept", 0, 180),
+        ("Shared", 0, 160),
+        ("Dropped", 0, 160),
+        ("Within", 0, 180),
+        ("Readings", 0, 4),
     ] {
         let (value, polls) = polls(name);
-        // `Paired` has too many readings to be decided, and TLA+ leaves
-        // `Differ` open.
+        // `Paired` and `Readings` have too many readings to be decided, and
+        // TLA+ leaves `Differ` open.
         assert!(
-            value.map_or(matches!(name, "Paired" | "Differ"), |value| value
-                == Value::TRUE),
+            value.map_or(
+                matches!(name, "Paired" | "Differ" | "Readings"),
+                |value| value == Value::TRUE
+            ),
             "{name}"
         );
         assert!(
@@ -379,10 +395,13 @@ Differ == ((1..30000) \cup {<<1>>}) = ((1..30000) \cup {<<2>>})
         );
         // The evaluator polls at every 1024th step of its thread, so that a
         // second evaluation of a mixed set may end a poll or two earlier.
-        let last = if matches!(name, "Mixed" | "Same" | "Differ") {
-            polls - 2
-        } else {
+        let last = if matches!(
+            name,
+            "Listed" | "Joined" | "Filtered" | "Paired" | "Readings"
+        ) {
             polls
+        } else {
+            polls - 2
         };
         for at in [1, polls / 3, polls / 2, last - 1, last] {
             let ev = fresh();

@@ -1327,3 +1327,31 @@ fn sets_of_mixed_kinds_are_compared_in_time() {
         assert_eq!(e.kind(), crate::ErrorKind::Stop, "{allow} of {polls}");
     }
 }
+
+/// A stop, or a set over the memory limit, under one reading of an open
+/// equality ends the evaluation: it is not that reading's result.
+#[test]
+fn a_stop_under_one_reading_ends_the_evaluation() {
+    let mut plans = Plans::new(1);
+    let one = plans.int(1);
+    let pair = plans.push(Node::Tuple(vec![one].into()));
+    let same = plans.push(Node::Eq(one, pair));
+    let mut m = machine(false, None);
+    let open = m.eval(&plans.code, same).unwrap_err();
+    assert!(crate::eq3::is_open(&open), "{open:?}");
+    for end in [Error::stop(), Error::no_room()] {
+        let settled = m.settle_jointly(
+            open.clone(),
+            |m| {
+                if m.eval(&plans.code, same)? == Handle::TRUE {
+                    Err(end.clone())
+                } else {
+                    Ok(Handle::TRUE)
+                }
+            },
+            |_, _| String::new(),
+        );
+        let e = settled.unwrap_err();
+        assert_eq!((e.kind(), e.is_no_room()), (end.kind(), end.is_no_room()));
+    }
+}

@@ -194,10 +194,16 @@ impl Core {
         // Infallible value equality/order/hash can force a deferred provider.
         // Those existing quiet units cannot transport interruption; do not
         // invoke the host there or let a transient error poison cached truth.
-        if due && !dive_value::quiet_operation_active() {
-            self.host.check_control()
-        } else {
+        if due { self.stop_point() } else { Ok(()) }
+    }
+
+    /// Asks the host now whether the run is to stop, after work that no
+    /// counter saw. Quiet value operations cannot carry a stop.
+    pub(crate) fn stop_point(&self) -> Result<()> {
+        if dive_value::quiet_operation_active() {
             Ok(())
+        } else {
+            self.host.check_control()
         }
     }
 
