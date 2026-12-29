@@ -2486,7 +2486,10 @@ its own that applies `ENABLED` to the parameter is part of that action, so its
 `v'` is the same variable. TLC evaluates the argument in the context it was
 passed in, which still maps `v` to `x`, and treats the two as unrelated
 (#2535). `Renamed` and `SameName` in `instance-enabled-argument` differ only
-in the renaming, and TLC's answers differ.
+in the renaming, and TLC's answers differ. The same happens when the module
+passes its variable and the operator primes it, as in `Both(v)` with
+`Both(p) == ENABLED (p' = 0 /\ v' = 1)` (#2723): `RenamedNamed` and
+`SameNameNamed`.
 
 TLC also keeps the value of a captured `v'`, in a `LET` value or an argument,
 from the first value it tries for `v'` in such an instance, because its cache
