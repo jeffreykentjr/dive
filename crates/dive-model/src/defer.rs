@@ -34,7 +34,8 @@ pub(crate) struct Deferral {
     pub skip: HashSet<DefId>,
     /// Those a configured role reaches, which the core evaluates; the
     /// others are evaluated by no one, which is unobservable, since TLC
-    /// swallows the failure of a pure startup evaluation.
+    /// swallows the failure of a pure startup evaluation. Empty for
+    /// [`Mode::FirstUse`], where the core evaluates none.
     pub evaluate: HashSet<DefId>,
     /// The leading pure `ASSUME`s of the root module, in order, which the
     /// core evaluates before the dive-eval evaluator checks the others.
@@ -49,6 +50,9 @@ pub(crate) enum Mode {
     UnusedOnly,
     /// Omit only total direct permutation constructors in finite trace replay.
     UnusedPermutations,
+    /// Leave pure values to the first use, whose result dive-eval keeps
+    /// ([`dive_eval::Evaluator::keeps_first_value`]).
+    FirstUse,
 }
 
 pub(crate) fn candidates(b: &Binder<'_>, mode: Mode) -> Option<Deferral> {
@@ -107,6 +111,17 @@ fn role_names(cfg: &dive_config::ModelConfig) -> impl Iterator<Item = &dive_conf
         .chain(cfg.action_constraints.iter())
 }
 
+/// Whether the configuration names `name` as an invariant or a constraint and
+/// in no part of the behavior or a property.
+fn only_a_predicate(cfg: &dive_config::ModelConfig, name: &str) -> bool {
+    !cfg.init
+        .iter()
+        .chain(cfg.next.iter())
+        .chain(cfg.specification.iter())
+        .chain(cfg.properties.iter())
+        .any(|n| n.text == name)
+}
+
 fn evaluator_names(cfg: &dive_config::ModelConfig) -> impl Iterator<Item = &dive_config::Name> {
     cfg.view
         .iter()
@@ -122,9 +137,18 @@ fn reachable_candidates(b: &Binder<'_>, mode: Mode) -> Deferral {
     let cfg = b.cfg;
     let mut named: HashSet<DefId> = HashSet::new();
     let mut roles = Vec::new();
+    let mut predicates = Vec::new();
     let mut evaluator_roots = Vec::new();
     for n in role_names(cfg) {
-        resolve(b, &n.text, &mut roles, &mut named);
+        // The binder looks at the start-up value of an invariant or a
+        // constraint, and at nothing inside it.
+        let predicate = mode == Mode::FirstUse && only_a_predicate(cfg, &n.text);
+        let roots = if predicate {
+            &mut predicates
+        } else {
+            &mut roles
+        };
+        resolve(b, &n.text, roots, &mut named);
     }
     for n in evaluator_names(cfg).chain(cfg.symmetry.iter()) {
         resolve(b, &n.text, &mut evaluator_roots, &mut named);
@@ -166,7 +190,7 @@ fn reachable_candidates(b: &Binder<'_>, mode: Mode) -> Deferral {
         }
     }
     let by_evaluator = Walk::run(b, &evaluator_roots, false, false);
-    let by_roles = Walk::run(b, &roles, true, false);
+    let by_roles = Walk::run(b, &roles, true, false).visit(b, &predicates, false, false);
     let by_assumptions = Walk::run(b, &assumptions, false, false);
     // What the binder evaluates at start-up must not reach a deferred
     // definition: the dive-eval evaluator would evaluate it lazily there,
@@ -178,7 +202,11 @@ fn reachable_candidates(b: &Binder<'_>, mode: Mode) -> Deferral {
         .copied()
         .filter(|d| {
             !by_roles.position.contains(d)
-                && (mode == Mode::Core || !by_roles.value.contains(d))
+                && match mode {
+                    Mode::Core => true,
+                    Mode::FirstUse => b.ev().keeps_first_value(*d),
+                    Mode::UnusedOnly | Mode::UnusedPermutations => !by_roles.value.contains(d),
+                }
                 && !by_evaluator.value.contains(d)
                 && !by_evaluator.position.contains(d)
                 && !named.contains(d)
@@ -201,6 +229,7 @@ fn reachable_candidates(b: &Binder<'_>, mode: Mode) -> Deferral {
             let evaluate = deferred
                 .iter()
                 .copied()
+                .filter(|_| mode != Mode::FirstUse)
                 .filter(|d| by_roles.value.contains(d) || by_assumptions.value.contains(d))
                 .collect();
             return Deferral {
