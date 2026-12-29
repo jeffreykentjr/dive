@@ -1043,6 +1043,8 @@ like the one kept: the data the `VIEW` drops is treated as unknown, and
 
 - no action, constraint or temporal formula decides anything on it (it may be
   copied, compared with itself and computed with);
+- the `v` of a temporal `<<A>>_v` has a value in every state of the class, also
+  where `A` is false;
 - each step leads to the same class, and agrees with that class's kept state
   outside the dropped data;
 - every initial state agrees with its class's kept state the same way.
@@ -1069,7 +1071,9 @@ counterexample. TLC checks such a `VIEW`'s kept states and can miss or invent
 a violation ([D-058](../tlc-differences.md#d-058-liveness-under-a-view-that-merges-states-that-behave-differently)).
 When the full state space does not finish within the run's budget or its
 state bound (`--max-states`, or 1,000,000 distinct states), the check is
-refused by name, with the reason the proof failed and the bound.
+refused by name, with the reason the proof failed and the bound. When it is
+refused there for another reason, such as a `v` without a value, the message
+gives that reason after `without the VIEW:`.
 
 A violation found on the classes is reported with a counterexample whose loop
 closes on the `VIEW`: the last state steps to a state with the `VIEW` of the

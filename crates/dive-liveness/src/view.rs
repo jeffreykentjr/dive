@@ -563,22 +563,22 @@ impl Certifier<'_> {
                         atom.pred.expr,
                     )
                 };
-                let same = (|| {
-                    let a = self.session.eval(scope, sub, m, None)?;
-                    let b = self.session.eval(scope, sub, t, None)?;
-                    self.session.equal_state(&a, &b)?.ok_or(Fail::Undecided {
-                        expr: sub,
-                        what: "a step's subscript",
-                    })
-                })();
-                match same {
-                    Ok(true) => false,
-                    Ok(false) => action()?,
-                    // The subscript may read data the VIEW drops. An action
-                    // that is false whatever that data is decides the step.
-                    Err(fail @ (Fail::Undecided { .. } | Fail::Unsupported { .. })) => {
+                // Both values must exist, whatever the data the VIEW drops is:
+                // TLC reads them first on the full state space.
+                let a = self.session.eval(scope, sub, m, None)?;
+                let b = self.session.eval(scope, sub, t, None)?;
+                match self.session.equal_state(&a, &b) {
+                    Ok(Some(true)) => false,
+                    Ok(Some(false)) => action()?,
+                    // Only whether they are equal is open. An action that is
+                    // false whatever the dropped data is decides the step.
+                    open @ (Ok(None) | Err(Fail::Undecided { .. } | Fail::Unsupported { .. })) => {
                         if !matches!(action(), Ok(false)) {
-                            return Err(fail);
+                            open?;
+                            return Err(Fail::Undecided {
+                                expr: sub,
+                                what: "a step's subscript",
+                            });
                         }
                         false
                     }

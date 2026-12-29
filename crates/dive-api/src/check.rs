@@ -947,11 +947,14 @@ fn check_file_on_stack(
                 && let Verdict::Unsupported { feature } = &mut refused.verdict
             {
                 use std::fmt::Write as _;
-                let _ = write!(
-                    feature,
-                    "; the concrete graph did not finish within the run's budget or {} states",
-                    capped.max_states.unwrap_or(VIEW_FALLBACK_STATES)
-                );
+                let _ = match refusal(&fallback) {
+                    Some(reason) => write!(feature, "; without the VIEW: {reason}"),
+                    None => write!(
+                        feature,
+                        "; the concrete graph did not finish within the run's budget or {} states",
+                        capped.max_states.unwrap_or(VIEW_FALLBACK_STATES)
+                    ),
+                };
             }
         }
         report.core = Some(Box::new(run));
@@ -1314,6 +1317,20 @@ fn decided(outcome: &crate::core_engine::CoreOutcome) -> bool {
         crate::core_engine::CoreOutcome::Checked(result) => result.verdict.is_verdict(),
         crate::core_engine::CoreOutcome::Temporal(report) => report.decided(),
         crate::core_engine::CoreOutcome::TemporalFailure(_) => false,
+    }
+}
+
+/// Why a core run refused the model, not that it stopped at a limit.
+fn refusal(outcome: &crate::core_engine::CoreOutcome) -> Option<String> {
+    match outcome {
+        crate::core_engine::CoreOutcome::Checked(result) => match &result.verdict {
+            Verdict::Unsupported { feature } => Some(feature.clone()),
+            _ => None,
+        },
+        crate::core_engine::CoreOutcome::Temporal(_) => None,
+        crate::core_engine::CoreOutcome::TemporalFailure(failure) => {
+            (temporal_failure_kind(failure) == "unsupported").then(|| failure.to_string())
+        }
     }
 }
 
