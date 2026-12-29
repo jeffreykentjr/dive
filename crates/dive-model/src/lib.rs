@@ -643,8 +643,16 @@ fn bind_replay_in(
     // A private replay still evaluates every configured role, assumption
     // and observable startup operation. Controlled and concrete simulation
     // replays retain their own startup/evaluator-control lifecycle.
-    let defer = (fallible_errors && !concrete && control.is_none())
-        .then_some(defer::Mode::UnusedPermutations);
+    let defer = if concrete {
+        None
+    } else if control.is_some() && opts.eval.comparisons == dive_eval::Comparisons::Tla {
+        // The replay of a word may need no value of a constant definition
+        // that takes long to evaluate. A failed start-up evaluation leaves a
+        // definition to its uses in any case, so no error changes its place.
+        Some(defer::Mode::FirstUse)
+    } else {
+        (fallible_errors && control.is_none()).then_some(defer::Mode::UnusedPermutations)
+    };
     bind_in_deferring(
         ir,
         cfg,

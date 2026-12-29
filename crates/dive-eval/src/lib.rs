@@ -895,6 +895,13 @@ impl Evaluator {
         self.core.redirect(def)
     }
 
+    /// Whether the first use of `def` that succeeds keeps its value for the
+    /// later ones, so that leaving out [`Self::precompute`] repeats no work.
+    #[must_use]
+    pub fn keeps_first_value(&self, def: DefId) -> bool {
+        self.core.cacheable(def)
+    }
+
     /// Whether the configuration assigns `def` a value (`Op = v`).
     #[must_use]
     pub fn is_value_override(&self, def: DefId) -> bool {
