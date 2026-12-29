@@ -57,6 +57,7 @@ pub(super) fn find(
         Target::Deadlock => {
             let mut enabled = false;
             program.successors(row, |_| enabled = true);
+            enabled |= rejected(program, checks, row).next().is_some();
             (program.admits(row) && !enabled).then_some(0)
         }
     };
@@ -67,7 +68,19 @@ pub(super) fn find(
         })
     };
     let step: Option<&Breaks<'_>> = (target == Target::Step).then_some(&breaks);
-    search(program, &checks.permutations, depth, &shows, step, limits)
+    // An invariant is checked on a row that only a rejected step reaches. A
+    // deadlock is not: the search does not expand that row.
+    let past = target == Target::Invariant;
+    search(program, checks, depth, &shows, step, past, limits)
+}
+
+/// The successors of `row` by the steps an `ACTION_CONSTRAINT` rejects.
+fn rejected(program: &Program, checks: &Checks, row: u64) -> impl Iterator<Item = u64> {
+    let word = program.word;
+    checks
+        .excluded
+        .iter()
+        .filter_map(move |action| action.successor(row, word))
 }
 
 /// A step from a row that breaks an action property: the row it leads to and
@@ -125,31 +138,33 @@ pub fn witness(
     property: usize,
     limits: &Limits,
 ) -> Result<Vec<u64>, Error> {
-    with_permutations(program, &[], depth, property, limits)
+    with_checks(program, &Checks::default(), depth, property, limits)
 }
 
 /// Use the same orbit identity as the search. Retain each original
 /// predecessor so a trace never jumps between equivalent states.
-pub(super) fn with_permutations(
+pub(super) fn with_checks(
     program: &Program,
-    permutations: &[Action],
+    checks: &Checks,
     depth: usize,
     property: usize,
     limits: &Limits,
 ) -> Result<Vec<u64>, Error> {
     let shows = |row| (program.failed_property(row) == Some(property)).then_some(property);
-    let (rows, _) = search(program, permutations, depth, &shows, None, limits)?;
+    let (rows, _) = search(program, checks, depth, &shows, None, true, limits)?;
     Ok(rows)
 }
 
 /// The first path of `depth` rows whose last one `shows` a finding, or whose
-/// last step is one that `step` gives.
+/// last step is one that `step` gives. With `past` the last step can be one an
+/// `ACTION_CONSTRAINT` rejects.
 fn search(
     program: &Program,
-    permutations: &[Action],
+    checks: &Checks,
     depth: usize,
     shows: &dyn Fn(u64) -> Option<usize>,
     step: Option<&Breaks<'_>>,
+    past: bool,
     limits: &Limits,
 ) -> Result<(Vec<u64>, usize), Error> {
     // The pass visits no row the search did not, so the search's row limit
@@ -161,7 +176,7 @@ fn search(
         limits.check()?;
         let mut visit = Visit {
             program,
-            permutations,
+            permutations: &checks.permutations,
             seen: &seen,
             nodes: &mut nodes,
             terminal: layer == depth,
@@ -197,6 +212,11 @@ fn search(
                     }
                 });
                 failure?;
+                if past && layer == depth {
+                    for next in rejected(program, checks, row) {
+                        push(&mut successors, (next, parent))?;
+                    }
+                }
                 found = visit.layer(successors.drain(..))?;
                 if found.is_some() {
                     break;

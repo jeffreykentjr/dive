@@ -75,6 +75,8 @@ are in git history.
 - The symbolic strategies read the set that a constant definition denotes once per model, such as the sorted sequences over a constant alphabet.
 - The symbolic strategies evaluate quantifiers with more than 100,000 bindings, within the same counted budget. They refused them with `quantifier exceeds 100000 bindings`. See the [limits](docs/user/symbolic.md#limits).
 - The symbolic strategies infer layout fields with more than 256 alternatives, within the same counted budget. They refused them with `inferred layout exceeds 256 alternatives at one field`. See the [limits](docs/user/symbolic.md#limits).
+- `--strategy compiled` applies `ACTION_CONSTRAINT`, with invariants, deadlock, action properties and temporal properties.
+- The symbolic strategies accept a constant bound to a definition, such as `Peers <- peers`, when the configuration also replaces a state-level definition that `peers` does not read, such as `Init <- MCInit`.
 - `--strategy symbolic` could report that a temporal property holds when no type invariant declares the layout and a fairness action takes a variable to a value that no reached state has. Such a step no longer counts as taken.
 - `dive validate-trace` and the symbolic strategies replay a violation that depends on `IsFiniteSet` of a product, a function set, a union or a difference built from a literal such as `{0, TRUE}`, whose elements TLA+ does not compare. Such a finding ended with exit 4 and no trace.
 - The symbolic strategies evaluate `ENABLED` in `Init` in the initial state being built. A test after an assignment, as in `ENABLED (x' = 1 /\ x = 1)`, read the successor's value, so `--strategy symbolic` and `compiled` admitted initial states that TLC rejects.

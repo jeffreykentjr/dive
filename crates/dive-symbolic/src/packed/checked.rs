@@ -50,6 +50,9 @@ pub(super) struct Checks {
     pub(super) unbroken: Vec<Property>,
     /// The steps that break an action property, with its position.
     pub(super) breaking: Vec<(usize, Action)>,
+    /// The steps an `ACTION_CONSTRAINT` rejects. TLC counts them and checks
+    /// the invariants of their successors, and does not go on from there.
+    pub(super) excluded: Vec<Action>,
 }
 
 /// A packed program that checks partial operators as it searches. The
@@ -136,9 +139,9 @@ impl CheckedProgram {
         property: usize,
         limits: &Limits,
     ) -> Result<Vec<u64>, Error> {
-        witness::with_permutations(
+        witness::with_checks(
             &self.weighted.program,
-            &self.checks.permutations,
+            &self.checks,
             depth,
             property,
             limits,

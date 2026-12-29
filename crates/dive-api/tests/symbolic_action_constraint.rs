@@ -1,4 +1,4 @@
-//! `ACTION_CONSTRAINT` in the exhaustive symbolic search and `symbolic-path`
+//! `ACTION_CONSTRAINT` in the exhaustive symbolic search, `compiled` and `symbolic-path`
 //! (#2071), against the
 //! pinned TLC's goldens.
 
@@ -11,7 +11,7 @@
 
 use std::path::{Path, PathBuf};
 
-use dive_api::symbolic::{self, CheckRequest, Json, Outcome, PathReceipt, Row, Status, Strategy};
+use dive_api::symbolic::{self, CheckRequest, Json, Outcome, PathReceipt, Row, Strategy};
 
 fn repository(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -34,6 +34,11 @@ fn request(model: &str, strategy: Strategy) -> CheckRequest {
 /// from being a deadlock, and a counterexample takes it only last.
 #[test]
 fn action_constraints_agree_with_tlc() {
+    agrees_with_tlc(&Strategy::Symbolic);
+    agrees_with_tlc(&Strategy::compiled(1));
+}
+
+fn agrees_with_tlc(strategy: &Strategy) {
     for model in [
         "ActionCounts",
         "ActionWitness",
@@ -49,7 +54,7 @@ fn action_constraints_agree_with_tlc() {
         let expected = &golden["result"];
         let count = |name: &str| Json::from(expected["counts"][name].as_u64().unwrap());
         let mut rows: Vec<Row> = Vec::new();
-        symbolic::check(&request(model, Strategy::Symbolic), &mut |row| {
+        symbolic::check(&request(model, strategy.clone()), &mut |row| {
             rows.push(row.clone());
         })
         .unwrap();
@@ -84,24 +89,18 @@ fn action_constraints_agree_with_tlc() {
     }
 }
 
-/// The other strategies do not apply it, so they refuse it and `auto` hands
-/// the model to Core.
+/// `auto` hands the model to Core.
 #[test]
-fn other_strategies_leave_action_constraints_to_core() {
-    for strategy in [Strategy::auto(1), Strategy::compiled(1)] {
-        let mut rows: Vec<Row> = Vec::new();
-        let outcome = symbolic::check(&request("ActionCounts", strategy), &mut |row| {
-            rows.push(row.clone());
-        })
-        .unwrap();
-        assert!(
-            matches!(
-                outcome,
-                Outcome::UseCore { .. } | Outcome::Done(Status::Unsupported)
-            ),
-            "{outcome:?} {rows:?}"
-        );
-    }
+fn auto_leaves_action_constraints_to_core() {
+    let mut rows: Vec<Row> = Vec::new();
+    let outcome = symbolic::check(&request("ActionCounts", Strategy::auto(1)), &mut |row| {
+        rows.push(row.clone());
+    })
+    .unwrap();
+    assert!(
+        matches!(outcome, Outcome::UseCore { .. }),
+        "{outcome:?} {rows:?}"
+    );
 }
 
 fn path(model: &str, bound: u32, k_induction: Option<u32>) -> Row {

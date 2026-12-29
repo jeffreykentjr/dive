@@ -196,7 +196,6 @@ fn each_form_holds_and_fails_as_in_tlc() {
                 "Refused/RefusedSymmetry",
                 "admits safety invariants and deadlock only",
             ),
-            ("Refused/RefusedActionConstraint", "ACTION_CONSTRAINT"),
             ("Refused/RefusedView", "temporal or implied obligations"),
         ],
     );
@@ -205,10 +204,7 @@ fn each_form_holds_and_fails_as_in_tlc() {
 #[test]
 fn the_symbolic_searchs_models_agree_with_tlc() {
     agrees("symbolic-temporal", &[("PartialAtom/PartialAtom", "")]);
-    agrees(
-        "symbolic-refinement",
-        &[("RefineRejectedStep/RefineRejectedStep", "ACTION_CONSTRAINT")],
-    );
+    agrees("symbolic-refinement", &[]);
 }
 
 #[test]
@@ -221,6 +217,15 @@ fn an_instance_that_binds_a_function_of_a_bound_name_agrees_with_tlc() {
 fn fairness_on_an_action_that_leaves_a_variable_unassigned_agrees_with_tlc() {
     agrees("symbolic-partial-fairness", &[]);
     agrees_with(&Strategy::Symbolic, "symbolic-partial-fairness", &[]);
+}
+
+/// A rejected step has a successor whose invariants count, and is no step of
+/// a behavior.
+#[test]
+fn an_action_constraint_with_properties_agrees_with_tlc() {
+    for strategy in [Strategy::compiled(1), Strategy::Symbolic] {
+        agrees_with(&strategy, "symbolic-action-constraint", &[]);
+    }
 }
 
 /// The word of a finite refutation ends the check with exit 12, and its

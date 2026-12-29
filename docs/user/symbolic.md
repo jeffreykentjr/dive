@@ -30,8 +30,10 @@ action and temporal properties. Expressions outside the
 supported fragment are refused by name
 ([what is refused](#what-is-refused-by-name)). For those, run `dive check`
 without `--strategy`. `--strategy symbolic` also applies `ACTION_CONSTRAINT`, as TLC does, when it
-searches one revision exhaustively, and so does `--strategy symbolic-path`; the
-other strategies refuse it, and `auto` runs Core.
+searches one revision exhaustively, and so do `--strategy compiled` and
+`--strategy symbolic-path`; the other strategies refuse it, and `auto` runs
+Core. A temporal property is then checked on the steps the constraint admits,
+while `ENABLED` and fairness still see the others.
 
 When using the `dive-symbolic` Rust API directly, a `Session` searches
 a revision from `Init` if either that revision or its predecessor has
@@ -1902,7 +1904,7 @@ feature:
   queries a `VIEW` that is more than state variables and literals in tuples and
   records after applying configuration redirects and value assignments,
   `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one
-  revision or a `symbolic-path` check, both without symmetry, action properties
+  revision, a `compiled` check or a `symbolic-path` check, all without symmetry, action properties
   outside those checks, a `PROPERTY` that is a state predicate without `[]`,
   and expressions outside the supported fragment;
 - a behavior with no initial predicate. Configurations asking only for
