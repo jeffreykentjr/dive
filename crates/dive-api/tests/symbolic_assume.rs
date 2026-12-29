@@ -9,7 +9,7 @@ use serde_json::Value;
 type Checked = Result<(), Box<dyn std::error::Error>>;
 
 const MACHINES: &str = r#"---- MODULE Machines ----
-EXTENDS Naturals
+EXTENDS Naturals, FiniteSets
 CONSTANTS Ids, Limit
 ASSUME ASSUMPTION
 VARIABLE mode
@@ -72,6 +72,33 @@ fn a_false_or_unevaluable_assumption_is_an_assumption_failure() -> Checked {
             let (status, row) = run(&format!("{case}-{name}"), assumption, strategy)?;
             assert_eq!(status, Status::Violation, "{name} {case}: {row}");
             assert_eq!(row["verdict"], "assumption-failure", "{name} {case}: {row}");
+        }
+    }
+    Ok(())
+}
+
+/// A limit of dive decides nothing about the assumption, so it is no
+/// violation: a set too large for the memory limit stops the check, and
+/// one with more elements than dive ever lists is a refusal.
+#[test]
+fn an_assumption_over_a_limit_of_dive_is_no_violation() -> Checked {
+    for (case, range, ended, verdict, reason) in [
+        ("memory", "1..9", Status::Stopped, "stopped", "memory limit"),
+        (
+            "elements",
+            "1..99",
+            Status::Unsupported,
+            "unsupported",
+            "enumeration limit",
+        ),
+    ] {
+        let assumption = format!("Cardinality([1..9 -> {range}] \\cup {{<<1>>}}) > 0");
+        for (name, strategy) in strategies() {
+            let (status, row) = run(&format!("{case}-{name}"), &assumption, strategy)?;
+            assert_eq!(status, ended, "{name} {case}: {row}");
+            assert_eq!(row["verdict"], verdict, "{name} {case}: {row}");
+            let text = row["reason"].as_str().unwrap_or_default();
+            assert!(text.contains(reason), "{name} {case}: {row}");
         }
     }
     Ok(())

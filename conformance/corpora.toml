@@ -1383,6 +1383,14 @@ path = "conformance/corpus/startup-large-set"
 license = "MIT"
 layout = "examples-manifest"
 
+# Questions about a set too large to build: those TLC answers from the set's
+# expression, and one it stops on (#2272, D-082).
+[[corpus]]
+id = "large-set-questions"
+path = "conformance/corpus/large-set-questions"
+license = "MIT"
+layout = "examples-manifest"
+
 # A module-scoped value on a definition a substitution also targets (#2270 review).
 [[corpus]]
 id = "scoped-value-target"

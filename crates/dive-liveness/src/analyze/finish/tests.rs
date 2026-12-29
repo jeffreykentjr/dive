@@ -194,6 +194,7 @@ fn analysis_failures_and_typed_stops_never_become_absence_of_acceptance() {
         observed: 11,
         elapsed_ms: 11,
         phase: dive_runtime::budget::Phase::Temporal,
+        set: None,
     };
     let mut safety = complete.safety_result().clone();
     safety.verdict = Verdict::Stopped(Box::new(stopped.clone()));

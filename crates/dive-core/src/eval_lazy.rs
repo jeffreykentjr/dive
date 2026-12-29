@@ -94,8 +94,11 @@ fn filters(set: &Rc<Built>, known: &mut HashMap<*const Built, bool>) -> bool {
 impl Machine {
     /// Membership of `x` in the lazy set `set`.
     pub(super) fn member_built(&mut self, code: &Code, x: Handle, set: P) -> Result<bool, Error> {
-        let built = self.build_lazy(code, set)?;
-        self.member_of(code, x, &built)
+        let built = self.build_lazy(code, set);
+        match built.and_then(|built| self.member_of(code, x, &built)) {
+            Err(e) if e.is_too_large() => self.member_large(code, x, set, e),
+            r => r,
+        }
     }
 
     /// The lazy set `set` with its operands evaluated.
@@ -631,7 +634,7 @@ impl Machine {
                 }
             }
             Built::Filter(node, domain) => {
-                if code.kept_filters.contains(node) {
+                if code.kept_filters.contains(node) || self.left_empty(code, *node) {
                     return Err(Error::unsupported(super::EMPTY_FILTER_REUSED));
                 }
                 let Some(Node::Filter { bind, pred, .. }) = code.nodes.get(*node as usize) else {

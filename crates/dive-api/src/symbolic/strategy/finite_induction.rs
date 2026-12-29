@@ -226,7 +226,7 @@ fn certify(
         return job.report(row, Status::Unsupported);
     }
     let result = match &request.verify_predicate {
-        Some(path) => match job.verify(path) {
+        Some(path) => match job.verify(path).map_err(budget::over_limit) {
             Err(error) if error.refusal_reason().is_some() => {
                 let reason = error.to_string();
                 let mut row = job.row();
@@ -236,7 +236,7 @@ fn certify(
             }
             other => other,
         },
-        None => job.producer(),
+        None => job.producer().map_err(budget::over_limit),
     };
     match result {
         Err(Error::Stopped(StopReason::Budget(reason))) => {

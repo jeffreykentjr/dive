@@ -95,6 +95,20 @@ fn remap_blocks(
     Ok(result)
 }
 
+/// The constants the plan's uses have built, with their copies.
+fn built_constants(
+    ex: &super::Explorer<'_>,
+    remap: &mut dive_core::store::compact::Remap,
+) -> Result<Vec<(Arc<dive_core::kept::Kept>, Handle)>, Error> {
+    let mut copies = Vec::new();
+    for constant in ex.plan.code.left.values() {
+        if let Some(value) = constant.built() {
+            copies.push((Arc::clone(constant), remap.copy(value, &|| !(ex.poll)())?));
+        }
+    }
+    Ok(copies)
+}
+
 fn collect(
     machines: &mut [Machine],
     ex: &mut super::Explorer<'_>,
@@ -149,6 +163,8 @@ fn collect(
         .as_mut()
         .map(|frontier| frontier.remap(&mut remap, ex.poll))
         .transpose()?;
+    // A constant a use has built since start-up is a root too.
+    let kept = built_constants(ex, &mut remap)?;
     let replacement = Arc::clone(remap.store());
     let after = replacement
         .memory_usage()
@@ -188,6 +204,9 @@ fn collect(
             replacement_frontier.adopt_independent_queues(old);
         }
         ex.frontier = Some(replacement_frontier);
+    }
+    for (constant, value) in kept {
+        constant.moved(value, &replacement);
     }
     *store = replacement;
     let usage = &mut ex.metrics.storage.reclamation;
@@ -251,6 +270,52 @@ mod tests {
                 "no startup or worker may retain the old payload owner"
             );
         }
+    }
+
+    /// A constant a use has built is read from the store that replaces its own.
+    #[test]
+    fn a_built_constant_moves_to_the_replacement_store() -> Result<(), Error> {
+        let mut store = Arc::new(Store::new(true));
+        let mut plan = crate::tests::frontier_plan(&store, false)?;
+        let mut heap = dive_core::Heap::new(Arc::clone(&store), true, false);
+        let range = heap.interval(3, 5);
+        let built = Arc::new(dive_core::kept::Kept::default());
+        built.moved(heap.intern_const(range)?, &store);
+        drop(heap);
+        plan.code.left.insert(0, Arc::clone(&built));
+        let shown = |store: &Arc<Store>| {
+            let value = built.value(store)?;
+            let heap = dive_core::Heap::new(Arc::clone(store), true, false);
+            Some((heap.kind(value), heap.view(value).data.to_vec()))
+        };
+        let before = shown(&store);
+        assert!(before.is_some());
+        let old = Arc::clone(&store);
+        let out = explore_owned(
+            &plan,
+            &mut store,
+            Config {
+                opts: dive_core::Opts::default(),
+                max_states: None,
+                max_depth: None,
+                workers: 1,
+                warn: true,
+                sample: None,
+            },
+            &|| false,
+            None,
+            &storage::Storage {
+                store_compact_bytes: Some(0),
+                ..storage::Storage::default()
+            },
+            None,
+            None,
+        );
+        assert_eq!(out.verdict, Verdict::Success);
+        assert!(out.metrics.storage.reclamation.collections >= 1);
+        assert_eq!(shown(&store), before);
+        assert_eq!(shown(&old), None);
+        Ok(())
     }
 
     #[test]

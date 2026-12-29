@@ -484,7 +484,12 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
     ) {
         Ok(model) => model,
         Err(crate::trace::LoadError::Stopped) => {
-            return stopped_while_loading(req, &config, &options, &mut run_budget);
+            return stopped_while_loading(req, &config, &options, &mut run_budget, None);
+        }
+        Err(crate::trace::LoadError::Api(crate::ApiError::Unsupported { feature }))
+            if dive_value::refused_for_memory(&feature) =>
+        {
+            return stopped_while_loading(req, &config, &options, &mut run_budget, Some(&feature));
         }
         Err(crate::trace::LoadError::Api(error)) => return Err(error),
     };
@@ -998,6 +1003,7 @@ fn stopped_while_loading(
     config: &std::path::Path,
     options: &dive_sim::Options,
     budget: &mut crate::mode_budget::ModeBudget,
+    refusal: Option<&str>,
 ) -> Result<SimulateReport, crate::ApiError> {
     let mut exit = 3;
     let mut document = json!({
@@ -1005,7 +1011,7 @@ fn stopped_while_loading(
         "file": req.file.display().to_string(), "config": config.display().to_string(),
         "profile": if req.compat_tlc { if matches!(req.time_limit, crate::BudgetSetting::Explicit(_)) { "tlc+overrides" } else { "tlc" } } else { "dive" },
         "result": "unsupported", "termination": "unavailable", "exhaustive": false, "model_proved": false,
-        "message": null, "exit_code": exit, "violation_validated": false,
+        "message": refusal, "exit_code": exit, "violation_validated": false,
         "options": { "seed": options.seed, "seed_given": req.seed.is_some(),
             "java_time": req.java_time, "java_time_given": req.java_time.is_some(),
             "aril": options.aril, "aril_requested": req.aril,
@@ -1016,7 +1022,7 @@ fn stopped_while_loading(
         "statistics": { "scope": "unavailable", "generated": null, "traces_started": null },
         "traces": [],
     });
-    budget.finish(&mut document, &mut exit, true)?;
+    budget.finish(&mut document, &mut exit, refusal.is_none())?;
     Ok(SimulateReport {
         traces: Vec::new(),
         exit,

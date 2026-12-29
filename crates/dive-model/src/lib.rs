@@ -896,6 +896,7 @@ fn run(
         stateful_checking: None,
         deferred_constants: std::mem::take(&mut b.deferred),
         unevaluated_constants: std::collections::BTreeSet::new(),
+        oversized_constants: std::mem::take(&mut b.oversized),
         deferred_assumptions: b
             .defer
             .as_ref()

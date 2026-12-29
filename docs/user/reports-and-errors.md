@@ -397,7 +397,9 @@ failures may have only their enclosing context. Stage-wide failures have
 `span: null` and `location: null`. A report's own cause takes precedence over
 the catalog explanation. Budget exhaustion uses its resource-specific
 `stopped.hint`; raising a time or memory budget does not lift a named count
-limit or add a missing feature.
+limit or add a missing feature. When a set does not fit `--max-memory`, the
+message names the set, and `stopped.observed` is the memory in use without it,
+which is below the limit.
 
 ## Memory observations
 

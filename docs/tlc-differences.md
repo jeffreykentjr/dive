@@ -1153,7 +1153,7 @@ dive refuses by name where it cannot match TLC. These are the refusals.
 
 - **Extremely deep nesting** (`DIVE-S0040`). dive refuses expressions nested more than 256 levels deep, and syntax trees more than 2,048 levels high (for example a chain of thousands of `+`). SANY accepts these. No module in the corpus comes close.
 - **Very deeply nested values** (`DIVE-V0030`). dive refuses to print, to convert to JSON, or to compare, test for equality or test for membership with TLC's rules, a value nested more than 500 levels deep, such as `<<<<<<...>>>>>>`. Its own equality, ordering, hashing and fingerprints handle any depth, and so does dropping a value. TLC works recursively up to the limit of its JVM stack (`-Xss`). The limit keeps dive safe on a 2 MiB worker stack.
-- **Very large sets.** dive enumerates at most 2^31−1 elements of a set (`DIVE-V0020`). TLC's own limit is the same, from Java's `int` sizes. Larger sets that TLC handles without enumerating, such as `0..2147483646` in a state, are handled the same way in dive. When a model needs dive to enumerate a larger set, for example in an `ASSUME`, dive refuses by name in both profiles (`unsupported`, exit 3) and names the limit. A constant definition that reaches the limit at start-up is evaluated again where the checking path uses it, and there dive streams the set where it can. Where the pinned TLC reports its own error for the same overflow, such as the size of an interval beyond 32 bits, `--compat=tlc` reports TLC's error instead. TLC streams some of these sets element by element, for example a filter of `[1..5 -> 1..121]` in an `ASSUME`, and runs far longer.
+- **Very large sets.** dive enumerates at most 2^31−1 elements of a set, within the memory limit (`DIVE-V0020`). See also [D-082](#d-082-questions-about-sets-too-large-to-build). TLC's own limit is the same, from Java's `int` sizes. Larger sets that TLC handles without enumerating, such as `0..2147483646` in a state, are handled the same way in dive. When a model needs dive to enumerate a larger set, for example in an `ASSUME`, dive refuses by name in both profiles (`unsupported`, exit 3) and names the limit. A constant definition that reaches the limit at start-up is evaluated again where the checking path uses it, and there dive streams the set where it can. Where the pinned TLC reports its own error for the same overflow, such as the size of an interval beyond 32 bits, `--compat=tlc` reports TLC's error instead. TLC streams some of these sets element by element, for example a filter of `[1..5 -> 1..121]` in an `ASSUME`, and runs far longer.
 - **Very deeply nested cfg sets** (`DIVE-C0030`). dive refuses a constant value in a `.cfg` file whose sets are nested more than 1,024 deep. TLC reads them recursively, and stops with a stack overflow at a depth that depends on its `-Xss` setting. No cfg file in the corpus comes close.
 - **PlusCal re-translation during analysis.** When a module contains both a PlusCal
   algorithm and its translation markers, SANY re-translates the algorithm to check it
@@ -3110,6 +3110,41 @@ error, because a `SPECIFICATION` has no statement for the other predicate to
 keep. Where that `SPECIFICATION` assumes fairness and the configuration has a
 `PROPERTY`, dive refuses the run as `unsupported`: the property would be
 checked without the fairness. TLC has no such options.
+
+## D-082 Questions about sets too large to build
+
+TLC stops with exit 75 (10 in an `ASSUME`) when it builds a set of more than
+1,000,000 elements (`-maxSetSize` changes the limit). It builds one for `Big # {}`,
+`Cardinality(Big)`, `\E f \in Big : P` and `CHOOSE f \in Big : P`, where
+`Big == {f \in [1..9 -> 1..9] : f[1] < 9}`.
+
+`dive check` builds a set of up to 2^24 elements, or of up to 2^28 numbers or
+other scalars that a filter or a map keeps. When a set is larger than that, on
+any machine, it goes through the elements one at a time and keeps none. It may
+answer from part of the set only after 1,000,000 elements, where TLC has
+already stopped: `Big # {}` needs no more than that. `Cardinality(Big)` needs
+all of them and can take minutes. dive does not evaluate `P` on the elements it
+did not need, so it does not report an error `P` would raise there. An error
+within the first 1,000,000 elements, or anywhere in a smaller set, is reported
+as TLC reports it, even when the domain is far larger than the set.
+An `ASSUME` can still build the elements a filter keeps for a `\E` or a
+`CHOOSE`, until the memory limit ends the run.
+
+The large set must be a set of functions, records, tuples or subsets, an
+interval, or a filter of one of these. A large set written with `\cup`, `\cap`,
+`\` or `UNION` is refused by name, because an error in one operand could stay
+unseen. `Big \cap T` and `T \ Big` with a small `T` are answered.
+
+A set that has to be built, such as `x' = Big`, is refused by name
+(`unsupported`, exit 3) when it is too large. So is a search through a set of
+more than 2^31-1 elements that finds nothing in its first 2^26 elements. Both
+profiles do this.
+
+A set may take what the memory limit leaves: `--max-memory`, by default half
+of physical memory. A run that needs a larger set ends as `stopped`, exit 5,
+as at any other end at that limit, and a larger limit can answer it. With
+`--max-memory none` a set may take 6 GiB, and the limits on the number of
+elements stay as they are.
 
 ## D-083 A walked universal guard that one element makes FALSE
 

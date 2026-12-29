@@ -455,6 +455,20 @@ impl Failure {
             }
     }
 
+    /// Reports a refusal to build a set for its memory as a stop at the
+    /// limit of `budget`, after at least `elapsed`.
+    pub(crate) fn stop_over_limit(
+        &mut self,
+        budget: &dive_runtime::budget::Budget,
+        elapsed: Duration,
+    ) {
+        let phase = dive_runtime::budget::Phase::Temporal;
+        let elapsed = elapsed.max(self.elapsed);
+        if let Some(stop) = budget.set_over_limit(&self.error.to_string(), phase, elapsed) {
+            *self.error = Error::Analysis(AnalysisError::Stopped(Box::new(stop)));
+        }
+    }
+
     pub(crate) fn capture_row_error(
         &self,
     ) -> Option<(&dive_eval::EvalError, &TraceDoc, &ValidationReport)> {

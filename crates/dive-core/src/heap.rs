@@ -14,6 +14,58 @@ use crate::store::Store;
 /// The largest set the core materializes.
 pub const MAX_MATERIALIZE: usize = 1 << 24;
 
+/// The largest base whose powerset a cursor lists whole.
+pub(crate) const MAX_SUBSET_BASE: usize = 24;
+
+/// The limits of one set being built. The element counts decide the answer,
+/// so they are the same on every machine ([`Error::too_large`]). The bytes
+/// only refuse ([`Error::no_room`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SetLimit {
+    /// The most elements of a set of functions, records, tuples or subsets
+    /// that `\subseteq` lists before it tests them.
+    pub(crate) streamed: usize,
+    /// The most elements of a set listed from its operands.
+    pub(crate) listed: usize,
+    /// The most elements a filter or map keeps.
+    pub(crate) kept: usize,
+    /// The same for a set of scalars, which take 8 bytes each.
+    pub(crate) scalars: usize,
+    /// The most elements of a set that a question must see before the answer
+    /// may come from part of it: TLC's own limit (`-maxSetSize`), past which
+    /// it reports an error.
+    pub(crate) shown: usize,
+    /// The most bytes in a run without a memory limit, which a machine with
+    /// 16 GB survives.
+    pub(crate) bytes: usize,
+}
+
+impl SetLimit {
+    pub(crate) const DEFAULT: Self = Self {
+        streamed: 1 << 16,
+        listed: MAX_MATERIALIZE,
+        kept: MAX_MATERIALIZE,
+        scalars: 1 << 28,
+        shown: 1_000_000,
+        bytes: 6 << 30,
+    };
+
+    /// The most elements a filter or map keeps of `out`'s kind.
+    pub(crate) fn kept_of(&self, out: &[Handle]) -> usize {
+        if out.last().is_some_and(|e| e.is_compound()) {
+            self.kept
+        } else {
+            self.scalars
+        }
+    }
+}
+
+/// The memory of one set being built ([`Heap::make_room`]).
+pub(crate) struct Room {
+    /// The arena's bytes before its first element.
+    start: usize,
+}
+
 /// dive's enumeration limit (2^31 - 1), the most elements of an interval
 /// that `CHOOSE` or a filter streams.
 pub const MAX_ENUMERATE: usize = (1 << 31) - 1;
@@ -71,6 +123,8 @@ pub struct Heap {
     // current table. No compound, arena or store identity is retained.
     field_positions: [std::cell::Cell<usize>; 64],
     pub(crate) defer_reclamation: bool,
+    /// The limits of one set ([`SetLimit::DEFAULT`]; less in tests).
+    pub(crate) set_limit: SetLimit,
     /// Candidate expansion must not promote speculative results through caches.
     pub(crate) speculative: bool,
     /// Whether [`Heap::string`] refuses a text the shared table lacks
@@ -179,6 +233,7 @@ impl Heap {
             labels: [[Handle::EMPTY; 4]; 8],
             field_positions: std::array::from_fn(|_| std::cell::Cell::new(0)),
             defer_reclamation: false,
+            set_limit: SetLimit::DEFAULT,
             speculative: false,
             strings: StringMode::Intern,
             poisoned: std::cell::Cell::new(false),
@@ -710,11 +765,16 @@ impl Heap {
 
     /// A set from normalized elements in any order, with duplicates.
     pub fn set_from(&mut self, elems: &mut Vec<Handle>) -> Handle {
+        self.sort_distinct(elems);
+        self.set_sorted(elems)
+    }
+
+    /// Puts the closed `elems` in canonical order and drops repeated ones.
+    pub(crate) fn sort_distinct(&self, elems: &mut Vec<Handle>) {
         if elems.len() > 1 {
             elems.sort_unstable_by(|&a, &b| self.cmp(a, b));
             elems.dedup_by(|a, b| self.eq(*a, *b));
         }
-        self.set_sorted(elems)
     }
 
     /// A set from sorted, distinct, closed elements. A lazy element poisons
@@ -1351,22 +1411,172 @@ impl Heap {
     }
 
     fn materialize_fresh(&mut self, h: Handle) -> Result<Handle, Error> {
-        if self.interval_exceeds(h, MAX_MATERIALIZE) {
-            return Err(Error::unsupported(
-                "materializing a set of more than 2^24 elements",
-            ));
+        self.listing(h, "materializing", |heap, out| heap.build_sorted(&out))
+    }
+
+    /// The elements of the finite set `h` in canonical order, given to
+    /// `done`. A set too large to list is refused with everything built for
+    /// it freed, before it is listed when its operands give its size.
+    fn listing<T>(
+        &mut self,
+        h: Handle,
+        doing: &str,
+        done: impl FnOnce(&mut Self, Vec<Handle>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let most = self.set_limit.listed;
+        let too_many = || Error::too_large(format!("{doing} a set of more than 2^24 elements"));
+        // A powerset's cursor refuses a wide base itself.
+        if self.interval_exceeds(h, most)
+            || (self.kind(h) != Some(Kind::Subset)
+                && self.listed_size(h, 0).is_some_and(|n| n > most as u128))
+        {
+            return Err(too_many());
         }
-        let mut cur = self.cursor(h)?;
-        let mut out = Vec::new();
-        while let Some(e) = cur.next(self)? {
-            if out.len() >= MAX_MATERIALIZE {
-                return Err(Error::unsupported(
-                    "materializing a set of more than 2^24 elements",
-                ));
+        let before = self.mark();
+        let list = || {
+            let mut cur = self.cursor(h)?;
+            let room = self.room();
+            let mut out = Vec::new();
+            while let Some(e) = cur.next(self)? {
+                if out.len() >= most {
+                    return Err(too_many());
+                }
+                self.make_room(&room, &mut out)?;
+                out.push(e);
             }
-            out.push(e);
+            done(self, out)
+        };
+        let listed = list();
+        if listed
+            .as_ref()
+            .is_err_and(|e| e.is_too_large() || e.is_no_room())
+        {
+            self.discard(before);
         }
-        Ok(self.set_sorted(&out))
+        listed
+    }
+
+    /// The number of elements of a set whose operands give it without
+    /// listing it; `None` when they do not.
+    pub(crate) fn listed_size(&self, h: Handle, depth: u8) -> Option<u128> {
+        if depth > 16 || !h.is_compound() {
+            return None;
+        }
+        let v = self.view(h);
+        let size = |h: Handle| self.listed_size(h, depth + 1);
+        match v.kind {
+            Kind::Set => Some(v.data.len() as u128),
+            Kind::Interval => {
+                let hi = v.data.first()?.as_int()?;
+                u128::try_from(i128::from(hi) - i128::from(v.lo) + 1)
+                    .ok()
+                    .or(Some(0))
+            }
+            Kind::BigRange => u128::try_from(self.big_range_len(h)?).ok(),
+            Kind::Subset => {
+                let n = u32::try_from(size(v.data[0])?).unwrap_or(u32::MAX);
+                Some(1u128.checked_shl(n).unwrap_or(u128::MAX))
+            }
+            Kind::FcnSet => {
+                let (domain, range) = (size(v.data[0])?, size(v.data[1])?);
+                let domain = u32::try_from(domain).unwrap_or(u32::MAX);
+                Some(range.checked_pow(domain).unwrap_or(u128::MAX))
+            }
+            Kind::Product | Kind::RecSet => {
+                let first = if v.kind == Kind::RecSet {
+                    v.data.len() / 2
+                } else {
+                    0
+                };
+                let sizes = v.data[first..]
+                    .iter()
+                    .map(|&axis| size(axis))
+                    .collect::<Option<Vec<_>>>()?;
+                if sizes.contains(&0) {
+                    return Some(0);
+                }
+                Some(sizes.into_iter().fold(1, u128::saturating_mul))
+            }
+            _ => None,
+        }
+    }
+
+    /// Starts counting the memory of a set being built.
+    pub(crate) fn room(&self) -> Room {
+        Room {
+            start: self.arena.footprint(),
+        }
+    }
+
+    /// The arena's bytes built since `room`.
+    pub(crate) fn built_since(&self, room: &Room) -> u64 {
+        self.arena.footprint().saturating_sub(room.start) as u64
+    }
+
+    /// Makes room in `out` for one more element of the set `room` counts.
+    ///
+    /// # Errors
+    /// [`Error::no_room`]: the memory limit or the system refuses the memory.
+    pub(crate) fn make_room(&mut self, room: &Room, out: &mut Vec<Handle>) -> Result<(), Error> {
+        self.check_room(room, std::mem::size_of_val(out.as_slice()))?;
+        if crate::arena::try_grow(out, 1) {
+            Ok(())
+        } else {
+            Err(Error::no_room())
+        }
+    }
+
+    /// Adds `e` to the elements `out` a filter keeps for the set `room`
+    /// counts.
+    ///
+    /// # Errors
+    /// [`Error::too_large`] past the most elements it may keep, or as
+    /// [`Heap::make_room`].
+    pub(crate) fn keep(
+        &mut self,
+        room: &Room,
+        out: &mut Vec<Handle>,
+        e: Handle,
+    ) -> Result<(), Error> {
+        if out.len() >= self.set_limit.kept_of(out) {
+            return Err(Error::too_large(format!(
+                "building a set of more than {} elements",
+                out.len()
+            )));
+        }
+        self.make_room(room, out)?;
+        out.push(e);
+        Ok(())
+    }
+
+    /// Checks that what was built since `room`, with `more` bytes beside it,
+    /// fits one set, and makes room for its next element.
+    ///
+    /// # Errors
+    /// As [`Heap::make_room`].
+    pub(crate) fn check_room(&mut self, room: &Room, more: usize) -> Result<(), Error> {
+        let built = self.arena.footprint().saturating_sub(room.start);
+        if (built + more <= self.set_limit.bytes || dive_value::memory_is_limited())
+            && self.arena.try_room(0)
+        {
+            Ok(())
+        } else {
+            Err(Error::no_room())
+        }
+    }
+
+    /// [`Heap::set_sorted`], refusing a set the system has no memory for.
+    pub(crate) fn build_sorted(&mut self, elems: &[Handle]) -> Result<Handle, Error> {
+        if !self.arena.try_room(elems.len()) {
+            return Err(Error::no_room());
+        }
+        Ok(self.set_sorted(elems))
+    }
+
+    /// Frees what a refused set left after `before`.
+    pub(crate) fn discard(&mut self, before: Mark) {
+        self.rollback(before);
+        self.arena.trim();
     }
 
     /// The elements of a finite set (normalized) as a vector.
@@ -1380,22 +1590,7 @@ impl Heap {
                 return Ok(v.data.to_vec());
             }
         }
-        if self.interval_exceeds(h, MAX_MATERIALIZE) {
-            return Err(Error::unsupported(
-                "enumerating a set of more than 2^24 elements",
-            ));
-        }
-        let mut cur = self.cursor(h)?;
-        let mut out = Vec::new();
-        while let Some(e) = cur.next(self)? {
-            if out.len() >= MAX_MATERIALIZE {
-                return Err(Error::unsupported(
-                    "enumerating a set of more than 2^24 elements",
-                ));
-            }
-            out.push(e);
-        }
-        Ok(out)
+        self.listing(h, "enumerating", |_, out| Ok(out))
     }
 
     /// Read-only `Value.isEmpty` of a set, from its axes in source order. An
@@ -1555,17 +1750,12 @@ impl Heap {
             Kind::Subset => {
                 let base = self.norm(data[0])?;
                 let elems = self.elements(base)?;
-                if elems.len() > 24 {
-                    return Err(Error::unsupported(
+                if elems.len() > MAX_SUBSET_BASE {
+                    return Err(Error::too_large(
                         "enumerating SUBSET of a set of more than 24 elements",
                     ));
                 }
-                Cursor::Subset {
-                    elems,
-                    k: 0,
-                    combo: Vec::new(),
-                    started: false,
-                }
+                Cursor::subsets(elems)
             }
             Kind::SetEnum => {
                 let set = self.identified_set(data)?;
@@ -2154,6 +2344,16 @@ pub enum Cursor {
 }
 
 impl Cursor {
+    /// The subsets of `elems` (sorted), the smallest first.
+    pub(crate) fn subsets(elems: Vec<Handle>) -> Self {
+        Self::Subset {
+            elems,
+            k: 0,
+            combo: Vec::new(),
+            started: false,
+        }
+    }
+
     fn odometer(shape: Shape, comps: Vec<Vec<Handle>>) -> Self {
         let done = comps.iter().any(Vec::is_empty);
         let n = comps.len();

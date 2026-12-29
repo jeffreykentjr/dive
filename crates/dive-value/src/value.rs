@@ -545,6 +545,15 @@ impl Set {
         }
     }
 
+    /// The elements the set stores: those of an enumeration, and none for a
+    /// set described by its components.
+    pub(crate) fn stored_len(&self) -> usize {
+        match &self.0.repr {
+            SetRepr::Raw(elems) => elems.len(),
+            _ => self.0.elems.get().map_or(0, |elems| elems.len()),
+        }
+    }
+
     /// The number of elements (TLC's `size()`, which normalizes).
     ///
     /// # Errors

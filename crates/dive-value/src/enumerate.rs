@@ -8,6 +8,9 @@
 use crate::ctx::{Ctx, IntMode};
 use crate::error::{ErrorKind, Result, ValueError};
 use crate::print::{ppr, to_tlc_string_lenient};
+use crate::room::{
+    MAX_SET_BYTES, SetRoom, element_bytes, memory_allows, memory_is_limited, out_of_room,
+};
 use crate::stream::{not_enumerable, stream};
 use crate::tlc::is_empty;
 use crate::value::{Set, SetRepr, Value};
@@ -266,6 +269,25 @@ pub(crate) fn size(s: &Set, ctx: Ctx) -> Result<u64> {
     }
 }
 
+/// A set estimated to take less than this is listed without asking for it.
+const STEP: u128 = 64 << 20;
+
+/// The memory, about, of one element of a set described by its components: an
+/// average one for a powerset.
+fn listed_element_bytes(s: &Set) -> u64 {
+    let size = |v: &Value| {
+        let n = quiet_component_size(v).unwrap_or(0);
+        u64::try_from(n).unwrap_or(u64::MAX)
+    };
+    element_bytes(match s.repr() {
+        SetRepr::Subset(base) => Some(size(base) / 2),
+        SetRepr::FcnSet(domain, _) => Some(size(domain)),
+        SetRepr::RcdSet(fields) => Some(fields.len() as u64),
+        SetRepr::Product(factors) => Some(factors.len() as u64),
+        _ => None,
+    })
+}
+
 /// Materializes `s` in normalized order, without changing anything observable. The
 /// caller ([`Set::quiet_elements`]) caches successes.
 pub(crate) fn enumerate(s: &Set, ctx: Ctx) -> Result<Vec<Value>> {
@@ -287,7 +309,17 @@ pub(crate) fn enumerate(s: &Set, ctx: Ctx) -> Result<Vec<Value>> {
         _ => {
             let me = Value::Set(s.clone());
             match quiet_size(s) {
-                Some(n) if n <= u128::from(MAX_ENUMERATION) => {}
+                Some(n) if n <= u128::from(MAX_ENUMERATION) => {
+                    let bytes = n.saturating_mul(u128::from(listed_element_bytes(s)));
+                    // The size is an estimate: [`SetRoom`] decides close ones.
+                    let fits = |bytes: u128| {
+                        u64::try_from(bytes / 2).is_ok_and(|n| memory_allows(n) != Some(false))
+                    };
+                    let most = u128::from(MAX_SET_BYTES);
+                    if bytes >= STEP && (!fits(bytes) || (bytes > most && !memory_is_limited())) {
+                        return Err(out_of_room());
+                    }
+                }
                 Some(n) => return Err(too_large(&me, Some(n), ctx)),
                 None if is_infinite(s) => return Err(not_enumerable(&me, ctx)),
                 None => {
@@ -297,7 +329,13 @@ pub(crate) fn enumerate(s: &Set, ctx: Ctx) -> Result<Vec<Value>> {
                     return Err(too_large(&me, None, ctx));
                 }
             }
-            Ok(stream(s, ctx, false)?.collect())
+            let mut room = SetRoom::default();
+            let mut out = Vec::new();
+            for e in stream(s, ctx, false)? {
+                room.push(&mut out, e)?;
+            }
+            SetRoom::finish(&out)?;
+            Ok(out)
         }
     }
 }

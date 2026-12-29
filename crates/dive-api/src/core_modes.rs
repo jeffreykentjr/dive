@@ -406,16 +406,19 @@ fn assumptions(model: &Model) -> Option<Outcome> {
             code: 2104,
             message,
         }),
-        dive_eval::AssumptionOutcome::Error { error, message, .. } => Some(match error.class() {
-            dive_eval::ErrorClass::Eval => Outcome::Error {
-                code: 2105,
-                message,
-            },
-            dive_eval::ErrorClass::Unsupported => Outcome::Unsupported(message),
-            dive_eval::ErrorClass::ResourceLimit => Outcome::Limit(message),
-            dive_eval::ErrorClass::Interrupted => Outcome::Canceled,
-            dive_eval::ErrorClass::Bug => Outcome::Internal(message),
-        }),
+        dive_eval::AssumptionOutcome::Error { error, message, .. } => {
+            let (error, message) = error.in_assumption(message);
+            Some(match error.class() {
+                dive_eval::ErrorClass::Eval => Outcome::Error {
+                    code: 2105,
+                    message,
+                },
+                dive_eval::ErrorClass::Unsupported => Outcome::Unsupported(message),
+                dive_eval::ErrorClass::ResourceLimit => Outcome::Limit(message),
+                dive_eval::ErrorClass::Interrupted => Outcome::Canceled,
+                dive_eval::ErrorClass::Bug => Outcome::Internal(message),
+            })
+        }
     }
 }
 

@@ -52,6 +52,7 @@ impl<'a> Lazy<'a> {
                     observed: 11,
                     elapsed_ms: 11,
                     phase: dive_runtime::budget::Phase::Temporal,
+                    set: None,
                 }))
             } else {
                 AnalysisError::Limit("lazy source control")

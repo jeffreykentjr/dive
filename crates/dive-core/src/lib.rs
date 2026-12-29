@@ -62,6 +62,7 @@ pub mod generate;
 pub mod handle;
 pub mod heap;
 pub mod int;
+pub mod kept;
 pub mod key;
 mod label_guard;
 mod member_index;
@@ -127,6 +128,12 @@ pub struct ErrorData {
     /// The first open comparison's error, when this is the undecided refusal
     /// of a result that combines several.
     pub opened: Option<Error>,
+    /// Whether an [`ErrorKind::Unsupported`] error refuses to build a set
+    /// for its size ([`Error::too_large`]).
+    pub too_large: bool,
+    /// Whether it refuses to build a set for the memory left
+    /// ([`Error::no_room`]).
+    pub no_room: bool,
 }
 
 /// How TLC raises an evaluation error: its `EC` code and whether it is an
@@ -166,6 +173,8 @@ impl Error {
             tlc: None,
             fails: false,
             opened: None,
+            too_large: false,
+            no_room: false,
         }))
     }
 
@@ -173,6 +182,52 @@ impl Error {
     #[must_use]
     pub fn unsupported(what: impl Into<String>) -> Self {
         Self::new(ErrorKind::Unsupported, what.into())
+    }
+
+    /// The refusal to build a set for its size. An operator that needs no
+    /// built set answers from the set's expression instead; anywhere else it
+    /// is an unsupported construct.
+    ///
+    /// ```
+    /// use dive_core::{Error, ErrorKind};
+    /// let e = Error::too_large("a set of more than 2^24 elements");
+    /// assert_eq!(e.kind(), ErrorKind::Unsupported);
+    /// assert!(e.is_too_large());
+    /// assert!(!Error::unsupported("x").is_too_large());
+    /// ```
+    #[must_use]
+    pub fn too_large(what: impl Into<String>) -> Self {
+        let mut e = Self::unsupported(what);
+        e.0.too_large = true;
+        e
+    }
+
+    /// Whether this refuses to build a set for its size.
+    #[must_use]
+    pub fn is_too_large(&self) -> bool {
+        self.0.too_large
+    }
+
+    /// The refusal to build a set for the memory left. No other way of
+    /// answering is tried: the answer must not depend on the machine.
+    ///
+    /// ```
+    /// let e = dive_core::Error::no_room();
+    /// assert!(e.is_no_room() && !e.is_too_large());
+    /// ```
+    #[must_use]
+    pub fn no_room() -> Self {
+        let mut e = Self::unsupported(
+            "building a set that takes more memory than the limit leaves (--max-memory)",
+        );
+        e.0.no_room = true;
+        e
+    }
+
+    /// Whether this refuses to build a set for the memory left.
+    #[must_use]
+    pub fn is_no_room(&self) -> bool {
+        self.0.no_room
     }
 
     /// An unclassified evaluation error: the core has not established that
@@ -198,6 +253,8 @@ impl Error {
             tlc: Some(tlc),
             fails: false,
             opened: None,
+            too_large: false,
+            no_room: false,
         }))
     }
 

@@ -111,11 +111,34 @@ pub(crate) fn exceeds_enumeration(v: &Value, ctx: Ctx) -> bool {
     }
 }
 
+/// Checks that the memory limit leaves room to convert `elems`: each once in
+/// the arena and once in the store, with their tables and the vectors that
+/// grow. A set, function or tuple took 5 times its own size in all where it was
+/// measured. A set left unconverted is asked for its elements where it is used,
+/// which needs less memory.
+fn require_room(elems: &[Value]) -> Result<(), Error> {
+    const NODE: u64 = 80;
+    if elems.len() < 1 << 18 {
+        return Ok(());
+    }
+    let cells = |e: &Value| match e {
+        Value::Set(s) => NODE + 8 * s.stored_elements().map_or(0, <[Value]>::len) as u64,
+        Value::Fcn(f) => NODE + 8 * f.len() as u64,
+        _ => 0,
+    };
+    let bytes = elems.iter().map(|e| 24 + cells(e) * 11 / 2).sum::<u64>();
+    if dive_value::memory_allows(bytes) == Some(false) {
+        Err(Error::no_room())
+    } else {
+        Ok(())
+    }
+}
+
 /// Converts a reference value to a persistent (or scalar) handle.
 ///
 /// # Errors
 /// Values the core does not represent (`STRING`), and sets the reference
-/// cannot enumerate.
+/// cannot enumerate or the memory limit has no room for.
 pub fn from_value(heap: &mut Heap, v: &Value, ctx: Ctx) -> Result<Handle, Error> {
     let mut remaining = MAX_UNION_NODES;
     let h = transient(heap, v, ctx, &mut remaining)?;
@@ -293,6 +316,7 @@ fn transient(heap: &mut Heap, v: &Value, ctx: Ctx, remaining: &mut usize) -> Res
                 if !heap.store().semantics().tlc_comparisons
                     && let Some(elems) = s.raw_elements()
                 {
+                    require_room(elems)?;
                     let mut out = Vec::with_capacity(elems.len());
                     for e in elems {
                         let h = transient(heap, e, ctx, remaining)?;
@@ -303,6 +327,7 @@ fn transient(heap: &mut Heap, v: &Value, ctx: Ctx, remaining: &mut usize) -> Res
                 let elems = s.elements(ctx).map_err(|e| {
                     Error::unsupported(format!("a startup set the core cannot convert: {e}"))
                 })?;
+                require_room(&elems)?;
                 let mut out = Vec::with_capacity(elems.len());
                 for e in elems.iter() {
                     let h = transient(heap, e, ctx, remaining)?;
@@ -367,6 +392,24 @@ mod tests {
         }
         fn enumeration_bound(&self, _ctx: Ctx) -> Option<u64> {
             Some(self.0)
+        }
+    }
+
+    #[test]
+    fn a_large_set_is_converted_only_within_the_memory_limit() {
+        let numbers: Vec<_> = (0..1 << 18).map(Value::Int).collect();
+        let empty = Value::empty_set(Ctx::dive());
+        let sets = vec![empty; 1 << 18];
+        // 8 bytes for each number, three times; five and a half times the 80
+        // of a set.
+        for (elems, bytes) in [(numbers, 24 << 18), (sets, (24 + 440) << 18)] {
+            for (limit, refused) in [(bytes - 1, true), (bytes, false)] {
+                let scope = dive_value::limit_memory(std::sync::Arc::new(move |n| n <= limit));
+                let room = require_room(&elems);
+                assert_eq!(room.is_err_and(|e| e.is_no_room()), refused, "{limit}");
+                drop(scope);
+            }
+            assert!(require_room(&elems).is_ok());
         }
     }
 

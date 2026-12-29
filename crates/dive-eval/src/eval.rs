@@ -720,8 +720,9 @@ impl Core {
             Expr::SetMap { expr, bounds } => {
                 // OPCODE_soa: eager, by the context enumerator.
                 let mut vals = Vec::new();
+                let mut room = dive_value::SetRoom::default();
                 let mut push = |core: &Arc<Self>, env: &mut Env| {
-                    vals.push(core.eval_embed(env, st, *expr)?);
+                    room.push(&mut vals, core.eval_embed(env, st, *expr)?)?;
                     Ok(true)
                 };
                 if self.opts.comparisons == Comparisons::Tla {
@@ -3022,8 +3023,152 @@ impl Core {
         if !is_enumerable(&f.in_val) {
             return Err(self.filter_not_enumerable(f));
         }
+        if let Some(domain) = self.large_domain(s)? {
+            let visited = self.visited(s);
+            let mut env = f.env.clone();
+            let mut room = dive_value::SetRoom::default();
+            let mut out = Vec::new();
+            for x in domain {
+                match self.filter_keeps(f, &mut env, &x) {
+                    Ok(true) => room.push(&mut out, x)?,
+                    Ok(false) => {}
+                    // The core may answer without this element.
+                    Err(e) if visited && out.len() > SHOWN && e.is_eval() => {
+                        return Err(e.past_set_limit());
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            dive_value::SetRoom::finish(&out)?;
+            return Ok(out);
+        }
         let elems = self.explore_unsized(s)?;
         self.filter_elements_of(f, &elems)
+    }
+
+    /// The elements of a filter's domain one at a time, in exploration
+    /// order, when the domain is large enough that listing it first would
+    /// cost more than the filter. `None` leaves the domain, and every error
+    /// about it, to [`Self::explore_unsized`].
+    fn large_domain(&self, s: &dive_value::Set) -> Result<Option<dive_value::SetElementStream>> {
+        const LARGE: u64 = 1 << 20;
+        if s.as_deferred().is_some()
+            || self.opts.explore_order() != s.order()
+            || self.enum_guard(s).is_err()
+            || !s
+                .size(self.ctx)
+                .is_ok_and(|n| n > LARGE && n <= dive_value::MAX_ENUMERATION)
+        {
+            return Ok(None);
+        }
+        Ok(s.concrete_element_stream(self.ctx)?)
+    }
+
+    /// Whether a filter of `s` is visited instead of built, as in the core
+    /// (`Machine::filtered_size` in `dive-core`): both must find the same
+    /// errors of its predicate.
+    fn visited(&self, s: &dive_value::Set) -> bool {
+        const LISTED: u64 = 1 << 24;
+        const NUMBERS: u64 = 1 << 28;
+        if let Some(f) = deferred_as::<Filter>(s) {
+            return !s.has_cached_elements()
+                && matches!(&f.in_val, Value::Set(domain) if self.visited(domain));
+        }
+        let most = if s.as_interval().is_some() {
+            NUMBERS
+        } else {
+            LISTED
+        };
+        s.as_deferred().is_none()
+            && self.opts.explore_order() == s.order()
+            && self.enum_guard(s).is_ok()
+            && s.enumeration_bound(self.ctx).is_some_and(|n| n > most)
+    }
+
+    /// Whether `test` holds for every element of the filter `s` of a
+    /// [`Self::visited`] set. A failed test does not end the visit before
+    /// [`SHOWN`] elements are kept: TLC evaluates the predicate on all of
+    /// them. `None` when the domain is too large to go through.
+    fn visit_filter(
+        &self,
+        s: &dive_value::Set,
+        test: &mut dyn FnMut(&Value) -> Result<bool>,
+    ) -> Result<Option<bool>> {
+        const SEARCHED: usize = 1 << 26;
+        if let Some(f) = deferred_as::<Filter>(s) {
+            let Value::Set(domain) = &f.in_val else {
+                return Ok(None);
+            };
+            let mut env = f.env.clone();
+            let (mut all, mut kept) = (true, 0);
+            let visited = self.visit_filter(domain, &mut |x| {
+                if f.core.filter_keeps(f, &mut env, x)? {
+                    kept += 1;
+                    all = all && test(x)?;
+                }
+                Ok(all || kept <= SHOWN)
+            })?;
+            return Ok(visited.map(|_| all));
+        }
+        let Some(elements) = s.concrete_element_stream(self.ctx)? else {
+            return Ok(None);
+        };
+        let most = if s
+            .enumeration_bound(self.ctx)
+            .is_some_and(|n| n <= dive_value::MAX_ENUMERATION)
+        {
+            usize::MAX
+        } else {
+            SEARCHED
+        };
+        for (i, x) in elements.enumerate() {
+            if i == most {
+                return Ok(None);
+            }
+            if !test(&x)? {
+                return Ok(Some(false));
+            }
+        }
+        Ok(Some(true))
+    }
+
+    /// `a = b` when one is a filter of a [`Self::visited`] set and the other
+    /// lists its elements. `None` for other values.
+    fn equals_visited(&self, a: &Value, b: &Value) -> Result<Option<bool>> {
+        let large = |v: &Value| match v {
+            Value::Set(s) if s.as_deferred().is_some() && self.visited(s) => Some(s.clone()),
+            _ => None,
+        };
+        let (filter, other) = match (large(a), large(b)) {
+            (Some(filter), None) => (filter, b),
+            (None, Some(filter)) => (filter, a),
+            _ => return Ok(None),
+        };
+        let Value::Set(listed) = other else {
+            return Ok(None);
+        };
+        if !matches!(
+            listed.kind(),
+            dive_value::SetKind::Enum | dive_value::SetKind::Raw
+        ) {
+            return Ok(None);
+        }
+        let size = listed.elements(self.ctx)?.len();
+        let (mut found, mut open) = (0, false);
+        let all = self.visit_filter(&filter, &mut |x| {
+            if found == size {
+                return Ok(false);
+            }
+            found += 1;
+            match self.member(x, other) {
+                Err(e) if crate::eq3::is_open(&e) => {
+                    open = true;
+                    Ok(false)
+                }
+                held => held,
+            }
+        })?;
+        Ok(all.filter(|_| !open).map(|all| all && found == size))
     }
 
     /// The elements of `elems` the filter keeps, in order.
@@ -3036,12 +3181,14 @@ impl Core {
             return Err(self.filter_not_enumerable(f));
         }
         let mut env = f.env.clone();
+        let mut room = dive_value::SetRoom::default();
         let mut out = Vec::new();
         for x in elems {
             if self.filter_keeps(f, &mut env, x)? {
-                out.push(x.clone());
+                room.push(&mut out, x.clone())?;
             }
         }
+        dive_value::SetRoom::finish(&out)?;
         Ok(out)
     }
 
@@ -3964,9 +4111,10 @@ impl Core {
 
     /// TLC's `Value.equals`, or TLA+'s answer under `--comparisons=tla`.
     pub(crate) fn equals(&self, a: &Value, b: &Value) -> Result<bool> {
-        let equal = match self.opts.comparisons {
-            Comparisons::Tlc => tlc::equals(a, b, self.ctx).map_err(EvalError::from),
-            Comparisons::Tla => crate::tla_cmp::equals(self, a, b),
+        let equal = match (self.equals_visited(a, b).transpose(), self.opts.comparisons) {
+            (Some(visited), _) => visited,
+            (None, Comparisons::Tlc) => tlc::equals(a, b, self.ctx).map_err(EvalError::from),
+            (None, Comparisons::Tla) => crate::tla_cmp::equals(self, a, b),
         };
         self.compared(&[a, b], equal)
     }
@@ -4269,28 +4417,111 @@ impl Core {
         if self.opts.comparisons == Comparisons::Tla {
             // An unbuilt literal's written elements, each a Kleene operand
             // (ADR 0172): one outside `b` decides FALSE.
-            let elems = match crate::tla_cmp::unbuilt_elements(s) {
-                Some(elems) => elems.to_vec(),
-                None => self.explore(s)?.to_vec(),
-            };
             let mut open = crate::eq3::Open::default();
-            for x in &elems {
-                match self.member(x, b) {
-                    Ok(true) => {}
-                    Ok(false) => return Ok(false),
-                    Err(error) if crate::eq3::is_open(&error) => open.note(error),
-                    Err(error) => return Err(error),
+            let mut inside = |x: &Value| match self.member(x, b) {
+                Err(error) if crate::eq3::is_open(&error) => {
+                    open.note(error);
+                    Ok(true)
+                }
+                held => held,
+            };
+            let all = if let Some(elems) = crate::tla_cmp::unbuilt_elements(s) {
+                all_hold(elems, &mut inside)?
+            } else if let Some(all) = self.visit_large(s, 0, &mut inside)? {
+                all
+            } else {
+                all_hold(&self.explore(s)?, &mut inside)?
+            };
+            return match open.error() {
+                Some(error) if all => Err(error),
+                _ => Ok(all),
+            };
+        }
+        let mut inside = |x: &Value| self.member(x, b);
+        if let Some(all) = self.visit_large(s, 0, &mut inside)? {
+            return Ok(all);
+        }
+        all_hold(&self.explore(s)?, &mut inside)
+    }
+
+    /// Whether `test` holds for every element of `s`, visited one at a time
+    /// up to the first for which it does not, as `\subseteq` does. `None`, before any test, when
+    /// `s` is not [`Self::streamed`].
+    fn visit_large(
+        self: &Arc<Self>,
+        s: &dive_value::Set,
+        depth: u8,
+        test: &mut dyn FnMut(&Value) -> Result<bool>,
+    ) -> Result<Option<bool>> {
+        if !self.streamed(s, depth) {
+            return Ok(None);
+        }
+        if let Some(f) = deferred_as::<crate::lazy::Filter>(s) {
+            let Value::Set(domain) = &f.in_val else {
+                return Ok(None);
+            };
+            let mut env = f.env.clone();
+            return self.visit_large(domain, depth + 1, &mut |x| {
+                Ok(!f.core.filter_keeps(f, &mut env, x)? || test(x)?)
+            });
+        }
+        if let Some(parts) = union_parts(s) {
+            for part in &parts {
+                let all = match self.visit_large(part, depth + 1, test)? {
+                    Some(all) => all,
+                    None => all_hold(&self.explore(part)?, test)?,
+                };
+                if !all {
+                    return Ok(Some(false));
                 }
             }
-            return open.error().map_or(Ok(true), Err);
+            return Ok(Some(true));
         }
-        let elems = self.explore(s)?;
-        for x in elems.iter() {
-            if !self.member(x, b)? {
-                return Ok(false);
+        let Some(elements) = s.concrete_element_stream(self.ctx)? else {
+            return Ok(None);
+        };
+        for x in elements {
+            self.loop_work()?;
+            if !test(&x)? {
+                return Ok(Some(false));
             }
         }
-        Ok(true)
+        Ok(Some(true))
+    }
+
+    /// Whether `s` is a set of more than 2^16 functions, records, tuples or
+    /// subsets, a filter of one, or a union with one, as it is written. The
+    /// core visits the same sets one element at a time (`Machine::streams`
+    /// in `dive-core`), so both find the same element first.
+    fn streamed(&self, s: &dive_value::Set, depth: u8) -> bool {
+        const LARGE: u64 = 1 << 16;
+        if depth >= 64 || s.has_cached_elements() {
+            return false;
+        }
+        if let Some(f) = deferred_as::<crate::lazy::Filter>(s) {
+            return matches!(&f.in_val, Value::Set(domain) if self.streamed(domain, depth + 1));
+        }
+        if let Some(parts) = union_parts(s) {
+            // TLC builds every set of a `UNION` first, so a filter among them
+            // fails although an element of another set decides.
+            if self.opts.comparisons != Comparisons::Tla
+                && deferred_as::<SetOp>(s).is_some_and(|op| op.kind == DeferredKind::Union)
+                && parts.iter().any(|part| part.as_deferred().is_some())
+            {
+                return false;
+            }
+            return parts.iter().any(|part| self.streamed(part, depth + 1));
+        }
+        matches!(
+            s.kind(),
+            dive_value::SetKind::FcnSet
+                | dive_value::SetKind::RcdSet
+                | dive_value::SetKind::Product
+                | dive_value::SetKind::Subset
+        ) && self.opts.explore_order() == s.order()
+            && self.enum_guard(s).is_ok()
+            && s.size(self.ctx)
+                .is_ok_and(|n| n > LARGE && n <= dive_value::MAX_ENUMERATION)
     }
 
     /// `\cup`, `\cap` and `\` as TLC chooses between its eager
@@ -4583,8 +4814,14 @@ impl Core {
                         self.ppr(&op.b)
                     )));
                 }
-                let mut out = enumerate(&op.a)?.to_vec();
-                out.extend(enumerate(&op.b)?.iter().cloned());
+                let mut room = dive_value::SetRoom::default();
+                let mut out = Vec::new();
+                for v in [&op.a, &op.b] {
+                    for x in enumerate(v)?.iter() {
+                        room.push(&mut out, x.clone())?;
+                    }
+                }
+                dive_value::SetRoom::finish(&out)?;
                 self.identified(out)
             }
             DeferredKind::Cap => {
@@ -4631,6 +4868,7 @@ impl Core {
                         self.ppr(&op.a)
                     )));
                 }
+                let mut room = dive_value::SetRoom::default();
                 let mut out = Vec::new();
                 for inner in enumerate(&op.a)?.iter() {
                     if !is_enumerable(inner) {
@@ -4638,8 +4876,11 @@ impl Core {
                             "Attempted to enumerate UNION(s), but some element of s is nonenumerable.",
                         ));
                     }
-                    out.extend(enumerate(inner)?.iter().cloned());
+                    for x in enumerate(inner)?.iter() {
+                        room.push(&mut out, x.clone())?;
+                    }
                 }
+                dive_value::SetRoom::finish(&out)?;
                 self.identified(out)
             }
             DeferredKind::Filter | DeferredKind::Map => {
@@ -4766,4 +5007,44 @@ fn substituted_scope(
         scopes.push(inner);
         scopes.len() - 1
     }
+}
+
+/// The most elements TLC builds a set of (`-maxSetSize`). A question about a
+/// larger one, which TLC does not answer, may be answered from as many.
+const SHOWN: usize = 1_000_000;
+
+/// Whether `test` holds for all of `elems`, up to the first for which it
+/// does not.
+fn all_hold(elems: &[Value], test: &mut dyn FnMut(&Value) -> Result<bool>) -> Result<bool> {
+    for x in elems {
+        if !test(x)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The provider of the deferred set `s`, when it is a `T`.
+fn deferred_as<T: 'static>(s: &dive_value::Set) -> Option<&T> {
+    s.as_deferred()?.as_any()?.downcast_ref::<T>()
+}
+
+/// The sets a deferred union is of, when they are known.
+fn union_parts(s: &dive_value::Set) -> Option<Vec<dive_value::Set>> {
+    let op = deferred_as::<SetOp>(s)?;
+    let parts = match op.kind {
+        DeferredKind::Cup => vec![op.a.clone(), op.b.clone()],
+        DeferredKind::Union => match &op.a {
+            Value::Set(sets) => sets.stored_elements()?.to_vec(),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    parts
+        .into_iter()
+        .map(|part| match part {
+            Value::Set(part) => Some(part),
+            _ => None,
+        })
+        .collect()
 }

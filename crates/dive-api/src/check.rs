@@ -295,7 +295,8 @@ pub struct CheckRequest {
     #[doc(hidden)]
     pub hold_time_until: Option<dive_runtime::budget::HoldPoint>,
     /// `--max-memory`: the whole process's resident-memory
-    /// ceiling, in bytes.
+    /// ceiling, in bytes. A set built by any check in the process must fit the
+    /// limits of all the checks that run at that time.
     pub max_memory: BudgetSetting<u64>,
     /// Maximum admitted distinct in-model identities; `None` is TLC-equivalent.
     pub max_states: Option<u64>,
@@ -1170,6 +1171,7 @@ fn check_file_on_stack(
     }
     certify_register_word(&mut report, &ir, &model, &armed);
     replay::settle(&mut report, &ir, &model, &armed);
+    report.stop_over_limit(&armed.budget, checking_started.elapsed());
     if let Some(watchdog) = &mut watchdog {
         let finished = watchdog.finish();
         report.finish_budget(finished, checking_started.elapsed());
@@ -1473,6 +1475,34 @@ fn certify_next_receiver(
 }
 
 impl CheckReport {
+    /// A run that ends because a set does not fit the memory limit stopped
+    /// there: a larger limit can answer it.
+    fn stop_over_limit(&mut self, budget: &dive_runtime::budget::Budget, elapsed: Duration) {
+        use dive_runtime::budget::Phase as Stage;
+        match &mut self.phase {
+            Phase::Checked(result) => {
+                let Verdict::Unsupported { feature } = &result.verdict else {
+                    return;
+                };
+                let stage = if result.stats.is_some() {
+                    Stage::Search
+                } else {
+                    Stage::Startup
+                };
+                let Some(stop) = budget.set_over_limit(feature, stage, elapsed) else {
+                    return;
+                };
+                result.verdict = Verdict::Stopped(Box::new(stop));
+                result.counterexample = None;
+                result.collision = None;
+                result.tlc_prints_stats = false;
+            }
+            Phase::TemporalError(failure) if temporal_failure_kind(failure) == "unsupported" => {
+                failure.stop_over_limit(budget, elapsed);
+            }
+            _ => {}
+        }
+    }
     fn finish_budget(
         &mut self,
         finished: Result<
