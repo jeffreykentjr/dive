@@ -767,7 +767,7 @@ fn refinement_binds_every_image_of_a_learned_member() -> Outcome<()> {
 /// A symmetric leader whose counter leaves `0..2` from a reached state.
 const LEADER: &str = r"---- MODULE Leader ----
 EXTENDS Naturals
-CONSTANTS Procs
+CONSTANTS Procs, First
 VARIABLES leader, n
 TypeInvariant == leader \in Procs /\ n \in 0..2
 Init == leader \in Procs /\ n = 0
@@ -780,7 +780,10 @@ fn leader(step: &str, symmetry: Option<Symmetry>) -> Outcome<SymbolicInput> {
     Ok(SymbolicInput {
         assumptions: Vec::new(),
         check_deadlock: false,
-        constants: vec![Constant::Value(models(&["p", "q"]))],
+        constants: vec![
+            Constant::Value(models(&["p", "q"])),
+            Constant::Value(models(&["p"])),
+        ],
         action_constraints: Vec::new(),
         constraints: Vec::new(),
         explicit_deadlock: false,
@@ -815,23 +818,25 @@ fn bind_deferring(manager: &mut Manager, doc: &SymbolicInput) -> Result<Bound, E
     bind::step(manager, &request, &Limits::default())
 }
 
-/// The permuted route proves its generators against exact effects, so a
-/// session that defers escapes still gets the bind's refusal there, where
-/// the same escape without symmetry is deferred.
+/// The permuted route defers an escape as the bind without symmetry does,
+/// and refuses one that the symmetry does not preserve.
 #[test]
-fn value_permutation_refuses_an_escape_a_session_would_defer() -> Outcome<()> {
+fn value_permutation_defers_a_symmetric_escape() -> Outcome<()> {
     let mut manager = Manager::new(&Limits::default()).map_err(text)?;
     let bound = bind_deferring(&mut manager, &leader("(n + 1) % 3", Some(one()))?).map_err(text)?;
     permutations(&bound)?;
     let mut manager = Manager::new(&Limits::default()).map_err(text)?;
-    let deferred = bind_deferring(&mut manager, &leader("n + 1", None)?).map_err(text)?;
-    assert!(
-        deferred.model.has_invalid(&manager),
-        "the escape is deferred"
-    );
+    for group in [None, Some(one())] {
+        let deferred = bind_deferring(&mut manager, &leader("n + 1", group)?).map_err(text)?;
+        assert!(
+            deferred.model.has_invalid(&manager),
+            "the escape is deferred"
+        );
+    }
+    let step = "IF leader \\in First THEN n + 1 ELSE n";
     let mut manager = Manager::new(&Limits::default()).map_err(text)?;
-    let reason = refusal(bind_deferring(&mut manager, &leader("n + 1", Some(one()))?))?;
-    assert_eq!(reason, "scalar assignment outside finite layout");
+    let reason = refusal(bind_deferring(&mut manager, &leader(step, Some(one()))?))?;
+    assert_eq!(reason, "asymmetric assignment outside finite layout");
     Ok(())
 }
 
