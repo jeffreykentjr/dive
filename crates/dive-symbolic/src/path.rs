@@ -27,12 +27,12 @@ mod simulation;
 mod temporal;
 
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use num_bigint::BigInt;
+use num_bigint::{BigInt, BigUint};
 use num_traits::{FromPrimitive as _, Zero as _};
 
 use dive_ir::{ExprId, Ir};
@@ -47,7 +47,7 @@ use crate::formats;
 use crate::input::SymbolicInput;
 use crate::layout;
 use crate::limits::{ALTERNATIVES, Limits};
-use crate::model::{Bound, Cx, Path, Types};
+use crate::model::{Bound, Counts, Cx, Path, Types};
 use crate::ordered::OrderedMap;
 use crate::partition;
 use crate::predicate;
@@ -59,6 +59,7 @@ use crate::schedule;
 use crate::seal;
 use crate::search;
 use crate::step_box;
+use crate::symmetry::permuted::{Permuted, Renamings};
 use crate::witness::Trace;
 
 /// The `strategy` of a symbolic-path row.
@@ -202,6 +203,9 @@ pub struct InferredPathDialect {
     domain: RefCell<Option<Bdd>>,
     /// Where the last refusal came from.
     refused: Rc<RefCell<Option<Refused>>>,
+    /// Under a configured symmetry, the permutations of this trial's layout
+    /// once they are proved.
+    permuted: Option<OnceCell<Permuted>>,
 }
 
 /// The innermost expression that raised a refusal, outside the modules dive
@@ -242,9 +246,11 @@ impl InferredPathDialect {
         sequences: Rc<RefCell<BTreeSet<String>>>,
         sparse: Rc<RefCell<BTreeSet<String>>>,
         refused: Rc<RefCell<Option<Refused>>>,
+        symmetric: bool,
     ) -> Self {
         Self {
             refused,
+            permuted: symmetric.then(OnceCell::new),
             inferred,
             sequences,
             growth: reached_only.then(RefCell::default),
@@ -285,6 +291,24 @@ impl InferredPathDialect {
         }
     }
 
+    /// The proved permutations, under a configured symmetry.
+    pub(crate) fn permuted(&self) -> Option<&Permuted> {
+        self.permuted.as_ref()?.get()
+    }
+
+    /// Whether the document configures a symmetry.
+    pub(crate) fn permutes(&self) -> bool {
+        self.permuted.is_some()
+    }
+
+    /// Keeps the permutations proved for this trial's layout.
+    pub(crate) fn proved(&self, permutations: Permuted) -> Result<(), Error> {
+        self.permuted
+            .as_ref()
+            .and_then(|slot| slot.set(permutations).ok())
+            .ok_or_else(|| Error::Bug("permutations proved twice for one layout".to_owned()))
+    }
+
     /// The alternatives the bound relation leaves the layout for.
     pub(crate) fn escapes(&self) -> infer::Escapes {
         self.escapes.borrow().clone()
@@ -313,6 +337,20 @@ impl Dialect for InferredPathDialect {
 
     fn kind(&self) -> &'static str {
         "path"
+    }
+
+    fn counts(
+        &self,
+        cx: &mut Cx<'_>,
+        states: &Bdd,
+        symmetry: bool,
+        initial_generated: &BigUint,
+    ) -> Result<Option<Counts>, Error> {
+        match self.permuted() {
+            Some(permuted) => permuted.counts(cx, states, symmetry, initial_generated),
+            None if symmetry => Err(Error::Bug("orbit counts without a proof".to_owned())),
+            None => Ok(None),
+        }
     }
 
     fn initial_predicate(&self) -> bool {
@@ -1657,9 +1695,12 @@ fn inferred(
         let mut bound = bind_inferred(
             manager,
             input,
-            layout.take(),
-            query.k_induction.is_none(),
-            SEARCH_BIT_LIMIT,
+            Trial {
+                renamings: None,
+                layout: layout.take(),
+                reached_only: query.k_induction.is_none(),
+                state_bits: SEARCH_BIT_LIMIT,
+            },
             &Rc::default(),
             limits,
         )?;
@@ -1689,6 +1730,19 @@ fn inferred(
     Err(infer::gave_up(&escaped))
 }
 
+/// What one trial over an inferred layout binds.
+pub(crate) struct Trial<'a> {
+    /// The configured group, for a caller that counts its orbits. Without it
+    /// a configured symmetry needs a declared layout.
+    pub(crate) renamings: Option<&'a Renamings>,
+    /// The grown layout; `None` reads it from `Init`.
+    pub(crate) layout: Option<Types>,
+    /// Whether only the escapes of reached layers grow the layout.
+    pub(crate) reached_only: bool,
+    /// The most state bits the layout may use.
+    pub(crate) state_bits: u32,
+}
+
 /// Keep the fixed function layout first. A sequence introduces variable
 /// lengths, which would make some fixed-size maps partial. On a tuple
 /// assignment try a sequence. If an integer domain can have gaps, try
@@ -1696,15 +1750,26 @@ fn inferred(
 pub(crate) fn bind_inferred(
     manager: &mut Manager,
     input: &SymbolicInput,
-    layout: Option<Types>,
-    reached_only: bool,
-    state_bits: u32,
+    trial: Trial<'_>,
     refused: &Rc<RefCell<Option<Refused>>>,
     limits: &Limits,
 ) -> Result<Bound, Error> {
+    let Trial {
+        renamings,
+        layout,
+        reached_only,
+        state_bits,
+    } = trial;
     let sequences = Rc::new(RefCell::new(BTreeSet::new()));
     let layout = layout.map(Rc::new);
     let sparse = Rc::new(RefCell::new(BTreeSet::new()));
+    // The model is bound as if no symmetry were configured. Its orbits
+    // count only once each generator is proved to preserve it.
+    let unlabeled = renamings.map(|_| SymbolicInput {
+        symmetry: None,
+        ..input.clone()
+    });
+    let document = unlabeled.as_ref().unwrap_or(input);
     let count = || sequences.borrow().len() + sparse.borrow().len();
     loop {
         let trial = InferredPathDialect::over(
@@ -1713,12 +1778,17 @@ pub(crate) fn bind_inferred(
             Rc::clone(&sequences),
             Rc::clone(&sparse),
             Rc::clone(refused),
+            renamings.is_some(),
         );
         *refused.borrow_mut() = None;
         let before = count();
-        let result = bind_path(manager, input, None, Box::new(trial), state_bits, limits);
+        let result = bind_path(manager, document, None, Box::new(trial), state_bits, limits);
         if !matches!(result, Err(Error::Refusal(_))) || count() == before {
-            return result;
+            let mut bound = result?;
+            if let Some(renamings) = renamings {
+                renamings.prove(manager, &mut bound, limits)?;
+            }
+            return Ok(bound);
         }
     }
 }

@@ -1622,3 +1622,10 @@ id = "symbolic-instance-behavior"
 path = "conformance/corpus/symbolic-instance-behavior"
 license = "MIT"
 layout = "examples-manifest"
+
+# SYMMETRY of models whose layout is inferred from Init.
+[[corpus]]
+id = "symbolic-inferred-symmetry"
+path = "conformance/corpus/symbolic-inferred-symmetry"
+license = "MIT"
+layout = "examples-manifest"

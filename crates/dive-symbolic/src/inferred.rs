@@ -21,10 +21,11 @@ use crate::limits::Limits;
 use crate::model::{Bound, Cx, Path};
 use crate::ordered::OrderedMap;
 use crate::packed::lower::{CHECKED_BIT_LIMIT, STATE_BIT_LIMIT};
-use crate::path::{self, InferredPathDialect, Refused};
+use crate::path::{self, InferredPathDialect, Refused, Trial};
 use crate::property::infer;
 use crate::pyrepr::Key;
 use crate::report::Row;
+use crate::symmetry::permuted::Renamings;
 use crate::temporal;
 use crate::witness::Trace;
 
@@ -179,7 +180,8 @@ pub fn search(
 /// # Errors
 ///
 /// A refusal of the bind, of `attempt` or of the layout's growth, or a
-/// stop. `SYMMETRY` is refused.
+/// stop. Under `SYMMETRY` every layout is closed under the group, and the
+/// refusals of [`permuted::bind`](crate::symmetry::permuted::bind)'s proof apply.
 pub fn over_layouts<T>(
     input: &SymbolicInput,
     limits: &Limits,
@@ -278,7 +280,17 @@ fn trials<T>(
     refused: &Rc<RefCell<Option<Refused>>>,
     mut attempt: impl FnMut(&mut Cx<'_>) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    require(input.symmetry.is_none(), "symmetry over an inferred layout")?;
+    let renamings = match &input.symmetry {
+        None => None,
+        Some(declaration) => {
+            input.require_unconstrained_actions()?;
+            require(
+                input.temporal.is_empty(),
+                "temporal properties with symmetry over an inferred layout",
+            )?;
+            Some(Renamings::new(declaration)?)
+        }
+    };
     let mut layout = None;
     let mut escaped = infer::Escapes::new();
     for _ in 0..TRIALS {
@@ -287,9 +299,12 @@ fn trials<T>(
         let mut bound = path::bind_inferred(
             &mut manager,
             input,
-            layout.take(),
-            reached_only,
-            state_bits,
+            Trial {
+                renamings: renamings.as_ref(),
+                layout: layout.take(),
+                reached_only,
+                state_bits,
+            },
             refused,
             limits,
         )?;
@@ -314,6 +329,9 @@ fn trials<T>(
         let Bound { model, dialect } = &mut bound;
         let ir = Arc::clone(&model.doc.ir);
         let mut cx = Cx::new(&ir, &mut manager, model, &**dialect, limits);
+        if let Some(renamings) = &renamings {
+            escaped = renamings.close(&escaped)?;
+        }
         layout = Some(infer::grow_layout(&mut cx, &escaped)?);
     }
     Err(infer::gave_up(&escaped))

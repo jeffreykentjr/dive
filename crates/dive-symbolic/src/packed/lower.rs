@@ -595,8 +595,9 @@ pub(super) fn lower_program<W: Packed>(
 ) -> Result<WeightedProgram<W>, Error> {
     let (checks, nodes) = checked.unzip();
     // Flat programs do not carry fault guards. Checking one representative
-    // of an orbit would need a proof that every failure respects symmetry.
-    if checks.is_none() || cx.model.symmetry {
+    // of an orbit needs a proof that every failure respects symmetry, which
+    // only the proof over value permutations gives.
+    if checks.is_none() || (cx.model.symmetry && Permuted::of(cx.dialect).is_none()) {
         cx.model
             .require_no_partials(cx.manager, "compiled search")?;
     }
@@ -645,12 +646,7 @@ pub(super) fn lower_program<W: Packed>(
     initials.sort_unstable();
     let (actions, weights) = lowering.actions(manager, &model.effects, weighted, action_limit)?;
     let properties = lowering.properties(manager, &model.properties)?;
-    lowering.checks(
-        manager,
-        model,
-        cx.dialect.as_any().downcast_ref::<Permuted>(),
-        checks,
-    )?;
+    lowering.checks(manager, model, Permuted::of(cx.dialect), checks)?;
     let constraint = if manager.is_true(&model.constraint) {
         None
     } else {

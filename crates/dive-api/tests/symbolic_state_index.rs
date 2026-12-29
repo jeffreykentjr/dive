@@ -316,9 +316,10 @@ fn a_reached_read_outside_the_domain_is_an_error() -> Checked {
     Ok(())
 }
 
-/// The guarded read over values whose symmetry the search uses: the
-/// symmetry check compares the relation on every legal state, where the
-/// read is undefined, so it refuses by name.
+/// The guarded read over values whose symmetry the search uses. The proof
+/// that swaps indices compares the relation on every legal state, where the
+/// read is undefined, and refuses by name. The search then permutes values
+/// over an inferred layout, and compares only the states that have the read.
 const SYMMETRIC: &str = r"---- MODULE Model ----
 EXTENDS Naturals, TLC
 CONSTANTS p1, p2
@@ -333,11 +334,32 @@ Perms == Permutations(P)
 ";
 
 #[test]
-fn a_symmetric_search_refuses_a_read_outside_the_domain() -> Checked {
+fn a_symmetric_search_with_an_unreached_read_agrees_with_core() -> Checked {
     let folder = Folder::new("symmetric")?;
     let cfg = format!("CONSTANTS p1 = p1 p2 = p2\nSYMMETRY Perms\n{GUARDED_CFG}");
     let (status, row) = folder.exact(SYMMETRIC, &cfg, Strategy::Symbolic)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
+    let core = folder.core()?;
+    assert_eq!(core["verdict"], "success", "{core}");
+    assert_eq!(status, Status::Success, "{row:?}");
+    for key in ["distinct", "generated", "depth"] {
+        let expected = core["statistics"][key].as_u64().map(Json::from);
+        assert_eq!(row.get(key), expected.as_ref(), "{key}: {core}");
+    }
+    // An ablation keeps the declared layout, and its refusal.
+    let mut request = CheckRequest::new(
+        folder.file("Model.tla"),
+        folder.file("Model.cfg"),
+        Strategy::Symbolic,
+    );
+    request.proof_key = ProofKey::None;
+    request.ablation.order_by_path = true;
+    let mut rows = Vec::new();
+    let outcome = symbolic::check(&request, &mut |row| rows.push(row.clone()))?;
+    assert!(
+        matches!(outcome, Outcome::Done(Status::Unsupported)),
+        "{outcome:?}"
+    );
+    let row = rows.pop().ok_or("no row")?;
     assert_eq!(
         text(&row, "reason"),
         format!("symmetry with a partial operator that can fail: {OUTSIDE}"),
