@@ -64,6 +64,7 @@ mod pprint;
 pub mod print;
 pub mod readings;
 mod receiver;
+mod room;
 mod stream;
 pub mod tlc;
 mod value;
@@ -72,10 +73,14 @@ pub use atom::{Atom, Interner};
 pub use ctx::{Ctx, IntMode, ValueOrder};
 pub use depth::{MAX_DEPTH, checked_operation_depth};
 pub use enumerate::MAX_ENUMERATION;
-pub use error::{ENUMERATION_CAP, ErrorKind, Result, ValueError};
+pub use error::{ENUMERATION_CAP, ErrorKind, MEMORY_CAP, Result, ValueError};
 pub use int::Int;
 pub use names::NameError;
 pub use receiver::{ReceiverDomain, ReceiverFailure, ReceiverMethod};
+pub use room::{
+    LARGE_ALLOCATION, MAX_SET_BYTES, MemoryLimit, MemoryLimitScope, SetRoom, limit_memory,
+    memory_allows, memory_is_limited, refused_for_memory,
+};
 pub use stream::{ConcreteSubsetStream, SubsetCommit, SubsetScratch};
 pub use value::{
     DeferredKind, DeferredSet, DomainLookup, Fcn, FcnKind, Set, SetKind, Value,

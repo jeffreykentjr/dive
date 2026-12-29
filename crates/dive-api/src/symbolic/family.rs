@@ -62,7 +62,10 @@ pub(super) fn check(
     };
     let family = match enumerate(request, name, started) {
         Ok(family) => family,
-        Err(error) => return finish(Row::terminal(&error), error.status(), rows),
+        Err(error) => {
+            let error = super::budget::over_limit(error);
+            return finish(Row::terminal(&error), error.status(), rows);
+        }
     };
     let scratch = match Scratch::new() {
         Ok(scratch) => scratch,

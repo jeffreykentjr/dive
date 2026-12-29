@@ -94,13 +94,13 @@ impl Watch {
 
     /// `error` with a stop worded by its cause: the engine reports every
     /// stop of the cancel hook as an interrupt, and the deadline's is a
-    /// `time limit`.
+    /// `time limit`. A set that does not fit the memory limit is a stop.
     pub(super) fn reason(&self, error: Error) -> Error {
         match error {
             Error::Stopped(StopReason::Canceled) if self.timed_out() => {
                 Error::Stopped(StopReason::Budget(TIME_LIMIT.to_owned()))
             }
-            other => other,
+            other => over_limit(other),
         }
     }
 
@@ -139,6 +139,16 @@ impl Watch {
             ))),
             _ => Ok(()),
         }
+    }
+}
+
+/// `error`, as a stop when it refuses a set for the memory it would take: a
+/// larger limit can answer the question.
+pub(super) fn over_limit(error: Error) -> Error {
+    if error.is_unsupported() && dive_value::refused_for_memory(&error.to_string()) {
+        Error::Stopped(StopReason::Budget(error.to_string()))
+    } else {
+        error
     }
 }
 
@@ -359,7 +369,7 @@ pub(super) fn supervise<T: Send + 'static>(
     if result.is_err() {
         stage.discard();
     }
-    result
+    result.map_err(over_limit)
 }
 
 /// Watches the budget of a job whose inputs are owned by its worker thread.
@@ -550,6 +560,19 @@ mod tests {
     fn stop(watch: &super::Watch) -> Option<String> {
         let error = watch.limits().check().err()?;
         Row::terminal(&watch.reason(error)).dumps().ok()
+    }
+
+    #[test]
+    fn a_set_over_the_memory_limit_is_a_stop_and_no_other_refusal_is() {
+        let refused = "bound exporter: a set too large for the memory limit: S";
+        let stop = super::over_limit(Error::refusal(refused));
+        assert_eq!(stop, Error::Stopped(StopReason::Budget(refused.to_owned())));
+        for kept in [
+            Error::refusal("a set larger than dive's enumeration limit"),
+            Error::Bug(refused.to_owned()),
+        ] {
+            assert_eq!(super::over_limit(kept.clone()), kept);
+        }
     }
 
     #[test]

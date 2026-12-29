@@ -371,10 +371,19 @@ pub fn init_error(v: Verdict, state: Option<&str>, diagnostic: Option<&EvalError
 #[must_use]
 #[doc(hidden)]
 pub fn assumption_error(e: &EvalError, message: String) -> Verdict {
+    let (e, message) = &e.in_assumption(message);
     if let Some(v) = not_eval(e) {
         return v;
     }
-    verdict(ErrorSite::Assumption, 2105, true, 2105, message, e, None)
+    verdict(
+        ErrorSite::Assumption,
+        2105,
+        true,
+        2105,
+        message.clone(),
+        e,
+        None,
+    )
 }
 
 /// A temporal property's state predicate that fails to evaluate on an

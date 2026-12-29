@@ -20,6 +20,8 @@ use crate::store::Store;
 const OPEN_DOMAIN_FUNCTIONS: &str =
     "comparing functions over a domain whose size TLA+ leaves unspecified";
 
+#[path = "eval_large.rs"]
+mod large;
 #[path = "eval_lazy.rs"]
 mod lazy;
 #[path = "eval_product.rs"]
@@ -69,6 +71,10 @@ pub trait WorkControl: std::fmt::Debug + Send + Sync {
 
 /// One worker's evaluation state.
 #[derive(Debug)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the run and the evaluation in progress"
+)]
 pub struct Machine {
     /// The value regions.
     pub heap: Heap,
@@ -175,6 +181,12 @@ pub struct Machine {
     work_countdown: u64,
     /// The same countdown while either is bounded.
     bounded_countdown: u64,
+    /// Set expressions that were too large to build and were visited instead
+    /// ([`Self::note_large`]).
+    large: Vec<P>,
+    /// Whether the question asked needs only the first elements of a set
+    /// ([`Self::kept`]).
+    few: bool,
     pub(crate) debugger: Option<Arc<dyn crate::debug::Observer>>,
     /// Results of calls, kept only while the compiler evaluates start-up
     /// constant definitions (see [`CallCache`]).
@@ -309,6 +321,13 @@ fn speculative(e: Error) -> Error {
     }
 }
 
+/// No element satisfies a `CHOOSE`.
+fn no_choice() -> Error {
+    general(
+        "Attempted to compute the value of an expression of form\nCHOOSE x \\in S: P, but no element of S satisfied P.",
+    )
+}
+
 fn int_of(h: Handle) -> Result<i64, Error> {
     h.as_int().ok_or_else(|| eval_err("expected an integer"))
 }
@@ -378,6 +397,22 @@ impl Machine {
     /// `a = b`. Two intervals are compared by their ends ([`Self::by_ends`]);
     /// otherwise both sides are normalized and compared.
     fn eval_eq(&mut self, code: &Code, a: P, b: P) -> Result<bool, Error> {
+        if self.fuel == u64::MAX
+            && let Some(equal) = self.equals_empty(code, a, b)?
+        {
+            return Ok(equal);
+        }
+        if !self.large.is_empty() && (self.large.contains(&a) || self.large.contains(&b)) {
+            return self.eq_large(code, a, b, large::unlisted());
+        }
+        match self.eq_built(code, a, b) {
+            Err(e) if e.is_too_large() => self.eq_large(code, a, b, e),
+            r => r,
+        }
+    }
+
+    /// [`Self::eval_eq`] from both operands' values.
+    fn eq_built(&mut self, code: &Code, a: P, b: P) -> Result<bool, Error> {
         if a == b && !self.heap.store().semantics().tlc_comparisons {
             // One plan for both sides: `e = e` holds by Leibniz whatever
             // the value, even one TLA+ leaves unspecified. An error that
@@ -481,6 +516,56 @@ impl Machine {
         }
     }
 
+    /// `a \subseteq b`.
+    fn subseteq(&mut self, code: &Code, a: P, b: P) -> Result<Handle, Error> {
+        let x = self.eval(code, a)?;
+        if self.by_ends(x) {
+            let y = self.eval(code, b)?;
+            if let Some(sub) = self.range_subseteq(x, y) {
+                self.charge(1)?;
+                return Ok(Handle::bool(sub));
+            }
+            let x = self.work_norm(x)?;
+            let elems = self.work_elements(x)?;
+            self.charge(elems.len())?;
+            // Each element is a strong-Kleene operand in the
+            // default profile, as in `subseteq_kleene`.
+            let kleene = self.kleene();
+            let mut open = Open::default();
+            for e in elems {
+                let held = if kleene {
+                    self.kleene_try(&mut open, |m| m.member(e, y))?
+                } else {
+                    Some(self.member(e, y)?)
+                };
+                if held == Some(false) {
+                    return Ok(Handle::FALSE);
+                }
+            }
+            return open.error().map_or(Ok(Handle::TRUE), Err);
+        }
+        if self.kleene() {
+            return self.subseteq_kleene(code, x, b);
+        }
+        let x = self.work_norm(x)?;
+        let kept = code.kept.contains(&b);
+        let set = self.unforced(code, b);
+        let y = self.eval(code, b)?;
+        let elems = self.work_elements(x)?;
+        self.charge(elems.len())?;
+        for e in elems {
+            let held = if kept {
+                self.member_kept(code, e, set, y)?
+            } else {
+                self.member(e, y)?
+            };
+            if !held {
+                return Ok(Handle::FALSE);
+            }
+        }
+        Ok(Handle::TRUE)
+    }
+
     /// `x \subseteq y` from the ends for an interval `x` decided from its
     /// ends and an interval, `Nat` or `Int` `y`.
     fn range_subseteq(&self, x: Handle, y: Handle) -> Option<bool> {
@@ -578,6 +663,8 @@ impl Machine {
             work_control: None,
             work_countdown: 0,
             bounded_countdown: 0,
+            large: Vec::new(),
+            few: false,
             debugger: None,
             calls: None,
             union_memo: compare::UnionMemo::default(),
@@ -963,6 +1050,19 @@ impl Machine {
         Ok(())
     }
 
+    /// Polls the run's budget now.
+    pub(crate) fn poll_work(&mut self) -> Result<(), Error> {
+        if self
+            .work_control
+            .as_ref()
+            .is_some_and(|control| !control.proceed())
+        {
+            self.heap.mark_work_interrupted();
+            return Err(Error::stop());
+        }
+        Ok(())
+    }
+
     /// Moves the poll countdown off the inline path of [`Machine::charge`]
     /// before fuel or the transient bound changes, keeping the units left.
     fn disarm_inline_charge(&mut self) {
@@ -1335,52 +1435,18 @@ impl Machine {
                 Ok(Handle::bool(!self.member_or_lazy(code, x, *s)?))
             }
             Node::Subseteq(a, b) => {
-                let x = self.eval(code, *a)?;
-                if self.by_ends(x) {
-                    let y = self.eval(code, *b)?;
-                    if let Some(sub) = self.range_subseteq(x, y) {
-                        self.charge(1)?;
-                        return Ok(Handle::bool(sub));
-                    }
-                    let x = self.work_norm(x)?;
-                    let elems = self.work_elements(x)?;
-                    self.charge(elems.len())?;
-                    // Each element is a strong-Kleene operand in the
-                    // default profile, as in `subseteq_kleene`.
-                    let kleene = self.kleene();
-                    let mut open = Open::default();
-                    for e in elems {
-                        let held = if kleene {
-                            self.kleene_try(&mut open, |m| m.member(e, y))?
-                        } else {
-                            Some(self.member(e, y)?)
-                        };
-                        if held == Some(false) {
-                            return Ok(Handle::FALSE);
-                        }
-                    }
-                    return open.error().map_or(Ok(Handle::TRUE), Err);
-                }
-                if self.kleene() {
-                    return self.subseteq_kleene(code, x, *b);
-                }
-                let x = self.work_norm(x)?;
-                let kept = code.kept.contains(b);
-                let set = self.unforced(code, *b);
-                let y = self.eval(code, *b)?;
-                let elems = self.work_elements(x)?;
-                self.charge(elems.len())?;
-                for e in elems {
-                    let held = if kept {
-                        self.member_kept(code, e, set, y)?
-                    } else {
-                        self.member(e, y)?
-                    };
-                    if !held {
-                        return Ok(Handle::FALSE);
+                if self.filters_large(code, *b)? || self.streams(code, *a)? {
+                    match self.subseteq_large(code, *a, *b) {
+                        Err(e) if e.is_too_large() => {}
+                        r => return r.map(Handle::bool),
                     }
                 }
-                Ok(Handle::TRUE)
+                match self.subseteq(code, *a, *b) {
+                    Err(e) if e.is_too_large() => {
+                        self.subseteq_large(code, *a, *b).map(Handle::bool)
+                    }
+                    r => r,
+                }
             }
             Node::Arith(op, a, b) => {
                 let x = self.eval(code, *a)?;
@@ -1461,19 +1527,33 @@ impl Machine {
             }
             Node::SetBin(op, a, b) => {
                 let (left_set, right_set) = (self.unforced(code, *a), self.unforced(code, *b));
-                let x = self.eval(code, *a)?;
-                let y = self.eval(code, *b)?;
-                if *op != SetOp::Cup && !code.kept.is_empty() {
-                    let (left, right) = (code.kept.contains(a), code.kept.contains(b));
-                    // `\cap` enumerates the operand TLC holds as a set.
-                    if *op == SetOp::Cap && left && !right && self.heap.is_finite(y) {
-                        return self.select_kept(code, y, (left_set, x), true);
-                    }
-                    if right && self.heap.is_finite(x) {
-                        return self.select_kept(code, x, (right_set, y), *op == SetOp::Cap);
+                let (whole, tested) = (*a, *b);
+                if (*op == SetOp::Cap && self.filters_large(code, whole)?)
+                    || (*op != SetOp::Cup && self.filters_large(code, tested)?)
+                {
+                    match self.part_large(code, *op, *a, *b, large::unlisted()) {
+                        Err(e) if e.is_too_large() => {}
+                        r => return r,
                     }
                 }
-                self.set_bin(*op, x, y)
+                let built = self.eval(code, *a).and_then(|x| {
+                    let y = self.eval(code, *b)?;
+                    if *op != SetOp::Cup && !code.kept.is_empty() {
+                        let (left, right) = (code.kept.contains(a), code.kept.contains(b));
+                        // `\cap` enumerates the operand TLC holds as a set.
+                        if *op == SetOp::Cap && left && !right && self.heap.is_finite(y) {
+                            return self.select_kept(code, y, (left_set, x), true);
+                        }
+                        if right && self.heap.is_finite(x) {
+                            return self.select_kept(code, x, (right_set, y), *op == SetOp::Cap);
+                        }
+                    }
+                    self.set_bin(*op, x, y)
+                });
+                match built {
+                    Err(e) if e.is_too_large() => self.part_large(code, *op, *a, *b, e),
+                    r => r,
+                }
             }
             Node::Powerset(a) => {
                 let x = self.eval(code, *a)?;
@@ -1559,20 +1639,11 @@ impl Machine {
                 self.settle_empty_axes(&mut v[fields.len()..], false);
                 Ok(self.heap.symbolic(Kind::RecSet, 0, &v))
             }
-            Node::Filter { bind, pred, subset } => self.filter(code, bind, *pred, *subset),
-            Node::Map { binds, body } => {
-                let mut out = Vec::new();
-                self.forall_bindings(code, binds, &mut |m: &mut Self| {
-                    let v = m.eval_component(code, *body)?;
-                    let v = m.work_norm(v)?;
-                    m.charge(1)?;
-                    out.try_reserve(1)
-                        .map_err(|_| Error::unsupported("MAP construction allocation"))?;
-                    out.push(v);
-                    Ok(true)
-                })?;
-                self.written_set(out)
-            }
+            Node::Filter { bind, pred, subset } => match self.kept(code, p)? {
+                Some(set) => Ok(set),
+                None => self.filter(code, bind, *pred, *subset),
+            },
+            Node::Map { binds, body } => self.map_set(code, binds, *body),
             Node::FcnCons { binds, body } => self.fcn_cons(code, binds, *body),
             Node::PrefixFcn {
                 bind,
@@ -1672,7 +1743,22 @@ impl Machine {
                 self.eval(code, *body)
             }
             Node::Call { fun, args } => self.call(code, p, *fun, args),
-            Node::Std(f, args) => self.std(code, *f, args),
+            Node::Std(StdFn::IsFiniteSet, args)
+                if args.len() == 1 && self.filters_large(code, args[0])? =>
+            {
+                self.is_finite_large(code, args[0], &large::unlisted())
+                    .map(Handle::bool)
+            }
+            Node::Std(f, args) => match self.std(code, *f, args) {
+                Err(e) if e.is_too_large() => match (f, &args[..]) {
+                    (StdFn::Cardinality, &[set]) => self.count_large(code, set),
+                    (StdFn::IsFiniteSet, &[set]) => {
+                        self.is_finite_large(code, set, &e).map(Handle::bool)
+                    }
+                    _ => Err(e),
+                },
+                r => r,
+            },
             Node::Lib {
                 op,
                 args,
@@ -1964,6 +2050,17 @@ impl Machine {
         self.heap.kind(h) == Some(Kind::Set) && self.heap.view(h).data.is_empty()
     }
 
+    /// Whether the filter `p`, left to its uses, was enumerated and is empty
+    /// (`Code::kept_filters`).
+    fn left_empty(&self, code: &Code, p: P) -> bool {
+        self.heap.store().semantics().tlc_comparisons
+            && code
+                .left
+                .get(&p)
+                .and_then(|left| left.value(self.heap.store()))
+                .is_some_and(|value| self.is_empty_set(value))
+    }
+
     /// Whether the set `p` takes its elements from a union, or from a
     /// filter when `filter` is set.
     fn draws_from(code: &Code, p: P, filter: bool) -> bool {
@@ -2012,7 +2109,9 @@ impl Machine {
         match code.nodes.get(set as usize) {
             // TLC's `SetPredValue.member`: the domain first, then the
             // predicate on the element.
-            Some(Node::Filter { .. }) if code.kept_filters.contains(&set) => {
+            Some(Node::Filter { .. })
+                if code.kept_filters.contains(&set) || self.left_empty(code, set) =>
+            {
                 Err(Error::unsupported(EMPTY_FILTER_REUSED))
             }
             Some(Node::Filter { bind, pred, .. }) => {
@@ -2120,13 +2219,13 @@ impl Machine {
             // between TRUE and an error.
             Some(&Node::BigUnion(sets)) => {
                 let Some(Node::SetEnum(sets)) = code.nodes.get(sets as usize) else {
-                    let s = self.eval(code, set)?;
-                    return self.member(x, s);
+                    return self.member_whole(code, x, set);
                 };
                 let (mut found, mut failed) = (false, None);
                 for &s in sets {
                     match self.member_lazy(code, x, s) {
                         Ok(held) => found |= held,
+                        Err(e) if e.is_too_large() => return Err(e),
                         Err(e) => failed = failed.or(Some(e)),
                     }
                 }
@@ -2140,10 +2239,16 @@ impl Machine {
                 let value = self.eval(code, set)?;
                 self.member_kept(code, x, *body, value)
             }
-            _ => {
-                let s = self.eval(code, set)?;
-                self.member(x, s)
-            }
+            _ => self.member_whole(code, x, set),
+        }
+    }
+
+    /// Membership in the value of the set node `set`, or in its elements when
+    /// it is too large to build.
+    fn member_whole(&mut self, code: &Code, x: Handle, set: P) -> Result<bool, Error> {
+        match self.eval(code, set).and_then(|s| self.member(x, s)) {
+            Err(e) if e.is_too_large() => self.member_large(code, x, set, e),
+            r => r,
         }
     }
 
@@ -2564,6 +2669,16 @@ impl Machine {
     /// expression instead ([`Self::member_built`]): `TRUE \in {y \in {TRUE,
     /// 1} : y = TRUE}` holds whatever `TRUE = 1` means (ADR 0172 rule 1).
     fn member_or_lazy(&mut self, code: &Code, x: Handle, s: P) -> Result<bool, Error> {
+        let tested = match code.nodes.get(s as usize) {
+            Some(Node::Powerset(base)) => *base,
+            _ => s,
+        };
+        if self.filters_large(code, tested)? {
+            match self.member_large(code, x, s, large::unlisted()) {
+                Err(e) if e.is_too_large() => {}
+                r => return r,
+            }
+        }
         let set = match self.eval(code, s) {
             Ok(set) => set,
             Err(e)
@@ -2573,6 +2688,7 @@ impl Machine {
             {
                 return self.member_built(code, x, s);
             }
+            Err(e) if e.is_too_large() => return self.member_large(code, x, s, e),
             Err(e) => return Err(e),
         };
         self.member(x, set)
@@ -2973,6 +3089,56 @@ impl Machine {
         Ok(Some(self.heap.view(x).values().to_vec()))
     }
 
+    /// `x \in [dom -> rng]` when `x` is a function whose domain is seen to be
+    /// `dom` without building it as a set; `None` leaves the test to the
+    /// general case.
+    fn fcn_on_domain_in(
+        &mut self,
+        x: Handle,
+        dom: Handle,
+        rng: Handle,
+    ) -> Result<Option<bool>, Error> {
+        if self.fuel != u64::MAX || !x.is_compound() || !dom.is_compound() {
+            return Ok(None);
+        }
+        let (f, keys) = (self.heap.view(x), self.heap.view(dom));
+        let n = f.len();
+        let same = match (f.kind, keys.kind) {
+            (Kind::IntFcn, Kind::Interval) if n > 0 => {
+                let last = i64::try_from(n).ok().and_then(|n| f.lo.checked_add(n - 1));
+                keys.lo == f.lo && last.is_some() && keys.data[0].as_int() == last
+            }
+            (Kind::IntFcn, Kind::Set) if n > 0 => {
+                keys.data.len() == n && (f.lo..).zip(keys.data).all(|(k, e)| e.as_int() == Some(k))
+            }
+            (Kind::Fcn, Kind::Set) => f.keys() == keys.data,
+            _ => false,
+        };
+        if !same {
+            return Ok(None);
+        }
+        if rng.is_compound() {
+            let range = self.heap.view(rng);
+            if range.kind == Kind::Interval
+                && let Some(hi) = range.data[0].as_int()
+                && f.values().iter().all(|e| e.as_int().is_some())
+            {
+                let inside = |e: &Handle| e.as_int().is_some_and(|i| range.lo <= i && i <= hi);
+                let member = f.values().iter().all(inside);
+                self.charge(n)?;
+                return Ok(Some(member));
+            }
+        }
+        self.charge(n)?;
+        for i in 0..n {
+            let e = self.heap.view(x).values()[i];
+            if !self.member(e, rng)? {
+                return Ok(Some(false));
+            }
+        }
+        Ok(Some(true))
+    }
+
     /// `ModelValue.modelValueMember`: an untyped model value is in no set of
     /// another kind; a typed one is TLC's error.
     fn mv_member(&self, x: Handle) -> Result<bool, Error> {
@@ -3209,6 +3375,9 @@ impl Machine {
             }
             Kind::FcnSet => {
                 let (dom, rng) = (v.data[0], v.data[1]);
+                if let Some(member) = self.fcn_on_domain_in(x, dom, rng)? {
+                    return Ok(member);
+                }
                 if !self.heap.store().semantics().tlc_comparisons
                     && x.is_compound()
                     && self.heap.view(x).kind.is_fcn()
@@ -3646,17 +3815,31 @@ impl Machine {
         pred: P,
         subset: Option<P>,
     ) -> Result<Handle, Error> {
+        self.building(|m| m.filter_built(code, bind, pred, subset))
+    }
+
+    fn filter_built(
+        &mut self,
+        code: &Code,
+        bind: &Bind,
+        pred: P,
+        subset: Option<P>,
+    ) -> Result<Handle, Error> {
         if let Some(mut cur) = self.subset_cursor(code, subset)? {
+            let room = self.heap.room();
             let mut out = Vec::new();
             while let Some(e) = self.work_next(&mut cur)? {
                 self.charge(1)?;
-                out.push(e);
+                self.heap.keep(&room, &mut out, e)?;
             }
-            return Ok(self.heap.set_sorted(&out));
+            return self.heap.build_sorted(&out);
         }
         // The cursor enumerates a symbolic domain in canonical order without
         // materializing it.
-        let dom = self.eval(code, bind.domain)?;
+        let dom = match self.eval(code, bind.domain) {
+            Err(e) if e.is_too_large() => return self.filter_large(code, bind, pred),
+            r => r?,
+        };
         if let Some(elems) = self.written(dom) {
             // An unbuilt domain (ADR 0172 rule 1) is filtered as written.
             let mut out = Vec::new();
@@ -3682,6 +3865,7 @@ impl Machine {
             ));
         }
         let mut cur = self.work_cursor(dom)?;
+        let room = self.heap.room();
         let mut out = Vec::new();
         let mut open = Open::default();
         loop {
@@ -3706,12 +3890,12 @@ impl Machine {
                 }
             }
             if keep {
-                out.push(e);
+                self.heap.keep(&room, &mut out, e)?;
             }
         }
         match open.error() {
             Some(e) => Err(e),
-            None => Ok(self.heap.set_sorted(&out)),
+            None => self.heap.build_sorted(&out),
         }
     }
 
@@ -3921,8 +4105,10 @@ impl Machine {
         if self.fuel != u64::MAX {
             return self.binding_stream(code, binds, f);
         }
-        let units = self.units(code, binds)?;
-        self.each_unit_binding(binds, &units, f)
+        match self.units(code, binds) {
+            Err(e) if e.is_too_large() => self.each_kept_binding(code, binds, f),
+            units => self.each_unit_binding(binds, &units?, f),
+        }
     }
 
     /// The bindings of a `\A`: in the default profile outside folding an
@@ -3938,10 +4124,40 @@ impl Machine {
         f: &mut dyn FnMut(&mut Self) -> Result<bool, Error>,
     ) -> Result<bool, Error> {
         if self.unbuilt_domains() {
-            let units = self.units_unbuilt(code, binds)?;
-            return self.each_unit_binding(binds, &units, f);
+            return match self.units_unbuilt(code, binds) {
+                Err(e) if e.is_too_large() => self.each_kept_binding(code, binds, f),
+                units => self.each_unit_binding(binds, &units?, f),
+            };
         }
         self.for_each_binding(code, binds, f)
+    }
+
+    /// Runs `f`, which keeps nothing it is given, under every binding of a
+    /// `\A` or `\E`, until it returns `false`. A domain too large to list is
+    /// visited instead.
+    fn each_freed_binding(
+        &mut self,
+        code: &Code,
+        binds: &[Bind],
+        f: &mut dyn FnMut(&mut Self) -> Result<bool, Error>,
+    ) -> Result<bool, Error> {
+        let units = if binds.iter().any(|b| self.large.contains(&b.domain)) {
+            Err(large::unlisted())
+        } else if self.unbuilt_domains() {
+            self.units_unbuilt(code, binds)
+        } else {
+            self.units(code, binds)
+        };
+        match units {
+            Err(e) if e.is_too_large() => self.each_binding(code, binds, &mut |m| {
+                Ok(if f(m)? {
+                    large::Visit::Next
+                } else {
+                    large::Visit::Stop
+                })
+            }),
+            units => self.each_unit_binding(binds, &units?, f),
+        }
     }
 
     /// Runs `f` under each combination of `units`' elements, the first unit
@@ -4014,11 +4230,10 @@ impl Machine {
                 return Ok(true);
             }
         }
-        if self.fuel == u64::MAX && !self.heap.store().semantics().tlc_comparisons {
-            let units = self.units_unbuilt(code, binds)?;
-            return self.each_unit_binding(binds, &units, visit);
+        if self.fuel != u64::MAX {
+            return self.binding_stream(code, binds, visit);
         }
-        self.for_each_binding(code, binds, visit)
+        self.each_freed_binding(code, binds, visit)
     }
 
     fn quant(
@@ -4035,9 +4250,8 @@ impl Machine {
         let kleene = !self.heap.store().semantics().tlc_comparisons;
         let mut open = Open::default();
         let answer = match kind {
-            Quant::Forall if self.unbuilt_domains() => {
-                let units = self.units_unbuilt(code, binds)?;
-                self.each_unit_binding(binds, &units, &mut |m: &mut Self| {
+            Quant::Forall if self.fuel == u64::MAX => {
+                self.each_freed_binding(code, binds, &mut |m: &mut Self| {
                     m.kleene_bool(code, body, kleene, &mut open)
                         .map(|b| b.unwrap_or(true))
                 })?
@@ -4061,7 +4275,14 @@ impl Machine {
                 if binds.len() != 1 || (!binds[0].tuple && binds[0].slots.len() != 1) {
                     return Err(Error::unsupported("CHOOSE with several bound variables"));
                 }
-                let d = self.eval(code, binds[0].domain)?;
+                let d = match self.eval(code, binds[0].domain) {
+                    Err(e) if e.is_too_large() && !crate::eq3::reading_active() => {
+                        return self
+                            .choose_large(code, &binds[0], body)?
+                            .ok_or_else(no_choice);
+                    }
+                    d => d?,
+                };
                 if crate::eq3::reading_active() && crate::eq3::identified_inside(&self.heap, d) {
                     return self.choose_unique(code, &binds[0], d, body);
                 }
@@ -4096,9 +4317,7 @@ impl Machine {
                         self.heap.rollback(before);
                     }
                 }
-                return Err(general(
-                    "Attempted to compute the value of an expression of form\nCHOOSE x \\in S: P, but no element of S satisfied P.",
-                ));
+                return Err(no_choice());
             }
         };
         // FALSE decides `\A` and TRUE decides `\E` whatever the open
@@ -4140,11 +4359,7 @@ impl Machine {
                 found = Some(e);
             }
         }
-        found.ok_or_else(|| {
-            general(
-                "Attempted to compute the value of an expression of form\nCHOOSE x \\in S: P, but no element of S satisfied P.",
-            )
-        })
+        found.ok_or_else(no_choice)
     }
 
     /// A quantifier body: `Some` answer, or `None` when `kleene` and the
@@ -5552,6 +5767,10 @@ fn fast_arith(op: Arith, x: i64, y: i64, mode: IntMode) -> Option<Handle> {
     }
     Handle::int(r)
 }
+
+#[cfg(test)]
+#[path = "eval_large_tests.rs"]
+mod large_tests;
 
 #[cfg(test)]
 #[path = "eval_union_tests.rs"]

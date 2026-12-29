@@ -10,6 +10,7 @@ pub(crate) struct ModeBudget {
     watchdog: Option<Watchdog>,
     metadata: Value,
     phase: Phase,
+    started: std::time::Instant,
 }
 
 impl ModeBudget {
@@ -36,6 +37,7 @@ impl ModeBudget {
             budget,
             watchdog,
             phase,
+            started: std::time::Instant::now(),
             metadata: json!({
                 "time_limit_ms": time.map(|value| u64::try_from(value.as_millis()).unwrap_or(u64::MAX)),
                 "time_limit_source": time_source, "max_memory_bytes": memory, "max_memory_source": memory_source,
@@ -67,10 +69,20 @@ impl ModeBudget {
         .map_err(crate::ApiError::BudgetMeasurement)?;
         let preflight_disposition =
             document["options"]["execution_stage"] == "preflight" && !canceled;
-        if let Some(exhausted) = exhausted
-            && !preflight_disposition
+        // A run that ends because a set does not fit the memory limit, in an
+        // `ASSUME` too, stopped there.
+        let over_limit = (document["result"] == "unsupported")
+            .then(|| document["message"].as_str())
+            .flatten()
+            .and_then(|message| {
+                self.budget
+                    .set_over_limit(message, self.phase, self.started.elapsed())
+            });
+        if let Some(stopped) = exhausted
+            .filter(|_| !preflight_disposition)
+            .map(|exhausted| exhausted.during(self.phase))
+            .or(over_limit)
         {
-            let stopped = exhausted.during(self.phase);
             document["result"] = json!("stopped");
             document["termination"] = json!("run-budget");
             document["message"] = json!(stopped.to_string());

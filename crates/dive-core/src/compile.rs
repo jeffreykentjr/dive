@@ -219,6 +219,10 @@ pub trait StartupEvaluator: std::fmt::Debug {
 /// the binder's evaluation ([`Handoff::startup_evaluator`]).
 pub const STARTUP_TRANSIENT_BYTES: usize = 256 << 20;
 
+/// The evaluation, in fuel, a large filter gets at start-up before it is left
+/// to its uses.
+const LARGE_PROBE: u64 = 1 << 16;
+
 /// What `dive-model`'s binder hands to the core.
 #[derive(Clone, Debug)]
 pub struct Handoff<'a> {
@@ -1083,6 +1087,7 @@ fn compile_once(
         settle_fuel: 0,
         shared_fold_fuel: 0,
         fallback: HashMap::new(),
+        large: HashMap::new(),
         startup_assumptions: Vec::new(),
         startup_assumption_false: None,
         next_slot: 0,
@@ -1276,6 +1281,14 @@ const MAX_NESTED_EXPANSIONS: usize = 32;
 /// Where an expansion reports the definition that closes such a cycle.
 type Cycle = std::rc::Rc<std::cell::Cell<Option<DefId>>>;
 
+/// How the start-up evaluation of a constant definition ended.
+enum Startup {
+    Value(Handle),
+    /// Not evaluated: a large filter ([`crate::kept`]).
+    Large,
+    Failed,
+}
+
 #[allow(
     clippy::struct_excessive_bools,
     reason = "independent compile modes and whole-plan proof obligations"
@@ -1311,6 +1324,8 @@ struct Compiler<'a> {
     /// Start-up values of deferred definitions the binder's evaluation
     /// supplied ([`Handoff::startup_evaluator`]), used as `h.precomputed`.
     fallback: HashMap<DefId, Value>,
+    /// The large filters left to their uses ([`crate::kept`]).
+    large: HashMap<DefId, Arc<crate::kept::Kept>>,
     /// The pure `ASSUME`s the compiler found `TRUE` ([`Handoff::assumptions`]).
     startup_assumptions: Vec<DefId>,
     /// The first pure `ASSUME` the compiler found `FALSE`, if it stopped there.
@@ -2943,6 +2958,11 @@ impl Compiler<'_> {
                 self.code.kept.insert(p);
             }
         }
+        if let Node::SetBin(SetOp::Cap, _, b) = n
+            && self.red(b) == Red::Yes
+        {
+            self.code.listed.insert(b);
+        }
         if info.effect {
             self.effect_allowed(&n)?;
             self.effects.any = true;
@@ -3101,7 +3121,21 @@ impl Compiler<'_> {
                 || def.recursive
                 || def.scope != DefScope::TopLevel
                 || matches!(self.ir.node(def.body).expr, Expr::RecFcn { .. });
-            let value = if skip { None } else { self.startup_value(d) };
+            let value = if skip {
+                None
+            } else {
+                match self.startup_value(d) {
+                    Startup::Large => {
+                        self.large.insert(d, Arc::default());
+                        self.stats.startup_left += 1;
+                        self.stats.startup_nanos +=
+                            u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+                        continue;
+                    }
+                    Startup::Value(h) => Some(h),
+                    Startup::Failed => None,
+                }
+            };
             if let Some(h) = value {
                 self.pre.insert(d, h);
                 self.stats.startup_values += 1;
@@ -3131,7 +3165,10 @@ impl Compiler<'_> {
                 break;
             }
             let started = std::time::Instant::now();
-            let value = self.startup_value(a);
+            let value = match self.startup_value(a) {
+                Startup::Value(h) => Some(h),
+                Startup::Large | Startup::Failed => None,
+            };
             self.stats.startup_nanos +=
                 u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
             if value == Some(Handle::TRUE) {
@@ -3149,7 +3186,7 @@ impl Compiler<'_> {
         self.m.heap.arena.release();
     }
 
-    fn startup_value(&mut self, d: DefId) -> Option<Handle> {
+    fn startup_value(&mut self, d: DefId) -> Startup {
         let body = self.ir.def(d).body;
         let saved_slot = self.next_slot;
         let saved_resets = std::mem::take(&mut self.reset_stack);
@@ -3184,8 +3221,12 @@ impl Compiler<'_> {
         self.substs.truncate(saved_substs);
         self.init_mode = init;
         self.step = step;
-        let p = compiled.ok()?;
-        let info = self.info.get(p as usize)?;
+        let Ok(p) = compiled else {
+            return Startup::Failed;
+        };
+        let Some(info) = self.info.get(p as usize) else {
+            return Startup::Failed;
+        };
         // A call is assumed to read every variable; the compiler's machine
         // has no state, so a read raises an error, and the body is left
         // alone.
@@ -3194,7 +3235,10 @@ impl Compiler<'_> {
             || !info.free.is_empty()
             || info.effect
         {
-            return None;
+            return Startup::Failed;
+        }
+        if self.code.source_map.is_none() && self.left_to_uses(p, frame) {
+            return Startup::Large;
         }
         self.m.set_fuel(u64::MAX);
         self.m.calls = Some(crate::eval::CallCache::default());
@@ -3208,7 +3252,50 @@ impl Compiler<'_> {
         }
         let r = r.and_then(|h| self.m.heap.intern_const(h));
         self.m.heap.reset();
-        r.ok().filter(|h| !h.is_empty())
+        match r {
+            Ok(h) if !h.is_empty() => Startup::Value(h),
+            _ => Startup::Failed,
+        }
+    }
+
+    /// Whether the closed constant `p` filters more elements than a set the
+    /// core lists has, and [`LARGE_PROBE`] units of its evaluation do not
+    /// settle it. One that fails on its first elements is evaluated at
+    /// start-up like any other: the binder's evaluation may answer it.
+    fn left_to_uses(&mut self, p: P, frame: u32) -> bool {
+        self.m.set_fuel(LARGE_PROBE);
+        let old = self.m.enter(frame + 1);
+        let large = self.m.filters_many(&self.code, p);
+        if large {
+            self.m.set_fuel(LARGE_PROBE);
+            let _ = self.m.eval(&self.code, p);
+        }
+        let unsettled = self.m.fuel == 0;
+        self.m.leave(old);
+        self.m.set_fuel(u64::MAX);
+        self.m.heap.reset();
+        large && unsettled
+    }
+
+    /// Notes that the filter at `body`, the compiled definition `d`, is one
+    /// left to its uses, which share its value.
+    fn note_kept(&mut self, d: DefId, body: P) {
+        let Some(kept) = self.large.get(&d) else {
+            return;
+        };
+        let mut p = body;
+        while let Some(
+            Node::Lazy { body, .. }
+            | Node::Scope { body, .. }
+            | Node::Spec(body)
+            | Node::Memo { body, .. },
+        ) = self.code.nodes.get(p as usize)
+        {
+            p = *body;
+        }
+        if matches!(self.code.nodes.get(p as usize), Some(Node::Filter { .. })) {
+            self.code.left.entry(p).or_insert_with(|| Arc::clone(kept));
+        }
     }
 
     /// `ENABLED A`: `A` compiled as an action
@@ -5909,6 +5996,7 @@ impl Compiler<'_> {
             return self.step_cached(key, |c| {
                 let inner = c.new_env(d, parent);
                 let body = c.p(def.body, inner, mode)?;
+                c.note_kept(d, body);
                 Ok(c.settle(d, body))
             });
         }
@@ -5919,6 +6007,7 @@ impl Compiler<'_> {
         let parent = self.lexical_parent(d, env)?;
         let inner = self.new_env(d, parent);
         let body = self.p(def.body, inner, mode)?;
+        self.note_kept(d, body);
         let body = self.settle(d, body);
         // A state-level definition is a pure function of the current state:
         // evaluate it at most once per frame activation (the state does not

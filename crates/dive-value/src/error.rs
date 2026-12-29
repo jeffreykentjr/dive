@@ -216,9 +216,26 @@ impl ValueError {
     /// ```
     #[must_use]
     pub fn is_enumeration_cap(&self) -> bool {
-        self.kind == ErrorKind::TooLarge && self.details.message.contains(ENUMERATION_CAP)
+        self.kind == ErrorKind::TooLarge
+            && (self.details.message.contains(ENUMERATION_CAP) || self.is_memory_cap())
+    }
+
+    /// Whether this refuses to enumerate a set for the memory it would take
+    /// ([`crate::limit_memory`]).
+    ///
+    /// ```
+    /// use dive_value::{ErrorKind, ValueError};
+    /// let cap = ValueError::new(ErrorKind::TooLarge, dive_value::MEMORY_CAP.to_owned());
+    /// assert!(cap.is_memory_cap() && cap.is_enumeration_cap());
+    /// ```
+    #[must_use]
+    pub fn is_memory_cap(&self) -> bool {
+        self.kind == ErrorKind::TooLarge && self.details.message == MEMORY_CAP
     }
 }
+
+/// The message of a refusal to enumerate a set for the memory it would take.
+pub const MEMORY_CAP: &str = "The set takes more memory than dive may use for it.";
 
 /// The words every message of dive's enumeration cap contains:
 /// `has N elements, more than dive enumerates (2147483647).` or `has more

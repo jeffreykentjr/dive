@@ -315,6 +315,9 @@ pub struct Stopped {
     pub elapsed_ms: u64,
     /// The phase the run was in.
     pub phase: Phase,
+    /// The set that was not built for the memory it would take. The memory
+    /// observed is then still below the limit.
+    pub set: Option<String>,
 }
 
 impl Stopped {
@@ -322,6 +325,9 @@ impl Stopped {
     /// run.
     #[must_use]
     pub fn hint(&self) -> &'static str {
+        if self.set.is_some() {
+            return "set a larger --max-memory; the run made no claim about the model";
+        }
         match self.resource {
             Resource::Time => {
                 "raise --time-limit, or pass --time-limit=none; the run made no claim about the model"
@@ -344,6 +350,14 @@ impl Stopped {
 
 impl std::fmt::Display for Stopped {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(set) = &self.set {
+            return write!(
+                f,
+                "stopped during {} at the memory limit of {} bytes: {set}",
+                self.phase.name(),
+                self.limit
+            );
+        }
         match self.resource {
             Resource::Time => write!(
                 f,
@@ -395,6 +409,7 @@ impl Exhausted {
             observed: self.observed,
             elapsed_ms: self.elapsed_ms,
             phase,
+            set: None,
         }
     }
 }
@@ -708,6 +723,18 @@ impl Budget {
                 .sample(SamplePoint::Initial, ceiling)
                 .map_err(StartError::Measurement)?;
         }
+        let room = memory.map(|ceiling| {
+            let inner = inner.clone();
+            // A refusal names the set; the watchdog's stop at the ceiling
+            // does not. Reserved memory is not resident until it is used.
+            let ceiling = ceiling - unasked(ceiling);
+            dive_value::limit_memory(Arc::new(move |more| {
+                inner
+                    .sampler
+                    .read()
+                    .is_none_or(|used| used.saturating_add(more) <= ceiling)
+            }))
+        });
         let thread = if time.is_some() || memory.is_some() {
             Some(spawn(inner.clone(), time, memory).map_err(StartError::Thread)?)
         } else {
@@ -723,6 +750,7 @@ impl Budget {
             },
             thread,
             finished: false,
+            _room: room,
         }))
     }
 
@@ -778,6 +806,57 @@ impl Budget {
         }))
     }
 
+    /// The stop of a run that ends because a set does not fit the memory
+    /// limit: `None` when `message` is another refusal. Without a limit, a
+    /// set may take [`dive_value::MAX_SET_BYTES`].
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use dive_runtime::budget::{Budget, Phase};
+    /// let budget = Budget::new(None, Some(1 << 30));
+    /// let refusal = "building a set that takes more memory than the limit leaves (--max-memory)";
+    /// let stop = budget.set_over_limit(refusal, Phase::Search, Duration::ZERO);
+    /// assert!(stop.is_some_and(|stop| stop.limit == 1 << 30));
+    /// assert!(budget.set_over_limit("RECURSIVE", Phase::Search, Duration::ZERO).is_none());
+    /// ```
+    #[must_use]
+    pub fn set_over_limit(
+        &self,
+        message: &str,
+        phase: Phase,
+        elapsed: Duration,
+    ) -> Option<Stopped> {
+        dive_value::refused_for_memory(message).then(|| Stopped {
+            resource: Resource::Memory,
+            limit: self.memory.unwrap_or(dive_value::MAX_SET_BYTES),
+            observed: match &self.signal {
+                Some(inner) => inner.sampler.read(),
+                None => resident_bytes(),
+            }
+            .unwrap_or(0),
+            elapsed_ms: millis(elapsed),
+            phase,
+            set: Some(message.to_owned()),
+        })
+    }
+
+    /// `verdict`, as a stop when it is a refusal that
+    /// [`Self::set_over_limit`] recognizes.
+    #[must_use]
+    pub fn or_set_over_limit(
+        &self,
+        verdict: crate::Verdict,
+        phase: Phase,
+        elapsed: Duration,
+    ) -> crate::Verdict {
+        match &verdict {
+            crate::Verdict::Unsupported { feature } => self
+                .set_over_limit(feature, phase, elapsed)
+                .map_or(verdict, |stop| crate::Verdict::Stopped(Box::new(stop))),
+            _ => verdict,
+        }
+    }
+
     /// Actual memory samples of this armed run, if it has been started.
     #[must_use]
     pub fn memory_samples(&self) -> Option<MemorySamples> {
@@ -814,6 +893,14 @@ pub fn finish_result(
     result.counterexample = None;
     result.collision = None;
     result.tlc_prints_stats = false;
+}
+
+/// What a memory limit of `ceiling` keeps back from a set being built: the
+/// allocations too small to be asked for, and the elements between two
+/// requests ([`dive_value::SetRoom`]).
+fn unasked(ceiling: u64) -> u64 {
+    let least = 2 * dive_value::LARGE_ALLOCATION as u64;
+    (ceiling / 256).max(least.min(ceiling / 8))
 }
 
 fn millis(d: Duration) -> u64 {
@@ -860,6 +947,8 @@ pub struct Watchdog {
     budget: Budget,
     thread: Option<JoinHandle<()>>,
     finished: bool,
+    /// Keeps a set being built within the memory limit between two samples.
+    _room: Option<dive_value::MemoryLimitScope>,
 }
 
 impl Watchdog {
@@ -1106,6 +1195,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_small_memory_limit_keeps_back_what_is_not_asked_for() {
+        assert_eq!(unasked(4 << 30), 16 << 20);
+        for ceiling in [120 << 20, 300 << 20, 1 << 30] {
+            assert_eq!(unasked(ceiling), 4 << 20, "{ceiling}");
+        }
+        assert_eq!(unasked(16 << 20), 2 << 20);
+        assert_eq!(unasked(1), 0);
+    }
+
+    #[test]
     fn the_smallest_control_group_limit_is_read_in_both_versions() {
         let limit = |membership: &str, files: &[(&str, &str)]| {
             cgroup_limit(membership, Path::new("/cg"), &|file| {
@@ -1132,6 +1231,22 @@ mod tests {
             Some(1024)
         );
         assert_eq!(limit("5:cpu:/x\n", &first), None);
+    }
+
+    #[test]
+    fn an_armed_memory_limit_bounds_a_set_being_built() {
+        let watchdog = Budget::new(None, Some(1000 << 20))
+            .start_with_sampler(
+                |_, _, _| std::thread::Builder::new().spawn(|| {}),
+                Sampler::Injected(Arc::new(|| Some(400 << 20))),
+            )
+            .expect("initial measurement")
+            .expect("finite budget");
+        assert_eq!(dive_value::memory_allows(596 << 20), Some(true));
+        assert_eq!(dive_value::memory_allows((596 << 20) + 1), Some(false));
+        assert_eq!(watchdog.budget().poll().expect("measurement"), None);
+        drop(watchdog);
+        assert_eq!(dive_value::memory_allows(601 << 20), None);
     }
 
     fn wait_for(budget: &Budget) -> Option<Exhausted> {

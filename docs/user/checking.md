@@ -806,6 +806,13 @@ Every `dive check` runs under two budgets:
 - `--max-memory BYTES|auto|none` bounds the sampled memory of the whole
   process. Sizes take `-Xmx` units: `512m`, `8g`. `auto`, the default in both
   profiles, is half of physical memory. `none` turns the check off.
+  A set being built may take what the limit leaves, so the default keeps it
+  within 8 GB on a machine with 16 GB. A run that needs a larger set stops
+  like any other run at the limit (`stopped`, exit 5), and its message names
+  the set. With `none`, each set may take 6 GiB; a larger explicit limit lets
+  it take more. The limit on the number of elements of a set
+  ([D-082](../tlc-differences.md#d-082-questions-about-sets-too-large-to-build))
+  is fixed: `none` does not lift it, and a set over it is `unsupported`, exit 3.
 
 ```sh
 dive check docs/user/examples/Counter.tla --time-limit 2m --max-memory 4g --output json

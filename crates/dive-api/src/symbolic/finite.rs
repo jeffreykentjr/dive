@@ -132,7 +132,7 @@ fn load(
             "ACTION_CONSTRAINT is unsupported in finite induction",
         ));
     }
-    if let Some(message) = assumption_failure(&model) {
+    if let Some(message) = assumption_failure(&model)? {
         return Err(failed(format!("{ASSUMPTION}{message}")));
     }
     if !model.output.is_empty() || dive_runtime::admission::effectful(&model) {
@@ -163,12 +163,18 @@ pub(super) const DEADLOCK: &str = "deadlock at an admitted prestate";
 pub(super) const ASSUMPTION: &str = "assumption failure: ";
 
 /// What Core says of the first `ASSUME` that is not `TRUE`; TLC ends a
-/// false one and one that fails to evaluate alike.
-fn assumption_failure(model: &Model) -> Option<String> {
+/// false one and one that fails to evaluate alike. A limit of dive or a
+/// missing feature is a refusal: it says nothing about the assumption.
+fn assumption_failure(model: &Model) -> Result<Option<String>, ExportError> {
     match model.check_assumptions() {
-        dive_eval::AssumptionOutcome::AllTrue => None,
+        dive_eval::AssumptionOutcome::AllTrue => Ok(None),
+        dive_eval::AssumptionOutcome::Error { error, message, .. }
+            if error.class() != dive_eval::ErrorClass::Eval =>
+        {
+            Err(unsupported(message))
+        }
         dive_eval::AssumptionOutcome::False { message, .. }
-        | dive_eval::AssumptionOutcome::Error { message, .. } => Some(message),
+        | dive_eval::AssumptionOutcome::Error { message, .. } => Ok(Some(message)),
     }
 }
 
@@ -190,7 +196,7 @@ pub(super) fn failed_assumption(
         .ok_or_else(|| rejected("invalid model configuration"))?;
     let model =
         super::admission::bind_with_policy(true, lower(&analysis)?, &cfg, &binding, cancel)?;
-    Ok(assumption_failure(&model))
+    assumption_failure(&model)
 }
 
 fn representation_observer(model: &Model) -> Option<StdOp> {

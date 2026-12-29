@@ -206,6 +206,12 @@ pub struct Model {
     /// reaches them as far as the binder looks. TLC has a value for each, so
     /// an action Core finds naming one tests that value.
     pub unevaluated_constants: std::collections::BTreeSet<dive_ir::DefId>,
+    /// Pure constant-level definitions without a start-up value because a
+    /// set they build has more elements than dive enumerates or does not fit
+    /// the memory limit. TLC has a value for each, so an invariant among them
+    /// that is `FALSE` in a state is an error of the model.
+    /// Each has the refusal.
+    pub oversized_constants: std::collections::BTreeMap<dive_ir::DefId, String>,
     /// The root module's pure `ASSUME`s, in order, that Core
     /// evaluates when it compiles its plan
     /// ([`crate::bind_deferring_constants`]); empty otherwise. Their value

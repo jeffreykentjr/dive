@@ -148,6 +148,7 @@ fn external_factories_reject_exact_original_failure_even_with_admissible_counter
                 observed: 11,
                 elapsed_ms: 12,
                 phase: dive_runtime::budget::Phase::Capture,
+                set: None,
             })),
         ];
         for verdict in failures {

@@ -684,7 +684,37 @@ impl EvalError {
     /// evaluation error rather than as final.
     #[must_use]
     pub fn is_enumeration_cap(&self) -> bool {
-        self.0.class == ErrorClass::Unsupported && self.0.message.starts_with(ENUMERATION_CAP)
+        self.0.class == ErrorClass::Unsupported
+            && (self.0.message.starts_with(ENUMERATION_CAP)
+                || self.0.message.starts_with(MEMORY_CAP)
+                || self.0.message.starts_with(PAST_SET_LIMIT))
+    }
+
+    /// This evaluation error of a filter's predicate on an element after the
+    /// first 1,000,000 of the set. TLC stops at that size, and the core may
+    /// answer without the element (D-082), so it decides nothing: it is a
+    /// refusal that keeps the error.
+    #[must_use]
+    pub(crate) fn past_set_limit(mut self) -> Self {
+        if self.is_eval() {
+            self.0.class = ErrorClass::Unsupported;
+            self.0.message.insert_str(0, PAST_SET_LIMIT);
+        }
+        self
+    }
+
+    /// This error and its rendered `message` as an `ASSUME` reports them:
+    /// with the evaluation error that a refusal for an element past TLC's set
+    /// limit keeps. TLC ends an `ASSUME` with an error at that limit too.
+    #[must_use]
+    pub fn in_assumption(&self, message: String) -> (Self, String) {
+        let mut error = self.clone();
+        let Some(kept) = self.0.message.strip_prefix(PAST_SET_LIMIT) else {
+            return (error, message);
+        };
+        kept.clone_into(&mut error.0.message);
+        error.0.class = ErrorClass::Eval;
+        (error, message.replacen(PAST_SET_LIMIT, "", 1))
     }
 
     /// Whether TLC raises this error as an `EvalException` rather than as a
@@ -804,6 +834,14 @@ fn stash_with_counter(error: EvalError, counter: &std::sync::atomic::AtomicU32) 
 /// How every refusal at dive's enumeration cap begins.
 const ENUMERATION_CAP: &str = "a set larger than dive's enumeration limit of ";
 
+/// How every refusal of a set for its memory begins.
+const MEMORY_CAP: &str = "a set too large for the memory limit: ";
+
+/// How a refusal for an error past TLC's set limit begins
+/// ([`EvalError::past_set_limit`]).
+const PAST_SET_LIMIT: &str =
+    "a filter of more than 1000000 elements whose predicate fails on a later one: ";
+
 /// The text around the name in `TLC_CONFIG_UNDEFINED_OR_NO_OPERATOR`.
 pub(crate) const UNDEFINED_PREFIX: &str = "In evaluation, the identifier ";
 pub(crate) const UNDEFINED_SUFFIX: &str = " is either undefined or not an operator.\n";
@@ -812,11 +850,18 @@ const RENAMED_ENABLED: &str = "INSTANCE that renames variables";
 const FREE_PRIMES: &str =
     "ENABLED <<A>>_v where A leaves a primed variable that v reads unspecified";
 
-fn enumeration_cap(message: &str) -> String {
+fn enumeration_cap(error: &ValueError) -> String {
+    let message = error
+        .message()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if error.is_memory_cap() {
+        return format!("{MEMORY_CAP}{message}");
+    }
     format!(
-        "{ENUMERATION_CAP}{} elements: {}",
-        dive_value::MAX_ENUMERATION,
-        message.split_whitespace().collect::<Vec<_>>().join(" ")
+        "{ENUMERATION_CAP}{} elements: {message}",
+        dive_value::MAX_ENUMERATION
     )
 }
 
@@ -837,7 +882,7 @@ impl EvalError {
         // dive's enumeration cap is an implementation limit, never a TLA+
         // verdict: it refuses by name wherever it is reached (#1684).
         if error.is_enumeration_cap() {
-            return Self::unsupported(enumeration_cap(error.message()));
+            return Self::unsupported(enumeration_cap(error));
         }
         if let ErrorKind::Interrupted { receipt } | ErrorKind::DeferredError { receipt } =
             error.kind()

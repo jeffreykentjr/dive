@@ -55,6 +55,32 @@ pub struct Arena {
     rollbacks: u64,
 }
 
+/// Grows `v` by at least `more` entries, to twice its size where the memory
+/// limit and the system allow that, and by an eighth otherwise. `false` when
+/// they refuse. Something is left for the small allocations around it: those
+/// cannot be refused, and end the process when they fail.
+pub(crate) fn try_grow<T>(v: &mut Vec<T>, more: usize) -> bool {
+    const LARGE: usize = dive_value::LARGE_ALLOCATION;
+    const SPARE: usize = 256 << 20;
+    if v.capacity() - v.len() >= more {
+        return true;
+    }
+    [more.max(v.len()), more.max(v.len() / 8)]
+        .into_iter()
+        .any(|more| {
+            let bytes = v
+                .len()
+                .saturating_add(more)
+                .saturating_mul(std::mem::size_of::<T>());
+            if bytes < LARGE {
+                return v.try_reserve_exact(more).is_ok();
+            }
+            dive_value::memory_allows(bytes as u64) != Some(false)
+                && v.try_reserve_exact(more).is_ok()
+                && Vec::<u8>::new().try_reserve_exact(SPARE).is_ok()
+        })
+}
+
 /// A point in an arena's allocation, for [`Arena::rollback`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Mark {
@@ -149,6 +175,30 @@ impl Arena {
         self.nodes.len() * std::mem::size_of::<ANode>()
             + (self.pool.len() + self.interned.len() + 2 * self.boxed.len())
                 * std::mem::size_of::<Handle>()
+    }
+
+    /// Makes room for `handles` more pool handles and a block of nodes, or
+    /// returns `false` when the system refuses the memory. Small arenas are
+    /// left to grow on their own.
+    #[must_use]
+    pub(crate) fn try_room(&mut self, handles: usize) -> bool {
+        const LARGE: usize = 1 << 20;
+        const BLOCK: usize = 1 << 12;
+        if self.pool.len() + self.nodes.len() + handles < LARGE {
+            return true;
+        }
+        try_grow(&mut self.pool, handles.max(BLOCK))
+            && try_grow(&mut self.nodes, BLOCK)
+            && try_grow(&mut self.interned, BLOCK)
+            && (!self.heap_mode || try_grow(&mut self.boxed, BLOCK))
+    }
+
+    /// Returns the memory a refused set left unused after a rollback.
+    pub(crate) fn trim(&mut self) {
+        self.nodes.shrink_to(2 * self.nodes.len());
+        self.interned.shrink_to(2 * self.interned.len());
+        self.pool.shrink_to(2 * self.pool.len());
+        self.boxed.shrink_to(2 * self.boxed.len());
     }
 
     /// Frees the capacity of an empty arena (after [`Self::reset`]), which
@@ -392,5 +442,22 @@ mod tests {
             assert!(arena.lookup(again).is_none());
             assert!(!arena.stale());
         }
+    }
+    #[test]
+    fn a_large_vector_grows_by_what_the_memory_limit_leaves() {
+        const LEN: usize = 16 << 20;
+        let mut v = vec![0u64; LEN];
+        v.shrink_to_fit();
+        // Twice the size is refused, and an eighth more is not.
+        let scope = dive_value::limit_memory(std::sync::Arc::new(|bytes| bytes <= 150 << 20));
+        assert!(super::try_grow(&mut v, 1));
+        assert!(v.capacity() < 3 * LEN / 2, "{}", v.capacity());
+        drop(scope);
+        v.shrink_to_fit();
+        let scope = dive_value::limit_memory(std::sync::Arc::new(|_| false));
+        assert!(!super::try_grow(&mut v, 1));
+        drop(scope);
+        assert!(super::try_grow(&mut v, 1));
+        assert!(v.capacity() >= 2 * LEN);
     }
 }

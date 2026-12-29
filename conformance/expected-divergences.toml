@@ -1924,6 +1924,29 @@ fields = ["verdict", "counts.distinct_states", "counts.states_generated", "count
 justification = "D-027. The second candidate removes 2 and leaves <<1, 3>>. TLC reuses the cut from the first candidate. The inverse invariant Inv fails initially (one state, depth 1), with independent replay."
 link = "docs/divergences.md#d-027-hidden-successors-in-enabled"
 
+# D-082: a question about a set past TLC's limit of 1000000 elements that one
+# element answers.
+
+[[divergence]]
+id = "d082-large-set-assume-dive"
+pattern = "specifications/LargeSetAssume/LargeSetAssume.cfg"
+profile = "dive"
+exit_code_pair = { expected = 10, actual = 0 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.*"]
+justification = "D-082: the set has 344373768 elements and dive finds that it is not empty from 1000000 of them. TLC builds the set to compare it with the empty set and stops at its limit of 1000000 elements."
+link = "docs/divergences.md#d-082-questions-about-sets-too-large-to-build"
+
+[[divergence]]
+id = "d082-large-set-assume-tlc"
+pattern = "specifications/LargeSetAssume/LargeSetAssume.cfg"
+profile = "tlc"
+exit_code_pair = { expected = 10, actual = 0 }
+expected_verdict = "success"
+fields = ["verdict", "error_class", "counts.*"]
+justification = "D-082: the set has 344373768 elements and dive finds that it is not empty from 1000000 of them. TLC builds the set to compare it with the empty set and stops at its limit of 1000000 elements."
+link = "docs/tlc-differences.md#d-082-questions-about-sets-too-large-to-build"
+
 [[divergence]]
 id = "d086-level-operator-argument"
 pattern = "specifications/LevelArgument/LevelArgumentInvariant.cfg"

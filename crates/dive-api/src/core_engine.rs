@@ -841,6 +841,39 @@ fn binding_failure(
     r
 }
 
+/// Why start-up did not evaluate the constant invariant `invariant`, when the
+/// size of a set was the reason ([`dive_model::Model::oversized_constants`]).
+fn oversized_invariant<'a>(
+    ir: &Ir,
+    model: &'a dive_model::Model,
+    invariant: &dive_model::Named,
+) -> Option<&'a str> {
+    model
+        .oversized_constants
+        .iter()
+        .find(|&(&d, _)| ir.def(d).body == invariant.pred.expr)
+        .map(|(_, refusal)| refusal.as_str())
+}
+
+/// The result of a `FALSE` constant invariant, as the binder reports one it
+/// evaluates. The search can find its value without the set that start-up
+/// could not build, so the report does not depend on the memory limit.
+fn false_constant_invariant(
+    name: &str,
+    options: &CheckOptions,
+    ir: &Arc<Ir>,
+    output: &[dive_model::Message],
+) -> CheckResult {
+    let error = dive_model::BindError::tlc(
+        dive_model::Ec::TlcConfigIdHasValue,
+        &["invariant", name, "FALSE"],
+    );
+    let mut r = dive_runtime::bare(Verdict::from(&error), options, ir);
+    r.binding_model_error = true;
+    dive_runtime::messages(output, &mut r);
+    r
+}
+
 /// `SYMMETRY`, prepared by `dive-model`'s binder: its maps by
 /// model-value name, its start-up warnings and the default profile's
 /// canonical-order note.
@@ -1350,7 +1383,9 @@ fn prepare_observed(
                 .output
                 .iter()
                 .any(|m| matches!(m, dive_model::Message::Print(_)));
-        let v = if printed {
+        let over_limit = matches!(&v, Verdict::Unsupported { feature }
+            if dive_value::refused_for_memory(feature));
+        let v = if printed && !over_limit {
             unsupported("output printed at startup before a false or failing ASSUME (core engine)")
         } else {
             v
@@ -1743,11 +1778,57 @@ pub(crate) fn view_safety_refusal(
 }
 
 /// The safety result of a core search, as a `dive_runtime::CheckResult`.
+///
+/// A `FALSE` constant invariant is an error of the model before any state.
+/// When start-up could not evaluate one within the memory limit and the
+/// search ended before it did, nothing found in an initial state is reported:
+/// a larger limit could show the model error.
+pub(crate) fn safety_result(
+    search: &Search<'_>,
+    model: &dive_model::Model,
+    store: &Arc<dive_core::Store>,
+    plan: &dive_core::Plan,
+    start: Startup,
+    out: dive_explore::Outcome,
+) -> CheckResult {
+    let expanded = out.expanded;
+    let result = ended_result(search, model, store, plan, start, out);
+    // Every invariant was TRUE in the states expanded.
+    if expanded
+        || result.binding_model_error
+        || matches!(result.verdict, Verdict::Success | Verdict::Stopped(_))
+    {
+        return result;
+    }
+    let stop = model
+        .invariants
+        .iter()
+        .filter_map(|i| oversized_invariant(search.ir, model, i))
+        .find_map(|refusal| {
+            search.options.budget.set_over_limit(
+                refusal,
+                dive_runtime::budget::Phase::Startup,
+                search.explore_started.elapsed(),
+            )
+        });
+    match stop {
+        Some(stop) => {
+            let mut stopped =
+                self::result(Verdict::Stopped(Box::new(stop)), search.options, search.ir);
+            stopped.warnings = result.warnings;
+            stopped.output = result.output;
+            stopped
+        }
+        None => result,
+    }
+}
+
+/// [`safety_result`] from how the search ended.
 #[allow(
     clippy::too_many_lines,
     reason = "the endings of a core search, in order"
 )]
-pub(crate) fn safety_result(
+fn ended_result(
     search: &Search<'_>,
     model: &dive_model::Model,
     store: &Arc<dive_core::Store>,
@@ -1840,8 +1921,12 @@ pub(crate) fn safety_result(
             .as_ref()
             .is_some_and(|usage| usage.first_failure.is_some());
     let owned_budget = matches!(
-        out.verdict,
+        &out.verdict,
         dive_explore::Verdict::Budget | dive_explore::Verdict::TraceBudget
+    ) || matches!(
+        &out.verdict,
+        dive_explore::Verdict::Unsupported { feature }
+            if dive_value::refused_for_memory(feature)
     ) || storage_failed;
     // A reached owned budget publishes observed prefix facts, not a model
     // verdict or an effect/replay parity claim. Preserve that stop and output.
@@ -1881,6 +1966,14 @@ pub(crate) fn safety_result(
         };
         return searched_result(v);
     }
+    if let dive_explore::Verdict::InvariantViolated { property, .. } = &out.verdict
+        && model
+            .invariants
+            .iter()
+            .any(|i| i.name == *property && oversized_invariant(ir, model, i).is_some())
+    {
+        return false_constant_invariant(property, options, ir, &model.output);
+    }
     let failed = out.verdict == dive_explore::Verdict::Failed;
     let verdict = match out.verdict {
         dive_explore::Verdict::Success => Verdict::Success,
@@ -1908,7 +2001,11 @@ pub(crate) fn safety_result(
         dive_explore::Verdict::Failed => Verdict::InternalError {
             message: "a core failure without its site".into(),
         },
-        dive_explore::Verdict::Unsupported { feature } => unsupported(feature),
+        dive_explore::Verdict::Unsupported { feature } => budget.or_set_over_limit(
+            unsupported(feature),
+            dive_runtime::budget::Phase::Search,
+            explore_started.elapsed(),
+        ),
         dive_explore::Verdict::Budget | dive_explore::Verdict::TraceBudget => {
             let phase = if out.verdict == dive_explore::Verdict::TraceBudget {
                 dive_runtime::budget::Phase::Trace
@@ -1936,6 +2033,7 @@ pub(crate) fn safety_result(
             observed,
             elapsed_ms: u64::try_from(explore_started.elapsed().as_millis()).unwrap_or(u64::MAX),
             phase: dive_runtime::budget::Phase::Search,
+            set: None,
         })),
         dive_explore::Verdict::Internal { message } if storage_failed => {
             Verdict::ResourceLimit { message }
@@ -2739,9 +2837,11 @@ fn temporal_on_stack(
             options,
             ir,
         ))),
+        // The system refuses a thread when its stack does not fit in the
+        // memory that is left.
         Err(e) => CoreOutcome::Checked(Box::new(result(
-            Verdict::InternalError {
-                message: format!("the core temporal thread did not start: {e}"),
+            Verdict::ResourceLimit {
+                message: format!("the system did not start the core temporal thread: {e}"),
             },
             options,
             ir,
@@ -2892,6 +2992,7 @@ pub(crate) fn metrics_json(
             "fold_skipped": plan.stats.fold_skipped, "fold_fuel": plan.stats.fold_fuel,
             "fold_ms": std::time::Duration::from_nanos(plan.stats.fold_nanos).as_secs_f64() * 1e3, "cached_defs": plan.stats.cached_defs, "speculative": plan.stats.speculative, "beta": plan.stats.beta, "substituted": plan.stats.substituted, "memo_sites": plan.code.sites.len(),
             "startup_values": plan.stats.startup_values, "startup_ms": std::time::Duration::from_nanos(plan.stats.startup_nanos).as_secs_f64() * 1e3, "startup_call_hits": plan.stats.startup_call_hits, "startup_fallbacks": plan.stats.startup_fallbacks,
+            "startup_left": plan.stats.startup_left, "startup_left_built": plan.code.kept_built(),
         },
         "probed": m.probed,
         "discarded_before_intern": m.discarded_before_intern,

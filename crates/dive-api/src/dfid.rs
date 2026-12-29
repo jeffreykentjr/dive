@@ -197,7 +197,7 @@ pub fn dfid_file(req: &DfidRequest) -> Result<DfidReport, crate::ApiError> {
             return Ok(DfidReport { document, exit });
         }
         Err(crate::trace::LoadError::Api(e)) => {
-            let (kind, exit) = match e {
+            let (kind, mut exit) = match e {
                 crate::ApiError::Unsupported { .. } => ("unsupported", 3),
                 crate::ApiError::Rejected { .. } => ("rejected", 1),
                 crate::ApiError::Io { .. } => ("input-error", 2),
@@ -208,6 +208,10 @@ pub fn dfid_file(req: &DfidRequest) -> Result<DfidReport, crate::ApiError> {
             document["result"] = json!(kind);
             document["message"] = json!(e.to_string());
             document["exit_code"] = json!(exit);
+            if matches!(&e, crate::ApiError::Unsupported { feature } if dive_value::refused_for_memory(feature))
+            {
+                run_budget.finish(&mut document, &mut exit, false)?;
+            }
             return Ok(DfidReport { document, exit });
         }
     };

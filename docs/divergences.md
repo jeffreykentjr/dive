@@ -20,6 +20,7 @@ Ids are never reused. D-032 to D-035 were never assigned: the ADR 0162 design dr
 | Primed arguments under `ENABLED` in a renamed instance (D-081) | With `INSTANCE M WITH v <- x`, an argument, `LET` value or operator bound outside the `ENABLED` keeps the substitution, so its `v'` and the action's own `v'` are two unknowns and `ENABLED (v' = 0 /\ A)` is true for `A` = `v' = 1` | `ENABLED` binds the instance's own `v'`, also in an argument written in that module. An `ENABLED` over primed variables of two module levels is refused by name if its answer can depend on whether two of them are one variable | `--compat=tlc` keeps TLC's answer | changing | default (standing correct-by-default ruling) | `instance-enabled-argument`; `crates/dive-eval/tests/enabled_instances.rs`; `crates/dive-api/tests/core_free_primes.rs`; D-081 |
 | Temporal properties after the whole search (D-087) | Checks temporal properties during the search too, so a temporal violation can end the check before a deadlock or an invariant violation is reached | The symbolic strategies (`symbolic`, `compiled`) check them once the search has ended without another violation, and report the deadlock, invariant or action property that fails | Same under `--compat=tlc` | permanent | default (standing correct-by-default ruling) | `temporal-after-search` `Deadlock.cfg`; `crates/dive-api/tests/compiled_temporal.rs`; [D-087](tlc-differences.md#d-087-temporal-properties-after-the-whole-search) |
 | Actions held in a record or tuple (D-088) | `ENABLED` or fairness of an action selected from a record, tuple or function, as in `ENABLED ([a |-> A].a)`, stops with an evaluation error, exit 255 | The formula means what it means with the action written in its place | `--compat=tlc` stops as TLC does or refuses by name | changing | default (standing correct-by-default ruling) | `temporal-action-argument`; `crates/dive-api/tests/action_arguments.rs`; [D-088](tlc-differences.md#d-088-actions-held-in-a-record-or-tuple) |
+| Questions about sets too large to build (D-082) | Builds the set and stops with an evaluation error at 1,000,000 elements | Core goes through the elements without keeping them and may answer from the first 1,000,000, or refuses by name | The same under `--compat=tlc` | changing | default (standing owner ruling) | `large-set-questions` (`LargeSetAssume`) |
 | Initial function guard errors (D-074) | Diagnostic replay gives 2147 | Core reports 2103 with exit 75 and the original division error | The same under `--compat=tlc` | changing | default (standing owner ruling) | `indexed-init-guard` (`PartialInit/Before`, `PartialInit/Direct`, `PartialInit/Finite`, `PartialInit/EagerUnion`) |
 | A level read through an operator argument (D-086) | A definition that reads `TLCGet("level")` only through an operator argument is evaluated once, at level 1, and keeps that value | The definition is evaluated where it is used, at the level of the state | Same under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `level-operator-argument`; `crates/dive-api/tests/symbolic_substitution.rs`; [D-086](tlc-differences.md#d-086-a-level-read-through-an-operator-argument) |
 | A variable named through a selector (D-089) | `UNCHANGED P!1` or `P!1' = x`, with `P == <<x, 1>>`, does not assign `x`: the run stops with exit 75 | Core reads the selector as the expression it names, so the step assigns `x`. Symbolic checking does the same or refuses by name | Same under `--compat=tlc` | changing | default (standing correct-by-default ruling) | `selected-variable`; `crates/dive-api/tests/selected_variable.rs`; [D-089](tlc-differences.md#d-089-a-variable-named-through-a-selector) |
@@ -2351,6 +2352,30 @@ pass reports `TLC_FINGERPRINT_EXCEPTION` (2147). Core reports
 registered difference is that class pair. The exit code is 75, with zero
 states generated and depth zero. See `conformance/expected-divergences.toml`
 and `crates/dive-api/tests/replaced_guard.rs`.
+
+## D-082 Questions about sets too large to build
+
+TLC compares a set with `{}`, counts it, quantifies over it or chooses from it
+by building it, and stops with exit 75 (10 in an `ASSUME`) at 1,000,000
+elements (`-maxSetSize`). In both profiles Core builds a set of up to 2^24
+elements, or 2^28 numbers or other scalars that a filter or map keeps.
+Past that it goes through the elements one at a time and keeps none. A
+question is answered from part of the set only after 1,000,000 of its elements,
+so a set that TLC can build is always evaluated whole, and an error of a
+filter's predicate on any element is reported. `S \subseteq T` ends at the
+first element outside `T`, as in TLC. `Big # {}` is TRUE after
+1,000,000 elements, where TLC reports an error. The predicate is then not
+evaluated on the later elements, so an error it would raise there is not
+reported. Only a set of functions, records, tuples or subsets, an interval, or
+a filter of one of these is treated this way; a large union, intersection or
+difference is refused by name. The counts are the same on every machine. The memory limit
+(`--max-memory`, by default half of physical memory) never changes an answer: a
+run that needs a larger set ends as `stopped`, exit 5. A set that must be built,
+such as a state value, is refused by name.
+Corpus: `large-set-questions` `LargeSetAssume`; tests:
+`crates/dive-core/src/eval_large_tests.rs` and
+`crates/dive-api/tests/startup_large_set.rs`. See
+[the user explanation](tlc-differences.md#d-082-questions-about-sets-too-large-to-build).
 
 ## D-076: Two faults, one in a temporal property
 

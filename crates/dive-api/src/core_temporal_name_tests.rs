@@ -160,6 +160,7 @@ fn real_domain_growth_refuses_semantics_but_preserves_nonsemantic_stop_phase() {
         observed: 6,
         elapsed_ms: 6,
         phase: Phase::Capture,
+        set: None,
     };
     for verdict in [
         Verdict::Stopped(Box::new(stopped.clone())),

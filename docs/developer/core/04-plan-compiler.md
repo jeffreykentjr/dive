@@ -122,6 +122,13 @@ section 4 decide.
      used and an error surfaces only there. LeastCircularSubstring's
      `Corpus == ZSeq(CharacterSet)` (9,841 sequences in the Medium model)
      was rebuilt in every state that tested membership in it.
+   - **Large filters.** A start-up definition that filters a domain of more
+     than 2^24 elements, and is not settled within `LARGE_PROBE` (2^16) units,
+     is left to its uses (`crates/dive-core/src/kept.rs`). The first use that
+     needs the whole set builds it for all the workers. The metrics
+     `startup_left` and `startup_left_built` count these definitions and the
+     ones that were built. If building fails, the filter is evaluated where it
+     is used, so its error is the error of that use.
 2. **INSTANCE substitution.** `Subst` bodies and `SubstRef` uses
    (`crates/dive-ir/src/expr.rs:342`, `:495`) are inlined by name: each
    reference is replaced by the bound argument expression in the substituting

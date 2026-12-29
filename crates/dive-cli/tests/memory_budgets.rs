@@ -63,3 +63,221 @@ fn memory_measurement_diagnostic_has_a_registered_cli_explanation()
     assert!(json.get("verdict").is_none());
     Ok(())
 }
+
+/// One model in which every part of a run can need a set of 8^8 functions.
+/// It has fewer elements than dive's fixed limit and takes over 2 GiB.
+const LARGE: &str = r"---- MODULE Large ----
+EXTENDS Integers, FiniteSets, TLC
+VARIABLE x
+Big == {f \in [1..8 -> 1..8] : TRUE}
+Needed == Cardinality({f \in [1..8 -> 1..8] : x \in Nat}) > 0
+Unused == Cardinality(Big)
+Init == x = 0
+InitNeeds == Init /\ Needed
+Next == x < 3 /\ x' = x + 1
+NextNeeds == Next /\ (x = 2 => Needed)
+Prints == PrintT(x) /\ NextNeeds
+Invariant == x = 2 => Needed
+Live == <>[]Needed
+Reached == <>(x = 1)
+====
+";
+
+fn check_large(
+    name: &str,
+    module: &str,
+    config: &str,
+    args: &[&str],
+) -> Result<(Option<i32>, serde_json::Value), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("dive-over-limit-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("Large.tla"), module)?;
+    std::fs::write(
+        dir.join("Large.cfg"),
+        format!("{config}CHECK_DEADLOCK FALSE\n"),
+    )?;
+    let binary =
+        std::env::var_os("DIVE_TEST_CLI").unwrap_or_else(|| env!("CARGO_BIN_EXE_dive").into());
+    let output = Command::new(binary)
+        .current_dir(&dir)
+        .args([args[0], "Large.tla", "--output", "json"])
+        .args(&args[1..])
+        .env_remove("DIVE_COMPAT")
+        .env_remove("DIVE_CHAOS")
+        .output()?;
+    let json = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("{name}: {error}: {output:?}"))?;
+    std::fs::remove_dir_all(&dir)?;
+    Ok((output.status.code(), json))
+}
+
+/// A run that ends because a set does not fit the limit is a stop with the
+/// progress made so far, wherever the set is needed. The message names it.
+#[test]
+fn a_set_over_the_limit_stops_the_run() -> Result<(), Box<dyn std::error::Error>> {
+    let assume = LARGE.replace("====\n", "ASSUME Cardinality(Big) > 0\n====\n");
+    let printed = LARGE.replace(
+        "====\n",
+        "ASSUME PrintT(1) /\\ Cardinality(Big) > 0\n====\n",
+    );
+    let ordinary = "INIT Init\nNEXT Next\n";
+    let run = |name, config, phase, distinct| (name, LARGE, config, phase, distinct);
+    let (search, startup) = ("safety-search", "check-startup");
+    // The configuration, its phase, and the distinct states found before
+    // the stop where the report has statistics.
+    let cases = [
+        run("init", "INIT InitNeeds\nNEXT Next\n", search, Some(0)),
+        run("next", "INIT Init\nNEXT NextNeeds\n", search, Some(3)),
+        run("prints", "INIT Init\nNEXT Prints\n", search, Some(3)),
+        run(
+            "inv",
+            "INIT Init\nNEXT Next\nINVARIANT Invariant\n",
+            search,
+            Some(3),
+        ),
+        run(
+            "capture",
+            "INIT Init\nNEXT NextNeeds\nPROPERTY Reached\n",
+            "graph-capture",
+            Some(3),
+        ),
+        run(
+            "live",
+            "INIT Init\nNEXT Next\nPROPERTY Live\n",
+            "temporal-analysis",
+            Some(4),
+        ),
+        ("assume", &assume, ordinary, startup, None),
+        ("printed", &printed, ordinary, startup, None),
+    ];
+    for (name, module, config, phase, distinct) in cases {
+        for mode in [
+            &["--workers=1"][..],
+            &["--workers=4"],
+            &["--workers=1", "--compat=tlc"],
+        ] {
+            let args = [&["check", "--max-memory=512m"][..], mode].concat();
+            let (exit, json) = check_large(name, module, config, &args)?;
+            assert_eq!(exit, Some(5), "{name} {mode:?}: {json:#}");
+            assert_eq!(json["verdict"], "stopped", "{name}: {json:#}");
+            let stopped = &json["stopped"];
+            assert_eq!(stopped["resource"], "memory", "{name}: {json:#}");
+            assert_eq!(stopped["limit"], 512 << 20, "{name}: {json:#}");
+            assert_eq!(stopped["phase"], phase, "{name}: {json:#}");
+            // Two parts of the start-up watch the limit: the one that builds
+            // the set, and the one that samples the process.
+            let message = json["message"].as_str().unwrap_or_default();
+            let sampled = phase == startup && message.contains("exceeds the ceiling of");
+            assert!(message.contains("a set t") || sampled, "{name}: {json:#}");
+            if let Some(distinct) = distinct {
+                assert_eq!(json["statistics"]["distinct"], distinct, "{name}: {json:#}");
+                assert_eq!(json["statistics"]["reported_by_tlc"], false, "{name}");
+            }
+            assert!(
+                json["counterexample"].is_null() && json["tlc"].is_null(),
+                "{name}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The other commands and `--strategy auto`, whose finite strategies leave
+/// this model to Core, report the same stop.
+#[test]
+fn every_command_stops_at_a_set_over_the_limit() -> Result<(), Box<dyn std::error::Error>> {
+    // DFID refuses a module that can print.
+    let pure = LARGE
+        .replace(", TLC", "")
+        .replace("Prints == PrintT(x) /\\ NextNeeds\n", "");
+    let assume = pure.replace("====\n", "ASSUME Cardinality(Big) > 0\n====\n");
+    for (name, module, config) in [
+        ("next", pure.as_str(), "INIT Init\nNEXT NextNeeds\n"),
+        ("assume", assume.as_str(), "INIT Init\nNEXT Next\n"),
+    ] {
+        for args in [
+            &["simulate", "--traces", "2", "--depth", "5"][..],
+            &["dfid", "--max-level", "6"],
+            &["check", "--strategy", "auto"],
+        ] {
+            let args = [args, &["--max-memory", "512m"]].concat();
+            let (exit, json) = check_large(name, module, config, &args)?;
+            assert_eq!(exit, Some(5), "{name} {args:?}: {json:#}");
+            let verdict = json.get("verdict").or(json.get("result"));
+            assert_eq!(
+                verdict,
+                Some(&"stopped".into()),
+                "{name} {args:?}: {json:#}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// No option lifts the limit on the number of elements, so a set over it is
+/// a refusal; and a definition nothing uses does not end a run.
+#[test]
+fn an_element_limit_is_a_refusal_and_an_unused_set_is_no_stop()
+-> Result<(), Box<dyn std::error::Error>> {
+    let built = LARGE.replace("x' = x + 1", "x' = [1..9 -> 1..9] \\cup {<<x>>}");
+    for (name, module, exit, verdict) in [
+        ("built", built.as_str(), 3, "unsupported"),
+        ("unused", LARGE, 0, "success"),
+    ] {
+        let config = "INIT Init\nNEXT Next\n";
+        for memory in ["--max-memory=512m", "--max-memory=none"] {
+            let (code, json) = check_large(name, module, config, &["check", memory])?;
+            assert_eq!(code, Some(exit), "{name} {memory}: {json:#}");
+            assert_eq!(json["verdict"], verdict, "{name} {memory}: {json:#}");
+        }
+    }
+    Ok(())
+}
+
+/// The exit code of a `FALSE` constant invariant is TLC's 151, or 5 when the
+/// memory limit ends the run first: never that of a state that violates an
+/// invariant, nor a refusal.
+#[test]
+fn a_false_constant_invariant_is_a_model_error_or_a_stop() -> Result<(), Box<dyn std::error::Error>>
+{
+    let module = "---- MODULE Large ----\nEXTENDS Naturals, FiniteSets\nVARIABLE x\nInit == x = 0\nNext == x < 2 /\\ x' = x + 1\n\
+        S(n) == {f \\in [1..2 -> 1..4097] : f[1] <= n}\nInv == S(4096) \\subseteq S(1)\nEarly == x > 0\n\
+        Same == S(4096) = S(4097)\n====\n";
+    for (memory, mode) in [
+        ("--max-memory=300m", "--compat=tlc"),
+        ("--max-memory=1g", "--workers=4"),
+    ] {
+        let args = ["check", memory, mode];
+        // The search finds the value, unless the memory in use stops it.
+        let config = "INIT Init\nNEXT Next\nINVARIANT Inv\n";
+        let (exit, json) = check_large("constant", module, config, &args)?;
+        assert!(json["counterexample"].is_null(), "{args:?}");
+        if exit != Some(5) || memory == "--max-memory=1g" {
+            assert_eq!(json["verdict"], "model-error", "{args:?}: {json:#}");
+            assert_eq!(
+                json["message"], "The invariant of Inv is equal to FALSE",
+                "{args:?}"
+            );
+            assert_eq!(exit, Some(151), "{args:?}");
+        }
+        // It ends before it does: at another invariant, or at a refusal.
+        for (config, exits) in [
+            ("INVARIANT Early\nINVARIANT Inv\n", &[5, 151][..]),
+            ("INVARIANT Early\nINVARIANT Same\n", &[5]),
+            ("INVARIANT Same\n", &[5]),
+        ] {
+            let config = format!("INIT Init\nNEXT Next\n{config}");
+            let (exit, json) = check_large("early", module, &config, &args)?;
+            assert!(
+                exit.is_some_and(|exit| exits.contains(&exit)),
+                "{config} {args:?}: {json:#}"
+            );
+            assert!(json["counterexample"].is_null(), "{args:?}");
+        }
+        // Without a constant invariant the state is reported.
+        let config = "INIT Init\nNEXT Next\nINVARIANT Early\n";
+        let (exit, json) = check_large("state", module, config, &args)?;
+        assert_eq!(exit, Some(12), "{args:?}: {json:#}");
+    }
+    Ok(())
+}

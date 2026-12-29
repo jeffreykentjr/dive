@@ -1085,6 +1085,11 @@ fn check_configured_inner(
     if let Some(message) = atoms.audit_mismatch() {
         return internal(message, options, ir);
     }
+    let analysis = analysis.map_err(|verdict| {
+        options
+            .budget
+            .or_set_over_limit(verdict, Phase::Temporal, started.elapsed())
+    });
     let analysis = match analysis {
         Ok(a) => a,
         Err(verdict @ (Verdict::Stopped(_) | Verdict::BudgetMeasurement { .. })) => {
@@ -1105,6 +1110,22 @@ fn check_configured_inner(
             );
         }
     };
+    // An atom that needs a set over the memory limit stops the run.
+    if let Err(failure) = &analysis
+        && let Some(stop) = options.budget.set_over_limit(
+            &failure.failure.failure().error.to_string(),
+            Phase::Temporal,
+            started.elapsed(),
+        )
+    {
+        return CoreOutcome::TemporalFailure(Box::new(crate::temporal::core_capture_stop(
+            Verdict::Stopped(Box::new(stop)),
+            &captured_safety,
+            prefix.is_none(),
+            started,
+            checks,
+        )));
+    }
     // Under a VIEW only a completed analysis is reported: its candidate word
     // is lifted to a concrete behavior closing on the VIEW and validated
     // independently (`crate::temporal::native`).
@@ -1765,6 +1786,10 @@ fn report_outcome(
     options: &CheckOptions,
     ir: &Ir,
 ) -> CoreOutcome {
+    let result = result.map_err(|mut failure| {
+        failure.stop_over_limit(&options.budget, std::time::Duration::ZERO);
+        failure
+    });
     match result {
         Ok(report) => match report.outcome() {
             crate::temporal::Outcome::Safety(result) => CoreOutcome::Checked(result.clone()),

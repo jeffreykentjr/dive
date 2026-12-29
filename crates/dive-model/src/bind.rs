@@ -27,6 +27,11 @@ pub(crate) type R<T> = Result<T, crate::control::StepError>;
 /// its memory-derived bound.
 const OPTIONAL_SYMMETRY_ENTRIES: usize = 1 << 20;
 
+/// The effects of a definition whose value a state or the host decides.
+const STATEFUL: dive_ir::Effects = dive_ir::Effects::IMPURE
+    .union(dive_ir::Effects::LIVE_TLCGET)
+    .union(dive_ir::Effects::READS_LEVEL);
+
 type StartupEvaluation = (dive_eval::Result<Option<Value>>, Option<String>);
 
 /// How the binding stage runs.
@@ -133,6 +138,8 @@ pub(crate) struct Binder<'a> {
     /// The left definitions a configured role uses, which the core
     /// evaluates.
     pub(crate) deferred: std::collections::BTreeSet<DefId>,
+    /// [`crate::Model::oversized_constants`].
+    pub(crate) oversized: std::collections::BTreeMap<DefId, String>,
 }
 
 /// A refused start-up evaluation of an impure definition.
@@ -187,6 +194,7 @@ impl<'a> Binder<'a> {
             stops_evaluation_only: false,
             symmetry_startup: crate::defer::SymmetryStartup::default(),
             deferred: std::collections::BTreeSet::new(),
+            oversized: std::collections::BTreeMap::new(),
         })
     }
 
@@ -1155,6 +1163,9 @@ impl<'a> Binder<'a> {
         // dive's enumeration cap is swallowed too: the checking path
         // evaluates the definition again, where it may stream the set as TLC
         // does, and refuses by name if it reaches the cap there (#1684).
+        if e.is_enumeration_cap() && !self.t.ir.def(def).effects.intersects(STATEFUL) {
+            self.oversized.insert(def, e.message().to_owned());
+        }
         if e.class() == ErrorClass::Eval || e.is_enumeration_cap() {
             self.ev().restore_external_input_refusal(input_refusal);
             return Ok(());

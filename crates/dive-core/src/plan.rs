@@ -732,6 +732,24 @@ pub struct Code {
     /// The nodes that may have an effect (`TLCSet`, `PrintT`), which must not
     /// be evaluated a second time.
     pub effects: HashSet<P>,
+    /// The right operands of `\cap` that TLC holds as sets of listed elements.
+    pub listed: HashSet<P>,
+    /// The filters of large constant definitions left to their uses, by
+    /// their nodes.
+    pub left: HashMap<P, std::sync::Arc<crate::kept::Kept>>,
+}
+
+impl Code {
+    /// How many of the definitions left to their uses have been built.
+    #[must_use]
+    pub fn kept_built(&self) -> usize {
+        self.left
+            .values()
+            .filter(|kept| kept.built().is_some())
+            .map(std::sync::Arc::as_ptr)
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+    }
 }
 
 /// An initial predicate or next-state action.
@@ -896,4 +914,7 @@ pub struct CompileStats {
     /// Those the core did not evaluate whose value the binder's evaluation
     /// supplied ([`crate::compile::Handoff::startup_evaluator`]).
     pub startup_fallbacks: usize,
+    /// Those left to their uses: filters of more than 2^24 elements
+    /// ([`crate::kept`]).
+    pub startup_left: usize,
 }

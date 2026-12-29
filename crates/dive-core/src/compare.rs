@@ -1528,6 +1528,30 @@ impl Shape {
     pub(crate) fn unify(self, other: Self) -> Option<Self> {
         unify(self, other)
     }
+
+    /// Whether TLC can compare values of the two shapes.
+    pub(crate) fn unifies(self, other: Self) -> bool {
+        unify(self, other).is_some()
+    }
+}
+
+/// Whether `h` is a set whose parts are sets, finite or not, so that testing
+/// an element finds every error of TLC's.
+pub(crate) fn is_written_set(heap: &Heap, h: Handle) -> bool {
+    if !h.is_compound() {
+        return set_shape(heap, h).is_some();
+    }
+    let v = heap.view(h);
+    match v.kind {
+        Kind::Set | Kind::Interval | Kind::BigRange | Kind::Nat | Kind::Int => true,
+        Kind::SeqSet | Kind::Subset | Kind::Product | Kind::FcnSet => {
+            v.data.iter().all(|&s| is_written_set(heap, s))
+        }
+        Kind::RecSet => v.data[v.data.len() / 2..]
+            .iter()
+            .all(|&s| is_written_set(heap, s)),
+        _ => false,
+    }
 }
 
 /// The elements of an enumerated set or a short interval, or `None`.
