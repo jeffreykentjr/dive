@@ -166,6 +166,7 @@ pub fn refutes_prefix(
         cycle: None,
         cells: 0,
         stutters: None,
+        argument: false,
         membership: super::membership::Membership::default(),
         levels: super::WalkMemo::default(),
         contexts: super::WalkMemo::default(),
@@ -224,7 +225,7 @@ impl Word<'_> {
         } = &node.expr
             && let SlotView::Lazy(body, sc) = ev.scope_subst_slot(scope, *decl)
         {
-            return self.prefix(body, &sc, depth + 1);
+            return self.under(true, |cx| cx.prefix(body, &sc, depth + 1));
         }
         if let Expr::Let { body, .. } = &node.expr {
             let sc = ev.scope_let(scope, expr).map_err(TemporalError::from)?;
@@ -233,7 +234,7 @@ impl Word<'_> {
         if let Expr::Local(r) = &node.expr
             && let SlotView::Lazy(body, sc) = ev.scope_slot(scope, *r)
         {
-            return self.prefix(body, &sc, depth + 1);
+            return self.under(true, |cx| cx.prefix(body, &sc, depth + 1));
         }
         if let Expr::Apply {
             callee: OpRef::Def(d),
@@ -259,7 +260,8 @@ impl Word<'_> {
                 return self.prefix_atom(expr, scope, depth);
             }
             let (def, called) = self.parameter_call(scope, *local, args, depth + 1, &mut 0)?;
-            return self.prefix(self.model.ir.def(def).body, &called, depth + 1);
+            let body = self.model.ir.def(def).body;
+            return self.under(true, |cx| cx.prefix(body, &called, depth + 1));
         }
         if let Expr::StepAngle { action, sub } | Expr::StepBox { action, sub } = &node.expr {
             return Ok(Tri::open_last(self.temporal_action(
@@ -290,7 +292,7 @@ impl Word<'_> {
                     .collect::<Result<_, _>>()?,
             )),
             Expr::Always(e) | Expr::Eventually(e) => Ok(self
-                .prefix(*e, scope, child)?
+                .under(false, |cx| cx.prefix(*e, scope, child))?
                 .future(matches!(node.expr, Expr::Always(_)))),
             Expr::Not(e) => Ok(self.prefix(*e, scope, child)?.not()),
             Expr::Implies(a, b) => {
