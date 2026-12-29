@@ -64,6 +64,7 @@ are in git history.
 - The symbolic strategies check specifications with action composition, `A \cdot B`, such as the examples `MCCRDT` and `MCReplicatedLog`. They refused it. `dive validate-trace` replays a temporal violation of a model whose `ASSUME` reads `TLCGet("-Dtlc2.tool.impl.Tool.cdot")`.
 - `--strategy symbolic` and `--strategy symbolic-path` check properties that name a step, such as `[]<><<Tick>>_hr`. They refused them.
 - `--strategy compiled` checks temporal properties under `WF` and `SF`, action properties `[][A]_v` and specifications used as properties. It refused every model with one of these.
+- The symbolic strategies read `UNCHANGED x` like `UNCHANGED <<x>>` in the fairness of a refinement that sets a flag, as in `Go /\ done' = TRUE /\ UNCHANGED x` with `done` bound to a state predicate. They refused such a property.
 - The symbolic strategies refuse a property such as `x < 9 /\ I!Fair`, where `Fair` is `WF_v(A)` and `I` binds two variables of `A` to one, or one to an expression. They reported that a violated one holds. A plain renaming and an action that reads only one of the variables in the next state are answered as before.
 - The symbolic strategies check a specification used as a property when its `INSTANCE` binds a variable to an expression with a bound name, such as `pc <- [p \in Procs |-> Label(p)]`.
 - `--strategy compiled` names the violated property, the depth and the limit when a counterexample has too many states to decode and replay. It ended with `memory exhausted`.
