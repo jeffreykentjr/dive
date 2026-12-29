@@ -1228,6 +1228,10 @@ fn compile_once(
     if opts.memo && !mapped && !c.effects.any {
         crate::label_guard::lower(&mut c.code, &next);
     }
+    // A call can hide an effect, but only when the plan has one.
+    if !c.effects.any {
+        c.code.effects.clear();
+    }
     let mut plan = Plan {
         code: c.code,
         vars,
@@ -2967,6 +2971,9 @@ impl Compiler<'_> {
             && !info.effect;
         if info.kept {
             self.code.lazy_sets.insert(id);
+        }
+        if info.effect || info.calls {
+            self.code.effects.insert(id);
         }
         self.info.push(info);
         if self.opts.fold && foldable && closed && !ordered_choice {

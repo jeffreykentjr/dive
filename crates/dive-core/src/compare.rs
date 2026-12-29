@@ -896,7 +896,7 @@ pub(crate) fn check_set(heap: &Heap, elems: &[Handle]) -> Result<(), Error> {
 /// the core refuses until TLC's checked
 /// comparisons are ported.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Shape {
+pub(crate) enum Shape {
     /// No constraint: an untyped model value, or the element of an empty
     /// set.
     Hole,
@@ -1505,6 +1505,109 @@ fn guard_set(heap: &Heap, elems: &[Handle]) -> Result<(), Error> {
         Err(Error::unsupported(
             "a set of values of different shapes: TLC's checked normalization may fail (C1, C2; the exact comparison order is not built)",
         ))
+    }
+}
+
+/// Refuses a `UNION` of the sets `sets` that TLC could fail to sort: one is
+/// infinite, or their elements have shapes that do not unify.
+pub(crate) fn guard_union(heap: &Heap, sets: &[Handle]) -> Result<(), Error> {
+    guard_shapes(sets.iter().map(|&s| set_shape(heap, s)))
+}
+
+/// [`guard_union`] of sets of the given shapes, `None` for one without.
+pub(crate) fn guard_shapes(mut shapes: impl Iterator<Item = Option<Shape>>) -> Result<(), Error> {
+    let all = shapes.try_fold(Shape::Hole, |all, s| all.unify(s?));
+    if all.is_some() {
+        Ok(())
+    } else {
+        Err(guard_refusal(
+            "a UNION of sets that cannot be enumerated or have elements of different shapes",
+        ))
+    }
+}
+
+impl Shape {
+    /// The shape of values of both shapes, when TLC can compare them.
+    pub(crate) fn unify(self, other: Self) -> Option<Self> {
+        unify(self, other)
+    }
+}
+
+/// The elements of an enumerated set or a short interval, or `None`.
+fn short_elements(heap: &Heap, h: Handle) -> Option<Vec<Handle>> {
+    if !h.is_compound() {
+        return None;
+    }
+    let v = heap.view(h);
+    match v.kind {
+        Kind::Set => Some(v.data.to_vec()),
+        Kind::Interval => {
+            let hi = v.data[0].as_int()?;
+            if hi.checked_sub(v.lo)? > 1 << 10 {
+                return None;
+            }
+            (v.lo..=hi).map(Handle::int).collect()
+        }
+        _ => None,
+    }
+}
+
+/// The shape of the functions from the set `domain` to a set of shape `range`.
+pub(crate) fn functions_shape(heap: &Heap, domain: Handle, range: Shape) -> Option<Shape> {
+    let Shape::Set(value) = range else {
+        return None;
+    };
+    let keys = short_elements(heap, domain)?;
+    let functions = if keys.is_empty() {
+        Shape::EmptyFcn
+    } else if keys.iter().all(|k| k.as_str_id().is_some()) {
+        let fields = keys
+            .iter()
+            .map(|k| Some((k.as_str_id()?, (*value).clone())));
+        Shape::Rec(fields.collect::<Option<_>>()?)
+    } else if keys.iter().all(|k| k.as_int().is_some()) {
+        let fields = keys.iter().map(|k| Some((k.as_int()?, (*value).clone())));
+        Shape::IntKeyed(fields.collect::<Option<_>>()?)
+    } else {
+        let Shape::Set(key) = set_shape(heap, domain)? else {
+            return None;
+        };
+        Shape::Gen(key, value)
+    };
+    Some(Shape::Set(Box::new(functions)))
+}
+
+/// The shape of a finite set, also of one that is not enumerated, or `None`.
+pub(crate) fn set_shape(heap: &Heap, h: Handle) -> Option<Shape> {
+    let element = |s: Handle| match set_shape(heap, s)? {
+        Shape::Set(e) => Some(*e),
+        _ => None,
+    };
+    let set = |e: Shape| Some(Shape::Set(Box::new(e)));
+    if !h.is_compound() || !heap.is_finite(h) {
+        return shape(heap, h).filter(|s| matches!(s, Shape::Set(_)));
+    }
+    let v = heap.view(h);
+    match v.kind {
+        Kind::Subset => set(Shape::Set(Box::new(element(v.data[0])?))),
+        Kind::Product => {
+            let items = (1..).zip(v.data).map(|(i, &s)| Some((i, element(s)?)));
+            set(Shape::IntKeyed(items.collect::<Option<_>>()?))
+        }
+        Kind::RecSet => {
+            let (names, sets) = v.data.split_at(v.data.len() / 2);
+            let fields = names
+                .iter()
+                .zip(sets)
+                .map(|(n, &s)| Some((n.as_str_id()?, element(s)?)));
+            set(Shape::Rec(fields.collect::<Option<_>>()?))
+        }
+        Kind::FcnSet => functions_shape(heap, v.data[0], set_shape(heap, v.data[1])?),
+        Kind::Union => v
+            .data
+            .iter()
+            .try_fold(Shape::Hole, |acc, &s| unify(acc, set_shape(heap, s)?)),
+        _ => shape(heap, h).filter(|s| matches!(s, Shape::Set(_))),
     }
 }
 
