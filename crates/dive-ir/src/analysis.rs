@@ -621,7 +621,15 @@ fn hash_expr(ir: &Ir, e: ExprId, h: &mut Fnv) {
             Expr::Label { name, .. } => h.str(name),
             Expr::Let { defs, .. } => {
                 for &d in defs {
-                    hash_def(ir, d, h);
+                    // One that a configuration replaced by a top-level
+                    // definition can have this `LET` in its body.
+                    match ir.defs.get(d.index()) {
+                        Some(def) if def.scope == DefScope::TopLevel => {
+                            h.str("def");
+                            h.str(&def_name(ir, d));
+                        }
+                        _ => hash_def(ir, d, h),
+                    }
                 }
             }
             Expr::Subst { bindings, .. } => {
