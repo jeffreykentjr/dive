@@ -293,7 +293,7 @@ fn single(keys: &[Key]) -> Result<&Key, Error> {
 /// `{x \in S : p}` (`SetFilter`). Each member of `S` keeps its position and
 /// belongs when it belongs to `S` and `p` holds of it; the result's
 /// enumeration is the domain's. A set of functions on `1..n` is read as
-/// the set of their tuples ([`records::function_tuples`]).
+/// the set of their tuples (`records::function_choices`).
 ///
 /// # Errors
 ///
@@ -316,13 +316,7 @@ pub fn set_filter(
         Some(narrowed) => narrowed,
         None => domain,
     };
-    let domain = match core::binder_domain(cx, domain)? {
-        Value::FunctionSpace(space) => match records::function_tuples(cx, &space)? {
-            Some(tuples) => tuples.into(),
-            None => Value::FunctionSpace(space),
-        },
-        other => other,
-    };
+    let domain = core::binder_domain(cx, domain)?;
     filtered(cx, bound, domain, pred, env, assigned)
 }
 

@@ -963,12 +963,16 @@ fn advance(positions: &mut [usize], sizes: &[usize]) -> bool {
 }
 
 /// A binding or a set filter needs one key per member. Expand finite
-/// sets of records here, leaving structural Init and assignment choices
-/// to work with the individual fields.
+/// sets of records and of functions on `1..n` here, leaving structural Init
+/// and assignment choices to work with the individual fields.
 pub(super) fn binder_domain(cx: &mut Cx<'_>, domain: Value) -> Result<Value, Error> {
     match domain {
         Value::PowerSet(power) => ops::subset_choices(cx, &power.domain),
         Value::RecordSpace(_) => Ok(super::records::record_choices(cx, &domain)?.unwrap_or(domain)),
+        Value::FunctionSpace(space) => Ok(match super::records::function_choices(cx, &space)? {
+            Some(tuples) => tuples.into(),
+            None => Value::FunctionSpace(space),
+        }),
         other => Ok(other),
     }
 }
@@ -1372,6 +1376,15 @@ pub fn fcn_apply(
 ///
 /// Those of [`fcn_apply`].
 pub fn apply_value(cx: &mut Cx<'_>, function: Value, argument: &Value) -> Result<Value, Error> {
+    if let Value::Atom(atom) = argument
+        && atom.0.values().all(|when| cx.manager.is_false(when))
+    {
+        // The argument has no value: a partial operator inside it failed
+        // everywhere, which was refused or recorded where it is reached.
+        let truth = cx.manager.constant(true);
+        ops::partial(cx, &truth, "symbolic function index or binder element")?;
+        return Ok(Atom::default().into());
+    }
     let function = match function {
         Value::Function(function) => function,
         Value::Sparse(map) => {
@@ -3379,8 +3392,9 @@ fn typed_operands(op: BuiltinOp, left: &Members, right: &Members) -> Result<(), 
 
 /// Combine two sets pointwise, preserving their enumeration where needed.
 fn set_operation(cx: &mut Cx<'_>, op: BuiltinOp, a: &Value, b: &Value) -> Result<Value, Error> {
+    let (a, b) = (subset_operand(cx, a)?, subset_operand(cx, b)?);
     let (Value::Members(left), Value::Members(right)) =
-        (subset_operand(cx, a)?, subset_operand(cx, b)?)
+        (binder_domain(cx, a)?, binder_domain(cx, b)?)
     else {
         return Err(Error::refusal("set operation kind"));
     };
