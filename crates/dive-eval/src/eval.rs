@@ -4876,7 +4876,12 @@ impl Core {
                 self.identified(out)
             }
             DeferredKind::Cap => {
-                let (src, other) = if is_enumerable(&op.a) {
+                // The finite side is listed, whichever it is. TLC lists the
+                // left one also where that fails.
+                let right = self.opts.comparisons == Comparisons::Tla
+                    && has_infinite_part(&op.a)
+                    && !has_infinite_part(&op.b);
+                let (src, other) = if is_enumerable(&op.a) && !right {
                     (&op.a, &op.b)
                 } else if is_enumerable(&op.b) {
                     (&op.b, &op.a)
@@ -5068,6 +5073,18 @@ const SHOWN: usize = 1_000_000;
 
 /// Whether `test` holds for all of `elems`, up to the first for which it
 /// does not.
+/// Whether listing `v` would list an infinite set, as far as its form says: a
+/// union or difference is as its operands. Core refuses the other lazy sets of
+/// an infinite one by name. Nothing is evaluated.
+fn has_infinite_part(v: &Value) -> bool {
+    let Value::Set(s) = v else { return false };
+    match crate::lazy::set_op(s) {
+        Some((DeferredKind::Cup, a, b)) => has_infinite_part(a) || has_infinite_part(b),
+        Some((DeferredKind::Diff, a, _)) => has_infinite_part(a),
+        _ => s.is_infinite(),
+    }
+}
+
 /// The provider of the deferred set `s`, when it is a `T`.
 fn deferred_as<T: 'static>(s: &dive_value::Set) -> Option<&T> {
     s.as_deferred()?.as_any()?.downcast_ref::<T>()
