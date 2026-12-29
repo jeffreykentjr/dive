@@ -19,7 +19,7 @@ use num_bigint::BigInt;
 use crate::bdd::Bdd;
 use crate::error::{Error, require};
 use crate::eval;
-use crate::eval::choose::{self, Kind};
+use crate::eval::choose;
 use crate::input::Profile;
 use crate::limits::Held;
 use crate::model::{Assigned, Cx, Env};
@@ -298,9 +298,9 @@ fn join(
 ///
 /// # Errors
 ///
-/// A refusal of a set without finite scalar members, of members of more than
-/// one kind, of names under the TLC profile (their order there is TLC's
-/// intern order) and of more
+/// A refusal of a set without finite scalar members, of members whose order
+/// compares two kinds of value, of an order that depends on names under the
+/// TLC profile (it is TLC's intern order there) and of more
 /// alternatives than the check has memory for; a stop.
 fn set_to_seq(cx: &mut Cx<'_>, set: &Value) -> Result<Value, Error> {
     let Value::Members(members) = set else {
@@ -313,19 +313,19 @@ fn set_to_seq(cx: &mut Cx<'_>, set: &Value) -> Result<Value, Error> {
         .iter()
         .filter(|(key, present)| !key.is_padding() && !cx.manager.is_false(present))
         .collect();
-    let mut kinds = candidates.iter().map(|(key, _)| choose::kind(key));
-    let first = kinds.next().flatten();
+    if candidates.iter().any(|(key, _)| ops::typed_model(key)) {
+        ops::comparable([candidates.iter().map(|(key, _)| *key)])?;
+    }
+    let mut met = choose::Met::default();
+    candidates.sort_by(|(left, _), (right, _)| choose::compare(left, right, &mut met));
     require(
-        candidates.is_empty() || (first.is_some() && kinds.all(|other| other == first)),
+        !met.kinds,
         "SetToSeq of members of more than one scalar kind",
     )?;
     require(
-        cx.model.doc.profile != Profile::Tlc
-            || !matches!(first, Some(Kind::String | Kind::Model))
-            || candidates.len() <= 1,
+        cx.model.doc.profile != Profile::Tlc || !met.names,
         "SetToSeq over names in TLC's intern order",
     )?;
-    candidates.sort_by(|(left, _), (right, _)| choose::order(left, right));
     let mut partial: Vec<(Vec<Key>, Bdd)> = vec![(Vec::new(), cx.manager.constant(true))];
     for (key, present) in candidates {
         let absent = cx.manager.not(present)?;

@@ -292,6 +292,7 @@ is not reinterpreted by this feature.
 - `symbolic-symmetric-properties` (`conformance/corpus/symbolic-symmetric-properties/`, `examples-manifest` layout): a `PROPERTY` without temporal operators other than `[][A]_v`, under `SYMMETRY`, in the symbolic strategies.
 - `symbolic-step-guard` (`conformance/corpus/symbolic-step-guard/`, `examples-manifest` layout): a step property that has no value where its action is disabled, in the symbolic strategies.
 - `symbolic-record-tuple` (`conformance/corpus/symbolic-record-tuple/`, `examples-manifest` layout): a record compared with a tuple, in the symbolic strategies.
+- `symbolic-sorted-records` (`conformance/corpus/symbolic-sorted-records/`, `examples-manifest` layout): sorting a set of records in the symbolic strategies.
 - `symbolic-step` (`conformance/corpus/symbolic-step/`, `examples-manifest` layout): action properties in the symbolic strategies. Run it with `--corpus symbolic-step --tier all`.
 - `symbolic-proof-symmetry` (`conformance/corpus/symbolic-proof-symmetry/`, `examples-manifest` layout) checks the same asymmetric invariant with and without symmetry reduction. Run it with `--corpus symbolic-proof-symmetry --tier all`.
 - `symbolic-instance-fairness` (`conformance/corpus/symbolic-instance-fairness/`, `examples-manifest` layout) checks fairness on the actions of a named and an unnamed `INSTANCE`. Run it with `--corpus symbolic-instance-fairness --tier all`.
