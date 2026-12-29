@@ -7,6 +7,7 @@ are in git history.
 
 - `dive check` decides more comparisons of nested sets whose elements are of different kinds, such as `{<<TRUE>>, [a |-> 1]} = {{<<1>>}}`, which is false: it would make a set an element of itself. It reported `unspecified-value`.
 - `--strategy symbolic`, `--strategy compiled` and `--strategy symbolic-path` read an initial predicate that assigns a variable through an operator parameter, as in `Start(x)` with `Start(v) == v = 0`. They refused it with `unbound state read in Init`.
+- `dive check` evaluates the condition of a filter on every element of a set it can list when the filter is part of a lazy set, as in `{2} \in (SUBSET (1..2) \ {k \in {{1}} : Head(<<>>)})`. In the default profile it evaluated the condition only for the element asked about, so a check could pass or end with exit 4 where TLC stops with the error.
 - The symbolic strategies and `compiled` take `[A]_v` as part of an action, as in `Next == [Advance]_now /\ [Tick]_hour`. They refused it with `unsupported action guard: StepBox`.
 - The symbolic strategies and `compiled` build functions over a set held in a variable that no step changes, as PlusCal specifications keep their participants. They refused these with `symbolic function domain`.
 - The symbolic strategies and `compiled` read `p'` and `UNCHANGED p` where `p` is an operator parameter or a `LET` value: `Lose(q) == q' = Tail(q)` applied to a variable assigns that variable. They refused these with `prime of an operator argument or LET value bound outside it` or `UNCHANGED of non-variable`.

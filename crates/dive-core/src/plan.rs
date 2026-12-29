@@ -726,6 +726,9 @@ pub struct Code {
     /// Under `--compat=tlc`, every set node TLC keeps lazy, wherever it
     /// stands. TLC evaluates any other set in full.
     pub lazy_sets: HashSet<P>,
+    /// The filters over a set that TLC never lists, such as `SUBSET S`, whose
+    /// condition it evaluates only on the element asked about.
+    pub lazy_filters: HashSet<P>,
     /// The nodes that may have an effect (`TLCSet`, `PrintT`), which must not
     /// be evaluated a second time.
     pub effects: HashSet<P>,
