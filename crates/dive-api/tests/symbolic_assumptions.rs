@@ -106,6 +106,24 @@ fn an_initial_predicate_written_out_is_not_an_assumption() {
     std::fs::remove_dir_all(&directory).unwrap();
 }
 
+/// Fairness on an action of a named and an unnamed instance, and a predicate of
+/// one read by `Next`.
+#[test]
+fn fairness_reads_the_actions_of_an_instance() {
+    for config in [
+        "NamedHolds",
+        "NamedFails",
+        "UnnamedHolds",
+        "UnnamedFails",
+        "StrongHolds",
+        "StrongFails",
+        "ReadHolds",
+        "ReadFails",
+    ] {
+        agrees("symbolic-instance-fairness", "Shared", config);
+    }
+}
+
 /// `P'` in an action is one test of the next state, and so is the comparison an
 /// implication ends in.
 #[test]
