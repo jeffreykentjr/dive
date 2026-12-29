@@ -19,7 +19,7 @@
 use dive_value::{Set, SetKind, Value, tlc};
 
 use crate::core::Core;
-use crate::eq3::{Kernel, settle, show};
+use crate::eq3::{Kernel, Poll, settle, show};
 use crate::error::Result;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -579,11 +579,15 @@ fn require_identity(
 /// `|[S -> T]|` is 1 when `|T| = 1` and 0 when `T` is empty, for an unbuilt
 /// (so nonempty) `S`. `None` when no unbuilt literal is involved or the
 /// size needs one's identity.
-pub(crate) fn unbuilt_size(set: &dive_value::Set, ctx: dive_value::Ctx) -> Result<Option<u64>> {
+pub(crate) fn unbuilt_size(
+    set: &dive_value::Set,
+    ctx: dive_value::Ctx,
+    poll: Poll<'_>,
+) -> Result<Option<u64>> {
     if !involves_unbuilt(set) {
         return Ok(None);
     }
-    rule_size(set, ctx)
+    rule_size(set, ctx, poll)
 }
 
 /// Whether `v` is a function, record or product set with an unbuilt literal
@@ -607,11 +611,11 @@ fn involves_unbuilt(set: &dive_value::Set) -> bool {
         .any(|(_, c)| matches!(c, Value::Set(s) if involves_unbuilt(s)))
 }
 
-fn rule_size(set: &dive_value::Set, ctx: dive_value::Ctx) -> Result<Option<u64>> {
+fn rule_size(set: &dive_value::Set, ctx: dive_value::Ctx, poll: Poll<'_>) -> Result<Option<u64>> {
     if let Some(elems) = unbuilt_elements(set) {
         // Written elements whose identity is determined are distinct, so
         // they count as written; an open identity is the literal's error.
-        let kept = crate::eq3::check_identity(elems, ctx, &crate::eq3::unpolled)?;
+        let kept = crate::eq3::check_identity(elems, ctx, poll)?;
         return Ok(u64::try_from(kept.map_or(elems.len(), |k| k.len())).ok());
     }
     if !involves_unbuilt(set) {
@@ -624,7 +628,7 @@ fn rule_size(set: &dive_value::Set, ctx: dive_value::Ctx) -> Result<Option<u64>>
         if unbuilt_elements(d).is_none() {
             return Ok(None);
         }
-        return Ok(match rule_size(range, ctx)? {
+        return Ok(match rule_size(range, ctx, poll)? {
             Some(0) => Some(0),
             Some(1) => Some(1),
             _ => None,
@@ -638,7 +642,7 @@ fn rule_size(set: &dive_value::Set, ctx: dive_value::Ctx) -> Result<Option<u64>>
         let Value::Set(cs) = &c else {
             return Ok(None);
         };
-        let Some(n) = rule_size(cs, ctx)? else {
+        let Some(n) = rule_size(cs, ctx, poll)? else {
             return Ok(None);
         };
         let Some(product) = size.checked_mul(n) else {
@@ -653,7 +657,32 @@ fn rule_size(set: &dive_value::Set, ctx: dive_value::Ctx) -> Result<Option<u64>>
 /// open (ADR 0172): exact for a built set, [`crate::eq3::size_bounds`] for an
 /// unbuilt literal, and the operands' bounds combined for products, record
 /// sets, function sets and powersets. `None` when no bound is known.
-pub(crate) fn size_bounds(v: &Value, ctx: dive_value::Ctx, depth: u32) -> Option<(u64, u64)> {
+///
+/// # Errors
+/// The error of `poll`.
+pub(crate) fn size_bounds(
+    v: &Value,
+    ctx: dive_value::Ctx,
+    poll: Poll<'_>,
+) -> Result<Option<(u64, u64)>> {
+    let stopped = std::cell::RefCell::new(None);
+    let bounds = bounds_at(v, ctx, 0, &|elems| {
+        crate::eq3::size_bounds(elems, true, poll)
+            .map_err(|error| *stopped.borrow_mut() = Some(error))
+            .ok()
+    });
+    stopped.into_inner().map_or(Ok(bounds), Err)
+}
+
+/// The bounds of an unbuilt literal's elements, or `None` after a stop.
+type UnbuiltBounds<'a> = &'a dyn Fn(&[Value]) -> Option<(usize, usize)>;
+
+fn bounds_at(
+    v: &Value,
+    ctx: dive_value::Ctx,
+    depth: u32,
+    unbuilt: UnbuiltBounds<'_>,
+) -> Option<(u64, u64)> {
     let Value::Set(s) = v else {
         return None;
     };
@@ -661,13 +690,13 @@ pub(crate) fn size_bounds(v: &Value, ctx: dive_value::Ctx, depth: u32) -> Option
         return None;
     }
     if let Some(elems) = unbuilt_elements(s) {
-        let (lo, hi) = crate::eq3::size_bounds(elems, true);
+        let (lo, hi) = unbuilt(elems)?;
         return Some((u64::try_from(lo).ok()?, u64::try_from(hi).ok()?));
     }
     let product = |sets: &mut dyn Iterator<Item = Value>| {
         let (mut lo, mut hi) = (1u64, 1u64);
         for c in sets {
-            let (l, h) = size_bounds(&c, ctx, depth + 1)?;
+            let (l, h) = bounds_at(&c, ctx, depth + 1, unbuilt)?;
             lo = lo.checked_mul(l)?;
             hi = hi.checked_mul(h)?;
         }
@@ -683,8 +712,8 @@ pub(crate) fn size_bounds(v: &Value, ctx: dive_value::Ctx, depth: u32) -> Option
         }
         SetKind::FcnSet => {
             let (d, r) = s.as_fcn_set()?;
-            let (dl, dh) = size_bounds(d, ctx, depth + 1)?;
-            let (rl, rh) = size_bounds(r, ctx, depth + 1)?;
+            let (dl, dh) = bounds_at(d, ctx, depth + 1, unbuilt)?;
+            let (rl, rh) = bounds_at(r, ctx, depth + 1, unbuilt)?;
             if rl == 1 && rh == 1 {
                 return Some((1, 1));
             }
@@ -698,7 +727,7 @@ pub(crate) fn size_bounds(v: &Value, ctx: dive_value::Ctx, depth: u32) -> Option
         SetKind::Subset => {
             let comps = s.components();
             let (_, base) = comps.first()?;
-            let (bl, bh) = size_bounds(base, ctx, depth + 1)?;
+            let (bl, bh) = bounds_at(base, ctx, depth + 1, unbuilt)?;
             let two = 2u64;
             Some((
                 two.checked_pow(u32::try_from(bl).ok()?)?,

@@ -299,17 +299,71 @@ pub(crate) fn undecided_after(error: &EvalError) -> EvalError {
 /// `xs`: exact for a built set; for an unbuilt literal (`unbuilt`), the size
 /// of a greedy family of pairwise certainly distinct elements, and the
 /// number of written ones.
-pub(crate) fn size_bounds(xs: &[Value], unbuilt: bool) -> (usize, usize) {
+///
+/// Integers in ascending order are distinct, and there may be millions: they
+/// are compared only with the other elements.
+///
+/// # Errors
+/// The error of `poll`, which is called for each element and pair.
+pub(crate) fn size_bounds(xs: &[Value], unbuilt: bool, poll: Poll<'_>) -> Result<(usize, usize)> {
     if !unbuilt {
-        return (xs.len(), xs.len());
+        return Ok((xs.len(), xs.len()));
     }
+    let meets = |x: &Value, set: &[&Value]| -> Result<bool> {
+        poll()?;
+        for y in set {
+            poll()?;
+            if !Kernel::quick_unequal(x, y) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    let ascending = xs
+        .iter()
+        .filter(|x| matches!(x, Value::Int(_)))
+        .is_sorted_by(|a, b| integers_ascend(a, b));
+    let (integers, others): (Vec<&Value>, Vec<&Value>) = xs
+        .iter()
+        .partition(|x| ascending && matches!(x, Value::Int(_)));
     let mut apart: Vec<&Value> = Vec::new();
-    for x in xs {
-        if apart.iter().all(|y| Kernel::quick_unequal(x, y)) {
+    for x in others {
+        if !meets(x, &apart)? {
             apart.push(x);
         }
     }
-    (apart.len(), xs.len())
+    // The larger family of two: one keeps every integer, the other all of
+    // `apart`.
+    let mut with_integers = integers.len();
+    for x in &apart {
+        if !meets(x, &integers)? {
+            with_integers += 1;
+        }
+    }
+    let mut with_others = apart.len();
+    for x in &integers {
+        if !meets(x, &apart)? {
+            with_others += 1;
+        }
+    }
+    Ok((with_integers.max(with_others), xs.len()))
+}
+
+/// Whether `a` and `b` are inline integers with `a < b`.
+fn integers_ascend(a: &Value, b: &Value) -> bool {
+    matches!((a, b), (Value::Int(a), Value::Int(b)) if a < b)
+}
+
+/// The first of `elems` after `i` that `elems[i]` has to be compared with:
+/// ascending integers differ from each other. `run` is the end of the
+/// integers seen last.
+fn after_integers<T: std::borrow::Borrow<Value>>(elems: &[T], i: usize, run: &mut usize) -> usize {
+    if *run <= i {
+        let pairs = elems[i..].windows(2);
+        let more = pairs.take_while(|p| integers_ascend(p[0].borrow(), p[1].borrow()));
+        *run = i + 1 + more.count();
+    }
+    *run
 }
 
 /// The `unspecified-value` error.
@@ -393,9 +447,23 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
+    /// Polls for the `i`-th of many elements.
+    fn poll_at(&self, i: usize) -> Result<()> {
+        match self.poll {
+            Some(poll) if i % 1024 == 1023 => poll(),
+            _ => Ok(()),
+        }
+    }
+
     fn atom(&mut self, a: &Value, b: &Value) -> Form {
-        let found = self
-            .atoms
+        // A query of more than 63 atoms is left undecided, so that a repeated
+        // one need not be found.
+        let known = if self.atoms.len() > 63 {
+            &[]
+        } else {
+            self.atoms.as_slice()
+        };
+        let found = known
             .iter()
             .position(|(x, y)| (x == a && y == b) || (x == b && y == a));
         let i = found.unwrap_or_else(|| {
@@ -554,7 +622,8 @@ impl<'a> Kernel<'a> {
     /// `x \in elems`, each element compared through the kernel.
     pub(crate) fn member(&mut self, x: &Value, elems: &[Value]) -> Result<Form> {
         let mut parts = Vec::new();
-        for e in elems {
+        for (i, e) in elems.iter().enumerate() {
+            self.poll_at(i)?;
             if Self::quick_unequal(x, e) {
                 continue;
             }
@@ -577,8 +646,13 @@ impl<'a> Kernel<'a> {
         }
         // An unbuilt literal's size lies between its certainly distinct
         // elements and its written ones.
-        let (la, ha) = size_bounds(&xs, ua);
-        let (lb, hb) = size_bounds(&ys, ub);
+        let at = std::cell::Cell::new(0);
+        let poll = || {
+            at.set(at.get() + 1);
+            self.poll_at(at.get())
+        };
+        let (la, ha) = size_bounds(&xs, ua, &poll)?;
+        let (lb, hb) = size_bounds(&ys, ub, &poll)?;
         if ha < lb || hb < la {
             return Ok(Form::F);
         }
@@ -586,12 +660,11 @@ impl<'a> Kernel<'a> {
         // own elements may all differ. Then its size is the written one, as in
         // Core, which builds it.
         if (ua || ub) && xs.len() != ys.len() && !reading_active() {
-            let stop = || self.poll.map_or(Ok(()), |poll| poll());
             let exact = |v: &[Value], unbuilt: bool| {
                 if !unbuilt {
                     return Ok(true);
                 }
-                match check_identity(v, self.ctx, &stop) {
+                match check_identity(v, self.ctx, &poll) {
                     Err(error) if error.interruption().is_some() => Err(error),
                     answer => Ok(matches!(answer, Ok(None))),
                 }
@@ -603,7 +676,8 @@ impl<'a> Kernel<'a> {
         let order = self.ctx.order;
         let mut parts = Vec::new();
         for (from, into) in [(&xs, &ys), (&ys, &xs)] {
-            for x in from {
+            for (i, x) in from.iter().enumerate() {
+                self.poll_at(i)?;
                 if into.binary_search_by(|e| e.cmp_with(x, order)).is_ok() {
                     continue;
                 }
@@ -1809,8 +1883,10 @@ pub(crate) fn check_identity(
     if reading_active() {
         return reading_classes(elems, ctx, poll);
     }
+    let mut run = 0;
     for (i, a) in rest.iter().enumerate() {
-        for b in &rest[i + 1..] {
+        poll()?;
+        for b in &rest[after_integers(&rest, i, &mut run)..] {
             poll()?;
             if Kernel::quick_unequal(a, b) {
                 continue;
@@ -1884,11 +1960,14 @@ fn reading_classes(
 ) -> Result<Option<Vec<Value>>> {
     let mut root: Vec<usize> = (0..elems.len()).collect();
     let mut merged = false;
+    let mut run = 0;
     for (i, a) in elems.iter().enumerate() {
+        poll()?;
         if root[i] != i {
             continue;
         }
-        for (j, b) in elems.iter().enumerate().skip(i + 1) {
+        let from = after_integers(elems, i, &mut run);
+        for (j, b) in elems.iter().enumerate().skip(from) {
             poll()?;
             if root[j] != j || Kernel::quick_unequal(a, b) {
                 continue;
