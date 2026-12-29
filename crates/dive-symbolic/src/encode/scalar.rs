@@ -136,7 +136,7 @@ pub(super) fn write_scalar(
     // Where the value has no code, the first one would stand in for it. A
     // permutation of values maps that code to another, but not the current
     // value of one field to that of another field.
-    let keeps = guard.is_some() && cx.dialect.as_any().is::<Permuted>();
+    let keeps = guard.is_some() && Permuted::permutes(cx.dialect);
     let gap = if keeps {
         let covered = cx.manager.any(codes.iter().map(|(_, _, when)| *when))?;
         Some(cx.manager.not(&covered)?).filter(|gap| !cx.manager.is_false(gap))

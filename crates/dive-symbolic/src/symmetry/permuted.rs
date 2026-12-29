@@ -21,17 +21,20 @@ use dive_bdd::Var;
 use num_bigint::BigUint;
 use num_traits::Zero;
 
-use crate::allocate::Plan;
+use crate::allocate::{self, Plan};
 use crate::bdd::{Bdd, Bit, Manager};
 use crate::bind::{self, Request, SEARCH_BIT_LIMIT};
-use crate::branches;
 use crate::count;
 use crate::dialect::{self, Dialect};
 use crate::error::{Coord, Error, require};
+use crate::input::Symmetry;
 use crate::limits::Limits;
-use crate::model::{Bits, Bound, Counts, Cx, Effect};
+use crate::model::{Bits, Bound, Counts, Cx, Effect, Path};
 use crate::ordered::OrderedMap;
 use crate::partition;
+use crate::path::InferredPathDialect;
+use crate::property::infer::{self, Escapes};
+use crate::pyrepr::Key;
 use crate::recheck;
 use crate::symmetry::group::{self, Group, rename_value};
 use crate::symmetry::index::ASYMMETRIC_PROPERTY;
@@ -65,6 +68,85 @@ impl Permuted {
     #[must_use]
     pub fn permutations(&self) -> &Permutations {
         &self.permutations
+    }
+
+    /// The proved permutations of a model that permutes values, over a
+    /// declared or an inferred layout.
+    pub(crate) fn of(dialect: &dyn Dialect) -> Option<&Self> {
+        let dialect = dialect.as_any();
+        dialect.downcast_ref::<Self>().or_else(|| {
+            dialect
+                .downcast_ref::<InferredPathDialect>()
+                .and_then(InferredPathDialect::permuted)
+        })
+    }
+
+    /// Whether the model of `dialect` permutes values, proved or not yet.
+    pub(crate) fn permutes(dialect: &dyn Dialect) -> bool {
+        let dialect = dialect.as_any();
+        dialect.is::<Self>()
+            || dialect
+                .downcast_ref::<InferredPathDialect>()
+                .is_some_and(InferredPathDialect::permutes)
+    }
+}
+
+/// The configured group of a document, with the renaming of each element.
+pub(crate) struct Renamings {
+    group: Group,
+    mappings: Vec<(Vec<usize>, OrderedMap<String, String>)>,
+}
+
+impl Renamings {
+    /// The verified group of `declaration`.
+    pub(crate) fn new(declaration: &Symmetry) -> Result<Self, Error> {
+        let group = group::finite_group(declaration)?;
+        let mappings = group
+            .permutations
+            .iter()
+            .map(|perm| (perm.clone(), group.mapping(perm)))
+            .collect();
+        Ok(Self { group, mappings })
+    }
+
+    /// `escapes` with every image of every alternative: a layout that is
+    /// closed under the group stays closed when it grows by them.
+    pub(crate) fn close(&self, escapes: &Escapes) -> Result<Escapes, Error> {
+        let mut closed = Escapes::new();
+        for (name, keys) in escapes.iter() {
+            let mut seen = HashSet::new();
+            let mut images = Vec::new();
+            for key in keys {
+                for (_, mapping) in &self.mappings {
+                    let image = rename_value(key, mapping)?;
+                    if seen.insert(image.clone()) {
+                        images.push(image);
+                    }
+                }
+            }
+            closed.insert(name.clone(), images);
+        }
+        Ok(closed)
+    }
+
+    /// Proves that the group preserves `bound`, a model bound over an
+    /// inferred layout from its document without the symmetry, and gives its
+    /// dialect the orbit counts. The proof holds for this layout only: a
+    /// grown one is bound and proved again.
+    pub(crate) fn prove(
+        &self,
+        manager: &mut Manager,
+        bound: &mut Bound,
+        limits: &Limits,
+    ) -> Result<(), Error> {
+        bound.model.symmetry = true;
+        let permutations = prove(manager, bound, &self.group, &self.mappings, limits)?;
+        bound
+            .dialect
+            .as_any()
+            .downcast_ref::<InferredPathDialect>()
+            .ok_or_else(|| Error::Bug("an inferred bind without its dialect".to_owned()))?
+            .proved(Permuted { permutations })
     }
 }
 
@@ -316,11 +398,18 @@ fn verify_domain(
         let next = space.codomain.clone();
         current = next;
     }
-    let innermost = match &current {
-        Value::PowerSet(set) => set.domain.clone(),
-        other => other.clone(),
-    };
-    check_closed(cx, &innermost, mapping)?;
+    match &current {
+        Value::PowerSet(set) => check_closed(cx, &set.domain, mapping)?,
+        Value::RecordSpace(space) => {
+            for (_, field) in &space.0 {
+                cx.nested(|cx| verify_domain(cx, field, mapping))?;
+            }
+        }
+        Value::SeqSpace(space) => check_closed(cx, &space.element, mapping)?,
+        // Its fields are all scalars, which `bit_permutation` checks.
+        Value::SparseSpace(_) => {}
+        other => check_closed(cx, other, mapping)?,
+    }
     for domain in levels.iter().rev() {
         check_closed(cx, domain, mapping)?;
     }
@@ -405,7 +494,15 @@ pub fn bit_permutation(
             )?;
             let alternatives = other.choices.clone().unwrap_or_default();
             if keys != alternatives {
-                new_bits = recode(cx, &new_bits, &keys, &alternatives)?;
+                let recoded = recode(cx, &new_bits, &keys, &alternatives)?;
+                new_bits = match past_length(cx, &path)? {
+                    None => recoded,
+                    Some(past) => new_bits
+                        .iter()
+                        .zip(&recoded)
+                        .map(|(bit, value)| cx.manager.ite(&past, bit, value))
+                        .collect::<Result<_, _>>()?,
+                };
             }
         } else {
             require(other.choices.is_none(), "unequal permuted field types")?;
@@ -419,13 +516,66 @@ pub fn bit_permutation(
     Ok(renamed)
 }
 
+/// The states in which the sequence that holds the field at `path` is too
+/// short to use it; `None` for a field outside a structural sequence. Such a
+/// field holds the first alternative of its layout, whatever that is, so a
+/// renaming leaves it alone.
+fn past_length(cx: &mut Cx<'_>, path: &Path) -> Result<Option<Bdd>, Error> {
+    let Some(Key::Model(name)) = path.first() else {
+        return Err(Error::Bug("a layout path without its variable".to_owned()));
+    };
+    let mut bound = cx
+        .model
+        .types
+        .iter()
+        .find(|(var, _)| cx.model.names.get(var.index()) == Some(name))
+        .map(|(_, bound)| bound.clone());
+    for (depth, step) in path.iter().enumerate().skip(1) {
+        bound = match &bound {
+            Some(Value::FunctionSpace(space)) => Some(space.codomain.clone()),
+            Some(Value::RecordSpace(space)) => space
+                .0
+                .iter()
+                .find(|(field, _)| field == step)
+                .map(|(_, field)| field.clone()),
+            Some(Value::SeqSpace(_)) => {
+                let Key::Int(position) = step else {
+                    return Err(Error::Bug("a sequence field without a position".to_owned()));
+                };
+                let length = allocate::sequence_path(&path[..depth].to_vec(), 0)?;
+                let Some(leaf) = cx.model.layout.get(&length).cloned() else {
+                    return Err(Error::Bug(
+                        "a sequence layout without its length".to_owned(),
+                    ));
+                };
+                let bits = leaf
+                    .bits
+                    .iter()
+                    .map(|&bit| cx.manager.current(bit))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let mut short = Vec::new();
+                for (code, key) in leaf.choices.iter().flatten().enumerate() {
+                    if matches!(key, Key::Int(length) if length < position) {
+                        let code = u64::try_from(code)
+                            .map_err(|_| Error::Bug("a length code beyond 2^64".to_owned()))?;
+                        short.push(cx.manager.encoding(&bits, code)?);
+                    }
+                }
+                return cx.manager.any(&short).map(Some);
+            }
+            _ => return Ok(None),
+        };
+    }
+    Ok(None)
+}
+
 /// The bits of a scalar field whose code `i` stands for `keys[i]`,
 /// re-encoded so that each key gets its code in `alternatives`.
 fn recode(
     cx: &mut Cx<'_>,
     bits: &[Bdd],
-    keys: &[crate::pyrepr::Key],
-    alternatives: &[crate::pyrepr::Key],
+    keys: &[Key],
+    alternatives: &[Key],
 ) -> Result<Vec<Bdd>, Error> {
     let mut positions = std::collections::HashMap::new();
     for (index, key) in alternatives.iter().enumerate() {
@@ -469,6 +619,33 @@ fn back(cx: &mut Cx<'_>, reverse: &Bits, f: &Bdd) -> Result<Bdd, Error> {
     cx.manager.compose(f, &substitution)
 }
 
+/// The states of `legal` on which no recorded operator fails. The relation
+/// has no meaning on the others, and a search ends at the first of them it
+/// reaches, so each operator must fail on whole orbits.
+fn defined_states(cx: &mut Cx<'_>, reverse: &Bits, legal: &Bdd) -> Result<Bdd, Error> {
+    let failing: Vec<Bdd> = [
+        &cx.model.invariant_partials,
+        &cx.model.constraint_partials,
+        &cx.model.action_partials,
+    ]
+    .into_iter()
+    .chain(&cx.model.unviewed_partials)
+    .flat_map(OrderedMap::values)
+    .cloned()
+    .collect();
+    let mut defined = legal.clone();
+    for states in failing {
+        let states = cx.manager.and(&states, legal)?;
+        require(
+            back(cx, reverse, &states)? == states,
+            "asymmetric states where an operator fails",
+        )?;
+        let rest = cx.manager.not(&states)?;
+        defined = cx.manager.and(&defined, &rest)?;
+    }
+    Ok(defined)
+}
+
 /// Refuses a generator that does not preserve `Init`, the constraint, an
 /// invariant, the states that break a property or, for each effect, the number of witnesses enabled in each
 /// state. The renamed update is `P o Update o P^-1`.
@@ -481,14 +658,15 @@ fn back(cx: &mut Cx<'_>, reverse: &Bits, f: &Bdd) -> Result<Bdd, Error> {
 /// themselves, so the comparison covers every state it can move. The
 /// states a step leaves the layout from are compared as one set.
 fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(), Error> {
-    let legal = branches::legal_codes(cx)?;
+    let legal = infer::layout_domain(cx)?;
     require(
         back(cx, reverse, &legal)? == legal,
         "a symmetry generator that moves a padding code",
     )?;
+    let inferred = cx.dialect.as_any().is::<InferredPathDialect>();
     // A step that leaves the layout is refused only where the search reaches
     // its source, so one state of an orbit has to answer for all.
-    if cx.model.defer_escapes && cx.model.has_invalid(cx.manager) {
+    if (inferred || cx.model.defer_escapes) && cx.model.has_invalid(cx.manager) {
         let sources = cx.model.invalid_union(cx.manager)?;
         let sources = cx.manager.and(&sources, &legal)?;
         require(
@@ -496,6 +674,7 @@ fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(
             "asymmetric assignment outside finite layout",
         )?;
     }
+    let legal = defined_states(cx, reverse, &legal)?;
     let mut preserved = vec![cx.model.initial.clone(), cx.model.constraint.clone()];
     preserved.extend(
         cx.model
@@ -667,7 +846,7 @@ fn witness_layers(
 ///
 /// A stop.
 pub fn count_equations(cx: &mut Cx<'_>) -> Result<Option<Vec<Vec<Bdd>>>, Error> {
-    let Some(permuted) = cx.dialect.as_any().downcast_ref::<Permuted>() else {
+    let Some(permuted) = Permuted::of(cx.dialect) else {
         return Ok(None);
     };
     let permutations = permuted.permutations.clone();

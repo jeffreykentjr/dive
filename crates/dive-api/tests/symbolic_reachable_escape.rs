@@ -335,12 +335,16 @@ Sym == Permutations(Procs)
 ";
 
 #[test]
-fn symmetry_keeps_the_refusal() -> Checked {
+fn symmetry_searches_again_over_an_inferred_layout() -> Checked {
     let cfg = format!("CONSTANT Procs = {{p1, p2}}\n{CFG}INVARIANT TypeOK\n");
     let folder = Folder::new("processes", PROCESSES, &cfg)?;
     folder.agrees()?;
     let folder = Folder::new("symmetric", PROCESSES, &format!("{cfg}SYMMETRY Sym\n"))?;
-    refused(folder.check(Strategy::Symbolic)?, BIND);
+    folder.agrees()?;
+    // An ablation keeps the declared layout, and its refusal.
+    let mut declared = folder.request(Strategy::Symbolic);
+    declared.ablation.order_by_path = true;
+    refused(Folder::run(&declared)?, BIND);
     Ok(())
 }
 

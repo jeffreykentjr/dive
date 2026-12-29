@@ -261,8 +261,8 @@ white = 2` while every reachable can holds at most `MaxBeanCount` beans. It
 records the states the step leaves from. When it reaches one that its
 `CONSTRAINT` admits, it searches again over an inferred layout, so a state
 that breaks the invariant is reported as its violation with a trace;
-`symbolic-path` does the same. Where no inferred layout holds the values, as
-under `SYMMETRY` or when a value changes kind, it refuses with `reachable
+`symbolic-path` does the same without `SYMMETRY`. Where no inferred layout holds the values, as
+when a value changes kind, it refuses with `reachable
 source emits an assignment outside finite layout`, as it does with
 `--order-by-path`, `--single-partition` or `--write-predicate`. With
 `--refine-domains` the row of the inferred search has no refinement fields.
@@ -280,9 +280,12 @@ refusal, never a success that drops it. When no invariant gives a finite layout,
 variable it does not declare, or no type invariant at all,
 `--strategy symbolic`, `symbolic-path` and a property proof infer the layout
 from Init and grow it by the values reached states assign (`layout:
-"inferred"`). `symbolic` does not do this under `SYMMETRY`, `--prove-inductive`
-or a predicate file. `--strategy compiled` infers the layout the same way, also
-not under `SYMMETRY`. It first grows the layout by the values that any state
+"inferred"`). `symbolic` does not do this under `--prove-inductive` or a
+predicate file, and `symbolic-path` not under `SYMMETRY`. `--strategy compiled`
+infers the layout the same way. With `SYMMETRY`, `symbolic` and `compiled` keep
+the inferred layout closed under the permutations and check on each layout that
+they preserve the model. A model they do not preserve, such as one whose `Init`
+picks a process with `CHOOSE`, is refused by name. `compiled` first grows the layout by the values that any state
 the layout can encode assigns, which takes fewer searches. Where such a layout
 is refused, as when it is wider than 63 bits, it starts again and grows by the
 values reached states assign. The
