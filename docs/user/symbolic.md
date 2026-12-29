@@ -282,7 +282,10 @@ variable it does not declare, or no type invariant at all,
 from Init and grow it by the values reached states assign (`layout:
 "inferred"`). `symbolic` does not do this under `SYMMETRY`, `--prove-inductive`
 or a predicate file. `--strategy compiled` infers the layout the same way, also
-not under `SYMMETRY`, so an inferred layout wider than 32 bits is refused. The
+not under `SYMMETRY`. It first grows the layout by the values that any state
+the layout can encode assigns, which takes fewer searches. Where such a layout
+is refused, as when it is wider than 63 bits, it starts again and grows by the
+values reached states assign. The
 occupancy strategy does not infer one. A symbolic path also checks again over
 an inferred layout when a state leaves the chosen one.
 When no invariant declares a finite layout and the inferred one fails too,
@@ -1884,7 +1887,7 @@ the search up to that depth to rebuild the trace.
 | Enumerated record, tuple or sequence values | 16,384 alternatives each; larger ones share the budget below |
 | Set-domain refinement | 512 learned members across all refined fields |
 | Inferred layout growth | 256 alternatives per field; more share the budget below |
-| Inferred layout trials | 8 for property proofs, 256 for inferred search, and the longest path or induction bound plus 2 (minimum 8, maximum 16,384) for paths |
+| Inferred layout trials | 8 for property proofs, 256 for inferred search (compiled can start a second series), and the longest path or induction bound plus 2 (minimum 8, maximum 16,384) for paths |
 | Finite induction API | 100,000 distinct candidate states, 100,000 distinct boundary states and 5,000,000 generated states including initial states |
 | Compiled layouts | 63 state bits |
 | Compiled programs | 1,048,576 decision nodes, 16,384 guarded updates |

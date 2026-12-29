@@ -48,8 +48,11 @@ use super::mask;
 use super::permutation;
 use super::program::{Action, Program, Property};
 use super::rank::RANK_MISSING;
+use crate::bdd::{Bdd, Manager};
 use crate::error::{Error, LayoutExit, StopReason};
 use crate::limits::Limits;
+use crate::model::Cx;
+use crate::path;
 use crate::pyjson::Json;
 use crate::report::Row;
 
@@ -675,7 +678,8 @@ pub fn search_within(
     rows: u64,
     limits: &Limits,
 ) -> Result<Outcome, Error> {
-    let (found, _) = search_inner(program, RowChecks::default(), workers, rows, limits)?;
+    let (found, _) = search_inner(program, RowChecks::default(), workers, rows, limits)
+        .map_err(|stop| stop.error)?;
     Ok(found)
 }
 
@@ -692,7 +696,8 @@ impl WeightedProgram {
             weights: &self.weights,
             ..RowChecks::default()
         };
-        let (found, _) = search_inner(&self.program, checks, workers, rows, limits)?;
+        let (found, _) = search_inner(&self.program, checks, workers, rows, limits)
+            .map_err(|stop| stop.error)?;
         Ok(found)
     }
 }
@@ -730,7 +735,18 @@ impl CheckedProgram {
         rows: u64,
         limits: &Limits,
     ) -> Result<(Outcome, Option<Reached>), Error> {
-        let checks = RowChecks {
+        search_inner(
+            &self.weighted.program,
+            self.row_checks(),
+            workers,
+            rows,
+            limits,
+        )
+        .map_err(|stop| stop.error)
+    }
+
+    fn row_checks(&self) -> RowChecks<'_> {
+        RowChecks {
             depth: 0,
             weights: &self.weighted.weights,
             permutations: &self.checks.permutations,
@@ -740,8 +756,79 @@ impl CheckedProgram {
             unbroken: &self.checks.unbroken,
             excluded: &self.checks.excluded,
             ..RowChecks::default()
-        };
-        search_inner(&self.weighted.program, checks, workers, rows, limits)
+        }
+    }
+
+    /// [`Self::search_graph`] of the program lowered from `cx`. When a layer
+    /// leaves a layout that grows by what the reached states need
+    /// ([`over_reached_packed_layouts`](crate::over_reached_packed_layouts)),
+    /// this also records those values, including the ones of steps whose
+    /// destination a constraint excludes.
+    ///
+    /// # Errors
+    /// As [`Self::search_graph`].
+    pub fn search_growing(
+        &self,
+        cx: &mut Cx<'_>,
+        workers: u8,
+        rows: u64,
+    ) -> Result<(Outcome, Option<Reached>), Error> {
+        let program = &self.weighted.program;
+        let searched = search_inner(program, self.row_checks(), workers, rows, cx.limits);
+        searched.or_else(|mut stop| {
+            if matches!(stop.error, Error::LeavesLayout(_)) && path::grows_by_reached(cx) {
+                let mut order: Vec<_> = program.bits.iter().copied().enumerate().collect();
+                order.sort_unstable_by_key(|&(_, bit)| bit);
+                let tests = order
+                    .into_iter()
+                    .map(|(at, bit)| Ok((at, cx.manager.current(bit)?)))
+                    .collect::<Result<Vec<_>, Error>>()?;
+                let layer = states(cx.manager, &tests, &mut stop.leaving)?;
+                path::leaves_layout(cx, &layer)?;
+            }
+            Err(stop.error)
+        })
+    }
+}
+
+/// The states of `rows`, which are distinct, over the row position and the
+/// bit of each of `tests`, in the order of the variables. Splitting the rows
+/// bit by bit builds each node once; a union of one cube a row takes far
+/// longer for the millions of rows a layer can hold.
+fn states(manager: &mut Manager, tests: &[(usize, Bdd)], rows: &mut [u64]) -> Result<Bdd, Error> {
+    let Some(((at, bit), tests)) = tests.split_first() else {
+        return Ok(manager.constant(!rows.is_empty()));
+    };
+    if rows.is_empty() {
+        return Ok(manager.constant(false));
+    }
+    let mut set = 0;
+    for next in 0..rows.len() {
+        if (rows[next] >> at) & 1 == 1 {
+            rows.swap(set, next);
+            set += 1;
+        }
+    }
+    let (set, clear) = rows.split_at_mut(set);
+    let then = states(manager, tests, set)?;
+    let otherwise = states(manager, tests, clear)?;
+    manager.ite(bit, &then, &otherwise)
+}
+
+/// Why a search ended without an answer.
+struct Stop {
+    error: Error,
+    /// The rows of the layer that leave the layout, for
+    /// [`Error::LeavesLayout`].
+    leaving: Vec<u64>,
+}
+
+impl From<Error> for Stop {
+    fn from(error: Error) -> Self {
+        Self {
+            error,
+            leaving: Vec::new(),
+        }
     }
 }
 
@@ -751,7 +838,7 @@ fn search_inner(
     workers: u8,
     rows: u64,
     limits: &Limits,
-) -> Result<(Outcome, Option<Reached>), Error> {
+) -> Result<(Outcome, Option<Reached>), Stop> {
     let workers = usize::from(workers.clamp(1, MAX_WORKERS));
     let seen = Seen::new(program, rows)?;
     limits.check()?;
@@ -766,7 +853,7 @@ fn search_inner(
         wave.emit(row, 1)?;
     }
     if wave.rank_error {
-        return Err(rank_missing());
+        return Err(rank_missing().into());
     }
     let invariant = wave.invariant.map(|failed| Violation { depth: 1, failed });
     if let Some(found) = finding(wave.initial, None, invariant, None) {
@@ -805,10 +892,14 @@ fn search_inner(
         // A row that leaves the layout has successors this layer lacks, so
         // nothing found after it is taken.
         if wave.left {
-            return Err(Error::LeavesLayout(LayoutExit::Reached));
+            current.retain(|&row| program.leaves(row));
+            return Err(Stop {
+                error: Error::LeavesLayout(LayoutExit::Reached),
+                leaving: current,
+            });
         }
         if wave.rank_error {
-            return Err(rank_missing());
+            return Err(rank_missing().into());
         }
         let next = |failed| Violation {
             depth: depth + 1,
@@ -873,4 +964,48 @@ fn finding(
 
 fn count(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::states;
+    use crate::bdd::{Bdd, Bit, Manager};
+    use crate::error::Error;
+    use crate::limits::Limits;
+
+    /// Rows are read by position, whatever bit each position holds.
+    #[test]
+    fn a_set_of_rows_is_the_union_of_their_cubes() -> Result<(), Error> {
+        let bits = [Bit(3), Bit(0), Bit(4), Bit(1)];
+        let mut manager = Manager::with_bits(["b0", "b1", "b2", "b3", "b4"], &Limits::default())?;
+        let mut tests = Vec::new();
+        for (at, bit) in [(1, Bit(0)), (3, Bit(1)), (0, Bit(3)), (2, Bit(4))] {
+            tests.push((at, manager.current(bit)?));
+        }
+        for chosen in [
+            0_u32,
+            1,
+            0b1000_0000_0000_0000,
+            0b0110_1001_1100_0011,
+            0xffff,
+        ] {
+            let mut rows: Vec<u64> = (0..16).filter(|row| (chosen >> row) & 1 == 1).collect();
+            let mut cubes: Vec<Bdd> = Vec::new();
+            for row in &rows {
+                let point: Vec<_> = bits
+                    .iter()
+                    .enumerate()
+                    .map(|(at, &bit)| (bit, (row >> at) & 1 == 1))
+                    .collect();
+                cubes.push(manager.cube(&point)?);
+            }
+            let expected = manager.any(cubes.iter())?;
+            assert_eq!(
+                states(&mut manager, &tests, &mut rows)?,
+                expected,
+                "{chosen:b}"
+            );
+        }
+        Ok(())
+    }
 }

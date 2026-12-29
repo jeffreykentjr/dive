@@ -715,6 +715,14 @@ pub(crate) fn leaves_layout(cx: &mut Cx<'_>, admitted: &Bdd) -> Result<bool, Err
     Ok(leaving)
 }
 
+/// Whether [`leaves_layout`] keeps only the values a layer needs.
+pub(crate) fn grows_by_reached(cx: &Cx<'_>) -> bool {
+    cx.dialect
+        .as_any()
+        .downcast_ref::<InferredPathDialect>()
+        .is_some_and(|dialect| dialect.growth.is_some())
+}
+
 /// The admitted states of `layer` and their successors under every action:
 /// `bounded_path`'s `image`.
 fn image(cx: &mut Cx<'_>, layer: &Bdd, stage: Stage) -> Result<Bdd, TrialError> {
