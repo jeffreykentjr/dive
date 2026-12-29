@@ -171,10 +171,10 @@ pub fn choose(
                     "a single-variable binder bound several keys".to_owned(),
                 ));
             };
-            // A spare code of a layout field is no value. It is a member only in
-            // states outside the layout's valid codes, which no search reaches;
+            // A spare code of a layout field is no value, and neither is a
+            // record or tuple that holds one. It is a member only in states outside the layout's valid codes, which no search reaches;
             // one that is a member in a valid state is refused.
-            if key.is_padding() {
+            if key.holds_padding() {
                 let legal = branches::legal_codes(cx)?;
                 let valid = cx.manager.and(&member, &legal)?;
                 return require(cx.manager.is_false(&valid), SPARE);
