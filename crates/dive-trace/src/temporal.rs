@@ -825,6 +825,18 @@ impl Word<'_> {
                         "temporal action at position {i} differs between the loop and its VIEW closure"
                     )));
                 }
+                // A `<<A>>_v` that is written out needs a value of `v` first.
+                if !boxed && !self.argument {
+                    for at in [&self.states[i], self.successor(i)] {
+                        ev.eval_scoped(scope, sub, &St::state(at.clone()))
+                            .map_err(|e| {
+                                TemporalError::evaluation(
+                                    e,
+                                    &format!("temporal subscript at position {i}: "),
+                                )
+                            })?;
+                    }
+                }
                 // The subscript is not checked against the closure here, so
                 // this pass's stutters are not reused by later atoms.
                 recording = None;
