@@ -17,6 +17,8 @@ EXTENDS Integers, Sequences
 VARIABLES q, n
 h == Head(q)
 Rarely(F) == ~[]<>F
+Often(F) == []<>F
+Again(F) == Often(F)
 Empty == q = <<>> /\ n = 0
 Count == q' = q /\ n' = 1 - n
 Same == q' = q /\ n' = n
@@ -27,7 +29,7 @@ Flip == q' = (IF q = <<>> THEN <<1>> ELSE <<>>) /\ n' = n
 const ERROR: u8 = 255;
 
 /// The step relation, the property and TLC's exit.
-const CASES: [(&str, &str, u8); 24] = [
+const CASES: [(&str, &str, u8); 30] = [
     ("Count", "~[]<><<Len(q)' = 7>>_h", ERROR),
     ("Same", "~[]<><<Len(q)' = 7>>_h", ERROR),
     ("Flip", "~[]<><<Len(q)' = 7>>_h", ERROR),
@@ -46,6 +48,12 @@ const CASES: [(&str, &str, u8); 24] = [
     ),
     ("Count", "Rarely(<<Len(q)' = 7>>_h)", 0),
     ("Count", "Rarely(<<Len(q)' < 7>>_h)", ERROR),
+    ("Count", "Often(<<Len(q)' = 7>>_h)", 13),
+    ("Same", "Again(<<Len(q)' = 7>>_h)", 13),
+    ("Flip", "Often(<<Len(q)' = 7>>_<<n, h>>)", 13),
+    ("Count", "Often(<<Len(q)' < 7>>_h)", ERROR),
+    ("Same", "Often(<<2 \\div n = 1>>_n)", ERROR),
+    ("Count", "Often([]<><<Len(q)' = 7>>_h)", ERROR),
     ("Count", "~[]<><<Head(q)' = 1>>_q", 0),
     ("Count", "[]<><<Head(q)' = 1>>_q", 13),
     ("Flip", "~[]<><<Len(q)' < 7>>_q", 13),

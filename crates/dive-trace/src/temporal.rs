@@ -185,6 +185,7 @@ pub(crate) fn evaluate_lasso_in(
         cycle,
         cells: 0,
         stutters: None,
+        argument: false,
         membership: membership::Membership::default(),
         levels: WalkMemo::default(),
         contexts: WalkMemo::default(),
@@ -237,6 +238,7 @@ pub(crate) fn check_periodic_context(model: &Model, pred: &Pred) -> Result<(), T
         cycle: None,
         cells: 0,
         stutters: None,
+        argument: false,
         membership: membership::Membership::default(),
         levels: WalkMemo::default(),
         contexts: WalkMemo::default(),
@@ -414,6 +416,10 @@ struct Word<'a> {
     cycle: Option<LoopProof<'a>>,
     cells: usize,
     stutters: Option<(ExprId, Truth)>,
+    /// Whether the formula is reached through an operator's argument, with no
+    /// temporal operator in between. TLC keeps a `<<A>>_v` there whole and
+    /// reads `A` first; a written one reads `v` first.
+    argument: bool,
     membership: membership::Membership,
     levels: WalkMemo<Level>,
     contexts: WalkMemo<()>,
@@ -444,6 +450,14 @@ impl Word<'_> {
         }
         self.model.evaluator.poll_host_control()?;
         Ok(())
+    }
+
+    /// Runs `walk` with [`Self::argument`] set to `argument`.
+    fn under<T>(&mut self, argument: bool, walk: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = std::mem::replace(&mut self.argument, argument);
+        let result = walk(self);
+        self.argument = outer;
+        result
     }
 
     fn leaf(&mut self, expr: ExprId, scope: &Scope) -> Result<Truth, TemporalError> {
@@ -499,7 +513,7 @@ impl Word<'_> {
         } = &node.expr
             && let SlotView::Lazy(body, sc) = ev.scope_subst_slot(scope, *decl)
         {
-            return self.eval(body, &sc, depth + 1);
+            return self.under(true, |cx| cx.eval(body, &sc, depth + 1));
         }
         if let Expr::Let { body, .. } = &node.expr {
             let sc = ev.scope_let(scope, expr).map_err(TemporalError::from)?;
@@ -508,7 +522,7 @@ impl Word<'_> {
         if let Expr::Local(r) = &node.expr
             && let SlotView::Lazy(body, sc) = ev.scope_slot(scope, *r)
         {
-            return self.eval(body, &sc, depth + 1);
+            return self.under(true, |cx| cx.eval(body, &sc, depth + 1));
         }
         if let Expr::Apply {
             callee: OpRef::Def(d),
@@ -535,7 +549,8 @@ impl Word<'_> {
                 return self.leaf(expr, scope);
             }
             let (def, called) = self.parameter_call(scope, *local, args, depth + 1, &mut 0)?;
-            return self.eval(self.model.ir.def(def).body, &called, depth + 1);
+            let body = self.model.ir.def(def).body;
+            return self.under(true, |cx| cx.eval(body, &called, depth + 1));
         }
         if let Expr::StepAngle { action, sub } | Expr::StepBox { action, sub } = &node.expr {
             self.charge(self.states.len())?;
@@ -584,7 +599,7 @@ impl Word<'_> {
                 Ok(Truth::pack(&values))
             }
             Expr::Always(e) | Expr::Eventually(e) => {
-                let values = self.eval(*e, scope, child)?;
+                let values = self.under(false, |cx| cx.eval(*e, scope, child))?;
                 self.charge(words)?;
                 Ok(values.future(n, self.back_to, matches!(node.expr, Expr::Always(_))))
             }
@@ -693,7 +708,9 @@ impl Word<'_> {
             return Ok(result);
         }
         self.charge(self.states.len())?;
-        let occurrences = self.temporal_action(action, sub, scope, false, true)?;
+        let occurrences = self.under(false, |cx| {
+            cx.temporal_action(action, sub, scope, false, true)
+        })?;
         let recurrent = occurrences[self.back_to..].iter().any(|occurs| *occurs);
         if recurrent {
             Ok(Truth::constant(self.states.len(), true))
@@ -812,6 +829,11 @@ impl Word<'_> {
                 // this pass's stutters are not reused by later atoms.
                 recording = None;
                 out.push(boxed);
+                continue;
+            }
+            if self.argument && !boxed && !self.action_at(i, action, scope)? {
+                recording = None;
+                out.push(false);
                 continue;
             }
             let read = |at: &State| ev.eval_scoped(scope, sub, &St::state(at.clone()));
