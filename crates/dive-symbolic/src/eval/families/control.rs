@@ -68,6 +68,7 @@ fn case(
             ops::partial(cx, &uncovered, NO_ARM)?;
         }
     }
+    let mut taken = ops::valued_branches(cx, taken)?;
     let Some((_, mut result)) = taken.pop() else {
         return Err(Error::refusal(NO_ARM));
     };

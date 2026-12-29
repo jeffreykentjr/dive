@@ -2502,6 +2502,14 @@ pub fn if_then_else(
         }
         result
     })?;
+    let mut branches =
+        ops::valued_branches(cx, vec![(condition.clone(), then), (otherwise, other)])?;
+    let (Some((_, other)), then) = (branches.pop(), branches.pop()) else {
+        return Err(Error::Bug("an IF without branches".to_owned()));
+    };
+    let Some((_, then)) = then else {
+        return Ok(other);
+    };
     let (then, other) = align_sets(cx, then, other)?;
     ops::select_branch(cx, &condition, &then, &other)
 }
