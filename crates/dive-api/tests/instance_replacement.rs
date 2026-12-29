@@ -178,3 +178,27 @@ fn a_recursion_through_an_instance_that_does_not_end_is_refused() -> Checked {
     assert_eq!(status, Status::Unsupported, "{row:?}");
     Ok(())
 }
+
+/// The instance is in a `LET` of the replacement, so the body of `L!Op` holds
+/// `L!Op`. TLC reports the violation.
+#[test]
+fn a_recursion_through_an_instance_in_a_let_is_refused_by_name() -> Checked {
+    let inner = "---- MODULE In ----\nEXTENDS Naturals\nCONSTANT y\nOp(n) == (n + y) % 6\n\
+                 Get(n) == (Op(n) + y) % 6\n====\n";
+    let module = "---- MODULE Model ----\nEXTENDS Naturals\nVARIABLE x\n\
+                  B(n) == IF n = 0 THEN 0 ELSE LET L == INSTANCE In WITH y <- n\n\
+                  \x20                            IN (L!Get(n - 1) + 3) % 6\n\
+                  I == INSTANCE In WITH y <- x\nInv == x <= I!Get(3)\n\
+                  Init == x = 0\nNext == x' = (x + 1) % 6\n====\n";
+    let config = "INIT Init\nNEXT Next\nINVARIANT Inv\nCONSTANT Op <- [In] B\n";
+    let (core, status, row) =
+        symbolic_golden::inline_with("instance-replacement-let", &[("In", inner)], module, config)?;
+    assert_eq!(core["verdict"], "unsupported", "{core:#}");
+    assert!(
+        core.to_string()
+            .contains("a recursion of B through an INSTANCE"),
+        "{core:#}"
+    );
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    Ok(())
+}
