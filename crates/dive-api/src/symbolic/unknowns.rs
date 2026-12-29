@@ -87,6 +87,10 @@ pub(super) struct Merged {
     /// than one written out as an expression. Not even an update of a single
     /// field tells what such a question asks.
     pub(super) joined: HashSet<ExprId>,
+    /// Under `--compat=tlc`, each question, and its action, that reads the next
+    /// state through an argument or a `LET` name in an instance that renames
+    /// a variable. TLC takes the variable of the name for another one.
+    pub(super) captured: HashSet<ExprId>,
 }
 
 /// The `ENABLED`, `WF` and `SF` of the configured properties and of the
@@ -143,7 +147,11 @@ pub(super) fn merged(m: &dive_model::Model) -> Merged {
         }
     }
     let mut merged = Merged::default();
+    let tlc = m.evaluator.options().is_tlc();
     for (e, action, at) in asked {
+        if tlc && walk.renames(at) && walk.captures(e, at) {
+            merged.captured.extend([e, action]);
+        }
         let endless = endless && at != 0;
         if endless || walk.merges(e, at, Allowed::Variables) {
             merged.asked.insert(e);
@@ -157,12 +165,12 @@ pub(super) fn merged(m: &dive_model::Model) -> Merged {
 }
 
 impl Merged {
-    /// Whether evaluating `root` reaches one of the questions.
-    pub(super) fn reached(&self, ir: &Ir, root: ExprId) -> bool {
+    /// Whether evaluating `root` reaches one of `questions`.
+    pub(super) fn reached(ir: &Ir, root: ExprId, questions: &HashSet<ExprId>) -> bool {
         let mut seen = HashSet::new();
         let mut pending = vec![root];
         while let Some(e) = pending.pop() {
-            if self.asked.contains(&e) {
+            if questions.contains(&e) {
                 return true;
             }
             if seen.insert(e) {
@@ -174,18 +182,72 @@ impl Merged {
 }
 
 impl Walk<'_> {
+    /// Whether `e` reads the next state.
+    fn primed(&self, e: ExprId) -> bool {
+        super::temporal::reaches(self.ir, e, |node| {
+            matches!(
+                node,
+                Expr::Prime(_)
+                    | Expr::Unchanged(_)
+                    | Expr::Var { primed: true, .. }
+                    | Expr::SubstRef { primed: true, .. }
+            )
+        })
+    }
+
+    /// Whether the instance `at`, or one around it, binds a variable to
+    /// anything but the variable of its name.
+    fn renames(&self, mut at: usize) -> bool {
+        while let Some(instance) = at.checked_sub(1).and_then(|i| self.instances.get(i)) {
+            if let Expr::Subst { bindings, .. } = self.ir.expr(instance.subst) {
+                for binding in bindings {
+                    let decl = self.ir.decl(binding.decl);
+                    let same = |var: VarId| {
+                        self.ir
+                            .vars()
+                            .get(var.index())
+                            .is_some_and(|root| self.ir.decl(*root).name == decl.name)
+                    };
+                    if decl.variable
+                        && !matches!(self.unknown(binding.decl, at),
+                            Some((_, Written::Root(var))) if same(var))
+                    {
+                        return true;
+                    }
+                }
+            }
+            at = instance.outer;
+        }
+        false
+    }
+
+    /// Whether `asked` reads the next state through a local name.
+    fn captures(&mut self, asked: ExprId, at: usize) -> bool {
+        let mut named = false;
+        let mut seen = HashSet::new();
+        let mut pending = vec![(asked, at)];
+        while let Some((e, here)) = pending.pop() {
+            if !seen.insert((e, here)) {
+                continue;
+            }
+            let node = self.ir.expr(e);
+            if self.passes_a_prime(node) {
+                return true;
+            }
+            named |= matches!(node, Expr::Local(_))
+                || node
+                    .op_refs()
+                    .into_iter()
+                    .any(|op| matches!(op, OpRef::Param(_)));
+            if !self.successors(e, here, &mut |e, at, _| pending.push((e, at))) {
+                return true;
+            }
+        }
+        named && self.brought(asked, at).iter().any(|(e, _)| self.primed(*e))
+    }
+
     fn passes_a_prime(&self, node: &Expr) -> bool {
-        let primed = |e| {
-            super::temporal::reaches(self.ir, e, |node| {
-                matches!(
-                    node,
-                    Expr::Prime(_)
-                        | Expr::Unchanged(_)
-                        | Expr::Var { primed: true, .. }
-                        | Expr::SubstRef { primed: true, .. }
-                )
-            })
-        };
+        let primed = |e| self.primed(e);
         match node {
             Expr::Apply { args, .. } => args
                 .iter()

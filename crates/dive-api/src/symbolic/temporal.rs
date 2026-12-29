@@ -290,7 +290,10 @@ pub(super) fn mixed(m: &dive_model::Model, ir: &mut Ir) -> Result<Mixed, ExportE
     // The exported specification has the instances written out, and does not
     // tell which of its questions about enabledness that changed.
     let merged = super::unknowns::merged(m);
-    let required = !m.implied_inits.is_empty() || redirected(m) || !merged.asked.is_empty();
+    let required = !m.implied_inits.is_empty()
+        || redirected(m)
+        || !merged.asked.is_empty()
+        || !merged.captured.is_empty();
     if !required && !instanced(m) {
         return Ok(Mixed::default());
     }
@@ -415,6 +418,9 @@ fn plan(
     lower(&m, claims, &Merged::default(), &mut Instances::new())
 }
 
+/// TLC reads such a name by the instance's own variables (D-027).
+const CAPTURED: &str = "ENABLED, WF or SF that reads the next state through an argument or LET name, inside an instance that renames a variable, under --compat=tlc";
+
 /// What `atom` asks, and of which expression. The planner keeps a written
 /// `<<A>>_v`, as in `[]<><<A>>_v`, whole. It asks what `WF` and `SF` ask of a
 /// step: whether it is an `A` step that changes `v`.
@@ -462,7 +468,10 @@ fn lower<'a>(
                 }
                 let mut slots = slots(&m.evaluator, &m.ir, scope, instances)?;
                 let exact = |e: &mut ExprId| {
-                    if merged.reached(&m.ir, *e) {
+                    if Merged::reached(&m.ir, *e, &merged.captured) {
+                        return Err(unsupported(CAPTURED));
+                    }
+                    if Merged::reached(&m.ir, *e, &merged.asked) {
                         return Err(unsupported(out::MERGED));
                     }
                     Ok(())
