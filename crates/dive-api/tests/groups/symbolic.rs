@@ -222,6 +222,8 @@ mod symbolic_record_functions;
 mod symbolic_record_init;
 #[path = "../symbolic_record_store.rs"]
 mod symbolic_record_store;
+#[path = "../symbolic_record_tuple.rs"]
+mod symbolic_record_tuple;
 #[path = "../symbolic_recursion.rs"]
 mod symbolic_recursion;
 #[path = "../symbolic_recursive_action.rs"]
