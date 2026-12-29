@@ -308,13 +308,13 @@ fn unreachable_combinations_do_not_expand_the_inferred_layout() -> Checked {
 /// invariant.
 #[test]
 fn a_failed_inference_reports_its_own_reason_and_location() -> Checked {
-    const STEP: &str = "unsupported action guard: StepBox at line 5, col 9 to line 5, col 22 of \
+    const STEP: &str = "unsupported action guard: StepAngle at line 5, col 9 to line 5, col 24 of \
                         module M";
     const TEXT: &str = "IR standard operator TlcToString at line 5, col 17 to line 5, col 27 of \
                         module M";
     for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
         for (name, next, reason) in [
-            ("step", "[x' = 1 - x]_x /\\ x' \\in {0, 1}", STEP),
+            ("step", "<<x' = 1 - x>>_x /\\ x' \\in {0, 1}", STEP),
             ("text", "x' = IF ToString(x) = \"0\" THEN 1 ELSE 0", TEXT),
         ] {
             let body = format!("VARIABLE x\nInit == x = 0\nNext == {next}\nSafe == x # 7");
