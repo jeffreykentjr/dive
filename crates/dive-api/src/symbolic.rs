@@ -393,33 +393,50 @@ struct Exported {
     written: std::collections::HashMap<ExprId, ExprId>,
     /// Why the instances were left in place, if they were.
     unspecialized: Option<dive_ir::Unspecialized>,
+    /// The parts of `Init`, as the roles they are read as.
+    init: Vec<dive_model::Pred>,
+    /// The next-state relation, likewise.
+    next: Option<dive_model::Pred>,
 }
 
-/// The initial predicates and step formulas of the configured properties,
-/// each with the instance substitution it was found under written around it.
+/// The parts of the behavior and of the configured properties, each with the
+/// instance substitution it was found under written around it.
 struct Refined {
     ir: Ir,
+    init: Vec<dive_model::Pred>,
+    next: Option<dive_model::Pred>,
     inits: Vec<dive_model::Named>,
     actions: Vec<dive_model::Named>,
     mixed: temporal::Mixed,
 }
 
-/// TLC takes a property `Spec` of an instance apart and reads each part
-/// under the instance's substitution. A part under a second, nested
+/// TLC takes a behavior or a property `Spec` of an instance apart and reads
+/// each part under the instance's substitution. A part under a second, nested
 /// substitution is refused.
 fn refined(m: &dive_model::Model) -> Result<Refined, ExportError> {
     let mut ir = (*m.ir).clone();
+    let mut around = |pred: &mut dive_model::Pred, what: &str| {
+        if pred.location != pred.expr {
+            let (next, expr) = ir
+                .with_substitution(pred.location, pred.expr)
+                .ok_or_else(|| unsupported(format!("{what} found under nested instances")))?;
+            ir = next;
+            pred.expr = expr;
+        }
+        Ok::<_, ExportError>(())
+    };
+    let mut init: Vec<_> = m.init.iter().map(|init| init.pred.clone()).collect();
+    for pred in &mut init {
+        around(pred, "an initial predicate")?;
+    }
+    let mut next = m.next.clone();
+    if let Some(pred) = &mut next {
+        around(pred, "a next-state relation")?;
+    }
     let mut wrap = |roles: &[dive_model::Named]| {
         let mut out = roles.to_vec();
         for role in &mut out {
-            if role.pred.location == role.pred.expr {
-                continue;
-            }
-            let (next, expr) = ir
-                .with_substitution(role.pred.location, role.pred.expr)
-                .ok_or_else(|| unsupported("a property found under nested instances"))?;
-            ir = next;
-            role.pred.expr = expr;
+            around(&mut role.pred, "a property")?;
         }
         Ok::<_, ExportError>(out)
     };
@@ -428,6 +445,8 @@ fn refined(m: &dive_model::Model) -> Result<Refined, ExportError> {
     let mixed = temporal::mixed(m, &mut ir)?;
     Ok(Refined {
         ir,
+        init,
+        next,
         inits,
         actions,
         mixed,
@@ -778,6 +797,47 @@ fn mark_precomputed_functions(m: &dive_model::Model, resolved: &mut Ir) {
     }
 }
 
+/// The parts of `Init` and the next-state relation, each with the instance it
+/// was found under where `resolved` still has that substitution.
+///
+/// The engines look for the next-state relation in the `SPECIFICATION`, so it
+/// keeps its place there when the substitution was a plain renaming.
+fn behavior(
+    m: &dive_model::Model,
+    refined: &Refined,
+    resolved: &Ir,
+) -> (Vec<dive_model::Pred>, Option<dive_model::Pred>) {
+    let part = |bare: &dive_model::Pred, wrapped: &dive_model::Pred| {
+        if matches!(resolved.expr(wrapped.expr), dive_ir::Expr::Subst { .. }) {
+            wrapped.clone()
+        } else {
+            bare.clone()
+        }
+    };
+    let bare = m.init.iter().map(|init| &init.pred);
+    let init = bare.zip(&refined.init).map(|(b, w)| part(b, w)).collect();
+    let next = m.next.as_ref().zip(refined.next.as_ref());
+    (init, next.map(|(b, w)| part(b, w)))
+}
+
+/// Every expression a role reads.
+fn roots(
+    m: &dive_model::Model,
+    refined: &Refined,
+    init: &[dive_model::Pred],
+    next: Option<&dive_model::Pred>,
+) -> Vec<ExprId> {
+    let mut roots: Vec<_> = init.iter().map(|p| p.expr).collect();
+    roots.extend(next.iter().map(|p| p.expr));
+    roots.extend(m.invariants.iter().map(|x| x.pred.expr));
+    roots.extend(m.constraints.iter().map(|p| p.pred.expr));
+    roots.extend(m.action_constraints.iter().map(|p| p.pred.expr));
+    roots.extend(refined.inits.iter().map(|x| x.pred.expr));
+    roots.extend(refined.actions.iter().map(|x| x.pred.expr));
+    roots.extend_from_slice(&refined.mixed.roots);
+    roots
+}
+
 /// The specification the engines read: `ir` with its plain renamings
 /// resolved, and each role with its instances of plain variables and
 /// constants written out. `overrides` are the definitions the engines read
@@ -866,17 +926,11 @@ fn exported(
         replaced.with_query_renamings()
     };
     mark_precomputed_functions(m, &mut resolved);
-    let mut roots: Vec<_> = m.init.iter().map(|x| x.pred.expr).collect();
-    roots.extend(m.next.iter().map(|p| p.expr));
-    roots.extend(m.invariants.iter().map(|x| x.pred.expr));
-    roots.extend(m.constraints.iter().map(|p| p.pred.expr));
-    roots.extend(m.action_constraints.iter().map(|p| p.pred.expr));
-    roots.extend(refined.inits.iter().map(|x| x.pred.expr));
-    roots.extend(refined.actions.iter().map(|x| x.pred.expr));
+    let (init, next) = behavior(m, refined, &resolved);
+    let roots = roots(m, refined, &init, next.as_ref());
     let fixed = overrides
         .map(|o| o.keys().copied().collect())
         .unwrap_or_default();
-    roots.extend_from_slice(&refined.mixed.roots);
     // The engines find the next-state relation inside the `SPECIFICATION`
     // too, so its body is written out with the roles.
     let bodies: Vec<DefId> = cfg
@@ -890,11 +944,15 @@ fn exported(
             ir: Arc::new(specialized),
             written: roots.into_iter().zip(written).collect(),
             unspecialized: None,
+            init,
+            next,
         },
         Err(why) => Exported {
             ir: Arc::new(resolved),
             written: std::collections::HashMap::new(),
             unspecialized: Some(why),
+            init,
+            next,
         },
     }
 }
@@ -903,10 +961,10 @@ fn exported(
 /// takes an initial state to satisfy every one the specification states, in
 /// that order.
 fn initial(m: &dive_model::Model, exported: &Exported) -> Result<(Arc<Ir>, ExprId), ExportError> {
-    let inits = m
+    let inits = exported
         .init
         .iter()
-        .map(|init| role(m, exported, &init.pred))
+        .map(|init| role(m, exported, init))
         .collect::<Result<Vec<_>, _>>()?;
     if let [one] = inits.as_slice() {
         return Ok((exported.ir.clone(), *one));
@@ -1063,7 +1121,10 @@ fn bind(
     let next = role(
         &m,
         &exported,
-        m.next.as_ref().ok_or_else(|| rejected("missing NEXT"))?,
+        exported
+            .next
+            .as_ref()
+            .ok_or_else(|| rejected("missing NEXT"))?,
     )?;
     let invariants = named(&m, &exported, &m.invariants)?;
     let (read, invariants) = view_obligation(&m, ir.clone(), invariants, viewed)?;
