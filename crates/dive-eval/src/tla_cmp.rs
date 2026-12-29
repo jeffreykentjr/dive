@@ -803,6 +803,7 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
                 return Ok(false);
             };
             for x in es.elements(core.ctx)?.iter() {
+                core.loop_work()?;
                 if !member(core, x, base)? {
                     return Ok(false);
                 }

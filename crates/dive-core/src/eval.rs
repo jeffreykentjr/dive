@@ -4670,12 +4670,19 @@ impl Machine {
         let speculative = self.heap.set_speculative(true);
         let mut aborted = false;
         let mut refused = false;
+        let mut stopped = None;
         let verdict = dive_value::readings::explore(|prefix| {
             crate::eq3::begin_reading(prefix);
             let defer = std::mem::replace(&mut self.heap.defer_reclamation, true);
-            let r = run(self);
+            // One reading may be too short to ask for a stop, and all of
+            // them together long.
+            let r = self.poll_work().and_then(|()| run(self));
             let outcome = match r {
                 Ok(v) => Outcome::Value(Shown(v, show(self, v))),
+                Err(e) if e.kind() == crate::ErrorKind::Stop || e.is_no_room() => {
+                    stopped = Some(e);
+                    Outcome::Abort
+                }
                 Err(e) if crate::eq3::is_not_comparable(&e) => {
                     aborted = true;
                     Outcome::Abort
@@ -4701,6 +4708,10 @@ impl Machine {
             }
         });
         self.heap.set_speculative(speculative);
+        // The stop of the run is no answer under a reading.
+        if let Some(stop) = stopped {
+            return Err(stop);
+        }
         match verdict {
             Verdict::Agreed(Shown(v, _)) => Ok(v),
             Verdict::Error(Failure(e)) => Err(e),

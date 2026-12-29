@@ -267,9 +267,18 @@ impl Core {
         let mut aborted = false;
         let mut refused = false;
         let mut stopped = None;
+        let mut readings = 0_usize;
         let verdict = dive_value::readings::explore(|prefix| {
             crate::eq3::begin_reading(prefix);
-            let outcome = match run() {
+            // One reading may be too short to ask for a stop, and all of
+            // them together long. A few readings are ordinary short work.
+            readings += 1;
+            let go = if readings > 4 {
+                self.stop_point()
+            } else {
+                Ok(())
+            };
+            let outcome = match go.and_then(|()| run()) {
                 Ok(v) => Outcome::Value(v),
                 Err(e) if e.message() == NOT_COMPARABLE => {
                     aborted = true;
@@ -4443,11 +4452,11 @@ impl Core {
                 held => held,
             };
             let all = if let Some(elems) = crate::tla_cmp::unbuilt_elements(s) {
-                all_hold(elems, &mut inside)?
+                self.all_hold(elems, &mut inside)?
             } else if let Some(all) = self.visit_large(s, 0, &mut inside)? {
                 all
             } else {
-                all_hold(&self.explore(s)?, &mut inside)?
+                self.all_hold(&self.explore(s)?, &mut inside)?
             };
             return match open.error() {
                 Some(error) if all => Err(error),
@@ -4458,7 +4467,22 @@ impl Core {
         if let Some(all) = self.visit_large(s, 0, &mut inside)? {
             return Ok(all);
         }
-        all_hold(&self.explore(s)?, &mut inside)
+        self.all_hold(&self.explore(s)?, &mut inside)
+    }
+
+    /// Whether `test` holds for every one of `elems`, tested in order.
+    fn all_hold(
+        &self,
+        elems: &[Value],
+        test: &mut dyn FnMut(&Value) -> Result<bool>,
+    ) -> Result<bool> {
+        for x in elems {
+            self.loop_work()?;
+            if !test(x)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Whether `test` holds for every element of `s`, visited one at a time
@@ -4486,7 +4510,7 @@ impl Core {
             for part in &parts {
                 let all = match self.visit_large(part, depth + 1, test)? {
                     Some(all) => all,
-                    None => all_hold(&self.explore(part)?, test)?,
+                    None => self.all_hold(&self.explore(part)?, test)?,
                 };
                 if !all {
                     return Ok(Some(false));
@@ -4653,16 +4677,13 @@ impl Core {
         let Value::Set(set) = a else {
             return Err(EvalError::bug("reducible non-set operand"));
         };
-        let elems = match crate::tla_cmp::written_elements(a) {
-            Some(elems) => elems,
-            None => set.elements(self.ctx)?.to_vec(),
-        };
         let other = match b {
             Value::Set(s) => s.stored_elements().and_then(crate::tla_cmp::Alike::of),
             _ => None,
         };
         let mut out = Vec::new();
-        for e in elems {
+        let mut test = |e: Value| -> Result<()> {
+            self.loop_work()?;
             let held = match other.as_ref().and_then(|other| other.holds(&e)) {
                 Some(held) => held,
                 None => self.member(&e, b)?,
@@ -4670,6 +4691,19 @@ impl Core {
             if held == keep {
                 out.push(e);
             }
+            Ok(())
+        };
+        if let Some(elems) = crate::tla_cmp::written_elements(a) {
+            elems.into_iter().try_for_each(&mut test)?;
+        } else if let Some(elems) = set.concrete_element_stream(self.ctx)? {
+            // An open membership may end this at the first element.
+            elems.into_iter().try_for_each(&mut test)?;
+        } else {
+            let elems = set.elements(self.ctx)?;
+            if elems.len() >= 1024 {
+                self.stop_point()?;
+            }
+            elems.iter().cloned().try_for_each(&mut test)?;
         }
         crate::tla_cmp::literal_set(self, out)
     }
@@ -4855,6 +4889,7 @@ impl Core {
                 };
                 let mut out = Vec::new();
                 for x in enumerate(src)?.iter() {
+                    self.loop_work()?;
                     if self.member(x, other)? {
                         out.push(x.clone());
                     }
@@ -4870,6 +4905,7 @@ impl Core {
                 }
                 let mut out = Vec::new();
                 for x in enumerate(&op.a)?.iter() {
+                    self.loop_work()?;
                     if !self.member(x, &op.b)? {
                         out.push(x.clone());
                     }
@@ -5032,15 +5068,6 @@ const SHOWN: usize = 1_000_000;
 
 /// Whether `test` holds for all of `elems`, up to the first for which it
 /// does not.
-fn all_hold(elems: &[Value], test: &mut dyn FnMut(&Value) -> Result<bool>) -> Result<bool> {
-    for x in elems {
-        if !test(x)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
 /// The provider of the deferred set `s`, when it is a `T`.
 fn deferred_as<T: 'static>(s: &dive_value::Set) -> Option<&T> {
     s.as_deferred()?.as_any()?.downcast_ref::<T>()
