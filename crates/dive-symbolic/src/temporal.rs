@@ -337,7 +337,8 @@ fn truth(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<T
         Test::Nonstuttering(sub) => {
             require(atom.action, "a state atom over a step")?;
             // Every state has a stuttering edge, so TLC reads the subscript in
-            // each of them, whatever the action allows.
+            // each of them, whatever the action allows. In `WF_v(A)` TLC does
+            // not read `v` while `A` is never enabled; that is refused too.
             step_box::read_subscript(cx, sub, &env)?;
             let per = steps(cx, atom.expr, sub, &env, states, edges, false)?;
             Truth::Action(per)

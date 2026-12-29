@@ -486,3 +486,20 @@ fn a_subscript_without_a_value_on_a_stuttering_step_is_refused() -> Checked {
     }
     Ok(())
 }
+
+/// `Init` can assign a variable through an operator parameter. One that reads
+/// the variable before any conjunct assigns it is TLC's error 2103, exit 75.
+#[test]
+fn a_parameter_that_reads_an_unassigned_variable_is_refused() -> Checked {
+    for init in ["Is(x, y) /\\ Is(y, 0)", "Is(x, y + 1) /\\ Is(y, 0)"] {
+        let body = format!(
+            "VARIABLES x, y\nIs(v, n) == v = n\nInit == {init}\n\
+             Next == UNCHANGED <<x, y>>\nTypeOK == x \\in 0..2 /\\ y \\in 0..2"
+        );
+        let (status, row) = run_with("early", "Naturals", &body, "TypeOK", |_| {})?;
+        assert_eq!(status, Status::Unsupported, "{init}: {row:?}");
+        let reason = text(&row, "reason").unwrap_or_default();
+        assert!(reason.contains("unbound state read in Init"), "{reason}");
+    }
+    Ok(())
+}

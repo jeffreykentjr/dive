@@ -18,12 +18,19 @@ fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// The module and the configuration of a model: `Name` for `Name/Name.cfg`,
+/// `Folder/Name` for another configuration of the module `Folder`.
+fn parts(name: &str) -> (&str, &str) {
+    name.split_once('/').unwrap_or((name, name))
+}
+
 pub(crate) fn golden(
     corpus: &str,
     name: &str,
 ) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    let (folder, name) = parts(name);
     let path = repository().join(format!(
-        "conformance/golden/tlc-2026.10.06.014338/{corpus}/specifications/{name}/{name}.cfg.json"
+        "conformance/golden/tlc-2026.10.06.014338/{corpus}/specifications/{folder}/{name}.cfg.json"
     ));
     let document: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
     Ok(document["result"].clone())
@@ -42,8 +49,11 @@ pub(crate) fn run(module: PathBuf, config: PathBuf, strategy: Strategy, compat_t
 }
 
 pub(crate) fn check(corpus: &str, name: &str, strategy: Strategy, compat_tlc: bool) -> Run {
-    let folder = repository().join(format!("conformance/corpus/{corpus}/specifications/{name}"));
-    let module = folder.join(format!("{name}.tla"));
+    let (module, name) = parts(name);
+    let folder = repository().join(format!(
+        "conformance/corpus/{corpus}/specifications/{module}"
+    ));
+    let module = folder.join(format!("{module}.tla"));
     let config = folder.join(format!("{name}.cfg"));
     run(module, config, strategy, compat_tlc)
 }
