@@ -1089,3 +1089,35 @@ Prop == I!Sets
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+/// TLC takes the variable of a primed name for another one where an instance
+/// renames it, so the engines refuse such a name under `--compat=tlc`. They
+/// reported the wrong verdict.
+#[test]
+fn a_captured_primed_name_is_refused_under_compat_tlc() {
+    let directory =
+        repository("conformance/corpus/instance-enabled-argument/specifications/EnabledArgument");
+    for model in [
+        "CapturedArgument",
+        "CapturedNotArgument",
+        "CapturedLet",
+        "CapturedNotLet",
+    ] {
+        for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+            let mut request = CheckRequest::new(
+                directory.join("Captured.tla"),
+                directory.join(format!("{model}.cfg")),
+                strategy.clone(),
+            );
+            request.compat_tlc = true;
+            let mut rows = Vec::new();
+            symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+            let row = rows.pop().unwrap();
+            assert_eq!(
+                row.get("verdict").and_then(Json::as_str),
+                Some("unsupported"),
+                "{model} {strategy:?} {row:?}"
+            );
+        }
+    }
+}
