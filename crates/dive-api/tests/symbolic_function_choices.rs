@@ -5,7 +5,7 @@ use crate::symbolic_golden;
 use symbolic_golden::Checked;
 
 const CORPUS: &str = "symbolic-function-choices";
-const MODELS: &[&str] = &["Choices", "Repeated"];
+const MODELS: &[&str] = &["Choices", "Injective", "Repeated"];
 
 #[test]
 fn exhaustive_search_matches_tlc() -> Checked {
