@@ -20,6 +20,8 @@ use crate::store::Store;
 const OPEN_DOMAIN_FUNCTIONS: &str =
     "comparing functions over a domain whose size TLA+ leaves unspecified";
 
+#[path = "eval_lazy.rs"]
+mod lazy;
 #[path = "eval_product.rs"]
 mod product;
 use product::Extent;
@@ -251,6 +253,9 @@ fn general(what: &str) -> Error {
 fn eval_exc(code: u32, what: &str) -> Error {
     Error::eval_class(crate::TlcClass::eval_exception(code), what)
 }
+
+/// The refusal of a membership test in a `UNION` where TLC may fail.
+const UNION_PART_UNTESTED: &str = "membership in a UNION where one set holds the value and another cannot be tested (--compat=tlc)";
 
 const EMPTY_FILTER_REUSED: &str =
     "membership in an empty filtered set that an earlier use may have enumerated (--compat=tlc)";
@@ -1755,7 +1760,11 @@ impl Machine {
             }
             Node::InLazy { elem, set, neg } => {
                 let x = self.eval_norm(code, *elem)?;
-                let r = self.member_lazy(code, x, *set)?;
+                let r = if self.heap.store().semantics().tlc_comparisons {
+                    self.member_tlc(code, x, *set)?
+                } else {
+                    self.member_lazy(code, x, *set)?
+                };
                 Ok(Handle::bool(r != *neg))
             }
         }
@@ -2144,9 +2153,7 @@ impl Machine {
                 match failed {
                     None => Ok(found),
                     Some(e) if !found => Err(e),
-                    Some(_) => Err(Error::unsupported(
-                        "membership in a UNION where one set holds the value and another cannot be tested (--compat=tlc)",
-                    )),
+                    Some(_) => Err(Error::unsupported(UNION_PART_UNTESTED)),
                 }
             }
             Some(Node::Memo { body, .. }) if self.heap.store().semantics().tlc_comparisons => {

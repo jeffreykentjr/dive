@@ -723,6 +723,9 @@ pub struct Code {
     /// Among those, the constant filters that give an empty set. TLC keeps
     /// the value of a constant, and enumerating it once replaces its domain.
     pub kept_filters: HashSet<P>,
+    /// Under `--compat=tlc`, every set node TLC keeps lazy, wherever it
+    /// stands. TLC evaluates any other set in full.
+    pub lazy_sets: HashSet<P>,
 }
 
 /// An initial predicate or next-state action.

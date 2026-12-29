@@ -2965,6 +2965,9 @@ impl Compiler<'_> {
             && !info.calls
             && !info.heavy
             && !info.effect;
+        if info.kept {
+            self.code.lazy_sets.insert(id);
+        }
         self.info.push(info);
         if self.opts.fold && foldable && closed && !ordered_choice {
             self.fold(id);
