@@ -264,9 +264,9 @@ fn a_lazy_let_value_is_read_through_a_closure_in_its_frame() -> Checked {
 }
 
 #[test]
-fn a_prime_of_a_closure_over_a_current_state_value_is_refused() -> Checked {
+fn a_prime_of_a_closure_over_a_current_state_value_reads_the_successor() -> Checked {
     let folder = Folder::new("stale")?;
-    // `G` captures `d`, bound outside the prime to the current `x`.
+    // `G` captures `d`, bound outside the prime to `x`, which is `x'` in it.
     let module = r"---- MODULE Model ----
 EXTENDS Naturals
 VARIABLE x
@@ -280,12 +280,8 @@ Next == /\ x' = (x + 1) % 3
 ====
 ";
     let (status, row) = folder.check(module, &cfg(""), 5)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert!(
-        text(&row, "reason")
-            .contains("prime of an operator argument or LET value bound outside it"),
-        "{row:?}"
-    );
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "bounded-safe", "{row:?}");
     Ok(())
 }
 

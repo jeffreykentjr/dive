@@ -195,7 +195,8 @@ pub const INIT_PRIME: &str = "prime in Init or layout";
 pub const FREE_PRIME: &str = "primed state read before assignment";
 
 /// The refusal of `e'` reading an operator argument, `LET` value or `@`
-/// bound outside it to a value of the current state.
+/// bound outside it to a value of the current state, where its expression
+/// was not kept.
 pub const STALE_PRIME: &str = "prime of an operator argument or LET value bound outside it";
 
 /// The refusal of `@` in a `LET` operator or `LAMBDA` written inside one
@@ -239,14 +240,16 @@ pub(crate) fn read_current(cx: &mut Cx<'_>) {
 /// current frame or, for a `LET` operator or `LAMBDA`, of the frame it was
 /// created in ([`Env::frame`]). A lazy `LET` value
 /// ([`crate::model::Lazy`]) is read here, under this use's context and
-/// assignments, in the frame that defines it.
+/// assignments, in the frame that defines it. Inside `e'`, a slot bound
+/// outside it to a value of the current state stands for its expression,
+/// which is read in the successor: `a'` is `x'` where `a` is `x`.
 ///
 /// # Errors
 ///
 /// A refusal of a frame the environment does not enclose (`captured
 /// local`) and of a slot the frame does not bind, inside `e'` of a slot
-/// bound outside it to a value of the current state ([`STALE_PRIME`]), and
-/// a lazy value's refusals.
+/// bound outside it to a value of the current state whose expression was not
+/// kept ([`STALE_PRIME`]), and the refusals of the expression read.
 #[inline(never)]
 pub fn local(
     cx: &mut Cx<'_>,
@@ -257,6 +260,12 @@ pub fn local(
     let frame = env
         .frame(local.up)
         .ok_or_else(|| Error::refusal("captured local"))?;
+    if cx.model.priming
+        && frame.is_stale(local.slot)
+        && let Some(lazy) = frame.expression(local.slot)
+    {
+        return cx.nested(|cx| force(cx, &lazy, assigned));
+    }
     read_stale(cx, frame.is_stale(local.slot))?;
     if let Some(lazy) = frame.deferred(local.slot, cx.model.query) {
         return force(cx, &lazy, assigned);

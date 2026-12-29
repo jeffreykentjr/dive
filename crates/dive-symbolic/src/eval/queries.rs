@@ -19,10 +19,33 @@ use crate::model::{Cx, Env};
 
 /// Whether a binding to the value of `expr` keeps its expression: it reads
 /// the successor, or it is `stale`, a value of the current state, and the
-/// specification has a `\cdot`, whose second action reads another one.
+/// specification reads bindings in another one: by a `\cdot`, whose second
+/// action starts there, or by the prime of an argument or `LET` value.
 #[must_use]
 pub fn keeps_source(cx: &Cx<'_>, expr: ExprId, env: &Env, stale: bool) -> bool {
-    stale && cx.model.has_compositions || reads_successor(cx, expr, env)
+    stale && (cx.model.has_compositions || cx.model.primes_bindings)
+        || reads_successor(cx, expr, env)
+}
+
+/// Whether the specification has an `e'` other than a primed variable, or an
+/// `UNCHANGED` that names a parameter or `LET` value.
+#[must_use]
+pub fn names_successor(ir: &Ir) -> bool {
+    ir.nodes().iter().any(|node| match &node.expr {
+        Expr::Prime(_) => true,
+        Expr::Unchanged(operand) => {
+            let mut pending = vec![*operand];
+            while let Some(expr) = pending.pop() {
+                match ir.expr(expr) {
+                    Expr::Local(_) => return true,
+                    Expr::Tuple(items) => pending.extend(items),
+                    _ => {}
+                }
+            }
+            false
+        }
+        _ => false,
+    })
 }
 
 /// Whether the value of `expr`, read in `env`, can depend on the successor:

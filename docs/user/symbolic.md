@@ -637,10 +637,11 @@ a projected integer counter). A primed
 variable must be assigned before it is read. A primed expression such as
 `terminated'` reads every variable in it as primed, so each must be assigned
 by a conjunct to its left. A prime over an operator argument or `LET` value
-that was bound outside it to a state-level expression, as in `F(a) == a'`
-applied to `x` or `LET v == x IN v'`, is refused by name; this includes a
-`LET` value read where it is used. Rewrite it as a prime of the expression
-itself, such as `x'`. A `LET` inside the prime is read in the successor.
+is a prime of the expression it was bound to: with `F(a) == a'`, `F(x + 1)`
+is `(x + 1)'`. An operator can assign the variable it is given, as `Lose(q)
+== q' = Tail(q)` does in `Lose(msgQ)`, and leave it `UNCHANGED q`. The prime
+of an `@` bound outside it, as in `[f EXCEPT ![1] = F(@)]`, is refused by
+name.
 A guard over the current state may combine tests, Boolean variables and reads
 through fields and indices such as `coordinator.request[i]` with `~`,
 `/\`, `=>`, `<=>` and bounded `\A`, also inside a disjunction of any number
