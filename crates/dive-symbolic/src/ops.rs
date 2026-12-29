@@ -894,6 +894,12 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
         }
         _ => {}
     }
+    if let (Value::Atom(atom), Value::Members(set)) | (Value::Members(set), Value::Atom(atom)) =
+        (left, right)
+        && let Some(equal) = chosen_set(cx, atom, set)?
+    {
+        return Ok(equal);
+    }
     require(left.same_kind(right), "mixed-type equality")?;
     match (left, right) {
         (Value::Atom(a), Value::Atom(b)) => {
@@ -914,27 +920,69 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
             check_members(cx, a, b, true)?;
             pointwise(cx, &a.items, &b.items)
         }
-        (Value::Function(a), Value::Function(b)) => {
-            comparable([a.0.keys(), b.0.keys()])?;
-            if !same_keys(&a.0, &b.0) {
-                return Ok(cx.manager.constant(false));
-            }
-            let mut equal = cx.manager.constant(true);
-            for (key, member) in a.0.iter() {
-                let Some(other) = b.0.get(key) else {
-                    return Err(Error::Bug("equal domains differ".to_owned()));
-                };
-                let term = cx.nested(|cx| dialect::same(cx, member, other))?;
-                equal = cx.manager.and(&equal, &term)?;
-            }
-            Ok(equal)
-        }
+        (Value::Function(a), Value::Function(b)) => same_functions(cx, a, b),
         _ => {
             let a = dialect::boolean(cx, left)?;
             let b = dialect::boolean(cx, right)?;
             cx.manager.equiv(&a, &b)
         }
     }
+}
+
+/// Whether two functions have the same keys and equal values.
+fn same_functions(cx: &mut Cx<'_>, a: &Function, b: &Function) -> Result<Bdd, Error> {
+    comparable([a.0.keys(), b.0.keys()])?;
+    if !same_keys(&a.0, &b.0) {
+        return Ok(cx.manager.constant(false));
+    }
+    let mut equal = cx.manager.constant(true);
+    for (key, member) in a.0.iter() {
+        let Some(other) = b.0.get(key) else {
+            return Err(Error::Bug("equal domains differ".to_owned()));
+        };
+        let term = cx.nested(|cx| dialect::same(cx, member, other))?;
+        equal = cx.manager.and(&equal, &term)?;
+    }
+    Ok(equal)
+}
+
+/// Whether `scalar`, whose alternatives are whole sets and untyped
+/// model values, equals `set`. A variable can hold such a placeholder before
+/// its first set. An untyped model value equals no set. `None` when `scalar`
+/// lacks one of the two or has another alternative.
+fn chosen_set(
+    cx: &mut Cx<'_>,
+    scalar: &Atom,
+    set: &std::rc::Rc<Members>,
+) -> Result<Option<Bdd>, Error> {
+    let known = |key: &Key| match key {
+        Key::Model(name) => model_type(name).is_none(),
+        Key::Subset(_) | Key::Padding(_) => true,
+        _ => false,
+    };
+    let has = |wanted: fn(&Key) -> bool| scalar.0.keys().any(wanted);
+    if !scalar.0.keys().all(known)
+        || !has(|key| matches!(key, Key::Model(_)))
+        || !has(|key| matches!(key, Key::Subset(_)))
+    {
+        return Ok(None);
+    }
+    let mut equal = cx.manager.constant(false);
+    for (key, when) in scalar.0.iter() {
+        if !matches!(key, Key::Subset(_)) || cx.manager.is_false(when) {
+            continue;
+        }
+        let Value::Members(chosen) = atom(cx, key)? else {
+            return Err(Error::Bug("a set key that is no set".to_owned()));
+        };
+        let same = narrowed(cx, when, |cx| {
+            check_members(cx, &chosen, set, true)?;
+            pointwise(cx, &chosen.items, &set.items)
+        })?;
+        let both = cx.manager.and(when, &same)?;
+        equal = cx.manager.or(&equal, &both)?;
+    }
+    Ok(Some(equal))
 }
 
 /// `=` between strings and tuples, where TLA+ determines it (ADR 0172): a

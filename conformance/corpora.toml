@@ -1570,3 +1570,10 @@ id = "symbolic-partition-filter"
 path = "conformance/corpus/symbolic-partition-filter"
 license = "MIT"
 layout = "examples-manifest"
+
+# A variable that holds a model value before its first set, with fairness, under the symbolic strategies.
+[[corpus]]
+id = "symbolic-placeholder-set"
+path = "conformance/corpus/symbolic-placeholder-set"
+license = "MIT"
+layout = "examples-manifest"
