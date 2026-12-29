@@ -220,19 +220,19 @@ fn a_model_value_beside_a_powerset() -> TestResult {
     Ok(())
 }
 
-/// A set used twice is built and asked once. Doing so per use would take 2^30
-/// steps here.
+/// A set used twice is built and asked once. Doing so per use would take 2^60
+/// steps here, which no machine finishes, so the test does not rest on time.
 #[test]
 fn a_chain_of_definitions_is_evaluated_once() -> TestResult {
     let mut set = format!(r"{S} \ {{{{x}}}}");
-    for i in 0..30 {
+    for i in 0..60 {
         set = format!(r"LET d{i} == {set} IN d{i} \cup d{i}");
     }
     let inv = format!(r"{{3}} \notin ({set})");
     assert_eq!(check("chain", "TRUE", &inv)?, Some(0));
     // A filter over the chain asks what its parts are once, too.
     let mut set = r"{{x}} \cap {{x}, {1}}".to_owned();
-    for i in 0..30 {
+    for i in 0..60 {
         set = format!(r"LET d{i} == {set} IN d{i} \cup d{i}");
     }
     let inv = format!(r"{{3}} \notin ({S} \ {{k \in ({set}) : Cardinality(k) > 0}})");
