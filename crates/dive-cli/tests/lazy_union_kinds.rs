@@ -4,6 +4,7 @@
 //! cannot order a function and a string. A claim that holds has exit 0.
 //! `SetToSeq` and `CHOOSE` read a set in one order in both engines, also when
 //! its members hold sets of open size, such as `{"a", TRUE}` (#2749).
+//! `FoldFunction` reads a domain of several kinds in that order too.
 
 use std::fs;
 use std::path::PathBuf;
@@ -29,18 +30,20 @@ fn check(name: &str, claim: &str, exit: i32) -> TestResult {
     fs::write(
         folder.0.join("M.tla"),
         format!(
-            "---- MODULE M ----\nEXTENDS Integers, FiniteSets, SequencesExt\nVARIABLE x\n\
+            "---- MODULE M ----\nEXTENDS Integers, FiniteSets, SequencesExt, Functions\nCONSTANT C\nVARIABLE x\n\
              S == [{{\"a\", \"b\"}} -> 1..3]\nT == [{{\"a\", \"b\"}} -> 1..2]\n\
              R == [a : 1..3, b : 1..3]\n\
              O == {{<<{{\"b\", 10}}, 2>>, <<{{\"a\", TRUE}}, 9>>, <<{{}}, 1>>}}\n\
              P == {{<<<<{{\"a\", TRUE}}>>, 9>>, <<{{1}}, 2>>}}\n\
+             Q == {{<<1, 2>>, <<\"a\", 3>>}}\n\
+             F == FoldFunction(LAMBDA e, acc : acc * 10 + e, 0, [e \\in Q |-> e[2]])\n\
              Init == x = 0\nNext == x < 2 /\\ x' = x + 1\n\
              Inv == x = 1 => ({claim})\n====\n"
         ),
     )?;
     fs::write(
         folder.0.join("M.cfg"),
-        "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+        "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\nCONSTANT C = C\n",
     )?;
     let output = Command::new(env!("CARGO_BIN_EXE_dive"))
         .current_dir(&folder.0)
@@ -103,6 +106,19 @@ fn members_of_open_size_have_one_order() -> TestResult {
         ("function-beside-set-length", r"Len(SetToSeq(P)) = 3", 12),
         ("choice", r"(CHOOSE e \in P : TRUE)[2] = 9", 12),
         ("no-choice", r"(CHOOSE e \in P : TRUE)[2] # 9", 0),
+        ("fold", "F = 23", 0),
+        ("no-fold", "F # 23", 12),
+        ("domain", r"DOMAIN [e \in Q |-> e[2]] # Q", 12),
+        (
+            "without-a-model-value",
+            r"(CHOOSE e \in P \ {<<C, 4>>} : TRUE)[2] # 9",
+            0,
+        ),
+        (
+            "without-a-model-value-violated",
+            r"(CHOOSE e \in P \ {<<C, 4>>} : TRUE)[2] = 9",
+            12,
+        ),
     ] {
         check(name, claim, exit)?;
     }

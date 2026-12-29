@@ -1142,7 +1142,7 @@
    "expr": "[x \\in {TRUE, 1} |-> 0] \\in [{TRUE, 1} -> {0}]",
    "expect": "TRUE",
    "level": 3,
-   "now": "unsupported",
+   "core_now": "unsupported",
    "due": "comparisons of functions over a domain of undetermined size, which the trace validator cannot check"
   },
   {
@@ -1377,7 +1377,7 @@
    "expr": "~([x \\in {TRUE, 1} |-> 0] \\in [{TRUE, 1} -> {0}])",
    "expect": "FALSE",
    "level": 3,
-   "now": "unsupported",
+   "core_now": "unsupported",
    "due": "comparisons of functions over a domain of undetermined size, which the trace validator cannot check"
   },
   {

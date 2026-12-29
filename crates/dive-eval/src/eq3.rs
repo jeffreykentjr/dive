@@ -427,11 +427,15 @@ impl<'a> Kernel<'a> {
             return Ok(Form::T);
         }
         if matches!(a, Value::Model(_)) || matches!(b, Value::Model(_)) {
-            return Ok(if tlc::equals(a, b, self.ctx)? {
-                Form::T
-            } else {
-                Form::F
-            });
+            // An untyped one differs from every other value, also from a set
+            // whose size is open.
+            return Ok(
+                if !Self::quick_unequal(a, b) && tlc::equals(a, b, self.ctx)? {
+                    Form::T
+                } else {
+                    Form::F
+                },
+            );
         }
         let (ca, cb) = (class(a), class(b));
         match (ca, cb) {
