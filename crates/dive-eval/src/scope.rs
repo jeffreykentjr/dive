@@ -1545,6 +1545,46 @@ impl Evaluator {
         Ok(Some(*def))
     }
 
+    /// The operator that the innermost substitution of `decl` in `scope`
+    /// passes: its reference, with the scope of the frame it was written in
+    /// for a `LAMBDA` or `LET` operator. `None` when `decl` has no operator
+    /// bound to it.
+    ///
+    /// # Errors
+    /// A foreign scope or an invalid definition index.
+    pub fn scope_passed_operator(
+        &self,
+        scope: &Scope,
+        decl: dive_ir::DeclId,
+    ) -> Result<Option<(OpRef, Option<Scope>)>> {
+        use crate::env::OpVal;
+        self.validate_scope(scope)?;
+        let Some(Sv::Op(operator)) = scope.env.dynamic.lookup(decl) else {
+            return Ok(None);
+        };
+        let (op, parent) = match &**operator {
+            OpVal::Def { def, parent, .. } => {
+                let nested = self.admit_def(*def)?.scope != DefScope::TopLevel;
+                (OpRef::Def(*def), parent.clone().filter(|_| nested))
+            }
+            OpVal::Std(op) => (OpRef::Std(*op), None),
+            OpVal::Builtin(op) => (OpRef::Builtin(*op), None),
+            OpVal::Const(c) => (OpRef::Const(*c), None),
+            OpVal::Unbound(_) => return Ok(None),
+        };
+        let written = parent.map(|frame| Scope {
+            owner: self.core.ir.clone(),
+            names: self.core.names.clone(),
+            context: Arc::downgrade(&self.core),
+            env: Env {
+                frame,
+                ..scope.env.clone()
+            },
+            wrapper: scope.wrapper,
+        });
+        Ok(Some((op, written)))
+    }
+
     /// What the innermost substitution of `decl` in `scope` holds, if any.
     #[must_use]
     pub fn scope_subst_slot(&self, scope: &Scope, decl: dive_ir::DeclId) -> SlotView {

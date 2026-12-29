@@ -197,7 +197,7 @@ impl Compiler<'_> {
                         (op, aenv, false) => (op, aenv),
                         _ => return Ok(None),
                     },
-                    OpRef::Subst(decl) => (self.subst_op(decl)?, env),
+                    OpRef::Subst(decl) => self.subst_op(decl, env)?,
                     op => (op, env),
                 };
                 self.select_call(&op, &args, env, aenv, path, depth)

@@ -336,9 +336,9 @@ fn is_let_slot(model: &dive_model::Model, def: dive_ir::DefId, slot: Slot) -> bo
 }
 
 /// The `INSTANCE` substitutions active at a split role (splitting entered
-/// an instantiated definition). Uncaptured top-level operator definitions
-/// retain their identity. Values evaluated under substitutions of their own
-/// (nested instances) and captured operator closures remain named refusals.
+/// an instantiated definition). A passed operator keeps its identity, and a
+/// `LAMBDA` the bound slots of the frame it was written in. Values evaluated
+/// under substitutions of their own (nested instances) remain named refusals.
 fn role_substs(
     model: &dive_model::Model,
     name: &str,
@@ -362,16 +362,23 @@ fn role_substs(
                 value: written_in(model, expr, &s, &s, 0)?.bound(model)?,
             }),
             SlotView::Other => {
-                let Some(def) = model
+                let Some((op, written)) = model
                     .evaluator
-                    .scope_subst_operator(scope, decl)
+                    .scope_passed_operator(scope, decl)
                     .map_err(|error| error.to_string())?
                 else {
                     return Err(format!(
-                        "the split action {name} with a captured or opaque operator substitution (core)"
+                        "the split action {name} with an opaque operator substitution (core)"
                     ));
                 };
-                out.push(RoleSubst::Operator { decl, def });
+                let frame = match (&op, written) {
+                    (dive_ir::OpRef::Def(d), Some(s)) => {
+                        let body = model.ir.def(*d).body;
+                        Some(written_in(model, body, &s, scope, 0)?.bound(model)?)
+                    }
+                    _ => None,
+                };
+                out.push(RoleSubst::Operator { decl, op, frame });
             }
             _ => {
                 return Err(format!(

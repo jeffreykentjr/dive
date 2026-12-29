@@ -143,12 +143,14 @@ pub enum RoleSubst {
         /// The expression passed.
         value: RoleArg,
     },
-    /// An operator bound to an uncaptured top-level definition.
+    /// An operator the instance receives.
     Operator {
         /// The substituted declaration.
         decl: dive_ir::DeclId,
-        /// The actual definition, with no retained lexical/dynamic closure.
-        def: DefId,
+        /// The operator passed.
+        op: OpRef,
+        /// For a `LAMBDA`, its body with the frame it was written in.
+        frame: Option<RoleArg>,
     },
     /// `decl <- value`, evaluated in the frame it was written in, outside any
     /// substitution.
@@ -3683,18 +3685,26 @@ impl Compiler<'_> {
                     self.bind_role_argument(frame, *slot, value, &mut preset)?;
                     continue;
                 }
-                RoleSubst::Operator { decl, def } => SubstEntry {
-                    id: self.subst_id(),
-                    decl: *decl,
-                    bound: 0,
-                    value: Ok(Arg::Op {
-                        op: OpRef::Def(*def),
-                        level: self.ir.def(*def).level,
-                    }),
-                    env,
-                    how: ArgHow::ByName,
-                    depth: 0,
-                },
+                RoleSubst::Operator { decl, op, frame } => {
+                    let env = match frame {
+                        Some(body) => self.substituted_env(body, &mut preset)?,
+                        None => env,
+                    };
+                    SubstEntry {
+                        id: self.subst_id(),
+                        decl: *decl,
+                        bound: 0,
+                        value: Ok(Arg::Op {
+                            op: op.clone(),
+                            // The operators of a constant declaration are
+                            // constant.
+                            level: dive_ir::Level::Constant,
+                        }),
+                        env,
+                        how: ArgHow::ByName,
+                        depth: 0,
+                    }
+                }
                 RoleSubst::Value { decl, value } => {
                     let h = self.convert(value)?;
                     let p = self.konst(h)?;
@@ -3709,12 +3719,7 @@ impl Compiler<'_> {
                     }
                 }
                 RoleSubst::Expr { decl, value } => {
-                    if self.ir.def(value.def).depth != 0 {
-                        return Err(Error::unsupported(
-                            "an INSTANCE substitution inside a LET or LAMBDA (M1 core)",
-                        ));
-                    }
-                    let senv = self.role_arg_env(value, &mut preset)?;
+                    let senv = self.substituted_env(value, &mut preset)?;
                     SubstEntry {
                         id: self.subst_id(),
                         decl: *decl,
@@ -3733,6 +3738,20 @@ impl Compiler<'_> {
             self.substs.push(entry);
         }
         Ok((env, preset))
+    }
+
+    /// The frame that a role's substitution `value` was written in.
+    fn substituted_env(
+        &mut self,
+        value: &RoleArg,
+        preset: &mut Vec<(u32, Handle)>,
+    ) -> Result<usize, Error> {
+        if self.ir.def(value.def).depth != 0 {
+            return Err(Error::unsupported(
+                "an INSTANCE substitution inside a LET or LAMBDA (M1 core)",
+            ));
+        }
+        self.role_arg_env(value, preset)
     }
 
     /// The frame that `value` was written in.
@@ -5428,14 +5447,16 @@ impl Compiler<'_> {
     /// The operator an operator declaration stands for: the innermost
     /// active substitution, followed through substitutions by declarations
     /// of enclosing instances (`INSTANCE M WITH F <- F`, nested), each
-    /// looked up in the context outside its own substitution.
-    fn subst_op(&self, decl: dive_ir::DeclId) -> Result<OpRef, Error> {
+    /// looked up in the context outside its own substitution. Returns it with
+    /// the environment it is written in, or `env` for one with no parent
+    /// frame.
+    fn subst_op(&mut self, decl: dive_ir::DeclId, env: usize) -> Result<(OpRef, usize), Error> {
         let mut decl = decl;
         let mut limit = self.substs.len();
         loop {
             let Some(i) = self.substs[..limit].iter().rposition(|s| s.decl == decl) else {
                 return match self.ir.decl(decl).constant {
-                    Some(c) => Ok(OpRef::Const(c)),
+                    Some(c) => Ok((OpRef::Const(c), env)),
                     None => Err(Error::unsupported(
                         "an unsubstituted operator declaration (M1 core)",
                     )),
@@ -5451,15 +5472,26 @@ impl Compiler<'_> {
                     limit = s.depth.min(i);
                 }
                 Ok(Arg::Op {
-                    op: op @ (OpRef::Def(_) | OpRef::Std(_) | OpRef::Const(_)),
-                    ..
-                }) if !matches!(op, OpRef::Def(d) if self.ir.def(self.redirect(*d)).scope != DefScope::TopLevel) =>
-                {
-                    return Ok(op.clone());
+                    op: OpRef::Def(d), ..
+                }) if self.ir.def(self.redirect(*d)).scope != DefScope::TopLevel => {
+                    let (d, env) = (*d, s.env);
+                    let floor = self.lifts.last().map_or(0, |l| l.floor);
+                    if self.ir.def(self.redirect(d)).recursive
+                        || (env < floor && self.reads_frame(&OpRef::Def(d)))
+                    {
+                        return Err(Error::unsupported(
+                            "an INSTANCE substitution of an operator by a LAMBDA or LET operator that reads its context, inside a recursive function (core)",
+                        ));
+                    }
+                    return Ok((OpRef::Def(d), env));
                 }
+                Ok(Arg::Op {
+                    op: op @ (OpRef::Def(_) | OpRef::Std(_) | OpRef::Builtin(_) | OpRef::Const(_)),
+                    ..
+                }) => return Ok((op.clone(), env)),
                 _ => {
                     return Err(Error::unsupported(
-                        "an INSTANCE substitution of an operator by a non-top-level operator (M1 core)",
+                        "an INSTANCE substitution of an operator by an operator parameter (core)",
                     ));
                 }
             }
@@ -5984,8 +6016,8 @@ impl Compiler<'_> {
             // arguments are compiled here, and TLC applies the operator in
             // the current (dynamic) context.
             OpRef::Subst(decl) => {
-                let op = self.subst_op(*decl)?;
-                self.apply(&op, args, env, mode)
+                let (op, aenv) = self.subst_op(*decl, env)?;
+                self.apply_in(&op, args, env, aenv, mode)
             }
             OpRef::Unbound(n) => Err(Error::unsupported(format!("the unbound operator {n}"))),
         }
@@ -6149,7 +6181,10 @@ impl Compiler<'_> {
         };
         let (op, aenv, enclosing) = match op {
             OpRef::Param(r) => self.resolve_param(*r, env)?,
-            OpRef::Subst(decl) => (self.subst_op(*decl)?, env, false),
+            OpRef::Subst(decl) => {
+                let (op, aenv) = self.subst_op(*decl, env)?;
+                (op, aenv, false)
+            }
             op => (op.clone(), env, false),
         };
         let d = match op {
@@ -6265,7 +6300,11 @@ impl Compiler<'_> {
     /// The operator argument an operator parameter is bound to, following
     /// parameters passed on and recursive LET-function views. The original
     /// argument environment is retained; the boolean records a function view.
-    fn resolve_param(&self, r: LocalRef, look_env: usize) -> Result<(OpRef, usize, bool), Error> {
+    fn resolve_param(
+        &mut self,
+        r: LocalRef,
+        look_env: usize,
+    ) -> Result<(OpRef, usize, bool), Error> {
         let mut r = r;
         let mut look = look_env;
         let mut enclosing = false;
@@ -6293,6 +6332,11 @@ impl Compiler<'_> {
                 OpRef::Param(r2) => {
                     r = r2;
                     look = env;
+                }
+                // An operator the instance received, passed on.
+                OpRef::Subst(decl) => {
+                    let (op, env) = self.subst_op(decl, env)?;
+                    return Ok((op, env, enclosing));
                 }
                 op => return Ok((op, env, enclosing)),
             }
@@ -6323,10 +6367,33 @@ impl Compiler<'_> {
         mode: Mode,
     ) -> Result<P, Error> {
         let (op, aenv, enclosing) = self.resolve_param(r, look_env)?;
-        let body = match op {
-            OpRef::Param(_) => Err(Error::internal("an unresolved operator parameter")),
+        let body = self.apply_in(&op, args, env, aenv, mode)?;
+        // A built-in has no body of its own: its application is the
+        // built-in written in place, over arguments compiled in `env`,
+        // so any recursive call or effect in it is the caller's own and
+        // nothing is hidden behind an enclosing callback.
+        if !matches!(op, OpRef::Builtin(_)) {
+            self.enclosing_op_body(body, enclosing)?;
+        }
+        Ok(body)
+    }
+
+    /// Applies the resolved operator `op` to arguments compiled in `env`. The
+    /// body of a `LAMBDA` or `LET` operator reads `aenv`, where it is written.
+    fn apply_in(
+        &mut self,
+        op: &OpRef,
+        args: &[Arg],
+        env: usize,
+        aenv: usize,
+        mode: Mode,
+    ) -> Result<P, Error> {
+        match op {
+            OpRef::Param(_) | OpRef::Subst(_) => {
+                Err(Error::internal("an unresolved operator argument"))
+            }
             OpRef::Def(d) => {
-                let d = self.redirect(d);
+                let d = self.redirect(*d);
                 let def = self.ir.def(d);
                 if def.std.is_some() || def.scope == DefScope::TopLevel {
                     self.apply(&OpRef::Def(d), args, env, mode)
@@ -6338,20 +6405,9 @@ impl Compiler<'_> {
                     self.inline_apply(d, args, env, aenv, mode)
                 }
             }
-            OpRef::Subst(_) => Err(Error::unsupported(
-                "an INSTANCE-substituted operator passed as an operator argument (M1 core)",
-            )),
-            // A built-in has no body of its own: its application is the
-            // built-in written in place, over arguments compiled in `env`,
-            // so any recursive call or effect in it is the caller's own and
-            // nothing is hidden behind an enclosing callback.
-            OpRef::Builtin(b) => return self.builtin_apply(b, args, env, mode),
-            op @ (OpRef::Std(_) | OpRef::Const(_) | OpRef::Unbound(_)) => {
-                self.apply(&op, args, env, mode)
-            }
-        }?;
-        self.enclosing_op_body(body, enclosing)?;
-        Ok(body)
+            OpRef::Builtin(b) => self.builtin_apply(*b, args, env, mode),
+            OpRef::Std(_) | OpRef::Const(_) | OpRef::Unbound(_) => self.apply(op, args, env, mode),
+        }
     }
 
     /// Binds an inlined operator's parameters: returns its environment and
@@ -7869,8 +7925,8 @@ impl Compiler<'_> {
                 callee: OpRef::Subst(decl),
                 args,
             } => {
-                let op = self.subst_op(*decl)?;
-                self.g_apply_op(&op, args, e, env, env)
+                let (op, aenv) = self.subst_op(*decl, env)?;
+                self.g_apply_op(&op, args, e, env, aenv)
             }
             Expr::Apply {
                 callee: OpRef::Param(r),
