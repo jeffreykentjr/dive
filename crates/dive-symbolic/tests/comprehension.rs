@@ -368,7 +368,7 @@ Compound == {[p \in {2} |-> v] : v \in {1}}
 Boolean == {v = 1 : v \in {1}}
 TwoBinders == {v : v \in {1}, w \in {2}}
 TupleMap == {a : <<a, b>> \in {1}}
-MapDomain == {v : v \in [{1} -> {2}]}
+MapDomain == {v : v \in [{3} -> {2}]}
 NotBoolean == {v \in {1} : 2}
 Large == {v : v \in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10} \cup {11}}
 ";

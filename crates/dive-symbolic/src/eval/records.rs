@@ -277,7 +277,7 @@ pub(crate) fn record_choices(cx: &mut Cx<'_>, space: &Value) -> Result<Option<Va
         values.push(match field {
             Value::PowerSet(power) => ops::subset_choices(cx, &power.domain)?,
             Value::FunctionSpace(function) => {
-                let Some(tuples) = function_tuples(cx, function)? else {
+                let Some(tuples) = function_choices(cx, function)? else {
                     return Ok(None);
                 };
                 tuples.into()
@@ -984,6 +984,105 @@ pub fn function_tuples(cx: &mut Cx<'_>, space: &FunctionSpace) -> Result<Option<
     };
     let factors = vec![&codomain.items; length];
     let items = product(cx, &factors, TUPLE_SIZE, Key::Tuple)?;
+    let enumeration = if codomain.enumeration == Enumeration::Unproved {
+        Enumeration::Unproved
+    } else {
+        Enumeration::Unique
+    };
+    Ok(Some(Members::new(items, enumeration)))
+}
+
+/// `set` without the spare layout codes among its candidates, which are
+/// members only in states that no search reaches.
+///
+/// # Errors
+///
+/// A refusal of a spare code that is a member in a valid state; a stop.
+fn without_spares(cx: &mut Cx<'_>, set: &Members) -> Result<Members, Error> {
+    let mut items = OrderedMap::new();
+    for (key, when) in set.items.iter() {
+        if !key.is_padding() {
+            items.insert(key.clone(), when.clone());
+        } else if !cx.manager.is_false(when) {
+            let legal = crate::branches::legal_codes(cx)?;
+            let valid = cx.manager.and(when, &legal)?;
+            require(
+                cx.manager.is_false(&valid),
+                "a set of functions over a spare layout code",
+            )?;
+        }
+    }
+    Ok(Members::new(items, set.enumeration))
+}
+
+/// The members of `[1..n -> S]` as [`function_tuples`] gives them, where `n`
+/// and `S` can depend on the state: the tuples of each length that `n` can
+/// have, in the states in which it has that length. `None` where some state
+/// gives another domain than `1..n`, `S` has no finite list of members, or a
+/// symmetry is configured.
+///
+/// # Errors
+///
+/// The refusals of listing `S` and of more than [`ALTERNATIVES`] tuples; a
+/// stop.
+pub(super) fn function_choices(
+    cx: &mut Cx<'_>,
+    space: &FunctionSpace,
+) -> Result<Option<Members>, Error> {
+    if cx.model.doc.symmetry.is_some() {
+        return Ok(None);
+    }
+    let Value::Members(domain) = &space.domain else {
+        return Ok(None);
+    };
+    let domain = without_spares(cx, domain)?;
+    let Some(longest) = indices(domain.items.keys()) else {
+        return Ok(None);
+    };
+    let mut present = Vec::with_capacity(longest);
+    for index in 1..=longest {
+        let index = i64::try_from(index).map_err(|_| Error::refusal(TUPLE_SIZE))?;
+        let Some(when) = domain.items.get(&Key::Int(index)) else {
+            return Ok(None);
+        };
+        present.push(when.clone());
+    }
+    let codomain = cx.nested(|cx| super::core::binder_domain(cx, space.codomain.clone()))?;
+    let Value::Members(codomain) = codomain else {
+        return Ok(None);
+    };
+    let codomain = without_spares(cx, &codomain)?;
+    let mut items = OrderedMap::new();
+    let mut held = Held::default();
+    // Where the domain is 1..n for one of the lengths so far.
+    let mut covered = cx.manager.constant(false);
+    for length in 0..=longest {
+        // 1..length and nothing after it.
+        let mut exact = cx.manager.constant(true);
+        for (position, when) in present.iter().enumerate() {
+            exact = if position < length {
+                cx.manager.and(&exact, when)?
+            } else {
+                let absent = cx.manager.not(when)?;
+                cx.manager.and(&exact, &absent)?
+            };
+        }
+        if cx.manager.is_false(&exact) {
+            continue;
+        }
+        covered = cx.manager.or(&covered, &exact)?;
+        let factors = vec![&codomain.items; length];
+        for (key, member) in product(cx, &factors, TUPLE_SIZE, Key::Tuple)? {
+            let guard = cx.manager.and(&member, &exact)?;
+            if !cx.manager.is_false(&guard) {
+                cx.limits.keep(&mut held, key.components(), TUPLE_SIZE)?;
+                items.insert(key, guard);
+            }
+        }
+    }
+    if !cx.manager.is_true(&covered) {
+        return Ok(None);
+    }
     let enumeration = if codomain.enumeration == Enumeration::Unproved {
         Enumeration::Unproved
     } else {

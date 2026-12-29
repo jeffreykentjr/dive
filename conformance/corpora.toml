@@ -1528,3 +1528,10 @@ id = "symbolic-zero-based"
 path = "conformance/corpus/symbolic-zero-based"
 license = "MIT"
 layout = "examples-manifest"
+
+# Binders over a set of functions on 1..n, where n depends on the state.
+[[corpus]]
+id = "symbolic-function-choices"
+path = "conformance/corpus/symbolic-function-choices"
+license = "MIT"
+layout = "examples-manifest"
