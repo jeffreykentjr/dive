@@ -467,6 +467,9 @@ fn lower<'a>(
                     }
                     Ok(())
                 };
+                if matches!(test, out::Test::Enabled(_)) && merged.joined.contains(&expr) {
+                    return Err(unsupported(out::MERGED));
+                }
                 exact(&mut expr)?;
                 visit_slots(&mut slots, &mut { exact })?;
                 Ok(out::Atom {

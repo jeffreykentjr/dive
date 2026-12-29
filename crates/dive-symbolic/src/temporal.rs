@@ -70,7 +70,7 @@ pub const MERGED: &str = "ENABLED, WF or SF inside an instance that binds a vari
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Atom {
     /// Whether it asks for enabledness inside an instance and writing the
-    /// instance out made two unknowns one, or one an expression. The
+    /// instance out made one unknown an expression. The
     /// expression then holds in no more states than the question does. Only
     /// a projected update shows that it holds in all of them.
     pub merged: bool,

@@ -1032,3 +1032,60 @@ Prop == I!{claim}
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+/// `<<v' = 0>>_w` looks like an update of one field where an instance binds
+/// `v` and `w` to the same thing, but leaves `w'` free: it is enabled in every
+/// state. The projected update found it disabled where `v` is 0 and reported
+/// that this property holds.
+#[test]
+fn an_update_of_one_field_does_not_stand_for_two_unknowns() {
+    let directory = std::env::temp_dir().join(format!("dive-one-field-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(
+        directory.join("G.tla"),
+        r"---- MODULE G ----
+EXTENDS Integers
+VARIABLES v, w
+Sets == WF_w(v # 1 /\ v' = 0)
+====
+",
+    )
+    .unwrap();
+    std::fs::write(
+        directory.join("M.tla"),
+        r"---- MODULE M ----
+EXTENDS Integers
+VARIABLES x, y
+I == INSTANCE G WITH v <- x, w <- x
+TypeInvariant == x \in 0..1 /\ y \in 0..2
+Init == x = 0 /\ y = 1
+Next == \/ x' = 1 - x /\ y' = y
+        \/ y' = (y + 1) % 3 /\ x' = x
+Spec == Init /\ [][Next]_<<x, y>>
+Prop == I!Sets
+====
+",
+    )
+    .unwrap();
+    let (module, config) = (directory.join("M.tla"), directory.join("M.cfg"));
+    std::fs::write(
+        &config,
+        "SPECIFICATION Spec\nINVARIANT TypeInvariant\nPROPERTY Prop\n",
+    )
+    .unwrap();
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        for compat in [false, true] {
+            let mut request = CheckRequest::new(module.clone(), config.clone(), strategy.clone());
+            request.compat_tlc = compat;
+            let mut rows = Vec::new();
+            symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+            let row = rows.pop().unwrap();
+            assert_eq!(
+                row.get("verdict").and_then(Json::as_str),
+                Some("unsupported"),
+                "{strategy:?} compat={compat} {row:?}"
+            );
+        }
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
