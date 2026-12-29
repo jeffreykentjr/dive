@@ -1,6 +1,6 @@
 //! Exact packed search: `--strategy compiled`.
 //!
-//! Exports the module, binds it on at most 63 state bits, lowers it to a
+//! Exports the module, binds it on at most 512 state bits, lowers it to a
 //! packed program and searches that on a dense bitset, all in process: no
 //! compiler is needed at run time (#1411). A violation of one invariant on
 //! its first failing layer gets its word from the packed witness pass; a
@@ -28,8 +28,10 @@ use dive_symbolic::bdd::Manager;
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::model::Cx;
 use dive_symbolic::packed::checked::CheckedProgram;
+use dive_symbolic::packed::lower::{CHECKED_NODE_LIMIT, NODE_LIMIT};
 use dive_symbolic::packed::search::{Failed, Outcome as Found, PropertyFinding, Violation};
 use dive_symbolic::packed::witness::Target;
+use dive_symbolic::packed::word::{Packed, Wide};
 use dive_symbolic::packed::{graph, lower};
 
 use dive_symbolic::path::INFERRED_LAYOUT;
@@ -262,10 +264,40 @@ fn check_source(
             result => return result,
         }
     }
-    let program = CheckedProgram::lower(&mut cx)?;
+    let by = (CHECKED_NODE_LIMIT, &Cell::new(false));
+    lowered(request, revision, source, workers, watch, &mut cx, by)
+}
 
+/// Lowers the bound model to the narrowest word that holds its layout and
+/// searches it. `nodes` is the most decision nodes the program may have, and
+/// `searching` is set once there is a program.
+fn lowered(
+    request: &CheckRequest,
+    revision: &Revision,
+    source: &BoundInput,
+    workers: u8,
+    watch: &Watch,
+    cx: &mut Cx<'_>,
+    (nodes, searching): (usize, &Cell<bool>),
+) -> Result<(Row, Status, Option<files::TraceStage>), Error> {
     let source = Some(source);
-    search_bound(request, revision, source, workers, watch, &mut cx, &program)
+    match cx.model.variables().count() {
+        0..=63 => {
+            let program = CheckedProgram::<u64>::lower_within(cx, nodes)?;
+            searching.set(true);
+            search_bound(request, revision, source, workers, watch, cx, &program)
+        }
+        64..=128 => {
+            let program = CheckedProgram::<u128>::lower_within(cx, nodes)?;
+            searching.set(true);
+            search_bound(request, revision, source, workers, watch, cx, &program)
+        }
+        _ => {
+            let program = CheckedProgram::<Wide>::lower_within(cx, nodes)?;
+            searching.set(true);
+            search_bound(request, revision, source, workers, watch, cx, &program)
+        }
+    }
 }
 
 /// The search over a layout inferred from `Init`, for a model whose
@@ -294,37 +326,34 @@ fn inferred(
     // Once an inferred layout binds, keep a refusal from the reached
     // rows, including the name of an operator that failed there.
     let mut search_refused = false;
-    // The layouts a reached state left, and whether the last search refused
-    // for another reason.
+    // The layouts a reached state left, whether the last search refused for
+    // another reason, and the decision nodes a program may have.
     let (left, refused_state) = (Cell::new(0), Cell::new(false));
+    let nodes = Cell::new(NODE_LIMIT);
     let mut attempt = |cx: &mut Cx<'_>| {
-        let program = CheckedProgram::lower(cx)?;
-        let result = search_bound(
-            request,
-            revision,
-            Some(source),
-            workers,
-            watch,
-            cx,
-            &program,
-        );
-        search_refused = result.as_ref().is_err_and(Error::is_unsupported);
+        // A program that does not lower was not searched.
+        let searching = Cell::new(false);
+        let by = (nodes.get(), &searching);
+        let result = lowered(request, revision, source, workers, watch, cx, by);
+        search_refused = searching.get() && result.as_ref().is_err_and(Error::is_unsupported);
         let leaves = matches!(result, Err(Error::LeavesLayout(_)));
         left.set(left.get() + usize::from(leaves));
         refused_state.set(search_refused && !leaves);
         result
     };
     let mut answered = over_packed_layouts(&source.input, watch.limits(), &mut attempt);
-    // Growing by the values of every encodable state takes the fewest layouts.
-    // When one of them is refused, the values that reached states need may
-    // still fit, unless the search ran out of layouts.
-    let grew = (1..LAYOUT_TRIALS).contains(&left.get());
-    if grew
+    // Growing by the values of every encodable state takes the fewest layouts,
+    // and a small one holds most models. Where that is refused, the values that
+    // reached states need may fit in a larger one, unless the search ran out
+    // of layouts.
+    if left.get() < LAYOUT_TRIALS
         && !refused_state.get()
         && answered
             .as_ref()
             .is_err_and(|unanswered| unanswered.error.is_unsupported())
     {
+        nodes.set(CHECKED_NODE_LIMIT);
+        left.set(0);
         answered = over_reached_packed_layouts(&source.input, watch.limits(), &mut attempt);
     }
     match answered {
@@ -355,14 +384,14 @@ fn inferred(
 /// replay, once its membership bitset fits the memory budget. `source` is what
 /// the model was bound from, for one with temporal properties: an error of one
 /// on an initial state comes before a finding.
-pub(super) fn search_bound(
+pub(super) fn search_bound<W: Packed>(
     request: &CheckRequest,
     revision: &Revision,
     source: Option<&BoundInput>,
     workers: u8,
     watch: &Watch,
     cx: &mut Cx<'_>,
-    program: &CheckedProgram,
+    program: &CheckedProgram<W>,
 ) -> Result<(Row, Status, Option<files::TraceStage>), Error> {
     watch.bitset(program.bitset_bytes())?;
     let searched = Instant::now();
@@ -376,7 +405,8 @@ pub(super) fn search_bound(
         Some(Decided::Undefined(found)) => return diagnosed(request, found),
         None => {}
     }
-    let (found, reached) = program.search_growing(cx, workers, watch.sparse_rows())?;
+    let (found, reached) =
+        program.search_growing(cx, workers, watch.sparse_rows(size_of::<W>()))?;
     let search_seconds = searched.elapsed().as_secs_f64();
     let (mut row, status, staged) = match (found, reached) {
         (Found::Success(_), reached) => {
@@ -434,7 +464,7 @@ pub(super) fn search_bound(
 
 /// Puts in `row` the size of `program` and the time of its search. No compiler
 /// runs: the program is searched as soon as it is lowered.
-fn sizes(row: &mut Row, workers: u8, program: &CheckedProgram, search_seconds: f64) {
+fn sizes<W: Packed>(row: &mut Row, workers: u8, program: &CheckedProgram<W>, search_seconds: f64) {
     row.insert("workers_requested", u64::from(workers))
         .insert("state_bits", program.bits().len())
         .insert("membership_bits", program.membership_bits())
@@ -514,11 +544,11 @@ enum Temporal {
 /// Checks the temporal properties on the states of a closed search and
 /// replays the behavior that violates one, unless the error `undefined` finds
 /// comes first. `row` reports the outcome.
-fn temporal(
+fn temporal<W: Packed>(
     request: &CheckRequest,
     revision: &Revision,
     cx: &mut Cx<'_>,
-    graph: &mut Explicit<'_>,
+    graph: &mut Explicit<'_, W>,
     row: &mut Row,
     undefined: impl FnOnce() -> Result<Option<super::Diagnostic>, Error>,
 ) -> Result<Temporal, Error> {
@@ -549,11 +579,11 @@ fn temporal(
 
 /// The row, the word and its source for the first layer with a finding. A
 /// word decoded here has at most `longest` states.
-fn safety(
+fn safety<W: Packed>(
     request: &CheckRequest,
     revision: &Revision,
     cx: &mut Cx<'_>,
-    program: &CheckedProgram,
+    program: &CheckedProgram<W>,
     found: &Found,
     longest: u64,
 ) -> Result<(Row, Json, &'static str), Error> {
@@ -655,9 +685,9 @@ fn layer(depth: Option<u64>) -> Result<usize, Error> {
 /// `compiled_witness` and `decode_rows`: the packed witness of a finding of
 /// the kind `target` on layer `depth`, decoded as the trace of the bound
 /// model, when it has at most `longest` states.
-fn compiled_witness(
+fn compiled_witness<W: Packed>(
     cx: &mut Cx<'_>,
-    program: &CheckedProgram,
+    program: &CheckedProgram<W>,
     depth: usize,
     target: Target,
     longest: u64,
@@ -699,7 +729,7 @@ fn compiled_witness(
 }
 
 /// The witness pass's path must end on the layer the search reported.
-fn same_layer(rows: &[u64], depth: usize) -> Result<(), Error> {
+fn same_layer<W>(rows: &[W], depth: usize) -> Result<(), Error> {
     if rows.len() == depth {
         Ok(())
     } else {
@@ -1352,7 +1382,7 @@ Next == x < 5 /\ x' = x + 1
         let mut budgeted = model.request(1);
         budgeted.budget.max_memory = Some(2 * 32 * 7);
         let watch = budget::limits(&budgeted.budget)?;
-        assert_eq!(watch.sparse_rows(), 7);
+        assert_eq!(watch.sparse_rows(8), 7);
         Ok(())
     }
 

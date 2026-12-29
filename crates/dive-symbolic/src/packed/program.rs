@@ -1,6 +1,6 @@
 //! The packed program.
 //!
-//! A bound model of at most 63 state bits lowered to guarded updates on a
+//! A bound model lowered to guarded updates on a
 //! machine word. The Python engine emits it as Rust source and compiles it
 //! (`packed_codegen.py` filling `packed_worker.rs.in`); the port keeps the
 //! same program as data and interprets it in process.
@@ -19,6 +19,8 @@
 //!
 //! Ported from `scripts/symbolic/packed_codegen.py` and the constants of
 //! `packed_worker.rs.in`.
+
+use super::word::Packed;
 
 /// An edge of a [`Dag`]: a constant, or a node, possibly complemented.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -73,12 +75,12 @@ impl Dag {
     ///     ],
     /// };
     /// let root = Edge::Node { index: 1, negated: false };
-    /// assert!(dag.holds(root, 0b100));
-    /// assert!(!dag.holds(root, 0b101));
-    /// assert!(!dag.holds(root, 0b000));
+    /// assert!(dag.holds(root, 0b100_u64));
+    /// assert!(!dag.holds(root, 0b101_u64));
+    /// assert!(!dag.holds(root, 0b000_u64));
     /// ```
     #[must_use]
-    pub fn holds(&self, edge: Edge, row: u64) -> bool {
+    pub fn holds<W: Packed>(&self, edge: Edge, row: W) -> bool {
         let mut edge = edge;
         let mut flip = false;
         loop {
@@ -93,7 +95,7 @@ impl Dag {
                         // The lowering only builds edges to earlier nodes.
                         return flip;
                     };
-                    edge = if row >> node.position & 1 == 1 {
+                    edge = if row.has(node.position) {
                         node.high
                     } else {
                         node.low
@@ -111,7 +113,7 @@ impl Dag {
 /// `row & mask` up by `shift` positions, rotating within the word, and each
 /// computed bit is the value of its function on `row`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Action {
+pub struct Action<W = u64> {
     /// The nodes of the guard and of the computed bits, shared between them.
     pub dag: Dag,
     /// How many of `dag`'s nodes the guard created: the generator evaluates
@@ -120,18 +122,18 @@ pub struct Action {
     /// When the action is enabled.
     pub guard: Edge,
     /// The positions the action does not write.
-    pub keep: u64,
+    pub keep: W,
     /// The positions the action sets.
-    pub set: u64,
+    pub set: W,
     /// Positions copied from other positions: the left rotation and the
     /// source positions, by increasing rotation.
-    pub copies: Vec<(u32, u64)>,
+    pub copies: Vec<(u32, W)>,
     /// Positions computed by a function of the row: the target position
     /// and the function, in the string order of the model bits' names.
     pub compute: Vec<(u32, Edge)>,
 }
 
-impl Action {
+impl<W: Packed> Action<W> {
     /// The successor of `row` under this action, or none when the guard
     /// does not hold. `word` is [`Program::word`].
     ///
@@ -139,7 +141,7 @@ impl Action {
     /// use dive_symbolic::packed::program::{Action, Dag, Edge};
     ///
     /// // Copy position 0 into position 1 and set position 2.
-    /// let action = Action {
+    /// let action: Action = Action {
     ///     dag: Dag::default(),
     ///     guard_nodes: 0,
     ///     guard: Edge::Const(true),
@@ -152,16 +154,18 @@ impl Action {
     /// assert_eq!(action.successor(0b010, 32), Some(0b100));
     /// ```
     #[must_use]
-    pub fn successor(&self, row: u64, word: u32) -> Option<u64> {
+    pub fn successor(&self, row: W, word: u32) -> Option<W> {
         if !self.dag.holds(self.guard, row) {
             return None;
         }
         let mut next = row & self.keep | self.set;
         for &(shift, mask) in &self.copies {
-            next |= rotate_left(row & mask, shift, word);
+            next |= (row & mask).rotated(shift, word);
         }
         for &(position, function) in &self.compute {
-            next |= u64::from(self.dag.holds(function, row)) << position;
+            if self.dag.holds(function, row) {
+                next |= W::bit(position);
+            }
         }
         Some(next)
     }
@@ -219,10 +223,10 @@ pub const INVALID: u16 = u16::MAX;
 
 /// A lowered model.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Program {
+pub struct Program<W = u64> {
     /// The model bit at each packed position.
     pub bits: Vec<crate::bdd::Bit>,
-    /// The machine word: 32 bits for up to 32 positions, else 64.
+    /// The machine word: 32 bits for up to 32 positions, else those of `W`.
     pub word: u32,
     /// The positions before the first symmetry lane.
     pub fixed: u32,
@@ -241,10 +245,10 @@ pub struct Program {
     /// Enabled `Init` witnesses, before duplicate elimination.
     pub initial_generated: u64,
     /// The initial rows, ascending.
-    pub initials: Vec<u64>,
+    pub initials: Vec<W>,
     /// One entry per action witness, a merged action repeated by its
     /// multiplicity, in the model's order.
-    pub actions: Vec<Action>,
+    pub actions: Vec<Action<W>>,
     /// The checked invariants, in configured order.
     pub properties: Vec<Property>,
     /// The orbit ranks, on a 64-bit word.
@@ -257,7 +261,7 @@ pub struct Program {
     pub decision_nodes: usize,
 }
 
-impl Program {
+impl<W: Packed> Program<W> {
     /// The number of state bits.
     #[must_use]
     pub fn width(&self) -> u32 {
@@ -273,7 +277,7 @@ impl Program {
     /// Whether an action of `row` assigns a value the layout does not hold,
     /// which makes the successors of `row` incomplete.
     #[must_use]
-    pub fn leaves(&self, row: u64) -> bool {
+    pub fn leaves(&self, row: W) -> bool {
         self.escape
             .as_ref()
             .is_some_and(|(dag, holds)| dag.holds(*holds, row))
@@ -282,7 +286,7 @@ impl Program {
     /// Whether `row` satisfies every `CONSTRAINT`. A search checks the
     /// invariants of a row that does not, and neither counts nor expands it.
     #[must_use]
-    pub fn admits(&self, row: u64) -> bool {
+    pub fn admits(&self, row: W) -> bool {
         self.constraint
             .as_ref()
             .is_none_or(|(dag, holds)| dag.holds(*holds, row))
@@ -291,7 +295,7 @@ impl Program {
     /// The first checked invariant `row` violates, as its index in the
     /// model's `properties` (the worker's `failed_property`).
     #[must_use]
-    pub fn failed_property(&self, row: u64) -> Option<usize> {
+    pub fn failed_property(&self, row: W) -> Option<usize> {
         self.properties
             .iter()
             .find(|property| !property.dag.holds(property.holds, row))
@@ -300,7 +304,7 @@ impl Program {
 
     /// Calls `emit` with the successor of `row` under each enabled action,
     /// in action order (the worker's `successors`).
-    pub fn successors(&self, row: u64, mut emit: impl FnMut(u64)) {
+    pub fn successors(&self, row: W, mut emit: impl FnMut(W)) {
         for action in &self.actions {
             if let Some(next) = action.successor(row, self.word) {
                 emit(next);

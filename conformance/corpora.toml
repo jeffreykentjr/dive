@@ -1585,3 +1585,10 @@ id = "symbolic-placeholder-set"
 path = "conformance/corpus/symbolic-placeholder-set"
 license = "MIT"
 layout = "examples-manifest"
+
+# Layouts of more than 63 bits.
+[[corpus]]
+id = "symbolic-wide-layout"
+path = "conformance/corpus/symbolic-wide-layout"
+license = "MIT"
+layout = "examples-manifest"

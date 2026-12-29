@@ -313,6 +313,12 @@ fn fairness_on_an_action_that_leaves_a_variable_unassigned_agrees_with_tlc() {
     agrees_with(&Strategy::Symbolic, "symbolic-partial-fairness", &[]);
 }
 
+/// The search is the same over each word that holds a row.
+#[test]
+fn a_layout_wider_than_a_word_agrees_with_tlc() {
+    agrees("symbolic-wide-layout", &[]);
+}
+
 /// A rejected step has a successor whose invariants count, and is no step of
 /// a behavior.
 #[test]

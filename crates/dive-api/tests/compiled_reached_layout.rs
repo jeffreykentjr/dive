@@ -28,10 +28,14 @@ Settles == <>[](x < 5)
 ";
 
 fn check(name: &str, config: &str, workers: u8) -> (Status, Row) {
+    check_module(BODY, name, config, workers)
+}
+
+fn check_module(body: &str, name: &str, config: &str, workers: u8) -> (Status, Row) {
     let folder = std::env::temp_dir().join(format!("dive-reached-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let (module, configuration) = (folder.join("M.tla"), folder.join("M.cfg"));
-    std::fs::write(&module, format!("---- MODULE M ----\n{BODY}====\n")).unwrap();
+    std::fs::write(&module, format!("---- MODULE M ----\n{body}====\n")).unwrap();
     std::fs::write(&configuration, config).unwrap();
     let mut request = CheckRequest::new(module, configuration, Strategy::compiled(workers));
     request.proof_key = ProofKey::None;
@@ -123,6 +127,89 @@ fn temporal_properties_are_checked_on_the_grown_layout() {
     assert_eq!(
         text(&row, "verdict"),
         Some("action-property-violation"),
+        "{row:?}"
+    );
+}
+
+/// The counts do not depend on the word that holds a row, also at the widths
+/// where the word changes. Three slots, at both ends of the layout, take
+/// every value.
+#[test]
+fn every_width_up_to_the_limit_has_the_same_counts() {
+    for (bits, workers) in [
+        (63, 1),
+        (64, 1),
+        (65, 4),
+        (127, 1),
+        (128, 4),
+        (129, 1),
+        (511, 4),
+        (512, 1),
+    ] {
+        let body = format!(
+            "EXTENDS Integers\nVARIABLE f\nInit == f = [i \\in 1..{bits} |-> FALSE]\n\
+             Next == \\E n \\in {{1, {bits} - 1, {bits}}} : f' = [f EXCEPT ![n] = ~@]\n\
+             Last == ~(f[1] /\\ f[{bits}])\n"
+        );
+        let config = "INIT Init\nNEXT Next\n";
+        let (status, row) = check_module(&body, &format!("width-{bits}"), config, workers);
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(number(&row, "state_bits"), Some(bits), "{row:?}");
+        assert_eq!(
+            ["distinct", "generated", "depth"].map(|key| number(&row, key)),
+            [Some(8), Some(25), Some(4)],
+            "{row:?}"
+        );
+        let config = format!("{config}INVARIANT Last\n");
+        let (status, row) = check_module(&body, &format!("last-{bits}"), &config, workers);
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(number(&row, "depth"), Some(3), "{row:?}");
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    }
+}
+
+/// Reached states need more than 63 bits, and the layout grows to them.
+#[test]
+fn a_layout_grows_past_one_word() {
+    let body = r"EXTENDS Integers
+VARIABLES x, f
+Init == x = 0 /\ f = [i \in 1..40 |-> 0]
+Next == x' = (x + 1) % 4 /\ f' = [i \in 1..40 |-> (x + 1) % 4]
+Same == f[40] = x
+Early == f[1] < 3
+";
+    let (status, row) = check_module(body, "past", "INIT Init\nNEXT Next\nINVARIANT Same\n", 1);
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "layout"), Some("inferred"), "{row:?}");
+    assert_eq!(number(&row, "state_bits"), Some(82), "{row:?}");
+    assert_eq!(
+        ["distinct", "generated", "depth"].map(|key| number(&row, key)),
+        [Some(4), Some(5), Some(4)],
+        "{row:?}"
+    );
+    let (status, row) = check_module(body, "early", "INIT Init\nNEXT Next\nINVARIANT Early\n", 1);
+    assert_eq!(status, Status::Violation, "{row:?}");
+    assert_eq!(number(&row, "depth"), Some(4), "{row:?}");
+}
+
+/// The program of the inferred layout needs more nodes than the first growth
+/// allows. It was refused before it was searched, so the second growth, which
+/// allows more, still runs. Four states are reachable.
+#[test]
+fn a_program_too_large_for_the_first_growth_is_searched_by_the_second() {
+    let body = r"EXTENDS Integers
+VARIABLES a, b
+Same == \A i \in 1..16 : a[i] = b[17 - i]
+Init == a = [i \in 1..16 |-> FALSE] /\ b = [i \in 1..16 |-> FALSE]
+Next == \/ Same /\ b' = [b EXCEPT ![1] = ~b[1]] /\ a' = a
+        \/ ~Same /\ a' = [a EXCEPT ![16] = ~a[16]] /\ b' = b
+";
+    let (status, row) = check_module(body, "mirrored", "INIT Init\nNEXT Next\n", 1);
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "layout"), Some("inferred"), "{row:?}");
+    assert_eq!(
+        ["distinct", "generated", "depth"].map(|key| number(&row, key)),
+        [Some(4), Some(5), Some(4)],
         "{row:?}"
     );
 }

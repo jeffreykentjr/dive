@@ -4,14 +4,14 @@
 //! that satisfy the constraint. `Graph` gives each a number, so that a
 //! later pass can keep an array over them, and turns a number back into its
 //! row. A dense search keeps its bitset and adds one 32-bit count per 512
-//! bits. A sparse search trades its hash set for the sorted rows, 8 bytes a
-//! state. No edge is stored: a pass computes the successors again.
+//! bits. A sparse search trades its hash set for the sorted rows. No edge is stored: a pass computes the successors again.
 
 use std::sync::PoisonError;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use super::program::Program;
 use super::search::{Seen, out_of_memory};
+use super::word::Packed;
 use crate::error::{Error, StopReason};
 use crate::model::Model;
 
@@ -83,12 +83,12 @@ pub(crate) struct Layer {
 
 /// The states and layers of a closed packed search
 /// ([`CheckedProgram::search_graph`](super::checked::CheckedProgram::search_graph)).
-pub struct Reached {
-    pub(super) seen: Seen,
+pub struct Reached<W = u64> {
+    pub(super) seen: Seen<W>,
     pub(super) layers: Vec<Layer>,
 }
 
-impl std::fmt::Debug for Reached {
+impl<W> std::fmt::Debug for Reached<W> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Reached")
             .field("layers", &self.layers.len())
@@ -142,18 +142,18 @@ impl Room {
     }
 }
 
-enum Index {
+enum Index<W> {
     Dense {
         words: Vec<AtomicU64>,
         /// The states before each block of [`BLOCK`] words.
         before: Vec<u32>,
     },
-    Sorted(Vec<u64>),
+    Sorted(Vec<W>),
 }
 
 /// The numbered states of a closed search.
-pub(crate) struct Graph {
-    index: Index,
+pub(crate) struct Graph<W = u64> {
+    index: Index<W>,
     states: u32,
     pub(crate) layers: Vec<Layer>,
 }
@@ -162,8 +162,8 @@ fn too_many() -> Error {
     Error::Stopped(StopReason::Budget(TOO_MANY_VERTICES.to_owned()))
 }
 
-impl Graph {
-    pub(crate) fn new(reached: Reached, room: &mut Room) -> Result<Self, Error> {
+impl<W: Packed> Graph<W> {
+    pub(crate) fn new(reached: Reached<W>, room: &mut Room) -> Result<Self, Error> {
         let Reached { seen, layers } = reached;
         let (index, states) = match seen {
             Seen::Dense(words) => {
@@ -179,7 +179,7 @@ impl Graph {
             Seen::Sparse { shards, rows, .. } => {
                 let states = u32::try_from(rows.into_inner()).map_err(|_| too_many())?;
                 let mut sorted = Vec::new();
-                room.take(states as usize, size_of::<u64>())?;
+                room.take(states as usize, size_of::<W>())?;
                 sorted
                     .try_reserve_exact(states as usize)
                     .map_err(|_| out_of_memory())?;
@@ -214,21 +214,23 @@ impl Graph {
     }
 
     /// The number of the state `row`.
-    pub(crate) fn find(&self, row: u64) -> Result<u32, Error> {
+    pub(crate) fn find(&self, row: W) -> Result<u32, Error> {
         let found = match &self.index {
-            Index::Dense { words, before } => usize::try_from(row / 64).ok().and_then(|word| {
-                let bits = words.get(word)?.load(Relaxed);
-                let mask = 1_u64 << (row % 64);
-                if bits & mask == 0 {
-                    return None;
-                }
-                let block = word / BLOCK;
-                let earlier: u32 = words[block * BLOCK..word]
-                    .iter()
-                    .map(|word| word.load(Relaxed).count_ones())
-                    .sum();
-                Some(before[block] + earlier + (bits & (mask - 1)).count_ones())
-            }),
+            Index::Dense { words, before } => {
+                usize::try_from(row.low() / 64).ok().and_then(|word| {
+                    let bits = words.get(word)?.load(Relaxed);
+                    let mask = 1_u64 << (row.low() % 64);
+                    if bits & mask == 0 {
+                        return None;
+                    }
+                    let block = word / BLOCK;
+                    let earlier: u32 = words[block * BLOCK..word]
+                        .iter()
+                        .map(|word| word.load(Relaxed).count_ones())
+                        .sum();
+                    Some(before[block] + earlier + (bits & (mask - 1)).count_ones())
+                })
+            }
             Index::Sorted(rows) => rows
                 .binary_search(&row)
                 .ok()
@@ -238,7 +240,7 @@ impl Graph {
     }
 
     /// The row of the state numbered `state`.
-    pub(crate) fn row(&self, state: u32) -> Result<u64, Error> {
+    pub(crate) fn row(&self, state: u32) -> Result<W, Error> {
         let missing = || Error::Bug("a state number outside the reached states".to_owned());
         match &self.index {
             Index::Sorted(rows) => rows.get(state as usize).copied().ok_or_else(missing),
@@ -258,7 +260,7 @@ impl Graph {
                         bits &= bits - 1;
                     }
                     let base = u64::try_from(word).map_err(|_| missing())? * 64;
-                    return Ok(base + u64::from(bits.trailing_zeros()));
+                    return Ok(W::from_low(base + u64::from(bits.trailing_zeros())));
                 }
                 Err(missing())
             }
@@ -266,7 +268,7 @@ impl Graph {
     }
 
     /// The numbers of the initial states.
-    pub(crate) fn initial(&self, program: &Program) -> Result<Vec<u32>, Error> {
+    pub(crate) fn initial(&self, program: &Program<W>) -> Result<Vec<u32>, Error> {
         program
             .initials
             .iter()

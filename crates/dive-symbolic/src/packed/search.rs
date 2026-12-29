@@ -8,7 +8,7 @@
 //!
 //! # The search
 //!
-//! A program of 33 to 63 bits without two symmetric lanes has no dense
+//! A program of more than 32 bits without two symmetric lanes has no dense
 //! index ([`Program::membership_bits`] is 0): its membership is a hash set of
 //! rows, bounded by the caller's row limit ([`search_within`]).
 //!
@@ -48,6 +48,7 @@ use super::mask;
 use super::permutation;
 use super::program::{Action, Program, Property};
 use super::rank::RANK_MISSING;
+use super::word::Packed;
 use crate::bdd::{Bdd, Manager};
 use crate::error::{Error, LayoutExit, StopReason};
 use crate::limits::Limits;
@@ -228,7 +229,7 @@ impl Outcome {
 /// use dive_symbolic::packed::program::Program;
 /// use dive_symbolic::packed::search::bitset_bytes;
 ///
-/// # let program = Program {
+/// # let program: Program = Program {
 /// #     bits: Vec::new(), word: 32, fixed: 0, roles: 0, lane: 0, check_deadlock: true, constraint: None, escape: None,
 /// #     initial_generated: 1, initials: vec![0], actions: Vec::new(),
 /// #     properties: Vec::new(), ranks: None, membership_bits: 65, decision_nodes: 0,
@@ -236,12 +237,12 @@ impl Outcome {
 /// assert_eq!(bitset_bytes(&program), 16);
 /// ```
 #[must_use]
-pub fn bitset_bytes(program: &Program) -> u64 {
+pub fn bitset_bytes<W>(program: &Program<W>) -> u64 {
     program.membership_bits.div_ceil(64).saturating_mul(8)
 }
 
 /// The membership bitset's words.
-fn words(program: &Program) -> Result<usize, Error> {
+fn words<W>(program: &Program<W>) -> Result<usize, Error> {
     usize::try_from(program.membership_bits.div_ceil(64)).map_err(|_| exhausted())
 }
 
@@ -279,20 +280,20 @@ pub(super) fn push<T>(items: &mut Vec<T>, item: T) -> Result<(), Error> {
 const SHARDS: usize = 64;
 
 /// The rows reached so far, shared between the threads of a layer.
-pub(super) enum Seen {
+pub(super) enum Seen<W = u64> {
     /// One bit per orbit index.
     Dense(Vec<AtomicU64>),
     /// The rows themselves, at most `limit` of them.
     Sparse {
-        shards: Vec<Mutex<HashSet<u64>>>,
+        shards: Vec<Mutex<HashSet<W>>>,
         rows: AtomicU64,
         limit: u64,
     },
 }
 
-impl Seen {
+impl<W: Packed> Seen<W> {
     /// The empty membership of `program`; `limit` bounds a sparse one.
-    pub(super) fn new(program: &Program, limit: u64) -> Result<Self, Error> {
+    pub(super) fn new(program: &Program<W>, limit: u64) -> Result<Self, Error> {
         if program.membership_bits == 0 {
             return Ok(Self::Sparse {
                 shards: (0..SHARDS).map(|_| Mutex::default()).collect(),
@@ -309,9 +310,10 @@ impl Seen {
 
     /// Adds the orbit index `rank`: whether it was absent (the worker's
     /// `mark`).
-    pub(super) fn mark(&self, rank: u64) -> Result<bool, Error> {
+    pub(super) fn mark(&self, rank: W) -> Result<bool, Error> {
         match self {
             Self::Dense(bits) => {
+                let rank = rank.low();
                 let word = usize::try_from(rank / 64)
                     .ok()
                     .and_then(|index| bits.get(index))
@@ -324,10 +326,7 @@ impl Seen {
                 rows,
                 limit,
             } => {
-                // The high bits of a multiplicative hash spread rows that
-                // differ only in high fields.
-                let hash = rank.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 58;
-                let shard = usize::try_from(hash)
+                let shard = usize::try_from(rank.mixed() >> 58)
                     .ok()
                     .and_then(|index| shards.get(index))
                     .ok_or_else(outside)?;
@@ -355,14 +354,13 @@ enum Halt {
 }
 
 /// Extra data of a lowered program, empty for a flat search.
-#[derive(Clone, Copy, Default)]
-struct RowChecks<'a> {
+struct RowChecks<'a, W> {
     /// Source layer, or zero for the initial emissions. Every worker
     /// gets the same depth even when it takes only part of a layer.
     depth: u64,
     weights: &'a [u64],
-    steps: &'a [mask::Step<'a>],
-    permutations: &'a [Action],
+    steps: &'a [mask::Step<'a, W>],
+    permutations: &'a [Action<W>],
     invariant: &'a [Failure],
     action: &'a [Failure],
     /// Implied initial predicates.
@@ -370,11 +368,35 @@ struct RowChecks<'a> {
     /// Per action property, that no step from the row breaks it.
     unbroken: &'a [Property],
     /// Steps an `ACTION_CONSTRAINT` rejects.
-    excluded: &'a [Action],
+    excluded: &'a [Action<W>],
+}
+
+impl<W> Clone for RowChecks<'_, W> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<W> Copy for RowChecks<'_, W> {}
+
+impl<W> Default for RowChecks<'_, W> {
+    fn default() -> Self {
+        Self {
+            depth: 0,
+            weights: &[],
+            steps: &[],
+            permutations: &[],
+            invariant: &[],
+            action: &[],
+            initial: &[],
+            unbroken: &[],
+            excluded: &[],
+        }
+    }
 }
 
 /// The positions of the `properties` that `row` fails.
-fn failing(properties: &[Property], row: u64) -> impl Iterator<Item = usize> {
+fn failing<W: Packed>(properties: &[Property], row: W) -> impl Iterator<Item = usize> {
     properties
         .iter()
         .filter(move |property| !property.dag.holds(property.holds, row))
@@ -382,12 +404,12 @@ fn failing(properties: &[Property], row: u64) -> impl Iterator<Item = usize> {
 }
 
 /// One part of a layer: the worker's `Search`.
-struct Wave<'a> {
-    program: &'a Program,
-    checks: RowChecks<'a>,
-    seen: &'a Seen,
-    next: Vec<u64>,
-    // At most 2^63 rows, each enabling at most u64::MAX witnesses.
+struct Wave<'a, W> {
+    program: &'a Program<W>,
+    checks: RowChecks<'a, W>,
+    seen: &'a Seen<W>,
+    next: Vec<W>,
+    // At most 2^64 rows, each enabling at most u64::MAX witnesses.
     // Narrow only when reporting counts, after errors and findings.
     generated: u128,
     invariant: Option<Failed>,
@@ -399,8 +421,13 @@ struct Wave<'a> {
     left: bool,
 }
 
-impl<'a> Wave<'a> {
-    fn new(program: &'a Program, checks: RowChecks<'a>, seen: &'a Seen, next: Vec<u64>) -> Self {
+impl<'a, W: Packed> Wave<'a, W> {
+    fn new(
+        program: &'a Program<W>,
+        checks: RowChecks<'a, W>,
+        seen: &'a Seen<W>,
+        next: Vec<W>,
+    ) -> Self {
         Self {
             program,
             checks,
@@ -416,7 +443,7 @@ impl<'a> Wave<'a> {
         }
     }
 
-    fn emit(&mut self, row: u64, weight: u64) -> Result<(), Error> {
+    fn emit(&mut self, row: W, weight: u64) -> Result<(), Error> {
         // Invariants and constraints run on a generated row even when
         // it is subsequently excluded by the constraint.
         checked::check(self.checks.invariant, row, self.checks.depth + 1)?;
@@ -450,7 +477,7 @@ impl<'a> Wave<'a> {
         push(&mut self.next, key)
     }
 
-    fn expand(&mut self, row: u64) -> Result<(), Error> {
+    fn expand(&mut self, row: W) -> Result<(), Error> {
         checked::check(self.checks.action, row, self.checks.depth)?;
         if self.program.leaves(row) {
             self.left = true;
@@ -493,7 +520,7 @@ impl<'a> Wave<'a> {
 
     /// Expands `rows`, polling `limits` every [`CHUNK`] rows and stopping
     /// when another thread has stopped.
-    fn expand_all(&mut self, rows: &[u64], limits: &Limits, stop: &AtomicBool) -> Result<(), Halt> {
+    fn expand_all(&mut self, rows: &[W], limits: &Limits, stop: &AtomicBool) -> Result<(), Halt> {
         for chunk in rows.chunks(CHUNK) {
             if stop.load(Relaxed) {
                 return Err(Halt::Canceled);
@@ -550,15 +577,15 @@ fn halted(halts: impl IntoIterator<Item = Halt>) -> Error {
 
 /// Expands one layer of more than [`PARALLEL_ROWS`] rows on up to `workers`
 /// threads; the number of threads used and the combined wave.
-fn parallel<'a>(
-    program: &'a Program,
-    checks: RowChecks<'a>,
-    seen: &'a Seen,
-    current: &[u64],
-    spare: Vec<u64>,
+fn parallel<'a, W: Packed>(
+    program: &'a Program<W>,
+    checks: RowChecks<'a, W>,
+    seen: &'a Seen<W>,
+    current: &[W],
+    spare: Vec<W>,
     workers: usize,
     limits: &Limits,
-) -> Result<(usize, Wave<'a>), Error> {
+) -> Result<(usize, Wave<'a, W>), Error> {
     let size = current.len().div_ceil(workers.max(1));
     let mut chunks = current.chunks(size.max(1));
     let used = chunks.len();
@@ -683,7 +710,7 @@ pub fn search_within(
     Ok(found)
 }
 
-impl WeightedProgram {
+impl<W: Packed> WeightedProgram<W> {
     /// [`search_within`] with every enabled action counted at its full
     /// multiplicity, including successors excluded by state constraints.
     ///
@@ -702,7 +729,7 @@ impl WeightedProgram {
     }
 }
 
-impl CheckedProgram {
+impl<W: Packed> CheckedProgram<W> {
     /// Searches with exact action multiplicities and checks partial
     /// operators on generated or expanded rows as appropriate.
     ///
@@ -734,7 +761,7 @@ impl CheckedProgram {
         workers: u8,
         rows: u64,
         limits: &Limits,
-    ) -> Result<(Outcome, Option<Reached>), Error> {
+    ) -> Result<(Outcome, Option<Reached<W>>), Error> {
         search_inner(
             &self.weighted.program,
             self.row_checks(),
@@ -745,7 +772,7 @@ impl CheckedProgram {
         .map_err(|stop| stop.error)
     }
 
-    fn row_checks(&self) -> RowChecks<'_> {
+    fn row_checks(&self) -> RowChecks<'_, W> {
         RowChecks {
             depth: 0,
             weights: &self.weighted.weights,
@@ -772,12 +799,12 @@ impl CheckedProgram {
         cx: &mut Cx<'_>,
         workers: u8,
         rows: u64,
-    ) -> Result<(Outcome, Option<Reached>), Error> {
+    ) -> Result<(Outcome, Option<Reached<W>>), Error> {
         let program = &self.weighted.program;
         let searched = search_inner(program, self.row_checks(), workers, rows, cx.limits);
         searched.or_else(|mut stop| {
             if matches!(stop.error, Error::LeavesLayout(_)) && path::grows_by_reached(cx) {
-                let mut order: Vec<_> = program.bits.iter().copied().enumerate().collect();
+                let mut order: Vec<_> = (0_u32..).zip(program.bits.iter().copied()).collect();
                 order.sort_unstable_by_key(|&(_, bit)| bit);
                 let tests = order
                     .into_iter()
@@ -795,7 +822,11 @@ impl CheckedProgram {
 /// bit of each of `tests`, in the order of the variables. Splitting the rows
 /// bit by bit builds each node once; a union of one cube a row takes far
 /// longer for the millions of rows a layer can hold.
-fn states(manager: &mut Manager, tests: &[(usize, Bdd)], rows: &mut [u64]) -> Result<Bdd, Error> {
+fn states<W: Packed>(
+    manager: &mut Manager,
+    tests: &[(u32, Bdd)],
+    rows: &mut [W],
+) -> Result<Bdd, Error> {
     let Some(((at, bit), tests)) = tests.split_first() else {
         return Ok(manager.constant(!rows.is_empty()));
     };
@@ -804,7 +835,7 @@ fn states(manager: &mut Manager, tests: &[(usize, Bdd)], rows: &mut [u64]) -> Re
     }
     let mut set = 0;
     for next in 0..rows.len() {
-        if (rows[next] >> at) & 1 == 1 {
+        if rows[next].has(*at) {
             rows.swap(set, next);
             set += 1;
         }
@@ -816,14 +847,14 @@ fn states(manager: &mut Manager, tests: &[(usize, Bdd)], rows: &mut [u64]) -> Re
 }
 
 /// Why a search ended without an answer.
-struct Stop {
+struct Stop<W> {
     error: Error,
     /// The rows of the layer that leave the layout, for
     /// [`Error::LeavesLayout`].
-    leaving: Vec<u64>,
+    leaving: Vec<W>,
 }
 
-impl From<Error> for Stop {
+impl<W> From<Error> for Stop<W> {
     fn from(error: Error) -> Self {
         Self {
             error,
@@ -832,13 +863,13 @@ impl From<Error> for Stop {
     }
 }
 
-fn search_inner(
-    program: &Program,
-    checks: RowChecks<'_>,
+fn search_inner<W: Packed>(
+    program: &Program<W>,
+    checks: RowChecks<'_, W>,
     workers: u8,
     rows: u64,
     limits: &Limits,
-) -> Result<(Outcome, Option<Reached>), Stop> {
+) -> Result<(Outcome, Option<Reached<W>>), Stop<W>> {
     let workers = usize::from(workers.clamp(1, MAX_WORKERS));
     let seen = Seen::new(program, rows)?;
     limits.check()?;

@@ -8,17 +8,18 @@
 use super::lower::Lowering;
 use super::program::{Action, Program};
 use super::rank;
+use super::word::Packed;
 use crate::bdd::Manager;
 use crate::error::Error;
 use crate::model::Effect;
 use crate::symmetry::permuted::Permuted;
 
 /// Compile all nonidentity bit maps, charging the program's node budget.
-pub(super) fn compile(
+pub(super) fn compile<W: Packed>(
     lowering: &mut Lowering,
     manager: &mut Manager,
     group: &Permuted,
-) -> Result<Vec<Action>, Error> {
+) -> Result<Vec<Action<W>>, Error> {
     let mut maps = Vec::new();
     let truth = manager.constant(true);
     for renamed in group.permutations().values() {
@@ -36,7 +37,11 @@ pub(super) fn compile(
 /// The smallest packed word in the full orbit, including the input.
 /// Every image is computed from the original row. Ordinary index
 /// symmetry retains its lane ranking and any projected dense ranks.
-pub(super) fn identity(program: &Program, maps: &[Action], row: u64) -> Option<(u64, u64)> {
+pub(super) fn identity<W: Packed>(
+    program: &Program<W>,
+    maps: &[Action<W>],
+    row: W,
+) -> Option<(W, W)> {
     if maps.is_empty() {
         return rank::identity(program, row);
     }

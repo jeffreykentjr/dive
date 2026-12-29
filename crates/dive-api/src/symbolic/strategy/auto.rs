@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use dive_symbolic::limits::on_engine_stack;
 use dive_symbolic::model::Cx;
+use dive_symbolic::packed::checked::CheckedProgram;
 use dive_symbolic::select::{self, Admitted, Bits};
 use dive_symbolic::witness::Trace;
 use dive_symbolic::{Error, Row, Status, StopReason, formats, search, whole};
@@ -129,7 +130,7 @@ fn check(
                     workers,
                     watch,
                     &mut cx,
-                    &program.into(),
+                    &CheckedProgram::from(program),
                 )?;
                 return Ok(Checked::Finite("compiled", row, status));
             }
