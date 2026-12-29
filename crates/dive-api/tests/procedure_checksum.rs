@@ -7,12 +7,12 @@ fn genuine_source_population_preserves_body_crc_and_artifact_acceptance()
 -> Result<(), Box<dyn std::error::Error>> {
     let base = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../dive-pluscal/tests/fixtures/procedure-checksum");
-    let manifest: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+    let manifest: serde_json::Value = serde_json::from_str(&crate::bundle::read_to_string(
         base.join("primary/manifest.json"),
     )?)?;
     for row in manifest["rows"].as_array().ok_or("rows")? {
         let id = row["id"].as_str().ok_or("id")?;
-        let source = std::fs::read_to_string(base.join(format!("cases/{id}.tla")))?;
+        let source = crate::bundle::read_to_string(base.join(format!("cases/{id}.tla")))?;
         if row["flags"][0] == "-fair" {
             // Invalid primary CLI flag; typed generation is not that CLI operation.
             assert_eq!(row["translated"], false);
@@ -75,8 +75,10 @@ fn genuine_source_population_preserves_body_crc_and_artifact_acceptance()
 #[test]
 fn the_best_effort_policy_round_trips_and_generation_limits_still_refuse()
 -> Result<(), Box<dyn std::error::Error>> {
-    let source =
-        include_str!("../../dive-pluscal/tests/fixtures/procedure/cases/Procedure_P_simple.tla");
+    let source = &crate::bundle::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../dive-pluscal/tests/fixtures/procedure/cases/Procedure_P_simple.tla"
+    ))?;
     {
         let spelling = "BestEffort";
         let policy: ChecksumPolicy = serde_json::from_value(serde_json::json!(spelling))?;

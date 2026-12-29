@@ -3,6 +3,9 @@
 //! AST projections; its `compare.py` projects dive's AST and compares.
 // Test fixtures and subprocess protocol errors should fail the control visibly.
 #![allow(clippy::expect_used)]
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{Options, parse};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -15,14 +18,14 @@ fn pinned_source_grammar_and_ast_controls() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/parser-oracle");
     let mut cases = BTreeMap::new();
     for inputs in ["curated", "edges", "imported"] {
-        let manifest: Value = serde_json::from_slice(
-            &std::fs::read(root.join(inputs).join("manifest.json")).expect("manifest"),
+        let manifest: Value = serde_json::from_str(
+            &bundle::read_to_string(root.join(inputs).join("manifest.json")).expect("manifest"),
         )
         .expect("JSON");
         for row in manifest["rows"].as_array().expect("selection") {
             let name = row["input"].as_str().expect("input");
             let id = row["id"].as_str().expect("id");
-            let source = std::fs::read_to_string(root.join(inputs).join(name)).expect("fixture");
+            let source = bundle::read_to_string(root.join(inputs).join(name)).expect("fixture");
             let result = match parse(&source, &Options::default()) {
                 Ok(ast) => {
                     json!({"stage": "source-grammar", "translation": "unsupported: pending", "ast": ast})

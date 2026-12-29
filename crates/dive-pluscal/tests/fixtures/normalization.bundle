@@ -1,0 +1,7687 @@
+PlusCal test fixtures, packed by scripts/pluscal_fixture_bundles.py
+=== 154 cases/Norm_C_branch_default.tla
+---- MODULE Norm_C_branch_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0,y=0; { if (x=0) { x:=1; } else { y:=2; }; x:=2; } } *)
+====
+
+=== 162 cases/Norm_C_branch_inner_default.tla
+---- MODULE Norm_C_branch_inner_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { if (x=0) { x:=1; x:=2; } else { skip; }; skip; } } *)
+====
+
+=== 152 cases/Norm_C_branch_label.tla
+---- MODULE Norm_C_branch_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0,y=0; { if (x=0) { x:=1; } else { y:=2; }; x:=2; } } *)
+====
+
+=== 157 cases/Norm_C_branch_label_root.tla
+---- MODULE Norm_C_branch_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0,y=0; { if (x=0) { x:=1; } else { y:=2; }; x:=2; } } *)
+====
+
+=== 153 cases/Norm_C_branch_report.tla
+---- MODULE Norm_C_branch_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0,y=0; { if (x=0) { x:=1; } else { y:=2; }; x:=2; } } *)
+====
+
+=== 151 cases/Norm_C_branch_root.tla
+---- MODULE Norm_C_branch_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0,y=0; { if (x=0) { x:=1; } else { y:=2; }; x:=2; } } *)
+====
+
+=== 126 cases/Norm_C_default_default.tla
+---- MODULE Norm_C_default_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x; { L: x:=1; E: skip; } } *)
+====
+
+=== 140 cases/Norm_C_default_loop_default.tla
+---- MODULE Norm_C_default_loop_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x; { L: while (TRUE) { x:=1; }; } } *)
+====
+
+=== 137 cases/Norm_C_default_name_default.tla
+---- MODULE Norm_C_default_name_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables defaultInitValue; { L: skip; } } *)
+====
+
+=== 150 cases/Norm_C_fair_plus_loop_default.tla
+---- MODULE Norm_C_fair_plus_loop_default ----
+EXTENDS Naturals, TLC
+(* --fair algorithm A { variables x=0; { L:+ while (TRUE) { x:=1; }; } } *)
+====
+
+=== 124 cases/Norm_C_goto_default.tla
+---- MODULE Norm_C_goto_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { goto Done; x:=1; } } *)
+====
+
+=== 122 cases/Norm_C_goto_label.tla
+---- MODULE Norm_C_goto_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { goto Done; x:=1; } } *)
+====
+
+=== 127 cases/Norm_C_goto_label_root.tla
+---- MODULE Norm_C_goto_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { goto Done; x:=1; } } *)
+====
+
+=== 123 cases/Norm_C_goto_report.tla
+---- MODULE Norm_C_goto_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { goto Done; x:=1; } } *)
+====
+
+=== 121 cases/Norm_C_goto_root.tla
+---- MODULE Norm_C_goto_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { goto Done; x:=1; } } *)
+====
+
+=== 146 cases/Norm_C_inner_repeat_default.tla
+---- MODULE Norm_C_inner_repeat_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { while (x<2) { x:=x+1; x:=x; }; } } *)
+====
+
+=== 127 cases/Norm_C_minus_default.tla
+---- MODULE Norm_C_minus_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { L:- x:=1; E: skip; } } *)
+====
+
+=== 141 cases/Norm_C_minus_loop_default.tla
+---- MODULE Norm_C_minus_loop_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { L:- while (TRUE) { x:=1; }; } } *)
+====
+
+=== 142 cases/Norm_C_mixed_default_default.tla
+---- MODULE Norm_C_mixed_default_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x,y=0; { L: x:=y; y:=1; E: skip; } } *)
+====
+
+=== 125 cases/Norm_C_partial_default.tla
+---- MODULE Norm_C_partial_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; E: skip; } } *)
+====
+
+=== 123 cases/Norm_C_partial_label.tla
+---- MODULE Norm_C_partial_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; E: skip; } } *)
+====
+
+=== 128 cases/Norm_C_partial_label_root.tla
+---- MODULE Norm_C_partial_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; E: skip; } } *)
+====
+
+=== 124 cases/Norm_C_partial_report.tla
+---- MODULE Norm_C_partial_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; E: skip; } } *)
+====
+
+=== 122 cases/Norm_C_partial_root.tla
+---- MODULE Norm_C_partial_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; E: skip; } } *)
+====
+
+=== 126 cases/Norm_C_plus_default.tla
+---- MODULE Norm_C_plus_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { L:+ x:=1; E: skip; } } *)
+====
+
+=== 140 cases/Norm_C_plus_loop_default.tla
+---- MODULE Norm_C_plus_loop_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { L:+ while (TRUE) { x:=1; }; } } *)
+====
+
+=== 121 cases/Norm_C_repeat_default.tla
+---- MODULE Norm_C_repeat_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; x:=2; } } *)
+====
+
+=== 119 cases/Norm_C_repeat_label.tla
+---- MODULE Norm_C_repeat_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; x:=2; } } *)
+====
+
+=== 124 cases/Norm_C_repeat_label_root.tla
+---- MODULE Norm_C_repeat_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; x:=2; } } *)
+====
+
+=== 120 cases/Norm_C_repeat_report.tla
+---- MODULE Norm_C_repeat_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; x:=2; } } *)
+====
+
+=== 118 cases/Norm_C_repeat_root.tla
+---- MODULE Norm_C_repeat_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; x:=2; } } *)
+====
+
+=== 115 cases/Norm_C_simple_default.tla
+---- MODULE Norm_C_simple_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; } } *)
+====
+
+=== 118 cases/Norm_C_simple_digit_root.tla
+---- MODULE Norm_C_simple_digit_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; } } *)
+====
+
+=== 120 cases/Norm_C_simple_invalid_root.tla
+---- MODULE Norm_C_simple_invalid_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; } } *)
+====
+
+=== 113 cases/Norm_C_simple_label.tla
+---- MODULE Norm_C_simple_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; } } *)
+====
+
+=== 118 cases/Norm_C_simple_label_root.tla
+---- MODULE Norm_C_simple_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; } } *)
+====
+
+=== 114 cases/Norm_C_simple_report.tla
+---- MODULE Norm_C_simple_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; } } *)
+====
+
+=== 112 cases/Norm_C_simple_root.tla
+---- MODULE Norm_C_simple_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; } } *)
+====
+
+=== 137 cases/Norm_C_typed_collision_default.tla
+---- MODULE Norm_C_typed_collision_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { Lbl_1: x:=1; x:=2; } } *)
+====
+
+=== 135 cases/Norm_C_typed_collision_label.tla
+---- MODULE Norm_C_typed_collision_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { Lbl_1: x:=1; x:=2; } } *)
+====
+
+=== 140 cases/Norm_C_typed_collision_label_root.tla
+---- MODULE Norm_C_typed_collision_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { Lbl_1: x:=1; x:=2; } } *)
+====
+
+=== 136 cases/Norm_C_typed_collision_report.tla
+---- MODULE Norm_C_typed_collision_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { Lbl_1: x:=1; x:=2; } } *)
+====
+
+=== 134 cases/Norm_C_typed_collision_root.tla
+---- MODULE Norm_C_typed_collision_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { Lbl_1: x:=1; x:=2; } } *)
+====
+
+=== 135 cases/Norm_C_variable_collision_default.tla
+---- MODULE Norm_C_variable_collision_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables Lbl_1=0; { Lbl_1:=1; } } *)
+====
+
+=== 139 cases/Norm_C_while_default.tla
+---- MODULE Norm_C_while_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { while (x<2) { x:=x+1; }; skip; } } *)
+====
+
+=== 137 cases/Norm_C_while_label.tla
+---- MODULE Norm_C_while_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { while (x<2) { x:=x+1; }; skip; } } *)
+====
+
+=== 142 cases/Norm_C_while_label_root.tla
+---- MODULE Norm_C_while_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { while (x<2) { x:=x+1; }; skip; } } *)
+====
+
+=== 138 cases/Norm_C_while_report.tla
+---- MODULE Norm_C_while_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { while (x<2) { x:=x+1; }; skip; } } *)
+====
+
+=== 136 cases/Norm_C_while_root.tla
+---- MODULE Norm_C_while_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { while (x<2) { x:=x+1; }; skip; } } *)
+====
+
+=== 129 cases/Norm_C_with_default.tla
+---- MODULE Norm_C_with_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { with (k=1) { x:=k; }; } } *)
+====
+
+=== 142 cases/Norm_C_with_repeat_default.tla
+---- MODULE Norm_C_with_repeat_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { with (k=1) { x:=k; x:=2; }; } } *)
+====
+
+=== 140 cases/Norm_C_with_repeat_label.tla
+---- MODULE Norm_C_with_repeat_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { with (k=1) { x:=k; x:=2; }; } } *)
+====
+
+=== 145 cases/Norm_C_with_repeat_label_root.tla
+---- MODULE Norm_C_with_repeat_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { with (k=1) { x:=k; x:=2; }; } } *)
+====
+
+=== 141 cases/Norm_C_with_repeat_report.tla
+---- MODULE Norm_C_with_repeat_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { with (k=1) { x:=k; x:=2; }; } } *)
+====
+
+=== 139 cases/Norm_C_with_repeat_root.tla
+---- MODULE Norm_C_with_repeat_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { with (k=1) { x:=k; x:=2; }; } } *)
+====
+
+=== 169 cases/Norm_P_branch_default.tla
+---- MODULE Norm_P_branch_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0,y=0; begin if x=0 then x:=1; else y:=2; end if; x:=2; end algorithm; *)
+====
+
+=== 177 cases/Norm_P_branch_inner_default.tla
+---- MODULE Norm_P_branch_inner_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin if x=0 then x:=1; x:=2; else skip; end if; skip; end algorithm; *)
+====
+
+=== 167 cases/Norm_P_branch_label.tla
+---- MODULE Norm_P_branch_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0,y=0; begin if x=0 then x:=1; else y:=2; end if; x:=2; end algorithm; *)
+====
+
+=== 172 cases/Norm_P_branch_label_root.tla
+---- MODULE Norm_P_branch_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0,y=0; begin if x=0 then x:=1; else y:=2; end if; x:=2; end algorithm; *)
+====
+
+=== 168 cases/Norm_P_branch_report.tla
+---- MODULE Norm_P_branch_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0,y=0; begin if x=0 then x:=1; else y:=2; end if; x:=2; end algorithm; *)
+====
+
+=== 166 cases/Norm_P_branch_root.tla
+---- MODULE Norm_P_branch_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0,y=0; begin if x=0 then x:=1; else y:=2; end if; x:=2; end algorithm; *)
+====
+
+=== 139 cases/Norm_P_default_default.tla
+---- MODULE Norm_P_default_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x; begin L: x:=1; E: skip; end algorithm; *)
+====
+
+=== 160 cases/Norm_P_default_loop_default.tla
+---- MODULE Norm_P_default_loop_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x; begin L: while TRUE do x:=1; end while; end algorithm; *)
+====
+
+=== 150 cases/Norm_P_default_name_default.tla
+---- MODULE Norm_P_default_name_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables defaultInitValue; begin L: skip; end algorithm; *)
+====
+
+=== 170 cases/Norm_P_fair_plus_loop_default.tla
+---- MODULE Norm_P_fair_plus_loop_default ----
+EXTENDS Naturals, TLC
+(* --fair algorithm A variables x=0; begin L:+ while TRUE do x:=1; end while; end algorithm; *)
+====
+
+=== 137 cases/Norm_P_goto_default.tla
+---- MODULE Norm_P_goto_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin goto Done; x:=1; end algorithm; *)
+====
+
+=== 135 cases/Norm_P_goto_label.tla
+---- MODULE Norm_P_goto_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin goto Done; x:=1; end algorithm; *)
+====
+
+=== 140 cases/Norm_P_goto_label_root.tla
+---- MODULE Norm_P_goto_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin goto Done; x:=1; end algorithm; *)
+====
+
+=== 136 cases/Norm_P_goto_report.tla
+---- MODULE Norm_P_goto_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin goto Done; x:=1; end algorithm; *)
+====
+
+=== 134 cases/Norm_P_goto_root.tla
+---- MODULE Norm_P_goto_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin goto Done; x:=1; end algorithm; *)
+====
+
+=== 166 cases/Norm_P_inner_repeat_default.tla
+---- MODULE Norm_P_inner_repeat_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin while x<2 do x:=x+1; x:=x; end while; end algorithm; *)
+====
+
+=== 140 cases/Norm_P_minus_default.tla
+---- MODULE Norm_P_minus_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin L:- x:=1; E: skip; end algorithm; *)
+====
+
+=== 161 cases/Norm_P_minus_loop_default.tla
+---- MODULE Norm_P_minus_loop_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin L:- while TRUE do x:=1; end while; end algorithm; *)
+====
+
+=== 155 cases/Norm_P_mixed_default_default.tla
+---- MODULE Norm_P_mixed_default_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x,y=0; begin L: x:=y; y:=1; E: skip; end algorithm; *)
+====
+
+=== 138 cases/Norm_P_partial_default.tla
+---- MODULE Norm_P_partial_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; E: skip; end algorithm; *)
+====
+
+=== 136 cases/Norm_P_partial_label.tla
+---- MODULE Norm_P_partial_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; E: skip; end algorithm; *)
+====
+
+=== 141 cases/Norm_P_partial_label_root.tla
+---- MODULE Norm_P_partial_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; E: skip; end algorithm; *)
+====
+
+=== 137 cases/Norm_P_partial_report.tla
+---- MODULE Norm_P_partial_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; E: skip; end algorithm; *)
+====
+
+=== 135 cases/Norm_P_partial_root.tla
+---- MODULE Norm_P_partial_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; E: skip; end algorithm; *)
+====
+
+=== 139 cases/Norm_P_plus_default.tla
+---- MODULE Norm_P_plus_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin L:+ x:=1; E: skip; end algorithm; *)
+====
+
+=== 160 cases/Norm_P_plus_loop_default.tla
+---- MODULE Norm_P_plus_loop_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin L:+ while TRUE do x:=1; end while; end algorithm; *)
+====
+
+=== 134 cases/Norm_P_repeat_default.tla
+---- MODULE Norm_P_repeat_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; x:=2; end algorithm; *)
+====
+
+=== 132 cases/Norm_P_repeat_label.tla
+---- MODULE Norm_P_repeat_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; x:=2; end algorithm; *)
+====
+
+=== 137 cases/Norm_P_repeat_label_root.tla
+---- MODULE Norm_P_repeat_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; x:=2; end algorithm; *)
+====
+
+=== 133 cases/Norm_P_repeat_report.tla
+---- MODULE Norm_P_repeat_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; x:=2; end algorithm; *)
+====
+
+=== 131 cases/Norm_P_repeat_root.tla
+---- MODULE Norm_P_repeat_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; x:=2; end algorithm; *)
+====
+
+=== 128 cases/Norm_P_simple_default.tla
+---- MODULE Norm_P_simple_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; end algorithm; *)
+====
+
+=== 131 cases/Norm_P_simple_digit_root.tla
+---- MODULE Norm_P_simple_digit_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; end algorithm; *)
+====
+
+=== 133 cases/Norm_P_simple_invalid_root.tla
+---- MODULE Norm_P_simple_invalid_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; end algorithm; *)
+====
+
+=== 126 cases/Norm_P_simple_label.tla
+---- MODULE Norm_P_simple_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; end algorithm; *)
+====
+
+=== 131 cases/Norm_P_simple_label_root.tla
+---- MODULE Norm_P_simple_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; end algorithm; *)
+====
+
+=== 127 cases/Norm_P_simple_report.tla
+---- MODULE Norm_P_simple_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; end algorithm; *)
+====
+
+=== 125 cases/Norm_P_simple_root.tla
+---- MODULE Norm_P_simple_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; end algorithm; *)
+====
+
+=== 150 cases/Norm_P_typed_collision_default.tla
+---- MODULE Norm_P_typed_collision_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin Lbl_1: x:=1; x:=2; end algorithm; *)
+====
+
+=== 148 cases/Norm_P_typed_collision_label.tla
+---- MODULE Norm_P_typed_collision_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin Lbl_1: x:=1; x:=2; end algorithm; *)
+====
+
+=== 153 cases/Norm_P_typed_collision_label_root.tla
+---- MODULE Norm_P_typed_collision_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin Lbl_1: x:=1; x:=2; end algorithm; *)
+====
+
+=== 149 cases/Norm_P_typed_collision_report.tla
+---- MODULE Norm_P_typed_collision_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin Lbl_1: x:=1; x:=2; end algorithm; *)
+====
+
+=== 147 cases/Norm_P_typed_collision_root.tla
+---- MODULE Norm_P_typed_collision_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin Lbl_1: x:=1; x:=2; end algorithm; *)
+====
+
+=== 148 cases/Norm_P_variable_collision_default.tla
+---- MODULE Norm_P_variable_collision_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables Lbl_1=0; begin Lbl_1:=1; end algorithm; *)
+====
+
+=== 159 cases/Norm_P_while_default.tla
+---- MODULE Norm_P_while_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin while x<2 do x:=x+1; end while; skip; end algorithm; *)
+====
+
+=== 157 cases/Norm_P_while_label.tla
+---- MODULE Norm_P_while_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin while x<2 do x:=x+1; end while; skip; end algorithm; *)
+====
+
+=== 162 cases/Norm_P_while_label_root.tla
+---- MODULE Norm_P_while_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin while x<2 do x:=x+1; end while; skip; end algorithm; *)
+====
+
+=== 158 cases/Norm_P_while_report.tla
+---- MODULE Norm_P_while_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin while x<2 do x:=x+1; end while; skip; end algorithm; *)
+====
+
+=== 156 cases/Norm_P_while_root.tla
+---- MODULE Norm_P_while_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin while x<2 do x:=x+1; end while; skip; end algorithm; *)
+====
+
+=== 148 cases/Norm_P_with_default.tla
+---- MODULE Norm_P_with_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin with k=1 do x:=k; end with; end algorithm; *)
+====
+
+=== 161 cases/Norm_P_with_repeat_default.tla
+---- MODULE Norm_P_with_repeat_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin with k=1 do x:=k; x:=2; end with; end algorithm; *)
+====
+
+=== 159 cases/Norm_P_with_repeat_label.tla
+---- MODULE Norm_P_with_repeat_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin with k=1 do x:=k; x:=2; end with; end algorithm; *)
+====
+
+=== 164 cases/Norm_P_with_repeat_label_root.tla
+---- MODULE Norm_P_with_repeat_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin with k=1 do x:=k; x:=2; end with; end algorithm; *)
+====
+
+=== 160 cases/Norm_P_with_repeat_report.tla
+---- MODULE Norm_P_with_repeat_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin with k=1 do x:=k; x:=2; end with; end algorithm; *)
+====
+
+=== 158 cases/Norm_P_with_repeat_root.tla
+---- MODULE Norm_P_with_repeat_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin with k=1 do x:=k; x:=2; end with; end algorithm; *)
+====
+
+=== 142 fixtures/Norm_C_branch_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 41",
+  "line 3, column 76"
+ ],
+ "default_initialization": false
+}
+
+=== 892 fixtures/Norm_C_branch_default.translated.tla
+---- MODULE Norm_C_branch_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0,y=0; { if (x=0) { x:=1; } else { y:=2; }; x:=2; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "9412cf94" /\ chksum(tla) = "b0537767")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x=0
+               THEN /\ x' = 1
+                    /\ y' = y
+               ELSE /\ y' = 2
+                    /\ x' = x
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 176 fixtures/Norm_C_branch_inner_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2",
+  "Lbl_3"
+ ],
+ "locations": [
+  "line 3, column 37",
+  "line 3, column 54",
+  "line 3, column 78"
+ ],
+ "default_initialization": false
+}
+
+=== 971 fixtures/Norm_C_branch_inner_default.translated.tla
+---- MODULE Norm_C_branch_inner_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { if (x=0) { x:=1; x:=2; } else { skip; }; skip; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "a2ef9cd0" /\ chksum(tla) = "5d7cdb8d")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x=0
+               THEN /\ x' = 1
+                    /\ pc' = "Lbl_2"
+               ELSE /\ TRUE
+                    /\ pc' = "Lbl_3"
+                    /\ x' = x
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Lbl_3"
+
+Lbl_3 == /\ pc = "Lbl_3"
+         /\ TRUE
+         /\ pc' = "Done"
+         /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2 \/ Lbl_3
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_C_branch_label.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 41",
+  "line 3, column 76"
+ ],
+ "default_initialization": false
+}
+
+=== 890 fixtures/Norm_C_branch_label.translated.tla
+---- MODULE Norm_C_branch_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0,y=0; { if (x=0) { x:=1; } else { y:=2; }; x:=2; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "9412cf94" /\ chksum(tla) = "b0537767")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x=0
+               THEN /\ x' = 1
+                    /\ y' = y
+               ELSE /\ y' = 2
+                    /\ x' = x
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_C_branch_label_root.normalized.json
+{
+ "inserted": [
+  "Step1",
+  "Step2"
+ ],
+ "locations": [
+  "line 3, column 41",
+  "line 3, column 76"
+ ],
+ "default_initialization": false
+}
+
+=== 895 fixtures/Norm_C_branch_label_root.translated.tla
+---- MODULE Norm_C_branch_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0,y=0; { if (x=0) { x:=1; } else { y:=2; }; x:=2; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "283d29e4" /\ chksum(tla) = "7ca6f931")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ IF x=0
+               THEN /\ x' = 1
+                    /\ y' = y
+               ELSE /\ y' = 2
+                    /\ x' = x
+         /\ pc' = "Step2"
+
+Step2 == /\ pc = "Step2"
+         /\ x' = 2
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1 \/ Step2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_C_branch_report.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 41",
+  "line 3, column 76"
+ ],
+ "default_initialization": false
+}
+
+=== 891 fixtures/Norm_C_branch_report.translated.tla
+---- MODULE Norm_C_branch_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0,y=0; { if (x=0) { x:=1; } else { y:=2; }; x:=2; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "9412cf94" /\ chksum(tla) = "b0537767")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x=0
+               THEN /\ x' = 1
+                    /\ y' = y
+               ELSE /\ y' = 2
+                    /\ x' = x
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_C_branch_root.normalized.json
+{
+ "inserted": [
+  "Step1",
+  "Step2"
+ ],
+ "locations": [
+  "line 3, column 41",
+  "line 3, column 76"
+ ],
+ "default_initialization": false
+}
+
+=== 889 fixtures/Norm_C_branch_root.translated.tla
+---- MODULE Norm_C_branch_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0,y=0; { if (x=0) { x:=1; } else { y:=2; }; x:=2; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "283d29e4" /\ chksum(tla) = "7ca6f931")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ IF x=0
+               THEN /\ x' = 1
+                    /\ y' = y
+               ELSE /\ y' = 2
+                    /\ x' = x
+         /\ pc' = "Step2"
+
+Step2 == /\ pc = "Step2"
+         /\ x' = 2
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1 \/ Step2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 71 fixtures/Norm_C_default_default.normalized.json
+{
+ "inserted": [],
+ "locations": [],
+ "default_initialization": true
+}
+
+=== 708 fixtures/Norm_C_default_default.translated.tla
+---- MODULE Norm_C_default_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x; { L: x:=1; E: skip; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "5821e82a" /\ chksum(tla) = "f74b3310")
+CONSTANT defaultInitValue
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = defaultInitValue
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 71 fixtures/Norm_C_default_loop_default.normalized.json
+{
+ "inserted": [],
+ "locations": [],
+ "default_initialization": true
+}
+
+=== 403 fixtures/Norm_C_default_loop_default.translated.tla
+---- MODULE Norm_C_default_loop_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x; { L: while (TRUE) { x:=1; }; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "e17065fa" /\ chksum(tla) = "53c1529e")
+CONSTANT defaultInitValue
+VARIABLE x
+
+vars == << x >>
+
+Init == (* Global variables *)
+        /\ x = defaultInitValue
+
+Next == x' = 1
+
+Spec == Init /\ [][Next]_vars
+
+\* END TRANSLATION 
+====
+
+=== 72 fixtures/Norm_C_fair_plus_loop_default.normalized.json
+{
+ "inserted": [],
+ "locations": [],
+ "default_initialization": false
+}
+
+=== 475 fixtures/Norm_C_fair_plus_loop_default.translated.tla
+---- MODULE Norm_C_fair_plus_loop_default ----
+EXTENDS Naturals, TLC
+(* --fair algorithm A { variables x=0; { L:+ while (TRUE) { x:=1; }; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "7c28162a" /\ chksum(tla) = "80cc66ed")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "L"
+
+Next == L
+
+Spec == /\ Init /\ [][Next]_vars
+        /\ WF_vars(Next)
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_C_goto_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 37",
+  "line 3, column 48"
+ ],
+ "default_initialization": false
+}
+
+=== 699 fixtures/Norm_C_goto_default.translated.tla
+---- MODULE Norm_C_goto_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { goto Done; x:=1; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "f6976b6f" /\ chksum(tla) = "6e43fd13")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ pc' = "Done"
+         /\ x' = x
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_C_goto_label.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 37",
+  "line 3, column 48"
+ ],
+ "default_initialization": false
+}
+
+=== 697 fixtures/Norm_C_goto_label.translated.tla
+---- MODULE Norm_C_goto_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { goto Done; x:=1; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "f6976b6f" /\ chksum(tla) = "6e43fd13")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ pc' = "Done"
+         /\ x' = x
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_C_goto_label_root.normalized.json
+{
+ "inserted": [
+  "Step1",
+  "Step2"
+ ],
+ "locations": [
+  "line 3, column 37",
+  "line 3, column 48"
+ ],
+ "default_initialization": false
+}
+
+=== 702 fixtures/Norm_C_goto_label_root.translated.tla
+---- MODULE Norm_C_goto_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { goto Done; x:=1; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "75caee8c" /\ chksum(tla) = "fe118b09")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ pc' = "Done"
+         /\ x' = x
+
+Step2 == /\ pc = "Step2"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1 \/ Step2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_C_goto_report.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 37",
+  "line 3, column 48"
+ ],
+ "default_initialization": false
+}
+
+=== 698 fixtures/Norm_C_goto_report.translated.tla
+---- MODULE Norm_C_goto_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { goto Done; x:=1; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "f6976b6f" /\ chksum(tla) = "6e43fd13")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ pc' = "Done"
+         /\ x' = x
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_C_goto_root.normalized.json
+{
+ "inserted": [
+  "Step1",
+  "Step2"
+ ],
+ "locations": [
+  "line 3, column 37",
+  "line 3, column 48"
+ ],
+ "default_initialization": false
+}
+
+=== 696 fixtures/Norm_C_goto_root.translated.tla
+---- MODULE Norm_C_goto_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { goto Done; x:=1; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "75caee8c" /\ chksum(tla) = "fe118b09")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ pc' = "Done"
+         /\ x' = x
+
+Step2 == /\ pc = "Step2"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1 \/ Step2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_C_inner_repeat_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 37",
+  "line 3, column 59"
+ ],
+ "default_initialization": false
+}
+
+=== 832 fixtures/Norm_C_inner_repeat_default.translated.tla
+---- MODULE Norm_C_inner_repeat_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { while (x<2) { x:=x+1; x:=x; }; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "991c8e11" /\ chksum(tla) = "d58bbf38")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x<2
+               THEN /\ x' = x+1
+                    /\ pc' = "Lbl_2"
+               ELSE /\ pc' = "Done"
+                    /\ x' = x
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = x
+         /\ pc' = "Lbl_1"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 72 fixtures/Norm_C_minus_default.normalized.json
+{
+ "inserted": [],
+ "locations": [],
+ "default_initialization": false
+}
+
+=== 668 fixtures/Norm_C_minus_default.translated.tla
+---- MODULE Norm_C_minus_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { L:- x:=1; E: skip; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "40fe0264" /\ chksum(tla) = "f56fbb5c")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 72 fixtures/Norm_C_minus_loop_default.normalized.json
+{
+ "inserted": [],
+ "locations": [],
+ "default_initialization": false
+}
+
+=== 438 fixtures/Norm_C_minus_loop_default.translated.tla
+---- MODULE Norm_C_minus_loop_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { L:- while (TRUE) { x:=1; }; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "379e94ee" /\ chksum(tla) = "596890e3")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "L"
+
+Next == L
+
+Spec == Init /\ [][Next]_vars
+
+\* END TRANSLATION 
+====
+
+=== 71 fixtures/Norm_C_mixed_default_default.normalized.json
+{
+ "inserted": [],
+ "locations": [],
+ "default_initialization": true
+}
+
+=== 776 fixtures/Norm_C_mixed_default_default.translated.tla
+---- MODULE Norm_C_mixed_default_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x,y=0; { L: x:=y; y:=1; E: skip; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "ac8e3132" /\ chksum(tla) = "bd95ee86")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = defaultInitValue
+        /\ y = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = y
+     /\ y' = 1
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_partial_label.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 37"
+ ],
+ "default_initialization": false
+}
+
+=== 688 fixtures/Norm_C_partial_label.translated.tla
+---- MODULE Norm_C_partial_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; E: skip; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "2eccac9b" /\ chksum(tla) = "171ebd3f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_partial_label_root.normalized.json
+{
+ "inserted": [
+  "Step1"
+ ],
+ "locations": [
+  "line 3, column 37"
+ ],
+ "default_initialization": false
+}
+
+=== 693 fixtures/Norm_C_partial_label_root.translated.tla
+---- MODULE Norm_C_partial_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; E: skip; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "4469c09b" /\ chksum(tla) = "97164769")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ x' = 1
+         /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1 \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_partial_report.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 37"
+ ],
+ "default_initialization": false
+}
+
+=== 689 fixtures/Norm_C_partial_report.translated.tla
+---- MODULE Norm_C_partial_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; E: skip; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "2eccac9b" /\ chksum(tla) = "171ebd3f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 72 fixtures/Norm_C_plus_default.normalized.json
+{
+ "inserted": [],
+ "locations": [],
+ "default_initialization": false
+}
+
+=== 667 fixtures/Norm_C_plus_default.translated.tla
+---- MODULE Norm_C_plus_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { L:+ x:=1; E: skip; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "40fe0264" /\ chksum(tla) = "f56fbb5c")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 72 fixtures/Norm_C_plus_loop_default.normalized.json
+{
+ "inserted": [],
+ "locations": [],
+ "default_initialization": false
+}
+
+=== 437 fixtures/Norm_C_plus_loop_default.translated.tla
+---- MODULE Norm_C_plus_loop_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { L:+ while (TRUE) { x:=1; }; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "379e94ee" /\ chksum(tla) = "596890e3")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "L"
+
+Next == L
+
+Spec == Init /\ [][Next]_vars
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_C_repeat_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 37",
+  "line 3, column 43"
+ ],
+ "default_initialization": false
+}
+
+=== 696 fixtures/Norm_C_repeat_default.translated.tla
+---- MODULE Norm_C_repeat_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; x:=2; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "92294fb" /\ chksum(tla) = "2c2e563f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_C_repeat_label.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 37",
+  "line 3, column 43"
+ ],
+ "default_initialization": false
+}
+
+=== 694 fixtures/Norm_C_repeat_label.translated.tla
+---- MODULE Norm_C_repeat_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; x:=2; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "92294fb" /\ chksum(tla) = "2c2e563f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_C_repeat_label_root.normalized.json
+{
+ "inserted": [
+  "Step1",
+  "Step2"
+ ],
+ "locations": [
+  "line 3, column 37",
+  "line 3, column 43"
+ ],
+ "default_initialization": false
+}
+
+=== 700 fixtures/Norm_C_repeat_label_root.translated.tla
+---- MODULE Norm_C_repeat_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; x:=2; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "951b5733" /\ chksum(tla) = "bea73215")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ x' = 1
+         /\ pc' = "Step2"
+
+Step2 == /\ pc = "Step2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1 \/ Step2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_C_repeat_report.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 37",
+  "line 3, column 43"
+ ],
+ "default_initialization": false
+}
+
+=== 695 fixtures/Norm_C_repeat_report.translated.tla
+---- MODULE Norm_C_repeat_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; x:=2; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "92294fb" /\ chksum(tla) = "2c2e563f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_C_repeat_root.normalized.json
+{
+ "inserted": [
+  "Step1",
+  "Step2"
+ ],
+ "locations": [
+  "line 3, column 37",
+  "line 3, column 43"
+ ],
+ "default_initialization": false
+}
+
+=== 694 fixtures/Norm_C_repeat_root.translated.tla
+---- MODULE Norm_C_repeat_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; x:=2; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "951b5733" /\ chksum(tla) = "bea73215")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ x' = 1
+         /\ pc' = "Step2"
+
+Step2 == /\ pc = "Step2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1 \/ Step2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_simple_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 37"
+ ],
+ "default_initialization": false
+}
+
+=== 611 fixtures/Norm_C_simple_default.translated.tla
+---- MODULE Norm_C_simple_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "2d0b7386" /\ chksum(tla) = "849ddc79")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_simple_label.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 37"
+ ],
+ "default_initialization": false
+}
+
+=== 609 fixtures/Norm_C_simple_label.translated.tla
+---- MODULE Norm_C_simple_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "2d0b7386" /\ chksum(tla) = "849ddc79")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_simple_label_root.normalized.json
+{
+ "inserted": [
+  "Step1"
+ ],
+ "locations": [
+  "line 3, column 37"
+ ],
+ "default_initialization": false
+}
+
+=== 614 fixtures/Norm_C_simple_label_root.translated.tla
+---- MODULE Norm_C_simple_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "730dcb3f" /\ chksum(tla) = "7e37fc59")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_simple_report.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 37"
+ ],
+ "default_initialization": false
+}
+
+=== 610 fixtures/Norm_C_simple_report.translated.tla
+---- MODULE Norm_C_simple_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "2d0b7386" /\ chksum(tla) = "849ddc79")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_simple_root.normalized.json
+{
+ "inserted": [
+  "Step1"
+ ],
+ "locations": [
+  "line 3, column 37"
+ ],
+ "default_initialization": false
+}
+
+=== 608 fixtures/Norm_C_simple_root.translated.tla
+---- MODULE Norm_C_simple_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { x:=1; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "730dcb3f" /\ chksum(tla) = "7e37fc59")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_typed_collision_label.normalized.json
+{
+ "inserted": [
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 50"
+ ],
+ "default_initialization": false
+}
+
+=== 710 fixtures/Norm_C_typed_collision_label.translated.tla
+---- MODULE Norm_C_typed_collision_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { Lbl_1: x:=1; x:=2; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "92294fb" /\ chksum(tla) = "2c2e563f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_typed_collision_label_root.normalized.json
+{
+ "inserted": [
+  "Step1"
+ ],
+ "locations": [
+  "line 3, column 50"
+ ],
+ "default_initialization": false
+}
+
+=== 716 fixtures/Norm_C_typed_collision_label_root.translated.tla
+---- MODULE Norm_C_typed_collision_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { Lbl_1: x:=1; x:=2; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "1e5d196d" /\ chksum(tla) = "428c0e51")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Step1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_typed_collision_report.normalized.json
+{
+ "inserted": [
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 50"
+ ],
+ "default_initialization": false
+}
+
+=== 711 fixtures/Norm_C_typed_collision_report.translated.tla
+---- MODULE Norm_C_typed_collision_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { Lbl_1: x:=1; x:=2; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "92294fb" /\ chksum(tla) = "2c2e563f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_variable_collision_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 41"
+ ],
+ "default_initialization": false
+}
+
+=== 703 fixtures/Norm_C_variable_collision_default.translated.tla
+---- MODULE Norm_C_variable_collision_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables Lbl_1=0; { Lbl_1:=1; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "bdfd037c" /\ chksum(tla) = "33d71696")
+\* Label Lbl_1 at line 3 col 41 changed to Lbl_1_
+VARIABLES pc, Lbl_1
+
+vars == << pc, Lbl_1 >>
+
+Init == (* Global variables *)
+        /\ Lbl_1 = 0
+        /\ pc = "Lbl_1_"
+
+Lbl_1_ == /\ pc = "Lbl_1_"
+          /\ Lbl_1' = 1
+          /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1_
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_while_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 37"
+ ],
+ "default_initialization": false
+}
+
+=== 773 fixtures/Norm_C_while_default.translated.tla
+---- MODULE Norm_C_while_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { while (x<2) { x:=x+1; }; skip; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "1ba8f29b" /\ chksum(tla) = "64d4c345")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x<2
+               THEN /\ x' = x+1
+                    /\ pc' = "Lbl_1"
+               ELSE /\ TRUE
+                    /\ pc' = "Done"
+                    /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_while_label.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 37"
+ ],
+ "default_initialization": false
+}
+
+=== 771 fixtures/Norm_C_while_label.translated.tla
+---- MODULE Norm_C_while_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { while (x<2) { x:=x+1; }; skip; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "1ba8f29b" /\ chksum(tla) = "64d4c345")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x<2
+               THEN /\ x' = x+1
+                    /\ pc' = "Lbl_1"
+               ELSE /\ TRUE
+                    /\ pc' = "Done"
+                    /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_while_label_root.normalized.json
+{
+ "inserted": [
+  "Step1"
+ ],
+ "locations": [
+  "line 3, column 37"
+ ],
+ "default_initialization": false
+}
+
+=== 776 fixtures/Norm_C_while_label_root.translated.tla
+---- MODULE Norm_C_while_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { while (x<2) { x:=x+1; }; skip; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "beff5404" /\ chksum(tla) = "1b7fae54")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ IF x<2
+               THEN /\ x' = x+1
+                    /\ pc' = "Step1"
+               ELSE /\ TRUE
+                    /\ pc' = "Done"
+                    /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_while_report.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 37"
+ ],
+ "default_initialization": false
+}
+
+=== 772 fixtures/Norm_C_while_report.translated.tla
+---- MODULE Norm_C_while_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { while (x<2) { x:=x+1; }; skip; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "1ba8f29b" /\ chksum(tla) = "64d4c345")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x<2
+               THEN /\ x' = x+1
+                    /\ pc' = "Lbl_1"
+               ELSE /\ TRUE
+                    /\ pc' = "Done"
+                    /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_while_root.normalized.json
+{
+ "inserted": [
+  "Step1"
+ ],
+ "locations": [
+  "line 3, column 37"
+ ],
+ "default_initialization": false
+}
+
+=== 770 fixtures/Norm_C_while_root.translated.tla
+---- MODULE Norm_C_while_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { while (x<2) { x:=x+1; }; skip; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "beff5404" /\ chksum(tla) = "1b7fae54")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ IF x<2
+               THEN /\ x' = x+1
+                    /\ pc' = "Step1"
+               ELSE /\ TRUE
+                    /\ pc' = "Done"
+                    /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_C_with_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 42"
+ ],
+ "default_initialization": false
+}
+
+=== 653 fixtures/Norm_C_with_default.translated.tla
+---- MODULE Norm_C_with_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A { variables x=0; { with (k=1) { x:=k; }; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "5db22b61" /\ chksum(tla) = "38b3ff4f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ LET k == 1 IN
+              x' = k
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_P_branch_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 43",
+  "line 3, column 80"
+ ],
+ "default_initialization": false
+}
+
+=== 907 fixtures/Norm_P_branch_default.translated.tla
+---- MODULE Norm_P_branch_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0,y=0; begin if x=0 then x:=1; else y:=2; end if; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "9412cf94" /\ chksum(tla) = "b0537767")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x=0
+               THEN /\ x' = 1
+                    /\ y' = y
+               ELSE /\ y' = 2
+                    /\ x' = x
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 176 fixtures/Norm_P_branch_inner_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2",
+  "Lbl_3"
+ ],
+ "locations": [
+  "line 3, column 39",
+  "line 3, column 57",
+  "line 3, column 82"
+ ],
+ "default_initialization": false
+}
+
+=== 986 fixtures/Norm_P_branch_inner_default.translated.tla
+---- MODULE Norm_P_branch_inner_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin if x=0 then x:=1; x:=2; else skip; end if; skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "a2ef9cd0" /\ chksum(tla) = "5d7cdb8d")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x=0
+               THEN /\ x' = 1
+                    /\ pc' = "Lbl_2"
+               ELSE /\ TRUE
+                    /\ pc' = "Lbl_3"
+                    /\ x' = x
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Lbl_3"
+
+Lbl_3 == /\ pc = "Lbl_3"
+         /\ TRUE
+         /\ pc' = "Done"
+         /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2 \/ Lbl_3
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_P_branch_label.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 43",
+  "line 3, column 80"
+ ],
+ "default_initialization": false
+}
+
+=== 905 fixtures/Norm_P_branch_label.translated.tla
+---- MODULE Norm_P_branch_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0,y=0; begin if x=0 then x:=1; else y:=2; end if; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "9412cf94" /\ chksum(tla) = "b0537767")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x=0
+               THEN /\ x' = 1
+                    /\ y' = y
+               ELSE /\ y' = 2
+                    /\ x' = x
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_P_branch_label_root.normalized.json
+{
+ "inserted": [
+  "Step1",
+  "Step2"
+ ],
+ "locations": [
+  "line 3, column 43",
+  "line 3, column 80"
+ ],
+ "default_initialization": false
+}
+
+=== 910 fixtures/Norm_P_branch_label_root.translated.tla
+---- MODULE Norm_P_branch_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0,y=0; begin if x=0 then x:=1; else y:=2; end if; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "283d29e4" /\ chksum(tla) = "7ca6f931")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ IF x=0
+               THEN /\ x' = 1
+                    /\ y' = y
+               ELSE /\ y' = 2
+                    /\ x' = x
+         /\ pc' = "Step2"
+
+Step2 == /\ pc = "Step2"
+         /\ x' = 2
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1 \/ Step2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_P_branch_report.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 43",
+  "line 3, column 80"
+ ],
+ "default_initialization": false
+}
+
+=== 906 fixtures/Norm_P_branch_report.translated.tla
+---- MODULE Norm_P_branch_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0,y=0; begin if x=0 then x:=1; else y:=2; end if; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "9412cf94" /\ chksum(tla) = "b0537767")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x=0
+               THEN /\ x' = 1
+                    /\ y' = y
+               ELSE /\ y' = 2
+                    /\ x' = x
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_P_branch_root.normalized.json
+{
+ "inserted": [
+  "Step1",
+  "Step2"
+ ],
+ "locations": [
+  "line 3, column 43",
+  "line 3, column 80"
+ ],
+ "default_initialization": false
+}
+
+=== 904 fixtures/Norm_P_branch_root.translated.tla
+---- MODULE Norm_P_branch_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0,y=0; begin if x=0 then x:=1; else y:=2; end if; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "283d29e4" /\ chksum(tla) = "7ca6f931")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ IF x=0
+               THEN /\ x' = 1
+                    /\ y' = y
+               ELSE /\ y' = 2
+                    /\ x' = x
+         /\ pc' = "Step2"
+
+Step2 == /\ pc = "Step2"
+         /\ x' = 2
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1 \/ Step2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 71 fixtures/Norm_P_default_default.normalized.json
+{
+ "inserted": [],
+ "locations": [],
+ "default_initialization": true
+}
+
+=== 721 fixtures/Norm_P_default_default.translated.tla
+---- MODULE Norm_P_default_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x; begin L: x:=1; E: skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "5821e82a" /\ chksum(tla) = "f74b3310")
+CONSTANT defaultInitValue
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = defaultInitValue
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 71 fixtures/Norm_P_default_loop_default.normalized.json
+{
+ "inserted": [],
+ "locations": [],
+ "default_initialization": true
+}
+
+=== 423 fixtures/Norm_P_default_loop_default.translated.tla
+---- MODULE Norm_P_default_loop_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x; begin L: while TRUE do x:=1; end while; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "e17065fa" /\ chksum(tla) = "53c1529e")
+CONSTANT defaultInitValue
+VARIABLE x
+
+vars == << x >>
+
+Init == (* Global variables *)
+        /\ x = defaultInitValue
+
+Next == x' = 1
+
+Spec == Init /\ [][Next]_vars
+
+\* END TRANSLATION 
+====
+
+=== 72 fixtures/Norm_P_fair_plus_loop_default.normalized.json
+{
+ "inserted": [],
+ "locations": [],
+ "default_initialization": false
+}
+
+=== 495 fixtures/Norm_P_fair_plus_loop_default.translated.tla
+---- MODULE Norm_P_fair_plus_loop_default ----
+EXTENDS Naturals, TLC
+(* --fair algorithm A variables x=0; begin L:+ while TRUE do x:=1; end while; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "7c28162a" /\ chksum(tla) = "80cc66ed")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "L"
+
+Next == L
+
+Spec == /\ Init /\ [][Next]_vars
+        /\ WF_vars(Next)
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_P_goto_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 39",
+  "line 3, column 50"
+ ],
+ "default_initialization": false
+}
+
+=== 712 fixtures/Norm_P_goto_default.translated.tla
+---- MODULE Norm_P_goto_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin goto Done; x:=1; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "f6976b6f" /\ chksum(tla) = "6e43fd13")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ pc' = "Done"
+         /\ x' = x
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_P_goto_label.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 39",
+  "line 3, column 50"
+ ],
+ "default_initialization": false
+}
+
+=== 710 fixtures/Norm_P_goto_label.translated.tla
+---- MODULE Norm_P_goto_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin goto Done; x:=1; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "f6976b6f" /\ chksum(tla) = "6e43fd13")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ pc' = "Done"
+         /\ x' = x
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_P_goto_label_root.normalized.json
+{
+ "inserted": [
+  "Step1",
+  "Step2"
+ ],
+ "locations": [
+  "line 3, column 39",
+  "line 3, column 50"
+ ],
+ "default_initialization": false
+}
+
+=== 715 fixtures/Norm_P_goto_label_root.translated.tla
+---- MODULE Norm_P_goto_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin goto Done; x:=1; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "75caee8c" /\ chksum(tla) = "fe118b09")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ pc' = "Done"
+         /\ x' = x
+
+Step2 == /\ pc = "Step2"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1 \/ Step2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_P_goto_report.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 39",
+  "line 3, column 50"
+ ],
+ "default_initialization": false
+}
+
+=== 711 fixtures/Norm_P_goto_report.translated.tla
+---- MODULE Norm_P_goto_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin goto Done; x:=1; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "f6976b6f" /\ chksum(tla) = "6e43fd13")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ pc' = "Done"
+         /\ x' = x
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_P_goto_root.normalized.json
+{
+ "inserted": [
+  "Step1",
+  "Step2"
+ ],
+ "locations": [
+  "line 3, column 39",
+  "line 3, column 50"
+ ],
+ "default_initialization": false
+}
+
+=== 709 fixtures/Norm_P_goto_root.translated.tla
+---- MODULE Norm_P_goto_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin goto Done; x:=1; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "75caee8c" /\ chksum(tla) = "fe118b09")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ pc' = "Done"
+         /\ x' = x
+
+Step2 == /\ pc = "Step2"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1 \/ Step2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_P_inner_repeat_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 39",
+  "line 3, column 60"
+ ],
+ "default_initialization": false
+}
+
+=== 852 fixtures/Norm_P_inner_repeat_default.translated.tla
+---- MODULE Norm_P_inner_repeat_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin while x<2 do x:=x+1; x:=x; end while; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "991c8e11" /\ chksum(tla) = "d58bbf38")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x<2
+               THEN /\ x' = x+1
+                    /\ pc' = "Lbl_2"
+               ELSE /\ pc' = "Done"
+                    /\ x' = x
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = x
+         /\ pc' = "Lbl_1"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 72 fixtures/Norm_P_minus_default.normalized.json
+{
+ "inserted": [],
+ "locations": [],
+ "default_initialization": false
+}
+
+=== 681 fixtures/Norm_P_minus_default.translated.tla
+---- MODULE Norm_P_minus_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin L:- x:=1; E: skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "40fe0264" /\ chksum(tla) = "f56fbb5c")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 72 fixtures/Norm_P_minus_loop_default.normalized.json
+{
+ "inserted": [],
+ "locations": [],
+ "default_initialization": false
+}
+
+=== 458 fixtures/Norm_P_minus_loop_default.translated.tla
+---- MODULE Norm_P_minus_loop_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin L:- while TRUE do x:=1; end while; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "379e94ee" /\ chksum(tla) = "596890e3")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "L"
+
+Next == L
+
+Spec == Init /\ [][Next]_vars
+
+\* END TRANSLATION 
+====
+
+=== 71 fixtures/Norm_P_mixed_default_default.normalized.json
+{
+ "inserted": [],
+ "locations": [],
+ "default_initialization": true
+}
+
+=== 789 fixtures/Norm_P_mixed_default_default.translated.tla
+---- MODULE Norm_P_mixed_default_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x,y=0; begin L: x:=y; y:=1; E: skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "ac8e3132" /\ chksum(tla) = "bd95ee86")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = defaultInitValue
+        /\ y = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = y
+     /\ y' = 1
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_partial_label.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 39"
+ ],
+ "default_initialization": false
+}
+
+=== 701 fixtures/Norm_P_partial_label.translated.tla
+---- MODULE Norm_P_partial_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; E: skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "2eccac9b" /\ chksum(tla) = "171ebd3f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_partial_label_root.normalized.json
+{
+ "inserted": [
+  "Step1"
+ ],
+ "locations": [
+  "line 3, column 39"
+ ],
+ "default_initialization": false
+}
+
+=== 706 fixtures/Norm_P_partial_label_root.translated.tla
+---- MODULE Norm_P_partial_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; E: skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "4469c09b" /\ chksum(tla) = "97164769")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ x' = 1
+         /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1 \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_partial_report.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 39"
+ ],
+ "default_initialization": false
+}
+
+=== 702 fixtures/Norm_P_partial_report.translated.tla
+---- MODULE Norm_P_partial_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; E: skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "2eccac9b" /\ chksum(tla) = "171ebd3f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 72 fixtures/Norm_P_plus_default.normalized.json
+{
+ "inserted": [],
+ "locations": [],
+ "default_initialization": false
+}
+
+=== 680 fixtures/Norm_P_plus_default.translated.tla
+---- MODULE Norm_P_plus_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin L:+ x:=1; E: skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "40fe0264" /\ chksum(tla) = "f56fbb5c")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 72 fixtures/Norm_P_plus_loop_default.normalized.json
+{
+ "inserted": [],
+ "locations": [],
+ "default_initialization": false
+}
+
+=== 457 fixtures/Norm_P_plus_loop_default.translated.tla
+---- MODULE Norm_P_plus_loop_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin L:+ while TRUE do x:=1; end while; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "379e94ee" /\ chksum(tla) = "596890e3")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "L"
+
+Next == L
+
+Spec == Init /\ [][Next]_vars
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_P_repeat_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 39",
+  "line 3, column 45"
+ ],
+ "default_initialization": false
+}
+
+=== 709 fixtures/Norm_P_repeat_default.translated.tla
+---- MODULE Norm_P_repeat_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "92294fb" /\ chksum(tla) = "2c2e563f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_P_repeat_label.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 39",
+  "line 3, column 45"
+ ],
+ "default_initialization": false
+}
+
+=== 707 fixtures/Norm_P_repeat_label.translated.tla
+---- MODULE Norm_P_repeat_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "92294fb" /\ chksum(tla) = "2c2e563f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_P_repeat_label_root.normalized.json
+{
+ "inserted": [
+  "Step1",
+  "Step2"
+ ],
+ "locations": [
+  "line 3, column 39",
+  "line 3, column 45"
+ ],
+ "default_initialization": false
+}
+
+=== 713 fixtures/Norm_P_repeat_label_root.translated.tla
+---- MODULE Norm_P_repeat_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "951b5733" /\ chksum(tla) = "bea73215")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ x' = 1
+         /\ pc' = "Step2"
+
+Step2 == /\ pc = "Step2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1 \/ Step2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_P_repeat_report.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 39",
+  "line 3, column 45"
+ ],
+ "default_initialization": false
+}
+
+=== 708 fixtures/Norm_P_repeat_report.translated.tla
+---- MODULE Norm_P_repeat_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "92294fb" /\ chksum(tla) = "2c2e563f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 fixtures/Norm_P_repeat_root.normalized.json
+{
+ "inserted": [
+  "Step1",
+  "Step2"
+ ],
+ "locations": [
+  "line 3, column 39",
+  "line 3, column 45"
+ ],
+ "default_initialization": false
+}
+
+=== 707 fixtures/Norm_P_repeat_root.translated.tla
+---- MODULE Norm_P_repeat_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "951b5733" /\ chksum(tla) = "bea73215")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ x' = 1
+         /\ pc' = "Step2"
+
+Step2 == /\ pc = "Step2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1 \/ Step2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_simple_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 39"
+ ],
+ "default_initialization": false
+}
+
+=== 624 fixtures/Norm_P_simple_default.translated.tla
+---- MODULE Norm_P_simple_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "2d0b7386" /\ chksum(tla) = "849ddc79")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_simple_label.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 39"
+ ],
+ "default_initialization": false
+}
+
+=== 622 fixtures/Norm_P_simple_label.translated.tla
+---- MODULE Norm_P_simple_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "2d0b7386" /\ chksum(tla) = "849ddc79")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_simple_label_root.normalized.json
+{
+ "inserted": [
+  "Step1"
+ ],
+ "locations": [
+  "line 3, column 39"
+ ],
+ "default_initialization": false
+}
+
+=== 627 fixtures/Norm_P_simple_label_root.translated.tla
+---- MODULE Norm_P_simple_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "730dcb3f" /\ chksum(tla) = "7e37fc59")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_simple_report.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 39"
+ ],
+ "default_initialization": false
+}
+
+=== 623 fixtures/Norm_P_simple_report.translated.tla
+---- MODULE Norm_P_simple_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "2d0b7386" /\ chksum(tla) = "849ddc79")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_simple_root.normalized.json
+{
+ "inserted": [
+  "Step1"
+ ],
+ "locations": [
+  "line 3, column 39"
+ ],
+ "default_initialization": false
+}
+
+=== 621 fixtures/Norm_P_simple_root.translated.tla
+---- MODULE Norm_P_simple_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin x:=1; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "730dcb3f" /\ chksum(tla) = "7e37fc59")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ x' = 1
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_typed_collision_label.normalized.json
+{
+ "inserted": [
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 52"
+ ],
+ "default_initialization": false
+}
+
+=== 723 fixtures/Norm_P_typed_collision_label.translated.tla
+---- MODULE Norm_P_typed_collision_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin Lbl_1: x:=1; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "92294fb" /\ chksum(tla) = "2c2e563f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_typed_collision_label_root.normalized.json
+{
+ "inserted": [
+  "Step1"
+ ],
+ "locations": [
+  "line 3, column 52"
+ ],
+ "default_initialization": false
+}
+
+=== 729 fixtures/Norm_P_typed_collision_label_root.translated.tla
+---- MODULE Norm_P_typed_collision_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin Lbl_1: x:=1; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "1e5d196d" /\ chksum(tla) = "428c0e51")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Step1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_typed_collision_report.normalized.json
+{
+ "inserted": [
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 52"
+ ],
+ "default_initialization": false
+}
+
+=== 724 fixtures/Norm_P_typed_collision_report.translated.tla
+---- MODULE Norm_P_typed_collision_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin Lbl_1: x:=1; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "92294fb" /\ chksum(tla) = "2c2e563f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_variable_collision_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 43"
+ ],
+ "default_initialization": false
+}
+
+=== 716 fixtures/Norm_P_variable_collision_default.translated.tla
+---- MODULE Norm_P_variable_collision_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables Lbl_1=0; begin Lbl_1:=1; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "bdfd037c" /\ chksum(tla) = "e4b139c9")
+\* Label Lbl_1 at line 3 col 43 changed to Lbl_1_
+VARIABLES pc, Lbl_1
+
+vars == << pc, Lbl_1 >>
+
+Init == (* Global variables *)
+        /\ Lbl_1 = 0
+        /\ pc = "Lbl_1_"
+
+Lbl_1_ == /\ pc = "Lbl_1_"
+          /\ Lbl_1' = 1
+          /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1_
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_while_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 39"
+ ],
+ "default_initialization": false
+}
+
+=== 793 fixtures/Norm_P_while_default.translated.tla
+---- MODULE Norm_P_while_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin while x<2 do x:=x+1; end while; skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "1ba8f29b" /\ chksum(tla) = "64d4c345")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x<2
+               THEN /\ x' = x+1
+                    /\ pc' = "Lbl_1"
+               ELSE /\ TRUE
+                    /\ pc' = "Done"
+                    /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_while_label.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 39"
+ ],
+ "default_initialization": false
+}
+
+=== 791 fixtures/Norm_P_while_label.translated.tla
+---- MODULE Norm_P_while_label ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin while x<2 do x:=x+1; end while; skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "1ba8f29b" /\ chksum(tla) = "64d4c345")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x<2
+               THEN /\ x' = x+1
+                    /\ pc' = "Lbl_1"
+               ELSE /\ TRUE
+                    /\ pc' = "Done"
+                    /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_while_label_root.normalized.json
+{
+ "inserted": [
+  "Step1"
+ ],
+ "locations": [
+  "line 3, column 39"
+ ],
+ "default_initialization": false
+}
+
+=== 796 fixtures/Norm_P_while_label_root.translated.tla
+---- MODULE Norm_P_while_label_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin while x<2 do x:=x+1; end while; skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "beff5404" /\ chksum(tla) = "1b7fae54")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ IF x<2
+               THEN /\ x' = x+1
+                    /\ pc' = "Step1"
+               ELSE /\ TRUE
+                    /\ pc' = "Done"
+                    /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_while_report.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 39"
+ ],
+ "default_initialization": false
+}
+
+=== 792 fixtures/Norm_P_while_report.translated.tla
+---- MODULE Norm_P_while_report ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin while x<2 do x:=x+1; end while; skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "1ba8f29b" /\ chksum(tla) = "64d4c345")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x<2
+               THEN /\ x' = x+1
+                    /\ pc' = "Lbl_1"
+               ELSE /\ TRUE
+                    /\ pc' = "Done"
+                    /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_while_root.normalized.json
+{
+ "inserted": [
+  "Step1"
+ ],
+ "locations": [
+  "line 3, column 39"
+ ],
+ "default_initialization": false
+}
+
+=== 790 fixtures/Norm_P_while_root.translated.tla
+---- MODULE Norm_P_while_root ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin while x<2 do x:=x+1; end while; skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "beff5404" /\ chksum(tla) = "1b7fae54")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Step1"
+
+Step1 == /\ pc = "Step1"
+         /\ IF x<2
+               THEN /\ x' = x+1
+                    /\ pc' = "Step1"
+               ELSE /\ TRUE
+                    /\ pc' = "Done"
+                    /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Step1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 fixtures/Norm_P_with_default.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 39"
+ ],
+ "default_initialization": false
+}
+
+=== 672 fixtures/Norm_P_with_default.translated.tla
+---- MODULE Norm_P_with_default ----
+EXTENDS Naturals, TLC
+(* --algorithm A variables x=0; begin with k=1 do x:=k; end with; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "5db22b61" /\ chksum(tla) = "38b3ff4f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ LET k == 1 IN
+              x' = k
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 45605 fixtures/manifest.json
+{
+ "rows": [
+  {
+   "id": "Norm_C_branch_default",
+   "input": "Norm_C_branch_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_branch_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_branch_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_branch_inner_default",
+   "input": "Norm_C_branch_inner_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_branch_inner_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_branch_inner_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_branch_label",
+   "input": "Norm_C_branch_label.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_branch_label.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_branch_label.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_branch_label_root",
+   "input": "Norm_C_branch_label_root.tla",
+   "options": [
+    "-label",
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_branch_label_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_branch_label_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_branch_report",
+   "input": "Norm_C_branch_report.tla",
+   "options": [
+    "-reportLabels"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_branch_report.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_branch_report.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_branch_root",
+   "input": "Norm_C_branch_root.tla",
+   "options": [
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_branch_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_branch_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_default_default",
+   "input": "Norm_C_default_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_default_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_default_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_default_loop_default",
+   "input": "Norm_C_default_loop_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_default_loop_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_default_loop_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_default_name_default",
+   "input": "Norm_C_default_name_default.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_default_name_default.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_C_fair_plus_loop_default",
+   "input": "Norm_C_fair_plus_loop_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_fair_plus_loop_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_fair_plus_loop_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_goto_default",
+   "input": "Norm_C_goto_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_goto_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_goto_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_goto_label",
+   "input": "Norm_C_goto_label.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_goto_label.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_goto_label.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_goto_label_root",
+   "input": "Norm_C_goto_label_root.tla",
+   "options": [
+    "-label",
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_goto_label_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_goto_label_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_goto_report",
+   "input": "Norm_C_goto_report.tla",
+   "options": [
+    "-reportLabels"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_goto_report.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_goto_report.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_goto_root",
+   "input": "Norm_C_goto_root.tla",
+   "options": [
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_goto_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_goto_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_inner_repeat_default",
+   "input": "Norm_C_inner_repeat_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_inner_repeat_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_inner_repeat_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_minus_default",
+   "input": "Norm_C_minus_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_minus_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_minus_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_minus_loop_default",
+   "input": "Norm_C_minus_loop_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_minus_loop_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_minus_loop_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_mixed_default_default",
+   "input": "Norm_C_mixed_default_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_mixed_default_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_mixed_default_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_partial_default",
+   "input": "Norm_C_partial_default.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_C_partial_default.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_C_partial_label",
+   "input": "Norm_C_partial_label.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_partial_label.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_partial_label.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_partial_label_root",
+   "input": "Norm_C_partial_label_root.tla",
+   "options": [
+    "-label",
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_partial_label_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_partial_label_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_partial_report",
+   "input": "Norm_C_partial_report.tla",
+   "options": [
+    "-reportLabels"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_partial_report.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_partial_report.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_partial_root",
+   "input": "Norm_C_partial_root.tla",
+   "options": [
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_C_partial_root.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_C_plus_default",
+   "input": "Norm_C_plus_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_plus_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_plus_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_plus_loop_default",
+   "input": "Norm_C_plus_loop_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_plus_loop_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_plus_loop_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_repeat_default",
+   "input": "Norm_C_repeat_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_repeat_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_repeat_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_repeat_label",
+   "input": "Norm_C_repeat_label.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_repeat_label.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_repeat_label.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_repeat_label_root",
+   "input": "Norm_C_repeat_label_root.tla",
+   "options": [
+    "-label",
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_repeat_label_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_repeat_label_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_repeat_report",
+   "input": "Norm_C_repeat_report.tla",
+   "options": [
+    "-reportLabels"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_repeat_report.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_repeat_report.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_repeat_root",
+   "input": "Norm_C_repeat_root.tla",
+   "options": [
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_repeat_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_repeat_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_simple_default",
+   "input": "Norm_C_simple_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_simple_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_simple_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_simple_digit_root",
+   "input": "Norm_C_simple_digit_root.tla",
+   "options": [
+    "-labelRoot",
+    "1Step"
+   ],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_simple_digit_root.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_C_simple_invalid_root",
+   "input": "Norm_C_simple_invalid_root.tla",
+   "options": [
+    "-labelRoot",
+    "_Step"
+   ],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_simple_invalid_root.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_C_simple_label",
+   "input": "Norm_C_simple_label.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_simple_label.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_simple_label.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_simple_label_root",
+   "input": "Norm_C_simple_label_root.tla",
+   "options": [
+    "-label",
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_simple_label_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_simple_label_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_simple_report",
+   "input": "Norm_C_simple_report.tla",
+   "options": [
+    "-reportLabels"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_simple_report.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_simple_report.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_simple_root",
+   "input": "Norm_C_simple_root.tla",
+   "options": [
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_simple_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_simple_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_typed_collision_default",
+   "input": "Norm_C_typed_collision_default.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_C_typed_collision_default.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_C_typed_collision_label",
+   "input": "Norm_C_typed_collision_label.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_typed_collision_label.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_typed_collision_label.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_typed_collision_label_root",
+   "input": "Norm_C_typed_collision_label_root.tla",
+   "options": [
+    "-label",
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_typed_collision_label_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_typed_collision_label_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_typed_collision_report",
+   "input": "Norm_C_typed_collision_report.tla",
+   "options": [
+    "-reportLabels"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_typed_collision_report.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_typed_collision_report.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_typed_collision_root",
+   "input": "Norm_C_typed_collision_root.tla",
+   "options": [
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_C_typed_collision_root.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_C_variable_collision_default",
+   "input": "Norm_C_variable_collision_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_variable_collision_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_variable_collision_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_while_default",
+   "input": "Norm_C_while_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_while_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_while_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_while_label",
+   "input": "Norm_C_while_label.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_while_label.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_while_label.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_while_label_root",
+   "input": "Norm_C_while_label_root.tla",
+   "options": [
+    "-label",
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_while_label_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_while_label_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_while_report",
+   "input": "Norm_C_while_report.tla",
+   "options": [
+    "-reportLabels"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_while_report.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_while_report.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_while_root",
+   "input": "Norm_C_while_root.tla",
+   "options": [
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_while_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_while_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_with_default",
+   "input": "Norm_C_with_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_C_with_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_C_with_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_C_with_repeat_default",
+   "input": "Norm_C_with_repeat_default.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_C_with_repeat_default.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_C_with_repeat_label",
+   "input": "Norm_C_with_repeat_label.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_C_with_repeat_label.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_C_with_repeat_label_root",
+   "input": "Norm_C_with_repeat_label_root.tla",
+   "options": [
+    "-label",
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_C_with_repeat_label_root.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_C_with_repeat_report",
+   "input": "Norm_C_with_repeat_report.tla",
+   "options": [
+    "-reportLabels"
+   ],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_C_with_repeat_report.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_C_with_repeat_root",
+   "input": "Norm_C_with_repeat_root.tla",
+   "options": [
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_C_with_repeat_root.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_P_branch_default",
+   "input": "Norm_P_branch_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_branch_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_branch_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_branch_inner_default",
+   "input": "Norm_P_branch_inner_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_branch_inner_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_branch_inner_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_branch_label",
+   "input": "Norm_P_branch_label.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_branch_label.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_branch_label.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_branch_label_root",
+   "input": "Norm_P_branch_label_root.tla",
+   "options": [
+    "-label",
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_branch_label_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_branch_label_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_branch_report",
+   "input": "Norm_P_branch_report.tla",
+   "options": [
+    "-reportLabels"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_branch_report.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_branch_report.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_branch_root",
+   "input": "Norm_P_branch_root.tla",
+   "options": [
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_branch_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_branch_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_default_default",
+   "input": "Norm_P_default_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_default_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_default_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_default_loop_default",
+   "input": "Norm_P_default_loop_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_default_loop_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_default_loop_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_default_name_default",
+   "input": "Norm_P_default_name_default.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_default_name_default.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_P_fair_plus_loop_default",
+   "input": "Norm_P_fair_plus_loop_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_fair_plus_loop_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_fair_plus_loop_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_goto_default",
+   "input": "Norm_P_goto_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_goto_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_goto_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_goto_label",
+   "input": "Norm_P_goto_label.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_goto_label.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_goto_label.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_goto_label_root",
+   "input": "Norm_P_goto_label_root.tla",
+   "options": [
+    "-label",
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_goto_label_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_goto_label_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_goto_report",
+   "input": "Norm_P_goto_report.tla",
+   "options": [
+    "-reportLabels"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_goto_report.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_goto_report.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_goto_root",
+   "input": "Norm_P_goto_root.tla",
+   "options": [
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_goto_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_goto_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_inner_repeat_default",
+   "input": "Norm_P_inner_repeat_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_inner_repeat_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_inner_repeat_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_minus_default",
+   "input": "Norm_P_minus_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_minus_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_minus_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_minus_loop_default",
+   "input": "Norm_P_minus_loop_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_minus_loop_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_minus_loop_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_mixed_default_default",
+   "input": "Norm_P_mixed_default_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_mixed_default_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_mixed_default_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_partial_default",
+   "input": "Norm_P_partial_default.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_P_partial_default.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_P_partial_label",
+   "input": "Norm_P_partial_label.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_partial_label.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_partial_label.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_partial_label_root",
+   "input": "Norm_P_partial_label_root.tla",
+   "options": [
+    "-label",
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_partial_label_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_partial_label_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_partial_report",
+   "input": "Norm_P_partial_report.tla",
+   "options": [
+    "-reportLabels"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_partial_report.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_partial_report.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_partial_root",
+   "input": "Norm_P_partial_root.tla",
+   "options": [
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_P_partial_root.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_P_plus_default",
+   "input": "Norm_P_plus_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_plus_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_plus_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_plus_loop_default",
+   "input": "Norm_P_plus_loop_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_plus_loop_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_plus_loop_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_repeat_default",
+   "input": "Norm_P_repeat_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_repeat_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_repeat_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_repeat_label",
+   "input": "Norm_P_repeat_label.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_repeat_label.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_repeat_label.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_repeat_label_root",
+   "input": "Norm_P_repeat_label_root.tla",
+   "options": [
+    "-label",
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_repeat_label_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_repeat_label_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_repeat_report",
+   "input": "Norm_P_repeat_report.tla",
+   "options": [
+    "-reportLabels"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_repeat_report.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_repeat_report.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_repeat_root",
+   "input": "Norm_P_repeat_root.tla",
+   "options": [
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_repeat_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_repeat_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_simple_default",
+   "input": "Norm_P_simple_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_simple_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_simple_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_simple_digit_root",
+   "input": "Norm_P_simple_digit_root.tla",
+   "options": [
+    "-labelRoot",
+    "1Step"
+   ],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_simple_digit_root.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_P_simple_invalid_root",
+   "input": "Norm_P_simple_invalid_root.tla",
+   "options": [
+    "-labelRoot",
+    "_Step"
+   ],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_simple_invalid_root.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_P_simple_label",
+   "input": "Norm_P_simple_label.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_simple_label.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_simple_label.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_simple_label_root",
+   "input": "Norm_P_simple_label_root.tla",
+   "options": [
+    "-label",
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_simple_label_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_simple_label_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_simple_report",
+   "input": "Norm_P_simple_report.tla",
+   "options": [
+    "-reportLabels"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_simple_report.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_simple_report.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_simple_root",
+   "input": "Norm_P_simple_root.tla",
+   "options": [
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_simple_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_simple_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_typed_collision_default",
+   "input": "Norm_P_typed_collision_default.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_P_typed_collision_default.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_P_typed_collision_label",
+   "input": "Norm_P_typed_collision_label.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_typed_collision_label.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_typed_collision_label.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_typed_collision_label_root",
+   "input": "Norm_P_typed_collision_label_root.tla",
+   "options": [
+    "-label",
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_typed_collision_label_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_typed_collision_label_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_typed_collision_report",
+   "input": "Norm_P_typed_collision_report.tla",
+   "options": [
+    "-reportLabels"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_typed_collision_report.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_typed_collision_report.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_typed_collision_root",
+   "input": "Norm_P_typed_collision_root.tla",
+   "options": [
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_P_typed_collision_root.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_P_variable_collision_default",
+   "input": "Norm_P_variable_collision_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_variable_collision_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_variable_collision_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_while_default",
+   "input": "Norm_P_while_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_while_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_while_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_while_label",
+   "input": "Norm_P_while_label.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_while_label.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_while_label.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_while_label_root",
+   "input": "Norm_P_while_label_root.tla",
+   "options": [
+    "-label",
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_while_label_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_while_label_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_while_report",
+   "input": "Norm_P_while_report.tla",
+   "options": [
+    "-reportLabels"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_while_report.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_while_report.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_while_root",
+   "input": "Norm_P_while_root.tla",
+   "options": [
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_while_root.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_while_root.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_with_default",
+   "input": "Norm_P_with_default.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Norm_P_with_default.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Norm_P_with_default.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Norm_P_with_repeat_default",
+   "input": "Norm_P_with_repeat_default.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_P_with_repeat_default.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_P_with_repeat_label",
+   "input": "Norm_P_with_repeat_label.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_P_with_repeat_label.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_P_with_repeat_label_root",
+   "input": "Norm_P_with_repeat_label_root.tla",
+   "options": [
+    "-label",
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_P_with_repeat_label_root.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_P_with_repeat_report",
+   "input": "Norm_P_with_repeat_report.tla",
+   "options": [
+    "-reportLabels"
+   ],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_P_with_repeat_report.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Norm_P_with_repeat_root",
+   "input": "Norm_P_with_repeat_root.tla",
+   "options": [
+    "-labelRoot",
+    "Step"
+   ],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Norm_P_with_repeat_root.normalized.json"
+    }
+   }
+  }
+ ]
+}
+
+=== 142 interactions/cases/Inter_C_either.tla
+---- MODULE Inter_C_either ----
+EXTENDS Naturals,TLC
+(* --algorithm A { variables x=0,y=0; { either { x:=1; } or { y:=1; }; x:=2; } } *)
+====
+
+=== 167 interactions/cases/Inter_C_elsif.tla
+---- MODULE Inter_C_elsif ----
+EXTENDS Naturals,TLC
+(* --algorithm A { variables x=0,y=0; { if (x=0) { x:=1; } elsif (x=1) { y:=1; } else { skip; }; x:=2; } } *)
+====
+
+=== 117 interactions/cases/Inter_C_group.tla
+---- MODULE Inter_C_group ----
+EXTENDS Naturals,TLC
+(* --algorithm A { variables x=0; { { x:=1; x:=2; }; } } *)
+====
+
+=== 146 interactions/cases/Inter_C_nested_with.tla
+---- MODULE Inter_C_nested_with ----
+EXTENDS Naturals,TLC
+(* --algorithm A { variables x=0; { with (k=1) { with (j=2) { x:=k+j; }; }; } } *)
+====
+
+=== 132 interactions/cases/Inter_C_utf_position.tla
+---- MODULE Inter_C_utf_position ----
+EXTENDS Naturals,TLC
+(* --algorithm A { variables x=0; { \* α🙂
+	 x:=1;
+	x:=2; } } *)
+====
+
+=== 133 interactions/cases/Inter_C_with_after.tla
+---- MODULE Inter_C_with_after ----
+EXTENDS Naturals,TLC
+(* --algorithm A { variables x=0; { with (k=1) { x:=k; }; x:=2; } } *)
+====
+
+=== 144 interactions/cases/Inter_C_with_loop.tla
+---- MODULE Inter_C_with_loop ----
+EXTENDS Naturals,TLC
+(* --algorithm A { variables x=0; { with (k=1) { while (TRUE) { skip; }; }; } } *)
+====
+
+=== 133 interactions/cases/Inter_C_with_prior.tla
+---- MODULE Inter_C_with_prior ----
+EXTENDS Naturals,TLC
+(* --algorithm A { variables x=0; { x:=1; with (k=2) { x:=k; }; } } *)
+====
+
+=== 158 interactions/cases/Inter_P_either.tla
+---- MODULE Inter_P_either ----
+EXTENDS Naturals,TLC
+(* --algorithm A variables x=0,y=0; begin either x:=1; or y:=1; end either; x:=2; end algorithm; *)
+====
+
+=== 181 interactions/cases/Inter_P_elsif.tla
+---- MODULE Inter_P_elsif ----
+EXTENDS Naturals,TLC
+(* --algorithm A variables x=0,y=0; begin if x=0 then x:=1; elsif x=1 then y:=1; else skip; end if; x:=2; end algorithm; *)
+====
+
+=== 125 interactions/cases/Inter_P_group.tla
+---- MODULE Inter_P_group ----
+EXTENDS Naturals,TLC
+(* --algorithm A variables x=0; begin x:=1; x:=2; end algorithm; *)
+====
+
+=== 171 interactions/cases/Inter_P_nested_with.tla
+---- MODULE Inter_P_nested_with ----
+EXTENDS Naturals,TLC
+(* --algorithm A variables x=0; begin with k=1 do with j=2 do x:=k+j; end with; end with; end algorithm; *)
+====
+
+=== 145 interactions/cases/Inter_P_utf_position.tla
+---- MODULE Inter_P_utf_position ----
+EXTENDS Naturals,TLC
+(* --algorithm A variables x=0; begin \* α🙂
+	 x:=1;
+	x:=2; end algorithm; *)
+====
+
+=== 152 interactions/cases/Inter_P_with_after.tla
+---- MODULE Inter_P_with_after ----
+EXTENDS Naturals,TLC
+(* --algorithm A variables x=0; begin with k=1 do x:=k; end with; x:=2; end algorithm; *)
+====
+
+=== 170 interactions/cases/Inter_P_with_loop.tla
+---- MODULE Inter_P_with_loop ----
+EXTENDS Naturals,TLC
+(* --algorithm A variables x=0; begin with k=1 do while TRUE do skip; end while; end with; end algorithm; *)
+====
+
+=== 152 interactions/cases/Inter_P_with_prior.tla
+---- MODULE Inter_P_with_prior ----
+EXTENDS Naturals,TLC
+(* --algorithm A variables x=0; begin x:=1; with k=2 do x:=k; end with; end algorithm; *)
+====
+
+=== 142 interactions/fixtures/Inter_C_either.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 41",
+  "line 3, column 72"
+ ],
+ "default_initialization": false
+}
+
+=== 841 interactions/fixtures/Inter_C_either.translated.tla
+---- MODULE Inter_C_either ----
+EXTENDS Naturals,TLC
+(* --algorithm A { variables x=0,y=0; { either { x:=1; } or { y:=1; }; x:=2; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "61cd6181" /\ chksum(tla) = "da3d4c11")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ \/ /\ x' = 1
+               /\ y' = y
+            \/ /\ y' = 1
+               /\ x' = x
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 interactions/fixtures/Inter_C_group.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 39",
+  "line 3, column 45"
+ ],
+ "default_initialization": false
+}
+
+=== 692 interactions/fixtures/Inter_C_group.translated.tla
+---- MODULE Inter_C_group ----
+EXTENDS Naturals,TLC
+(* --algorithm A { variables x=0; { { x:=1; x:=2; }; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "92294fb" /\ chksum(tla) = "2c2e563f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 interactions/fixtures/Inter_C_nested_with.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 42"
+ ],
+ "default_initialization": false
+}
+
+=== 702 interactions/fixtures/Inter_C_nested_with.translated.tla
+---- MODULE Inter_C_nested_with ----
+EXTENDS Naturals,TLC
+(* --algorithm A { variables x=0; { with (k=1) { with (j=2) { x:=k+j; }; }; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "233b5de6" /\ chksum(tla) = "491e961d")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ LET k == 1 IN
+              LET j == 2 IN
+                x' = k+j
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 141 interactions/fixtures/Inter_C_utf_position.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 4, column 10",
+  "line 5, column 9"
+ ],
+ "default_initialization": false
+}
+
+=== 707 interactions/fixtures/Inter_C_utf_position.translated.tla
+---- MODULE Inter_C_utf_position ----
+EXTENDS Naturals,TLC
+(* --algorithm A { variables x=0; { \* α🙂
+	 x:=1;
+	x:=2; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "92294fb" /\ chksum(tla) = "2c2e563f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 interactions/fixtures/Inter_C_with_after.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 42",
+  "line 3, column 59"
+ ],
+ "default_initialization": false
+}
+
+=== 737 interactions/fixtures/Inter_C_with_after.translated.tla
+---- MODULE Inter_C_with_after ----
+EXTENDS Naturals,TLC
+(* --algorithm A { variables x=0; { with (k=1) { x:=k; }; x:=2; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "47c3c69f" /\ chksum(tla) = "f4e14c11")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ LET k == 1 IN
+              x' = k
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 interactions/fixtures/Inter_P_either.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 43",
+  "line 3, column 77"
+ ],
+ "default_initialization": false
+}
+
+=== 857 interactions/fixtures/Inter_P_either.translated.tla
+---- MODULE Inter_P_either ----
+EXTENDS Naturals,TLC
+(* --algorithm A variables x=0,y=0; begin either x:=1; or y:=1; end either; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "61cd6181" /\ chksum(tla) = "da3d4c11")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ \/ /\ x' = 1
+               /\ y' = y
+            \/ /\ y' = 1
+               /\ x' = x
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 143 interactions/fixtures/Inter_P_elsif.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 43",
+  "line 3, column 101"
+ ],
+ "default_initialization": false
+}
+
+=== 1040 interactions/fixtures/Inter_P_elsif.translated.tla
+---- MODULE Inter_P_elsif ----
+EXTENDS Naturals,TLC
+(* --algorithm A variables x=0,y=0; begin if x=0 then x:=1; elsif x=1 then y:=1; else skip; end if; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "6a3e2fb2" /\ chksum(tla) = "865be933")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x=0
+               THEN /\ x' = 1
+                    /\ y' = y
+               ELSE /\ IF x=1
+                          THEN /\ y' = 1
+                          ELSE /\ TRUE
+                               /\ y' = y
+                    /\ x' = x
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 interactions/fixtures/Inter_P_group.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 39",
+  "line 3, column 45"
+ ],
+ "default_initialization": false
+}
+
+=== 700 interactions/fixtures/Inter_P_group.translated.tla
+---- MODULE Inter_P_group ----
+EXTENDS Naturals,TLC
+(* --algorithm A variables x=0; begin x:=1; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "92294fb" /\ chksum(tla) = "2c2e563f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 108 interactions/fixtures/Inter_P_nested_with.normalized.json
+{
+ "inserted": [
+  "Lbl_1"
+ ],
+ "locations": [
+  "line 3, column 39"
+ ],
+ "default_initialization": false
+}
+
+=== 727 interactions/fixtures/Inter_P_nested_with.translated.tla
+---- MODULE Inter_P_nested_with ----
+EXTENDS Naturals,TLC
+(* --algorithm A variables x=0; begin with k=1 do with j=2 do x:=k+j; end with; end with; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "233b5de6" /\ chksum(tla) = "491e961d")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ LET k == 1 IN
+              LET j == 2 IN
+                x' = k+j
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 141 interactions/fixtures/Inter_P_utf_position.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 4, column 10",
+  "line 5, column 9"
+ ],
+ "default_initialization": false
+}
+
+=== 720 interactions/fixtures/Inter_P_utf_position.translated.tla
+---- MODULE Inter_P_utf_position ----
+EXTENDS Naturals,TLC
+(* --algorithm A variables x=0; begin \* α🙂
+	 x:=1;
+	x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "92294fb" /\ chksum(tla) = "2c2e563f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 142 interactions/fixtures/Inter_P_with_after.normalized.json
+{
+ "inserted": [
+  "Lbl_1",
+  "Lbl_2"
+ ],
+ "locations": [
+  "line 3, column 39",
+  "line 3, column 67"
+ ],
+ "default_initialization": false
+}
+
+=== 756 interactions/fixtures/Inter_P_with_after.translated.tla
+---- MODULE Inter_P_with_after ----
+EXTENDS Naturals,TLC
+(* --algorithm A variables x=0; begin with k=1 do x:=k; end with; x:=2; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "47c3c69f" /\ chksum(tla) = "f4e14c11")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ LET k == 1 IN
+              x' = k
+         /\ pc' = "Lbl_2"
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ x' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1 \/ Lbl_2
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 5797 interactions/fixtures/manifest.json
+{
+ "rows": [
+  {
+   "id": "Inter_C_either",
+   "input": "Inter_C_either.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Inter_C_either.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Inter_C_either.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Inter_C_elsif",
+   "input": "Inter_C_elsif.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Inter_C_elsif.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Inter_C_group",
+   "input": "Inter_C_group.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Inter_C_group.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Inter_C_group.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Inter_C_nested_with",
+   "input": "Inter_C_nested_with.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Inter_C_nested_with.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Inter_C_nested_with.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Inter_C_utf_position",
+   "input": "Inter_C_utf_position.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Inter_C_utf_position.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Inter_C_utf_position.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Inter_C_with_after",
+   "input": "Inter_C_with_after.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Inter_C_with_after.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Inter_C_with_after.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Inter_C_with_loop",
+   "input": "Inter_C_with_loop.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Inter_C_with_loop.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Inter_C_with_prior",
+   "input": "Inter_C_with_prior.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Inter_C_with_prior.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Inter_P_either",
+   "input": "Inter_P_either.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Inter_P_either.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Inter_P_either.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Inter_P_elsif",
+   "input": "Inter_P_elsif.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Inter_P_elsif.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Inter_P_elsif.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Inter_P_group",
+   "input": "Inter_P_group.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Inter_P_group.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Inter_P_group.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Inter_P_nested_with",
+   "input": "Inter_P_nested_with.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Inter_P_nested_with.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Inter_P_nested_with.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Inter_P_utf_position",
+   "input": "Inter_P_utf_position.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Inter_P_utf_position.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Inter_P_utf_position.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Inter_P_with_after",
+   "input": "Inter_P_with_after.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Inter_P_with_after.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Inter_P_with_after.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Inter_P_with_loop",
+   "input": "Inter_P_with_loop.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Inter_P_with_loop.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Inter_P_with_prior",
+   "input": "Inter_P_with_prior.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Inter_P_with_prior.normalized.json"
+    }
+   }
+  }
+ ]
+}
+

@@ -9,12 +9,13 @@ fn measured_original_and_header_ownership_in_both_profiles()
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../dive-pluscal/tests/fixtures/original-ast-ownership");
     let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(root.join("manifest.json"))?)?;
+        serde_json::from_str(&crate::bundle::read_to_string(root.join("manifest.json"))?)?;
     for compat_tlc in [false, true] {
         for id in manifest["controls"].as_array().ok_or("controls")? {
             let id = id.as_str().ok_or("id")?;
-            let row: serde_json::Value =
-                serde_json::from_str(&std::fs::read_to_string(root.join(format!("{id}.json")))?)?;
+            let row: serde_json::Value = serde_json::from_str(&crate::bundle::read_to_string(
+                root.join(format!("{id}.json")),
+            )?)?;
             let source = row["source"].as_str().ok_or("source")?;
             let request = TranslationRequest {
                 compat_tlc,

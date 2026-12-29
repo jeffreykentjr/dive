@@ -183,15 +183,19 @@ def outcome(row, native, left, source):
     return result
 
 
-root = Path(__file__).parent
+root = Path(__file__).resolve().parent
+sys.path.insert(0, str(root.parents[4] / "scripts"))
+from pluscal_fixture_bundles import decode  # noqa: E402
+
+files = decode(root.with_name(root.name + ".bundle").read_bytes())
 native = json.load(sys.stdin)
 counts = Counter()
 controls = {}
 for bundle in ("curated", "edges", "imported"):
-    manifest = json.loads((root / bundle / "manifest.json").read_text())
+    manifest = json.loads(files[f"{bundle}/manifest.json"])
     for row in manifest["rows"]:
-        source = (root / bundle / row["input"]).read_bytes()
-        left = json.loads((root / bundle / row["projection"]).read_text()) if "projection" in row else None
+        source = files[f"{bundle}/{row['input']}"]
+        left = json.loads(files[f"{bundle}/{row['projection']}"]) if "projection" in row else None
         document = native.pop(row["id"])
         result = outcome(row, document, left, source)
         assert result["outcome"] != "disagree", (row["id"], result)

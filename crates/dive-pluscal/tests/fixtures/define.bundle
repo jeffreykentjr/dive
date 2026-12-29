@@ -1,0 +1,6397 @@
+PlusCal test fixtures, packed by scripts/pluscal_fixture_bundles.py
+=== 192 cases/Define_C_case.tla
+---- MODULE Define_C_case ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == CASE a=1 -> 2 [] OTHER -> 0
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 191 cases/Define_C_choose.tla
+---- MODULE Define_C_choose ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == CHOOSE i \in 1..a : TRUE
+ }
+{ L: x := F(2); }
+}
+*)
+====
+
+=== 184 cases/Define_C_comment.tla
+---- MODULE Define_C_comment ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == 1 \* comment
+ G == F+1
+ }
+{ L: x := G; }
+}
+*)
+====
+
+=== 164 cases/Define_C_constant.tla
+---- MODULE Define_C_constant ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == 1
+ }
+{ L: x := F; }
+}
+*)
+====
+
+=== 212 cases/Define_C_constant_process.tla
+---- MODULE Define_C_constant_process ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == 1
+ }
+ process (P \in {1,2})
+ variables z=0;
+ { L: x := F; }
+}
+*)
+====
+
+=== 173 cases/Define_C_duplicate.tla
+---- MODULE Define_C_duplicate ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == 1
+ F == 2
+ }
+{ L: x := F; }
+}
+*)
+====
+
+=== 155 cases/Define_C_empty.tla
+---- MODULE Define_C_empty ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ 
+ }
+{ L: x := 1; }
+}
+*)
+====
+
+=== 167 cases/Define_C_escaped.tla
+---- MODULE Define_C_escaped ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == "a\n"
+ }
+{ L: x := F; }
+}
+*)
+====
+
+=== 177 cases/Define_C_formal_shadow.tla
+---- MODULE Define_C_formal_shadow ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(x) == x+1
+ }
+{ L: x := F(2); }
+}
+*)
+====
+
+=== 225 cases/Define_C_formal_shadow_process.tla
+---- MODULE Define_C_formal_shadow_process ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(x) == x+1
+ }
+ process (P \in {1,2})
+ variables z=0;
+ { L: x := F(2); }
+}
+*)
+====
+
+=== 171 cases/Define_C_forward.tla
+---- MODULE Define_C_forward ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == G
+ G == 1
+ }
+{ L: x := F; }
+}
+*)
+====
+
+=== 187 cases/Define_C_function.tla
+---- MODULE Define_C_function ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == [i \in 1..a |-> i]
+ }
+{ L: x := F(2); }
+}
+*)
+====
+
+=== 181 cases/Define_C_generated_collision.tla
+---- MODULE Define_C_generated_collision ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ Next == TRUE
+ }
+{ L: x := 1; }
+}
+*)
+====
+
+=== 178 cases/Define_C_helper.tla
+---- MODULE Define_C_helper ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == a+1
+ G == F(1)
+ }
+{ L: x := G; }
+}
+*)
+====
+
+=== 163 cases/Define_C_initial.tla
+---- MODULE Define_C_initial ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == 1
+ }
+{ L: x := F; }
+}
+*)
+====
+
+=== 193 cases/Define_C_junction.tla
+---- MODULE Define_C_junction ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == /\ x=0
+     /\ y=0
+ }
+{ L: if (F) { x := 1; }; }
+}
+*)
+====
+
+=== 241 cases/Define_C_junction_process.tla
+---- MODULE Define_C_junction_process ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == /\ x=0
+     /\ y=0
+ }
+ process (P \in {1,2})
+ variables z=0;
+ { L: if (F) { x := 1; }; }
+}
+*)
+====
+
+=== 181 cases/Define_C_let.tla
+---- MODULE Define_C_let ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == LET G == a+1 IN G
+ }
+{ L: x := F(2); }
+}
+*)
+====
+
+=== 166 cases/Define_C_malformed.tla
+---- MODULE Define_C_malformed ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == IF
+ }
+{ L: x := F; }
+}
+*)
+====
+
+=== 194 cases/Define_C_multiline.tla
+---- MODULE Define_C_multiline ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) ==
+  IF a > 0 THEN a ELSE 0
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 193 cases/Define_C_nested_comment.tla
+---- MODULE Define_C_nested_comment ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == (* note (* inner *) *) 1
+ }
+{ L: x := F; }
+}
+*)
+====
+
+=== 168 cases/Define_C_no_definition.tla
+---- MODULE Define_C_no_definition ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ x + 1
+ }
+{ L: x := 1; }
+}
+*)
+====
+
+=== 175 cases/Define_C_parameter.tla
+---- MODULE Define_C_parameter ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == a + 1
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 223 cases/Define_C_parameter_process.tla
+---- MODULE Define_C_parameter_process ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == a + 1
+ }
+ process (P \in {1,2})
+ variables z=0;
+ { L: x := F(1); }
+}
+*)
+====
+
+=== 170 cases/Define_C_pc_collision.tla
+---- MODULE Define_C_pc_collision ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ pc == 1
+ }
+{ L: x := pc; }
+}
+*)
+====
+
+=== 162 cases/Define_C_prime.tla
+---- MODULE Define_C_prime ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == x'
+ }
+{ L: x := F; }
+}
+*)
+====
+
+=== 169 cases/Define_C_process_local.tla
+---- MODULE Define_C_process_local ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == z
+ }
+{ L: x := F; }
+}
+*)
+====
+
+=== 217 cases/Define_C_process_local_process.tla
+---- MODULE Define_C_process_local_process ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == z
+ }
+ process (P \in {1,2})
+ variables z=0;
+ { L: x := F; }
+}
+*)
+====
+
+=== 190 cases/Define_C_quantifier.tla
+---- MODULE Define_C_quantifier ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == \A i \in 1..a : i>0
+ }
+{ L: x := F(2); }
+}
+*)
+====
+
+=== 185 cases/Define_C_record.tla
+---- MODULE Define_C_record ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == [a |-> a, b |-> 1]
+ }
+{ L: x := F(2); }
+}
+*)
+====
+
+=== 195 cases/Define_C_recursive.tla
+---- MODULE Define_C_recursive ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == IF a=0 THEN 0 ELSE F(a-1)
+ }
+{ L: x := F(2); }
+}
+*)
+====
+
+=== 163 cases/Define_C_self.tla
+---- MODULE Define_C_self ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == self
+ }
+{ L: x := F; }
+}
+*)
+====
+
+=== 211 cases/Define_C_self_process.tla
+---- MODULE Define_C_self_process ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == self
+ }
+ process (P \in {1,2})
+ variables z=0;
+ { L: x := F; }
+}
+*)
+====
+
+=== 176 cases/Define_C_sequence.tla
+---- MODULE Define_C_sequence ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == <<a,a>>
+ }
+{ L: x := F(2); }
+}
+*)
+====
+
+=== 169 cases/Define_C_set.tla
+---- MODULE Define_C_set ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == {a,1}
+ }
+{ L: x := F(2); }
+}
+*)
+====
+
+=== 169 cases/Define_C_state.tla
+---- MODULE Define_C_state ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == x
+ }
+{ L: x := 1; y := F; }
+}
+*)
+====
+
+=== 217 cases/Define_C_state_process.tla
+---- MODULE Define_C_state_process ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == x
+ }
+ process (P \in {1,2})
+ variables z=0;
+ { L: x := 1; y := F; }
+}
+*)
+====
+
+=== 168 cases/Define_C_string.tla
+---- MODULE Define_C_string ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == "ASCII"
+ }
+{ L: x := F; }
+}
+*)
+====
+
+=== 171 cases/Define_C_temporal.tla
+---- MODULE Define_C_temporal ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == [] (x=0)
+ }
+{ L: x := F; }
+}
+*)
+====
+
+=== 182 cases/Define_C_two_parameters.tla
+---- MODULE Define_C_two_parameters ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a,b) == a+b
+ }
+{ L: x := F(1,2); }
+}
+*)
+====
+
+=== 169 cases/Define_C_unknown.tla
+---- MODULE Define_C_unknown ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F == Unknown
+ }
+{ L: x := F; }
+}
+*)
+====
+
+=== 174 cases/Define_C_variable_collision.tla
+---- MODULE Define_C_variable_collision ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ x == 1
+ }
+{ L: x := 2; }
+}
+*)
+====
+
+=== 177 cases/Define_C_vars_collision.tla
+---- MODULE Define_C_vars_collision ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ vars == <<x>>
+ }
+{ L: x := 1; }
+}
+*)
+====
+
+=== 190 cases/Define_C_with_shadow.tla
+---- MODULE Define_C_with_shadow ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == a+1
+ }
+{ L: with (F = 2) { x := F; }; }
+}
+*)
+====
+
+=== 213 cases/Define_P_case.tla
+---- MODULE Define_P_case ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == CASE a=1 -> 2 [] OTHER -> 0
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 212 cases/Define_P_choose.tla
+---- MODULE Define_P_choose ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == CHOOSE i \in 1..a : TRUE
+ end define;
+begin L: x := F(2); end algorithm;
+*)
+====
+
+=== 205 cases/Define_P_comment.tla
+---- MODULE Define_P_comment ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == 1 \* comment
+ G == F+1
+ end define;
+begin L: x := G; end algorithm;
+*)
+====
+
+=== 185 cases/Define_P_constant.tla
+---- MODULE Define_P_constant ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == 1
+ end define;
+begin L: x := F; end algorithm;
+*)
+====
+
+=== 244 cases/Define_P_constant_process.tla
+---- MODULE Define_P_constant_process ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == 1
+ end define;
+ process P \in {1,2}
+ variables z=0;
+ begin L: x := F; end process;
+end algorithm;
+*)
+====
+
+=== 194 cases/Define_P_duplicate.tla
+---- MODULE Define_P_duplicate ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == 1
+ F == 2
+ end define;
+begin L: x := F; end algorithm;
+*)
+====
+
+=== 176 cases/Define_P_empty.tla
+---- MODULE Define_P_empty ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ 
+ end define;
+begin L: x := 1; end algorithm;
+*)
+====
+
+=== 188 cases/Define_P_escaped.tla
+---- MODULE Define_P_escaped ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == "a\n"
+ end define;
+begin L: x := F; end algorithm;
+*)
+====
+
+=== 198 cases/Define_P_formal_shadow.tla
+---- MODULE Define_P_formal_shadow ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(x) == x+1
+ end define;
+begin L: x := F(2); end algorithm;
+*)
+====
+
+=== 257 cases/Define_P_formal_shadow_process.tla
+---- MODULE Define_P_formal_shadow_process ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(x) == x+1
+ end define;
+ process P \in {1,2}
+ variables z=0;
+ begin L: x := F(2); end process;
+end algorithm;
+*)
+====
+
+=== 192 cases/Define_P_forward.tla
+---- MODULE Define_P_forward ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == G
+ G == 1
+ end define;
+begin L: x := F; end algorithm;
+*)
+====
+
+=== 208 cases/Define_P_function.tla
+---- MODULE Define_P_function ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == [i \in 1..a |-> i]
+ end define;
+begin L: x := F(2); end algorithm;
+*)
+====
+
+=== 202 cases/Define_P_generated_collision.tla
+---- MODULE Define_P_generated_collision ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ Next == TRUE
+ end define;
+begin L: x := 1; end algorithm;
+*)
+====
+
+=== 199 cases/Define_P_helper.tla
+---- MODULE Define_P_helper ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == a+1
+ G == F(1)
+ end define;
+begin L: x := G; end algorithm;
+*)
+====
+
+=== 184 cases/Define_P_initial.tla
+---- MODULE Define_P_initial ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == 1
+ end define;
+begin L: x := F; end algorithm;
+*)
+====
+
+=== 220 cases/Define_P_junction.tla
+---- MODULE Define_P_junction ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == /\ x=0
+     /\ y=0
+ end define;
+begin L: if F then x := 1; end if; end algorithm;
+*)
+====
+
+=== 279 cases/Define_P_junction_process.tla
+---- MODULE Define_P_junction_process ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == /\ x=0
+     /\ y=0
+ end define;
+ process P \in {1,2}
+ variables z=0;
+ begin L: if F then x := 1; end if; end process;
+end algorithm;
+*)
+====
+
+=== 202 cases/Define_P_let.tla
+---- MODULE Define_P_let ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == LET G == a+1 IN G
+ end define;
+begin L: x := F(2); end algorithm;
+*)
+====
+
+=== 187 cases/Define_P_malformed.tla
+---- MODULE Define_P_malformed ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == IF
+ end define;
+begin L: x := F; end algorithm;
+*)
+====
+
+=== 215 cases/Define_P_multiline.tla
+---- MODULE Define_P_multiline ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) ==
+  IF a > 0 THEN a ELSE 0
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 214 cases/Define_P_nested_comment.tla
+---- MODULE Define_P_nested_comment ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == (* note (* inner *) *) 1
+ end define;
+begin L: x := F; end algorithm;
+*)
+====
+
+=== 189 cases/Define_P_no_definition.tla
+---- MODULE Define_P_no_definition ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ x + 1
+ end define;
+begin L: x := 1; end algorithm;
+*)
+====
+
+=== 196 cases/Define_P_parameter.tla
+---- MODULE Define_P_parameter ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == a + 1
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 255 cases/Define_P_parameter_process.tla
+---- MODULE Define_P_parameter_process ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == a + 1
+ end define;
+ process P \in {1,2}
+ variables z=0;
+ begin L: x := F(1); end process;
+end algorithm;
+*)
+====
+
+=== 191 cases/Define_P_pc_collision.tla
+---- MODULE Define_P_pc_collision ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ pc == 1
+ end define;
+begin L: x := pc; end algorithm;
+*)
+====
+
+=== 183 cases/Define_P_prime.tla
+---- MODULE Define_P_prime ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == x'
+ end define;
+begin L: x := F; end algorithm;
+*)
+====
+
+=== 190 cases/Define_P_process_local.tla
+---- MODULE Define_P_process_local ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == z
+ end define;
+begin L: x := F; end algorithm;
+*)
+====
+
+=== 249 cases/Define_P_process_local_process.tla
+---- MODULE Define_P_process_local_process ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == z
+ end define;
+ process P \in {1,2}
+ variables z=0;
+ begin L: x := F; end process;
+end algorithm;
+*)
+====
+
+=== 211 cases/Define_P_quantifier.tla
+---- MODULE Define_P_quantifier ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == \A i \in 1..a : i>0
+ end define;
+begin L: x := F(2); end algorithm;
+*)
+====
+
+=== 206 cases/Define_P_record.tla
+---- MODULE Define_P_record ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == [a |-> a, b |-> 1]
+ end define;
+begin L: x := F(2); end algorithm;
+*)
+====
+
+=== 216 cases/Define_P_recursive.tla
+---- MODULE Define_P_recursive ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == IF a=0 THEN 0 ELSE F(a-1)
+ end define;
+begin L: x := F(2); end algorithm;
+*)
+====
+
+=== 184 cases/Define_P_self.tla
+---- MODULE Define_P_self ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == self
+ end define;
+begin L: x := F; end algorithm;
+*)
+====
+
+=== 243 cases/Define_P_self_process.tla
+---- MODULE Define_P_self_process ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == self
+ end define;
+ process P \in {1,2}
+ variables z=0;
+ begin L: x := F; end process;
+end algorithm;
+*)
+====
+
+=== 197 cases/Define_P_sequence.tla
+---- MODULE Define_P_sequence ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == <<a,a>>
+ end define;
+begin L: x := F(2); end algorithm;
+*)
+====
+
+=== 190 cases/Define_P_set.tla
+---- MODULE Define_P_set ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == {a,1}
+ end define;
+begin L: x := F(2); end algorithm;
+*)
+====
+
+=== 190 cases/Define_P_state.tla
+---- MODULE Define_P_state ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == x
+ end define;
+begin L: x := 1; y := F; end algorithm;
+*)
+====
+
+=== 249 cases/Define_P_state_process.tla
+---- MODULE Define_P_state_process ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == x
+ end define;
+ process P \in {1,2}
+ variables z=0;
+ begin L: x := 1; y := F; end process;
+end algorithm;
+*)
+====
+
+=== 189 cases/Define_P_string.tla
+---- MODULE Define_P_string ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == "ASCII"
+ end define;
+begin L: x := F; end algorithm;
+*)
+====
+
+=== 192 cases/Define_P_temporal.tla
+---- MODULE Define_P_temporal ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == [] (x=0)
+ end define;
+begin L: x := F; end algorithm;
+*)
+====
+
+=== 203 cases/Define_P_two_parameters.tla
+---- MODULE Define_P_two_parameters ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a,b) == a+b
+ end define;
+begin L: x := F(1,2); end algorithm;
+*)
+====
+
+=== 190 cases/Define_P_unknown.tla
+---- MODULE Define_P_unknown ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F == Unknown
+ end define;
+begin L: x := F; end algorithm;
+*)
+====
+
+=== 195 cases/Define_P_variable_collision.tla
+---- MODULE Define_P_variable_collision ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ x == 1
+ end define;
+begin L: x := 2; end algorithm;
+*)
+====
+
+=== 198 cases/Define_P_vars_collision.tla
+---- MODULE Define_P_vars_collision ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ vars == <<x>>
+ end define;
+begin L: x := 1; end algorithm;
+*)
+====
+
+=== 215 cases/Define_P_with_shadow.tla
+---- MODULE Define_P_with_shadow ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == a+1
+ end define;
+begin L: with F=2 do x := F; end with; end algorithm;
+*)
+====
+
+=== 8401 cases/Echo.tla
+-------------------------------- MODULE Echo --------------------------------
+(***************************************************************************)
+(* The Echo algorithm for constructing a spanning tree in an undirected    *)
+(* graph starting from a single initiator, as a PlusCal algorithm.         *)
+(***************************************************************************)
+EXTENDS Naturals, FiniteSets, Relation, TLC
+
+CONSTANTS Node,      \* set of nodes
+          initiator, \* single initiator, will be the root of the tree
+          R          \* neighborhood relation, represented as a Boolean function over nodes 
+
+ASSUME /\ initiator \in Node
+       /\ R \in [Node \X Node -> BOOLEAN]
+       \* No edge from a node to itself (self-loops).
+       /\ IsIrreflexive(R, Node)
+       \* Undirected graph (there exists an edge from b 
+       \* to a if there exists an edge from a to b).
+       /\ IsSymmetric(R, Node)
+       \* There exists a spanning tree consisting of *all* nodes.
+       \* (no forest of spanning trees). 
+       /\ IsConnected(R, Node)
+
+NoNode == CHOOSE x : x \notin Node
+neighbors(n) == { m \in Node : R[m,n] }
+
+(**
+--algorithm Echo {
+    variable inbox = [n \in Node |-> {}];  \* model communication between nodes
+    define { \* sending and receiving messages
+      \* network obtained from net when p sends message of kind knd to q
+      send(net, p, q, knd) == [net EXCEPT ![q] = @ \cup {[kind |-> knd, sndr |-> p]}]
+      \* network obtained from net when p receives a message
+      receive(net, p, msg) == [net EXCEPT ![p] = @ \ {msg}]
+      \* network obtained from net when p send message of kind knd to all nodes in dest
+      multicast(net, p, dest, knd) ==
+        [m \in Node |-> IF m \in dest THEN net[m] \cup {[kind |-> knd, sndr |-> p]}
+                        ELSE net[m]]
+    }
+
+  process (node \in Node) 
+    variables parent = NoNode,
+              children = {},
+              rcvd = 0,
+              nbrs = neighbors(self);        {
+  n0: if (self = initiator) {
+         \* initiator sends first message to all its neighbors
+         inbox := multicast(inbox, self, nbrs, "m")
+      };
+  n1: while (rcvd < Cardinality(nbrs)) {
+         \* receive some message from a neighbor
+         with (msg \in inbox[self],
+               net = receive(inbox, self, msg)) {
+            rcvd := rcvd+1;
+            if (self # initiator /\ rcvd = 1) {
+               assert(msg.kind = "m");  \* the first received message is always of type "m"
+               \* note the sender as the node's parent and send an "m" message to all remaining neighbors
+               parent := msg.sndr;
+               inbox := multicast(net, self, nbrs \ {msg.sndr}, "m")
+            }
+            else {
+               \* subsequent messages are counted but don't give rise to another message
+               inbox := net
+            };
+            if (msg.kind = "c") { children := children \cup {msg.sndr} }
+         }  \* end with
+      }; \* end while
+  n2: if (self # initiator) {
+         \* when non-initiator has received messages from all neighbors, acknowledge
+         \* child relationship to the parent
+         assert(parent \in nbrs);
+         inbox := send(inbox, self, parent, "c")
+      }
+  } \* end process
+}
+**)
+\* BEGIN TRANSLATION
+VARIABLES inbox, pc
+
+(* define statement *)
+send(net, p, q, knd) == [net EXCEPT ![q] = @ \cup {[kind |-> knd, sndr |-> p]}]
+
+receive(net, p, msg) == [net EXCEPT ![p] = @ \ {msg}]
+
+multicast(net, p, dest, knd) ==
+  [m \in Node |-> IF m \in dest THEN net[m] \cup {[kind |-> knd, sndr |-> p]}
+                  ELSE net[m]]
+
+VARIABLES parent, children, rcvd, nbrs
+
+vars == << inbox, pc, parent, children, rcvd, nbrs >>
+
+ProcSet == (Node)
+
+Init == (* Global variables *)
+        /\ inbox = [n \in Node |-> {}]
+        (* Process node *)
+        /\ parent = [self \in Node |-> NoNode]
+        /\ children = [self \in Node |-> {}]
+        /\ rcvd = [self \in Node |-> 0]
+        /\ nbrs = [self \in Node |-> neighbors(self)]
+        /\ pc = [self \in ProcSet |-> "n0"]
+
+n0(self) == /\ pc[self] = "n0"
+            /\ IF self = initiator
+                  THEN /\ inbox' = multicast(inbox, self, nbrs[self], "m")
+                  ELSE /\ TRUE
+                       /\ inbox' = inbox
+            /\ pc' = [pc EXCEPT ![self] = "n1"]
+            /\ UNCHANGED << parent, children, rcvd, nbrs >>
+
+n1(self) == /\ pc[self] = "n1"
+            /\ IF rcvd[self] < Cardinality(nbrs[self])
+                  THEN /\ \E msg \in inbox[self]:
+                            LET net == receive(inbox, self, msg) IN
+                              /\ rcvd' = [rcvd EXCEPT ![self] = rcvd[self]+1]
+                              /\ IF self # initiator /\ rcvd'[self] = 1
+                                    THEN /\ Assert((msg.kind = "m"), 
+                                                   "Failure of assertion at line 55, column 16.")
+                                         /\ parent' = [parent EXCEPT ![self] = msg.sndr]
+                                         /\ inbox' = multicast(net, self, nbrs[self] \ {msg.sndr}, "m")
+                                    ELSE /\ inbox' = net
+                                         /\ UNCHANGED parent
+                              /\ IF msg.kind = "c"
+                                    THEN /\ children' = [children EXCEPT ![self] = children[self] \cup {msg.sndr}]
+                                    ELSE /\ TRUE
+                                         /\ UNCHANGED children
+                       /\ pc' = [pc EXCEPT ![self] = "n1"]
+                  ELSE /\ pc' = [pc EXCEPT ![self] = "n2"]
+                       /\ UNCHANGED << inbox, parent, children, rcvd >>
+            /\ nbrs' = nbrs
+
+n2(self) == /\ pc[self] = "n2"
+            /\ IF self # initiator
+                  THEN /\ Assert((parent[self] \in nbrs[self]), 
+                                 "Failure of assertion at line 70, column 10.")
+                       /\ inbox' = send(inbox, self, parent[self], "c")
+                  ELSE /\ TRUE
+                       /\ inbox' = inbox
+            /\ pc' = [pc EXCEPT ![self] = "Done"]
+            /\ UNCHANGED << parent, children, rcvd, nbrs >>
+
+node(self) == n0(self) \/ n1(self) \/ n2(self)
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == (\E self \in Node: node(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION
+
+(***************************************************************************)
+(* Correctness properties.                                                 *)
+(***************************************************************************)
+TypeOK ==
+  /\ parent \in [Node -> (Node \cup {NoNode})]
+  /\ children \in [Node -> SUBSET Node]
+  /\ rcvd \in [Node -> Nat]
+  /\ nbrs \in [Node -> SUBSET Node]
+  /\ \A n \in Node : nbrs[n] = neighbors(n) /\ rcvd[n] <= Cardinality(nbrs[n])
+  /\ inbox \in [Node -> SUBSET [kind : {"m","c"}, sndr : Node]]
+  /\ \A n \in Node : \A msg \in inbox[n] : msg.sndr \in nbrs[n]
+
+
+(* The initiator never has a parent *)
+InitiatorNoParent == parent[initiator] = NoNode
+
+(* If a node has a parent, it is a neighbor node *)
+ParentIsNeighbor == \A n \in Node : parent[n] \in neighbors(n) \cup {NoNode}
+
+(* A node n is a child of node m only if m is the parent of n.
+   At the end of the computation, this is "if and only if". *)
+ParentChild == \A m,n \in Node :
+  /\ n \in children[m] => m = parent[n]
+  /\ m = parent[n] /\ pc[m] = "Done" => n \in children[m]
+
+(* Compute the ancestor relation *)
+IsParent == [m,n \in Node |-> n = parent[m]]
+IsAncestor == TransitiveClosure(IsParent, Node)
+
+(* At the end of the computation, the initiator is an ancestor of every other node
+   and the ancestor relation is acyclic.
+   Beware: evaluating this property over any but tiny graphs is costly.
+*)
+AncestorProperties ==
+  (\A n \in Node : pc[n] = "Done")
+  => LET anc == IsAncestor
+     IN  /\ \A n \in Node \ {initiator} : anc[n, initiator]
+         /\ IsIrreflexive(anc, Node)
+
+=============================================================================
+\* Modification History
+\* Last modified Wed Jun 17 09:23:17 PDT 2020 by markus
+\* Last modified Sun Jun 14 17:11:39 CEST 2020 by merz
+\* Created Tue Apr 26 09:42:23 CEST 2016 by merz
+
+=== 5475 cases/FindHighest.tla
+---------------------------- MODULE FindHighest -----------------------------
+(***************************************************************************)
+(* Defines a very simple algorithm that finds the largest value in a       *)
+(* sequence of Natural numbers. This was created as an exercise in finding *)
+(* & proving type invariants, inductive invariants, and correctness.       *)
+(***************************************************************************)
+
+EXTENDS Sequences, Naturals, Integers, TLAPS
+
+(****************************************************************************
+--algorithm Highest {
+  variables
+    f \in Seq(Nat);
+    h = -1;
+    i = 1;
+  define {
+    max(a, b) == IF a >= b THEN a ELSE b
+  } {
+lb: while (i <= Len(f)) {
+      h := max(h, f[i]);
+      i := i + 1;
+    }
+  }
+}
+****************************************************************************)
+\* BEGIN TRANSLATION (chksum(pcal) = "31f24270" /\ chksum(tla) = "819802c6")
+VARIABLES f, h, i, pc
+
+(* define statement *)
+max(a, b) == IF a >= b THEN a ELSE b
+
+
+vars == << f, h, i, pc >>
+
+Init == (* Global variables *)
+        /\ f \in Seq(Nat)
+        /\ h = -1
+        /\ i = 1
+        /\ pc = "lb"
+
+lb == /\ pc = "lb"
+      /\ IF i <= Len(f)
+            THEN /\ h' = max(h, f[i])
+                 /\ i' = i + 1
+                 /\ pc' = "lb"
+            ELSE /\ pc' = "Done"
+                 /\ UNCHANGED << h, i >>
+      /\ f' = f
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == lb
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+
+\* The type invariant; the proof system likes knowing variables are in Nat.
+\* It's a good idea to check these invariants with the model checker before
+\* trying to prove them. To quote Leslie Lamport, it's very difficult to
+\* prove something that isn't true!
+TypeOK ==
+  /\ f \in Seq(Nat)
+  /\ i \in 1..(Len(f) + 1)
+  /\ i \in Nat
+  /\ h \in Nat \cup {-1}
+
+\* It's useful to prove the type invariant first, so it can be used as an
+\* assumption in further proofs to restrict variable values.
+THEOREM TypeInvariantHolds == Spec => []TypeOK
+\* To prove theorems like Spec => []Invariant, you have to:
+\*  1. Prove Invariant holds in the initial state (usually trivial)
+\*  2. Prove Invariant holds when variables are unchanged (usually trivial)
+\*  3. Prove that assuming Invariant is true, a Next step implies Invariant'
+\* The last one (inductive case) is usually quite difficult. It helps to
+\* never forget you have an extremely powerful assumption: that Invariant is
+\* true!
+PROOF
+  \* The base case
+  <1>a. Init => TypeOK
+    BY DEFS Init, TypeOK
+  \* The stuttering case
+  <1>b. TypeOK /\ UNCHANGED vars => TypeOK'
+    BY DEFS TypeOK, vars
+  \* The inductive case; usually requires breaking down Next into disjuncts
+  <1>c. TypeOK /\ Next => TypeOK'
+    <2>a. TypeOK /\ lb => TypeOK'
+      BY DEFS TypeOK, lb, max
+    <2>b. TypeOK /\ Terminating => TypeOK'
+      BY DEFS TypeOK, Terminating, vars
+    <2> QED BY <2>a, <2>b DEF Next
+  <1> QED BY PTL, <1>a, <1>b, <1>c DEF Spec
+
+\* The inductive invariant; writing these is an art. You want an invariant
+\* that can be shown to be true in every state, and if it's true in all
+\* states, it can be shown to imply algorithm correctness as a whole.
+InductiveInvariant ==
+  \A idx \in 1..(i - 1) : f[idx] <= h
+
+THEOREM InductiveInvariantHolds == Spec => []InductiveInvariant
+PROOF
+  <1>a. Init => InductiveInvariant
+    BY DEFS Init, InductiveInvariant
+  <1>b. InductiveInvariant /\ UNCHANGED vars => InductiveInvariant'
+    BY DEFS InductiveInvariant, vars
+  <1>c. InductiveInvariant /\ TypeOK /\ TypeOK' /\ Next => InductiveInvariant'
+    <2>a. InductiveInvariant /\ Terminating => InductiveInvariant'
+      BY DEFS InductiveInvariant, Terminating, vars
+    <2>b. InductiveInvariant /\ TypeOK /\ lb => InductiveInvariant'
+      BY DEFS InductiveInvariant, TypeOK, lb, max
+    <2> QED BY <2>a, <2>b DEF Next
+  \* We need to note we made use of the type invariant theorem here
+  <1> QED BY PTL, <1>a, <1>b, <1>c, TypeInvariantHolds DEF Spec
+
+\* A small sub-theorem that relates our inductive invariant to correctness
+DoneIndexValue == pc = "Done" => i = Len(f) + 1
+
+THEOREM DoneIndexValueThm == Spec => []DoneIndexValue
+PROOF
+  <1>a. Init => DoneIndexValue
+    BY DEF Init, DoneIndexValue
+  <1>b. DoneIndexValue /\ UNCHANGED vars => DoneIndexValue'
+    BY DEFS DoneIndexValue, vars
+  <1>c. DoneIndexValue /\ TypeOK /\ Next => DoneIndexValue'
+    <2>a. DoneIndexValue /\ Terminating => DoneIndexValue'
+      BY DEFS DoneIndexValue, Terminating, vars
+    <2>b. DoneIndexValue /\ TypeOK /\ lb => DoneIndexValue'
+      BY DEFS DoneIndexValue, TypeOK, lb
+    <2> QED BY <2>a, <2>b DEF Next
+  <1> QED BY PTL, <1>a, <1>b, <1>c, TypeInvariantHolds DEF Spec
+
+\* The main event! After the algorithm has terminated, the variable h must
+\* have value greater than or equal to any element of the sequence.
+Correctness ==
+  pc = "Done" =>
+    \A idx \in DOMAIN f : f[idx] <= h
+
+\* Correctness is implied by the preceding invariants.
+THEOREM IsCorrect == Spec => []Correctness
+<1>1. TypeOK /\ InductiveInvariant /\ DoneIndexValue => Correctness
+  BY DEF TypeOK, InductiveInvariant, DoneIndexValue, Correctness
+<1>. QED
+  BY <1>1, TypeInvariantHolds, InductiveInvariantHolds, DoneIndexValueThm, PTL
+
+=============================================================================
+
+
+=== 183 contexts/cases/Context_C_crlf.tla
+---- MODULE Context_C_crlf ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == a + 1
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 177 contexts/cases/Context_C_default_init.tla
+---- MODULE Context_C_default_init ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x, y=0;
+ define {
+ F(a) == a + 1
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 183 contexts/cases/Context_C_fair_marker.tla
+---- MODULE Context_C_fair_marker ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--fair algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == a + 1
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 178 contexts/cases/Context_C_fair_option.tla
+---- MODULE Context_C_fair_option ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == a + 1
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 194 contexts/cases/Context_C_function_definition.tla
+---- MODULE Context_C_function_definition ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F[a \in {1,2}] == a+1
+ }
+{ L: x := F[1]; }
+}
+*)
+====
+
+=== 181 contexts/cases/Context_C_initializer.tla
+---- MODULE Context_C_initializer ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=F(1), y=0;
+ define {
+ F(a) == a + 1
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 177 contexts/cases/Context_C_label_flag.tla
+---- MODULE Context_C_label_flag ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == a + 1
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 176 contexts/cases/Context_C_local.tla
+---- MODULE Context_C_local ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ LOCAL F(a) == a+1
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 194 contexts/cases/Context_C_macro.tla
+---- MODULE Context_C_macro ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == a + 1
+ }
+macro M(a) { x := F(a); };
+{ L: M(1); }
+}
+*)
+====
+
+=== 180 contexts/cases/Context_C_malformed_delim.tla
+---- MODULE Context_C_malformed_delim ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == (1]
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 191 contexts/cases/Context_C_module_instance.tla
+---- MODULE Context_C_module_instance ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ I == INSTANCE Naturals
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 197 contexts/cases/Context_C_multi_helper.tla
+---- MODULE Context_C_multi_helper ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == a + 1
+ G(a) == F(a) + 1
+ }
+{ L: x := G(1); }
+}
+*)
+====
+
+=== 196 contexts/cases/Context_C_mutual_recursion.tla
+---- MODULE Context_C_mutual_recursion ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == G(a)
+ G(a) == F(a)
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 190 contexts/cases/Context_C_no_pc.tla
+---- MODULE Context_C_no_pc ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == a + 1
+ }
+{ L: while (TRUE) { x := F(1); }; }
+}
+*)
+====
+
+=== 178 contexts/cases/Context_C_op_formal.tla
+---- MODULE Context_C_op_formal ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(P(_)) == P(1)
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 217 contexts/cases/Context_C_recursive_decl.tla
+---- MODULE Context_C_recursive_decl ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ RECURSIVE F(_)
+ F(a) == IF a=0 THEN 0 ELSE F(a-1)
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 209 contexts/cases/Context_C_source_options.tla
+---- MODULE Context_C_source_options ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(* PlusCal options (-wf) *)
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == a + 1
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 171 contexts/cases/Context_C_tabs.tla
+---- MODULE Context_C_tabs ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+	F(a) == a + 1
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 180 contexts/cases/Context_C_unclosed_define.tla
+---- MODULE Context_C_unclosed_define ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ F(a) == a + 1
+
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 199 contexts/cases/Context_C_unicode_comment.tla
+---- MODULE Context_C_unicode_comment ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A {
+ variables x=0, y=0;
+ define {
+ (* outside λ *) F(a) == a + 1
+ }
+{ L: x := F(1); }
+}
+*)
+====
+
+=== 203 contexts/cases/Context_P_crlf.tla
+---- MODULE Context_P_crlf ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == a + 1
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 198 contexts/cases/Context_P_default_init.tla
+---- MODULE Context_P_default_init ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x, y=0;
+ define
+ F(a) == a + 1
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 204 contexts/cases/Context_P_fair_marker.tla
+---- MODULE Context_P_fair_marker ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--fair algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == a + 1
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 199 contexts/cases/Context_P_fair_option.tla
+---- MODULE Context_P_fair_option ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == a + 1
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 215 contexts/cases/Context_P_function_definition.tla
+---- MODULE Context_P_function_definition ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F[a \in {1,2}] == a+1
+ end define;
+begin L: x := F[1]; end algorithm;
+*)
+====
+
+=== 202 contexts/cases/Context_P_initializer.tla
+---- MODULE Context_P_initializer ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=F(1), y=0;
+ define
+ F(a) == a + 1
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 198 contexts/cases/Context_P_label_flag.tla
+---- MODULE Context_P_label_flag ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == a + 1
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 197 contexts/cases/Context_P_local.tla
+---- MODULE Context_P_local ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ LOCAL F(a) == a+1
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 227 contexts/cases/Context_P_macro.tla
+---- MODULE Context_P_macro ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == a + 1
+ end define;
+macro M(a) begin x := F(a); end macro;
+begin L: M(1); end algorithm;
+*)
+====
+
+=== 201 contexts/cases/Context_P_malformed_delim.tla
+---- MODULE Context_P_malformed_delim ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == (1]
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 212 contexts/cases/Context_P_module_instance.tla
+---- MODULE Context_P_module_instance ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ I == INSTANCE Naturals
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 218 contexts/cases/Context_P_multi_helper.tla
+---- MODULE Context_P_multi_helper ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == a + 1
+ G(a) == F(a) + 1
+ end define;
+begin L: x := G(1); end algorithm;
+*)
+====
+
+=== 217 contexts/cases/Context_P_mutual_recursion.tla
+---- MODULE Context_P_mutual_recursion ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == G(a)
+ G(a) == F(a)
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 218 contexts/cases/Context_P_no_pc.tla
+---- MODULE Context_P_no_pc ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == a + 1
+ end define;
+begin L: while TRUE do x := F(1); end while; end algorithm;
+*)
+====
+
+=== 199 contexts/cases/Context_P_op_formal.tla
+---- MODULE Context_P_op_formal ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(P(_)) == P(1)
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 238 contexts/cases/Context_P_recursive_decl.tla
+---- MODULE Context_P_recursive_decl ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ RECURSIVE F(_)
+ F(a) == IF a=0 THEN 0 ELSE F(a-1)
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 230 contexts/cases/Context_P_source_options.tla
+---- MODULE Context_P_source_options ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(* PlusCal options (-wf) *)
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == a + 1
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 192 contexts/cases/Context_P_tabs.tla
+---- MODULE Context_P_tabs ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+	F(a) == a + 1
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 192 contexts/cases/Context_P_unclosed_define.tla
+---- MODULE Context_P_unclosed_define ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ F(a) == a + 1
+ 
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 220 contexts/cases/Context_P_unicode_comment.tla
+---- MODULE Context_P_unicode_comment ----
+EXTENDS Naturals, Integers, Sequences, TLC
+(*
+--algorithm A
+ variables x=0, y=0;
+ define
+ (* outside λ *) F(a) == a + 1
+ end define;
+begin L: x := F(1); end algorithm;
+*)
+====
+
+=== 492 contexts/primary/Context_C_crlf.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 507 contexts/primary/Context_C_default_init.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "defaultInitValue" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 492 contexts/primary/Context_C_fair_marker.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 492 contexts/primary/Context_C_fair_option.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 525 contexts/primary/Context_C_function_definition.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>]>>]
+=== 507 contexts/primary/Context_C_initializer.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "F", "(", "1", ")" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 492 contexts/primary/Context_C_label_flag.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 501 contexts/primary/Context_C_local.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 492 contexts/primary/Context_C_macro.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 549 contexts/primary/Context_C_multi_helper.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1"
+, "G", "(", "a", ")", "==", "F", "(", "a", ")", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "G", "(", "1", ")" >>]>>]>>]>>]
+=== 687 contexts/primary/Context_C_no_pc.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "TRUE" >>,
+                           labDo   |-> <<>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]>>]
+=== 512 contexts/primary/Context_C_op_formal.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "P", "(", "_", ")", ")", "==", "P", "(", "1", ")" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 492 contexts/primary/Context_C_source_options.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 492 contexts/primary/Context_C_tabs.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 492 contexts/primary/Context_C_unicode_comment.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 492 contexts/primary/Context_P_crlf.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 507 contexts/primary/Context_P_default_init.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "defaultInitValue" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 492 contexts/primary/Context_P_fair_marker.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 492 contexts/primary/Context_P_fair_option.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 525 contexts/primary/Context_P_function_definition.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>]>>]
+=== 507 contexts/primary/Context_P_initializer.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "F", "(", "1", ")" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 492 contexts/primary/Context_P_label_flag.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 501 contexts/primary/Context_P_local.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 492 contexts/primary/Context_P_macro.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 549 contexts/primary/Context_P_multi_helper.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1"
+, "G", "(", "a", ")", "==", "F", "(", "a", ")", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "G", "(", "1", ")" >>]>>]>>]>>]
+=== 687 contexts/primary/Context_P_no_pc.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "TRUE" >>,
+                           labDo   |-> <<>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]>>]
+=== 512 contexts/primary/Context_P_op_formal.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "P", "(", "_", ")", ")", "==", "P", "(", "1", ")" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 492 contexts/primary/Context_P_source_options.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 492 contexts/primary/Context_P_tabs.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 492 contexts/primary/Context_P_unicode_comment.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 11471 contexts/primary/manifest.json
+{
+ "rows": [
+  {
+   "id": "Context_C_crlf",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92f0e610",
+    "d42d767b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92f0e610"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_C_tabs",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92f0e610",
+    "d42d767b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92f0e610"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_C_unicode_comment",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92f0e610",
+    "d42d767b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92f0e610"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_C_source_options",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92f0e610",
+    "50c24aa1"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92f0e610"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_C_fair_marker",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7c28162a",
+    "50c24aa1"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_C_label_flag",
+   "flags": [
+    "-label"
+   ],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92f0e610",
+    "d42d767b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92f0e610"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_C_fair_option",
+   "flags": [
+    "-wf"
+   ],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92f0e610",
+    "50c24aa1"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92f0e610"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_C_multi_helper",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "94db5f88",
+    "df4bc5f6"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "94db5f88"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_C_mutual_recursion",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3541e2e2",
+    "b135803e"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3541e2e2"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Context_C_op_formal",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "6ebdcd66",
+    "4345c9a5"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "6ebdcd66"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Context_C_recursive_decl",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d458aa30",
+    "13d0363e"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d458aa30"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_C_module_instance",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d85251f4",
+    "66eff5cd"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d85251f4"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Context_C_local",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3447b4",
+    "c5b7c01a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3447b4"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_C_function_definition",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "f102eed1",
+    "d8ad5074"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "f102eed1"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_C_malformed_delim",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "795da128",
+    "2642346b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "795da128"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Context_C_unclosed_define",
+   "flags": [],
+   "primary": {},
+   "reference_errors": true,
+   "translated": false,
+   "header": null,
+   "stages": {}
+  },
+  {
+   "id": "Context_C_macro",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92f0e610",
+    "d42d767b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92f0e610"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_C_no_pc",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "98e1edb4",
+    "11b118c4"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "98e1edb4"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_C_initializer",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "706de5ef",
+    "43e3ba99"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "706de5ef"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_C_default_init",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e20755ea",
+    "34f8fe36"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e20755ea"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_P_crlf",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92f0e610",
+    "d42d767b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92f0e610"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_P_tabs",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92f0e610",
+    "d42d767b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92f0e610"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_P_unicode_comment",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92f0e610",
+    "d42d767b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92f0e610"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_P_source_options",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92f0e610",
+    "50c24aa1"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92f0e610"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_P_fair_marker",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7c28162a",
+    "50c24aa1"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_P_label_flag",
+   "flags": [
+    "-label"
+   ],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92f0e610",
+    "d42d767b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92f0e610"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_P_fair_option",
+   "flags": [
+    "-wf"
+   ],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92f0e610",
+    "50c24aa1"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92f0e610"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_P_multi_helper",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "94db5f88",
+    "df4bc5f6"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "94db5f88"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_P_mutual_recursion",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3541e2e2",
+    "b135803e"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3541e2e2"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Context_P_op_formal",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "6ebdcd66",
+    "4345c9a5"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "6ebdcd66"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Context_P_recursive_decl",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d458aa30",
+    "13d0363e"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d458aa30"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_P_module_instance",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d85251f4",
+    "66eff5cd"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d85251f4"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Context_P_local",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3447b4",
+    "c5b7c01a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3447b4"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_P_function_definition",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "f102eed1",
+    "d8ad5074"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "f102eed1"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_P_malformed_delim",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "795da128",
+    "2642346b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "795da128"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Context_P_unclosed_define",
+   "flags": [],
+   "primary": {},
+   "reference_errors": true,
+   "translated": false,
+   "header": null,
+   "stages": {}
+  },
+  {
+   "id": "Context_P_macro",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92f0e610",
+    "d42d767b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92f0e610"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_P_no_pc",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "98e1edb4",
+    "11b118c4"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "98e1edb4"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_P_initializer",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "706de5ef",
+    "43e3ba99"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "706de5ef"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Context_P_default_init",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e20755ea",
+    "34f8fe36"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e20755ea"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  }
+ ]
+}
+
+=== 8401 corpus/cases/Echo.tla
+-------------------------------- MODULE Echo --------------------------------
+(***************************************************************************)
+(* The Echo algorithm for constructing a spanning tree in an undirected    *)
+(* graph starting from a single initiator, as a PlusCal algorithm.         *)
+(***************************************************************************)
+EXTENDS Naturals, FiniteSets, Relation, TLC
+
+CONSTANTS Node,      \* set of nodes
+          initiator, \* single initiator, will be the root of the tree
+          R          \* neighborhood relation, represented as a Boolean function over nodes 
+
+ASSUME /\ initiator \in Node
+       /\ R \in [Node \X Node -> BOOLEAN]
+       \* No edge from a node to itself (self-loops).
+       /\ IsIrreflexive(R, Node)
+       \* Undirected graph (there exists an edge from b 
+       \* to a if there exists an edge from a to b).
+       /\ IsSymmetric(R, Node)
+       \* There exists a spanning tree consisting of *all* nodes.
+       \* (no forest of spanning trees). 
+       /\ IsConnected(R, Node)
+
+NoNode == CHOOSE x : x \notin Node
+neighbors(n) == { m \in Node : R[m,n] }
+
+(**
+--algorithm Echo {
+    variable inbox = [n \in Node |-> {}];  \* model communication between nodes
+    define { \* sending and receiving messages
+      \* network obtained from net when p sends message of kind knd to q
+      send(net, p, q, knd) == [net EXCEPT ![q] = @ \cup {[kind |-> knd, sndr |-> p]}]
+      \* network obtained from net when p receives a message
+      receive(net, p, msg) == [net EXCEPT ![p] = @ \ {msg}]
+      \* network obtained from net when p send message of kind knd to all nodes in dest
+      multicast(net, p, dest, knd) ==
+        [m \in Node |-> IF m \in dest THEN net[m] \cup {[kind |-> knd, sndr |-> p]}
+                        ELSE net[m]]
+    }
+
+  process (node \in Node) 
+    variables parent = NoNode,
+              children = {},
+              rcvd = 0,
+              nbrs = neighbors(self);        {
+  n0: if (self = initiator) {
+         \* initiator sends first message to all its neighbors
+         inbox := multicast(inbox, self, nbrs, "m")
+      };
+  n1: while (rcvd < Cardinality(nbrs)) {
+         \* receive some message from a neighbor
+         with (msg \in inbox[self],
+               net = receive(inbox, self, msg)) {
+            rcvd := rcvd+1;
+            if (self # initiator /\ rcvd = 1) {
+               assert(msg.kind = "m");  \* the first received message is always of type "m"
+               \* note the sender as the node's parent and send an "m" message to all remaining neighbors
+               parent := msg.sndr;
+               inbox := multicast(net, self, nbrs \ {msg.sndr}, "m")
+            }
+            else {
+               \* subsequent messages are counted but don't give rise to another message
+               inbox := net
+            };
+            if (msg.kind = "c") { children := children \cup {msg.sndr} }
+         }  \* end with
+      }; \* end while
+  n2: if (self # initiator) {
+         \* when non-initiator has received messages from all neighbors, acknowledge
+         \* child relationship to the parent
+         assert(parent \in nbrs);
+         inbox := send(inbox, self, parent, "c")
+      }
+  } \* end process
+}
+**)
+\* BEGIN TRANSLATION
+VARIABLES inbox, pc
+
+(* define statement *)
+send(net, p, q, knd) == [net EXCEPT ![q] = @ \cup {[kind |-> knd, sndr |-> p]}]
+
+receive(net, p, msg) == [net EXCEPT ![p] = @ \ {msg}]
+
+multicast(net, p, dest, knd) ==
+  [m \in Node |-> IF m \in dest THEN net[m] \cup {[kind |-> knd, sndr |-> p]}
+                  ELSE net[m]]
+
+VARIABLES parent, children, rcvd, nbrs
+
+vars == << inbox, pc, parent, children, rcvd, nbrs >>
+
+ProcSet == (Node)
+
+Init == (* Global variables *)
+        /\ inbox = [n \in Node |-> {}]
+        (* Process node *)
+        /\ parent = [self \in Node |-> NoNode]
+        /\ children = [self \in Node |-> {}]
+        /\ rcvd = [self \in Node |-> 0]
+        /\ nbrs = [self \in Node |-> neighbors(self)]
+        /\ pc = [self \in ProcSet |-> "n0"]
+
+n0(self) == /\ pc[self] = "n0"
+            /\ IF self = initiator
+                  THEN /\ inbox' = multicast(inbox, self, nbrs[self], "m")
+                  ELSE /\ TRUE
+                       /\ inbox' = inbox
+            /\ pc' = [pc EXCEPT ![self] = "n1"]
+            /\ UNCHANGED << parent, children, rcvd, nbrs >>
+
+n1(self) == /\ pc[self] = "n1"
+            /\ IF rcvd[self] < Cardinality(nbrs[self])
+                  THEN /\ \E msg \in inbox[self]:
+                            LET net == receive(inbox, self, msg) IN
+                              /\ rcvd' = [rcvd EXCEPT ![self] = rcvd[self]+1]
+                              /\ IF self # initiator /\ rcvd'[self] = 1
+                                    THEN /\ Assert((msg.kind = "m"), 
+                                                   "Failure of assertion at line 55, column 16.")
+                                         /\ parent' = [parent EXCEPT ![self] = msg.sndr]
+                                         /\ inbox' = multicast(net, self, nbrs[self] \ {msg.sndr}, "m")
+                                    ELSE /\ inbox' = net
+                                         /\ UNCHANGED parent
+                              /\ IF msg.kind = "c"
+                                    THEN /\ children' = [children EXCEPT ![self] = children[self] \cup {msg.sndr}]
+                                    ELSE /\ TRUE
+                                         /\ UNCHANGED children
+                       /\ pc' = [pc EXCEPT ![self] = "n1"]
+                  ELSE /\ pc' = [pc EXCEPT ![self] = "n2"]
+                       /\ UNCHANGED << inbox, parent, children, rcvd >>
+            /\ nbrs' = nbrs
+
+n2(self) == /\ pc[self] = "n2"
+            /\ IF self # initiator
+                  THEN /\ Assert((parent[self] \in nbrs[self]), 
+                                 "Failure of assertion at line 70, column 10.")
+                       /\ inbox' = send(inbox, self, parent[self], "c")
+                  ELSE /\ TRUE
+                       /\ inbox' = inbox
+            /\ pc' = [pc EXCEPT ![self] = "Done"]
+            /\ UNCHANGED << parent, children, rcvd, nbrs >>
+
+node(self) == n0(self) \/ n1(self) \/ n2(self)
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == (\E self \in Node: node(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION
+
+(***************************************************************************)
+(* Correctness properties.                                                 *)
+(***************************************************************************)
+TypeOK ==
+  /\ parent \in [Node -> (Node \cup {NoNode})]
+  /\ children \in [Node -> SUBSET Node]
+  /\ rcvd \in [Node -> Nat]
+  /\ nbrs \in [Node -> SUBSET Node]
+  /\ \A n \in Node : nbrs[n] = neighbors(n) /\ rcvd[n] <= Cardinality(nbrs[n])
+  /\ inbox \in [Node -> SUBSET [kind : {"m","c"}, sndr : Node]]
+  /\ \A n \in Node : \A msg \in inbox[n] : msg.sndr \in nbrs[n]
+
+
+(* The initiator never has a parent *)
+InitiatorNoParent == parent[initiator] = NoNode
+
+(* If a node has a parent, it is a neighbor node *)
+ParentIsNeighbor == \A n \in Node : parent[n] \in neighbors(n) \cup {NoNode}
+
+(* A node n is a child of node m only if m is the parent of n.
+   At the end of the computation, this is "if and only if". *)
+ParentChild == \A m,n \in Node :
+  /\ n \in children[m] => m = parent[n]
+  /\ m = parent[n] /\ pc[m] = "Done" => n \in children[m]
+
+(* Compute the ancestor relation *)
+IsParent == [m,n \in Node |-> n = parent[m]]
+IsAncestor == TransitiveClosure(IsParent, Node)
+
+(* At the end of the computation, the initiator is an ancestor of every other node
+   and the ancestor relation is acyclic.
+   Beware: evaluating this property over any but tiny graphs is costly.
+*)
+AncestorProperties ==
+  (\A n \in Node : pc[n] = "Done")
+  => LET anc == IsAncestor
+     IN  /\ \A n \in Node \ {initiator} : anc[n, initiator]
+         /\ IsIrreflexive(anc, Node)
+
+=============================================================================
+\* Modification History
+\* Last modified Wed Jun 17 09:23:17 PDT 2020 by markus
+\* Last modified Sun Jun 14 17:11:39 CEST 2020 by merz
+\* Created Tue Apr 26 09:42:23 CEST 2016 by merz
+
+=== 5475 corpus/cases/FindHighest.tla
+---------------------------- MODULE FindHighest -----------------------------
+(***************************************************************************)
+(* Defines a very simple algorithm that finds the largest value in a       *)
+(* sequence of Natural numbers. This was created as an exercise in finding *)
+(* & proving type invariants, inductive invariants, and correctness.       *)
+(***************************************************************************)
+
+EXTENDS Sequences, Naturals, Integers, TLAPS
+
+(****************************************************************************
+--algorithm Highest {
+  variables
+    f \in Seq(Nat);
+    h = -1;
+    i = 1;
+  define {
+    max(a, b) == IF a >= b THEN a ELSE b
+  } {
+lb: while (i <= Len(f)) {
+      h := max(h, f[i]);
+      i := i + 1;
+    }
+  }
+}
+****************************************************************************)
+\* BEGIN TRANSLATION (chksum(pcal) = "31f24270" /\ chksum(tla) = "819802c6")
+VARIABLES f, h, i, pc
+
+(* define statement *)
+max(a, b) == IF a >= b THEN a ELSE b
+
+
+vars == << f, h, i, pc >>
+
+Init == (* Global variables *)
+        /\ f \in Seq(Nat)
+        /\ h = -1
+        /\ i = 1
+        /\ pc = "lb"
+
+lb == /\ pc = "lb"
+      /\ IF i <= Len(f)
+            THEN /\ h' = max(h, f[i])
+                 /\ i' = i + 1
+                 /\ pc' = "lb"
+            ELSE /\ pc' = "Done"
+                 /\ UNCHANGED << h, i >>
+      /\ f' = f
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == lb
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+
+\* The type invariant; the proof system likes knowing variables are in Nat.
+\* It's a good idea to check these invariants with the model checker before
+\* trying to prove them. To quote Leslie Lamport, it's very difficult to
+\* prove something that isn't true!
+TypeOK ==
+  /\ f \in Seq(Nat)
+  /\ i \in 1..(Len(f) + 1)
+  /\ i \in Nat
+  /\ h \in Nat \cup {-1}
+
+\* It's useful to prove the type invariant first, so it can be used as an
+\* assumption in further proofs to restrict variable values.
+THEOREM TypeInvariantHolds == Spec => []TypeOK
+\* To prove theorems like Spec => []Invariant, you have to:
+\*  1. Prove Invariant holds in the initial state (usually trivial)
+\*  2. Prove Invariant holds when variables are unchanged (usually trivial)
+\*  3. Prove that assuming Invariant is true, a Next step implies Invariant'
+\* The last one (inductive case) is usually quite difficult. It helps to
+\* never forget you have an extremely powerful assumption: that Invariant is
+\* true!
+PROOF
+  \* The base case
+  <1>a. Init => TypeOK
+    BY DEFS Init, TypeOK
+  \* The stuttering case
+  <1>b. TypeOK /\ UNCHANGED vars => TypeOK'
+    BY DEFS TypeOK, vars
+  \* The inductive case; usually requires breaking down Next into disjuncts
+  <1>c. TypeOK /\ Next => TypeOK'
+    <2>a. TypeOK /\ lb => TypeOK'
+      BY DEFS TypeOK, lb, max
+    <2>b. TypeOK /\ Terminating => TypeOK'
+      BY DEFS TypeOK, Terminating, vars
+    <2> QED BY <2>a, <2>b DEF Next
+  <1> QED BY PTL, <1>a, <1>b, <1>c DEF Spec
+
+\* The inductive invariant; writing these is an art. You want an invariant
+\* that can be shown to be true in every state, and if it's true in all
+\* states, it can be shown to imply algorithm correctness as a whole.
+InductiveInvariant ==
+  \A idx \in 1..(i - 1) : f[idx] <= h
+
+THEOREM InductiveInvariantHolds == Spec => []InductiveInvariant
+PROOF
+  <1>a. Init => InductiveInvariant
+    BY DEFS Init, InductiveInvariant
+  <1>b. InductiveInvariant /\ UNCHANGED vars => InductiveInvariant'
+    BY DEFS InductiveInvariant, vars
+  <1>c. InductiveInvariant /\ TypeOK /\ TypeOK' /\ Next => InductiveInvariant'
+    <2>a. InductiveInvariant /\ Terminating => InductiveInvariant'
+      BY DEFS InductiveInvariant, Terminating, vars
+    <2>b. InductiveInvariant /\ TypeOK /\ lb => InductiveInvariant'
+      BY DEFS InductiveInvariant, TypeOK, lb, max
+    <2> QED BY <2>a, <2>b DEF Next
+  \* We need to note we made use of the type invariant theorem here
+  <1> QED BY PTL, <1>a, <1>b, <1>c, TypeInvariantHolds DEF Spec
+
+\* A small sub-theorem that relates our inductive invariant to correctness
+DoneIndexValue == pc = "Done" => i = Len(f) + 1
+
+THEOREM DoneIndexValueThm == Spec => []DoneIndexValue
+PROOF
+  <1>a. Init => DoneIndexValue
+    BY DEF Init, DoneIndexValue
+  <1>b. DoneIndexValue /\ UNCHANGED vars => DoneIndexValue'
+    BY DEFS DoneIndexValue, vars
+  <1>c. DoneIndexValue /\ TypeOK /\ Next => DoneIndexValue'
+    <2>a. DoneIndexValue /\ Terminating => DoneIndexValue'
+      BY DEFS DoneIndexValue, Terminating, vars
+    <2>b. DoneIndexValue /\ TypeOK /\ lb => DoneIndexValue'
+      BY DEFS DoneIndexValue, TypeOK, lb
+    <2> QED BY <2>a, <2>b DEF Next
+  <1> QED BY PTL, <1>a, <1>b, <1>c, TypeInvariantHolds DEF Spec
+
+\* The main event! After the algorithm has terminated, the variable h must
+\* have value greater than or equal to any element of the sequence.
+Correctness ==
+  pc = "Done" =>
+    \A idx \in DOMAIN f : f[idx] <= h
+
+\* Correctness is implied by the preceding invariants.
+THEOREM IsCorrect == Spec => []Correctness
+<1>1. TypeOK /\ InductiveInvariant /\ DoneIndexValue => Correctness
+  BY DEF TypeOK, InductiveInvariant, DoneIndexValue, Correctness
+<1>. QED
+  BY <1>1, TypeInvariantHolds, InductiveInvariantHolds, DoneIndexValueThm, PTL
+
+=============================================================================
+
+
+=== 1129 corpus/primary/FindHighest.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "Highest", 
+ decls  |-> <<[var |-> "f", eqOrIn |-> "\\in", val |-> << "Seq", "(", "Nat", ")" >>], 
+              [var |-> "h", eqOrIn |-> "=", val |-> << "-", "1" >>], 
+              [var |-> "i", eqOrIn |-> "=", val |-> << "1" >>]>>,
+ defs   |-> << "max", "(", "a", ",", "b", ")", "==", "IF", "a", ">=", "b", "THEN", "a", "ELSE", "b" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "lb",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "i", "<=", "Len", "(", "f", ")" >>,
+                           labDo   |-> <<>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "h", sub |-> <<  >>],
+                                                      rhs |-> << "max", "(", "h", ",", "f", "[", "i", "]", ")" >>]>>], 
+                                         [type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "i", sub |-> <<  >>],
+                                                      rhs |-> << "i", "+", "1" >>]>>]>>]>>]>>]
+=== 539 corpus/primary/manifest.json
+{
+ "rows": [
+  {
+   "id": "Echo",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": null,
+   "stages": {
+    "translated": {
+     "crc": "1c76a9eb"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "FindHighest",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "31f24270",
+    "3d0da968"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "31f24270"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  }
+ ]
+}
+
+=== 537 primary/Define_C_case.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "CASE", "a", "=", "1", "->", "2", "[]", "OTHER", "->", "0" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 529 primary/Define_C_choose.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "CHOOSE", "i", "\\in", "1", "..", "a", ":", "TRUE" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]
+=== 479 primary/Define_C_comment.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "1"
+, "G", "==", "F", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "G" >>]>>]>>]>>]
+=== 452 primary/Define_C_constant.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 811 primary/Define_C_constant_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "==", "1" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "F" >>]>>]>>]>>]>>]
+=== 438 primary/Define_C_empty.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 466 primary/Define_C_escaped.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "\"", "a\n", "\"" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 492 primary/Define_C_formal_shadow.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "x", ")", "==", "x", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]
+=== 851 primary/Define_C_formal_shadow_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "(", "x", ")", "==", "x", "+", "1" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]>>]
+=== 469 primary/Define_C_forward.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "G"
+, "G", "==", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 528 primary/Define_C_function.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "[", "i", "\\in", "1", "..", "a", "|->", "i", "]" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]
+=== 509 primary/Define_C_helper.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1"
+, "G", "==", "F", "(", "1", ")" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "G" >>]>>]>>]>>]
+=== 452 primary/Define_C_initial.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 683 primary/Define_C_junction.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "(col5) /\\", "x", "=", "0"
+, "(col4) /\\", "y", "=", "0" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "F" >>,
+                           then |-> <<[type |-> "assignment",
+                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                   rhs |-> << "1" >>]>>]>>,
+                           else |-> <<>>]>>]>>]
+=== 1084 primary/Define_C_junction_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "==", "(col5) /\\", "x", "=", "0"
+, "(col4) /\\", "y", "=", "0" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type    |-> "if", 
+                                         test    |-> << "F" >>,
+                                         then |-> <<[type |-> "assignment",
+                                                     ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                                 rhs |-> << "1" >>]>>]>>,
+                                         else |-> <<>>]>>]>>]>>]
+=== 521 primary/Define_C_let.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "LET", "G", "==", "a", "+", "1", "IN", "G" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]
+=== 525 primary/Define_C_multiline.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "=="
+, "IF", "a", ">", "0", "THEN", "a", "ELSE", "0" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 452 primary/Define_C_nested_comment.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 492 primary/Define_C_parameter.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 851 primary/Define_C_parameter_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]>>]
+=== 452 primary/Define_C_process_local.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "z" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 811 primary/Define_C_process_local_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "==", "z" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "F" >>]>>]>>]>>]>>]
+=== 533 primary/Define_C_quantifier.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "\\A", "i", "\\in", "1", "..", "a", ":", "i", ">", "0" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]
+=== 526 primary/Define_C_record.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "[", "a", "|->", "a", ",", "b", "|->", "1", "]" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]
+=== 455 primary/Define_C_self.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "self" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 814 primary/Define_C_self_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "==", "self" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "F" >>]>>]>>]>>]>>]
+=== 504 primary/Define_C_sequence.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "<<", "a", ",", "a", ">>" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]
+=== 502 primary/Define_C_set.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "{", "a", ",", "1", "}" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]
+=== 643 primary/Define_C_state.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "x" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 1044 primary/Define_C_state_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "==", "x" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "1" >>]>>], 
+                                        [type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F" >>]>>]>>]>>]>>]
+=== 468 primary/Define_C_string.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "\"", "ASCII", "\"" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 512 primary/Define_C_two_parameters.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ",", "b", ")", "==", "a", "+", "b" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ",", "2", ")" >>]>>]>>]>>]
+=== 458 primary/Define_C_unknown.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "Unknown" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 537 primary/Define_P_case.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "CASE", "a", "=", "1", "->", "2", "[]", "OTHER", "->", "0" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 529 primary/Define_P_choose.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "CHOOSE", "i", "\\in", "1", "..", "a", ":", "TRUE" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]
+=== 479 primary/Define_P_comment.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "1"
+, "G", "==", "F", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "G" >>]>>]>>]>>]
+=== 452 primary/Define_P_constant.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 811 primary/Define_P_constant_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "==", "1" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "F" >>]>>]>>]>>]>>]
+=== 438 primary/Define_P_empty.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 466 primary/Define_P_escaped.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "\"", "a\n", "\"" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 492 primary/Define_P_formal_shadow.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "x", ")", "==", "x", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]
+=== 851 primary/Define_P_formal_shadow_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "(", "x", ")", "==", "x", "+", "1" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]>>]
+=== 469 primary/Define_P_forward.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "G"
+, "G", "==", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 528 primary/Define_P_function.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "[", "i", "\\in", "1", "..", "a", "|->", "i", "]" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]
+=== 509 primary/Define_P_helper.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1"
+, "G", "==", "F", "(", "1", ")" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "G" >>]>>]>>]>>]
+=== 452 primary/Define_P_initial.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 683 primary/Define_P_junction.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "(col5) /\\", "x", "=", "0"
+, "(col4) /\\", "y", "=", "0" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "F" >>,
+                           then |-> <<[type |-> "assignment",
+                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                   rhs |-> << "1" >>]>>]>>,
+                           else |-> <<>>]>>]>>]
+=== 1084 primary/Define_P_junction_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "==", "(col5) /\\", "x", "=", "0"
+, "(col4) /\\", "y", "=", "0" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type    |-> "if", 
+                                         test    |-> << "F" >>,
+                                         then |-> <<[type |-> "assignment",
+                                                     ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                                 rhs |-> << "1" >>]>>]>>,
+                                         else |-> <<>>]>>]>>]>>]
+=== 521 primary/Define_P_let.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "LET", "G", "==", "a", "+", "1", "IN", "G" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]
+=== 525 primary/Define_P_multiline.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "=="
+, "IF", "a", ">", "0", "THEN", "a", "ELSE", "0" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 452 primary/Define_P_nested_comment.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 492 primary/Define_P_parameter.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]
+=== 851 primary/Define_P_parameter_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "F", "(", "1", ")" >>]>>]>>]>>]>>]
+=== 452 primary/Define_P_process_local.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "z" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 811 primary/Define_P_process_local_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "==", "z" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "F" >>]>>]>>]>>]>>]
+=== 533 primary/Define_P_quantifier.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "\\A", "i", "\\in", "1", "..", "a", ":", "i", ">", "0" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]
+=== 526 primary/Define_P_record.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "[", "a", "|->", "a", ",", "b", "|->", "1", "]" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]
+=== 455 primary/Define_P_self.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "self" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 814 primary/Define_P_self_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "==", "self" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "F" >>]>>]>>]>>]>>]
+=== 504 primary/Define_P_sequence.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "<<", "a", ",", "a", ">>" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]
+=== 502 primary/Define_P_set.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ")", "==", "{", "a", ",", "1", "}" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "2", ")" >>]>>]>>]>>]
+=== 643 primary/Define_P_state.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "x" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 1044 primary/Define_P_state_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "==", "x" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "1" >>]>>], 
+                                        [type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F" >>]>>]>>]>>]>>]
+=== 468 primary/Define_P_string.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "\"", "ASCII", "\"" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 512 primary/Define_P_two_parameters.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "(", "a", ",", "b", ")", "==", "a", "+", "b" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "1", ",", "2", ")" >>]>>]>>]>>]
+=== 458 primary/Define_P_unknown.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "Unknown" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>]>>]
+=== 1129 primary/FindHighest.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "Highest", 
+ decls  |-> <<[var |-> "f", eqOrIn |-> "\\in", val |-> << "Seq", "(", "Nat", ")" >>], 
+              [var |-> "h", eqOrIn |-> "=", val |-> << "-", "1" >>], 
+              [var |-> "i", eqOrIn |-> "=", val |-> << "1" >>]>>,
+ defs   |-> << "max", "(", "a", ",", "b", ")", "==", "IF", "a", ">=", "b", "THEN", "a", "ELSE", "b" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "lb",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "i", "<=", "Len", "(", "f", ")" >>,
+                           labDo   |-> <<>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "h", sub |-> <<  >>],
+                                                      rhs |-> << "max", "(", "h", ",", "f", "[", "i", "]", ")" >>]>>], 
+                                         [type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "i", sub |-> <<  >>],
+                                                      rhs |-> << "i", "+", "1" >>]>>]>>]>>]>>]
+=== 25990 primary/manifest.json
+{
+ "rows": [
+  {
+   "id": "Define_C_constant",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "4f4bc0bb",
+    "358d95b2"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "4f4bc0bb"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_constant_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "a7fb8be9",
+    "c22268eb"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "a7fb8be9"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_state",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "867ec86a",
+    "144086fc"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "867ec86a"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_state_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e6ed1761",
+    "32516c14"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e6ed1761"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_parameter",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92f0e610",
+    "d42d767b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92f0e610"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_parameter_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "54fc38e3",
+    "a7b61611"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "54fc38e3"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_two_parameters",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "1ae2fe22",
+    "ddae6c4f"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "1ae2fe22"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_helper",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "686635aa",
+    "3cc6c8d3"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "686635aa"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_forward",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "c341eab4",
+    "5e0cb6e7"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "c341eab4"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_multiline",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d60612d",
+    "1b539799"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d60612d"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_junction",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "321782c3",
+    "d5fd5d28"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "321782c3"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_junction_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5599dde8",
+    "fbddacd8"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5599dde8"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_record",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3ceb0c05",
+    "9f8a55d1"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3ceb0c05"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_function",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "642eefc5",
+    "e0f123c2"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "642eefc5"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_quantifier",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d7d87ba",
+    "bf730131"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d7d87ba"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_choose",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e499b188",
+    "f0f7e85a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e499b188"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_let",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9bb8f3e4",
+    "3db95315"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9bb8f3e4"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_sequence",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d9a1e2c7",
+    "bff3aea"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d9a1e2c7"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_set",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "719c997a",
+    "71356b93"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "719c997a"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_empty",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "72239d83",
+    "49114856"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "72239d83"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_comment",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "f2ad2864",
+    "e2559993"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "f2ad2864"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_nested_comment",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "4f4bc0bb",
+    "ef3950d4"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "4f4bc0bb"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_unknown",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "35578790",
+    "892618d0"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "35578790"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_duplicate",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "73d2cc72",
+    "aa529070"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "73d2cc72"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_variable_collision",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "6cf10202",
+    "cc91fba0"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "6cf10202"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_generated_collision",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "1f985348",
+    "1c58e826"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "1f985348"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_pc_collision",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "1ed746ee",
+    "7bee6462"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "1ed746ee"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_vars_collision",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "2f334c10",
+    "fa79010a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "2f334c10"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_initial",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "4f4bc0bb",
+    "358d95b2"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "4f4bc0bb"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_prime",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9b65a5f4",
+    "4a7c824d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9b65a5f4"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_temporal",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "da2dd3ed",
+    "eeaf97dc"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "da2dd3ed"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_recursive",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9321f997",
+    "959ca906"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9321f997"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_self",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "86b0ca62",
+    "db291e74"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "86b0ca62"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_self_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "c5271e74",
+    "42cc88b4"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "c5271e74"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_with_shadow",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "1b8df56c",
+    "afef5ea7"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "1b8df56c"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_formal_shadow",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5ce620c0",
+    "74a95f8d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5ce620c0"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_formal_shadow_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9174279",
+    "aafec27b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9174279"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_process_local",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "6aaf28c4",
+    "6e655f70"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "6aaf28c4"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_process_local_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "bd7b720",
+    "cf27d49d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "bd7b720"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_malformed",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "52374d3b",
+    "4c96b642"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "52374d3b"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_no_definition",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3723740f",
+    "8644c639"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3723740f"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_C_string",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "52ddcc2b",
+    "765b92b7"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "52ddcc2b"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_escaped",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "63f78299",
+    "bf5fbd32"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "63f78299"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_C_case",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "66c01a25",
+    "3c420ed9"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "66c01a25"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_constant",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "4f4bc0bb",
+    "358d95b2"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "4f4bc0bb"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_constant_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "a7fb8be9",
+    "c22268eb"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "a7fb8be9"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_state",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "867ec86a",
+    "144086fc"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "867ec86a"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_state_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e6ed1761",
+    "32516c14"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e6ed1761"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_parameter",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92f0e610",
+    "d42d767b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92f0e610"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_parameter_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "54fc38e3",
+    "a7b61611"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "54fc38e3"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_two_parameters",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "1ae2fe22",
+    "ddae6c4f"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "1ae2fe22"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_helper",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "686635aa",
+    "3cc6c8d3"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "686635aa"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_forward",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "c341eab4",
+    "5e0cb6e7"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "c341eab4"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_multiline",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d60612d",
+    "1b539799"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d60612d"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_junction",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "321782c3",
+    "d5fd5d28"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "321782c3"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_junction_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5599dde8",
+    "fbddacd8"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5599dde8"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_record",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3ceb0c05",
+    "9f8a55d1"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3ceb0c05"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_function",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "642eefc5",
+    "e0f123c2"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "642eefc5"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_quantifier",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d7d87ba",
+    "bf730131"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d7d87ba"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_choose",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e499b188",
+    "f0f7e85a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e499b188"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_let",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9bb8f3e4",
+    "3db95315"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9bb8f3e4"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_sequence",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d9a1e2c7",
+    "bff3aea"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d9a1e2c7"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_set",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "719c997a",
+    "71356b93"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "719c997a"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_empty",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "72239d83",
+    "49114856"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "72239d83"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_comment",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "f2ad2864",
+    "e2559993"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "f2ad2864"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_nested_comment",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "4f4bc0bb",
+    "ef3950d4"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "4f4bc0bb"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_unknown",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "35578790",
+    "892618d0"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "35578790"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_duplicate",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "73d2cc72",
+    "aa529070"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "73d2cc72"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_variable_collision",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "6cf10202",
+    "cc91fba0"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "6cf10202"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_generated_collision",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "1f985348",
+    "1c58e826"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "1f985348"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_pc_collision",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "1ed746ee",
+    "7bee6462"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "1ed746ee"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_vars_collision",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "2f334c10",
+    "fa79010a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "2f334c10"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_initial",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "4f4bc0bb",
+    "358d95b2"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "4f4bc0bb"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_prime",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9b65a5f4",
+    "4a7c824d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9b65a5f4"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_temporal",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "da2dd3ed",
+    "eeaf97dc"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "da2dd3ed"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_recursive",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9321f997",
+    "959ca906"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9321f997"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_self",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "86b0ca62",
+    "db291e74"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "86b0ca62"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_self_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "c5271e74",
+    "42cc88b4"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "c5271e74"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_with_shadow",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "1b8df56c",
+    "afef5ea7"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "1b8df56c"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_formal_shadow",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5ce620c0",
+    "74a95f8d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5ce620c0"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_formal_shadow_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9174279",
+    "aafec27b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9174279"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_process_local",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "6aaf28c4",
+    "6e655f70"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "6aaf28c4"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_process_local_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "bd7b720",
+    "cf27d49d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "bd7b720"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_malformed",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "52374d3b",
+    "4c96b642"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "52374d3b"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_no_definition",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3723740f",
+    "8644c639"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3723740f"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Define_P_string",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "52ddcc2b",
+    "765b92b7"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "52ddcc2b"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_escaped",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "63f78299",
+    "bf5fbd32"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "63f78299"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Define_P_case",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "66c01a25",
+    "3c420ed9"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "66c01a25"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Echo",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": null,
+   "stages": {
+    "translated": {
+     "crc": "1c76a9eb"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "FindHighest",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "31f24270",
+    "3d0da968"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "31f24270"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  }
+ ]
+}
+
+=== 148 promoted/cases/DefineBlockApiRewrite.tla
+---- MODULE R ----
+EXTENDS Integers
+(* --algorithm A variable x=0; define F == 1 end define; begin L:x:=1; E:skip; end algorithm; *)
+\* footer
+====
+
+=== 155 promoted/cases/DefineBlockRewrite.tla
+---- MODULE R ----
+EXTENDS Integers
+(* --algorithm A variable x=0; define F == 1 end define; begin L:x:=1; end algorithm; *) \* tail
+\* footer λ🙂
+====
+
+=== 152 promoted/cases/P_define.tla
+---- MODULE P_define ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; define Z==1 end define;
+begin L:x:=Z; end algorithm; *)
+====
+
+=== 162 promoted/cases/P_fair_define.tla
+---- MODULE P_fair_define ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; define Z==1 end define;
+begin L:x:=Z; end algorithm; *)
+====
+
+=== 465 promoted/primary/DefineBlockApiRewrite.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 387 promoted/primary/DefineBlockRewrite.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "==", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 659 promoted/primary/DefineBlockRewrite.translated.tla
+---- MODULE R ----
+EXTENDS Integers
+(* --algorithm A variable x=0; define F == 1 end define; begin L:x:=1; end algorithm; *) \* tail
+\* BEGIN TRANSLATION (chksum(pcal) = "2b2547fe" /\ chksum(tla) = "1752912d")
+VARIABLES pc, x
+
+(* define statement *)
+F == 1
+
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+\* footer λ🙂
+====
+
+=== 387 promoted/primary/P_define.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "Z", "==", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "Z" >>]>>]>>]>>]
+=== 387 promoted/primary/P_fair_define.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "Z", "==", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "Z" >>]>>]>>]>>]
+=== 1157 promoted/primary/manifest.json
+{
+ "rows": [
+  {
+   "id": "P_define",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "dc306b0a",
+    "7331a303"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "dc306b0a"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "P_fair_define",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7c28162a",
+    "2e6ccc91"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "DefineBlockRewrite",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "2b2547fe",
+    "1752912d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "2b2547fe"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "DefineBlockApiRewrite",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "c3b157cb",
+    "e3faf4f0"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "c3b157cb"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  }
+ ]
+}
+

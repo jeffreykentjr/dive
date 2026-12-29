@@ -1,0 +1,6524 @@
+PlusCal test fixtures, packed by scripts/pluscal_fixture_bundles.py
+=== 183 cases/Procedure_C_arity_high.tla
+---- MODULE Procedure_C_arity_high ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: return;
+};
+{
+L: call Put(1,2); E: skip;
+}
+} *)
+====
+
+=== 179 cases/Procedure_C_arity_low.tla
+---- MODULE Procedure_C_arity_low ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: return;
+};
+{
+L: call Put(); E: skip;
+}
+} *)
+====
+
+=== 172 cases/Procedure_C_auto.tla
+---- MODULE Procedure_C_auto ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+x:=a; return;
+};
+{
+call Put(2); skip;
+}
+} *)
+====
+
+=== 206 cases/Procedure_C_branch.tla
+---- MODULE Procedure_C_branch ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: if(a>0){ x:=a; }else{x:=1;}; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 204 cases/Procedure_C_call_follows_assign.tla
+---- MODULE Procedure_C_call_follows_assign ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a; return;
+};
+{
+L: x:=1; call Put(x+1); E: skip;
+}
+} *)
+====
+
+=== 194 cases/Procedure_C_call_goto.tla
+---- MODULE Procedure_C_call_goto ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a; return;
+};
+{
+L: call Put(2); goto E; E: skip;
+}
+} *)
+====
+
+=== 202 cases/Procedure_C_call_missing_follow_label.tla
+---- MODULE Procedure_C_call_missing_follow_label ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: return;
+};
+{
+L: call Put(2); x:=4; E: skip;
+}
+} *)
+====
+
+=== 183 cases/Procedure_C_call_to_done.tla
+---- MODULE Procedure_C_call_to_done ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a; R: return;
+};
+{
+L: call Put(2);
+}
+} *)
+====
+
+=== 181 cases/Procedure_C_cross_goto.tla
+---- MODULE Procedure_C_cross_goto ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: goto E;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 204 cases/Procedure_C_default_local.tla
+---- MODULE Procedure_C_default_local ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+variable b;
+{
+P: x:=a; R: return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 191 cases/Procedure_C_default_param.tla
+---- MODULE Procedure_C_default_param ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a)
+
+{
+P: x:=a; R: return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 198 cases/Procedure_C_duplicate_param.tla
+---- MODULE Procedure_C_duplicate_param ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0,a=1)
+
+{
+P: x:=a; return;
+};
+{
+L: call Put(2,3); E: skip;
+}
+} *)
+====
+
+=== 201 cases/Procedure_C_either.tla
+---- MODULE Procedure_C_either ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: either{x:=a;}or{x:=1;}; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 199 cases/Procedure_C_global_param_collision.tla
+---- MODULE Procedure_C_global_param_collision ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(x=0)
+
+{
+P: x:=1; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 184 cases/Procedure_C_implicit_return.tla
+---- MODULE Procedure_C_implicit_return ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 204 cases/Procedure_C_initial_expr.tla
+---- MODULE Procedure_C_initial_expr ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=4)
+variable b=a+1;
+{
+P: x:=b; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 200 cases/Procedure_C_local.tla
+---- MODULE Procedure_C_local ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+variable b=1;
+{
+P: x:=a+b; R: return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 211 cases/Procedure_C_local_from_param.tla
+---- MODULE Procedure_C_local_from_param ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+variable b=a+1;
+{
+P: x:=b; R: return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 205 cases/Procedure_C_local_read_main.tla
+---- MODULE Procedure_C_local_read_main ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+variable b=1;
+{
+P: x:=a; return;
+};
+{
+L: call Put(2); E: x:=b;
+}
+} *)
+====
+
+=== 210 cases/Procedure_C_local_update.tla
+---- MODULE Procedure_C_local_update ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+variable b=1;
+{
+P: b:=a+1; x:=b; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 207 cases/Procedure_C_loop.tla
+---- MODULE Procedure_C_loop ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: while(a<3){ a:=a+1; }; R: x:=a; return;
+};
+{
+L: call Put(0); E: skip;
+}
+} *)
+====
+
+=== 185 cases/Procedure_C_no_params.tla
+---- MODULE Procedure_C_no_params ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put()
+
+{
+P: x:=1; R: return;
+};
+{
+L: call Put(); E: skip;
+}
+} *)
+====
+
+=== 197 cases/Procedure_C_operator_names.tla
+---- MODULE Procedure_C_operator_names ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(Next=0)
+
+{
+P: x:=Next; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 208 cases/Procedure_C_parallel.tla
+---- MODULE Procedure_C_parallel ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0,b=1)
+
+{
+P: a:=b || b:=a; R: x:=a; return;
+};
+{
+L: call Put(2,3); E: skip;
+}
+} *)
+====
+
+=== 211 cases/Procedure_C_param_local_collision.tla
+---- MODULE Procedure_C_param_local_collision ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+variable a=1;
+{
+P: x:=a; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 192 cases/Procedure_C_param_read_main.tla
+---- MODULE Procedure_C_param_read_main ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a; return;
+};
+{
+L: call Put(2); E: x:=a;
+}
+} *)
+====
+
+=== 199 cases/Procedure_C_proc_label_collision.tla
+---- MODULE Procedure_C_proc_label_collision ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+Put: x:=a; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 196 cases/Procedure_C_recursive.tla
+---- MODULE Procedure_C_recursive ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: call Put(a); R: return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 202 cases/Procedure_C_repeat.tla
+---- MODULE Procedure_C_repeat ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a; R: return;
+};
+{
+L: call Put(2); E: call Put(3); F: skip;
+}
+} *)
+====
+
+=== 183 cases/Procedure_C_reserved_pc.tla
+---- MODULE Procedure_C_reserved_pc ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(pc=0)
+
+{
+P: return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 189 cases/Procedure_C_reserved_stack.tla
+---- MODULE Procedure_C_reserved_stack ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(stack=0)
+
+{
+P: return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 177 cases/Procedure_C_return_main.tla
+---- MODULE Procedure_C_return_main ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: return;
+};
+{
+L: return; E: skip;
+}
+} *)
+====
+
+=== 182 cases/Procedure_C_return_only.tla
+---- MODULE Procedure_C_return_only ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 194 cases/Procedure_C_return_same_label.tla
+---- MODULE Procedure_C_return_same_label ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 186 cases/Procedure_C_simple.tla
+---- MODULE Procedure_C_simple ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a; R: return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 202 cases/Procedure_C_source_assert.tla
+---- MODULE Procedure_C_source_assert ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: assert a>0; x:=a; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 198 cases/Procedure_C_tail_recursive.tla
+---- MODULE Procedure_C_tail_recursive ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: call Put(a); return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 198 cases/Procedure_C_two_params.tla
+---- MODULE Procedure_C_two_params ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0,b=1)
+
+{
+P: x:=a+b; R: return;
+};
+{
+L: call Put(2,3); E: skip;
+}
+} *)
+====
+
+=== 182 cases/Procedure_C_unknown.tla
+---- MODULE Procedure_C_unknown ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: return;
+};
+{
+L: call Missing(2); E: skip;
+}
+} *)
+====
+
+=== 167 cases/Procedure_C_unused.tla
+---- MODULE Procedure_C_unused ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a; return;
+};
+{
+L: skip;
+}
+} *)
+====
+
+=== 181 cases/Procedure_C_unused_invalid.tla
+---- MODULE Procedure_C_unused_invalid ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=Missing; return;
+};
+{
+L: skip;
+}
+} *)
+====
+
+=== 197 cases/Procedure_C_with.tla
+---- MODULE Procedure_C_with ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: with(b=a+1){ x:=b; }; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+====
+
+=== 212 cases/Procedure_P_arity_high.tla
+---- MODULE Procedure_P_arity_high ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: return;
+end procedure;
+begin
+L: call Put(1,2); E: skip;
+end algorithm; *)
+====
+
+=== 208 cases/Procedure_P_arity_low.tla
+---- MODULE Procedure_P_arity_low ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: return;
+end procedure;
+begin
+L: call Put(); E: skip;
+end algorithm; *)
+====
+
+=== 201 cases/Procedure_P_auto.tla
+---- MODULE Procedure_P_auto ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+x:=a; return;
+end procedure;
+begin
+call Put(2); skip;
+end algorithm; *)
+====
+
+=== 243 cases/Procedure_P_branch.tla
+---- MODULE Procedure_P_branch ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: if a>0 then x:=a; else x:=1; end if; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 233 cases/Procedure_P_call_follows_assign.tla
+---- MODULE Procedure_P_call_follows_assign ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; return;
+end procedure;
+begin
+L: x:=1; call Put(x+1); E: skip;
+end algorithm; *)
+====
+
+=== 223 cases/Procedure_P_call_goto.tla
+---- MODULE Procedure_P_call_goto ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; return;
+end procedure;
+begin
+L: call Put(2); goto E; E: skip;
+end algorithm; *)
+====
+
+=== 231 cases/Procedure_P_call_missing_follow_label.tla
+---- MODULE Procedure_P_call_missing_follow_label ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: return;
+end procedure;
+begin
+L: call Put(2); x:=4; E: skip;
+end algorithm; *)
+====
+
+=== 212 cases/Procedure_P_call_to_done.tla
+---- MODULE Procedure_P_call_to_done ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; R: return;
+end procedure;
+begin
+L: call Put(2);
+end algorithm; *)
+====
+
+=== 210 cases/Procedure_P_cross_goto.tla
+---- MODULE Procedure_P_cross_goto ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: goto E;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 233 cases/Procedure_P_default_local.tla
+---- MODULE Procedure_P_default_local ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+variable b;
+begin
+P: x:=a; R: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 220 cases/Procedure_P_default_param.tla
+---- MODULE Procedure_P_default_param ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a)
+
+begin
+P: x:=a; R: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 227 cases/Procedure_P_duplicate_param.tla
+---- MODULE Procedure_P_duplicate_param ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0,a=1)
+
+begin
+P: x:=a; return;
+end procedure;
+begin
+L: call Put(2,3); E: skip;
+end algorithm; *)
+====
+
+=== 240 cases/Procedure_P_either.tla
+---- MODULE Procedure_P_either ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: either x:=a; or x:=1; end either; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 228 cases/Procedure_P_global_param_collision.tla
+---- MODULE Procedure_P_global_param_collision ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(x=0)
+
+begin
+P: x:=1; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 213 cases/Procedure_P_implicit_return.tla
+---- MODULE Procedure_P_implicit_return ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 233 cases/Procedure_P_initial_expr.tla
+---- MODULE Procedure_P_initial_expr ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=4)
+variable b=a+1;
+begin
+P: x:=b; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 229 cases/Procedure_P_local.tla
+---- MODULE Procedure_P_local ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+variable b=1;
+begin
+P: x:=a+b; R: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 240 cases/Procedure_P_local_from_param.tla
+---- MODULE Procedure_P_local_from_param ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+variable b=a+1;
+begin
+P: x:=b; R: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 234 cases/Procedure_P_local_read_main.tla
+---- MODULE Procedure_P_local_read_main ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+variable b=1;
+begin
+P: x:=a; return;
+end procedure;
+begin
+L: call Put(2); E: x:=b;
+end algorithm; *)
+====
+
+=== 239 cases/Procedure_P_local_update.tla
+---- MODULE Procedure_P_local_update ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+variable b=1;
+begin
+P: b:=a+1; x:=b; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 245 cases/Procedure_P_loop.tla
+---- MODULE Procedure_P_loop ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: while a<3 do a:=a+1; end while; R: x:=a; return;
+end procedure;
+begin
+L: call Put(0); E: skip;
+end algorithm; *)
+====
+
+=== 214 cases/Procedure_P_no_params.tla
+---- MODULE Procedure_P_no_params ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put()
+
+begin
+P: x:=1; R: return;
+end procedure;
+begin
+L: call Put(); E: skip;
+end algorithm; *)
+====
+
+=== 226 cases/Procedure_P_operator_names.tla
+---- MODULE Procedure_P_operator_names ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(Next=0)
+
+begin
+P: x:=Next; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 237 cases/Procedure_P_parallel.tla
+---- MODULE Procedure_P_parallel ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0,b=1)
+
+begin
+P: a:=b || b:=a; R: x:=a; return;
+end procedure;
+begin
+L: call Put(2,3); E: skip;
+end algorithm; *)
+====
+
+=== 240 cases/Procedure_P_param_local_collision.tla
+---- MODULE Procedure_P_param_local_collision ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+variable a=1;
+begin
+P: x:=a; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 221 cases/Procedure_P_param_read_main.tla
+---- MODULE Procedure_P_param_read_main ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; return;
+end procedure;
+begin
+L: call Put(2); E: x:=a;
+end algorithm; *)
+====
+
+=== 228 cases/Procedure_P_proc_label_collision.tla
+---- MODULE Procedure_P_proc_label_collision ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+Put: x:=a; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 225 cases/Procedure_P_recursive.tla
+---- MODULE Procedure_P_recursive ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: call Put(a); R: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 231 cases/Procedure_P_repeat.tla
+---- MODULE Procedure_P_repeat ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; R: return;
+end procedure;
+begin
+L: call Put(2); E: call Put(3); F: skip;
+end algorithm; *)
+====
+
+=== 212 cases/Procedure_P_reserved_pc.tla
+---- MODULE Procedure_P_reserved_pc ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(pc=0)
+
+begin
+P: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 218 cases/Procedure_P_reserved_stack.tla
+---- MODULE Procedure_P_reserved_stack ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(stack=0)
+
+begin
+P: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 206 cases/Procedure_P_return_main.tla
+---- MODULE Procedure_P_return_main ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: return;
+end procedure;
+begin
+L: return; E: skip;
+end algorithm; *)
+====
+
+=== 211 cases/Procedure_P_return_only.tla
+---- MODULE Procedure_P_return_only ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 223 cases/Procedure_P_return_same_label.tla
+---- MODULE Procedure_P_return_same_label ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 215 cases/Procedure_P_simple.tla
+---- MODULE Procedure_P_simple ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; R: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 231 cases/Procedure_P_source_assert.tla
+---- MODULE Procedure_P_source_assert ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: assert a>0; x:=a; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 227 cases/Procedure_P_tail_recursive.tla
+---- MODULE Procedure_P_tail_recursive ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: call Put(a); return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 227 cases/Procedure_P_two_params.tla
+---- MODULE Procedure_P_two_params ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0,b=1)
+
+begin
+P: x:=a+b; R: return;
+end procedure;
+begin
+L: call Put(2,3); E: skip;
+end algorithm; *)
+====
+
+=== 211 cases/Procedure_P_unknown.tla
+---- MODULE Procedure_P_unknown ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: return;
+end procedure;
+begin
+L: call Missing(2); E: skip;
+end algorithm; *)
+====
+
+=== 196 cases/Procedure_P_unused.tla
+---- MODULE Procedure_P_unused ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; return;
+end procedure;
+begin
+L: skip;
+end algorithm; *)
+====
+
+=== 210 cases/Procedure_P_unused_invalid.tla
+---- MODULE Procedure_P_unused_invalid ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=Missing; return;
+end procedure;
+begin
+L: skip;
+end algorithm; *)
+====
+
+=== 234 cases/Procedure_P_with.tla
+---- MODULE Procedure_P_with ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: with b=a+1 do x:=b; end with; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 1250 fixtures/Procedure_C_auto.translated.tla
+---- MODULE Procedure_C_auto ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+x:=a; return;
+};
+{
+call Put(2); skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "89fdfcc4" /\ chksum(tla) = "815b86b2")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "Lbl_2"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = a
+         /\ pc' = Head(stack).pc
+         /\ a' = Head(stack).a
+         /\ stack' = Tail(stack)
+
+Put == Lbl_1
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ /\ a' = 2
+            /\ stack' = << [ procedure |->  "Put",
+                             pc        |->  "Lbl_3",
+                             a         |->  a ] >>
+                         \o stack
+         /\ pc' = "Lbl_1"
+         /\ x' = x
+
+Lbl_3 == /\ pc = "Lbl_3"
+         /\ TRUE
+         /\ pc' = "Done"
+         /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ Lbl_2 \/ Lbl_3
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1232 fixtures/Procedure_C_branch.translated.tla
+---- MODULE Procedure_C_branch ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: if(a>0){ x:=a; }else{x:=1;}; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "f9b34b21" /\ chksum(tla) = "ac1eaa14")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ IF a>0
+           THEN /\ x' = a
+           ELSE /\ x' = 1
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1181 fixtures/Procedure_C_call_follows_assign.translated.tla
+---- MODULE Procedure_C_call_follows_assign ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a; return;
+};
+{
+L: x:=1; call Put(x+1); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "146badf3" /\ chksum(tla) = "33f2e35c")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ /\ a' = x'+1
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1168 fixtures/Procedure_C_call_goto.translated.tla
+---- MODULE Procedure_C_call_goto ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a; return;
+};
+{
+L: call Put(2); goto E; E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "10866ec5" /\ chksum(tla) = "8f4d0053")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1156 fixtures/Procedure_C_call_to_done.translated.tla
+---- MODULE Procedure_C_call_to_done ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a; R: return;
+};
+{
+L: call Put(2);
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "bf00c9ba" /\ chksum(tla) = "41c1b3c3")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "Done",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1437 fixtures/Procedure_C_default_local.translated.tla
+---- MODULE Procedure_C_default_local ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+variable b;
+{
+P: x:=a; R: return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "75591b26" /\ chksum(tla) = "aa805d8f")
+CONSTANT defaultInitValue
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ b = defaultInitValue
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a, b >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ b' = Head(stack).b
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         b         |->  b,
+                         a         |->  a ] >>
+                     \o stack
+     /\ b' = defaultInitValue
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a, b >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1295 fixtures/Procedure_C_default_param.translated.tla
+---- MODULE Procedure_C_default_param ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a)
+
+{
+P: x:=a; R: return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "9a9b58a9" /\ chksum(tla) = "8ee72245")
+CONSTANT defaultInitValue
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = defaultInitValue
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1202 fixtures/Procedure_C_either.translated.tla
+---- MODULE Procedure_C_either ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: either{x:=a;}or{x:=1;}; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "3fe1871d" /\ chksum(tla) = "6a183214")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ \/ /\ x' = a
+        \/ /\ x' = 1
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1127 fixtures/Procedure_C_implicit_return.translated.tla
+---- MODULE Procedure_C_implicit_return ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "ff0c1238" /\ chksum(tla) = "b88bb30")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = "Error"
+     /\ UNCHANGED << stack, a >>
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1294 fixtures/Procedure_C_initial_expr.translated.tla
+---- MODULE Procedure_C_initial_expr ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=4)
+variable b=a+1;
+{
+P: x:=b; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "c6a2d300" /\ chksum(tla) = "3bbba9f2")
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 4
+        /\ b = a+1
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = b
+     /\ pc' = Head(stack).pc
+     /\ b' = Head(stack).b
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         b         |->  b,
+                         a         |->  a ] >>
+                     \o stack
+     /\ b' = a'+1
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a, b >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1378 fixtures/Procedure_C_local.translated.tla
+---- MODULE Procedure_C_local ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+variable b=1;
+{
+P: x:=a+b; R: return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "8155ad3" /\ chksum(tla) = "64e6d8b8")
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ b = 1
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a+b
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a, b >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ b' = Head(stack).b
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         b         |->  b,
+                         a         |->  a ] >>
+                     \o stack
+     /\ b' = 1
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a, b >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1393 fixtures/Procedure_C_local_from_param.translated.tla
+---- MODULE Procedure_C_local_from_param ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+variable b=a+1;
+{
+P: x:=b; R: return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "f429e9de" /\ chksum(tla) = "79aa5264")
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ b = a+1
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = b
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a, b >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ b' = Head(stack).b
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         b         |->  b,
+                         a         |->  a ] >>
+                     \o stack
+     /\ b' = a'+1
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a, b >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1289 fixtures/Procedure_C_local_read_main.translated.tla
+---- MODULE Procedure_C_local_read_main ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+variable b=1;
+{
+P: x:=a; return;
+};
+{
+L: call Put(2); E: x:=b;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "fdfe7d25" /\ chksum(tla) = "72970350")
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ b = 1
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ b' = Head(stack).b
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         b         |->  b,
+                         a         |->  a ] >>
+                     \o stack
+     /\ b' = 1
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ x' = b
+     /\ pc' = "Done"
+     /\ UNCHANGED << stack, a, b >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1364 fixtures/Procedure_C_loop.translated.tla
+---- MODULE Procedure_C_loop ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: while(a<3){ a:=a+1; }; R: x:=a; return;
+};
+{
+L: call Put(0); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "cdc74064" /\ chksum(tla) = "ab312b14")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ IF a<3
+           THEN /\ a' = a+1
+                /\ pc' = "P"
+           ELSE /\ pc' = "R"
+                /\ a' = a
+     /\ UNCHANGED << x, stack >>
+
+R == /\ pc = "R"
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 0
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1087 fixtures/Procedure_C_no_params.translated.tla
+---- MODULE Procedure_C_no_params ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put()
+
+{
+P: x:=1; R: return;
+};
+{
+L: call Put(); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "aff6d3f9" /\ chksum(tla) = "9d4ea5c9")
+VARIABLES pc, x, stack
+
+vars == << pc, x, stack >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = 1
+     /\ pc' = "R"
+     /\ stack' = stack
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ stack' = << [ procedure |->  "Put",
+                      pc        |->  "E" ] >>
+                  \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1406 fixtures/Procedure_C_parallel.translated.tla
+---- MODULE Procedure_C_parallel ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0,b=1)
+
+{
+P: a:=b || b:=a; R: x:=a; return;
+};
+{
+L: call Put(2,3); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "cd5a596a" /\ chksum(tla) = "51bb4b0c")
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ b = 1
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ /\ a' = b
+        /\ b' = a
+     /\ pc' = "R"
+     /\ UNCHANGED << x, stack >>
+
+R == /\ pc = "R"
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ b' = Head(stack).b
+     /\ stack' = Tail(stack)
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ b' = 3
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a,
+                         b         |->  b ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a, b >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1165 fixtures/Procedure_C_param_read_main.translated.tla
+---- MODULE Procedure_C_param_read_main ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a; return;
+};
+{
+L: call Put(2); E: x:=a;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "dfca8c15" /\ chksum(tla) = "5db0dcd1")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ x' = a
+     /\ pc' = "Done"
+     /\ UNCHANGED << stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1259 fixtures/Procedure_C_proc_label_collision.translated.tla
+---- MODULE Procedure_C_proc_label_collision ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+Put: x:=a; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "8a6b27a0" /\ chksum(tla) = "2593a843")
+\* Label Put of procedure Put at line 8 col 6 changed to Put_
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+Put_ == /\ pc = "Put_"
+        /\ x' = a
+        /\ pc' = Head(stack).pc
+        /\ a' = Head(stack).a
+        /\ stack' = Tail(stack)
+
+Put == Put_
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "Put_"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1413 fixtures/Procedure_C_recursive.translated.tla
+---- MODULE Procedure_C_recursive ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: call Put(a); R: return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "a8784968" /\ chksum(tla) = "5f28a64a")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ /\ a' = a
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "R",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1508 fixtures/Procedure_C_repeat.translated.tla
+---- MODULE Procedure_C_repeat ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a; R: return;
+};
+{
+L: call Put(2); E: call Put(3); F: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "4a4d218e" /\ chksum(tla) = "51cbe6fe")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ /\ a' = 3
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "F",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+F == /\ pc = "F"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E \/ F
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1156 fixtures/Procedure_C_return_only.translated.tla
+---- MODULE Procedure_C_return_only ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "4f0bb3f0" /\ chksum(tla) = "585f6393")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1168 fixtures/Procedure_C_return_same_label.translated.tla
+---- MODULE Procedure_C_return_same_label ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "b7678288" /\ chksum(tla) = "8f4d0053")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1249 fixtures/Procedure_C_simple.translated.tla
+---- MODULE Procedure_C_simple ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a; R: return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "46170852" /\ chksum(tla) = "9f510ab6")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1241 fixtures/Procedure_C_source_assert.translated.tla
+---- MODULE Procedure_C_source_assert ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: assert a>0; x:=a; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "e370e159" /\ chksum(tla) = "6b9e94f5")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ Assert(a>0, "Failure of assertion at line 8, column 4.")
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1138 fixtures/Procedure_C_tail_recursive.translated.tla
+---- MODULE Procedure_C_tail_recursive ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: call Put(a); return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "3fded8a7" /\ chksum(tla) = "7f679cb0")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ a' = a
+     /\ pc' = "P"
+     /\ UNCHANGED << x, stack >>
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1380 fixtures/Procedure_C_two_params.translated.tla
+---- MODULE Procedure_C_two_params ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0,b=1)
+
+{
+P: x:=a+b; R: return;
+};
+{
+L: call Put(2,3); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "c529297f" /\ chksum(tla) = "45e6cb48")
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ b = 1
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a+b
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a, b >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ b' = Head(stack).b
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ b' = 3
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a,
+                         b         |->  b ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a, b >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 898 fixtures/Procedure_C_unused.translated.tla
+---- MODULE Procedure_C_unused ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=a; return;
+};
+{
+L: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "82955c5b" /\ chksum(tla) = "fa50644d")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 918 fixtures/Procedure_C_unused_invalid.translated.tla
+---- MODULE Procedure_C_unused_invalid ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: x:=Missing; return;
+};
+{
+L: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "1c163840" /\ chksum(tla) = "aa751282")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = Missing
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1197 fixtures/Procedure_C_with.translated.tla
+---- MODULE Procedure_C_with ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Put(a=0)
+
+{
+P: with(b=a+1){ x:=b; }; return;
+};
+{
+L: call Put(2); E: skip;
+}
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "bd0ef6f4" /\ chksum(tla) = "debdacee")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ LET b == a+1 IN
+          x' = b
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1279 fixtures/Procedure_P_auto.translated.tla
+---- MODULE Procedure_P_auto ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+x:=a; return;
+end procedure;
+begin
+call Put(2); skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "89fdfcc4" /\ chksum(tla) = "815b86b2")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "Lbl_2"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = a
+         /\ pc' = Head(stack).pc
+         /\ a' = Head(stack).a
+         /\ stack' = Tail(stack)
+
+Put == Lbl_1
+
+Lbl_2 == /\ pc = "Lbl_2"
+         /\ /\ a' = 2
+            /\ stack' = << [ procedure |->  "Put",
+                             pc        |->  "Lbl_3",
+                             a         |->  a ] >>
+                         \o stack
+         /\ pc' = "Lbl_1"
+         /\ x' = x
+
+Lbl_3 == /\ pc = "Lbl_3"
+         /\ TRUE
+         /\ pc' = "Done"
+         /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ Lbl_2 \/ Lbl_3
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1269 fixtures/Procedure_P_branch.translated.tla
+---- MODULE Procedure_P_branch ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: if a>0 then x:=a; else x:=1; end if; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "f9b34b21" /\ chksum(tla) = "ac1eaa14")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ IF a>0
+           THEN /\ x' = a
+           ELSE /\ x' = 1
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1210 fixtures/Procedure_P_call_follows_assign.translated.tla
+---- MODULE Procedure_P_call_follows_assign ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; return;
+end procedure;
+begin
+L: x:=1; call Put(x+1); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "146badf3" /\ chksum(tla) = "33f2e35c")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ /\ a' = x'+1
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1197 fixtures/Procedure_P_call_goto.translated.tla
+---- MODULE Procedure_P_call_goto ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; return;
+end procedure;
+begin
+L: call Put(2); goto E; E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "10866ec5" /\ chksum(tla) = "8f4d0053")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1185 fixtures/Procedure_P_call_to_done.translated.tla
+---- MODULE Procedure_P_call_to_done ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; R: return;
+end procedure;
+begin
+L: call Put(2);
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "bf00c9ba" /\ chksum(tla) = "41c1b3c3")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "Done",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1466 fixtures/Procedure_P_default_local.translated.tla
+---- MODULE Procedure_P_default_local ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+variable b;
+begin
+P: x:=a; R: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "75591b26" /\ chksum(tla) = "aa805d8f")
+CONSTANT defaultInitValue
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ b = defaultInitValue
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a, b >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ b' = Head(stack).b
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         b         |->  b,
+                         a         |->  a ] >>
+                     \o stack
+     /\ b' = defaultInitValue
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a, b >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1324 fixtures/Procedure_P_default_param.translated.tla
+---- MODULE Procedure_P_default_param ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a)
+
+begin
+P: x:=a; R: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "9a9b58a9" /\ chksum(tla) = "8ee72245")
+CONSTANT defaultInitValue
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = defaultInitValue
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1241 fixtures/Procedure_P_either.translated.tla
+---- MODULE Procedure_P_either ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: either x:=a; or x:=1; end either; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "3fe1871d" /\ chksum(tla) = "6a183214")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ \/ /\ x' = a
+        \/ /\ x' = 1
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1156 fixtures/Procedure_P_implicit_return.translated.tla
+---- MODULE Procedure_P_implicit_return ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "ff0c1238" /\ chksum(tla) = "b88bb30")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = "Error"
+     /\ UNCHANGED << stack, a >>
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1323 fixtures/Procedure_P_initial_expr.translated.tla
+---- MODULE Procedure_P_initial_expr ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=4)
+variable b=a+1;
+begin
+P: x:=b; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "c6a2d300" /\ chksum(tla) = "3bbba9f2")
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 4
+        /\ b = a+1
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = b
+     /\ pc' = Head(stack).pc
+     /\ b' = Head(stack).b
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         b         |->  b,
+                         a         |->  a ] >>
+                     \o stack
+     /\ b' = a'+1
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a, b >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1407 fixtures/Procedure_P_local.translated.tla
+---- MODULE Procedure_P_local ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+variable b=1;
+begin
+P: x:=a+b; R: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "8155ad3" /\ chksum(tla) = "64e6d8b8")
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ b = 1
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a+b
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a, b >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ b' = Head(stack).b
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         b         |->  b,
+                         a         |->  a ] >>
+                     \o stack
+     /\ b' = 1
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a, b >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1422 fixtures/Procedure_P_local_from_param.translated.tla
+---- MODULE Procedure_P_local_from_param ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+variable b=a+1;
+begin
+P: x:=b; R: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "f429e9de" /\ chksum(tla) = "79aa5264")
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ b = a+1
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = b
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a, b >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ b' = Head(stack).b
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         b         |->  b,
+                         a         |->  a ] >>
+                     \o stack
+     /\ b' = a'+1
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a, b >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1318 fixtures/Procedure_P_local_read_main.translated.tla
+---- MODULE Procedure_P_local_read_main ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+variable b=1;
+begin
+P: x:=a; return;
+end procedure;
+begin
+L: call Put(2); E: x:=b;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "fdfe7d25" /\ chksum(tla) = "72970350")
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ b = 1
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ b' = Head(stack).b
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         b         |->  b,
+                         a         |->  a ] >>
+                     \o stack
+     /\ b' = 1
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ x' = b
+     /\ pc' = "Done"
+     /\ UNCHANGED << stack, a, b >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1402 fixtures/Procedure_P_loop.translated.tla
+---- MODULE Procedure_P_loop ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: while a<3 do a:=a+1; end while; R: x:=a; return;
+end procedure;
+begin
+L: call Put(0); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "cdc74064" /\ chksum(tla) = "ab312b14")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ IF a<3
+           THEN /\ a' = a+1
+                /\ pc' = "P"
+           ELSE /\ pc' = "R"
+                /\ a' = a
+     /\ UNCHANGED << x, stack >>
+
+R == /\ pc = "R"
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 0
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1116 fixtures/Procedure_P_no_params.translated.tla
+---- MODULE Procedure_P_no_params ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put()
+
+begin
+P: x:=1; R: return;
+end procedure;
+begin
+L: call Put(); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "aff6d3f9" /\ chksum(tla) = "9d4ea5c9")
+VARIABLES pc, x, stack
+
+vars == << pc, x, stack >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = 1
+     /\ pc' = "R"
+     /\ stack' = stack
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ stack' = << [ procedure |->  "Put",
+                      pc        |->  "E" ] >>
+                  \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1435 fixtures/Procedure_P_parallel.translated.tla
+---- MODULE Procedure_P_parallel ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0,b=1)
+
+begin
+P: a:=b || b:=a; R: x:=a; return;
+end procedure;
+begin
+L: call Put(2,3); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "cd5a596a" /\ chksum(tla) = "51bb4b0c")
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ b = 1
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ /\ a' = b
+        /\ b' = a
+     /\ pc' = "R"
+     /\ UNCHANGED << x, stack >>
+
+R == /\ pc = "R"
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ b' = Head(stack).b
+     /\ stack' = Tail(stack)
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ b' = 3
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a,
+                         b         |->  b ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a, b >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1194 fixtures/Procedure_P_param_read_main.translated.tla
+---- MODULE Procedure_P_param_read_main ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; return;
+end procedure;
+begin
+L: call Put(2); E: x:=a;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "dfca8c15" /\ chksum(tla) = "5db0dcd1")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ x' = a
+     /\ pc' = "Done"
+     /\ UNCHANGED << stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1288 fixtures/Procedure_P_proc_label_collision.translated.tla
+---- MODULE Procedure_P_proc_label_collision ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+Put: x:=a; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "8a6b27a0" /\ chksum(tla) = "2593a843")
+\* Label Put of procedure Put at line 8 col 6 changed to Put_
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+Put_ == /\ pc = "Put_"
+        /\ x' = a
+        /\ pc' = Head(stack).pc
+        /\ a' = Head(stack).a
+        /\ stack' = Tail(stack)
+
+Put == Put_
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "Put_"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1442 fixtures/Procedure_P_recursive.translated.tla
+---- MODULE Procedure_P_recursive ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: call Put(a); R: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "a8784968" /\ chksum(tla) = "5f28a64a")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ /\ a' = a
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "R",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1537 fixtures/Procedure_P_repeat.translated.tla
+---- MODULE Procedure_P_repeat ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; R: return;
+end procedure;
+begin
+L: call Put(2); E: call Put(3); F: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "4a4d218e" /\ chksum(tla) = "51cbe6fe")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ /\ a' = 3
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "F",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+F == /\ pc = "F"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E \/ F
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1185 fixtures/Procedure_P_return_only.translated.tla
+---- MODULE Procedure_P_return_only ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "4f0bb3f0" /\ chksum(tla) = "585f6393")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1197 fixtures/Procedure_P_return_same_label.translated.tla
+---- MODULE Procedure_P_return_same_label ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "b7678288" /\ chksum(tla) = "8f4d0053")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1278 fixtures/Procedure_P_simple.translated.tla
+---- MODULE Procedure_P_simple ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; R: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "46170852" /\ chksum(tla) = "9f510ab6")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1270 fixtures/Procedure_P_source_assert.translated.tla
+---- MODULE Procedure_P_source_assert ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: assert a>0; x:=a; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "e370e159" /\ chksum(tla) = "6b9e94f5")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ Assert(a>0, "Failure of assertion at line 8, column 4.")
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1167 fixtures/Procedure_P_tail_recursive.translated.tla
+---- MODULE Procedure_P_tail_recursive ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: call Put(a); return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "3fded8a7" /\ chksum(tla) = "7f679cb0")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ a' = a
+     /\ pc' = "P"
+     /\ UNCHANGED << x, stack >>
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1409 fixtures/Procedure_P_two_params.translated.tla
+---- MODULE Procedure_P_two_params ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0,b=1)
+
+begin
+P: x:=a+b; R: return;
+end procedure;
+begin
+L: call Put(2,3); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "c529297f" /\ chksum(tla) = "45e6cb48")
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ b = 1
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a+b
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a, b >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ b' = Head(stack).b
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ b' = 3
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a,
+                         b         |->  b ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a, b >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 927 fixtures/Procedure_P_unused.translated.tla
+---- MODULE Procedure_P_unused ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; return;
+end procedure;
+begin
+L: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "82955c5b" /\ chksum(tla) = "fa50644d")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 947 fixtures/Procedure_P_unused_invalid.translated.tla
+---- MODULE Procedure_P_unused_invalid ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=Missing; return;
+end procedure;
+begin
+L: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "1c163840" /\ chksum(tla) = "aa751282")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = Missing
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1234 fixtures/Procedure_P_with.translated.tla
+---- MODULE Procedure_P_with ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: with b=a+1 do x:=b; end with; return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "bd0ef6f4" /\ chksum(tla) = "debdacee")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ LET b == a+1 IN
+          x' = b
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+
+Put == P
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 32861 fixtures/manifest.json
+{
+ "rows": [
+  {
+   "id": "Procedure_C_arity_high",
+   "input": "Procedure_C_arity_high.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_arity_high.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_C_arity_low",
+   "input": "Procedure_C_arity_low.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_arity_low.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_C_auto",
+   "input": "Procedure_C_auto.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_auto.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_auto.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_branch",
+   "input": "Procedure_C_branch.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_branch.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_branch.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_call_follows_assign",
+   "input": "Procedure_C_call_follows_assign.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_call_follows_assign.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_call_follows_assign.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_call_goto",
+   "input": "Procedure_C_call_goto.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_call_goto.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_call_goto.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_call_missing_follow_label",
+   "input": "Procedure_C_call_missing_follow_label.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Procedure_C_call_missing_follow_label.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_C_call_to_done",
+   "input": "Procedure_C_call_to_done.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_call_to_done.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_call_to_done.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_cross_goto",
+   "input": "Procedure_C_cross_goto.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_cross_goto.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_C_default_local",
+   "input": "Procedure_C_default_local.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_default_local.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_default_local.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_default_param",
+   "input": "Procedure_C_default_param.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_default_param.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_default_param.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_duplicate_param",
+   "input": "Procedure_C_duplicate_param.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_duplicate_param.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_C_either",
+   "input": "Procedure_C_either.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_either.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_either.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_global_param_collision",
+   "input": "Procedure_C_global_param_collision.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Procedure_C_global_param_collision.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_C_implicit_return",
+   "input": "Procedure_C_implicit_return.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_implicit_return.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_implicit_return.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_initial_expr",
+   "input": "Procedure_C_initial_expr.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_initial_expr.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_initial_expr.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_local",
+   "input": "Procedure_C_local.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_local.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_local.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_local_from_param",
+   "input": "Procedure_C_local_from_param.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_local_from_param.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_local_from_param.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_local_read_main",
+   "input": "Procedure_C_local_read_main.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_local_read_main.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_local_read_main.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_local_update",
+   "input": "Procedure_C_local_update.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Procedure_C_local_update.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_C_loop",
+   "input": "Procedure_C_loop.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_loop.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_loop.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_no_params",
+   "input": "Procedure_C_no_params.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_no_params.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_no_params.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_operator_names",
+   "input": "Procedure_C_operator_names.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_operator_names.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_operator_names.translated.tla"
+   },
+   "sany": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Procedure_C_parallel",
+   "input": "Procedure_C_parallel.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_parallel.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_parallel.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_param_local_collision",
+   "input": "Procedure_C_param_local_collision.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_param_local_collision.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_C_param_read_main",
+   "input": "Procedure_C_param_read_main.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_param_read_main.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_param_read_main.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_proc_label_collision",
+   "input": "Procedure_C_proc_label_collision.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_proc_label_collision.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_proc_label_collision.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_recursive",
+   "input": "Procedure_C_recursive.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_recursive.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_recursive.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_repeat",
+   "input": "Procedure_C_repeat.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_repeat.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_repeat.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_reserved_pc",
+   "input": "Procedure_C_reserved_pc.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_reserved_pc.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_C_reserved_stack",
+   "input": "Procedure_C_reserved_stack.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_reserved_stack.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_C_return_main",
+   "input": "Procedure_C_return_main.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_return_main.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_C_return_only",
+   "input": "Procedure_C_return_only.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_return_only.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_return_only.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_return_same_label",
+   "input": "Procedure_C_return_same_label.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_return_same_label.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_return_same_label.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_simple",
+   "input": "Procedure_C_simple.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_simple.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_simple.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_source_assert",
+   "input": "Procedure_C_source_assert.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_source_assert.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_source_assert.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_tail_recursive",
+   "input": "Procedure_C_tail_recursive.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_tail_recursive.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_tail_recursive.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_two_params",
+   "input": "Procedure_C_two_params.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_two_params.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_two_params.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_unknown",
+   "input": "Procedure_C_unknown.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_unknown.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_C_unused",
+   "input": "Procedure_C_unused.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_unused.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_unused.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_C_unused_invalid",
+   "input": "Procedure_C_unused_invalid.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_unused_invalid.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_unused_invalid.translated.tla"
+   },
+   "sany": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Procedure_C_with",
+   "input": "Procedure_C_with.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_C_with.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_C_with.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_arity_high",
+   "input": "Procedure_P_arity_high.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_arity_high.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_P_arity_low",
+   "input": "Procedure_P_arity_low.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_arity_low.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_P_auto",
+   "input": "Procedure_P_auto.tla",
+   "options": [
+    "-label"
+   ],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_auto.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_auto.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_branch",
+   "input": "Procedure_P_branch.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_branch.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_branch.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_call_follows_assign",
+   "input": "Procedure_P_call_follows_assign.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_call_follows_assign.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_call_follows_assign.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_call_goto",
+   "input": "Procedure_P_call_goto.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_call_goto.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_call_goto.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_call_missing_follow_label",
+   "input": "Procedure_P_call_missing_follow_label.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Procedure_P_call_missing_follow_label.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_P_call_to_done",
+   "input": "Procedure_P_call_to_done.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_call_to_done.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_call_to_done.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_cross_goto",
+   "input": "Procedure_P_cross_goto.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_cross_goto.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_P_default_local",
+   "input": "Procedure_P_default_local.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_default_local.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_default_local.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_default_param",
+   "input": "Procedure_P_default_param.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_default_param.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_default_param.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_duplicate_param",
+   "input": "Procedure_P_duplicate_param.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_duplicate_param.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_P_either",
+   "input": "Procedure_P_either.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_either.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_either.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_global_param_collision",
+   "input": "Procedure_P_global_param_collision.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Procedure_P_global_param_collision.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_P_implicit_return",
+   "input": "Procedure_P_implicit_return.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_implicit_return.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_implicit_return.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_initial_expr",
+   "input": "Procedure_P_initial_expr.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_initial_expr.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_initial_expr.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_local",
+   "input": "Procedure_P_local.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_local.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_local.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_local_from_param",
+   "input": "Procedure_P_local_from_param.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_local_from_param.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_local_from_param.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_local_read_main",
+   "input": "Procedure_P_local_read_main.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_local_read_main.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_local_read_main.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_local_update",
+   "input": "Procedure_P_local_update.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "rejected",
+    "document": {
+     "path": "Procedure_P_local_update.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_P_loop",
+   "input": "Procedure_P_loop.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_loop.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_loop.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_no_params",
+   "input": "Procedure_P_no_params.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_no_params.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_no_params.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_operator_names",
+   "input": "Procedure_P_operator_names.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_operator_names.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_operator_names.translated.tla"
+   },
+   "sany": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Procedure_P_parallel",
+   "input": "Procedure_P_parallel.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_parallel.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_parallel.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_param_local_collision",
+   "input": "Procedure_P_param_local_collision.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_param_local_collision.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_P_param_read_main",
+   "input": "Procedure_P_param_read_main.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_param_read_main.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_param_read_main.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_proc_label_collision",
+   "input": "Procedure_P_proc_label_collision.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_proc_label_collision.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_proc_label_collision.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_recursive",
+   "input": "Procedure_P_recursive.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_recursive.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_recursive.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_repeat",
+   "input": "Procedure_P_repeat.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_repeat.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_repeat.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_reserved_pc",
+   "input": "Procedure_P_reserved_pc.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_reserved_pc.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_P_reserved_stack",
+   "input": "Procedure_P_reserved_stack.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_reserved_stack.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_P_return_main",
+   "input": "Procedure_P_return_main.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_return_main.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_P_return_only",
+   "input": "Procedure_P_return_only.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_return_only.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_return_only.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_return_same_label",
+   "input": "Procedure_P_return_same_label.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_return_same_label.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_return_same_label.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_simple",
+   "input": "Procedure_P_simple.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_simple.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_simple.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_source_assert",
+   "input": "Procedure_P_source_assert.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_source_assert.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_source_assert.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_tail_recursive",
+   "input": "Procedure_P_tail_recursive.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_tail_recursive.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_tail_recursive.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_two_params",
+   "input": "Procedure_P_two_params.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_two_params.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_two_params.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_unknown",
+   "input": "Procedure_P_unknown.tla",
+   "options": [],
+   "primary": {
+    "status": "rejected"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_unknown.normalized.json"
+    }
+   }
+  },
+  {
+   "id": "Procedure_P_unused",
+   "input": "Procedure_P_unused.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_unused.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_unused.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Procedure_P_unused_invalid",
+   "input": "Procedure_P_unused_invalid.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_unused_invalid.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_unused_invalid.translated.tla"
+   },
+   "sany": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Procedure_P_with",
+   "input": "Procedure_P_with.tla",
+   "options": [],
+   "primary": {
+    "status": "translated"
+   },
+   "normalized_reference_adapter": {
+    "status": "accepted",
+    "document": {
+     "path": "Procedure_P_with.normalized.json"
+    }
+   },
+   "translated": {
+    "path": "Procedure_P_with.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  }
+ ]
+}
+

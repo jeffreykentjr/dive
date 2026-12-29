@@ -1,0 +1,2432 @@
+PlusCal test fixtures, packed by scripts/pluscal_fixture_bundles.py
+=== 4373 MultiProcedureClosure_C_chain_three.primary.tla
+---- MODULE MultiProcedureClosure_C_chain_three ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+{ F:call Second(a); R:return; };
+procedure Second(b=0)
+{ G:call Third(b); H:return; };
+procedure Third(c=0)
+{ I:x:=c; J:return; };
+process (One = 1)
+{ L:call First(1); E:skip; }
+process (Two = 2)
+{ S:call Third(2); T:skip; }
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "8a497acc" /\ chksum(tla) = "2d00fc3")
+VARIABLES pc, x, stack, a, b, c
+
+vars == << pc, x, stack, a, b, c >>
+
+ProcSet == {1} \cup {2}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure First *)
+        /\ a = [ self \in ProcSet |-> 0]
+        (* Procedure Second *)
+        /\ b = [ self \in ProcSet |-> 0]
+        (* Procedure Third *)
+        /\ c = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 2 -> "S"]
+
+F(self) == /\ pc[self] = "F"
+           /\ /\ b' = [b EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Second",
+                                                       pc        |->  "R",
+                                                       b         |->  b[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "G"]
+           /\ UNCHANGED << x, a, c >>
+
+R(self) == /\ pc[self] = "R"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, b, c >>
+
+First(self) == F(self) \/ R(self)
+
+G(self) == /\ pc[self] = "G"
+           /\ /\ c' = [c EXCEPT ![self] = b[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Third",
+                                                       pc        |->  "H",
+                                                       c         |->  c[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "I"]
+           /\ UNCHANGED << x, a, b >>
+
+H(self) == /\ pc[self] = "H"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ b' = [b EXCEPT ![self] = Head(stack[self]).b]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, c >>
+
+Second(self) == G(self) \/ H(self)
+
+I(self) == /\ pc[self] = "I"
+           /\ x' = c[self]
+           /\ pc' = [pc EXCEPT ![self] = "J"]
+           /\ UNCHANGED << stack, a, b, c >>
+
+J(self) == /\ pc[self] = "J"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ c' = [c EXCEPT ![self] = Head(stack[self]).c]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, b >>
+
+Third(self) == I(self) \/ J(self)
+
+L == /\ pc[1] = "L"
+     /\ /\ a' = [a EXCEPT ![1] = 1]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "First",
+                                              pc        |->  "E",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ UNCHANGED << x, b, c >>
+
+E == /\ pc[1] = "E"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a, b, c >>
+
+One == L \/ E
+
+S == /\ pc[2] = "S"
+     /\ /\ c' = [c EXCEPT ![2] = 2]
+        /\ stack' = [stack EXCEPT ![2] = << [ procedure |->  "Third",
+                                              pc        |->  "T",
+                                              c         |->  c[2] ] >>
+                                          \o stack[2]]
+     /\ pc' = [pc EXCEPT ![2] = "I"]
+     /\ UNCHANGED << x, a, b >>
+
+T == /\ pc[2] = "T"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "Done"]
+     /\ UNCHANGED << x, stack, a, b, c >>
+
+Two == S \/ T
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == One \/ Two
+           \/ (\E self \in ProcSet: First(self) \/ Second(self) \/ Third(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 375 MultiProcedureClosure_C_chain_three.tla
+---- MODULE MultiProcedureClosure_C_chain_three ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+{ F:call Second(a); R:return; };
+procedure Second(b=0)
+{ G:call Third(b); H:return; };
+procedure Third(c=0)
+{ I:x:=c; J:return; };
+process (One = 1)
+{ L:call First(1); E:skip; }
+process (Two = 2)
+{ S:call Third(2); T:skip; }
+} *)
+====
+
+=== 5868 MultiProcedureClosure_C_diamond_four.primary.tla
+---- MODULE MultiProcedureClosure_C_diamond_four ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+{ F:call Second(a); R:call Third(a); O:return; };
+procedure Second(b=0)
+{ G:call Fourth(b); H:return; };
+procedure Third(c=0)
+{ I:call Fourth(c); J:return; };
+procedure Fourth(d=0)
+{ K:x:=d; N:return; };
+process (One = 1)
+{ L:call First(1); E:skip; }
+process (Two = 2)
+{ S:call Fourth(2); T:skip; }
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "f5f563a0" /\ chksum(tla) = "44e21417")
+VARIABLES pc, x, stack, a, b, c, d
+
+vars == << pc, x, stack, a, b, c, d >>
+
+ProcSet == {1} \cup {2}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure First *)
+        /\ a = [ self \in ProcSet |-> 0]
+        (* Procedure Second *)
+        /\ b = [ self \in ProcSet |-> 0]
+        (* Procedure Third *)
+        /\ c = [ self \in ProcSet |-> 0]
+        (* Procedure Fourth *)
+        /\ d = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 2 -> "S"]
+
+F(self) == /\ pc[self] = "F"
+           /\ /\ b' = [b EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Second",
+                                                       pc        |->  "R",
+                                                       b         |->  b[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "G"]
+           /\ UNCHANGED << x, a, c, d >>
+
+R(self) == /\ pc[self] = "R"
+           /\ /\ c' = [c EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Third",
+                                                       pc        |->  "O",
+                                                       c         |->  c[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "I"]
+           /\ UNCHANGED << x, a, b, d >>
+
+O(self) == /\ pc[self] = "O"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, b, c, d >>
+
+First(self) == F(self) \/ R(self) \/ O(self)
+
+G(self) == /\ pc[self] = "G"
+           /\ /\ d' = [d EXCEPT ![self] = b[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Fourth",
+                                                       pc        |->  "H",
+                                                       d         |->  d[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "K"]
+           /\ UNCHANGED << x, a, b, c >>
+
+H(self) == /\ pc[self] = "H"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ b' = [b EXCEPT ![self] = Head(stack[self]).b]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, c, d >>
+
+Second(self) == G(self) \/ H(self)
+
+I(self) == /\ pc[self] = "I"
+           /\ /\ d' = [d EXCEPT ![self] = c[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Fourth",
+                                                       pc        |->  "J",
+                                                       d         |->  d[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "K"]
+           /\ UNCHANGED << x, a, b, c >>
+
+J(self) == /\ pc[self] = "J"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ c' = [c EXCEPT ![self] = Head(stack[self]).c]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, b, d >>
+
+Third(self) == I(self) \/ J(self)
+
+K(self) == /\ pc[self] = "K"
+           /\ x' = d[self]
+           /\ pc' = [pc EXCEPT ![self] = "N"]
+           /\ UNCHANGED << stack, a, b, c, d >>
+
+N(self) == /\ pc[self] = "N"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ d' = [d EXCEPT ![self] = Head(stack[self]).d]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, b, c >>
+
+Fourth(self) == K(self) \/ N(self)
+
+L == /\ pc[1] = "L"
+     /\ /\ a' = [a EXCEPT ![1] = 1]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "First",
+                                              pc        |->  "E",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ UNCHANGED << x, b, c, d >>
+
+E == /\ pc[1] = "E"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a, b, c, d >>
+
+One == L \/ E
+
+S == /\ pc[2] = "S"
+     /\ /\ d' = [d EXCEPT ![2] = 2]
+        /\ stack' = [stack EXCEPT ![2] = << [ procedure |->  "Fourth",
+                                              pc        |->  "T",
+                                              d         |->  d[2] ] >>
+                                          \o stack[2]]
+     /\ pc' = [pc EXCEPT ![2] = "K"]
+     /\ UNCHANGED << x, a, b, c >>
+
+T == /\ pc[2] = "T"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "Done"]
+     /\ UNCHANGED << x, stack, a, b, c, d >>
+
+Two == S \/ T
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == One \/ Two
+           \/ (\E self \in ProcSet:  \/ First(self) \/ Second(self) \/ Third(self)
+                                     \/ Fourth(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 450 MultiProcedureClosure_C_diamond_four.tla
+---- MODULE MultiProcedureClosure_C_diamond_four ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+{ F:call Second(a); R:call Third(a); O:return; };
+procedure Second(b=0)
+{ G:call Fourth(b); H:return; };
+procedure Third(c=0)
+{ I:call Fourth(c); J:return; };
+procedure Fourth(d=0)
+{ K:x:=d; N:return; };
+process (One = 1)
+{ L:call First(1); E:skip; }
+process (Two = 2)
+{ S:call Fourth(2); T:skip; }
+} *)
+====
+
+=== 5884 MultiProcedureClosure_C_diamond_reverse_declarations.primary.tla
+---- MODULE MultiProcedureClosure_C_diamond_reverse_declarations ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Fourth(d=0)
+{ K:x:=d; N:return; };
+procedure Third(c=0)
+{ I:call Fourth(c); J:return; };
+procedure Second(b=0)
+{ G:call Fourth(b); H:return; };
+procedure First(a=0)
+{ F:call Second(a); R:call Third(a); O:return; };
+process (One = 1)
+{ L:call First(1); E:skip; }
+process (Two = 2)
+{ S:call Fourth(2); T:skip; }
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "909ca90d" /\ chksum(tla) = "15736638")
+VARIABLES pc, x, stack, d, c, b, a
+
+vars == << pc, x, stack, d, c, b, a >>
+
+ProcSet == {1} \cup {2}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Fourth *)
+        /\ d = [ self \in ProcSet |-> 0]
+        (* Procedure Third *)
+        /\ c = [ self \in ProcSet |-> 0]
+        (* Procedure Second *)
+        /\ b = [ self \in ProcSet |-> 0]
+        (* Procedure First *)
+        /\ a = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 2 -> "S"]
+
+K(self) == /\ pc[self] = "K"
+           /\ x' = d[self]
+           /\ pc' = [pc EXCEPT ![self] = "N"]
+           /\ UNCHANGED << stack, d, c, b, a >>
+
+N(self) == /\ pc[self] = "N"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ d' = [d EXCEPT ![self] = Head(stack[self]).d]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, c, b, a >>
+
+Fourth(self) == K(self) \/ N(self)
+
+I(self) == /\ pc[self] = "I"
+           /\ /\ d' = [d EXCEPT ![self] = c[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Fourth",
+                                                       pc        |->  "J",
+                                                       d         |->  d[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "K"]
+           /\ UNCHANGED << x, c, b, a >>
+
+J(self) == /\ pc[self] = "J"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ c' = [c EXCEPT ![self] = Head(stack[self]).c]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, d, b, a >>
+
+Third(self) == I(self) \/ J(self)
+
+G(self) == /\ pc[self] = "G"
+           /\ /\ d' = [d EXCEPT ![self] = b[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Fourth",
+                                                       pc        |->  "H",
+                                                       d         |->  d[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "K"]
+           /\ UNCHANGED << x, c, b, a >>
+
+H(self) == /\ pc[self] = "H"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ b' = [b EXCEPT ![self] = Head(stack[self]).b]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, d, c, a >>
+
+Second(self) == G(self) \/ H(self)
+
+F(self) == /\ pc[self] = "F"
+           /\ /\ b' = [b EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Second",
+                                                       pc        |->  "R",
+                                                       b         |->  b[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "G"]
+           /\ UNCHANGED << x, d, c, a >>
+
+R(self) == /\ pc[self] = "R"
+           /\ /\ c' = [c EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Third",
+                                                       pc        |->  "O",
+                                                       c         |->  c[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "I"]
+           /\ UNCHANGED << x, d, b, a >>
+
+O(self) == /\ pc[self] = "O"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, d, c, b >>
+
+First(self) == F(self) \/ R(self) \/ O(self)
+
+L == /\ pc[1] = "L"
+     /\ /\ a' = [a EXCEPT ![1] = 1]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "First",
+                                              pc        |->  "E",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ UNCHANGED << x, d, c, b >>
+
+E == /\ pc[1] = "E"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, d, c, b, a >>
+
+One == L \/ E
+
+S == /\ pc[2] = "S"
+     /\ /\ d' = [d EXCEPT ![2] = 2]
+        /\ stack' = [stack EXCEPT ![2] = << [ procedure |->  "Fourth",
+                                              pc        |->  "T",
+                                              d         |->  d[2] ] >>
+                                          \o stack[2]]
+     /\ pc' = [pc EXCEPT ![2] = "K"]
+     /\ UNCHANGED << x, c, b, a >>
+
+T == /\ pc[2] = "T"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "Done"]
+     /\ UNCHANGED << x, stack, d, c, b, a >>
+
+Two == S \/ T
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == One \/ Two
+           \/ (\E self \in ProcSet:  \/ Fourth(self) \/ Third(self)
+                                     \/ Second(self) \/ First(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 466 MultiProcedureClosure_C_diamond_reverse_declarations.tla
+---- MODULE MultiProcedureClosure_C_diamond_reverse_declarations ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure Fourth(d=0)
+{ K:x:=d; N:return; };
+procedure Third(c=0)
+{ I:call Fourth(c); J:return; };
+procedure Second(b=0)
+{ G:call Fourth(b); H:return; };
+procedure First(a=0)
+{ F:call Second(a); R:call Third(a); O:return; };
+process (One = 1)
+{ L:call First(1); E:skip; }
+process (Two = 2)
+{ S:call Fourth(2); T:skip; }
+} *)
+====
+
+=== 4792 MultiProcedureClosure_C_direct_reverse_order.primary.tla
+---- MODULE MultiProcedureClosure_C_direct_reverse_order ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+{ F:call Second(a); R:return; };
+procedure Second(b=0)
+{ G:call Third(b); H:return; };
+procedure Third(c=0)
+{ I:x:=c; J:return; };
+process (One = 1)
+{ L:call Third(1); E:call First(2); U:skip; }
+process (Two = 2)
+{ S:call Third(2); T:skip; }
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "389d32cc" /\ chksum(tla) = "41139a4")
+VARIABLES pc, x, stack, a, b, c
+
+vars == << pc, x, stack, a, b, c >>
+
+ProcSet == {1} \cup {2}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure First *)
+        /\ a = [ self \in ProcSet |-> 0]
+        (* Procedure Second *)
+        /\ b = [ self \in ProcSet |-> 0]
+        (* Procedure Third *)
+        /\ c = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 2 -> "S"]
+
+F(self) == /\ pc[self] = "F"
+           /\ /\ b' = [b EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Second",
+                                                       pc        |->  "R",
+                                                       b         |->  b[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "G"]
+           /\ UNCHANGED << x, a, c >>
+
+R(self) == /\ pc[self] = "R"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, b, c >>
+
+First(self) == F(self) \/ R(self)
+
+G(self) == /\ pc[self] = "G"
+           /\ /\ c' = [c EXCEPT ![self] = b[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Third",
+                                                       pc        |->  "H",
+                                                       c         |->  c[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "I"]
+           /\ UNCHANGED << x, a, b >>
+
+H(self) == /\ pc[self] = "H"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ b' = [b EXCEPT ![self] = Head(stack[self]).b]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, c >>
+
+Second(self) == G(self) \/ H(self)
+
+I(self) == /\ pc[self] = "I"
+           /\ x' = c[self]
+           /\ pc' = [pc EXCEPT ![self] = "J"]
+           /\ UNCHANGED << stack, a, b, c >>
+
+J(self) == /\ pc[self] = "J"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ c' = [c EXCEPT ![self] = Head(stack[self]).c]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, b >>
+
+Third(self) == I(self) \/ J(self)
+
+L == /\ pc[1] = "L"
+     /\ /\ c' = [c EXCEPT ![1] = 1]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "Third",
+                                              pc        |->  "E",
+                                              c         |->  c[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "I"]
+     /\ UNCHANGED << x, a, b >>
+
+E == /\ pc[1] = "E"
+     /\ /\ a' = [a EXCEPT ![1] = 2]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "First",
+                                              pc        |->  "U",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ UNCHANGED << x, b, c >>
+
+U == /\ pc[1] = "U"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a, b, c >>
+
+One == L \/ E \/ U
+
+S == /\ pc[2] = "S"
+     /\ /\ c' = [c EXCEPT ![2] = 2]
+        /\ stack' = [stack EXCEPT ![2] = << [ procedure |->  "Third",
+                                              pc        |->  "T",
+                                              c         |->  c[2] ] >>
+                                          \o stack[2]]
+     /\ pc' = [pc EXCEPT ![2] = "I"]
+     /\ UNCHANGED << x, a, b >>
+
+T == /\ pc[2] = "T"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "Done"]
+     /\ UNCHANGED << x, stack, a, b, c >>
+
+Two == S \/ T
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == One \/ Two
+           \/ (\E self \in ProcSet: First(self) \/ Second(self) \/ Third(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 401 MultiProcedureClosure_C_direct_reverse_order.tla
+---- MODULE MultiProcedureClosure_C_direct_reverse_order ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+{ F:call Second(a); R:return; };
+procedure Second(b=0)
+{ G:call Third(b); H:return; };
+procedure Third(c=0)
+{ I:x:=c; J:return; };
+process (One = 1)
+{ L:call Third(1); E:call First(2); U:skip; }
+process (Two = 2)
+{ S:call Third(2); T:skip; }
+} *)
+====
+
+=== 3777 MultiProcedureClosure_C_mutual_cycle.primary.tla
+---- MODULE MultiProcedureClosure_C_mutual_cycle ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+{ F:call Second(a); R:return; };
+procedure Second(b=0)
+{ G:call First(b); H:return; };
+process (One = 1)
+{ L:call First(1); E:skip; }
+process (Two = 2)
+{ S:call Second(2); T:skip; }
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "76df2d0e" /\ chksum(tla) = "8450b210")
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+ProcSet == {1} \cup {2}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure First *)
+        /\ a = [ self \in ProcSet |-> 0]
+        (* Procedure Second *)
+        /\ b = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 2 -> "S"]
+
+F(self) == /\ pc[self] = "F"
+           /\ /\ b' = [b EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Second",
+                                                       pc        |->  "R",
+                                                       b         |->  b[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "G"]
+           /\ UNCHANGED << x, a >>
+
+R(self) == /\ pc[self] = "R"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, b >>
+
+First(self) == F(self) \/ R(self)
+
+G(self) == /\ pc[self] = "G"
+           /\ /\ a' = [a EXCEPT ![self] = b[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "First",
+                                                       pc        |->  "H",
+                                                       a         |->  a[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "F"]
+           /\ UNCHANGED << x, b >>
+
+H(self) == /\ pc[self] = "H"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ b' = [b EXCEPT ![self] = Head(stack[self]).b]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a >>
+
+Second(self) == G(self) \/ H(self)
+
+L == /\ pc[1] = "L"
+     /\ /\ a' = [a EXCEPT ![1] = 1]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "First",
+                                              pc        |->  "E",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ UNCHANGED << x, b >>
+
+E == /\ pc[1] = "E"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a, b >>
+
+One == L \/ E
+
+S == /\ pc[2] = "S"
+     /\ /\ b' = [b EXCEPT ![2] = 2]
+        /\ stack' = [stack EXCEPT ![2] = << [ procedure |->  "Second",
+                                              pc        |->  "T",
+                                              b         |->  b[2] ] >>
+                                          \o stack[2]]
+     /\ pc' = [pc EXCEPT ![2] = "G"]
+     /\ UNCHANGED << x, a >>
+
+T == /\ pc[2] = "T"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "Done"]
+     /\ UNCHANGED << x, stack, a, b >>
+
+Two == S \/ T
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == One \/ Two
+           \/ (\E self \in ProcSet: First(self) \/ Second(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 333 MultiProcedureClosure_C_mutual_cycle.tla
+---- MODULE MultiProcedureClosure_C_mutual_cycle ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+{ F:call Second(a); R:return; };
+procedure Second(b=0)
+{ G:call First(b); H:return; };
+process (One = 1)
+{ L:call First(1); E:skip; }
+process (Two = 2)
+{ S:call Second(2); T:skip; }
+} *)
+====
+
+=== 3443 MultiProcedureClosure_C_self_cycle.primary.tla
+---- MODULE MultiProcedureClosure_C_self_cycle ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+{ F:call First(a); R:return; };
+procedure Second(b=0)
+{ G:x:=b; H:return; };
+process (One = 1)
+{ L:call First(1); E:skip; }
+process (Two = 2)
+{ S:call Second(2); T:skip; }
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "24e3069a" /\ chksum(tla) = "bdbc0bdd")
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+ProcSet == {1} \cup {2}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure First *)
+        /\ a = [ self \in ProcSet |-> 0]
+        (* Procedure Second *)
+        /\ b = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 2 -> "S"]
+
+F(self) == /\ pc[self] = "F"
+           /\ /\ a' = [a EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "First",
+                                                       pc        |->  "R",
+                                                       a         |->  a[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "F"]
+           /\ UNCHANGED << x, b >>
+
+R(self) == /\ pc[self] = "R"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, b >>
+
+First(self) == F(self) \/ R(self)
+
+G(self) == /\ pc[self] = "G"
+           /\ x' = b[self]
+           /\ pc' = [pc EXCEPT ![self] = "H"]
+           /\ UNCHANGED << stack, a, b >>
+
+H(self) == /\ pc[self] = "H"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ b' = [b EXCEPT ![self] = Head(stack[self]).b]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a >>
+
+Second(self) == G(self) \/ H(self)
+
+L == /\ pc[1] = "L"
+     /\ /\ a' = [a EXCEPT ![1] = 1]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "First",
+                                              pc        |->  "E",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ UNCHANGED << x, b >>
+
+E == /\ pc[1] = "E"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a, b >>
+
+One == L \/ E
+
+S == /\ pc[2] = "S"
+     /\ /\ b' = [b EXCEPT ![2] = 2]
+        /\ stack' = [stack EXCEPT ![2] = << [ procedure |->  "Second",
+                                              pc        |->  "T",
+                                              b         |->  b[2] ] >>
+                                          \o stack[2]]
+     /\ pc' = [pc EXCEPT ![2] = "G"]
+     /\ UNCHANGED << x, a >>
+
+T == /\ pc[2] = "T"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "Done"]
+     /\ UNCHANGED << x, stack, a, b >>
+
+Two == S \/ T
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == One \/ Two
+           \/ (\E self \in ProcSet: First(self) \/ Second(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 321 MultiProcedureClosure_C_self_cycle.tla
+---- MODULE MultiProcedureClosure_C_self_cycle ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+{ F:call First(a); R:return; };
+procedure Second(b=0)
+{ G:x:=b; H:return; };
+process (One = 1)
+{ L:call First(1); E:skip; }
+process (Two = 2)
+{ S:call Second(2); T:skip; }
+} *)
+====
+
+=== 380 MultiProcedureClosure_C_unknown_target.tla
+---- MODULE MultiProcedureClosure_C_unknown_target ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+{ F:call Second(a); R:return; };
+procedure Second(b=0)
+{ G:call Third(b); H:return; };
+procedure Third(c=0)
+{ I:x:=c; J:return; };
+process (One = 1)
+{ L:call Missing(1); E:skip; }
+process (Two = 2)
+{ S:call Third(2); T:skip; }
+} *)
+====
+
+=== 3811 MultiProcedureClosure_C_unused_procedures.primary.tla
+---- MODULE MultiProcedureClosure_C_unused_procedures ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+{ F:call Second(a); R:return; };
+procedure Second(b=0)
+{ G:call Third(b); H:return; };
+procedure Third(c=0)
+{ I:x:=c; J:return; };
+process (One = 1)
+{ L:skip; E:skip; }
+process (Two = 2)
+{ S:skip; T:skip; }
+} *)
+\* BEGIN TRANSLATION (chksum(pcal) = "d99916fc" /\ chksum(tla) = "42a51cf")
+VARIABLES pc, x, stack, a, b, c
+
+vars == << pc, x, stack, a, b, c >>
+
+ProcSet == {1} \cup {2}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure First *)
+        /\ a = [ self \in ProcSet |-> 0]
+        (* Procedure Second *)
+        /\ b = [ self \in ProcSet |-> 0]
+        (* Procedure Third *)
+        /\ c = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 2 -> "S"]
+
+F(self) == /\ pc[self] = "F"
+           /\ /\ b' = [b EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Second",
+                                                       pc        |->  "R",
+                                                       b         |->  b[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "G"]
+           /\ UNCHANGED << x, a, c >>
+
+R(self) == /\ pc[self] = "R"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, b, c >>
+
+First(self) == F(self) \/ R(self)
+
+G(self) == /\ pc[self] = "G"
+           /\ /\ c' = [c EXCEPT ![self] = b[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Third",
+                                                       pc        |->  "H",
+                                                       c         |->  c[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "I"]
+           /\ UNCHANGED << x, a, b >>
+
+H(self) == /\ pc[self] = "H"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ b' = [b EXCEPT ![self] = Head(stack[self]).b]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, c >>
+
+Second(self) == G(self) \/ H(self)
+
+I(self) == /\ pc[self] = "I"
+           /\ x' = c[self]
+           /\ pc' = [pc EXCEPT ![self] = "J"]
+           /\ UNCHANGED << stack, a, b, c >>
+
+J(self) == /\ pc[self] = "J"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ c' = [c EXCEPT ![self] = Head(stack[self]).c]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, b >>
+
+Third(self) == I(self) \/ J(self)
+
+L == /\ pc[1] = "L"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "E"]
+     /\ UNCHANGED << x, stack, a, b, c >>
+
+E == /\ pc[1] = "E"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a, b, c >>
+
+One == L \/ E
+
+S == /\ pc[2] = "S"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "T"]
+     /\ UNCHANGED << x, stack, a, b, c >>
+
+T == /\ pc[2] = "T"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "Done"]
+     /\ UNCHANGED << x, stack, a, b, c >>
+
+Two == S \/ T
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == One \/ Two
+           \/ (\E self \in ProcSet: First(self) \/ Second(self) \/ Third(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 363 MultiProcedureClosure_C_unused_procedures.tla
+---- MODULE MultiProcedureClosure_C_unused_procedures ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+{ F:call Second(a); R:return; };
+procedure Second(b=0)
+{ G:call Third(b); H:return; };
+procedure Third(c=0)
+{ I:x:=c; J:return; };
+process (One = 1)
+{ L:skip; E:skip; }
+process (Two = 2)
+{ S:skip; T:skip; }
+} *)
+====
+
+=== 4458 MultiProcedureClosure_P_chain_three.primary.tla
+---- MODULE MultiProcedureClosure_P_chain_three ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+begin
+F:call Second(a); R:return;
+end procedure;
+procedure Second(b=0)
+begin
+G:call Third(b); H:return;
+end procedure;
+procedure Third(c=0)
+begin
+I:x:=c; J:return;
+end procedure;
+process One = 1
+begin
+L:call First(1); E:skip;
+end process;
+process Two = 2
+begin
+S:call Third(2); T:skip;
+end process;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "8a497acc" /\ chksum(tla) = "2d00fc3")
+VARIABLES pc, x, stack, a, b, c
+
+vars == << pc, x, stack, a, b, c >>
+
+ProcSet == {1} \cup {2}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure First *)
+        /\ a = [ self \in ProcSet |-> 0]
+        (* Procedure Second *)
+        /\ b = [ self \in ProcSet |-> 0]
+        (* Procedure Third *)
+        /\ c = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 2 -> "S"]
+
+F(self) == /\ pc[self] = "F"
+           /\ /\ b' = [b EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Second",
+                                                       pc        |->  "R",
+                                                       b         |->  b[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "G"]
+           /\ UNCHANGED << x, a, c >>
+
+R(self) == /\ pc[self] = "R"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, b, c >>
+
+First(self) == F(self) \/ R(self)
+
+G(self) == /\ pc[self] = "G"
+           /\ /\ c' = [c EXCEPT ![self] = b[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Third",
+                                                       pc        |->  "H",
+                                                       c         |->  c[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "I"]
+           /\ UNCHANGED << x, a, b >>
+
+H(self) == /\ pc[self] = "H"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ b' = [b EXCEPT ![self] = Head(stack[self]).b]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, c >>
+
+Second(self) == G(self) \/ H(self)
+
+I(self) == /\ pc[self] = "I"
+           /\ x' = c[self]
+           /\ pc' = [pc EXCEPT ![self] = "J"]
+           /\ UNCHANGED << stack, a, b, c >>
+
+J(self) == /\ pc[self] = "J"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ c' = [c EXCEPT ![self] = Head(stack[self]).c]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, b >>
+
+Third(self) == I(self) \/ J(self)
+
+L == /\ pc[1] = "L"
+     /\ /\ a' = [a EXCEPT ![1] = 1]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "First",
+                                              pc        |->  "E",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ UNCHANGED << x, b, c >>
+
+E == /\ pc[1] = "E"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a, b, c >>
+
+One == L \/ E
+
+S == /\ pc[2] = "S"
+     /\ /\ c' = [c EXCEPT ![2] = 2]
+        /\ stack' = [stack EXCEPT ![2] = << [ procedure |->  "Third",
+                                              pc        |->  "T",
+                                              c         |->  c[2] ] >>
+                                          \o stack[2]]
+     /\ pc' = [pc EXCEPT ![2] = "I"]
+     /\ UNCHANGED << x, a, b >>
+
+T == /\ pc[2] = "T"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "Done"]
+     /\ UNCHANGED << x, stack, a, b, c >>
+
+Two == S \/ T
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == One \/ Two
+           \/ (\E self \in ProcSet: First(self) \/ Second(self) \/ Third(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 460 MultiProcedureClosure_P_chain_three.tla
+---- MODULE MultiProcedureClosure_P_chain_three ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+begin
+F:call Second(a); R:return;
+end procedure;
+procedure Second(b=0)
+begin
+G:call Third(b); H:return;
+end procedure;
+procedure Third(c=0)
+begin
+I:x:=c; J:return;
+end procedure;
+process One = 1
+begin
+L:call First(1); E:skip;
+end process;
+process Two = 2
+begin
+S:call Third(2); T:skip;
+end process;
+end algorithm; *)
+====
+
+=== 5969 MultiProcedureClosure_P_diamond_four.primary.tla
+---- MODULE MultiProcedureClosure_P_diamond_four ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+begin
+F:call Second(a); R:call Third(a); O:return;
+end procedure;
+procedure Second(b=0)
+begin
+G:call Fourth(b); H:return;
+end procedure;
+procedure Third(c=0)
+begin
+I:call Fourth(c); J:return;
+end procedure;
+procedure Fourth(d=0)
+begin
+K:x:=d; N:return;
+end procedure;
+process One = 1
+begin
+L:call First(1); E:skip;
+end process;
+process Two = 2
+begin
+S:call Fourth(2); T:skip;
+end process;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "f5f563a0" /\ chksum(tla) = "44e21417")
+VARIABLES pc, x, stack, a, b, c, d
+
+vars == << pc, x, stack, a, b, c, d >>
+
+ProcSet == {1} \cup {2}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure First *)
+        /\ a = [ self \in ProcSet |-> 0]
+        (* Procedure Second *)
+        /\ b = [ self \in ProcSet |-> 0]
+        (* Procedure Third *)
+        /\ c = [ self \in ProcSet |-> 0]
+        (* Procedure Fourth *)
+        /\ d = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 2 -> "S"]
+
+F(self) == /\ pc[self] = "F"
+           /\ /\ b' = [b EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Second",
+                                                       pc        |->  "R",
+                                                       b         |->  b[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "G"]
+           /\ UNCHANGED << x, a, c, d >>
+
+R(self) == /\ pc[self] = "R"
+           /\ /\ c' = [c EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Third",
+                                                       pc        |->  "O",
+                                                       c         |->  c[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "I"]
+           /\ UNCHANGED << x, a, b, d >>
+
+O(self) == /\ pc[self] = "O"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, b, c, d >>
+
+First(self) == F(self) \/ R(self) \/ O(self)
+
+G(self) == /\ pc[self] = "G"
+           /\ /\ d' = [d EXCEPT ![self] = b[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Fourth",
+                                                       pc        |->  "H",
+                                                       d         |->  d[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "K"]
+           /\ UNCHANGED << x, a, b, c >>
+
+H(self) == /\ pc[self] = "H"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ b' = [b EXCEPT ![self] = Head(stack[self]).b]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, c, d >>
+
+Second(self) == G(self) \/ H(self)
+
+I(self) == /\ pc[self] = "I"
+           /\ /\ d' = [d EXCEPT ![self] = c[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Fourth",
+                                                       pc        |->  "J",
+                                                       d         |->  d[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "K"]
+           /\ UNCHANGED << x, a, b, c >>
+
+J(self) == /\ pc[self] = "J"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ c' = [c EXCEPT ![self] = Head(stack[self]).c]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, b, d >>
+
+Third(self) == I(self) \/ J(self)
+
+K(self) == /\ pc[self] = "K"
+           /\ x' = d[self]
+           /\ pc' = [pc EXCEPT ![self] = "N"]
+           /\ UNCHANGED << stack, a, b, c, d >>
+
+N(self) == /\ pc[self] = "N"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ d' = [d EXCEPT ![self] = Head(stack[self]).d]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, b, c >>
+
+Fourth(self) == K(self) \/ N(self)
+
+L == /\ pc[1] = "L"
+     /\ /\ a' = [a EXCEPT ![1] = 1]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "First",
+                                              pc        |->  "E",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ UNCHANGED << x, b, c, d >>
+
+E == /\ pc[1] = "E"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a, b, c, d >>
+
+One == L \/ E
+
+S == /\ pc[2] = "S"
+     /\ /\ d' = [d EXCEPT ![2] = 2]
+        /\ stack' = [stack EXCEPT ![2] = << [ procedure |->  "Fourth",
+                                              pc        |->  "T",
+                                              d         |->  d[2] ] >>
+                                          \o stack[2]]
+     /\ pc' = [pc EXCEPT ![2] = "K"]
+     /\ UNCHANGED << x, a, b, c >>
+
+T == /\ pc[2] = "T"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "Done"]
+     /\ UNCHANGED << x, stack, a, b, c, d >>
+
+Two == S \/ T
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == One \/ Two
+           \/ (\E self \in ProcSet:  \/ First(self) \/ Second(self) \/ Third(self)
+                                     \/ Fourth(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 551 MultiProcedureClosure_P_diamond_four.tla
+---- MODULE MultiProcedureClosure_P_diamond_four ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+begin
+F:call Second(a); R:call Third(a); O:return;
+end procedure;
+procedure Second(b=0)
+begin
+G:call Fourth(b); H:return;
+end procedure;
+procedure Third(c=0)
+begin
+I:call Fourth(c); J:return;
+end procedure;
+procedure Fourth(d=0)
+begin
+K:x:=d; N:return;
+end procedure;
+process One = 1
+begin
+L:call First(1); E:skip;
+end process;
+process Two = 2
+begin
+S:call Fourth(2); T:skip;
+end process;
+end algorithm; *)
+====
+
+=== 5985 MultiProcedureClosure_P_diamond_reverse_declarations.primary.tla
+---- MODULE MultiProcedureClosure_P_diamond_reverse_declarations ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Fourth(d=0)
+begin
+K:x:=d; N:return;
+end procedure;
+procedure Third(c=0)
+begin
+I:call Fourth(c); J:return;
+end procedure;
+procedure Second(b=0)
+begin
+G:call Fourth(b); H:return;
+end procedure;
+procedure First(a=0)
+begin
+F:call Second(a); R:call Third(a); O:return;
+end procedure;
+process One = 1
+begin
+L:call First(1); E:skip;
+end process;
+process Two = 2
+begin
+S:call Fourth(2); T:skip;
+end process;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "909ca90d" /\ chksum(tla) = "15736638")
+VARIABLES pc, x, stack, d, c, b, a
+
+vars == << pc, x, stack, d, c, b, a >>
+
+ProcSet == {1} \cup {2}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Fourth *)
+        /\ d = [ self \in ProcSet |-> 0]
+        (* Procedure Third *)
+        /\ c = [ self \in ProcSet |-> 0]
+        (* Procedure Second *)
+        /\ b = [ self \in ProcSet |-> 0]
+        (* Procedure First *)
+        /\ a = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 2 -> "S"]
+
+K(self) == /\ pc[self] = "K"
+           /\ x' = d[self]
+           /\ pc' = [pc EXCEPT ![self] = "N"]
+           /\ UNCHANGED << stack, d, c, b, a >>
+
+N(self) == /\ pc[self] = "N"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ d' = [d EXCEPT ![self] = Head(stack[self]).d]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, c, b, a >>
+
+Fourth(self) == K(self) \/ N(self)
+
+I(self) == /\ pc[self] = "I"
+           /\ /\ d' = [d EXCEPT ![self] = c[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Fourth",
+                                                       pc        |->  "J",
+                                                       d         |->  d[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "K"]
+           /\ UNCHANGED << x, c, b, a >>
+
+J(self) == /\ pc[self] = "J"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ c' = [c EXCEPT ![self] = Head(stack[self]).c]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, d, b, a >>
+
+Third(self) == I(self) \/ J(self)
+
+G(self) == /\ pc[self] = "G"
+           /\ /\ d' = [d EXCEPT ![self] = b[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Fourth",
+                                                       pc        |->  "H",
+                                                       d         |->  d[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "K"]
+           /\ UNCHANGED << x, c, b, a >>
+
+H(self) == /\ pc[self] = "H"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ b' = [b EXCEPT ![self] = Head(stack[self]).b]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, d, c, a >>
+
+Second(self) == G(self) \/ H(self)
+
+F(self) == /\ pc[self] = "F"
+           /\ /\ b' = [b EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Second",
+                                                       pc        |->  "R",
+                                                       b         |->  b[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "G"]
+           /\ UNCHANGED << x, d, c, a >>
+
+R(self) == /\ pc[self] = "R"
+           /\ /\ c' = [c EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Third",
+                                                       pc        |->  "O",
+                                                       c         |->  c[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "I"]
+           /\ UNCHANGED << x, d, b, a >>
+
+O(self) == /\ pc[self] = "O"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, d, c, b >>
+
+First(self) == F(self) \/ R(self) \/ O(self)
+
+L == /\ pc[1] = "L"
+     /\ /\ a' = [a EXCEPT ![1] = 1]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "First",
+                                              pc        |->  "E",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ UNCHANGED << x, d, c, b >>
+
+E == /\ pc[1] = "E"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, d, c, b, a >>
+
+One == L \/ E
+
+S == /\ pc[2] = "S"
+     /\ /\ d' = [d EXCEPT ![2] = 2]
+        /\ stack' = [stack EXCEPT ![2] = << [ procedure |->  "Fourth",
+                                              pc        |->  "T",
+                                              d         |->  d[2] ] >>
+                                          \o stack[2]]
+     /\ pc' = [pc EXCEPT ![2] = "K"]
+     /\ UNCHANGED << x, c, b, a >>
+
+T == /\ pc[2] = "T"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "Done"]
+     /\ UNCHANGED << x, stack, d, c, b, a >>
+
+Two == S \/ T
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == One \/ Two
+           \/ (\E self \in ProcSet:  \/ Fourth(self) \/ Third(self)
+                                     \/ Second(self) \/ First(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 567 MultiProcedureClosure_P_diamond_reverse_declarations.tla
+---- MODULE MultiProcedureClosure_P_diamond_reverse_declarations ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Fourth(d=0)
+begin
+K:x:=d; N:return;
+end procedure;
+procedure Third(c=0)
+begin
+I:call Fourth(c); J:return;
+end procedure;
+procedure Second(b=0)
+begin
+G:call Fourth(b); H:return;
+end procedure;
+procedure First(a=0)
+begin
+F:call Second(a); R:call Third(a); O:return;
+end procedure;
+process One = 1
+begin
+L:call First(1); E:skip;
+end process;
+process Two = 2
+begin
+S:call Fourth(2); T:skip;
+end process;
+end algorithm; *)
+====
+
+=== 4877 MultiProcedureClosure_P_direct_reverse_order.primary.tla
+---- MODULE MultiProcedureClosure_P_direct_reverse_order ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+begin
+F:call Second(a); R:return;
+end procedure;
+procedure Second(b=0)
+begin
+G:call Third(b); H:return;
+end procedure;
+procedure Third(c=0)
+begin
+I:x:=c; J:return;
+end procedure;
+process One = 1
+begin
+L:call Third(1); E:call First(2); U:skip;
+end process;
+process Two = 2
+begin
+S:call Third(2); T:skip;
+end process;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "389d32cc" /\ chksum(tla) = "41139a4")
+VARIABLES pc, x, stack, a, b, c
+
+vars == << pc, x, stack, a, b, c >>
+
+ProcSet == {1} \cup {2}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure First *)
+        /\ a = [ self \in ProcSet |-> 0]
+        (* Procedure Second *)
+        /\ b = [ self \in ProcSet |-> 0]
+        (* Procedure Third *)
+        /\ c = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 2 -> "S"]
+
+F(self) == /\ pc[self] = "F"
+           /\ /\ b' = [b EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Second",
+                                                       pc        |->  "R",
+                                                       b         |->  b[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "G"]
+           /\ UNCHANGED << x, a, c >>
+
+R(self) == /\ pc[self] = "R"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, b, c >>
+
+First(self) == F(self) \/ R(self)
+
+G(self) == /\ pc[self] = "G"
+           /\ /\ c' = [c EXCEPT ![self] = b[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Third",
+                                                       pc        |->  "H",
+                                                       c         |->  c[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "I"]
+           /\ UNCHANGED << x, a, b >>
+
+H(self) == /\ pc[self] = "H"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ b' = [b EXCEPT ![self] = Head(stack[self]).b]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, c >>
+
+Second(self) == G(self) \/ H(self)
+
+I(self) == /\ pc[self] = "I"
+           /\ x' = c[self]
+           /\ pc' = [pc EXCEPT ![self] = "J"]
+           /\ UNCHANGED << stack, a, b, c >>
+
+J(self) == /\ pc[self] = "J"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ c' = [c EXCEPT ![self] = Head(stack[self]).c]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, b >>
+
+Third(self) == I(self) \/ J(self)
+
+L == /\ pc[1] = "L"
+     /\ /\ c' = [c EXCEPT ![1] = 1]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "Third",
+                                              pc        |->  "E",
+                                              c         |->  c[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "I"]
+     /\ UNCHANGED << x, a, b >>
+
+E == /\ pc[1] = "E"
+     /\ /\ a' = [a EXCEPT ![1] = 2]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "First",
+                                              pc        |->  "U",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ UNCHANGED << x, b, c >>
+
+U == /\ pc[1] = "U"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a, b, c >>
+
+One == L \/ E \/ U
+
+S == /\ pc[2] = "S"
+     /\ /\ c' = [c EXCEPT ![2] = 2]
+        /\ stack' = [stack EXCEPT ![2] = << [ procedure |->  "Third",
+                                              pc        |->  "T",
+                                              c         |->  c[2] ] >>
+                                          \o stack[2]]
+     /\ pc' = [pc EXCEPT ![2] = "I"]
+     /\ UNCHANGED << x, a, b >>
+
+T == /\ pc[2] = "T"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "Done"]
+     /\ UNCHANGED << x, stack, a, b, c >>
+
+Two == S \/ T
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == One \/ Two
+           \/ (\E self \in ProcSet: First(self) \/ Second(self) \/ Third(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 486 MultiProcedureClosure_P_direct_reverse_order.tla
+---- MODULE MultiProcedureClosure_P_direct_reverse_order ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+begin
+F:call Second(a); R:return;
+end procedure;
+procedure Second(b=0)
+begin
+G:call Third(b); H:return;
+end procedure;
+procedure Third(c=0)
+begin
+I:x:=c; J:return;
+end procedure;
+process One = 1
+begin
+L:call Third(1); E:call First(2); U:skip;
+end process;
+process Two = 2
+begin
+S:call Third(2); T:skip;
+end process;
+end algorithm; *)
+====
+
+=== 3846 MultiProcedureClosure_P_mutual_cycle.primary.tla
+---- MODULE MultiProcedureClosure_P_mutual_cycle ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+begin
+F:call Second(a); R:return;
+end procedure;
+procedure Second(b=0)
+begin
+G:call First(b); H:return;
+end procedure;
+process One = 1
+begin
+L:call First(1); E:skip;
+end process;
+process Two = 2
+begin
+S:call Second(2); T:skip;
+end process;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "76df2d0e" /\ chksum(tla) = "8450b210")
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+ProcSet == {1} \cup {2}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure First *)
+        /\ a = [ self \in ProcSet |-> 0]
+        (* Procedure Second *)
+        /\ b = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 2 -> "S"]
+
+F(self) == /\ pc[self] = "F"
+           /\ /\ b' = [b EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Second",
+                                                       pc        |->  "R",
+                                                       b         |->  b[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "G"]
+           /\ UNCHANGED << x, a >>
+
+R(self) == /\ pc[self] = "R"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, b >>
+
+First(self) == F(self) \/ R(self)
+
+G(self) == /\ pc[self] = "G"
+           /\ /\ a' = [a EXCEPT ![self] = b[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "First",
+                                                       pc        |->  "H",
+                                                       a         |->  a[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "F"]
+           /\ UNCHANGED << x, b >>
+
+H(self) == /\ pc[self] = "H"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ b' = [b EXCEPT ![self] = Head(stack[self]).b]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a >>
+
+Second(self) == G(self) \/ H(self)
+
+L == /\ pc[1] = "L"
+     /\ /\ a' = [a EXCEPT ![1] = 1]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "First",
+                                              pc        |->  "E",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ UNCHANGED << x, b >>
+
+E == /\ pc[1] = "E"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a, b >>
+
+One == L \/ E
+
+S == /\ pc[2] = "S"
+     /\ /\ b' = [b EXCEPT ![2] = 2]
+        /\ stack' = [stack EXCEPT ![2] = << [ procedure |->  "Second",
+                                              pc        |->  "T",
+                                              b         |->  b[2] ] >>
+                                          \o stack[2]]
+     /\ pc' = [pc EXCEPT ![2] = "G"]
+     /\ UNCHANGED << x, a >>
+
+T == /\ pc[2] = "T"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "Done"]
+     /\ UNCHANGED << x, stack, a, b >>
+
+Two == S \/ T
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == One \/ Two
+           \/ (\E self \in ProcSet: First(self) \/ Second(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 402 MultiProcedureClosure_P_mutual_cycle.tla
+---- MODULE MultiProcedureClosure_P_mutual_cycle ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+begin
+F:call Second(a); R:return;
+end procedure;
+procedure Second(b=0)
+begin
+G:call First(b); H:return;
+end procedure;
+process One = 1
+begin
+L:call First(1); E:skip;
+end process;
+process Two = 2
+begin
+S:call Second(2); T:skip;
+end process;
+end algorithm; *)
+====
+
+=== 3512 MultiProcedureClosure_P_self_cycle.primary.tla
+---- MODULE MultiProcedureClosure_P_self_cycle ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+begin
+F:call First(a); R:return;
+end procedure;
+procedure Second(b=0)
+begin
+G:x:=b; H:return;
+end procedure;
+process One = 1
+begin
+L:call First(1); E:skip;
+end process;
+process Two = 2
+begin
+S:call Second(2); T:skip;
+end process;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "24e3069a" /\ chksum(tla) = "bdbc0bdd")
+VARIABLES pc, x, stack, a, b
+
+vars == << pc, x, stack, a, b >>
+
+ProcSet == {1} \cup {2}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure First *)
+        /\ a = [ self \in ProcSet |-> 0]
+        (* Procedure Second *)
+        /\ b = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 2 -> "S"]
+
+F(self) == /\ pc[self] = "F"
+           /\ /\ a' = [a EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "First",
+                                                       pc        |->  "R",
+                                                       a         |->  a[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "F"]
+           /\ UNCHANGED << x, b >>
+
+R(self) == /\ pc[self] = "R"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, b >>
+
+First(self) == F(self) \/ R(self)
+
+G(self) == /\ pc[self] = "G"
+           /\ x' = b[self]
+           /\ pc' = [pc EXCEPT ![self] = "H"]
+           /\ UNCHANGED << stack, a, b >>
+
+H(self) == /\ pc[self] = "H"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ b' = [b EXCEPT ![self] = Head(stack[self]).b]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a >>
+
+Second(self) == G(self) \/ H(self)
+
+L == /\ pc[1] = "L"
+     /\ /\ a' = [a EXCEPT ![1] = 1]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "First",
+                                              pc        |->  "E",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ UNCHANGED << x, b >>
+
+E == /\ pc[1] = "E"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a, b >>
+
+One == L \/ E
+
+S == /\ pc[2] = "S"
+     /\ /\ b' = [b EXCEPT ![2] = 2]
+        /\ stack' = [stack EXCEPT ![2] = << [ procedure |->  "Second",
+                                              pc        |->  "T",
+                                              b         |->  b[2] ] >>
+                                          \o stack[2]]
+     /\ pc' = [pc EXCEPT ![2] = "G"]
+     /\ UNCHANGED << x, a >>
+
+T == /\ pc[2] = "T"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "Done"]
+     /\ UNCHANGED << x, stack, a, b >>
+
+Two == S \/ T
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == One \/ Two
+           \/ (\E self \in ProcSet: First(self) \/ Second(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 390 MultiProcedureClosure_P_self_cycle.tla
+---- MODULE MultiProcedureClosure_P_self_cycle ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+begin
+F:call First(a); R:return;
+end procedure;
+procedure Second(b=0)
+begin
+G:x:=b; H:return;
+end procedure;
+process One = 1
+begin
+L:call First(1); E:skip;
+end process;
+process Two = 2
+begin
+S:call Second(2); T:skip;
+end process;
+end algorithm; *)
+====
+
+=== 465 MultiProcedureClosure_P_unknown_target.tla
+---- MODULE MultiProcedureClosure_P_unknown_target ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+begin
+F:call Second(a); R:return;
+end procedure;
+procedure Second(b=0)
+begin
+G:call Third(b); H:return;
+end procedure;
+procedure Third(c=0)
+begin
+I:x:=c; J:return;
+end procedure;
+process One = 1
+begin
+L:call Missing(1); E:skip;
+end process;
+process Two = 2
+begin
+S:call Third(2); T:skip;
+end process;
+end algorithm; *)
+====
+
+=== 3896 MultiProcedureClosure_P_unused_procedures.primary.tla
+---- MODULE MultiProcedureClosure_P_unused_procedures ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+begin
+F:call Second(a); R:return;
+end procedure;
+procedure Second(b=0)
+begin
+G:call Third(b); H:return;
+end procedure;
+procedure Third(c=0)
+begin
+I:x:=c; J:return;
+end procedure;
+process One = 1
+begin
+L:skip; E:skip;
+end process;
+process Two = 2
+begin
+S:skip; T:skip;
+end process;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "d99916fc" /\ chksum(tla) = "42a51cf")
+VARIABLES pc, x, stack, a, b, c
+
+vars == << pc, x, stack, a, b, c >>
+
+ProcSet == {1} \cup {2}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure First *)
+        /\ a = [ self \in ProcSet |-> 0]
+        (* Procedure Second *)
+        /\ b = [ self \in ProcSet |-> 0]
+        (* Procedure Third *)
+        /\ c = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 2 -> "S"]
+
+F(self) == /\ pc[self] = "F"
+           /\ /\ b' = [b EXCEPT ![self] = a[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Second",
+                                                       pc        |->  "R",
+                                                       b         |->  b[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "G"]
+           /\ UNCHANGED << x, a, c >>
+
+R(self) == /\ pc[self] = "R"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, b, c >>
+
+First(self) == F(self) \/ R(self)
+
+G(self) == /\ pc[self] = "G"
+           /\ /\ c' = [c EXCEPT ![self] = b[self]]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "Third",
+                                                       pc        |->  "H",
+                                                       c         |->  c[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "I"]
+           /\ UNCHANGED << x, a, b >>
+
+H(self) == /\ pc[self] = "H"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ b' = [b EXCEPT ![self] = Head(stack[self]).b]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, c >>
+
+Second(self) == G(self) \/ H(self)
+
+I(self) == /\ pc[self] = "I"
+           /\ x' = c[self]
+           /\ pc' = [pc EXCEPT ![self] = "J"]
+           /\ UNCHANGED << stack, a, b, c >>
+
+J(self) == /\ pc[self] = "J"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ c' = [c EXCEPT ![self] = Head(stack[self]).c]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, a, b >>
+
+Third(self) == I(self) \/ J(self)
+
+L == /\ pc[1] = "L"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "E"]
+     /\ UNCHANGED << x, stack, a, b, c >>
+
+E == /\ pc[1] = "E"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a, b, c >>
+
+One == L \/ E
+
+S == /\ pc[2] = "S"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "T"]
+     /\ UNCHANGED << x, stack, a, b, c >>
+
+T == /\ pc[2] = "T"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "Done"]
+     /\ UNCHANGED << x, stack, a, b, c >>
+
+Two == S \/ T
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == One \/ Two
+           \/ (\E self \in ProcSet: First(self) \/ Second(self) \/ Third(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 448 MultiProcedureClosure_P_unused_procedures.tla
+---- MODULE MultiProcedureClosure_P_unused_procedures ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+begin
+F:call Second(a); R:return;
+end procedure;
+procedure Second(b=0)
+begin
+G:call Third(b); H:return;
+end procedure;
+procedure Third(c=0)
+begin
+I:x:=c; J:return;
+end procedure;
+process One = 1
+begin
+L:skip; E:skip;
+end process;
+process Two = 2
+begin
+S:skip; T:skip;
+end process;
+end algorithm; *)
+====
+
+=== 5954 selection.json
+{
+  "oracle_sha256": "7beec0f04818732a62fa193731711a99aa4f11279499b2360a7d156c519ea78d",
+  "oracle_commit": "94d0c5070852b37b801bb8998c436383ab7ee37b",
+  "original_manifest_sha256": "16307b4561cf353e42f3f55694bec1c4ab09e366861f6825ec6d84a6230bc2a7",
+  "rows": [
+    {
+      "id": "MultiProcedureClosure_C_chain_three",
+      "input_sha256": "3dd6fa5219a0dbf457c7188601e70e0023db39f534aa3e19ee0057de15b86083",
+      "reference_translated": true,
+      "reference_errors": false,
+      "primary_sany_accepted": true,
+      "primary_module_sha256": "b16109225c24543f4f8e88342c47ddb80fc7a2384bbda173e570fd5de9c05c20"
+    },
+    {
+      "id": "MultiProcedureClosure_C_diamond_four",
+      "input_sha256": "15974523423c18d031b51968d4f42001a511b62cd70b21742ada8710a02cefa1",
+      "reference_translated": true,
+      "reference_errors": false,
+      "primary_sany_accepted": true,
+      "primary_module_sha256": "6c44d6a72a8998ee9164488ba3395ab1bb863751afc776e50983cce92638cb65"
+    },
+    {
+      "id": "MultiProcedureClosure_C_diamond_reverse_declarations",
+      "input_sha256": "cb096441124e0bdb93c094dee0208ad783b70c712626d015936bd5aaf0f1e1da",
+      "reference_translated": true,
+      "reference_errors": false,
+      "primary_sany_accepted": true,
+      "primary_module_sha256": "b50da1748cc4878a7e7e9db98b9bf8b88374ecd5589718214a6675e802f97006"
+    },
+    {
+      "id": "MultiProcedureClosure_C_direct_reverse_order",
+      "input_sha256": "fc2a3713a489ffa9cd92e1d5bef95c2e73ec5cf74daf4cb364c905c8aaf8b129",
+      "reference_translated": true,
+      "reference_errors": false,
+      "primary_sany_accepted": true,
+      "primary_module_sha256": "ab9c491c93c97db660330f81f181d05ceecdc559555cbd293fad545d41be9da8"
+    },
+    {
+      "id": "MultiProcedureClosure_C_self_cycle",
+      "input_sha256": "f07da04221ad9acd3acedeed32fef38ffd4d339d6f2f3e12e5f4290663744189",
+      "reference_translated": true,
+      "reference_errors": false,
+      "primary_sany_accepted": true,
+      "primary_module_sha256": "ddfeb19345dfda160875c3dc97a6e090c0a49d8c8d3c4d71ae1519d40517ae7d"
+    },
+    {
+      "id": "MultiProcedureClosure_C_mutual_cycle",
+      "input_sha256": "e8942c1a1a5343f1a9196002e22a80e2ef23543dab961a07673873d79eb6cdc4",
+      "reference_translated": true,
+      "reference_errors": false,
+      "primary_sany_accepted": true,
+      "primary_module_sha256": "42a20a5e55913461c5f7587e7245b15a1db1da010e1e256deebf962c4b8786d0"
+    },
+    {
+      "id": "MultiProcedureClosure_C_unused_procedures",
+      "input_sha256": "92102d3e3855a835eede5cc6b127a54889ecaa50e65cd8720810241acabef8da",
+      "reference_translated": true,
+      "reference_errors": false,
+      "primary_sany_accepted": true,
+      "primary_module_sha256": "4e5690518d60c2d6d69741b31ccc22b42cfc80dce4fb35aeb8b159dc1ff5c6f7"
+    },
+    {
+      "id": "MultiProcedureClosure_C_unknown_target",
+      "input_sha256": "1ee15543c25cf17fc4baae4a876cdaaba5315c64cf3802a38d7020ccfdcc1e9e",
+      "reference_translated": false,
+      "reference_errors": true,
+      "primary_sany_accepted": null
+    },
+    {
+      "id": "MultiProcedureClosure_P_chain_three",
+      "input_sha256": "bb246b0663533256610247e32cb62a4b72e45b736f9117beed69ebf4439a1b05",
+      "reference_translated": true,
+      "reference_errors": false,
+      "primary_sany_accepted": true,
+      "primary_module_sha256": "2e3284dc6a586f62e2168c17c8e4c1da1f7a2901846f155d81020b4ef5f32d6b"
+    },
+    {
+      "id": "MultiProcedureClosure_P_diamond_four",
+      "input_sha256": "df3076f6e8d218a69d2587a700e97c59b854a6033a651ec4b30b4b8299c568de",
+      "reference_translated": true,
+      "reference_errors": false,
+      "primary_sany_accepted": true,
+      "primary_module_sha256": "8c28447ee4baabe27dfacb2759021ee2eb7e0eab9436bb2714263c3c8032aca3"
+    },
+    {
+      "id": "MultiProcedureClosure_P_diamond_reverse_declarations",
+      "input_sha256": "046f44f651ec11f70b3ea084e112c65b1b8b331c141ee037ac66a69bfdbec91d",
+      "reference_translated": true,
+      "reference_errors": false,
+      "primary_sany_accepted": true,
+      "primary_module_sha256": "968416185cb22a37c88f77e2483a48bf2bd979ff1a858ccb5d8e97e1d1178006"
+    },
+    {
+      "id": "MultiProcedureClosure_P_direct_reverse_order",
+      "input_sha256": "95bc07be13941dbf6c438d2255d6cd0d901ad9bb332d4e28d3140a1405a8be83",
+      "reference_translated": true,
+      "reference_errors": false,
+      "primary_sany_accepted": true,
+      "primary_module_sha256": "8f3d843d59c73c97d57c0938a700183b8a6c0d4860a7b04d9b4f8134a8c70517"
+    },
+    {
+      "id": "MultiProcedureClosure_P_self_cycle",
+      "input_sha256": "8dd8e0143e2f51676ffa769715b4ef8c3ff25d74241572a3f2244735e10b24c0",
+      "reference_translated": true,
+      "reference_errors": false,
+      "primary_sany_accepted": true,
+      "primary_module_sha256": "ff592cb65e32250ba1042a25d5d85a82a3a27a95e331da4869e8e5b0481c970c"
+    },
+    {
+      "id": "MultiProcedureClosure_P_mutual_cycle",
+      "input_sha256": "c8205b5641ee91fd2a70fbe611f506435d34ddb401d4a61884995198a8b2487b",
+      "reference_translated": true,
+      "reference_errors": false,
+      "primary_sany_accepted": true,
+      "primary_module_sha256": "878cb2d8ab296b2b1a9fc4f8324ba1f0bbba11f498168439f58fc21f9bcc2889"
+    },
+    {
+      "id": "MultiProcedureClosure_P_unused_procedures",
+      "input_sha256": "305169514f4a196f4030e4a9a8ca29c84d29409f0d34dfeb43e1a2e8ff6ed326",
+      "reference_translated": true,
+      "reference_errors": false,
+      "primary_sany_accepted": true,
+      "primary_module_sha256": "151bc8088c44e75c22823819b3c5fae745e0f9930fb1635c743657ec7e8ffff6"
+    },
+    {
+      "id": "MultiProcedureClosure_P_unknown_target",
+      "input_sha256": "28e864d0d58f25749244b9ba47400e8c8eae3af9711a47f04d182ff42d1d79e5",
+      "reference_translated": false,
+      "reference_errors": true,
+      "primary_sany_accepted": null
+    }
+  ],
+  "copied_primary_bytes_not_generated_or_edited": true,
+  "family_certified": false
+}
+

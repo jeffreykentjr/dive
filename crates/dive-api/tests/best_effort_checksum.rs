@@ -8,7 +8,7 @@ fn exact_and_predeclared_disabled_primary_routes_match_the_chosen_native_header(
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../dive-pluscal/tests/fixtures/best-effort-checksum");
     let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(root.join("manifest.json"))?)?;
+        serde_json::from_str(&crate::bundle::read_to_string(root.join("manifest.json"))?)?;
     assert_eq!(
         manifest["upstream_commit"],
         "94d0c5070852b37b801bb8998c436383ab7ee37b"
@@ -21,10 +21,12 @@ fn exact_and_predeclared_disabled_primary_routes_match_the_chosen_native_header(
     assert_eq!(rows.len(), 2);
     for row in rows {
         let module = row["module"].as_str().ok_or("module")?;
-        let source = std::fs::read_to_string(root.join(row["source"].as_str().ok_or("source")?))?;
-        let exact =
-            std::fs::read_to_string(root.join(row["exact_primary"].as_str().ok_or("exact")?))?;
-        let disabled = std::fs::read_to_string(
+        let source =
+            crate::bundle::read_to_string(root.join(row["source"].as_str().ok_or("source")?))?;
+        let exact = crate::bundle::read_to_string(
+            root.join(row["exact_primary"].as_str().ok_or("exact")?),
+        )?;
+        let disabled = crate::bundle::read_to_string(
             root.join(row["disabled_primary"].as_str().ok_or("disabled")?),
         )?;
         assert_eq!(
@@ -98,8 +100,8 @@ fn primary_noop_overwrite_is_the_effective_compatibility_policy()
 -> Result<(), Box<dyn std::error::Error>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../dive-pluscal/tests/fixtures/best-effort-checksum");
-    let primary = std::fs::read_to_string(root.join("Case.exact-primary.tla"))?;
-    let modified = std::fs::read_to_string(root.join("Case.modified-body-input.tla"))?;
+    let primary = crate::bundle::read_to_string(root.join("Case.exact-primary.tla"))?;
+    let modified = crate::bundle::read_to_string(root.join("Case.modified-body-input.tla"))?;
     assert_eq!(modified, primary.replace("x' = 1", "x' = 2"));
     let header = primary
         .lines()

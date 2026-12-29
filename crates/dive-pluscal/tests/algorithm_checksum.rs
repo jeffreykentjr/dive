@@ -1,4 +1,7 @@
 //! Post-translation AST byte controls, independent of generated-body CRCs.
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{
     Code, TranslationOptions, algorithm_checksum_at,
     rewrite::{RewriteOptions, select_rewrite},
@@ -20,12 +23,12 @@ fn retained_reference_ast_bytes_are_exact_or_explicitly_unsupported()
     ] {
         let base = base.join(campaign);
         let manifest: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(base.join("manifest.json"))?)?;
+            serde_json::from_str(&bundle::read_to_string(base.join("manifest.json"))?)?;
         let rows = manifest["rows"].as_array().ok_or("missing rows")?;
         total += rows.len();
         for row in rows {
             let id = row["id"].as_str().ok_or("missing id")?;
-            let source = std::fs::read_to_string(base.join(format!("{id}.tla")))?;
+            let source = bundle::read_to_string(base.join(format!("{id}.tla")))?;
             let selection = select_rewrite(&source, &RewriteOptions::default())?;
             match algorithm_checksum_at(
                 &source,
@@ -35,7 +38,7 @@ fn retained_reference_ast_bytes_are_exact_or_explicitly_unsupported()
                 Ok(checksum) => {
                     assert_eq!(
                         checksum.serialized_ast,
-                        std::fs::read_to_string(base.join(format!("{id}.translated.ast")))?,
+                        bundle::read_to_string(base.join(format!("{id}.translated.ast")))?,
                         "{id}"
                     );
                     assert_eq!(checksum.checksum, row["primary_crc"], "{id}");

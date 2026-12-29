@@ -1,4 +1,7 @@
 //! Genuine pre-generation artifacts and independently captured debug headers.
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{
     TranslationOptions, algorithm_checksum_at, original_ast_at,
     rewrite::{RewriteOptions, select_rewrite},
@@ -14,7 +17,7 @@ fn measured_original_ownership_locations_and_header_stages()
 -> Result<(), Box<dyn std::error::Error>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/original-ast-ownership");
     let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(root.join("manifest.json"))?)?;
+        serde_json::from_str(&bundle::read_to_string(root.join("manifest.json"))?)?;
     assert_eq!(
         manifest["upstream_commit"],
         "94d0c5070852b37b801bb8998c436383ab7ee37b"
@@ -27,7 +30,7 @@ fn measured_original_ownership_locations_and_header_stages()
     for id in manifest["controls"].as_array().ok_or("controls")? {
         let id = id.as_str().ok_or("id")?;
         let row: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(root.join(format!("{id}.json")))?)?;
+            serde_json::from_str(&bundle::read_to_string(root.join(format!("{id}.json")))?)?;
         assert_eq!(row["id"], id);
         let source = row["source"].as_str().ok_or("source")?;
         let options = TranslationOptions {

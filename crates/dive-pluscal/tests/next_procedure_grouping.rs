@@ -1,4 +1,7 @@
 //! Whole-module grouping remains distinct from the original algorithm CRC.
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{
     Code, FairnessOption, TranslationOptions,
     rewrite::{RewriteOptions, select_rewrite},
@@ -28,7 +31,7 @@ fn all_original_closure_modules_keep_pinned_next_grouping() -> Result<(), Box<dy
 {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/next-procedure-grouping");
     let selection: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(base.join("selection.json"))?)?;
+        serde_json::from_str(&bundle::read_to_string(base.join("selection.json"))?)?;
     let rows = selection["rows"]
         .as_array()
         .ok_or("missing original selection")?;
@@ -38,7 +41,7 @@ fn all_original_closure_modules_keep_pinned_next_grouping() -> Result<(), Box<dy
     let mut grouping_mutants = 0;
     for row in rows {
         let id = row["id"].as_str().ok_or("missing original source id")?;
-        let source = std::fs::read_to_string(base.join(format!("{id}.tla")))?;
+        let source = bundle::read_to_string(base.join(format!("{id}.tla")))?;
         let selected = select_rewrite(&source, &RewriteOptions::default())?;
         for fairness in [FairnessOption::Declared, FairnessOption::None] {
             let options = TranslationOptions {
@@ -66,7 +69,7 @@ fn all_original_closure_modules_keep_pinned_next_grouping() -> Result<(), Box<dy
             let artifact = result?;
             let end = source.rfind("====").ok_or("missing module ending")?;
             let generated = format!("{}\n{}\n====\n", &source[..end], artifact.tla);
-            let primary = std::fs::read_to_string(base.join(format!("{id}.primary.tla")))?;
+            let primary = bundle::read_to_string(base.join(format!("{id}.primary.tla")))?;
             let left = dive_syntax::parse_module(&generated);
             let right = dive_syntax::parse_module(&primary);
             assert!(left.is_ok(), "{id}");

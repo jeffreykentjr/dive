@@ -1,0 +1,2467 @@
+PlusCal test fixtures, packed by scripts/pluscal_fixture_bundles.py
+=== 222 cases/ProcessHeader_C_boundary_arity.tla
+---- MODULE ProcessHeader_C_boundary_arity ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker = 1)
+{ L:call First(2,3); E:skip; }
+
+} *)
+====
+
+=== 236 cases/ProcessHeader_C_boundary_duplicate_global.tla
+---- MODULE ProcessHeader_C_boundary_duplicate_global ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variables x=0,a=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker = 1)
+{ L:call First(2); E:skip; }
+
+} *)
+====
+
+=== 232 cases/ProcessHeader_C_boundary_fair_process.tla
+---- MODULE ProcessHeader_C_boundary_fair_process ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+fair process (Worker = 1)
+{ L:call First(2); E:skip; }
+
+} *)
+====
+
+=== 234 cases/ProcessHeader_C_boundary_label_collision.tla
+---- MODULE ProcessHeader_C_boundary_label_collision ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ First:x:=a; R:return; };
+process (Worker = 1)
+{ L:call First(2); E:skip; }
+
+} *)
+====
+
+=== 275 cases/ProcessHeader_C_boundary_mixed_blocks.tla
+---- MODULE ProcessHeader_C_boundary_mixed_blocks ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker = 1)
+{ L:call First(2); E:skip; }
+process (Other = 2) { M:call First(3); Z:skip; }
+} *)
+====
+
+=== 235 cases/ProcessHeader_C_boundary_nonfinite_domain.tla
+---- MODULE ProcessHeader_C_boundary_nonfinite_domain ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker \in Nat)
+{ L:call First(2); E:skip; }
+
+} *)
+====
+
+=== 241 cases/ProcessHeader_C_boundary_scoped_capture.tla
+---- MODULE ProcessHeader_C_boundary_scoped_capture ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker = 1)
+{ L:with(a=2){call First(a);}; E:skip; }
+
+} *)
+====
+
+=== 231 cases/ProcessHeader_C_boundary_unknown_target.tla
+---- MODULE ProcessHeader_C_boundary_unknown_target ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker = 1)
+{ L:call Missing(2); E:skip; }
+
+} *)
+====
+
+=== 232 cases/ProcessHeader_C_constant_call_goto.tla
+---- MODULE ProcessHeader_C_constant_call_goto ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker = 1)
+{ L:call First(2); goto E; E:skip; }
+
+} *)
+====
+
+=== 235 cases/ProcessHeader_C_constant_local.tla
+---- MODULE ProcessHeader_C_constant_local ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+variable u=1;
+{ F:x:=u+a; R:return; };
+process (Worker = 1)
+{ L:call First(2); E:skip; }
+
+} *)
+====
+
+=== 255 cases/ProcessHeader_C_constant_nested_either.tla
+---- MODULE ProcessHeader_C_constant_nested_either ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker = 1)
+{ L:either{call First(2);}or{call First(3);}; E:skip; }
+
+} *)
+====
+
+=== 246 cases/ProcessHeader_C_constant_nested_if.tla
+---- MODULE ProcessHeader_C_constant_nested_if ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker = 1)
+{ L:if(TRUE){call First(2);}else{x:=0;}; E:skip; }
+
+} *)
+====
+
+=== 238 cases/ProcessHeader_C_constant_nested_with.tla
+---- MODULE ProcessHeader_C_constant_nested_with ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker = 1)
+{ L:with(t=2){call First(t);}; E:skip; }
+
+} *)
+====
+
+=== 219 cases/ProcessHeader_C_constant_ordinary.tla
+---- MODULE ProcessHeader_C_constant_ordinary ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First()
+
+{ F:x:=1; R:return; };
+process (Worker = 1)
+{ L:call First(); E:skip; }
+
+} *)
+====
+
+=== 224 cases/ProcessHeader_C_constant_parameter.tla
+---- MODULE ProcessHeader_C_constant_parameter ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker = 1)
+{ L:call First(2); E:skip; }
+
+} *)
+====
+
+=== 252 cases/ProcessHeader_C_constant_prior_initializer.tla
+---- MODULE ProcessHeader_C_constant_prior_initializer ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+variables u=a,v=u+1;
+{ F:x:=v; R:return; };
+process (Worker = 1)
+{ L:call First(2); E:skip; }
+
+} *)
+====
+
+=== 277 cases/ProcessHeader_C_constant_recursive_base.tla
+---- MODULE ProcessHeader_C_constant_recursive_base ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:if(a>0){call First(a-1); goto R;}else{x:=a; goto R;}; R:return; };
+process (Worker = 1)
+{ L:call First(2); E:skip; }
+
+} *)
+====
+
+=== 272 cases/ProcessHeader_C_constant_self_tail.tla
+---- MODULE ProcessHeader_C_constant_self_tail ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:if(a>0){call First(a-1); return;}else{x:=a; goto R;}; R:return; };
+process (Worker = 1)
+{ L:call First(2); E:skip; }
+
+} *)
+====
+
+=== 286 cases/ProcessHeader_C_constant_swap_parameters.tla
+---- MODULE ProcessHeader_C_constant_swap_parameters ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0,b=0)
+
+{ F:if(a>0){call First(a-1,a); return;}else{x:=b; goto R;}; R:return; };
+process (Worker = 1)
+{ L:call First(2,3); E:skip; }
+
+} *)
+====
+
+=== 237 cases/ProcessHeader_C_constant_two_parameters.tla
+---- MODULE ProcessHeader_C_constant_two_parameters ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0,b=0)
+
+{ F:x:=a+b; R:return; };
+process (Worker = 1)
+{ L:call First(2,3); E:skip; }
+
+} *)
+====
+
+=== 212 cases/ProcessHeader_C_constant_unused.tla
+---- MODULE ProcessHeader_C_constant_unused ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker = 1)
+{ L:x:=1; E:skip; }
+
+} *)
+====
+
+=== 241 cases/ProcessHeader_C_constant_while_false.tla
+---- MODULE ProcessHeader_C_constant_while_false ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker = 1)
+{ L:while(FALSE){call First(2);}; E:skip; }
+
+} *)
+====
+
+=== 236 cases/ProcessHeader_C_member_call_goto.tla
+---- MODULE ProcessHeader_C_member_call_goto ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker \in {1,2})
+{ L:call First(2); goto E; E:skip; }
+
+} *)
+====
+
+=== 239 cases/ProcessHeader_C_member_local.tla
+---- MODULE ProcessHeader_C_member_local ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+variable u=1;
+{ F:x:=u+a; R:return; };
+process (Worker \in {1,2})
+{ L:call First(2); E:skip; }
+
+} *)
+====
+
+=== 259 cases/ProcessHeader_C_member_nested_either.tla
+---- MODULE ProcessHeader_C_member_nested_either ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker \in {1,2})
+{ L:either{call First(2);}or{call First(3);}; E:skip; }
+
+} *)
+====
+
+=== 250 cases/ProcessHeader_C_member_nested_if.tla
+---- MODULE ProcessHeader_C_member_nested_if ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker \in {1,2})
+{ L:if(TRUE){call First(2);}else{x:=0;}; E:skip; }
+
+} *)
+====
+
+=== 242 cases/ProcessHeader_C_member_nested_with.tla
+---- MODULE ProcessHeader_C_member_nested_with ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker \in {1,2})
+{ L:with(t=2){call First(t);}; E:skip; }
+
+} *)
+====
+
+=== 223 cases/ProcessHeader_C_member_ordinary.tla
+---- MODULE ProcessHeader_C_member_ordinary ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First()
+
+{ F:x:=1; R:return; };
+process (Worker \in {1,2})
+{ L:call First(); E:skip; }
+
+} *)
+====
+
+=== 228 cases/ProcessHeader_C_member_parameter.tla
+---- MODULE ProcessHeader_C_member_parameter ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker \in {1,2})
+{ L:call First(2); E:skip; }
+
+} *)
+====
+
+=== 256 cases/ProcessHeader_C_member_prior_initializer.tla
+---- MODULE ProcessHeader_C_member_prior_initializer ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+variables u=a,v=u+1;
+{ F:x:=v; R:return; };
+process (Worker \in {1,2})
+{ L:call First(2); E:skip; }
+
+} *)
+====
+
+=== 281 cases/ProcessHeader_C_member_recursive_base.tla
+---- MODULE ProcessHeader_C_member_recursive_base ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:if(a>0){call First(a-1); goto R;}else{x:=a; goto R;}; R:return; };
+process (Worker \in {1,2})
+{ L:call First(2); E:skip; }
+
+} *)
+====
+
+=== 276 cases/ProcessHeader_C_member_self_tail.tla
+---- MODULE ProcessHeader_C_member_self_tail ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:if(a>0){call First(a-1); return;}else{x:=a; goto R;}; R:return; };
+process (Worker \in {1,2})
+{ L:call First(2); E:skip; }
+
+} *)
+====
+
+=== 290 cases/ProcessHeader_C_member_swap_parameters.tla
+---- MODULE ProcessHeader_C_member_swap_parameters ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0,b=0)
+
+{ F:if(a>0){call First(a-1,a); return;}else{x:=b; goto R;}; R:return; };
+process (Worker \in {1,2})
+{ L:call First(2,3); E:skip; }
+
+} *)
+====
+
+=== 241 cases/ProcessHeader_C_member_two_parameters.tla
+---- MODULE ProcessHeader_C_member_two_parameters ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0,b=0)
+
+{ F:x:=a+b; R:return; };
+process (Worker \in {1,2})
+{ L:call First(2,3); E:skip; }
+
+} *)
+====
+
+=== 216 cases/ProcessHeader_C_member_unused.tla
+---- MODULE ProcessHeader_C_member_unused ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker \in {1,2})
+{ L:x:=1; E:skip; }
+
+} *)
+====
+
+=== 245 cases/ProcessHeader_C_member_while_false.tla
+---- MODULE ProcessHeader_C_member_while_false ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {
+variable x=0;
+procedure First(a=0)
+
+{ F:x:=a; R:return; };
+process (Worker \in {1,2})
+{ L:while(FALSE){call First(2);}; E:skip; }
+
+} *)
+====
+
+=== 262 cases/ProcessHeader_P_boundary_arity.tla
+---- MODULE ProcessHeader_P_boundary_arity ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker = 1
+begin
+L:call First(2,3); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 276 cases/ProcessHeader_P_boundary_duplicate_global.tla
+---- MODULE ProcessHeader_P_boundary_duplicate_global ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variables x=0,a=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker = 1
+begin
+L:call First(2); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 272 cases/ProcessHeader_P_boundary_fair_process.tla
+---- MODULE ProcessHeader_P_boundary_fair_process ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+fair process Worker = 1
+begin
+L:call First(2); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 274 cases/ProcessHeader_P_boundary_label_collision.tla
+---- MODULE ProcessHeader_P_boundary_label_collision ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+First:x:=a; R:return;
+end procedure;
+process Worker = 1
+begin
+L:call First(2); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 326 cases/ProcessHeader_P_boundary_mixed_blocks.tla
+---- MODULE ProcessHeader_P_boundary_mixed_blocks ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker = 1
+begin
+L:call First(2); E:skip;
+end process;
+process Other=2 begin M:call First(3); Z:skip; end process;
+end algorithm; *)
+====
+
+=== 275 cases/ProcessHeader_P_boundary_nonfinite_domain.tla
+---- MODULE ProcessHeader_P_boundary_nonfinite_domain ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker \in Nat
+begin
+L:call First(2); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 291 cases/ProcessHeader_P_boundary_scoped_capture.tla
+---- MODULE ProcessHeader_P_boundary_scoped_capture ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker = 1
+begin
+L:with a=2 do call First(a); end with; E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 271 cases/ProcessHeader_P_boundary_unknown_target.tla
+---- MODULE ProcessHeader_P_boundary_unknown_target ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker = 1
+begin
+L:call Missing(2); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 272 cases/ProcessHeader_P_constant_call_goto.tla
+---- MODULE ProcessHeader_P_constant_call_goto ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker = 1
+begin
+L:call First(2); goto E; E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 275 cases/ProcessHeader_P_constant_local.tla
+---- MODULE ProcessHeader_P_constant_local ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+variable u=1;
+begin
+F:x:=u+a; R:return;
+end procedure;
+process Worker = 1
+begin
+L:call First(2); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 305 cases/ProcessHeader_P_constant_nested_either.tla
+---- MODULE ProcessHeader_P_constant_nested_either ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker = 1
+begin
+L:either call First(2); or call First(3); end either; E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 296 cases/ProcessHeader_P_constant_nested_if.tla
+---- MODULE ProcessHeader_P_constant_nested_if ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker = 1
+begin
+L:if TRUE then call First(2); else x:=0; end if; E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 288 cases/ProcessHeader_P_constant_nested_with.tla
+---- MODULE ProcessHeader_P_constant_nested_with ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker = 1
+begin
+L:with t=2 do call First(t); end with; E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 259 cases/ProcessHeader_P_constant_ordinary.tla
+---- MODULE ProcessHeader_P_constant_ordinary ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First()
+
+begin
+F:x:=1; R:return;
+end procedure;
+process Worker = 1
+begin
+L:call First(); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 264 cases/ProcessHeader_P_constant_parameter.tla
+---- MODULE ProcessHeader_P_constant_parameter ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker = 1
+begin
+L:call First(2); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 292 cases/ProcessHeader_P_constant_prior_initializer.tla
+---- MODULE ProcessHeader_P_constant_prior_initializer ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+variables u=a,v=u+1;
+begin
+F:x:=v; R:return;
+end procedure;
+process Worker = 1
+begin
+L:call First(2); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 327 cases/ProcessHeader_P_constant_recursive_base.tla
+---- MODULE ProcessHeader_P_constant_recursive_base ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:if a>0 then call First(a-1); goto R; else x:=a; goto R; end if; R:return;
+end procedure;
+process Worker = 1
+begin
+L:call First(2); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 322 cases/ProcessHeader_P_constant_self_tail.tla
+---- MODULE ProcessHeader_P_constant_self_tail ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:if a>0 then call First(a-1); return; else x:=a; goto R; end if; R:return;
+end procedure;
+process Worker = 1
+begin
+L:call First(2); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 336 cases/ProcessHeader_P_constant_swap_parameters.tla
+---- MODULE ProcessHeader_P_constant_swap_parameters ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0,b=0)
+
+begin
+F:if a>0 then call First(a-1,a); return; else x:=b; goto R; end if; R:return;
+end procedure;
+process Worker = 1
+begin
+L:call First(2,3); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 277 cases/ProcessHeader_P_constant_two_parameters.tla
+---- MODULE ProcessHeader_P_constant_two_parameters ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0,b=0)
+
+begin
+F:x:=a+b; R:return;
+end procedure;
+process Worker = 1
+begin
+L:call First(2,3); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 252 cases/ProcessHeader_P_constant_unused.tla
+---- MODULE ProcessHeader_P_constant_unused ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker = 1
+begin
+L:x:=1; E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 292 cases/ProcessHeader_P_constant_while_false.tla
+---- MODULE ProcessHeader_P_constant_while_false ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker = 1
+begin
+L:while FALSE do call First(2); end while; E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 276 cases/ProcessHeader_P_member_call_goto.tla
+---- MODULE ProcessHeader_P_member_call_goto ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker \in {1,2}
+begin
+L:call First(2); goto E; E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 279 cases/ProcessHeader_P_member_local.tla
+---- MODULE ProcessHeader_P_member_local ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+variable u=1;
+begin
+F:x:=u+a; R:return;
+end procedure;
+process Worker \in {1,2}
+begin
+L:call First(2); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 309 cases/ProcessHeader_P_member_nested_either.tla
+---- MODULE ProcessHeader_P_member_nested_either ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker \in {1,2}
+begin
+L:either call First(2); or call First(3); end either; E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 300 cases/ProcessHeader_P_member_nested_if.tla
+---- MODULE ProcessHeader_P_member_nested_if ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker \in {1,2}
+begin
+L:if TRUE then call First(2); else x:=0; end if; E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 292 cases/ProcessHeader_P_member_nested_with.tla
+---- MODULE ProcessHeader_P_member_nested_with ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker \in {1,2}
+begin
+L:with t=2 do call First(t); end with; E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 263 cases/ProcessHeader_P_member_ordinary.tla
+---- MODULE ProcessHeader_P_member_ordinary ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First()
+
+begin
+F:x:=1; R:return;
+end procedure;
+process Worker \in {1,2}
+begin
+L:call First(); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 268 cases/ProcessHeader_P_member_parameter.tla
+---- MODULE ProcessHeader_P_member_parameter ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker \in {1,2}
+begin
+L:call First(2); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 296 cases/ProcessHeader_P_member_prior_initializer.tla
+---- MODULE ProcessHeader_P_member_prior_initializer ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+variables u=a,v=u+1;
+begin
+F:x:=v; R:return;
+end procedure;
+process Worker \in {1,2}
+begin
+L:call First(2); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 331 cases/ProcessHeader_P_member_recursive_base.tla
+---- MODULE ProcessHeader_P_member_recursive_base ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:if a>0 then call First(a-1); goto R; else x:=a; goto R; end if; R:return;
+end procedure;
+process Worker \in {1,2}
+begin
+L:call First(2); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 326 cases/ProcessHeader_P_member_self_tail.tla
+---- MODULE ProcessHeader_P_member_self_tail ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:if a>0 then call First(a-1); return; else x:=a; goto R; end if; R:return;
+end procedure;
+process Worker \in {1,2}
+begin
+L:call First(2); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 340 cases/ProcessHeader_P_member_swap_parameters.tla
+---- MODULE ProcessHeader_P_member_swap_parameters ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0,b=0)
+
+begin
+F:if a>0 then call First(a-1,a); return; else x:=b; goto R; end if; R:return;
+end procedure;
+process Worker \in {1,2}
+begin
+L:call First(2,3); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 281 cases/ProcessHeader_P_member_two_parameters.tla
+---- MODULE ProcessHeader_P_member_two_parameters ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0,b=0)
+
+begin
+F:x:=a+b; R:return;
+end procedure;
+process Worker \in {1,2}
+begin
+L:call First(2,3); E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 256 cases/ProcessHeader_P_member_unused.tla
+---- MODULE ProcessHeader_P_member_unused ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker \in {1,2}
+begin
+L:x:=1; E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 296 cases/ProcessHeader_P_member_while_false.tla
+---- MODULE ProcessHeader_P_member_while_false ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure First(a=0)
+
+begin
+F:x:=a; R:return;
+end procedure;
+process Worker \in {1,2}
+begin
+L:while FALSE do call First(2); end while; E:skip;
+end process;
+
+end algorithm; *)
+====
+
+=== 21249 primary/manifest.json
+{
+ "rows": [
+  {
+   "id": "ProcessHeader_C_constant_ordinary",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7ef95e26",
+    "ebf64973"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7ef95e26"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_constant_parameter",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "39337b95",
+    "e9a58626"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "39337b95"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_constant_two_parameters",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "63cb9df8",
+    "2493fd54"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "63cb9df8"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_constant_swap_parameters",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "c6da14c1",
+    "37a47358"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "c6da14c1"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_constant_local",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3235a445",
+    "4d3592f2"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3235a445"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_constant_prior_initializer",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "202b4929",
+    "ccbedef2"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "202b4929"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_constant_call_goto",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "15b8247e",
+    "e9a58626"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "15b8247e"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_constant_self_tail",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "186f6a8d",
+    "725785cc"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "186f6a8d"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_constant_recursive_base",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3665f8cd",
+    "bba9cd98"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3665f8cd"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_constant_nested_if",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "8ac35ff4",
+    "3da6e589"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "8ac35ff4"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_constant_nested_with",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d964a6cf",
+    "f8176c32"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d964a6cf"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_constant_nested_either",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e7d26c39",
+    "c80e9bfd"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e7d26c39"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_constant_while_false",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9b382b20",
+    "701b8090"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9b382b20"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_constant_unused",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "50ecf06a",
+    "772a8539"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "50ecf06a"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_member_ordinary",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e89ddc4b",
+    "86500f51"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e89ddc4b"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_member_parameter",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d3c8177",
+    "e6745a5f"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d3c8177"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_member_two_parameters",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "2a21716b",
+    "81e6fdc3"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "2a21716b"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_member_swap_parameters",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "dd430008",
+    "d790c27c"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "dd430008"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_member_local",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "369182dc",
+    "f27a5b2a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "369182dc"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_member_prior_initializer",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7c8e973f",
+    "32fb42d3"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7c8e973f"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_member_call_goto",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "ff458162",
+    "e6745a5f"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "ff458162"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_member_self_tail",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "45bd5301",
+    "799c6c36"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "45bd5301"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_member_recursive_base",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "4a0f9b58",
+    "2adf64d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "4a0f9b58"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_member_nested_if",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "2a334ccf",
+    "932d58e8"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "2a334ccf"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_member_nested_with",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "a69c3ee8",
+    "32197c52"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "a69c3ee8"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_member_nested_either",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "22af7d54",
+    "13694db3"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "22af7d54"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_member_while_false",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3a9cd569",
+    "c8650839"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3a9cd569"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_member_unused",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "602f63e7",
+    "521f6e23"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "602f63e7"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_boundary_duplicate_global",
+   "flags": [],
+   "primary": {},
+   "reference_errors": true,
+   "translated": false,
+   "header": null,
+   "stages": {}
+  },
+  {
+   "id": "ProcessHeader_C_boundary_label_collision",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5d5b5966",
+    "bbc6794d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5d5b5966"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_boundary_unknown_target",
+   "flags": [],
+   "primary": {},
+   "reference_errors": true,
+   "translated": false,
+   "header": null,
+   "stages": {}
+  },
+  {
+   "id": "ProcessHeader_C_boundary_arity",
+   "flags": [],
+   "primary": {},
+   "reference_errors": true,
+   "translated": false,
+   "header": null,
+   "stages": {}
+  },
+  {
+   "id": "ProcessHeader_C_boundary_scoped_capture",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9176f73c",
+    "3741b9ea"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9176f73c"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "ProcessHeader_C_boundary_fair_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "a48ada85",
+    "2b7ee62c"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "a48ada85"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_boundary_mixed_blocks",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "57345899",
+    "5400b6a8"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "57345899"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_C_boundary_nonfinite_domain",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "cec9bba2",
+    "e3f94968"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "cec9bba2"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_constant_ordinary",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7ef95e26",
+    "ebf64973"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7ef95e26"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_constant_parameter",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "39337b95",
+    "e9a58626"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "39337b95"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_constant_two_parameters",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "63cb9df8",
+    "2493fd54"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "63cb9df8"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_constant_swap_parameters",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "c6da14c1",
+    "37a47358"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "c6da14c1"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_constant_local",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3235a445",
+    "4d3592f2"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3235a445"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_constant_prior_initializer",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "202b4929",
+    "ccbedef2"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "202b4929"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_constant_call_goto",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "15b8247e",
+    "e9a58626"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "15b8247e"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_constant_self_tail",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "186f6a8d",
+    "725785cc"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "186f6a8d"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_constant_recursive_base",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3665f8cd",
+    "bba9cd98"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3665f8cd"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_constant_nested_if",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "8ac35ff4",
+    "3da6e589"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "8ac35ff4"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_constant_nested_with",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d964a6cf",
+    "f8176c32"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d964a6cf"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_constant_nested_either",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e7d26c39",
+    "c80e9bfd"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e7d26c39"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_constant_while_false",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9b382b20",
+    "701b8090"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9b382b20"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_constant_unused",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "50ecf06a",
+    "772a8539"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "50ecf06a"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_member_ordinary",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e89ddc4b",
+    "86500f51"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e89ddc4b"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_member_parameter",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d3c8177",
+    "e6745a5f"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d3c8177"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_member_two_parameters",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "2a21716b",
+    "81e6fdc3"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "2a21716b"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_member_swap_parameters",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "dd430008",
+    "d790c27c"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "dd430008"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_member_local",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "369182dc",
+    "f27a5b2a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "369182dc"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_member_prior_initializer",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7c8e973f",
+    "32fb42d3"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7c8e973f"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_member_call_goto",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "ff458162",
+    "e6745a5f"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "ff458162"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_member_self_tail",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "45bd5301",
+    "799c6c36"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "45bd5301"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_member_recursive_base",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "4a0f9b58",
+    "2adf64d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "4a0f9b58"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_member_nested_if",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "2a334ccf",
+    "932d58e8"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "2a334ccf"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_member_nested_with",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "a69c3ee8",
+    "32197c52"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "a69c3ee8"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_member_nested_either",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "22af7d54",
+    "13694db3"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "22af7d54"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_member_while_false",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3a9cd569",
+    "c8650839"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3a9cd569"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_member_unused",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "602f63e7",
+    "521f6e23"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "602f63e7"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_boundary_duplicate_global",
+   "flags": [],
+   "primary": {},
+   "reference_errors": true,
+   "translated": false,
+   "header": null,
+   "stages": {}
+  },
+  {
+   "id": "ProcessHeader_P_boundary_label_collision",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5d5b5966",
+    "209c8a37"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5d5b5966"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_boundary_unknown_target",
+   "flags": [],
+   "primary": {},
+   "reference_errors": true,
+   "translated": false,
+   "header": null,
+   "stages": {}
+  },
+  {
+   "id": "ProcessHeader_P_boundary_arity",
+   "flags": [],
+   "primary": {},
+   "reference_errors": true,
+   "translated": false,
+   "header": null,
+   "stages": {}
+  },
+  {
+   "id": "ProcessHeader_P_boundary_scoped_capture",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9176f73c",
+    "3741b9ea"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9176f73c"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "ProcessHeader_P_boundary_fair_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "a48ada85",
+    "2b7ee62c"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "a48ada85"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_boundary_mixed_blocks",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "57345899",
+    "5400b6a8"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "57345899"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ProcessHeader_P_boundary_nonfinite_domain",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "cec9bba2",
+    "e3f94968"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "cec9bba2"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  }
+ ]
+}
+

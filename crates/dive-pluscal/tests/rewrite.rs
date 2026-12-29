@@ -1,4 +1,7 @@
 //! Body checksum integrity is independent of source editing and model proofs.
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{
     Code,
     rewrite::{
@@ -65,13 +68,15 @@ fn modified_missing_full_and_ambiguous_contracts_refuse() -> Result<(), Box<dyn 
     );
     assert_eq!(
         checksum.serialized_ast,
-        include_str!(
-            "fixtures/checksum-expression/rewrite-boundary-controls/P_elsif-stale.translated.ast"
-        )
+        bundle::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/checksum-expression/rewrite-boundary-controls/P_elsif-stale.translated.ast"
+        ))?
     );
-    let manifest: serde_json::Value = serde_json::from_str(include_str!(
-        "fixtures/checksum-expression/rewrite-boundary-controls/manifest.json"
-    ))?;
+    let manifest: serde_json::Value = serde_json::from_str(&bundle::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/checksum-expression/rewrite-boundary-controls/manifest.json"
+    ))?)?;
     assert_eq!(checksum.checksum, manifest["rows"][0]["primary_crc"]);
     let start = supported.find("--algorithm").ok_or("missing algorithm")?;
     let end = supported.find("*)").ok_or("missing comment close")?;
@@ -83,9 +88,10 @@ fn modified_missing_full_and_ambiguous_contracts_refuse() -> Result<(), Box<dyn 
     let generated = rewrite_document(&supported, &artifact.tla, &RewriteOptions::default())
         .map_err(|error| error.message)?;
     let native = dive_syntax::parse_module(&generated.module_source);
-    let primary = dive_syntax::parse_module(include_str!(
-        "fixtures/checksum-expression/rewrite-boundary-controls/P_elsif-stale.translated.tla"
-    ));
+    let primary = dive_syntax::parse_module(&bundle::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/checksum-expression/rewrite-boundary-controls/P_elsif-stale.translated.tla"
+    ))?);
     assert!(native.is_ok() && primary.is_ok());
     assert_eq!(structure(&native.syntax()), structure(&primary.syntax()));
     let unused_macro = source.replace("begin L:", "macro M() begin skip; end macro; begin L:");
@@ -103,9 +109,10 @@ fn modified_missing_full_and_ambiguous_contracts_refuse() -> Result<(), Box<dyn 
     assert_eq!(macro_checksum.checksum, "dbedd2a2");
     assert_eq!(
         macro_checksum.serialized_ast,
-        include_str!(
-            "fixtures/macro-checksum/regression/primary/UnusedMacroRewrite.translated.ast"
-        )
+        bundle::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/macro-checksum/regression/primary/UnusedMacroRewrite.translated.ast"
+        ))?
     );
     verify_define_boundary(&source)?;
     let initial = rewrite_document(&source, "x == 1", &options());
@@ -186,7 +193,10 @@ fn verify_define_boundary(source: &str) -> Result<(), Box<dyn std::error::Error>
     let supported_define = source.replace("begin L:", "define F == 1 end define; begin L:");
     assert_eq!(
         supported_define,
-        include_str!("fixtures/define/promoted/cases/DefineBlockRewrite.tla")
+        bundle::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/define/promoted/cases/DefineBlockRewrite.tla"
+        ))?
     );
     let define_plan = rewrite_document(&supported_define, "x == 1", &RewriteOptions::default())?;
     let selection = select_rewrite(&supported_define, &RewriteOptions::default())?;
@@ -201,11 +211,16 @@ fn verify_define_boundary(source: &str) -> Result<(), Box<dyn std::error::Error>
     );
     assert_eq!(
         define_checksum.serialized_ast,
-        include_str!("fixtures/define/promoted/primary/DefineBlockRewrite.translated.ast")
+        bundle::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/define/promoted/primary/DefineBlockRewrite.translated.ast"
+        ))?
     );
-    let define_manifest: serde_json::Value = serde_json::from_str(include_str!(
-        "fixtures/define/promoted/primary/manifest.json"
-    ))?;
+    let define_manifest: serde_json::Value =
+        serde_json::from_str(&bundle::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/define/promoted/primary/manifest.json"
+        ))?)?;
     let primary_define = define_manifest["rows"]
         .as_array()
         .ok_or("missing DEFINE rows")?
@@ -228,9 +243,10 @@ fn verify_define_boundary(source: &str) -> Result<(), Box<dyn std::error::Error>
         &RewriteOptions::default(),
     )?;
     let native_define = dive_syntax::parse_module(&generated_define.module_source);
-    let reference_define = dive_syntax::parse_module(include_str!(
-        "fixtures/define/promoted/primary/DefineBlockRewrite.translated.tla"
-    ));
+    let reference_define = dive_syntax::parse_module(&bundle::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/define/promoted/primary/DefineBlockRewrite.translated.tla"
+    ))?);
     assert!(native_define.is_ok() && reference_define.is_ok());
     assert_eq!(
         structure(&native_define.syntax()),

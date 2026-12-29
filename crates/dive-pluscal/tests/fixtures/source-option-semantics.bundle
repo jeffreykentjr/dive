@@ -1,0 +1,93 @@
+PlusCal test fixtures, packed by scripts/pluscal_fixture_bundles.py
+=== 213 primary-v2/P_plain_labels_cli_sf.tla
+---- MODULE P_plain_labels_cli_sf ----
+EXTENDS Integers,TLC,Sequences
+\* PlusCal options (-label, -labelRoot Src)
+(* --algorithm A variables g=0; process P\in {1,2} begin g:=1; end process; end algorithm; *)
+====
+
+=== 684 primary-v2/P_plain_labels_cli_sf.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "g", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> <<  >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "sf", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<>>,
+              body   |-> <<[label |-> "Src1",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "g", sub |-> <<  >>],
+                                                     rhs |-> << "1" >>]>>]>>]>>]>>]
+=== 232 primary-v2/P_plain_root-last_cli_sf.tla
+---- MODULE P_plain_root_last_cli_sf ----
+EXTENDS Integers,TLC,Sequences
+\* PlusCal options (-labelRoot One, -labelRoot Two, -label)
+(* --algorithm A variables g=0; process P\in {1,2} begin g:=1; end process; end algorithm; *)
+====
+
+=== 684 primary-v2/P_plain_root-last_cli_sf.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "g", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> <<  >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "sf", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<>>,
+              body   |-> <<[label |-> "Two1",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "g", sub |-> <<  >>],
+                                                     rhs |-> << "1" >>]>>]>>]>>]>>]
+=== 204 primary-v2/P_plain_strong_cli_sf.tla
+---- MODULE P_plain_strong_cli_sf ----
+EXTENDS Integers,TLC,Sequences
+\* PlusCal options (-sf)
+(* --algorithm A variables g=0; process P\in {1,2} begin L:g:=1; E:skip; end process; end algorithm; *)
+====
+
+=== 787 primary-v2/P_plain_strong_cli_sf.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "g", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> <<  >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "sf", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "g", sub |-> <<  >>],
+                                                     rhs |-> << "1" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 202 primary-v2/P_plain_weak_cli_sf.tla
+---- MODULE P_plain_weak_cli_sf ----
+EXTENDS Integers,TLC,Sequences
+\* PlusCal options (-wf)
+(* --algorithm A variables g=0; process P\in {1,2} begin L:g:=1; E:skip; end process; end algorithm; *)
+====
+
+=== 787 primary-v2/P_plain_weak_cli_sf.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "g", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> <<  >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "wf", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "g", sub |-> <<  >>],
+                                                     rhs |-> << "1" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]

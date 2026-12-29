@@ -1,0 +1,807 @@
+PlusCal test fixtures, packed by scripts/pluscal_fixture_bundles.py
+=== 279 cases/ElsifProcedure_C_all_call.tla
+---- MODULE ElsifProcedure_C_all_call ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {variable x=0; procedure Put(z=0,a=0) {P:x:=a+z; R:return;}; {L:if (x=0) {call Put(1,2); goto E;} else if (x=1) {call Put(1,2); goto E;} else {call Put(1,2); goto E;}; E:skip;}} *)
+====
+
+=== 243 cases/ElsifProcedure_C_call_0.tla
+---- MODULE ElsifProcedure_C_call_0 ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {variable x=0; procedure Put(z=0,a=0) {P:x:=a+z; R:return;}; {L:if (x=0) {call Put(1,2); goto E;} else if (x=1) {skip;} else {skip;}; E:skip;}} *)
+====
+
+=== 243 cases/ElsifProcedure_C_call_1.tla
+---- MODULE ElsifProcedure_C_call_1 ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {variable x=0; procedure Put(z=0,a=0) {P:x:=a+z; R:return;}; {L:if (x=0) {skip;} else if (x=1) {call Put(1,2); goto E;} else {skip;}; E:skip;}} *)
+====
+
+=== 243 cases/ElsifProcedure_C_call_2.tla
+---- MODULE ElsifProcedure_C_call_2 ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {variable x=0; procedure Put(z=0,a=0) {P:x:=a+z; R:return;}; {L:if (x=0) {skip;} else if (x=1) {skip;} else {call Put(1,2); goto E;}; E:skip;}} *)
+====
+
+=== 286 cases/ElsifProcedure_C_either_call.tla
+---- MODULE ElsifProcedure_C_either_call ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {variable x=0; procedure Put(z=0,a=0) {P:x:=a+z; R:return;}; {L:either {if (x=0) {call Put(1,2); goto E;} else if (x=1) {skip;} else {call Put(1,2); goto E;};} or {skip;}; E:skip;}} *)
+====
+
+=== 273 cases/ElsifProcedure_C_either_return.tla
+---- MODULE ElsifProcedure_C_either_return ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {variable x=0; procedure Put(z=0,a=0) {P:either {if (x=0) {return;} else if (x=1) {skip;} else {return;};} or {skip;}; R:return;}; {L:call Put(1,2); goto E; E:skip;}} *)
+====
+
+=== 312 cases/ElsifProcedure_C_nested_call.tla
+---- MODULE ElsifProcedure_C_nested_call ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {variable x=0; procedure Put(z=0,a=0) {P:x:=a+z; R:return;}; {L:if (x=0) {skip;} else if (x=1) {if (x=0) {call Put(1,2); goto E;} else if (x=1) {skip;} else {call Put(1,2); goto E;};} else {skip;}; E:skip;}} *)
+====
+
+=== 299 cases/ElsifProcedure_C_nested_return.tla
+---- MODULE ElsifProcedure_C_nested_return ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {variable x=0; procedure Put(z=0,a=0) {P:if (x=0) {skip;} else if (x=1) {if (x=0) {return;} else if (x=1) {skip;} else {return;};} else {skip;}; R:return;}; {L:call Put(1,2); goto E; E:skip;}} *)
+====
+
+=== 231 cases/ElsifProcedure_C_no_transfer.tla
+---- MODULE ElsifProcedure_C_no_transfer ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {variable x=0; procedure Put(z=0,a=0) {P:x:=a+z; R:return;}; {L:if (x=0) {skip;} else if (x=1) {skip;} else {skip;}; E:skip;}} *)
+====
+
+=== 245 cases/ElsifProcedure_C_return_0.tla
+---- MODULE ElsifProcedure_C_return_0 ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {variable x=0; procedure Put(z=0,a=0) {P:if (x=0) {return;} else if (x=1) {skip;} else {skip;}; R:return;}; {L:call Put(1,2); goto E; E:skip;}} *)
+====
+
+=== 245 cases/ElsifProcedure_C_return_1.tla
+---- MODULE ElsifProcedure_C_return_1 ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {variable x=0; procedure Put(z=0,a=0) {P:if (x=0) {skip;} else if (x=1) {return;} else {skip;}; R:return;}; {L:call Put(1,2); goto E; E:skip;}} *)
+====
+
+=== 245 cases/ElsifProcedure_C_return_2.tla
+---- MODULE ElsifProcedure_C_return_2 ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {variable x=0; procedure Put(z=0,a=0) {P:if (x=0) {skip;} else if (x=1) {skip;} else {return;}; R:return;}; {L:call Put(1,2); goto E; E:skip;}} *)
+====
+
+=== 279 cases/ElsifProcedure_C_while_call.tla
+---- MODULE ElsifProcedure_C_while_call ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {variable x=0; procedure Put(z=0,a=0) {P:x:=a+z; R:return;}; {L:while (x<0) {if (x=0) {call Put(1,2); goto E;} else if (x=1) {skip;} else {call Put(1,2); goto E;};}; E:skip;}} *)
+====
+
+=== 266 cases/ElsifProcedure_C_while_return.tla
+---- MODULE ElsifProcedure_C_while_return ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {variable x=0; procedure Put(z=0,a=0) {P:while (x<0) {if (x=0) {return;} else if (x=1) {skip;} else {return;};}; R:return;}; {L:call Put(1,2); goto E; E:skip;}} *)
+====
+
+=== 277 cases/ElsifProcedure_C_with_call.tla
+---- MODULE ElsifProcedure_C_with_call ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {variable x=0; procedure Put(z=0,a=0) {P:x:=a+z; R:return;}; {L:with (q=2) {if (x=0) {call Put(1,2); goto E;} else if (x=1) {skip;} else {call Put(1,2); goto E;};}; E:skip;}} *)
+====
+
+=== 264 cases/ElsifProcedure_C_with_return.tla
+---- MODULE ElsifProcedure_C_with_return ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A {variable x=0; procedure Put(z=0,a=0) {P:with (q=2) {if (x=0) {return;} else if (x=1) {skip;} else {return;};}; R:return;}; {L:call Put(1,2); goto E; E:skip;}} *)
+====
+
+=== 319 cases/ElsifProcedure_P_all_call.tla
+---- MODULE ElsifProcedure_P_all_call ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) begin P:x:=a+z; R:return; end procedure; begin L:if x=0 then call Put(1,2); goto E; elsif x=1 then call Put(1,2); goto E; else call Put(1,2); goto E; end if; E:skip; end algorithm; *)
+====
+
+=== 283 cases/ElsifProcedure_P_call_0.tla
+---- MODULE ElsifProcedure_P_call_0 ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) begin P:x:=a+z; R:return; end procedure; begin L:if x=0 then call Put(1,2); goto E; elsif x=1 then skip; else skip; end if; E:skip; end algorithm; *)
+====
+
+=== 283 cases/ElsifProcedure_P_call_1.tla
+---- MODULE ElsifProcedure_P_call_1 ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) begin P:x:=a+z; R:return; end procedure; begin L:if x=0 then skip; elsif x=1 then call Put(1,2); goto E; else skip; end if; E:skip; end algorithm; *)
+====
+
+=== 283 cases/ElsifProcedure_P_call_2.tla
+---- MODULE ElsifProcedure_P_call_2 ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) begin P:x:=a+z; R:return; end procedure; begin L:if x=0 then skip; elsif x=1 then skip; else call Put(1,2); goto E; end if; E:skip; end algorithm; *)
+====
+
+=== 333 cases/ElsifProcedure_P_either_call.tla
+---- MODULE ElsifProcedure_P_either_call ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) begin P:x:=a+z; R:return; end procedure; begin L:either if x=0 then call Put(1,2); goto E; elsif x=1 then skip; else call Put(1,2); goto E; end if; or skip; end either; E:skip; end algorithm; *)
+====
+
+=== 320 cases/ElsifProcedure_P_either_return.tla
+---- MODULE ElsifProcedure_P_either_return ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) begin P:either if x=0 then return; elsif x=1 then skip; else return; end if; or skip; end either; R:return; end procedure; begin L:call Put(1,2); goto E; E:skip; end algorithm; *)
+====
+
+=== 357 cases/ElsifProcedure_P_nested_call.tla
+---- MODULE ElsifProcedure_P_nested_call ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) begin P:x:=a+z; R:return; end procedure; begin L:if x=0 then skip; elsif x=1 then if x=0 then call Put(1,2); goto E; elsif x=1 then skip; else call Put(1,2); goto E; end if; else skip; end if; E:skip; end algorithm; *)
+====
+
+=== 344 cases/ElsifProcedure_P_nested_return.tla
+---- MODULE ElsifProcedure_P_nested_return ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) begin P:if x=0 then skip; elsif x=1 then if x=0 then return; elsif x=1 then skip; else return; end if; else skip; end if; R:return; end procedure; begin L:call Put(1,2); goto E; E:skip; end algorithm; *)
+====
+
+=== 271 cases/ElsifProcedure_P_no_transfer.tla
+---- MODULE ElsifProcedure_P_no_transfer ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) begin P:x:=a+z; R:return; end procedure; begin L:if x=0 then skip; elsif x=1 then skip; else skip; end if; E:skip; end algorithm; *)
+====
+
+=== 285 cases/ElsifProcedure_P_return_0.tla
+---- MODULE ElsifProcedure_P_return_0 ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) begin P:if x=0 then return; elsif x=1 then skip; else skip; end if; R:return; end procedure; begin L:call Put(1,2); goto E; E:skip; end algorithm; *)
+====
+
+=== 285 cases/ElsifProcedure_P_return_1.tla
+---- MODULE ElsifProcedure_P_return_1 ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) begin P:if x=0 then skip; elsif x=1 then return; else skip; end if; R:return; end procedure; begin L:call Put(1,2); goto E; E:skip; end algorithm; *)
+====
+
+=== 285 cases/ElsifProcedure_P_return_2.tla
+---- MODULE ElsifProcedure_P_return_2 ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) begin P:if x=0 then skip; elsif x=1 then skip; else return; end if; R:return; end procedure; begin L:call Put(1,2); goto E; E:skip; end algorithm; *)
+====
+
+=== 328 cases/ElsifProcedure_P_while_call.tla
+---- MODULE ElsifProcedure_P_while_call ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) begin P:x:=a+z; R:return; end procedure; begin L:while x<0 do if x=0 then call Put(1,2); goto E; elsif x=1 then skip; else call Put(1,2); goto E; end if; end while; E:skip; end algorithm; *)
+====
+
+=== 315 cases/ElsifProcedure_P_while_return.tla
+---- MODULE ElsifProcedure_P_while_return ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) begin P:while x<0 do if x=0 then return; elsif x=1 then skip; else return; end if; end while; R:return; end procedure; begin L:call Put(1,2); goto E; E:skip; end algorithm; *)
+====
+
+=== 325 cases/ElsifProcedure_P_with_call.tla
+---- MODULE ElsifProcedure_P_with_call ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) begin P:x:=a+z; R:return; end procedure; begin L:with q=2 do if x=0 then call Put(1,2); goto E; elsif x=1 then skip; else call Put(1,2); goto E; end if; end with; E:skip; end algorithm; *)
+====
+
+=== 312 cases/ElsifProcedure_P_with_return.tla
+---- MODULE ElsifProcedure_P_with_return ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) begin P:with q=2 do if x=0 then return; elsif x=1 then skip; else return; end if; end with; R:return; end procedure; begin L:call Put(1,2); goto E; E:skip; end algorithm; *)
+====
+
+=== 9491 primary/manifest.json
+{
+ "rows": [
+  {
+   "id": "ElsifProcedure_C_call_0",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d058ba64",
+    "520b546d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d058ba64"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_C_call_1",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "a3cca3d6",
+    "a4017260"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "a3cca3d6"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_C_call_2",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "137dad25",
+    "835ae83a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "137dad25"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_C_with_call",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "df5b6cd4",
+    "cc48b1fa"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "df5b6cd4"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_C_either_call",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "298129",
+    "3eeb8a86"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "298129"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_C_while_call",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "1741e4f4",
+    "1d114064"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "1741e4f4"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_C_nested_call",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e1bdeb66",
+    "4a51e927"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e1bdeb66"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_C_all_call",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "8105cd87",
+    "28936061"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "8105cd87"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_C_return_0",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e750d645",
+    "60cb05c6"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e750d645"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_C_return_1",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "af6f3a98",
+    "6c6ae203"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "af6f3a98"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_C_return_2",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "86b36cf9",
+    "96d00da6"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "86b36cf9"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_C_with_return",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9c491b92",
+    "ef5317b7"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9c491b92"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_C_either_return",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3ac94300",
+    "701c3f95"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3ac94300"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_C_while_return",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "c59d8002",
+    "cbf55565"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "c59d8002"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_C_nested_return",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3f3249d2",
+    "ab073698"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3f3249d2"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_C_no_transfer",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "a428132",
+    "79cd21c3"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "a428132"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_P_call_0",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d058ba64",
+    "520b546d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d058ba64"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_P_call_1",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "a3cca3d6",
+    "a4017260"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "a3cca3d6"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_P_call_2",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "137dad25",
+    "835ae83a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "137dad25"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_P_with_call",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "df5b6cd4",
+    "cc48b1fa"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "df5b6cd4"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_P_either_call",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "298129",
+    "3eeb8a86"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "298129"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_P_while_call",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "1741e4f4",
+    "1d114064"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "1741e4f4"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_P_nested_call",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e1bdeb66",
+    "4a51e927"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e1bdeb66"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_P_all_call",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "8105cd87",
+    "28936061"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "8105cd87"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_P_return_0",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e750d645",
+    "60cb05c6"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e750d645"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_P_return_1",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "af6f3a98",
+    "6c6ae203"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "af6f3a98"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_P_return_2",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "86b36cf9",
+    "96d00da6"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "86b36cf9"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_P_with_return",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9c491b92",
+    "ef5317b7"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9c491b92"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_P_either_return",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3ac94300",
+    "701c3f95"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3ac94300"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_P_while_return",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "c59d8002",
+    "cbf55565"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "c59d8002"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_P_nested_return",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3f3249d2",
+    "ab073698"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3f3249d2"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "ElsifProcedure_P_no_transfer",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "a428132",
+    "79cd21c3"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "a428132"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  }
+ ]
+}
+

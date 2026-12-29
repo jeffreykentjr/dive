@@ -1,0 +1,6994 @@
+PlusCal test fixtures, packed by scripts/pluscal_fixture_bundles.py
+=== 163 cases/Pc_C_assert_print.tla
+---- MODULE Pc_C_assert_print ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ assert TRUE; print <<1, 2>>;
+} }
+
+*)
+====
+
+=== 136 cases/Pc_C_assign.tla
+---- MODULE Pc_C_assign ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ x := 1;
+} }
+
+*)
+====
+
+=== 151 cases/Pc_C_await.tla
+---- MODULE Pc_C_await ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ await x > 0; when TRUE;
+} }
+
+*)
+====
+
+=== 136 cases/Pc_C_block.tla
+---- MODULE Pc_C_block ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { { L: { skip; print 1; }; skip; } }
+
+*)
+====
+
+=== 167 cases/Pc_C_definitions.tla
+---- MODULE Pc_C_definitions ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { define { D == INSTANCE M WITH a <- 1, b <- 2 }; { skip; } }
+
+*)
+====
+
+=== 163 cases/Pc_C_either.tla
+---- MODULE Pc_C_either ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ either x := 1; or x := 2; or skip;
+} }
+
+*)
+====
+
+=== 177 cases/Pc_C_elsif.tla
+---- MODULE Pc_C_elsif ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ if (x = 0) skip; else if (x = 1) skip; else skip;
+} }
+
+*)
+====
+
+=== 146 cases/Pc_C_emptyeither.tla
+---- MODULE Pc_C_emptyeither ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ either skip;
+} }
+
+*)
+====
+
+=== 139 cases/Pc_C_goto.tla
+---- MODULE Pc_C_goto ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ goto "Done";
+} }
+
+*)
+====
+
+=== 156 cases/Pc_C_if.tla
+---- MODULE Pc_C_if ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ if (x = 0) x := 1; else x := 2;
+} }
+
+*)
+====
+
+=== 152 cases/Pc_C_labels.tla
+---- MODULE Pc_C_labels ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ L: + x := 1; M: - skip;
+} }
+
+*)
+====
+
+=== 162 cases/Pc_C_labels_macro.tla
+---- MODULE Pc_C_labels_macro ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ while (x < 2) { M: skip; };
+} }
+
+*)
+====
+
+=== 136 cases/Pc_C_macro.tla
+---- MODULE Pc_C_macro ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { macro M(v) { x := v; } { M(1); } }
+
+*)
+====
+
+=== 150 cases/Pc_C_missingsemi.tla
+---- MODULE Pc_C_missingsemi ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ skip print TRUE;
+} }
+
+*)
+====
+
+=== 148 cases/Pc_C_parallel.tla
+---- MODULE Pc_C_parallel ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ x := 1 || y := 2;
+} }
+
+*)
+====
+
+=== 190 cases/Pc_C_procedure.tla
+---- MODULE Pc_C_procedure ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { procedure P(a = 0, b) variable z = 1; { R: return; } { L: call P(1, 2); N: skip; } }
+
+*)
+====
+
+=== 214 cases/Pc_C_process.tla
+---- MODULE Pc_C_process ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--fair algorithm A { variable x = 0; fair + process (P \in {1, 2}) variable a = 3; { L: skip; } process (Q = 3) { M: skip; } }
+
+*)
+====
+
+=== 167 cases/Pc_C_quantifier.tla
+---- MODULE Pc_C_quantifier ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ assert \A a, b \in {1, 2} : a = b;
+} }
+
+*)
+====
+
+=== 185 cases/Pc_C_recordfields.tla
+---- MODULE Pc_C_recordfields ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ x := [begin |-> 1, end |-> 2]; assert x.begin = 1;
+} }
+
+*)
+====
+
+=== 147 cases/Pc_C_reservedlabel.tla
+---- MODULE Pc_C_reservedlabel ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ Done: skip;
+} }
+
+*)
+====
+
+=== 146 cases/Pc_C_selectors.tla
+---- MODULE Pc_C_selectors ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ x[1].foo := 2;
+} }
+
+*)
+====
+
+=== 132 cases/Pc_C_skip.tla
+---- MODULE Pc_C_skip ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ skip;
+} }
+
+*)
+====
+
+=== 183 cases/Pc_C_unicode.tla
+---- MODULE Pc_C_unicode ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ x ≔ 1 ‖ y ≔ 2; assert ∀ a ∈ {1, 2} : a = a;
+} }
+
+*)
+====
+
+=== 152 cases/Pc_C_unterminatedexpr.tla
+---- MODULE Pc_C_unterminatedexpr ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ assert (TRUE;
+} }
+
+*)
+====
+
+=== 153 cases/Pc_C_while.tla
+---- MODULE Pc_C_while ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ while (x < 2) x := x + 1;
+} }
+
+*)
+====
+
+=== 165 cases/Pc_C_with.tla
+---- MODULE Pc_C_with ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ with (a = 1, b \in {1, 2}) x := a + b;
+} }
+
+*)
+====
+
+=== 175 cases/Pc_P_assert_print.tla
+---- MODULE Pc_P_assert_print ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ assert TRUE; print <<1, 2>>;
+end algorithm
+
+*)
+====
+
+=== 148 cases/Pc_P_assign.tla
+---- MODULE Pc_P_assign ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ x := 1;
+end algorithm
+
+*)
+====
+
+=== 163 cases/Pc_P_await.tla
+---- MODULE Pc_P_await ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ await x > 0; when TRUE;
+end algorithm
+
+*)
+====
+
+=== 195 cases/Pc_P_call_goto.tla
+---- MODULE Pc_P_call_goto ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A procedure P() begin R: return; end procedure; begin L: call P(); goto "Done"; end algorithm
+
+*)
+====
+
+=== 192 cases/Pc_P_call_return.tla
+---- MODULE Pc_P_call_return ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A procedure P() begin R: return; end procedure; begin L: call P(); return; end algorithm
+
+*)
+====
+
+=== 203 cases/Pc_P_comments.tla
+---- MODULE Pc_P_comments ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A begin x := <<1, (* nested (* comment *) okay *) 2>>; \* ending
+ print "end; begin \""; end algorithm
+
+*)
+====
+
+=== 186 cases/Pc_P_definitions.tla
+---- MODULE Pc_P_definitions ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A define D == INSTANCE M WITH a <- 1, b <- 2 end define; begin skip; end algorithm
+
+*)
+====
+
+=== 187 cases/Pc_P_either.tla
+---- MODULE Pc_P_either ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ either x := 1; or x := 2; or skip; end either;
+end algorithm
+
+*)
+====
+
+=== 201 cases/Pc_P_elsif.tla
+---- MODULE Pc_P_elsif ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ if x = 0 then skip; elsif x = 1 then skip; else skip; end if;
+end algorithm
+
+*)
+====
+
+=== 170 cases/Pc_P_emptyeither.tla
+---- MODULE Pc_P_emptyeither ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ either skip; end either;
+end algorithm
+
+*)
+====
+
+=== 169 cases/Pc_P_fcn.tla
+---- MODULE Pc_P_fcn ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A begin assert [a \in {1, 2} |-> a] = [a \in {1, 2} |-> a]; end algorithm
+
+*)
+====
+
+=== 151 cases/Pc_P_goto.tla
+---- MODULE Pc_P_goto ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ goto "Done";
+end algorithm
+
+*)
+====
+
+=== 179 cases/Pc_P_if.tla
+---- MODULE Pc_P_if ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ if x = 0 then x := 1; else x := 2; end if;
+end algorithm
+
+*)
+====
+
+=== 164 cases/Pc_P_labels.tla
+---- MODULE Pc_P_labels ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ L: + x := 1; M: - skip;
+end algorithm
+
+*)
+====
+
+=== 181 cases/Pc_P_labels_macro.tla
+---- MODULE Pc_P_labels_macro ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ while x < 2 do M: skip; end while;
+end algorithm
+
+*)
+====
+
+=== 161 cases/Pc_P_macro.tla
+---- MODULE Pc_P_macro ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A macro M(v) begin x := v; end macro; begin M(1); end algorithm
+
+*)
+====
+
+=== 175 cases/Pc_P_macro_label_invalid.tla
+---- MODULE Pc_P_macro_label_invalid ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A macro M() begin L: skip; end macro; begin skip; end algorithm
+
+*)
+====
+
+=== 162 cases/Pc_P_missingsemi.tla
+---- MODULE Pc_P_missingsemi ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ skip print TRUE;
+end algorithm
+
+*)
+====
+
+=== 160 cases/Pc_P_parallel.tla
+---- MODULE Pc_P_parallel ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ x := 1 || y := 2;
+end algorithm
+
+*)
+====
+
+=== 219 cases/Pc_P_procedure.tla
+---- MODULE Pc_P_procedure ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A procedure P(a = 0, b) variable z = 1; begin R: return; end procedure; begin L: call P(1, 2); N: skip; end algorithm
+
+*)
+====
+
+=== 250 cases/Pc_P_process.tla
+---- MODULE Pc_P_process ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--fair algorithm A variable x = 0; fair + process P \in {1, 2} variable a = 3; begin L: skip; end process; process Q = 3 begin M: skip; end process; end algorithm
+
+*)
+====
+
+=== 179 cases/Pc_P_quantifier.tla
+---- MODULE Pc_P_quantifier ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ assert \A a, b \in {1, 2} : a = b;
+end algorithm
+
+*)
+====
+
+=== 197 cases/Pc_P_recordfields.tla
+---- MODULE Pc_P_recordfields ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ x := [begin |-> 1, end |-> 2]; assert x.begin = 1;
+end algorithm
+
+*)
+====
+
+=== 159 cases/Pc_P_reservedlabel.tla
+---- MODULE Pc_P_reservedlabel ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ Done: skip;
+end algorithm
+
+*)
+====
+
+=== 158 cases/Pc_P_selectors.tla
+---- MODULE Pc_P_selectors ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ x[1].foo := 2;
+end algorithm
+
+*)
+====
+
+=== 144 cases/Pc_P_skip.tla
+---- MODULE Pc_P_skip ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ skip;
+end algorithm
+
+*)
+====
+
+=== 195 cases/Pc_P_unicode.tla
+---- MODULE Pc_P_unicode ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ x ≔ 1 ‖ y ≔ 2; assert ∀ a ∈ {1, 2} : a = a;
+end algorithm
+
+*)
+====
+
+=== 199 cases/Pc_P_unicode_expr.tla
+---- MODULE Pc_P_unicode_expr ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x ∈ {1, 2}; begin assert ∃ a ∈ {1, 2} : a = a; x := ⟨1, 2⟩; end algorithm
+
+*)
+====
+
+=== 164 cases/Pc_P_unterminatedexpr.tla
+---- MODULE Pc_P_unterminatedexpr ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ assert (TRUE;
+end algorithm
+
+*)
+====
+
+=== 177 cases/Pc_P_while.tla
+---- MODULE Pc_P_while ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ while x < 2 do x := x + 1; end while;
+end algorithm
+
+*)
+====
+
+=== 188 cases/Pc_P_with.tla
+---- MODULE Pc_P_with ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ with a = 1, b \in {1, 2} do x := a + b; end with;
+end algorithm
+
+*)
+====
+
+=== 174 cases/Pc_seq_assert_failure.tla
+---- MODULE Pc_seq_assert_failure ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; assert x=0; E: skip; end algorithm;
+*)
+====
+
+=== 170 cases/Pc_seq_await_reads.tla
+---- MODULE Pc_seq_await_reads ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; await x=1; E: skip; end algorithm;
+*)
+====
+
+=== 202 cases/Pc_seq_branch_unchanged.tla
+---- MODULE Pc_seq_branch_unchanged ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variables x=0, y=0; begin L: if TRUE then x:=1; else y:=2; end if; E: skip; end algorithm;
+*)
+====
+
+=== 151 cases/Pc_seq_c_assert.tla
+---- MODULE Pc_seq_c_assert ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; { L: x:=1; assert x=0; E: skip; }
+*)
+====
+
+=== 149 cases/Pc_seq_c_await.tla
+---- MODULE Pc_seq_c_await ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; { L: x:=1; await x=1; E: skip; }
+*)
+====
+
+=== 176 cases/Pc_seq_c_complete_either.tla
+---- MODULE Pc_seq_c_complete_either ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variables x=0,y=0; { L: either {x:=1;} or {y:=2;}; E: skip; }}
+*)
+====
+
+=== 196 cases/Pc_seq_c_complete_elsif.tla
+---- MODULE Pc_seq_c_complete_elsif ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: if (x=0) {x:=1;} else if (x=1) {x:=2;} else {x:=3;}; E: skip; }}
+*)
+====
+
+=== 172 cases/Pc_seq_c_complete_finite_loop.tla
+---- MODULE Pc_seq_c_complete_finite_loop ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: while (x<2) {x:=x+1;}; E: skip; }}
+*)
+====
+
+=== 161 cases/Pc_seq_c_complete_group.tla
+---- MODULE Pc_seq_c_complete_group ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: x:=1; {print x;}; E: skip; }}
+*)
+====
+
+=== 171 cases/Pc_seq_c_complete_if.tla
+---- MODULE Pc_seq_c_complete_if ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: if (x=0) {x:=1;} else {x:=2;}; E: skip; }}
+*)
+====
+
+=== 178 cases/Pc_seq_c_complete_nested_labels.tla
+---- MODULE Pc_seq_c_complete_nested_labels ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: while (x<2) { B: x:=x+1;}; E: skip; }}
+*)
+====
+
+=== 168 cases/Pc_seq_c_complete_with_equal.tla
+---- MODULE Pc_seq_c_complete_with_equal ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: with (k=2) {x:=k;}; E: skip; }}
+*)
+====
+
+=== 177 cases/Pc_seq_c_complete_with_member.tla
+---- MODULE Pc_seq_c_complete_with_member ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: with (k \in {1,2}) {x:=k;}; E: skip; }}
+*)
+====
+
+=== 161 cases/Pc_seq_c_current_assert.tla
+---- MODULE Pc_seq_c_current_assert ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: x:=1; assert x=0; E: skip; }}
+*)
+====
+
+=== 159 cases/Pc_seq_c_current_await.tla
+---- MODULE Pc_seq_c_current_await ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: x:=1; await x=1; E: skip; }}
+*)
+====
+
+=== 174 cases/Pc_seq_c_current_either.tla
+---- MODULE Pc_seq_c_current_either ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variables x=0,y=0; { L: either {x:=1;} or {y:=2;} E: skip; }}
+*)
+====
+
+=== 194 cases/Pc_seq_c_current_elsif.tla
+---- MODULE Pc_seq_c_current_elsif ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: if (x=0) {x:=1;} else if (x=1) {x:=2;} else {x:=3;} E: skip; }}
+*)
+====
+
+=== 173 cases/Pc_seq_c_current_fields.tla
+---- MODULE Pc_seq_c_current_fields ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable f=[a|->0,b|->0]; { L: f.a:=1 || f.b:=2; E: skip; }}
+*)
+====
+
+=== 170 cases/Pc_seq_c_current_finite_loop.tla
+---- MODULE Pc_seq_c_current_finite_loop ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: while (x<2) {x:=x+1;} E: skip; }}
+*)
+====
+
+=== 160 cases/Pc_seq_c_current_goto.tla
+---- MODULE Pc_seq_c_current_goto ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: x:=1; goto E; E: goto Done; }}
+*)
+====
+
+=== 159 cases/Pc_seq_c_current_group.tla
+---- MODULE Pc_seq_c_current_group ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: x:=1; {print x;} E: skip; }}
+*)
+====
+
+=== 169 cases/Pc_seq_c_current_if.tla
+---- MODULE Pc_seq_c_current_if ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: if (x=0) {x:=1;} else {x:=2;} E: skip; }}
+*)
+====
+
+=== 168 cases/Pc_seq_c_current_infinite_loop.tla
+---- MODULE Pc_seq_c_current_infinite_loop ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: while (TRUE) {x:=(x+1)%2;} }}
+*)
+====
+
+=== 176 cases/Pc_seq_c_current_nested_labels.tla
+---- MODULE Pc_seq_c_current_nested_labels ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: while (x<2) { B: x:=x+1;} E: skip; }}
+*)
+====
+
+=== 169 cases/Pc_seq_c_current_parallel_swap.tla
+---- MODULE Pc_seq_c_current_parallel_swap ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variables x=1,y=2; { L: x:=y || y:=x; E: skip; }}
+*)
+====
+
+=== 157 cases/Pc_seq_c_current_print.tla
+---- MODULE Pc_seq_c_current_print ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: x:=1; print x; E: skip; }}
+*)
+====
+
+=== 173 cases/Pc_seq_c_current_sequential_reads.tla
+---- MODULE Pc_seq_c_current_sequential_reads ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variables x=0, y=0; { L: x:=x+1; y:=x; E: skip; }}
+*)
+====
+
+=== 166 cases/Pc_seq_c_current_with_equal.tla
+---- MODULE Pc_seq_c_current_with_equal ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: with (k=2) {x:=k;} E: skip; }}
+*)
+====
+
+=== 175 cases/Pc_seq_c_current_with_member.tla
+---- MODULE Pc_seq_c_current_with_member ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: with (k \in {1,2}) {x:=k;} E: skip; }}
+*)
+====
+
+=== 164 cases/Pc_seq_c_either.tla
+---- MODULE Pc_seq_c_either ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variables x=0,y=0; { L: either {x:=1;} or {y:=2;} E: skip; }
+*)
+====
+
+=== 184 cases/Pc_seq_c_elsif.tla
+---- MODULE Pc_seq_c_elsif ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; { L: if (x=0) {x:=1;} else if (x=1) {x:=2;} else {x:=3;} E: skip; }
+*)
+====
+
+=== 124 cases/Pc_seq_c_empty.tla
+---- MODULE Pc_seq_c_empty ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{ L: skip; E: skip; }
+*)
+====
+
+=== 163 cases/Pc_seq_c_fields.tla
+---- MODULE Pc_seq_c_fields ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable f=[a|->0,b|->0]; { L: f.a:=1 || f.b:=2; E: skip; }
+*)
+====
+
+=== 160 cases/Pc_seq_c_finite_loop.tla
+---- MODULE Pc_seq_c_finite_loop ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; { L: while (x<2) {x:=x+1;} E: skip; }
+*)
+====
+
+=== 150 cases/Pc_seq_c_goto.tla
+---- MODULE Pc_seq_c_goto ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; { L: x:=1; goto E; E: goto Done; }
+*)
+====
+
+=== 149 cases/Pc_seq_c_group.tla
+---- MODULE Pc_seq_c_group ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; { L: x:=1; {print x;} E: skip; }
+*)
+====
+
+=== 159 cases/Pc_seq_c_if.tla
+---- MODULE Pc_seq_c_if ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; { L: if (x=0) {x:=1;} else {x:=2;} E: skip; }
+*)
+====
+
+=== 158 cases/Pc_seq_c_infinite_loop.tla
+---- MODULE Pc_seq_c_infinite_loop ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; { L: while (TRUE) {x:=(x+1)%2;} }
+*)
+====
+
+=== 158 cases/Pc_seq_c_native_assert.tla
+---- MODULE Pc_seq_c_native_assert ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0;  L: x:=1; assert x=0; E: skip; }
+*)
+====
+
+=== 156 cases/Pc_seq_c_native_await.tla
+---- MODULE Pc_seq_c_native_await ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0;  L: x:=1; await x=1; E: skip; }
+*)
+====
+
+=== 171 cases/Pc_seq_c_native_either.tla
+---- MODULE Pc_seq_c_native_either ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variables x=0,y=0;  L: either {x:=1;} or {y:=2;} E: skip; }
+*)
+====
+
+=== 191 cases/Pc_seq_c_native_elsif.tla
+---- MODULE Pc_seq_c_native_elsif ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0;  L: if (x=0) {x:=1;} else if (x=1) {x:=2;} else {x:=3;} E: skip; }
+*)
+====
+
+=== 170 cases/Pc_seq_c_native_fields.tla
+---- MODULE Pc_seq_c_native_fields ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable f=[a|->0,b|->0];  L: f.a:=1 || f.b:=2; E: skip; }
+*)
+====
+
+=== 167 cases/Pc_seq_c_native_finite_loop.tla
+---- MODULE Pc_seq_c_native_finite_loop ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0;  L: while (x<2) {x:=x+1;} E: skip; }
+*)
+====
+
+=== 157 cases/Pc_seq_c_native_goto.tla
+---- MODULE Pc_seq_c_native_goto ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0;  L: x:=1; goto E; E: goto Done; }
+*)
+====
+
+=== 156 cases/Pc_seq_c_native_group.tla
+---- MODULE Pc_seq_c_native_group ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0;  L: x:=1; {print x;} E: skip; }
+*)
+====
+
+=== 166 cases/Pc_seq_c_native_if.tla
+---- MODULE Pc_seq_c_native_if ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0;  L: if (x=0) {x:=1;} else {x:=2;} E: skip; }
+*)
+====
+
+=== 165 cases/Pc_seq_c_native_infinite_loop.tla
+---- MODULE Pc_seq_c_native_infinite_loop ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0;  L: while (TRUE) {x:=(x+1)%2;} }
+*)
+====
+
+=== 173 cases/Pc_seq_c_native_nested_labels.tla
+---- MODULE Pc_seq_c_native_nested_labels ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0;  L: while (x<2) { B: x:=x+1;} E: skip; }
+*)
+====
+
+=== 166 cases/Pc_seq_c_native_parallel_swap.tla
+---- MODULE Pc_seq_c_native_parallel_swap ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variables x=1,y=2;  L: x:=y || y:=x; E: skip; }
+*)
+====
+
+=== 154 cases/Pc_seq_c_native_print.tla
+---- MODULE Pc_seq_c_native_print ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0;  L: x:=1; print x; E: skip; }
+*)
+====
+
+=== 170 cases/Pc_seq_c_native_sequential_reads.tla
+---- MODULE Pc_seq_c_native_sequential_reads ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variables x=0, y=0;  L: x:=x+1; y:=x; E: skip; }
+*)
+====
+
+=== 163 cases/Pc_seq_c_native_with_equal.tla
+---- MODULE Pc_seq_c_native_with_equal ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0;  L: with (k=2) {x:=k;} E: skip; }
+*)
+====
+
+=== 172 cases/Pc_seq_c_native_with_member.tla
+---- MODULE Pc_seq_c_native_with_member ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0;  L: with (k \in {1,2}) {x:=k;} E: skip; }
+*)
+====
+
+=== 166 cases/Pc_seq_c_nested_labels.tla
+---- MODULE Pc_seq_c_nested_labels ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; { L: while (x<2) { B: x:=x+1;} E: skip; }
+*)
+====
+
+=== 159 cases/Pc_seq_c_parallel_swap.tla
+---- MODULE Pc_seq_c_parallel_swap ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variables x=1,y=2; { L: x:=y || y:=x; E: skip; }
+*)
+====
+
+=== 147 cases/Pc_seq_c_print.tla
+---- MODULE Pc_seq_c_print ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; { L: x:=1; print x; E: skip; }
+*)
+====
+
+=== 163 cases/Pc_seq_c_sequential_reads.tla
+---- MODULE Pc_seq_c_sequential_reads ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variables x=0, y=0; { L: x:=x+1; y:=x; E: skip; }
+*)
+====
+
+=== 156 cases/Pc_seq_c_with_equal.tla
+---- MODULE Pc_seq_c_with_equal ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; { L: with (k=2) {x:=k;} E: skip; }
+*)
+====
+
+=== 165 cases/Pc_seq_c_with_member.tla
+---- MODULE Pc_seq_c_with_member ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; { L: with (k \in {1,2}) {x:=k;} E: skip; }
+*)
+====
+
+=== 168 cases/Pc_seq_comparison_rhs.tla
+---- MODULE Pc_seq_comparison_rhs ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=FALSE; begin L: x:=1=1; E: skip; end algorithm;
+*)
+====
+
+=== 208 cases/Pc_seq_condition_reads.tla
+---- MODULE Pc_seq_condition_reads ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variables x=0, y=0; begin L: x := 1; if x=1 then y:=1; else y:=2; end if; E: skip; end algorithm;
+*)
+====
+
+=== 163 cases/Pc_seq_default_initial.tla
+---- MODULE Pc_seq_default_initial ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x; begin L: x := 1; E: skip; end algorithm;
+*)
+====
+
+=== 152 cases/Pc_seq_done_label.tla
+---- MODULE Pc_seq_done_label ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin Done: x:=1; end algorithm;
+*)
+====
+
+=== 189 cases/Pc_seq_either_goto.tla
+---- MODULE Pc_seq_either_goto ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: either goto E; or x:=1; end either; E: skip; end algorithm;
+*)
+====
+
+=== 198 cases/Pc_seq_either_unchanged.tla
+---- MODULE Pc_seq_either_unchanged ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variables x=0, y=0; begin L: either x:=1; or y:=2; end either; E: skip; end algorithm;
+*)
+====
+
+=== 205 cases/Pc_seq_elsif.tla
+---- MODULE Pc_seq_elsif ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: if x=0 then x:=1; elsif x=1 then x:=2; else x:=3; end if; E: skip; end algorithm;
+*)
+====
+
+=== 149 cases/Pc_seq_empty_variables.tla
+---- MODULE Pc_seq_empty_variables ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+begin L: skip; E: skip; end algorithm;
+*)
+====
+
+=== 167 cases/Pc_seq_fair_algorithm.tla
+---- MODULE Pc_seq_fair_algorithm ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--fair algorithm A
+variable x=0; begin L: x:=1; E: skip; end algorithm;
+*)
+====
+
+=== 190 cases/Pc_seq_field_updates.tla
+---- MODULE Pc_seq_field_updates ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable f=[a |-> 0, b |-> 0]; begin L: f.a:=1 || f.b:=2; E: skip; end algorithm;
+*)
+====
+
+=== 187 cases/Pc_seq_finite_loop.tla
+---- MODULE Pc_seq_finite_loop ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: while x<2 do x := x+1; end while; E: skip; end algorithm;
+*)
+====
+
+=== 170 cases/Pc_seq_goto_done.tla
+---- MODULE Pc_seq_goto_done ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x := 1; goto Done; E: skip; end algorithm;
+*)
+====
+
+=== 169 cases/Pc_seq_goto_not_last.tla
+---- MODULE Pc_seq_goto_not_last ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: goto E; x:=1; E: skip; end algorithm;
+*)
+====
+
+=== 188 cases/Pc_seq_if_goto.tla
+---- MODULE Pc_seq_if_goto ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: if x=0 then goto E; else skip; end if; E: skip; end algorithm;
+*)
+====
+
+=== 171 cases/Pc_seq_indexed_update.tla
+---- MODULE Pc_seq_indexed_update ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable f=<<0,0>>; begin L: f[1]:=1; E: skip; end algorithm;
+*)
+====
+
+=== 187 cases/Pc_seq_infinite_loop.tla
+---- MODULE Pc_seq_infinite_loop ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: while TRUE do x := (x+1) % 2; end while; end algorithm;
+*)
+====
+
+=== 166 cases/Pc_seq_label_assert.tla
+---- MODULE Pc_seq_label_assert ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: assert x=0; E: skip; end algorithm;
+*)
+====
+
+=== 164 cases/Pc_seq_label_conflict.tla
+---- MODULE Pc_seq_label_conflict ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable L=0; begin L: L := 1; E: skip; end algorithm;
+*)
+====
+
+=== 160 cases/Pc_seq_label_minus.tla
+---- MODULE Pc_seq_label_minus ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L-: x:=1; E: skip; end algorithm;
+*)
+====
+
+=== 159 cases/Pc_seq_label_plus.tla
+---- MODULE Pc_seq_label_plus ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L+: x:=1; E: skip; end algorithm;
+*)
+====
+
+=== 173 cases/Pc_seq_member_initial.tla
+---- MODULE Pc_seq_member_initial ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x \in 0..2; begin L: x := x+1; E: skip; end algorithm;
+*)
+====
+
+=== 210 cases/Pc_seq_multiline_junction.tla
+---- MODULE Pc_seq_multiline_junction ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: print /\ TRUE
+                            /\ x=0; E: skip; end algorithm;
+*)
+====
+
+=== 192 cases/Pc_seq_nested_labels.tla
+---- MODULE Pc_seq_nested_labels ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: while x<2 do B: x := x+1; end while; E: skip; end algorithm;
+*)
+====
+
+=== 195 cases/Pc_seq_nested_with.tla
+---- MODULE Pc_seq_nested_with ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: with a=1,b \in {1,2} do x:=a+b; end with; E: skip; end algorithm;
+*)
+====
+
+=== 169 cases/Pc_seq_next_conflict.tla
+---- MODULE Pc_seq_next_conflict ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable Next=0; begin L: Next := 1; E: skip; end algorithm;
+*)
+====
+
+=== 179 cases/Pc_seq_parallel_swap.tla
+---- MODULE Pc_seq_parallel_swap ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variables x=1, y=2; begin L: x := y || y := x; E: skip; end algorithm;
+*)
+====
+
+=== 199 cases/Pc_seq_parenthesized_true.tla
+---- MODULE Pc_seq_parenthesized_true ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: while (TRUE) do x:=(x+1)%2; end while; E: skip; end algorithm;
+*)
+====
+
+=== 163 cases/Pc_seq_pc_conflict.tla
+---- MODULE Pc_seq_pc_conflict ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable pc=0; begin L: pc := 1; E: skip; end algorithm;
+*)
+====
+
+=== 168 cases/Pc_seq_print_reads.tla
+---- MODULE Pc_seq_print_reads ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; print x; E: skip; end algorithm;
+*)
+====
+
+=== 163 cases/Pc_seq_quoted_done.tla
+---- MODULE Pc_seq_quoted_done ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; goto "Done"; end algorithm;
+*)
+====
+
+=== 180 cases/Pc_seq_record_field_keys.tla
+---- MODULE Pc_seq_record_field_keys ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; print [x|->x]; E: skip; end algorithm;
+*)
+====
+
+=== 163 cases/Pc_seq_repeated_write.tla
+---- MODULE Pc_seq_repeated_write ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x := 1; x := 2; end algorithm;
+*)
+====
+
+=== 182 cases/Pc_seq_sequential_reads.tla
+---- MODULE Pc_seq_sequential_reads ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variables x=0, y=0; begin L: x := x+1; y := x; E: skip; end algorithm;
+*)
+====
+
+=== 188 cases/Pc_seq_unicode_exists.tla
+---- MODULE Pc_seq_unicode_exists ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; print ∃ k ∈ {1}: k=x; E: skip; end algorithm;
+*)
+====
+
+=== 188 cases/Pc_seq_unicode_forall.tla
+---- MODULE Pc_seq_unicode_forall ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; print ∀ k ∈ {1}: k=x; E: skip; end algorithm;
+*)
+====
+
+=== 191 cases/Pc_seq_unicode_function.tla
+---- MODULE Pc_seq_unicode_function ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; print [k ∈ {1} ↦ k+x]; E: skip; end algorithm;
+*)
+====
+
+=== 179 cases/Pc_seq_unicode_record.tla
+---- MODULE Pc_seq_unicode_record ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; print [x ↦ x]; E: skip; end algorithm;
+*)
+====
+
+=== 184 cases/Pc_seq_unicode_subscript.tla
+---- MODULE Pc_seq_unicode_subscript ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable f=[a ↦ <<0,0>>]; begin L: f.a[1]:=1; E: skip; end algorithm;
+*)
+====
+
+=== 169 cases/Pc_seq_vars_conflict.tla
+---- MODULE Pc_seq_vars_conflict ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable vars=0; begin L: vars := 1; E: skip; end algorithm;
+*)
+====
+
+=== 183 cases/Pc_seq_with_conflict.tla
+---- MODULE Pc_seq_with_conflict ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: with x=2 do skip; end with; E: skip; end algorithm;
+*)
+====
+
+=== 180 cases/Pc_seq_with_equal.tla
+---- MODULE Pc_seq_with_equal ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: with k=2 do x:=k; end with; E: skip; end algorithm;
+*)
+====
+
+=== 181 cases/Pc_seq_with_goto.tla
+---- MODULE Pc_seq_with_goto ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: with k=2 do goto E; end with; E: skip; end algorithm;
+*)
+====
+
+=== 189 cases/Pc_seq_with_member.tla
+---- MODULE Pc_seq_with_member ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: with k \in {1,2} do x:=k; end with; E: skip; end algorithm;
+*)
+====
+
+=== 836 fixtures/Pc_C_assert_print.translated.tla
+---- MODULE Pc_C_assert_print ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ assert TRUE; print <<1, 2>>;
+} }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "472c885a" /\ chksum(tla) = "ae57a839")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ Assert(TRUE, "Failure of assertion at line 5, column 2.")
+         /\ PrintT(<<1, 2>>)
+         /\ pc' = "Done"
+         /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 715 fixtures/Pc_C_assign.translated.tla
+---- MODULE Pc_C_assign ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ x := 1;
+} }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "811ffa10" /\ chksum(tla) = "d82575fc")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 760 fixtures/Pc_C_await.translated.tla
+---- MODULE Pc_C_await ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ await x > 0; when TRUE;
+} }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "e6cfe1ef" /\ chksum(tla) = "d19fb4e8")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x > 0
+         /\ TRUE
+         /\ pc' = "Done"
+         /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 582 fixtures/Pc_C_block.translated.tla
+---- MODULE Pc_C_block ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { { L: { skip; print 1; }; skip; } }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "bf0265ce" /\ chksum(tla) = "77254b01")
+VARIABLE pc
+
+vars == << pc >>
+
+Init == /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ TRUE
+     /\ PrintT(1)
+     /\ TRUE
+     /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 667 fixtures/Pc_C_definitions.translated.tla
+---- MODULE Pc_C_definitions ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { define { D == INSTANCE M WITH a <- 1, b <- 2 }; { skip; } }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "e89da82e" /\ chksum(tla) = "d6f74e29")
+VARIABLE pc
+
+(* define statement *)
+D == INSTANCE M WITH a <- 1, b <- 2
+
+
+vars == << pc >>
+
+Init == /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ TRUE
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 821 fixtures/Pc_C_either.translated.tla
+---- MODULE Pc_C_either ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ either x := 1; or x := 2; or skip;
+} }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "de9c82e6" /\ chksum(tla) = "c48ade5a")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ \/ /\ x' = 1
+            \/ /\ x' = 2
+            \/ /\ TRUE
+               /\ x' = x
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 910 fixtures/Pc_C_elsif.translated.tla
+---- MODULE Pc_C_elsif ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ if (x = 0) skip; else if (x = 1) skip; else skip;
+} }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "7503e269" /\ chksum(tla) = "7afd17c9")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x = 0
+               THEN /\ TRUE
+               ELSE /\ IF x = 1
+                          THEN /\ TRUE
+                          ELSE /\ TRUE
+         /\ pc' = "Done"
+         /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 713 fixtures/Pc_C_goto.translated.tla
+---- MODULE Pc_C_goto ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ goto "Done";
+} }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "c39d37c7" /\ chksum(tla) = "175a7b07")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ pc' = "Done"
+         /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 797 fixtures/Pc_C_if.translated.tla
+---- MODULE Pc_C_if ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ if (x = 0) x := 1; else x := 2;
+} }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "88ee604f" /\ chksum(tla) = "6eb179f5")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x = 0
+               THEN /\ x' = 1
+               ELSE /\ x' = 2
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 786 fixtures/Pc_C_labels.translated.tla
+---- MODULE Pc_C_labels ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ L: + x := 1; M: - skip;
+} }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "925b38c2" /\ chksum(tla) = "808b093e")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "M"
+     /\ y' = y
+
+M == /\ pc = "M"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ M
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 733 fixtures/Pc_C_parallel.translated.tla
+---- MODULE Pc_C_parallel ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ x := 1 || y := 2;
+} }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "4bdceba7" /\ chksum(tla) = "21052adb")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ /\ x' = 1
+            /\ y' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1335 fixtures/Pc_C_procedure.translated.tla
+---- MODULE Pc_C_procedure ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { procedure P(a = 0, b) variable z = 1; { R: return; } { L: call P(1, 2); N: skip; } }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "a253ed0e" /\ chksum(tla) = "25dbe0fe")
+CONSTANT defaultInitValue
+VARIABLES pc, stack, a, b, z
+
+vars == << pc, stack, a, b, z >>
+
+Init == (* Procedure P *)
+        /\ a = 0
+        /\ b = defaultInitValue
+        /\ z = 1
+        /\ stack = << >>
+        /\ pc = "L"
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ z' = Head(stack).z
+     /\ a' = Head(stack).a
+     /\ b' = Head(stack).b
+     /\ stack' = Tail(stack)
+
+P == R
+
+L == /\ pc = "L"
+     /\ /\ a' = 1
+        /\ b' = 2
+        /\ stack' = << [ procedure |->  "P",
+                         pc        |->  "N",
+                         z         |->  z,
+                         a         |->  a,
+                         b         |->  b ] >>
+                     \o stack
+     /\ z' = 1
+     /\ pc' = "R"
+
+N == /\ pc = "N"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << stack, a, b, z >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == P \/ L \/ N
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1294 fixtures/Pc_C_process.translated.tla
+---- MODULE Pc_C_process ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--fair algorithm A { variable x = 0; fair + process (P \in {1, 2}) variable a = 3; { L: skip; } process (Q = 3) { M: skip; } }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "7c28162a" /\ chksum(tla) = "cd3e3d50")
+VARIABLES pc, x, a
+
+vars == << pc, x, a >>
+
+ProcSet == ({1, 2}) \cup {3}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Process P *)
+        /\ a = [self \in {1, 2} |-> 3]
+        /\ pc = [self \in ProcSet |-> CASE self \in {1, 2} -> "L"
+                                        [] self = 3 -> "M"]
+
+L(self) == /\ pc[self] = "L"
+           /\ TRUE
+           /\ pc' = [pc EXCEPT ![self] = "Done"]
+           /\ UNCHANGED << x, a >>
+
+P(self) == L(self)
+
+M == /\ pc[3] = "M"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![3] = "Done"]
+     /\ UNCHANGED << x, a >>
+
+Q == M
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == Q
+           \/ (\E self \in {1, 2}: P(self))
+           \/ Terminating
+
+Spec == /\ Init /\ [][Next]_vars
+        /\ WF_vars(Next)
+        /\ \A self \in {1, 2} : SF_vars(P(self))
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 853 fixtures/Pc_C_quantifier.translated.tla
+---- MODULE Pc_C_quantifier ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ assert \A a, b \in {1, 2} : a = b;
+} }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "acd23445" /\ chksum(tla) = "71cdfe0d")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ Assert(\A a, b \in {1, 2} : a = b, 
+                   "Failure of assertion at line 5, column 2.")
+         /\ pc' = "Done"
+         /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 886 fixtures/Pc_C_recordfields.translated.tla
+---- MODULE Pc_C_recordfields ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ x := [begin |-> 1, end |-> 2]; assert x.begin = 1;
+} }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "5385bbec" /\ chksum(tla) = "248d6855")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = [begin |-> 1, end |-> 2]
+         /\ Assert(x'.begin = 1, 
+                   "Failure of assertion at line 5, column 33.")
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 747 fixtures/Pc_C_selectors.translated.tla
+---- MODULE Pc_C_selectors ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ x[1].foo := 2;
+} }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "86e281e8" /\ chksum(tla) = "ad8cad7c")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = [x EXCEPT ![1].foo = 2]
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 722 fixtures/Pc_C_skip.translated.tla
+---- MODULE Pc_C_skip ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ skip;
+} }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "5dcdc6a" /\ chksum(tla) = "4175ef74")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ TRUE
+         /\ pc' = "Done"
+         /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 879 fixtures/Pc_C_unicode.translated.tla
+---- MODULE Pc_C_unicode ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ x ≔ 1 ‖ y ≔ 2; assert ∀ a ∈ {1, 2} : a = a;
+} }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "caf4ae79" /\ chksum(tla) = "3b97aeb1")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ /\ x' = 1
+            /\ y' = 2
+         /\ Assert(∀ a ∈ {1, 2} : a = a, 
+                   "Failure of assertion at line 5, column 17.")
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 846 fixtures/Pc_C_while.translated.tla
+---- MODULE Pc_C_while ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ while (x < 2) x := x + 1;
+} }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "48b745d6" /\ chksum(tla) = "12d930cb")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x < 2
+               THEN /\ x' = x + 1
+                    /\ pc' = "Lbl_1"
+               ELSE /\ pc' = "Done"
+                    /\ x' = x
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 809 fixtures/Pc_C_with.translated.tla
+---- MODULE Pc_C_with ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A { variable x = 0, y; {
+ with (a = 1, b \in {1, 2}) x := a + b;
+} }
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "637a93e2" /\ chksum(tla) = "ac320b9c")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ LET a == 1 IN
+              \E b \in {1, 2}:
+                x' = a + b
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 848 fixtures/Pc_P_assert_print.translated.tla
+---- MODULE Pc_P_assert_print ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ assert TRUE; print <<1, 2>>;
+end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "472c885a" /\ chksum(tla) = "ae57a839")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ Assert(TRUE, "Failure of assertion at line 5, column 2.")
+         /\ PrintT(<<1, 2>>)
+         /\ pc' = "Done"
+         /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 727 fixtures/Pc_P_assign.translated.tla
+---- MODULE Pc_P_assign ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ x := 1;
+end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "811ffa10" /\ chksum(tla) = "d82575fc")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = 1
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 772 fixtures/Pc_P_await.translated.tla
+---- MODULE Pc_P_await ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ await x > 0; when TRUE;
+end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "e6cfe1ef" /\ chksum(tla) = "d19fb4e8")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x > 0
+         /\ TRUE
+         /\ pc' = "Done"
+         /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 841 fixtures/Pc_P_call_goto.translated.tla
+---- MODULE Pc_P_call_goto ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A procedure P() begin R: return; end procedure; begin L: call P(); goto "Done"; end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "46b058e6" /\ chksum(tla) = "8cba269e")
+VARIABLES pc, stack
+
+vars == << pc, stack >>
+
+Init == /\ stack = << >>
+        /\ pc = "L"
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ stack' = Tail(stack)
+
+P == R
+
+L == /\ pc = "L"
+     /\ stack' = << [ procedure |->  "P",
+                      pc        |->  "Done" ] >>
+                  \o stack
+     /\ pc' = "R"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == P \/ L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 686 fixtures/Pc_P_definitions.translated.tla
+---- MODULE Pc_P_definitions ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A define D == INSTANCE M WITH a <- 1, b <- 2 end define; begin skip; end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "e89da82e" /\ chksum(tla) = "d6f74e29")
+VARIABLE pc
+
+(* define statement *)
+D == INSTANCE M WITH a <- 1, b <- 2
+
+
+vars == << pc >>
+
+Init == /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ TRUE
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 845 fixtures/Pc_P_either.translated.tla
+---- MODULE Pc_P_either ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ either x := 1; or x := 2; or skip; end either;
+end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "de9c82e6" /\ chksum(tla) = "c48ade5a")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ \/ /\ x' = 1
+            \/ /\ x' = 2
+            \/ /\ TRUE
+               /\ x' = x
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 934 fixtures/Pc_P_elsif.translated.tla
+---- MODULE Pc_P_elsif ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ if x = 0 then skip; elsif x = 1 then skip; else skip; end if;
+end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "7503e269" /\ chksum(tla) = "7afd17c9")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x = 0
+               THEN /\ TRUE
+               ELSE /\ IF x = 1
+                          THEN /\ TRUE
+                          ELSE /\ TRUE
+         /\ pc' = "Done"
+         /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 721 fixtures/Pc_P_fcn.translated.tla
+---- MODULE Pc_P_fcn ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A begin assert [a \in {1, 2} |-> a] = [a \in {1, 2} |-> a]; end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "1547f86c" /\ chksum(tla) = "df011936")
+VARIABLE pc
+
+vars == << pc >>
+
+Init == /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ Assert([a \in {1, 2} |-> a] = [a \in {1, 2} |-> a], 
+                   "Failure of assertion at line 4, column 21.")
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 725 fixtures/Pc_P_goto.translated.tla
+---- MODULE Pc_P_goto ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ goto "Done";
+end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "c39d37c7" /\ chksum(tla) = "175a7b07")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ pc' = "Done"
+         /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 820 fixtures/Pc_P_if.translated.tla
+---- MODULE Pc_P_if ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ if x = 0 then x := 1; else x := 2; end if;
+end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "88ee604f" /\ chksum(tla) = "6eb179f5")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x = 0
+               THEN /\ x' = 1
+               ELSE /\ x' = 2
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 798 fixtures/Pc_P_labels.translated.tla
+---- MODULE Pc_P_labels ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ L: + x := 1; M: - skip;
+end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "925b38c2" /\ chksum(tla) = "808b093e")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "M"
+     /\ y' = y
+
+M == /\ pc = "M"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ M
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 745 fixtures/Pc_P_parallel.translated.tla
+---- MODULE Pc_P_parallel ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ x := 1 || y := 2;
+end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "4bdceba7" /\ chksum(tla) = "21052adb")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ /\ x' = 1
+            /\ y' = 2
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1364 fixtures/Pc_P_procedure.translated.tla
+---- MODULE Pc_P_procedure ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A procedure P(a = 0, b) variable z = 1; begin R: return; end procedure; begin L: call P(1, 2); N: skip; end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "a253ed0e" /\ chksum(tla) = "25dbe0fe")
+CONSTANT defaultInitValue
+VARIABLES pc, stack, a, b, z
+
+vars == << pc, stack, a, b, z >>
+
+Init == (* Procedure P *)
+        /\ a = 0
+        /\ b = defaultInitValue
+        /\ z = 1
+        /\ stack = << >>
+        /\ pc = "L"
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ z' = Head(stack).z
+     /\ a' = Head(stack).a
+     /\ b' = Head(stack).b
+     /\ stack' = Tail(stack)
+
+P == R
+
+L == /\ pc = "L"
+     /\ /\ a' = 1
+        /\ b' = 2
+        /\ stack' = << [ procedure |->  "P",
+                         pc        |->  "N",
+                         z         |->  z,
+                         a         |->  a,
+                         b         |->  b ] >>
+                     \o stack
+     /\ z' = 1
+     /\ pc' = "R"
+
+N == /\ pc = "N"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << stack, a, b, z >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == P \/ L \/ N
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1330 fixtures/Pc_P_process.translated.tla
+---- MODULE Pc_P_process ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--fair algorithm A variable x = 0; fair + process P \in {1, 2} variable a = 3; begin L: skip; end process; process Q = 3 begin M: skip; end process; end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "7c28162a" /\ chksum(tla) = "cd3e3d50")
+VARIABLES pc, x, a
+
+vars == << pc, x, a >>
+
+ProcSet == ({1, 2}) \cup {3}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Process P *)
+        /\ a = [self \in {1, 2} |-> 3]
+        /\ pc = [self \in ProcSet |-> CASE self \in {1, 2} -> "L"
+                                        [] self = 3 -> "M"]
+
+L(self) == /\ pc[self] = "L"
+           /\ TRUE
+           /\ pc' = [pc EXCEPT ![self] = "Done"]
+           /\ UNCHANGED << x, a >>
+
+P(self) == L(self)
+
+M == /\ pc[3] = "M"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![3] = "Done"]
+     /\ UNCHANGED << x, a >>
+
+Q == M
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == Q
+           \/ (\E self \in {1, 2}: P(self))
+           \/ Terminating
+
+Spec == /\ Init /\ [][Next]_vars
+        /\ WF_vars(Next)
+        /\ \A self \in {1, 2} : SF_vars(P(self))
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 865 fixtures/Pc_P_quantifier.translated.tla
+---- MODULE Pc_P_quantifier ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ assert \A a, b \in {1, 2} : a = b;
+end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "acd23445" /\ chksum(tla) = "71cdfe0d")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ Assert(\A a, b \in {1, 2} : a = b, 
+                   "Failure of assertion at line 5, column 2.")
+         /\ pc' = "Done"
+         /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 898 fixtures/Pc_P_recordfields.translated.tla
+---- MODULE Pc_P_recordfields ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ x := [begin |-> 1, end |-> 2]; assert x.begin = 1;
+end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "5385bbec" /\ chksum(tla) = "248d6855")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = [begin |-> 1, end |-> 2]
+         /\ Assert(x'.begin = 1, 
+                   "Failure of assertion at line 5, column 33.")
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 759 fixtures/Pc_P_selectors.translated.tla
+---- MODULE Pc_P_selectors ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ x[1].foo := 2;
+end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "86e281e8" /\ chksum(tla) = "ad8cad7c")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ x' = [x EXCEPT ![1].foo = 2]
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 734 fixtures/Pc_P_skip.translated.tla
+---- MODULE Pc_P_skip ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ skip;
+end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "5dcdc6a" /\ chksum(tla) = "4175ef74")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ TRUE
+         /\ pc' = "Done"
+         /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 891 fixtures/Pc_P_unicode.translated.tla
+---- MODULE Pc_P_unicode ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ x ≔ 1 ‖ y ≔ 2; assert ∀ a ∈ {1, 2} : a = a;
+end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "caf4ae79" /\ chksum(tla) = "3b97aeb1")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ /\ x' = 1
+            /\ y' = 2
+         /\ Assert(∀ a ∈ {1, 2} : a = a, 
+                   "Failure of assertion at line 5, column 17.")
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 822 fixtures/Pc_P_unicode_expr.translated.tla
+---- MODULE Pc_P_unicode_expr ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x ∈ {1, 2}; begin assert ∃ a ∈ {1, 2} : a = a; x := ⟨1, 2⟩; end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "bb7e7057" /\ chksum(tla) = "c3686b7f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x \in {1, 2}
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ Assert(∃ a ∈ {1, 2} : a = a, 
+                   "Failure of assertion at line 4, column 42.")
+         /\ x' = ⟨1, 2⟩
+         /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 870 fixtures/Pc_P_while.translated.tla
+---- MODULE Pc_P_while ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ while x < 2 do x := x + 1; end while;
+end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "48b745d6" /\ chksum(tla) = "12d930cb")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ IF x < 2
+               THEN /\ x' = x + 1
+                    /\ pc' = "Lbl_1"
+               ELSE /\ pc' = "Done"
+                    /\ x' = x
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 832 fixtures/Pc_P_with.translated.tla
+---- MODULE Pc_P_with ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A variable x = 0, y; begin
+ with a = 1, b \in {1, 2} do x := a + b; end with;
+end algorithm
+
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "637a93e2" /\ chksum(tla) = "ac320b9c")
+CONSTANT defaultInitValue
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = defaultInitValue
+        /\ pc = "Lbl_1"
+
+Lbl_1 == /\ pc = "Lbl_1"
+         /\ LET a == 1 IN
+              \E b \in {1, 2}:
+                x' = a + b
+         /\ pc' = "Done"
+         /\ y' = y
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Lbl_1
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 782 fixtures/Pc_seq_assert_failure.translated.tla
+---- MODULE Pc_seq_assert_failure ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; assert x=0; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "ea29fefa" /\ chksum(tla) = "ee9121e3")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ Assert(x'=0, "Failure of assertion at line 5, column 30.")
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 724 fixtures/Pc_seq_await_reads.translated.tla
+---- MODULE Pc_seq_await_reads ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; await x=1; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "38d4e722" /\ chksum(tla) = "c83e7398")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ x'=1
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 885 fixtures/Pc_seq_branch_unchanged.translated.tla
+---- MODULE Pc_seq_branch_unchanged ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variables x=0, y=0; begin L: if TRUE then x:=1; else y:=2; end if; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "8844f761" /\ chksum(tla) = "dde065a1")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ IF TRUE
+           THEN /\ x' = 1
+                /\ y' = y
+           ELSE /\ y' = 2
+                /\ x' = x
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 823 fixtures/Pc_seq_c_complete_either.translated.tla
+---- MODULE Pc_seq_c_complete_either ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variables x=0,y=0; { L: either {x:=1;} or {y:=2;}; E: skip; }}
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "a7285744" /\ chksum(tla) = "e920649f")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ \/ /\ x' = 1
+           /\ y' = y
+        \/ /\ y' = 2
+           /\ x' = x
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 863 fixtures/Pc_seq_c_complete_elsif.translated.tla
+---- MODULE Pc_seq_c_complete_elsif ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: if (x=0) {x:=1;} else if (x=1) {x:=2;} else {x:=3;}; E: skip; }}
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "536f903e" /\ chksum(tla) = "23b80846")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ IF x=0
+           THEN /\ x' = 1
+           ELSE /\ IF x=1
+                      THEN /\ x' = 2
+                      ELSE /\ x' = 3
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 807 fixtures/Pc_seq_c_complete_finite_loop.translated.tla
+---- MODULE Pc_seq_c_complete_finite_loop ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: while (x<2) {x:=x+1;}; E: skip; }}
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "dc75e8a8" /\ chksum(tla) = "d2d6a094")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ IF x<2
+           THEN /\ x' = x+1
+                /\ pc' = "L"
+           ELSE /\ pc' = "E"
+                /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 720 fixtures/Pc_seq_c_complete_group.translated.tla
+---- MODULE Pc_seq_c_complete_group ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: x:=1; {print x;}; E: skip; }}
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "c6f95ef6" /\ chksum(tla) = "83d6673")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ PrintT(x')
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 764 fixtures/Pc_seq_c_complete_if.translated.tla
+---- MODULE Pc_seq_c_complete_if ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: if (x=0) {x:=1;} else {x:=2;}; E: skip; }}
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "67dd9395" /\ chksum(tla) = "a3a49395")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ IF x=0
+           THEN /\ x' = 1
+           ELSE /\ x' = 2
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 832 fixtures/Pc_seq_c_complete_nested_labels.translated.tla
+---- MODULE Pc_seq_c_complete_nested_labels ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: while (x<2) { B: x:=x+1;}; E: skip; }}
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "4f2620ce" /\ chksum(tla) = "4fc6bf26")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ IF x<2
+           THEN /\ pc' = "B"
+           ELSE /\ pc' = "E"
+     /\ x' = x
+
+B == /\ pc = "B"
+     /\ x' = x+1
+     /\ pc' = "L"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ B \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 733 fixtures/Pc_seq_c_complete_with_equal.translated.tla
+---- MODULE Pc_seq_c_complete_with_equal ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: with (k=2) {x:=k;}; E: skip; }}
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "d1370f66" /\ chksum(tla) = "df0dd07f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ LET k == 2 IN
+          x' = k
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 744 fixtures/Pc_seq_c_complete_with_member.translated.tla
+---- MODULE Pc_seq_c_complete_with_member ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: with (k \in {1,2}) {x:=k;}; E: skip; }}
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "a91dd4f8" /\ chksum(tla) = "8bf27c55")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ \E k \in {1,2}:
+          x' = k
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 769 fixtures/Pc_seq_c_current_assert.translated.tla
+---- MODULE Pc_seq_c_current_assert ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: x:=1; assert x=0; E: skip; }}
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "ea29fefa" /\ chksum(tla) = "c3e2fc74")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ Assert(x'=0, "Failure of assertion at line 5, column 27.")
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 713 fixtures/Pc_seq_c_current_await.translated.tla
+---- MODULE Pc_seq_c_current_await ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: x:=1; await x=1; E: skip; }}
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "38d4e722" /\ chksum(tla) = "c83e7398")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ x'=1
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 775 fixtures/Pc_seq_c_current_fields.translated.tla
+---- MODULE Pc_seq_c_current_fields ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable f=[a|->0,b|->0]; { L: f.a:=1 || f.b:=2; E: skip; }}
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "27a7e975" /\ chksum(tla) = "705b7638")
+VARIABLES pc, f
+
+vars == << pc, f >>
+
+Init == (* Global variables *)
+        /\ f = [a|->0,b|->0]
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ f' = [f EXCEPT !.a = 1,
+                       !.b = 2]
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ f' = f
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 688 fixtures/Pc_seq_c_current_goto.translated.tla
+---- MODULE Pc_seq_c_current_goto ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: x:=1; goto E; E: goto Done; }}
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "ea7e1c5c" /\ chksum(tla) = "afc19b55")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 396 fixtures/Pc_seq_c_current_infinite_loop.translated.tla
+---- MODULE Pc_seq_c_current_infinite_loop ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: while (TRUE) {x:=(x+1)%2;} }}
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "87f4e211" /\ chksum(tla) = "80068292")
+VARIABLE x
+
+vars == << x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+
+Next == x' = (x+1)%2
+
+Spec == Init /\ [][Next]_vars
+
+\* END TRANSLATION 
+====
+
+=== 768 fixtures/Pc_seq_c_current_parallel_swap.translated.tla
+---- MODULE Pc_seq_c_current_parallel_swap ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variables x=1,y=2; { L: x:=y || y:=x; E: skip; }}
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "389d6105" /\ chksum(tla) = "ced3e7cf")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 1
+        /\ y = 2
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ /\ x' = y
+        /\ y' = x
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 716 fixtures/Pc_seq_c_current_print.translated.tla
+---- MODULE Pc_seq_c_current_print ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variable x=0; { L: x:=1; print x; E: skip; }}
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "c6f95ef6" /\ chksum(tla) = "83d6673")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ PrintT(x')
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 769 fixtures/Pc_seq_c_current_sequential_reads.translated.tla
+---- MODULE Pc_seq_c_current_sequential_reads ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+{variables x=0, y=0; { L: x:=x+1; y:=x; E: skip; }}
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "b376ee0f" /\ chksum(tla) = "a106d0c7")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = x+1
+     /\ y' = x'
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 717 fixtures/Pc_seq_comparison_rhs.translated.tla
+---- MODULE Pc_seq_comparison_rhs ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=FALSE; begin L: x:=1=1; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "2a260068" /\ chksum(tla) = "b2d44006")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = FALSE
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = (1=1)
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 854 fixtures/Pc_seq_condition_reads.translated.tla
+---- MODULE Pc_seq_condition_reads ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variables x=0, y=0; begin L: x := 1; if x=1 then y:=1; else y:=2; end if; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "143954f9" /\ chksum(tla) = "f3d3db67")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ IF x'=1
+           THEN /\ y' = 1
+           ELSE /\ y' = 2
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 745 fixtures/Pc_seq_default_initial.translated.tla
+---- MODULE Pc_seq_default_initial ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x; begin L: x := 1; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "5821e82a" /\ chksum(tla) = "f74b3310")
+CONSTANT defaultInitValue
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = defaultInitValue
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 787 fixtures/Pc_seq_either_goto.translated.tla
+---- MODULE Pc_seq_either_goto ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: either goto E; or x:=1; end either; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "864daf81" /\ chksum(tla) = "7aaf0cb5")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ \/ /\ pc' = "E"
+           /\ x' = x
+        \/ /\ x' = 1
+           /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 845 fixtures/Pc_seq_either_unchanged.translated.tla
+---- MODULE Pc_seq_either_unchanged ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variables x=0, y=0; begin L: either x:=1; or y:=2; end either; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "a7285744" /\ chksum(tla) = "e920649f")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ \/ /\ x' = 1
+           /\ y' = y
+        \/ /\ y' = 2
+           /\ x' = x
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 872 fixtures/Pc_seq_elsif.translated.tla
+---- MODULE Pc_seq_elsif ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: if x=0 then x:=1; elsif x=1 then x:=2; else x:=3; end if; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "536f903e" /\ chksum(tla) = "23b80846")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ IF x=0
+           THEN /\ x' = 1
+           ELSE /\ IF x=1
+                      THEN /\ x' = 2
+                      ELSE /\ x' = 3
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 618 fixtures/Pc_seq_empty_variables.translated.tla
+---- MODULE Pc_seq_empty_variables ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+begin L: skip; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "b6a31834" /\ chksum(tla) = "1dae6401")
+VARIABLE pc
+
+vars == << pc >>
+
+Init == /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ TRUE
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 736 fixtures/Pc_seq_fair_algorithm.translated.tla
+---- MODULE Pc_seq_fair_algorithm ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--fair algorithm A
+variable x=0; begin L: x:=1; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "7c28162a" /\ chksum(tla) = "64f9cea5")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == /\ Init /\ [][Next]_vars
+        /\ WF_vars(Next)
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 797 fixtures/Pc_seq_field_updates.translated.tla
+---- MODULE Pc_seq_field_updates ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable f=[a |-> 0, b |-> 0]; begin L: f.a:=1 || f.b:=2; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "27a7e975" /\ chksum(tla) = "1b070eea")
+VARIABLES pc, f
+
+vars == << pc, f >>
+
+Init == (* Global variables *)
+        /\ f = [a |-> 0, b |-> 0]
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ f' = [f EXCEPT !.a = 1,
+                       !.b = 2]
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ f' = f
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 822 fixtures/Pc_seq_finite_loop.translated.tla
+---- MODULE Pc_seq_finite_loop ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: while x<2 do x := x+1; end while; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "dc75e8a8" /\ chksum(tla) = "d2d6a094")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ IF x<2
+           THEN /\ x' = x+1
+                /\ pc' = "L"
+           ELSE /\ pc' = "E"
+                /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 713 fixtures/Pc_seq_goto_done.translated.tla
+---- MODULE Pc_seq_goto_done ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x := 1; goto Done; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "e26416c" /\ chksum(tla) = "39580ca7")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "Done"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 808 fixtures/Pc_seq_if_goto.translated.tla
+---- MODULE Pc_seq_if_goto ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: if x=0 then goto E; else skip; end if; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "9d964277" /\ chksum(tla) = "71073f24")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ IF x=0
+           THEN /\ pc' = "E"
+           ELSE /\ TRUE
+                /\ pc' = "E"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 417 fixtures/Pc_seq_infinite_loop.translated.tla
+---- MODULE Pc_seq_infinite_loop ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: while TRUE do x := (x+1) % 2; end while; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "87f4e211" /\ chksum(tla) = "324173ad")
+VARIABLE x
+
+vars == << x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+
+Next == x' = (x+1) % 2
+
+Spec == Init /\ [][Next]_vars
+
+\* END TRANSLATION 
+====
+
+=== 773 fixtures/Pc_seq_label_assert.translated.tla
+---- MODULE Pc_seq_label_assert ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: assert x=0; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "a63dbb9e" /\ chksum(tla) = "9f003c6a")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ Assert(x=0, "Failure of assertion at line 5, column 24.")
+     /\ pc' = "E"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 753 fixtures/Pc_seq_label_conflict.translated.tla
+---- MODULE Pc_seq_label_conflict ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable L=0; begin L: L := 1; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "8df1ccdf" /\ chksum(tla) = "4dec8bb1")
+\* Label L at line 5 col 24 changed to L_
+VARIABLES pc, L
+
+vars == << pc, L >>
+
+Init == (* Global variables *)
+        /\ L = 0
+        /\ pc = "L_"
+
+L_ == /\ pc = "L_"
+      /\ L' = 1
+      /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ L' = L
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L_ \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 721 fixtures/Pc_seq_member_initial.translated.tla
+---- MODULE Pc_seq_member_initial ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x \in 0..2; begin L: x := x+1; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "e212cfa9" /\ chksum(tla) = "1798046b")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x \in 0..2
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = x+1
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 798 fixtures/Pc_seq_multiline_junction.translated.tla
+---- MODULE Pc_seq_multiline_junction ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: print /\ TRUE
+                            /\ x=0; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "3c154bfe" /\ chksum(tla) = "4bdacca4")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ PrintT( /\ TRUE
+               /\ x=0)
+     /\ pc' = "E"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 846 fixtures/Pc_seq_nested_labels.translated.tla
+---- MODULE Pc_seq_nested_labels ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: while x<2 do B: x := x+1; end while; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "4f2620ce" /\ chksum(tla) = "4fc6bf26")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ IF x<2
+           THEN /\ pc' = "B"
+           ELSE /\ pc' = "E"
+     /\ x' = x
+
+B == /\ pc = "B"
+     /\ x' = x+1
+     /\ pc' = "L"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ B \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 790 fixtures/Pc_seq_nested_with.translated.tla
+---- MODULE Pc_seq_nested_with ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: with a=1,b \in {1,2} do x:=a+b; end with; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "fe3a73e8" /\ chksum(tla) = "f743e73e")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ LET a == 1 IN
+          \E b \in {1,2}:
+            x' = a+b
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 778 fixtures/Pc_seq_parallel_swap.translated.tla
+---- MODULE Pc_seq_parallel_swap ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variables x=1, y=2; begin L: x := y || y := x; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "389d6105" /\ chksum(tla) = "ced3e7cf")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 1
+        /\ y = 2
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ /\ x' = y
+        /\ y' = x
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 744 fixtures/Pc_seq_parenthesized_true.translated.tla
+---- MODULE Pc_seq_parenthesized_true ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: while (TRUE) do x:=(x+1)%2; end while; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "c92790f3" /\ chksum(tla) = "fd8e33")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = (x+1)%2
+     /\ pc' = "L"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 727 fixtures/Pc_seq_print_reads.translated.tla
+---- MODULE Pc_seq_print_reads ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; print x; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "c6f95ef6" /\ chksum(tla) = "83d6673")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ PrintT(x')
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 635 fixtures/Pc_seq_quoted_done.translated.tla
+---- MODULE Pc_seq_quoted_done ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; goto "Done"; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "39e59272" /\ chksum(tla) = "d14ef4d6")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 746 fixtures/Pc_seq_record_field_keys.translated.tla
+---- MODULE Pc_seq_record_field_keys ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; print [x|->x]; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "9969f6b6" /\ chksum(tla) = "c05764f1")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ PrintT([x|->x'])
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 778 fixtures/Pc_seq_sequential_reads.translated.tla
+---- MODULE Pc_seq_sequential_reads ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variables x=0, y=0; begin L: x := x+1; y := x; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "b376ee0f" /\ chksum(tla) = "a106d0c7")
+VARIABLES pc, x, y
+
+vars == << pc, x, y >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ y = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = x+1
+     /\ y' = x'
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, y >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 765 fixtures/Pc_seq_unicode_exists.translated.tla
+---- MODULE Pc_seq_unicode_exists ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; print ∃ k ∈ {1}: k=x; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "2740cbb4" /\ chksum(tla) = "2b1ba46c")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ PrintT(∃ k ∈ {1}: k=x')
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 765 fixtures/Pc_seq_unicode_forall.translated.tla
+---- MODULE Pc_seq_unicode_forall ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; print ∀ k ∈ {1}: k=x; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "2d01a6eb" /\ chksum(tla) = "3f6b1e76")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ PrintT(∀ k ∈ {1}: k=x')
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 769 fixtures/Pc_seq_unicode_function.translated.tla
+---- MODULE Pc_seq_unicode_function ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; print [k ∈ {1} ↦ k+x]; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "3fb7d737" /\ chksum(tla) = "4c65ff91")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ PrintT([k ∈ {1} ↦ k+x'])
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 747 fixtures/Pc_seq_unicode_record.translated.tla
+---- MODULE Pc_seq_unicode_record ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: x:=1; print [x ↦ x]; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "8fb00161" /\ chksum(tla) = "bb56b7c0")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ PrintT([x ↦ x'])
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 759 fixtures/Pc_seq_unicode_subscript.translated.tla
+---- MODULE Pc_seq_unicode_subscript ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable f=[a ↦ <<0,0>>]; begin L: f.a[1]:=1; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "b4f6331a" /\ chksum(tla) = "7ced05ed")
+VARIABLES pc, f
+
+vars == << pc, f >>
+
+Init == (* Global variables *)
+        /\ f = [a ↦ <<0,0>>]
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ f' = [f EXCEPT !.a[1] = 1]
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ f' = f
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 761 fixtures/Pc_seq_with_conflict.translated.tla
+---- MODULE Pc_seq_with_conflict ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: with x=2 do skip; end with; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "15ed7ece" /\ chksum(tla) = "4f91e43a")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ LET x == 2 IN
+          TRUE
+     /\ pc' = "E"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 745 fixtures/Pc_seq_with_equal.translated.tla
+---- MODULE Pc_seq_with_equal ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: with k=2 do x:=k; end with; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "d1370f66" /\ chksum(tla) = "df0dd07f")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ LET k == 2 IN
+          x' = k
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 746 fixtures/Pc_seq_with_goto.translated.tla
+---- MODULE Pc_seq_with_goto ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: with k=2 do goto E; end with; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "81f0c28b" /\ chksum(tla) = "8e674477")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ LET k == 2 IN
+          pc' = "E"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 756 fixtures/Pc_seq_with_member.translated.tla
+---- MODULE Pc_seq_with_member ----
+EXTENDS Integers, Sequences, FiniteSets, TLC
+(*
+--algorithm A
+variable x=0; begin L: with k \in {1,2} do x:=k; end with; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "a91dd4f8" /\ chksum(tla) = "8bf27c55")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ \E k \in {1,2}:
+          x' = k
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 31500 fixtures/manifest.json
+{
+ "rows": [
+  {
+   "id": "Pc_C_assert_print",
+   "input": "Pc_C_assert_print.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_assert_print.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_assign",
+   "input": "Pc_C_assign.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_assign.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_await",
+   "input": "Pc_C_await.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_await.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_block",
+   "input": "Pc_C_block.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_block.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_definitions",
+   "input": "Pc_C_definitions.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_definitions.translated.tla"
+   },
+   "sany": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_C_either",
+   "input": "Pc_C_either.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_either.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_elsif",
+   "input": "Pc_C_elsif.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_elsif.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_emptyeither",
+   "input": "Pc_C_emptyeither.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_C_goto",
+   "input": "Pc_C_goto.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_goto.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_if",
+   "input": "Pc_C_if.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_if.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_labels",
+   "input": "Pc_C_labels.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_labels.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_labels_macro",
+   "input": "Pc_C_labels_macro.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_C_macro",
+   "input": "Pc_C_macro.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_C_missingsemi",
+   "input": "Pc_C_missingsemi.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_C_parallel",
+   "input": "Pc_C_parallel.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_parallel.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_procedure",
+   "input": "Pc_C_procedure.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_procedure.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_process",
+   "input": "Pc_C_process.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_process.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_quantifier",
+   "input": "Pc_C_quantifier.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_quantifier.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_recordfields",
+   "input": "Pc_C_recordfields.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_recordfields.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_reservedlabel",
+   "input": "Pc_C_reservedlabel.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_C_selectors",
+   "input": "Pc_C_selectors.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_selectors.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_skip",
+   "input": "Pc_C_skip.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_skip.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_unicode",
+   "input": "Pc_C_unicode.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_unicode.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_unterminatedexpr",
+   "input": "Pc_C_unterminatedexpr.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_C_while",
+   "input": "Pc_C_while.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_while.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_C_with",
+   "input": "Pc_C_with.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_C_with.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_assert_print",
+   "input": "Pc_P_assert_print.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_assert_print.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_assign",
+   "input": "Pc_P_assign.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_assign.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_await",
+   "input": "Pc_P_await.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_await.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_call_goto",
+   "input": "Pc_P_call_goto.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_call_goto.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_call_return",
+   "input": "Pc_P_call_return.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_P_comments",
+   "input": "Pc_P_comments.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_P_definitions",
+   "input": "Pc_P_definitions.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_definitions.translated.tla"
+   },
+   "sany": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_P_either",
+   "input": "Pc_P_either.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_either.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_elsif",
+   "input": "Pc_P_elsif.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_elsif.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_emptyeither",
+   "input": "Pc_P_emptyeither.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_P_fcn",
+   "input": "Pc_P_fcn.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_fcn.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_goto",
+   "input": "Pc_P_goto.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_goto.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_if",
+   "input": "Pc_P_if.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_if.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_labels",
+   "input": "Pc_P_labels.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_labels.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_labels_macro",
+   "input": "Pc_P_labels_macro.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_P_macro",
+   "input": "Pc_P_macro.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_P_macro_label_invalid",
+   "input": "Pc_P_macro_label_invalid.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_P_missingsemi",
+   "input": "Pc_P_missingsemi.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_P_parallel",
+   "input": "Pc_P_parallel.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_parallel.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_procedure",
+   "input": "Pc_P_procedure.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_procedure.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_process",
+   "input": "Pc_P_process.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_process.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_quantifier",
+   "input": "Pc_P_quantifier.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_quantifier.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_recordfields",
+   "input": "Pc_P_recordfields.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_recordfields.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_reservedlabel",
+   "input": "Pc_P_reservedlabel.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_P_selectors",
+   "input": "Pc_P_selectors.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_selectors.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_skip",
+   "input": "Pc_P_skip.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_skip.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_unicode",
+   "input": "Pc_P_unicode.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_unicode.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_unicode_expr",
+   "input": "Pc_P_unicode_expr.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_unicode_expr.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_unterminatedexpr",
+   "input": "Pc_P_unterminatedexpr.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_P_while",
+   "input": "Pc_P_while.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_while.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_P_with",
+   "input": "Pc_P_with.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_P_with.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_assert_failure",
+   "input": "Pc_seq_assert_failure.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_assert_failure.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_await_reads",
+   "input": "Pc_seq_await_reads.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_await_reads.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_branch_unchanged",
+   "input": "Pc_seq_branch_unchanged.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_branch_unchanged.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_assert",
+   "input": "Pc_seq_c_assert.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_await",
+   "input": "Pc_seq_c_await.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_complete_either",
+   "input": "Pc_seq_c_complete_either.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_c_complete_either.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_complete_elsif",
+   "input": "Pc_seq_c_complete_elsif.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_c_complete_elsif.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_complete_finite_loop",
+   "input": "Pc_seq_c_complete_finite_loop.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_c_complete_finite_loop.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_complete_group",
+   "input": "Pc_seq_c_complete_group.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_c_complete_group.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_complete_if",
+   "input": "Pc_seq_c_complete_if.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_c_complete_if.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_complete_nested_labels",
+   "input": "Pc_seq_c_complete_nested_labels.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_c_complete_nested_labels.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_complete_with_equal",
+   "input": "Pc_seq_c_complete_with_equal.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_c_complete_with_equal.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_complete_with_member",
+   "input": "Pc_seq_c_complete_with_member.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_c_complete_with_member.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_current_assert",
+   "input": "Pc_seq_c_current_assert.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_c_current_assert.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_current_await",
+   "input": "Pc_seq_c_current_await.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_c_current_await.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_current_either",
+   "input": "Pc_seq_c_current_either.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_current_elsif",
+   "input": "Pc_seq_c_current_elsif.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_current_fields",
+   "input": "Pc_seq_c_current_fields.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_c_current_fields.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_current_finite_loop",
+   "input": "Pc_seq_c_current_finite_loop.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_current_goto",
+   "input": "Pc_seq_c_current_goto.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_c_current_goto.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_current_group",
+   "input": "Pc_seq_c_current_group.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_current_if",
+   "input": "Pc_seq_c_current_if.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_current_infinite_loop",
+   "input": "Pc_seq_c_current_infinite_loop.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_c_current_infinite_loop.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_current_nested_labels",
+   "input": "Pc_seq_c_current_nested_labels.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_current_parallel_swap",
+   "input": "Pc_seq_c_current_parallel_swap.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_c_current_parallel_swap.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_current_print",
+   "input": "Pc_seq_c_current_print.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_c_current_print.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_current_sequential_reads",
+   "input": "Pc_seq_c_current_sequential_reads.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_c_current_sequential_reads.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_c_current_with_equal",
+   "input": "Pc_seq_c_current_with_equal.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_current_with_member",
+   "input": "Pc_seq_c_current_with_member.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_either",
+   "input": "Pc_seq_c_either.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_elsif",
+   "input": "Pc_seq_c_elsif.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_empty",
+   "input": "Pc_seq_c_empty.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_fields",
+   "input": "Pc_seq_c_fields.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_finite_loop",
+   "input": "Pc_seq_c_finite_loop.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_goto",
+   "input": "Pc_seq_c_goto.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_group",
+   "input": "Pc_seq_c_group.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_if",
+   "input": "Pc_seq_c_if.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_infinite_loop",
+   "input": "Pc_seq_c_infinite_loop.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_native_assert",
+   "input": "Pc_seq_c_native_assert.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_native_await",
+   "input": "Pc_seq_c_native_await.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_native_either",
+   "input": "Pc_seq_c_native_either.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_native_elsif",
+   "input": "Pc_seq_c_native_elsif.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_native_fields",
+   "input": "Pc_seq_c_native_fields.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_native_finite_loop",
+   "input": "Pc_seq_c_native_finite_loop.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_native_goto",
+   "input": "Pc_seq_c_native_goto.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_native_group",
+   "input": "Pc_seq_c_native_group.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_native_if",
+   "input": "Pc_seq_c_native_if.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_native_infinite_loop",
+   "input": "Pc_seq_c_native_infinite_loop.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_native_nested_labels",
+   "input": "Pc_seq_c_native_nested_labels.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_native_parallel_swap",
+   "input": "Pc_seq_c_native_parallel_swap.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_native_print",
+   "input": "Pc_seq_c_native_print.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_native_sequential_reads",
+   "input": "Pc_seq_c_native_sequential_reads.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_native_with_equal",
+   "input": "Pc_seq_c_native_with_equal.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_native_with_member",
+   "input": "Pc_seq_c_native_with_member.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_nested_labels",
+   "input": "Pc_seq_c_nested_labels.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_parallel_swap",
+   "input": "Pc_seq_c_parallel_swap.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_print",
+   "input": "Pc_seq_c_print.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_sequential_reads",
+   "input": "Pc_seq_c_sequential_reads.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_with_equal",
+   "input": "Pc_seq_c_with_equal.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_c_with_member",
+   "input": "Pc_seq_c_with_member.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_comparison_rhs",
+   "input": "Pc_seq_comparison_rhs.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_comparison_rhs.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_condition_reads",
+   "input": "Pc_seq_condition_reads.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_condition_reads.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_default_initial",
+   "input": "Pc_seq_default_initial.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_default_initial.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_done_label",
+   "input": "Pc_seq_done_label.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_either_goto",
+   "input": "Pc_seq_either_goto.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_either_goto.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_either_unchanged",
+   "input": "Pc_seq_either_unchanged.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_either_unchanged.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_elsif",
+   "input": "Pc_seq_elsif.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_elsif.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_empty_variables",
+   "input": "Pc_seq_empty_variables.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_empty_variables.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_fair_algorithm",
+   "input": "Pc_seq_fair_algorithm.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_fair_algorithm.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_field_updates",
+   "input": "Pc_seq_field_updates.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_field_updates.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_finite_loop",
+   "input": "Pc_seq_finite_loop.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_finite_loop.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_goto_done",
+   "input": "Pc_seq_goto_done.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_goto_done.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_goto_not_last",
+   "input": "Pc_seq_goto_not_last.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_if_goto",
+   "input": "Pc_seq_if_goto.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_if_goto.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_indexed_update",
+   "input": "Pc_seq_indexed_update.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_infinite_loop",
+   "input": "Pc_seq_infinite_loop.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_infinite_loop.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_label_assert",
+   "input": "Pc_seq_label_assert.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_label_assert.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_label_conflict",
+   "input": "Pc_seq_label_conflict.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_label_conflict.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_label_minus",
+   "input": "Pc_seq_label_minus.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_label_plus",
+   "input": "Pc_seq_label_plus.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_member_initial",
+   "input": "Pc_seq_member_initial.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_member_initial.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_multiline_junction",
+   "input": "Pc_seq_multiline_junction.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_multiline_junction.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_nested_labels",
+   "input": "Pc_seq_nested_labels.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_nested_labels.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_nested_with",
+   "input": "Pc_seq_nested_with.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_nested_with.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_next_conflict",
+   "input": "Pc_seq_next_conflict.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_next_conflict.translated.tla"
+   },
+   "sany": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_parallel_swap",
+   "input": "Pc_seq_parallel_swap.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_parallel_swap.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_parenthesized_true",
+   "input": "Pc_seq_parenthesized_true.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_parenthesized_true.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_pc_conflict",
+   "input": "Pc_seq_pc_conflict.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_print_reads",
+   "input": "Pc_seq_print_reads.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_print_reads.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_quoted_done",
+   "input": "Pc_seq_quoted_done.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_quoted_done.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_record_field_keys",
+   "input": "Pc_seq_record_field_keys.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_record_field_keys.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_repeated_write",
+   "input": "Pc_seq_repeated_write.tla",
+   "primary": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_sequential_reads",
+   "input": "Pc_seq_sequential_reads.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_sequential_reads.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_unicode_exists",
+   "input": "Pc_seq_unicode_exists.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_unicode_exists.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_unicode_forall",
+   "input": "Pc_seq_unicode_forall.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_unicode_forall.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_unicode_function",
+   "input": "Pc_seq_unicode_function.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_unicode_function.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_unicode_record",
+   "input": "Pc_seq_unicode_record.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_unicode_record.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_unicode_subscript",
+   "input": "Pc_seq_unicode_subscript.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_unicode_subscript.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_vars_conflict",
+   "input": "Pc_seq_vars_conflict.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_vars_conflict.translated.tla"
+   },
+   "sany": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_with_conflict",
+   "input": "Pc_seq_with_conflict.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_with_conflict.translated.tla"
+   },
+   "sany": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "Pc_seq_with_equal",
+   "input": "Pc_seq_with_equal.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_with_equal.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_with_goto",
+   "input": "Pc_seq_with_goto.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_with_goto.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  },
+  {
+   "id": "Pc_seq_with_member",
+   "input": "Pc_seq_with_member.tla",
+   "primary": {
+    "status": "translated"
+   },
+   "translated": {
+    "path": "Pc_seq_with_member.translated.tla"
+   },
+   "sany": {
+    "status": "accepted"
+   }
+  }
+ ]
+}
+

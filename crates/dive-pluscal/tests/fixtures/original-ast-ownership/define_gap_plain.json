@@ -1,9 +1,0 @@
-{
-  "id": "define_gap_plain",
-  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; define H == x +\n\n 1 end define; begin L:x:=H; B:skip; end algorithm *)\n====\n",
-  "debug": false,
-  "insert_labels": false,
-  "stage": "pre-generation WriteAST",
-  "primary_exit": 255,
-  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n defs   |-> << \"H\", \"==\", \"x\", \"+\"\n\n, \"1\" >>,\n prcds  |-> <<>>,\n body  |-> <<[label |-> \"L\",\n              stmts |-> <<[type |-> \"assignment\",\n                           ass  |-> <<[lhs |-> [var |-> \"x\", sub |-> <<  >>],\n                                       rhs |-> << \"H\" >>]>>]>>], \n             [label |-> \"B\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
-}

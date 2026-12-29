@@ -48,7 +48,8 @@ Selection scans every `.tla` in pinned Examples (`6a7b26a`) and tlaplus
 (`94d0c50`), preserving all 159 markers, file hashes and byte regions. Fifty-seven
 owned grammar controls and six edge controls supplement the extracts. Inputs,
 the projected pinned-oracle ASTs and MIT notices are kept under
-`crates/dive-pluscal/tests/fixtures/parser-oracle/`; raw oracle transcripts are
+`crates/dive-pluscal/tests/fixtures/`, in `parser-oracle.bundle` and
+`parser-oracle/`; raw oracle transcripts are
 regenerated from the pinned translator rather than committed.
 
 `cargo test -p dive-pluscal` compares the complete selection offline without

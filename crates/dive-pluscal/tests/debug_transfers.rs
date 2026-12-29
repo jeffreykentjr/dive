@@ -1,4 +1,7 @@
 //! Reached bounds for the separately measured flat procedural header positive.
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{Code, TranslationOptions, algorithm_checksum_at, original_ast_at};
 const FLAT: &str = "--algorithm A variables x=0; procedure P(a=1) begin P1:skip; R:return; end procedure; begin L:call P(2); E:skip; end algorithm";
 
@@ -140,7 +143,7 @@ fn optional_crc_failures_preserve_real_generation_diagnostics()
 fn existing_shared_frame_controls_keep_exact_body_lines() -> Result<(), Box<dyn std::error::Error>>
 {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/procedure");
-    let manifest: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+    let manifest: serde_json::Value = serde_json::from_str(&bundle::read_to_string(
         root.join("fixtures/manifest.json"),
     )?)?;
     for id in [
@@ -161,11 +164,11 @@ fn existing_shared_frame_controls_keep_exact_body_lines() -> Result<(), Box<dyn 
             row["options"].as_array().ok_or("flags")?.as_slice(),
             &[] as &[serde_json::Value]
         );
-        let source = std::fs::read_to_string(
+        let source = bundle::read_to_string(
             root.join("cases")
                 .join(row["input"].as_str().ok_or("input")?),
         )?;
-        let reference = std::fs::read_to_string(
+        let reference = bundle::read_to_string(
             root.join("fixtures")
                 .join(row["translated"]["path"].as_str().ok_or("output")?),
         )?;

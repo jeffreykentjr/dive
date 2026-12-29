@@ -1,1 +1,0 @@
-{"name":"A","syntax":"C","fair":false,"declarations":[],"definitions":null,"macros":[["M",["v"],[["",["Assign",[["x",[],["v"]]]]]]]],"procedures":[],"body":["Sequential",[["",["MacroCall","M",[["1"]]]]]]}

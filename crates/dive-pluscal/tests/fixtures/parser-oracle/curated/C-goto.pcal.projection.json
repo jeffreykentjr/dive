@@ -1,1 +1,0 @@
-{"name":"A","syntax":"C","fair":false,"declarations":[["x","Equal",["0"]],["y","Equal",null]],"definitions":null,"macros":[],"procedures":[],"body":["Sequential",[["",["Goto","Done"]]]]}

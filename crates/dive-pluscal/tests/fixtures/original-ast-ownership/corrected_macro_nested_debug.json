@@ -1,9 +1,0 @@
-{
-  "id": "corrected_macro_nested_debug",
-  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0;\nmacro Set(v,a) begin v:=a; end macro;\nmacro Twice(v,a) begin Set(v,a+1); Set(v,a+2); end macro;\nbegin L:Twice(x,3); B:skip; end algorithm *)\n====\n",
-  "debug": true,
-  "insert_labels": true,
-  "stage": "pre-generation WriteAST",
-  "primary_exit": 255,
-  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<(*3, 28*)[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n         defs   |-> <<  >>,\n         prcds  |-> <<>>,\n         body  |-> <<(*4, 22*)[label |-> \"L\",\n                               stmts |-> <<(*4, 22*)[type |-> \"assignment\",\n                                                     ass  |-> <<(*4, 22*)[lhs |-> (*0, 0*)[var |-> \"x\", sub |-> <<  >>],\n                                                                          rhs |-> << \"3\", \"+\", \"1\" >>]>>]>>], \n                     (*4, 22*)[label |-> \"Lbl_1\",\n                               stmts |-> <<(*4, 22*)[type |-> \"assignment\",\n                                                     ass  |-> <<(*4, 22*)[lhs |-> (*0, 0*)[var |-> \"x\", sub |-> <<  >>],\n                                                                          rhs |-> << \"3\", \"+\", \"2\" >>]>>]>>], \n                     (*6, 23*)[label |-> \"B\",\n                               stmts |-> <<(*6, 23*)[type |-> \"skip\"]>>]>>]\n==========================\n"
-}

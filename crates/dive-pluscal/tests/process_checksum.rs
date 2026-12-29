@@ -1,4 +1,7 @@
 //! Exact pinned process AST bytes and conservative public checksum contracts.
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{
     Code, FairnessOption, TranslationOptions, algorithm_checksum_at,
     rewrite::{RewriteOptions, select_rewrite},
@@ -19,10 +22,10 @@ fn retained_process_serialization_matches_each_primary_stage()
     ] {
         let base = root.join(folder);
         let manifest: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(base.join("manifest.json"))?)?;
+            serde_json::from_str(&bundle::read_to_string(base.join("manifest.json"))?)?;
         for row in manifest["rows"].as_array().ok_or("missing primary rows")? {
             let id = row["id"].as_str().ok_or("missing primary identifier")?;
-            let source = std::fs::read_to_string(base.join(format!("{id}.tla")))?;
+            let source = bundle::read_to_string(base.join(format!("{id}.tla")))?;
             let selection = select_rewrite(&source, &RewriteOptions::default())?;
             match algorithm_checksum_at(
                 &source,
@@ -33,7 +36,7 @@ fn retained_process_serialization_matches_each_primary_stage()
                     assert_eq!(row["primary_translated"], true, "{folder}/{id}");
                     assert_eq!(
                         actual.serialized_ast,
-                        std::fs::read_to_string(base.join(format!("{id}.translated.ast")))?,
+                        bundle::read_to_string(base.join(format!("{id}.translated.ast")))?,
                         "{folder}/{id}"
                     );
                     assert_eq!(actual.checksum, row["primary_crc"], "{folder}/{id}");
@@ -66,7 +69,7 @@ fn process_option_checksum_captures_match_bytes_and_declared_precedence()
     for folder in ["primary", "context", "label-options"] {
         let base = root.join(folder);
         let manifest: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(base.join("manifest.json"))?)?;
+            serde_json::from_str(&bundle::read_to_string(base.join("manifest.json"))?)?;
         for row in manifest["rows"].as_array().ok_or("missing rows")? {
             let id = row["id"].as_str().ok_or("missing identifier")?;
             let flags = row["flags"].as_array().ok_or("missing options")?;
@@ -94,7 +97,7 @@ fn process_option_checksum_captures_match_bytes_and_declared_precedence()
             } else {
                 FairnessOption::Declared
             };
-            let source = std::fs::read_to_string(base.join(format!("{id}.tla")))?;
+            let source = bundle::read_to_string(base.join(format!("{id}.tla")))?;
             let selection = select_rewrite(&source, &RewriteOptions::default())?;
             match algorithm_checksum_at(
                 &source,
@@ -105,7 +108,7 @@ fn process_option_checksum_captures_match_bytes_and_declared_precedence()
                     assert_eq!(row["primary_translated"], true, "{folder}/{id}");
                     assert_eq!(
                         actual.serialized_ast,
-                        std::fs::read_to_string(base.join(format!("{id}.translated.ast")))?,
+                        bundle::read_to_string(base.join(format!("{id}.translated.ast")))?,
                         "{folder}/{id}"
                     );
                     assert_eq!(actual.checksum, row["primary_crc"], "{folder}/{id}");
@@ -174,7 +177,7 @@ fn source_option_comments_have_proved_artifact_and_full_crc()
         .join("tests/fixtures/source-option-semantics/primary-v2");
     for name in ["weak", "strong", "labels", "root-last"] {
         let id = format!("P_plain_{name}_cli_sf");
-        let source = std::fs::read_to_string(root.join(format!("{id}.tla")))?;
+        let source = bundle::read_to_string(root.join(format!("{id}.tla")))?;
         let selection = select_rewrite(&source, &RewriteOptions::default())?;
         let region = selection.algorithm.start..selection.algorithm.end;
         let options = TranslationOptions {
@@ -182,7 +185,7 @@ fn source_option_comments_have_proved_artifact_and_full_crc()
             ..TranslationOptions::default()
         };
         let checksum = algorithm_checksum_at(&source, region.clone(), &options)?;
-        let expected = std::fs::read_to_string(root.join(format!("{id}.translated.ast")))?;
+        let expected = bundle::read_to_string(root.join(format!("{id}.translated.ast")))?;
         assert_eq!(checksum.serialized_ast, expected);
         let artifact = dive_pluscal::translate_at(&source, region, &options)?;
         assert!(artifact.option_context.source_declaration.is_some());
