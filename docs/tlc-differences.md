@@ -1795,6 +1795,18 @@ and `OrderShortCircuit`, `SizeShortCircuit` and `ExcludedRawState`, are sets
 TLC can leave unnormalized that dive refuses under `--compat=tlc`. These gaps
 do not change the trace format or allow an unvalidated counterexample.
 
+Some comparisons and memberships that TLC stops on are answered as TLA+
+defines them even under `--compat=tlc`:
+
+- The symbolic strategies (`symbolic`, `compiled` and `symbolic-path`): with
+  `x = 0`, TLC exits 75 on the invariant `~(x \in [a : {x} \ {x}])`, because
+  `x` is not a record. These strategies report that it holds. Core exits 75 or
+  refuses the comparison by name.
+- Core, when an empty set that TLC keeps unevaluated is part of another set:
+  TLC exits 75 on the invariant
+  `~(<<1, 1>> \in ((SUBSET {} \ {{}}) \X {1}))`, because 1 is not a set. Core
+  reports that it holds.
+
 ## D-029: Predicate-witness counts
 
 dive evaluates an applied recursive Boolean function in `Next` as a predicate

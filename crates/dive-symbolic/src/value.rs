@@ -52,6 +52,19 @@ pub struct Members {
     /// In the TLC profile, where membership requires a tuple because the
     /// set came from a Cartesian product. Independent of its enumeration.
     pub tuple_required: Option<Bdd>,
+    /// In the TLC profile, the products and record sets without a member
+    /// that the set can be, each with the condition under which it is that
+    /// one. TLC still compares a candidate with their factors.
+    pub empty_products: Vec<(Bdd, EmptyProduct)>,
+}
+
+/// The factors of a product or record set without a member.
+#[derive(Clone, Debug)]
+pub struct EmptyProduct {
+    /// The field of each factor of a record set, in the factors' order.
+    pub fields: Option<Rc<[String]>>,
+    /// The factors, from the left.
+    pub factors: Rc<[Rc<Members>]>,
 }
 
 impl Members {
@@ -75,6 +88,7 @@ impl Members {
             items: items.into_iter().collect(),
             enumeration,
             tuple_required: None,
+            empty_products: Vec::new(),
         }
     }
 }

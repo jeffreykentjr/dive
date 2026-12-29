@@ -12,6 +12,8 @@
 //! ([`Key::Str`] keys in name order), and a record set with a set of
 //! functions, sets or such records for a field is a [`RecordSpace`].
 
+use std::rc::Rc;
+
 use dive_ir::{Expr, ExprId, Field};
 
 use crate::bdd::Bdd;
@@ -24,7 +26,9 @@ use crate::model::{Assigned, Cx, Env};
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::{self, Key};
-use crate::value::{Atom, Enumeration, Function, FunctionSpace, Members, RecordSpace, Value};
+use crate::value::{
+    Atom, EmptyProduct, Enumeration, Function, FunctionSpace, Members, RecordSpace, Value,
+};
 
 /// `[f |-> e, ...]` (`Record`): a scalar with one alternative per
 /// combination of the fields' alternatives, a Boolean field contributing
@@ -243,7 +247,7 @@ pub fn record_set(
             NOT_SCALAR,
         )?;
         let fields = names.into_iter().map(Key::Str).zip(values).collect();
-        return Ok(Value::RecordSpace(std::rc::Rc::new(RecordSpace(fields))));
+        return Ok(Value::RecordSpace(Rc::new(RecordSpace(fields))));
     }
     combinations(cx, &names, &values)
 }
@@ -288,7 +292,7 @@ fn combinations(cx: &mut Cx<'_>, names: &[String], values: &[Value]) -> Result<V
     let mut sets = Vec::with_capacity(values.len());
     for value in values {
         match value {
-            Value::Members(set) => sets.push(&**set),
+            Value::Members(set) => sets.push(set.clone()),
             _ => return Err(not_scalar()),
         }
     }
@@ -304,7 +308,15 @@ fn combinations(cx: &mut Cx<'_>, names: &[String], values: &[Value]) -> Result<V
     } else {
         Enumeration::Unproved
     };
-    Ok(Members::new(items, enumeration).into())
+    let mut result = Members::new(items, enumeration);
+    if cx.model.doc.profile == Profile::Tlc && result.items.is_empty() {
+        let empty = EmptyProduct {
+            fields: Some(names.into()),
+            factors: sets.into(),
+        };
+        result.empty_products = vec![(cx.manager.constant(true), empty)];
+    }
+    Ok(result.into())
 }
 
 /// `r.f` (`RecordSelect`): the field's alternatives, each under the
@@ -520,7 +532,15 @@ fn product_with_check(
     };
     let mut result = Members::new(items, enumeration);
     if cx.model.doc.profile == Profile::Tlc {
-        result.tuple_required = Some(cx.manager.constant(true));
+        let always = cx.manager.constant(true);
+        if result.items.is_empty() {
+            let empty = EmptyProduct {
+                fields: None,
+                factors: sets.into(),
+            };
+            result.empty_products = vec![(always.clone(), empty)];
+        }
+        result.tuple_required = Some(always);
     }
     Ok(result.into())
 }
@@ -557,20 +577,167 @@ pub(crate) fn selected_product(
     Ok((!cx.manager.is_false(&product)).then_some(product))
 }
 
+/// The products and record sets without a member that a selected set can be.
+pub(crate) fn selected_empty_products(
+    cx: &mut Cx<'_>,
+    cond: &Bdd,
+    a: &Members,
+    b: &Members,
+) -> Result<Vec<(Bdd, EmptyProduct)>, Error> {
+    if a.empty_products.is_empty() && b.empty_products.is_empty() {
+        return Ok(Vec::new());
+    }
+    let other = cx.manager.not(cond)?;
+    let mut products = Vec::new();
+    for (branch, set) in [(cond, a), (&other, b)] {
+        for (when, product) in &set.empty_products {
+            let when = cx.manager.and(branch, when)?;
+            if !cx.manager.is_false(&when) {
+                products.push((when, product.clone()));
+            }
+        }
+    }
+    Ok(products)
+}
+
+/// The comparisons TLC makes when it looks for each member of `set` in a
+/// product or record set without a member.
+pub(crate) fn check_empty_product_members(
+    cx: &mut Cx<'_>,
+    set: &Members,
+    product: &Rc<Members>,
+) -> Result<(), Error> {
+    if product.empty_products.is_empty() {
+        return Ok(());
+    }
+    let product = Value::Members(product.clone());
+    for (key, when) in set.items.iter() {
+        if key.is_padding() || cx.manager.is_false(when) {
+            continue;
+        }
+        let member = ops::bound_value(cx, key)?;
+        ops::narrowed(cx, when, |cx| check_product_member(cx, &member, &product))?;
+    }
+    Ok(())
+}
+
+/// Whether `item` is in one factor of an empty product. A comparison
+/// without an answer refuses where TLC reaches it.
+fn factor_member(cx: &mut Cx<'_>, item: &Value, factor: &Rc<Members>) -> Result<Bdd, Error> {
+    let factor = Value::Members(factor.clone());
+    match cx.nested(|cx| ops::contains(cx, item, &factor)) {
+        Err(Error::Refusal(reason)) => {
+            let here = cx.manager.constant(true);
+            ops::partial(cx, &here, &reason)?;
+            Ok(cx.manager.constant(false))
+        }
+        decided => decided,
+    }
+}
+
+/// TLC compares a tuple with the factors of a product from the left, up to
+/// the first component outside its factor, even when the product is empty.
+fn check_components(cx: &mut Cx<'_>, value: &Value, factors: &[Rc<Members>]) -> Result<(), Error> {
+    let tuples;
+    let value = if let Value::Atom(atom) = value {
+        tuples = Value::from(
+            atom.0
+                .iter()
+                .filter(|(key, _)| matches!(key, Key::Tuple(_)))
+                .map(|(key, when)| (key.clone(), when.clone()))
+                .collect::<Atom>(),
+        );
+        &tuples
+    } else {
+        value
+    };
+    super::sequences::membership(cx, value, Some(factors.len()), &mut |cx, index, item| {
+        let factor = factors
+            .get(index)
+            .ok_or_else(|| Error::Bug("a component past the product".to_owned()))?;
+        factor_member(cx, item, factor)
+    })?;
+    Ok(())
+}
+
+/// TLC compares the fields of a record with an empty record set that has the
+/// same fields. Its field order is its own, so every field is compared.
+fn check_fields(
+    cx: &mut Cx<'_>,
+    value: &Value,
+    names: &[String],
+    factors: &[Rc<Members>],
+) -> Result<(), Error> {
+    match value {
+        Value::Atom(atom) => {
+            for (key, when) in atom.0.iter() {
+                let Key::Record(fields) = key else {
+                    continue;
+                };
+                if fields.len() != names.len()
+                    || !fields.iter().all(|(name, _)| names.contains(name))
+                {
+                    continue;
+                }
+                for (name, factor) in names.iter().zip(factors) {
+                    if let Some((_, item)) = fields.iter().find(|(field, _)| field == name) {
+                        let item = ops::bound_value(cx, item)?;
+                        ops::narrowed(cx, when, |cx| factor_member(cx, &item, factor))?;
+                    }
+                }
+            }
+        }
+        Value::Function(function)
+            if function.0.len() == names.len()
+                && function
+                    .0
+                    .keys()
+                    .all(|key| matches!(key, Key::Str(name) if names.contains(name))) =>
+        {
+            for (name, factor) in names.iter().zip(factors) {
+                if let Some(item) = function.0.get(&Key::Str(name.clone())) {
+                    factor_member(cx, item, factor)?;
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// TLC checks the candidate before looking at any member of a Cartesian
-/// product. An untyped model value simply lies outside the product.
+/// product. An untyped model value simply lies outside the product. It
+/// compares the components with the factors even when there is no member.
 pub(crate) fn check_product_member(
     cx: &mut Cx<'_>,
     value: &Value,
     space: &Value,
 ) -> Result<(), Error> {
-    const NON_TUPLE: &str = "Cartesian product membership of a non-tuple";
     let Value::Members(set) = space else {
         return Ok(());
     };
-    let Some(product) = &set.tuple_required else {
-        return Ok(());
-    };
+    if let Some(product) = &set.tuple_required {
+        check_tuple(cx, value, product)?;
+    }
+    for (when, empty) in &set.empty_products {
+        ops::narrowed(cx, when, |cx| match &empty.fields {
+            Some(names) => check_fields(cx, value, names, &empty.factors),
+            None if matches!(
+                value,
+                Value::Atom(_) | Value::Sequence(_) | Value::Function(_)
+            ) =>
+            {
+                check_components(cx, value, &empty.factors)
+            }
+            None => Ok(()),
+        })?;
+    }
+    Ok(())
+}
+
+/// Refuses a candidate that is not a tuple where the set is a `product`.
+fn check_tuple(cx: &mut Cx<'_>, value: &Value, product: &Bdd) -> Result<(), Error> {
+    const NON_TUPLE: &str = "Cartesian product membership of a non-tuple";
     match value {
         Value::Atom(atom) => {
             for (key, when) in atom.0.iter() {
