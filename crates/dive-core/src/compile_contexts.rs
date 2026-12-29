@@ -145,6 +145,13 @@ impl Compiler<'_> {
         number(&mut self.contexts.bound, bound)
     }
 
+    /// Whether the operator `op` reads the frame it is written in, or one
+    /// further out.
+    pub(super) fn reads_frame(&mut self, op: &OpRef) -> bool {
+        let reads = self.binding_reads(&Err(op.clone()));
+        reads.outer || reads.slot.is_some()
+    }
+
     fn binding_reads(&mut self, source: &Source) -> Rc<Reads> {
         if let Some(reads) = self.contexts.reads.get(source) {
             return Rc::clone(reads);

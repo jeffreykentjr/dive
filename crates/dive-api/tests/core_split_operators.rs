@@ -1,4 +1,4 @@
-//! Split roles retain uncaptured operator substitutions without running them.
+//! Split roles retain operator substitutions without running them.
 use crate::agreed;
 const AGREED: &str = include_str!("fixtures/agreed/core_split_operators.json");
 use dive_api::trace::{Check, SpecModel, TraceDoc, TraceOptions, Validation};
@@ -148,8 +148,10 @@ fn comparisons_survive_splitting_and_replay() -> Result<(), Box<dyn std::error::
     Ok(())
 }
 
+/// `I(k)` passes `LAMBDA v: v = k`, and splitting enters `I(0)!Init` and
+/// `I(0)!Next`. Pinned TLC generates 4 states, 3 of them distinct.
 #[test]
-fn captured_operator_substitutions_keep_their_named_refusal()
+fn a_lambda_that_reads_an_instance_parameter_survives_splitting()
 -> Result<(), Box<dyn std::error::Error>> {
     let root =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/core-split-operators");
@@ -163,16 +165,11 @@ fn captured_operator_substitutions_keep_their_named_refusal()
             compat_tlc,
             ..Default::default()
         };
-        // Only the retired reference engine ran this (#791, #910).
-        let core = check_file(&request)?;
-        let report = core.to_json();
-        assert_eq!(core.verdict(), "unsupported", "{report}");
-        assert_eq!(
-            report["message"],
-            "an INSTANCE substitution of an operator by a non-top-level operator (M1 core)"
-        );
-        assert!(report["counterexample"].is_null());
-        assert!(report["tlc"].is_null());
+        let report = check_file(&request)?.to_json();
+        assert_eq!(report["verdict"], "success", "{report}");
+        assert_eq!(report["statistics"]["generated"], 4);
+        assert_eq!(report["statistics"]["distinct"], 3);
+        assert_eq!(report["statistics"]["depth"], 3);
     }
     Ok(())
 }

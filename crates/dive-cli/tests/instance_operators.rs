@@ -63,7 +63,7 @@ fn check_with(
             Some(exit),
             "{name} {route:?}: {output:?}"
         );
-        if exit == 13 {
+        if matches!(exit, 12 | 13) {
             let last = String::from_utf8(output.stdout)?;
             let row: serde_json::Value = serde_json::from_str(&last)
                 .or_else(|_| serde_json::from_str(last.lines().last().unwrap_or_default()))?;
@@ -293,6 +293,63 @@ fn fairness_over_bound_variables_beside_an_initial_conjunct() -> TestResult {
                     &[SYMBOLIC, compiled, path],
                     3,
                 )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A safety property of an instance that receives a standard operator or a
+/// `LAMBDA`: `[]Inv` and `[][A]_v` written inside the instance, and a state
+/// or step formula of it used outside.
+#[test]
+fn a_safety_property_of_an_instance_that_receives_an_operator() -> TestResult {
+    const INNER: &str = "---- MODULE G ----\nEXTENDS Naturals\nCONSTANT F(_)\nVARIABLE v\n\
+                         Inv == F(v) # 2\nTwice(Op(_), m) == Op(m) + Op(m)\n\
+                         Box == []Inv\nStep == [][F(v') # 2]_v\n\
+                         Passed == [](Twice(F, v) # 4)\nRECURSIVE Last(_)\n\
+                         Last(n) == IF n = 0 THEN F(v) ELSE Last(n - 1)\n\
+                         Recursive == [](Last(2) # 2)\n====\n";
+    for (name, instance, call) in [
+        (
+            "len",
+            r"J == INSTANCE G WITH F <- Len, v <- [i \in 1..x |-> 0]",
+            "J",
+        ),
+        (
+            "lambda",
+            "J == INSTANCE G WITH F <- LAMBDA a : a, v <- x",
+            "J",
+        ),
+        (
+            "capture",
+            "J(k) == INSTANCE G WITH F <- LAMBDA a : a + k, v <- x - 1",
+            "J(1)",
+        ),
+    ] {
+        for (form, property, violated) in [
+            ("box", "J!Box", 12),
+            ("step", "J!Step", 13),
+            ("invariant", "[](J!Inv)", 12),
+            ("primed", "[][J!Inv']_x", 13),
+            ("passed", "J!Passed", 12),
+            ("recursive", "J!Recursive", 12),
+        ] {
+            let property = property.replace('J', call);
+            for (count, exit) in [(2, 0), (3, violated)] {
+                // A `LAMBDA` that reads `k` inside a recursion is refused.
+                let exit = if (name, form) == ("capture", "recursive") {
+                    3
+                } else {
+                    exit
+                };
+                let module = format!(
+                    "---- MODULE M ----\nEXTENDS Integers, Sequences\nVARIABLE x\n{instance}\n\
+                     TypeOK == x \\in 0..2\nInit == x = 0\nNext == x' = (x + 1) % {count}\n\
+                     Prop == {property}\n====\n"
+                );
+                let name = format!("safety-{name}-{form}-{count}");
+                check_with(&name, INNER, &module, CFG, &[CORE, TLC, AUTO], exit)?;
             }
         }
     }
