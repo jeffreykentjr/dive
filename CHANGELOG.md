@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive simulate` reports the result of a trace that passes a state where another action of `Next` has an evaluation error, such as `B` steps past `x = 1` with `Next == A \/ B` and `A == x = 1 /\ x' = 1 \div 0`. `dive validate-trace` accepts the trace. The simulation ended with an internal error (exit 4).
 - A `.cfg` file can list the values of a constant operator, as in `Cost(a) = 1` and `Cost(b) = 2` for `CONSTANT Cost(_)`, in every engine. It was refused. See [the checking guide](docs/user/checking.md#select-a-closed-model-input-in-the-cfg).
 - When a conjunct fails after one whose value TLA+ leaves unspecified, dive reports the unspecified comparison, as TLC does: `x = "a" /\ Head(<<>>) = 1` exits 75. It reported the later failure and exited 255. A contradiction before the failure, as in `y = "b" /\ ~(y = "b") /\ 1 \div 0 = 1`, makes the conjunction `FALSE`. See [D-062](docs/tlc-differences.md#d-062-values-tla-leaves-unspecified).
 - `dive test` accepts the literals `TRUE` and `FALSE` as the assertion, as in `dive test M.tla Init Next TRUE`. It rejected them.

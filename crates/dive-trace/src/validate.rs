@@ -447,6 +447,14 @@ enum AssumptionControl {
     Cooperative,
 }
 
+/// What says it produced the trace: a search that generates every successor of
+/// a state, or a simulation that expands one action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Producer {
+    Search,
+    Simulation,
+}
+
 /// Which finite operation a trusted caller selected; never read from a document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FiniteScope {
@@ -481,6 +489,8 @@ pub(crate) struct Run<'a> {
     finite_scope: FiniteScope,
     /// The simulation trace's number, or -1 ([`Trace::trace_number`]).
     trace_number: i64,
+    /// What produced the trace ([`Trace::simulation`]).
+    producer: Producer,
     /// The evaluation error that made the last predicate check fail, if any.
     raised: Option<dive_eval::Ec>,
     /// The bug that stopped a check ([`Report::fault`]).
@@ -533,6 +543,7 @@ impl<'a> Run<'a> {
             assumption_control: AssumptionControl::Unit,
             finite_scope: FiniteScope::Behavior,
             trace_number: -1,
+            producer: Producer::Search,
             raised: None,
             fault: None,
             undecided: None,
@@ -560,6 +571,7 @@ impl<'a> Run<'a> {
             assumption_control: AssumptionControl::Unit,
             finite_scope: FiniteScope::Behavior,
             trace_number: -1,
+            producer: Producer::Search,
             raised: None,
             fault: None,
             undecided: None,
@@ -766,6 +778,9 @@ impl<'a> Run<'a> {
     fn run(&mut self, trace: &Trace) -> Result<Option<String>, Stop> {
         self.poll(None, None)?;
         let m = self.model;
+        if trace.simulation {
+            self.producer = Producer::Simulation;
+        }
         self.trace_number = trace
             .trace_number
             .filter(|_| trace.simulation)
@@ -1905,27 +1920,68 @@ impl<'a> Run<'a> {
     /// target. `x' = e` assigns `x'` there, so a disjunct whose value has
     /// another type than the target's is only another successor, while the
     /// comparison in the predicate `Next` raises an error.
+    ///
+    /// A breadth-first search generates every successor of a state, so an
+    /// error ends it before it goes on from there. Simulation expands the one
+    /// action it drew: an error in another action says nothing about the
+    /// step. If no action gives the target and one of them fails, the step is
+    /// neither confirmed nor refuted.
     fn generates(&mut self, next: &Pred, step: &St, k: usize) -> Result<bool, Stop> {
         let m = self.model;
+        if self.producer == Producer::Search || m.actions.is_empty() {
+            let action = m
+                .evaluator
+                .predicate_in(
+                    &next.scope,
+                    next.expr,
+                    dive_ir::actions::ActionName::Unnamed,
+                    m.init.len(),
+                )
+                .map_err(|error| self.evaluation_refusal(&error, Some(k), Check::Next))?;
+            // The search stops at an error before it reaches the target.
+            return Ok(self.action_generates(&action, step, k)?.unwrap_or(false));
+        }
+        let mut failed = None;
+        for action in &m.actions {
+            match self.action_generates(action, step, k)? {
+                Ok(true) => return Ok(true),
+                Ok(false) => {}
+                Err(error) => failed = failed.or(Some((action, error))),
+            }
+        }
+        failed.map_or(Ok(false), |(action, error)| {
+            Err(Stop::Unsupported(format!(
+                "no action of Next gives the step into state {k}, and {} has no value there: {}",
+                action.label(),
+                error.message()
+            )))
+        })
+    }
+
+    /// Whether `action` generates the step's target from its source, or the
+    /// evaluation error that ends the generation before it does.
+    fn action_generates(
+        &mut self,
+        action: &dive_eval::next::Action,
+        step: &St,
+        k: usize,
+    ) -> Result<Result<bool, EvalError>, Stop> {
+        let m = self.model;
         let (StateRef::Vals(source), StateRef::Vals(target)) = (&step.s0, &step.s1) else {
-            return Ok(false);
+            return Ok(Ok(false));
         };
-        let action = m
-            .evaluator
-            .predicate_in(
-                &next.scope,
-                next.expr,
-                dive_ir::actions::ActionName::Unnamed,
-                m.init.len(),
-            )
-            .map_err(|error| self.evaluation_refusal(&error, Some(k), Check::Next))?;
         // The source, state k - 1, is at level k.
         self.host.set_replay_level(k);
+        let diameter = self
+            .host
+            .stops
+            .diameter
+            .swap(self.trace_number, Ordering::Relaxed);
         let mut found = false;
         let mut stopped = None;
         let outcome = m
             .evaluator
-            .next_states(&action, source, 0, &mut |successor| {
+            .next_states(action, source, 0, &mut |successor| {
                 if let Err(stop) = self.poll(Some(k), Some(Check::Next)) {
                     stopped = Some(stop);
                     return dive_eval::next::Flow::Stop;
@@ -1937,13 +1993,13 @@ impl<'a> Run<'a> {
                     dive_eval::next::Flow::Continue
                 }
             });
+        self.host.stops.diameter.store(diameter, Ordering::Relaxed);
         if let Some(stop) = stopped {
             return Err(stop);
         }
         match outcome {
-            Ok(_) => Ok(found),
-            // The search stops at this error before it reaches the target.
-            Err(failed) if failed.error.class() == ErrorClass::Eval => Ok(false),
+            Ok(_) => Ok(Ok(found)),
+            Err(failed) if failed.error.class() == ErrorClass::Eval => Ok(Err(failed.error)),
             Err(failed) => Err(self.evaluation_refusal(&failed.error, Some(k), Check::Next)),
         }
     }
