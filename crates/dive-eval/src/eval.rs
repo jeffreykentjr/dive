@@ -749,10 +749,17 @@ impl Core {
                     // An unbuilt domain (ADR 0172 rule 1) binds its elements
                     // as written, and the image is left unbuilt when its
                     // identity is open, as in Core.
-                    self.for_each_quantified_context(env, st, bounds, e, &mut push)?;
+                    let built = self.for_each_quantified_context(env, st, bounds, e, &mut push);
+                    if let Err(error) = built {
+                        free_after_stop(vals, &error);
+                        return Err(error);
+                    }
                     return Ok(Ev::V(crate::tla_cmp::literal_set(self, vals)?));
                 }
-                self.for_each_context(env, st, bounds, e, &mut push)?;
+                if let Err(error) = self.for_each_context(env, st, bounds, e, &mut push) {
+                    free_after_stop(vals, &error);
+                    return Err(error);
+                }
                 Ok(Ev::V(Value::set_raw(vals, self.ctx)))
             }
             Expr::FcnCons { bounds, body } => self.eval_fcn_cons(env, st, bounds, *body, None, e),
@@ -5073,6 +5080,20 @@ const SHOWN: usize = 1_000_000;
 
 /// Whether `test` holds for all of `elems`, up to the first for which it
 /// does not.
+/// Frees `values`, collected when `error` ended the evaluation. Millions of
+/// them take seconds, so after a stop another thread frees them. After any
+/// other error the run may go on and ask for the memory: it is free then.
+fn free_after_stop(values: Vec<Value>, error: &EvalError) {
+    const MANY: usize = 1 << 16;
+    if values.len() >= MANY && error.interruption().is_some() {
+        // Without a thread the closure, and the values with it, is dropped
+        // here.
+        let _ = std::thread::Builder::new()
+            .name("dive-free".into())
+            .spawn(move || drop(values));
+    }
+}
+
 /// Whether listing `v` would list an infinite set, as far as its form says: a
 /// union or difference is as its operands. Core refuses the other lazy sets of
 /// an infinite one by name. Nothing is evaluated.
