@@ -58,25 +58,6 @@ pub const SPARE: &str = "CHOOSE over a spare layout code";
 /// The refusal of a choice between names under the TLC profile.
 pub const INTERN_ORDER: &str = "CHOOSE over names in TLC's intern order";
 
-/// The kinds of scalar, for the operators that order scalars only.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Kind {
-    Integer,
-    Boolean,
-    String,
-    Model,
-}
-
-pub(super) fn kind(key: &Key) -> Option<Kind> {
-    match key {
-        Key::Int(_) | Key::BigInt(_) => Some(Kind::Integer),
-        Key::Bool(_) => Some(Kind::Boolean),
-        Key::Str(_) => Some(Kind::String),
-        Key::Model(_) => Some(Kind::Model),
-        Key::Record(_) | Key::Tuple(_) | Key::Subset(_) | Key::Padding(_) => None,
-    }
-}
-
 fn integer(key: &Key) -> Option<BigInt> {
     match key {
         Key::Int(value) => Some(BigInt::from(*value)),
@@ -87,11 +68,11 @@ fn integer(key: &Key) -> Option<BigInt> {
 
 /// What the comparisons of one choice met that leaves their order unused.
 #[derive(Default)]
-struct Met {
+pub(super) struct Met {
     /// Two kinds of value, which TLA+ does not order.
-    kinds: bool,
+    pub(super) kinds: bool,
     /// Names whose order under the TLC profile is its intern order.
-    names: bool,
+    pub(super) names: bool,
 }
 
 /// Core's place of a value's kind (`dive_value::Value::cmp_with`).
@@ -115,15 +96,10 @@ fn each<'a>(pairs: impl Iterator<Item = (&'a Key, &'a Key)>, met: &mut Met) -> O
         .unwrap_or(Ordering::Equal)
 }
 
-/// Core's order on two members.
-pub(super) fn order(left: &Key, right: &Key) -> Ordering {
-    compare(left, right, &mut Met::default())
-}
-
 /// Core's canonical order: sets by size and then by their members in order,
 /// tuples by length and then by components, records by size, then field
 /// names, then values.
-fn compare(left: &Key, right: &Key, met: &mut Met) -> Ordering {
+pub(super) fn compare(left: &Key, right: &Key, met: &mut Met) -> Ordering {
     match (left, right) {
         (Key::Bool(a), Key::Bool(b)) => a.cmp(b),
         (Key::Str(a), Key::Str(b)) | (Key::Model(a), Key::Model(b)) => {

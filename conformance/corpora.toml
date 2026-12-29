@@ -993,6 +993,13 @@ path = "conformance/corpus/symbolic-set-to-seq"
 license = "MIT"
 layout = "examples-manifest"
 
+# Sorting a set of records, under the symbolic strategies.
+[[corpus]]
+id = "symbolic-sorted-records"
+path = "conformance/corpus/symbolic-sorted-records"
+license = "MIT"
+layout = "examples-manifest"
+
 [[corpus]]
 id = "symbolic-instance"
 path = "conformance/corpus/symbolic-instance"
