@@ -256,6 +256,13 @@ impl dive_value::DeferredSet for Unbuilt {
         Some(answer.map_err(crate::lazy::to_value_error))
     }
 
+    /// [`Self::elements`] has decided which elements are one value. TLC's
+    /// comparison would order them by the size of an open set they hold, or
+    /// fail for a function beside a set.
+    fn identity_settled(&self) -> bool {
+        true
+    }
+
     fn key(&self) -> Vec<Value> {
         self.elems.to_vec()
     }
