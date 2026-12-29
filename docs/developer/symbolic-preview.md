@@ -457,9 +457,9 @@ constants, and built-in and standard operators applied to closed operands.
 The checker then reads the instantiated definitions as if the root module
 defined them, with the expression in place of the constant. `x \in Int` and
 `x \in Nat` are decided for integer alternatives; anything that enumerates
-either set is refused by name. A role that reads any other substitution, such
-as `WITH x <- y`, or two instances that give one declaration different
-values, refuses with `unsupported captured role`.
+either set is refused by name. Any other substitution, such as `WITH x <- y`,
+or two instances that give one declaration different values, is written out
+where a role reads it. A role that still reads one refuses by name.
 
 Finite scalar fields can contain integers, strings, untyped model values and records over supported scalars. A record with a function or set field is the function on its field names (string keys in field-name order), and a record set with such a field set is laid out field by field; a counterexample writes it as a record. Comparing it with a record of scalars, putting it in a set or applying a function to it is refused by name. Subsets and fixed-domain functions can use those finite domains. Ground assumptions must evaluate to TRUE. Boolean configuration flags can select constant branches. A configured constant can be a Boolean, integer, string, untyped model value, a finite set of those, a function from those to such values, or a tuple of scalars such as `<<3, 1, 2>>`, including a value bound through `C <- D`; a function is applied with `C[x]`, never read as a record, and a set of tuples is a set of scalars. Each enabled Init witness must give a ground, complete assignment. Next can use bounded choices, disjunction,
 `UNCHANGED` and deterministic assignments to all variables per action

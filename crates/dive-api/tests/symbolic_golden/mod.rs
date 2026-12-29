@@ -60,7 +60,7 @@ pub(crate) fn check(corpus: &str, name: &str, strategy: Strategy, compat_tlc: bo
 
 /// The path strategy with a bound past the depth of every model here.
 pub(crate) fn paths() -> Strategy {
-    Strategy::symbolic_path(vec![5], None, PathReceipt::default())
+    Strategy::symbolic_path(vec![6], None, PathReceipt::default())
 }
 
 pub(crate) fn number(row: &Row, key: &str) -> Option<u64> {
@@ -70,6 +70,11 @@ pub(crate) fn number(row: &Row, key: &str) -> Option<u64> {
     }
 }
 
+/// Whether TLC reports a violated invariant or step property.
+fn violated(expected: &serde_json::Value) -> bool {
+    expected["verdict"] == "safety-violation" || expected["verdict"] == "action-property-violation"
+}
+
 /// The exhaustive search gives TLC's verdict, counts and depth in both
 /// profiles. A violation is at the depth of TLC's trace.
 pub fn search_matches_tlc(corpus: &str, names: &[&str]) -> Checked {
@@ -77,7 +82,7 @@ pub fn search_matches_tlc(corpus: &str, names: &[&str]) -> Checked {
         let expected = golden(corpus, name)?;
         for compat_tlc in [false, true] {
             let (status, row) = check(corpus, name, Strategy::Symbolic, compat_tlc)?;
-            if expected["verdict"] == "safety-violation" {
+            if violated(&expected) {
                 assert_eq!(status, Status::Violation, "{name}: {row:?}");
                 assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
                 let length = expected["trace"]["length"].as_u64();
@@ -108,7 +113,7 @@ pub fn paths_match_tlc(corpus: &str, names: &[&str]) -> Checked {
     for name in names {
         let expected = golden(corpus, name)?;
         let (status, row) = check(corpus, name, paths(), false)?;
-        if expected["verdict"] == "safety-violation" {
+        if violated(&expected) {
             assert_eq!(status, Status::Violation, "{name}: {row:?}");
             let steps = expected["trace"]["length"]
                 .as_u64()

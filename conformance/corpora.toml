@@ -1607,3 +1607,10 @@ id = "symbolic-parameter-init"
 path = "conformance/corpus/symbolic-parameter-init"
 license = "MIT"
 layout = "examples-manifest"
+
+# Behaviors that are the specification of an instance.
+[[corpus]]
+id = "symbolic-instance-behavior"
+path = "conformance/corpus/symbolic-instance-behavior"
+license = "MIT"
+layout = "examples-manifest"

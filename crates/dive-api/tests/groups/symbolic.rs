@@ -142,6 +142,8 @@ mod symbolic_init_only_bounds;
 mod symbolic_init_predicate;
 #[path = "../symbolic_input.rs"]
 mod symbolic_input;
+#[path = "../symbolic_instance_behavior.rs"]
+mod symbolic_instance_behavior;
 #[path = "../symbolic_instance_roles.rs"]
 mod symbolic_instance_roles;
 #[path = "../symbolic_instance_specialization.rs"]
