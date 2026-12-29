@@ -425,6 +425,12 @@ fn only_a_predicate_that_is_evaluated_comes_first() {
         ("<>(1 \\div (x - x) = 0)", DEAD, "TRUE", 75),
         ("<>(1 \\div (x - x) = 0)", "x' = x", "x # 1", 75),
         ("<>(1 \\div (x - x) = 0)", "x' = x", "x # 0", 255),
+        // TLC reads the left side of `~>` first, and a state predicate before `<>`.
+        ("(1 \\div (x - x) = 0) ~> (x # 1)", DEAD, "TRUE", 75),
+        ("(x # 1) ~> (1 \\div (x - x) = 0)", DEAD, "TRUE", 75),
+        ("(x = 1) ~> (1 \\div (x - x) = 0)", DEAD, "TRUE", 255),
+        ("<>(x # 1) \\/ 1 \\div (x - x) = 0", DEAD, "TRUE", 75),
+        ("<>(x # 1) \\/ <>(1 \\div (x - x) = 0)", DEAD, "TRUE", 255),
     ] {
         for compat in [false, true] {
             let ended = check_initial(property, next, invariant, compat);
