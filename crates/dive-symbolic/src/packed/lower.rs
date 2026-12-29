@@ -279,6 +279,13 @@ impl Lowering {
         checks.invariant = self.failures(manager, &model.invariant_partials)?;
         checks.action = self.failures(manager, &model.action_partials)?;
         checks.initial = self.properties(manager, &model.init_properties)?;
+        require(
+            u64::try_from(model.excluded_effects.len()).is_ok_and(|n| n <= ACTION_LIMIT),
+            "generated worker exceeds 512 action witnesses",
+        )?;
+        for (guard, effect) in &model.excluded_effects {
+            checks.excluded.push(self.action(manager, guard, effect)?);
+        }
         let mut breaking: BTreeMap<usize, Bdd> = BTreeMap::new();
         for step in &model.step_violations {
             let action = self.action(manager, &step.guard, &step.effect)?;
@@ -535,7 +542,9 @@ pub(super) fn lower_program(
     let model = &*cx.model;
     let manager = &mut *cx.manager;
 
-    model.doc.require_unconstrained_actions()?;
+    if checks.is_none() {
+        model.doc.require_unconstrained_actions()?;
+    }
     // `Rust.__init__`: the fields outside the lanes, then the lanes.
     let roles: HashSet<Bit> = model.roles.iter().flatten().copied().collect();
     let mut bits: Vec<Bit> = model

@@ -79,7 +79,7 @@ pub(super) fn check_config(
     let reduced = cfg.symmetry.is_some() && !applies.drops_symmetry(cfg);
     if !cfg.action_constraints.is_empty() && (!applies.action_constraints || reduced) {
         return Err(unsupported(
-            "ACTION_CONSTRAINT outside an exhaustive symbolic or symbolic-path search without symmetry",
+            "ACTION_CONSTRAINT outside an exhaustive symbolic, compiled or symbolic-path search without symmetry",
         ));
     }
     if (!orbits && !cfg.properties.is_empty() && (!applies.action_properties || reduced))

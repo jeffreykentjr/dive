@@ -170,7 +170,7 @@ fn check(
         Applies {
             occupancy: false,
             failing_views: true,
-            action_constraints: false,
+            action_constraints: true,
             action_properties: true,
             temporal: true,
             unreduced: false,

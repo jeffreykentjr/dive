@@ -366,6 +366,8 @@ struct RowChecks<'a> {
     initial: &'a [Property],
     /// Per action property, that no step from the row breaks it.
     unbroken: &'a [Property],
+    /// Steps an `ACTION_CONSTRAINT` rejects.
+    excluded: &'a [Action],
 }
 
 /// The positions of the `properties` that `row` fails.
@@ -472,6 +474,14 @@ impl<'a> Wave<'a> {
                 if let Some(next) = step.successor(row, self.program.word) {
                     self.emit(next, step.weight)?;
                 }
+            }
+        }
+        for action in self.checks.excluded {
+            if let Some(next) = action.successor(row, self.program.word) {
+                checked::check(self.checks.invariant, next, self.checks.depth + 1)?;
+                self.generated += 1;
+                let failure = self.program.failed_property(next);
+                self.invariant = Failed::merge(self.invariant, failure.map(Failed::One));
             }
         }
         self.deadlock |= self.program.check_deadlock && self.generated == before;
@@ -728,6 +738,7 @@ impl CheckedProgram {
             action: &self.checks.action,
             initial: &self.checks.initial,
             unbroken: &self.checks.unbroken,
+            excluded: &self.checks.excluded,
             ..RowChecks::default()
         };
         search_inner(&self.weighted.program, checks, workers, rows, limits)

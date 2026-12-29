@@ -575,8 +575,8 @@ fn constants(m: &dive_model::Model, orbits: bool) -> Result<Vec<Constant>, Expor
 /// Exact only when that value is one fixed value: `D` is an ordinary
 /// zero-arity top-level definition of a module that is not instantiated,
 /// it is constant-level, pure and does not read `TLCGet("level")`, and so
-/// is every definition the configuration binds any constant or definition
-/// to (so that the constants `D` reads are fixed too). Anything else is refused by name,
+/// is every definition it reads, also through what the configuration binds a
+/// constant or a definition to. Anything else is refused by name,
 /// as are a `D` the configuration also assigns a value, an evaluation
 /// error and output.
 ///
@@ -620,24 +620,9 @@ fn substituted(
     if m.evaluator.is_value_override(id) {
         return Err(refuse("the target is also assigned a value"));
     }
-    let bound_fixed = (0..ir.consts().len()).all(|i| {
-        let Ok(i) = u32::try_from(i) else {
-            return false;
-        };
-        match m.evaluator.constant_binding(dive_ir::ConstId(i)) {
-            Some(ConstBinding::Def(d)) => fixed(d),
-            _ => true,
-        }
-    }) && (0..ir.defs().len()).all(|i| {
-        let Ok(i) = u32::try_from(i) else {
-            return false;
-        };
-        let d = DefId(i);
-        m.evaluator.redirected(d) == d || fixed(d)
-    });
-    if !bound_fixed {
+    if !configured_reads(m, def.body).into_iter().all(fixed) {
         return Err(refuse(
-            "another configured binding is not constant-level and pure",
+            "a configured binding it reads is not constant-level and pure",
         ));
     }
     let value = m
@@ -648,6 +633,68 @@ fn substituted(
         return Err(refuse("evaluation produced output or read external input"));
     }
     dive_trace::value_json::to_json(&value, m.evaluator.options().ctx).map_err(unsupported)
+}
+
+/// The definitions the configuration puts in place of a constant or another
+/// definition that evaluating `root` can read.
+fn configured_reads(m: &dive_model::Model, root: ExprId) -> Vec<DefId> {
+    use dive_ir::{Expr, OpRef};
+    let ir = &m.ir;
+    let mut configured = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut exprs = vec![root];
+    while let Some(e) = exprs.pop() {
+        let node = ir.expr(e);
+        let mut defs = Vec::new();
+        let mut consts = Vec::new();
+        // A substituted name can also be read as the root module's own.
+        let mut declared = |decl: DeclId| consts.extend(ir.decl(decl).constant);
+        match node {
+            Expr::Def(d) => defs.push(*d),
+            Expr::Let { defs: local, .. } => defs.extend(local.iter().copied()),
+            Expr::SubstRef { decl, .. } => declared(*decl),
+            _ => {}
+        }
+        for reference in node.op_refs() {
+            match reference {
+                OpRef::Def(d) => defs.push(*d),
+                OpRef::Subst(decl) => declared(*decl),
+                // A replaced standard operator is read by its own name.
+                OpRef::Std(op) => defs.extend(
+                    (0_u32..)
+                        .zip(ir.defs())
+                        .filter(|(_, def)| def.std == Some(*op))
+                        .map(|(i, _)| DefId(i)),
+                ),
+                _ => {}
+            }
+        }
+        if let Expr::Const(c) = node {
+            consts.push(*c);
+        }
+        for reference in node.op_refs() {
+            if let OpRef::Const(c) = reference {
+                consts.push(*c);
+            }
+        }
+        for c in consts {
+            if let Some(ConstBinding::Def(d)) = m.evaluator.constant_binding(c) {
+                configured.push(d);
+                defs.push(d);
+            }
+        }
+        for d in defs {
+            let target = m.evaluator.redirected(d);
+            if target != d {
+                configured.push(d);
+            }
+            if seen.insert(target) && ir.def(target).std.is_none() {
+                exprs.push(ir.def(target).body);
+            }
+        }
+        node.for_each_child(|child| exprs.push(child));
+    }
+    configured
 }
 
 /// Boolean definitions the symbolic engines must read as a single test.

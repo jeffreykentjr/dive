@@ -94,7 +94,6 @@ impl<'a> Explicit<'a> {
             !cx.model.symmetry && !program.reduced(),
             "temporal properties under symmetry",
         )?;
-        cx.model.doc.require_unconstrained_actions()?;
         let mut room = Room(bytes);
         let graph = Graph::new(reached, &mut room)?;
         cx.limits.check()?;

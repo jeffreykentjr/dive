@@ -253,7 +253,7 @@ impl SymbolicInput {
     pub(crate) fn require_unconstrained_actions(&self) -> Result<(), crate::Error> {
         crate::error::require(
             self.action_constraints.is_empty(),
-            "ACTION_CONSTRAINT outside an exhaustive symbolic or symbolic-path search without symmetry",
+            "ACTION_CONSTRAINT outside an exhaustive symbolic, compiled or symbolic-path search without symmetry",
         )
     }
 }
