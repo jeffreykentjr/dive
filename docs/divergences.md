@@ -2368,7 +2368,7 @@ first element outside `T`, as in TLC. `Big # {}` is TRUE after
 evaluated on the later elements, so an error it would raise there is not
 reported. Only a set of functions, records, tuples or subsets, an interval, or
 a filter of one of these is treated this way; a large union, intersection or
-difference is refused by name. The counts are the same on every machine. The memory limit
+difference is refused by name, except a `\cup` on the left of `\subseteq`. The counts are the same on every machine. The memory limit
 (`--max-memory`, by default half of physical memory) never changes an answer: a
 run that needs a larger set ends as `stopped`, exit 5. A set that must be built,
 such as a state value, is refused by name.
