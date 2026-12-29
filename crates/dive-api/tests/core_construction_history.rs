@@ -72,6 +72,21 @@ fn literal_map_union_and_nested_except_cross_the_real_state_boundary() {
                         );
                         continue;
                     }
+                    if name == "ExcludedRawState" && opts == "-early-probe" {
+                        // The constraint discards the successor `{a, 1}` before
+                        // it is stored. Without the probe the state is built
+                        // first, which needs the size of that set: it depends
+                        // on whether the typed `a` is 1 (D-062, #2806).
+                        assert_eq!(doc["verdict"], "evaluation-error", "{doc}");
+                        assert!(
+                            doc["message"]
+                                .as_str()
+                                .expect("message")
+                                .contains("unspecified-value: "),
+                            "{doc}"
+                        );
+                        continue;
+                    }
                     assert_eq!(
                         doc["verdict"], "success",
                         "{name}/{compat}/{workers}/{opts}: {doc}"

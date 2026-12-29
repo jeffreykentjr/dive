@@ -265,3 +265,61 @@ fn initial_states_enumerate_undetermined_sets_as_written() {
         assert_eq!(initial(init), want, "{init}");
     }
 }
+
+/// The outcome of `claim` as an initial predicate over the typed model values
+/// `a` and `c`, `b` of another type and the untyped `m`.
+fn with_models(claim: &str) -> String {
+    let src = format!(
+        "---- MODULE M ----\nEXTENDS Integers, FiniteSets\nCONSTANTS a, b, c, m\nVARIABLE v\nInit == v = 0 /\\ {claim}\nNext == UNCHANGED v\n====\n"
+    );
+    let (dir, loaded) = load("typed", &src);
+    let cfg =
+        dive_config::parse("CONSTANTS a = A_1 c = A_2 b = B_1 m = free\nINIT Init\nNEXT Next\n")
+            .into_config()
+            .expect("config");
+    let bound = harness::model::bind_model(&loaded, &cfg, Options::dive()).expect("binds");
+    let mut states = 0usize;
+    let result = bound.ev.init_states(&bound.inits, &mut |_| {
+        states += 1;
+        dive_eval::next::Flow::Continue
+    });
+    std::fs::remove_dir_all(dir).expect("remove temporary inputs");
+    match result {
+        Ok(_) => (states == 1).to_string(),
+        Err(e) if e.error.message().starts_with("unspecified-value: ") => "open".to_owned(),
+        Err(e) => format!("{:?}", e.error.class()),
+    }
+}
+
+/// A typed model value beside a value outside its type leaves the size of a
+/// set open, as `TRUE` beside `1` does (#2806). Core's
+/// `core_typed_model_sets` test checks the same.
+#[test]
+fn a_typed_model_value_leaves_the_size_of_a_mixed_set_open() {
+    for other in ["1", "\"A_1\"", "TRUE", "{1}", "<<1>>", "b"] {
+        for (claim, want) in [
+            ("Cardinality({a, Q}) = 2", "open"),
+            ("Cardinality({a} \\cup {Q}) = 2", "open"),
+            ("Cardinality({k \\in {a, Q} : TRUE}) = 2", "open"),
+            ("{a, Q} = {a}", "Eval"),
+            ("a = Q", "Eval"),
+            ("a \\in {Q, a}", "true"),
+            ("Cardinality({a, Q}) \\in {1, 2}", "true"),
+            ("Cardinality({a, Q}) > 2", "false"),
+            ("Cardinality({<<a>>, <<Q>>}) = 2", "open"),
+            ("Cardinality({<<a, 2>>, <<Q, 3>>}) = 2", "true"),
+            ("{b, {TRUE, b}} = {Q}", "false"),
+            ("[k \\in {a, Q} |-> 0][Q] = 0", "true"),
+        ] {
+            let claim = claim.replace('Q', other);
+            assert_eq!(with_models(&claim), want, "{claim}");
+        }
+    }
+    for claim in [
+        "Cardinality({a, c}) = 2",
+        "Cardinality({a, m, c}) = 3",
+        "Cardinality({m, 1}) = 2",
+    ] {
+        assert_eq!(with_models(claim), "true", "{claim}");
+    }
+}

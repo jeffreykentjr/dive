@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check` and `dive validate-trace` stop with `unspecified-value` where the size of a set depends on whether a typed model value such as `A_1` equals a value outside its type, as in `Cardinality({A_1, 1}) = 2`. TLC stops there too. They counted two elements, and could report a success or a violation. A model value of the same type and an untyped one still count as different elements.
 - `dive check` decides more comparisons of nested sets whose elements are of different kinds, such as `{<<TRUE>>, [a |-> 1]} = {{<<1>>}}`, which is false: it would make a set an element of itself. It reported `unspecified-value`.
 - `--strategy symbolic`, `--strategy compiled` and `--strategy symbolic-path` read an initial predicate that assigns a variable through an operator parameter, as in `Start(x)` with `Start(v) == v = 0`. They refused it with `unbound state read in Init`.
 - `dive check` and `dive validate-trace` confirm a counterexample quickly when the formula intersects or subtracts large sets of integers, strings or tuples of them, as in `LET d == {y \in 0..100000 : y > x} IN d \cap d`. The time grew with the square of the set's size.
