@@ -39,6 +39,14 @@ pub const NODE_LIMIT: usize = 65_536;
 /// The most actions a program may have after lowering. See [`lower_weighted`].
 pub const ACTION_LIMIT: u64 = 512;
 
+/// The most decision nodes and actions of a checked search. They bound the
+/// memory of its program: a state reads one path of each diagram, however
+/// many nodes it has.
+pub const CHECKED_NODE_LIMIT: usize = 1 << 20;
+
+/// See [`CHECKED_NODE_LIMIT`].
+pub const CHECKED_ACTION_LIMIT: u64 = 1 << 14;
+
 /// The most symmetry lanes a program may have.
 pub const ROLE_LIMIT: usize = 6;
 
@@ -147,6 +155,12 @@ pub(crate) struct Lowering {
 
 /// The refusal past [`NODE_LIMIT`].
 const TOO_MANY_NODES: &str = "generated decision DAG exceeds 65536 nodes";
+
+const TOO_MANY_ACTIONS: &str = "generated worker exceeds 512 action witnesses";
+
+/// The refusals past [`CHECKED_NODE_LIMIT`] and [`CHECKED_ACTION_LIMIT`].
+const TOO_MANY_CHECKED_NODES: &str = "compiled decision diagrams exceed 1048576 nodes";
+const TOO_MANY_CHECKED_ACTIONS: &str = "compiled search exceeds 16384 action witnesses";
 
 impl Lowering {
     /// A lowering of more predicates on the rows of `program`, with a node
@@ -280,8 +294,8 @@ impl Lowering {
         checks.action = self.failures(manager, &model.action_partials)?;
         checks.initial = self.properties(manager, &model.init_properties)?;
         require(
-            u64::try_from(model.excluded_effects.len()).is_ok_and(|n| n <= ACTION_LIMIT),
-            "generated worker exceeds 512 action witnesses",
+            u64::try_from(model.excluded_effects.len()).is_ok_and(|n| n <= CHECKED_ACTION_LIMIT),
+            TOO_MANY_CHECKED_ACTIONS,
         )?;
         for (guard, effect) in &model.excluded_effects {
             checks.excluded.push(self.action(manager, guard, effect)?);
@@ -347,19 +361,19 @@ impl Lowering {
         manager: &mut Manager,
         effects: &OrderedMap<(Bdd, Effect), u64>,
         weighted: bool,
+        (limit, too_many): (u64, &'static str),
     ) -> Result<(Vec<Action>, Vec<u64>), Error> {
-        const TOO_MANY: &str = "generated worker exceeds 512 action witnesses";
         let total = effects
             .values()
             .copied()
             .try_fold(0_u64, u64::checked_add)
-            .ok_or_else(|| Error::refusal(TOO_MANY))?;
+            .ok_or_else(|| Error::refusal(too_many))?;
         let compact = total > ACTION_LIMIT;
         if compact {
             let distinct = effects.values().filter(|&&n| n > 0).count();
             require(
-                weighted && u64::try_from(distinct).is_ok_and(|n| n <= ACTION_LIMIT),
-                TOO_MANY,
+                weighted && u64::try_from(distinct).is_ok_and(|n| n <= limit),
+                too_many,
             )?;
         }
         let mut actions = Vec::new();
@@ -528,6 +542,35 @@ fn check_width(model: &crate::model::Model, width: u32, checked: bool) -> Result
     )
 }
 
+/// The most decision nodes and actions of a program, with the refusal past
+/// each.
+fn program_limits(checked: bool) -> ((usize, &'static str), (u64, &'static str)) {
+    if checked {
+        (
+            (CHECKED_NODE_LIMIT, TOO_MANY_CHECKED_NODES),
+            (CHECKED_ACTION_LIMIT, TOO_MANY_CHECKED_ACTIONS),
+        )
+    } else {
+        (
+            (NODE_LIMIT, TOO_MANY_NODES),
+            (ACTION_LIMIT, TOO_MANY_ACTIONS),
+        )
+    }
+}
+
+/// The packed position of each model bit, by bit.
+fn positions(width: u32, bits: &[Bit]) -> Result<Vec<Option<u32>>, Error> {
+    let mut positions = vec![None; usize::try_from(width).map_err(|_| too_many_bits())?];
+    for (position, bit) in (0_u32..).zip(bits) {
+        let slot = usize::try_from(bit.0)
+            .ok()
+            .and_then(|index| positions.get_mut(index))
+            .ok_or_else(|| Error::Bug(format!("b{} is not a state bit", bit.0)))?;
+        *slot = Some(position);
+    }
+    Ok(positions)
+}
+
 pub(super) fn lower_program(
     cx: &mut Cx<'_>,
     weighted: bool,
@@ -555,19 +598,12 @@ pub(super) fn lower_program(
     bits.extend(model.roles.iter().flatten().copied());
     let width = u32::try_from(bits.len()).map_err(|_| too_many_bits())?;
     let word = if width <= 32 { 32 } else { 64 };
-    let mut positions = vec![None; usize::try_from(model.width).map_err(|_| too_many_bits())?];
-    for (position, bit) in (0_u32..).zip(&bits) {
-        let slot = usize::try_from(bit.0)
-            .ok()
-            .and_then(|index| positions.get_mut(index))
-            .ok_or_else(|| Error::Bug(format!("b{} is not a state bit", bit.0)))?;
-        *slot = Some(position);
-    }
+    let (limit, action_limit) = program_limits(checks.is_some());
     let mut lowering = Lowering {
-        positions,
+        positions: positions(model.width, &bits)?,
         word,
         total: 0,
-        limit: (NODE_LIMIT, TOO_MANY_NODES),
+        limit,
     };
 
     // `emit`.
@@ -589,7 +625,7 @@ pub(super) fn lower_program(
         initials.push(word_of(&point?));
     }
     initials.sort_unstable();
-    let (actions, weights) = lowering.actions(manager, &model.effects, weighted)?;
+    let (actions, weights) = lowering.actions(manager, &model.effects, weighted, action_limit)?;
     let properties = lowering.properties(manager, &model.properties)?;
     lowering.checks(
         manager,

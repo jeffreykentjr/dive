@@ -1,5 +1,5 @@
 //! Short guards on actions that only set or clear bits.
-use super::lower::ACTION_LIMIT;
+use super::lower::CHECKED_ACTION_LIMIT;
 use super::program::{Action, Edge};
 
 /// A conjunction of literals, optionally excluding a second pattern.
@@ -92,7 +92,9 @@ impl Step<'_> {
 /// larger program directly, which keeps the ordinary diagram walk.
 pub(super) fn prepare<'a>(actions: &'a [Action], weights: &[u64]) -> Vec<Step<'a>> {
     let mut steps = Vec::new();
-    if actions.len() as u64 > ACTION_LIMIT || steps.try_reserve_exact(actions.len()).is_err() {
+    if actions.len() as u64 > CHECKED_ACTION_LIMIT
+        || steps.try_reserve_exact(actions.len()).is_err()
+    {
         return steps;
     }
     for (action, weight) in actions
