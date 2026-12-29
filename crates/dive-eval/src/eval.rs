@@ -4375,9 +4375,17 @@ impl Core {
             Some(elems) => elems,
             None => set.elements(self.ctx)?.to_vec(),
         };
+        let other = match b {
+            Value::Set(s) => s.stored_elements().and_then(crate::tla_cmp::Alike::of),
+            _ => None,
+        };
         let mut out = Vec::new();
         for e in elems {
-            if self.member(&e, b)? == keep {
+            let held = match other.as_ref().and_then(|other| other.holds(&e)) {
+                Some(held) => held,
+                None => self.member(&e, b)?,
+            };
+            if held == keep {
                 out.push(e);
             }
         }
