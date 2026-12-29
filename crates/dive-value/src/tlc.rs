@@ -779,24 +779,45 @@ pub fn is_empty(v: &Value, ctx: Ctx) -> Result<bool> {
         SetRepr::Raw(e) => e.is_empty(),
         SetRepr::Enum | SetRepr::Deferred(_) => s.elements(ctx)?.is_empty(),
         SetRepr::FcnSet(d, r) => !is_empty(d, ctx)? && is_empty(r, ctx)?,
-        SetRepr::RcdSet(fs) => {
-            let mut any = false;
-            for (_, f) in fs {
-                any |= is_empty(f, ctx)?;
-            }
-            any
-        }
-        SetRepr::Product(fs) => {
-            let mut any = false;
-            for f in fs {
-                any |= is_empty(f, ctx)?;
-            }
-            any
-        }
+        SetRepr::RcdSet(fs) => some_field_empty(fs.iter().map(|(_, f)| f), ctx)?,
+        SetRepr::Product(fs) => some_empty(fs.iter(), ctx)?,
         SetRepr::Subset(_) | SetRepr::Nat | SetRepr::Int | SetRepr::Strings | SetRepr::Seq(_) => {
             false
         }
     })
+}
+
+/// Whether an axis is empty, in source order. TLC's enumerators read no axis
+/// after an empty one, which may then be any value.
+pub(crate) fn some_empty<'a>(mut axes: impl Iterator<Item = &'a Value>, ctx: Ctx) -> Result<bool> {
+    axes.try_fold(
+        false,
+        |empty, axis| {
+            if empty { Ok(true) } else { is_empty(axis, ctx) }
+        },
+    )
+}
+
+/// [`some_empty`] for the fields of a record set. Canonical field order is not
+/// the order TLC reads them in, and TLA+ gives them none: there an empty field
+/// decides beside one that is not a set. A set that fails keeps its error.
+pub(crate) fn some_field_empty<'a>(
+    fields: impl Iterator<Item = &'a Value>,
+    ctx: Ctx,
+) -> Result<bool> {
+    if ctx.order == crate::ValueOrder::Tlc {
+        return some_empty(fields, ctx);
+    }
+    let mut failed = None;
+    for field in fields {
+        match is_empty(field, ctx) {
+            Ok(true) => return Ok(true),
+            Ok(false) => {}
+            Err(error) if matches!(field, Value::Set(_)) => return Err(error),
+            Err(error) => failed = failed.or(Some(error)),
+        }
+    }
+    failed.map_or(Ok(false), Err)
 }
 
 /// TLC's `set.member(elem)`: `elem \in set` as TLC evaluates it, without enumerating

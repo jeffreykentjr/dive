@@ -72,50 +72,58 @@ fn finiteness_is_decided_and_its_negation_rejected() -> TestResult {
 }
 
 /// Whether these sets are empty takes a comparison of their elements. Its
-/// error says nothing about the trace: TLC reports the last five as violations.
+/// error says nothing about the trace.
 #[test]
 fn an_undecided_operand_is_a_refusal() -> TestResult {
     let union = r"((s \X {x}) \cup ({3} \X {x}))";
+    for claim in [
+        format!(r"~IsFiniteSet(({union} \cap {union}) \X Nat)"),
+        format!(r"IsFiniteSet([Nat -> {union}])"),
+        format!(r"~IsFiniteSet([Nat -> ({union} \X {{x}})])"),
+    ] {
+        let read = replay_with(&claim, Options::dive())?;
+        assert!(
+            matches!(read, Validation::Unsupported(_)),
+            "{claim}: {read:?}"
+        );
+    }
+    Ok(())
+}
+
+/// `{} \X s` is empty whatever `s` is, so its functions to `Nat` are one. TLC
+/// reports each claim as a violation. The replay confirms the first two and
+/// may refuse the others, where a lazy set is an element or is held by one
+/// (#2580); it contradicts none.
+#[test]
+fn an_empty_axis_beside_an_open_one_is_decided() -> TestResult {
     let functions = r"[({} \X s) -> Nat]";
-    for (claim, options) in [
-        (
-            format!(r"~IsFiniteSet(({union} \cap {union}) \X Nat)"),
-            Options::dive(),
-        ),
-        (format!(r"IsFiniteSet([Nat -> {union}])"), Options::dive()),
-        (
-            format!(r"~IsFiniteSet([Nat -> ({union} \X {{x}})])"),
-            Options::dive(),
-        ),
+    for (claim, decided) in [
         (
             format!(r"~IsFiniteSet([Nat -> SUBSET ({functions} \cap {functions})])"),
-            Options::tlc(),
+            true,
         ),
         (
             format!(r"~IsFiniteSet(({functions} \cap {functions}) \X Nat)"),
-            Options::tlc(),
+            true,
         ),
         (
             format!(r"IsFiniteSet(({functions} \ {functions}) \X Nat)"),
-            Options::tlc(),
+            false,
         ),
-        // The lazy set is an element, or is held by one (#2580).
         (
             format!(r"IsFiniteSet([Nat -> {{{functions} \cap {functions}, {functions}}}])"),
-            Options::tlc(),
+            false,
         ),
         (
             format!(
                 r"IsFiniteSet([Nat -> {{<<1, {functions} \cap {functions}>>, <<1, {functions}>>}}])"
             ),
-            Options::tlc(),
+            false,
         ),
     ] {
-        let read = replay_with(&claim, options)?;
-        assert!(
-            matches!(read, Validation::Unsupported(_)),
-            "{claim}: {read:?}"
-        );
+        let read = replay_with(&claim, Options::tlc())?;
+        assert!(!matches!(read, Validation::Invalid(_)), "{claim}: {read:?}");
+        assert!(!decided || read == Validation::Valid, "{claim}: {read:?}");
     }
     Ok(())
 }

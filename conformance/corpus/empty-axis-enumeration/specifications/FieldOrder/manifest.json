@@ -1,0 +1,25 @@
+{
+  "sources": [
+    "crates/dive-core/src/heap.rs"
+  ],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/FieldOrder/FieldOrder.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/FieldOrder/EmptyFirst.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}

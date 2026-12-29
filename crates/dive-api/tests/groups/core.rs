@@ -51,6 +51,8 @@ mod core_deferred_introspection;
 mod core_dfid;
 #[path = "../core_disk_seen.rs"]
 mod core_disk_seen;
+#[path = "../core_empty_axes.rs"]
+mod core_empty_axes;
 #[path = "../core_enabled_in_init.rs"]
 mod core_enabled_in_init;
 #[path = "../core_enabled_instance.rs"]

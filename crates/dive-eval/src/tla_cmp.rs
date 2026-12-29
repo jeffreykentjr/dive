@@ -16,7 +16,7 @@
 //! - Canonical identity demands a materialized value tree. Symbolic operator
 //!   membership stays lazy; unproved symbolic equality refuses explicitly.
 
-use dive_value::{SetKind, Value, tlc};
+use dive_value::{Set, SetKind, Value, tlc};
 
 use crate::core::Core;
 use crate::eq3::{Kernel, settle, show};
@@ -47,7 +47,33 @@ fn equality_operand(core: &Core, value: &Value) -> Result<Value> {
     if matches!(value, Value::Set(set) if set.as_interval().is_some()) {
         return Ok(value.clone());
     }
+    if let Value::Set(set) = value
+        && let Some(set) = decided_by_empty_axis(core, set)?
+    {
+        return Ok(set);
+    }
     Ok(value.materialized_for_equality(core.ctx)?)
+}
+
+/// The set an empty axis decides, whatever the other axes are: the empty set,
+/// or the set of the function with the empty domain.
+fn decided_by_empty_axis(core: &Core, set: &Set) -> Result<Option<Value>> {
+    if set.kind() != SetKind::FcnSet {
+        return Ok(core.empty_axis(set).then(|| Value::empty_set(core.ctx)));
+    }
+    let empty = |set: &Value| tlc::is_empty(set, core.ctx).unwrap_or(false);
+    if empty(&Value::Set(set.clone())) {
+        return Ok(Some(Value::empty_set(core.ctx)));
+    }
+    if set
+        .components()
+        .first()
+        .is_some_and(|(_, domain)| empty(domain))
+    {
+        let function = Value::tuple_fcn(Vec::new());
+        return Ok(Some(Value::set(vec![function], core.ctx)?));
+    }
+    Ok(None)
 }
 
 /// `a = b`.

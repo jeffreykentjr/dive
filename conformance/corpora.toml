@@ -1476,3 +1476,11 @@ id = "cfg-operator-tables"
 path = "conformance/corpus/cfg-operator-tables"
 license = "MIT"
 layout = "examples-manifest"
+
+# An empty axis of a product, record set or function set beside one that TLC
+# cannot list or that is not a set (#2665).
+[[corpus]]
+id = "empty-axis-enumeration"
+path = "conformance/corpus/empty-axis-enumeration"
+license = "MIT"
+layout = "examples-manifest"

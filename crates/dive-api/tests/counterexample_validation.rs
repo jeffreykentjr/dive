@@ -504,6 +504,13 @@ Bad == x # x
         );
         std::fs::write(&file, source)?;
         for compat_tlc in [false, true] {
+            // The fields of a record set have no order in TLA+, so the empty
+            // one decides. TLC reads them in the order of the source.
+            let exit = if axis == "[z : 7, a : {}]" && !compat_tlc {
+                12
+            } else {
+                exit
+            };
             let request = CheckRequest {
                 file: file.clone(),
                 config: Some(cfg.clone()),
