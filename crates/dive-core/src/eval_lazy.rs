@@ -1,12 +1,15 @@
-//! Membership under `--compat=tlc` in a set that TLC keeps lazy.
+//! Membership in a set that TLC keeps lazy.
 //!
-//! TLC evaluates every operand of such a set once, also one that the answer
-//! does not need, and then asks the operands. [`Built`] is that value.
+//! TLC and the independent evaluator evaluate every operand of such a set
+//! once, also one that the answer does not need, and then ask the operands.
+//! [`Built`] is that value. In the default profile the answers are combined
+//! strong-Kleene (ADR 0172), so an operand that is no set, or whose identity
+//! TLA+ leaves open, does not change an answer that another one decides.
 
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use super::{Machine, eval_err};
+use super::{Machine, Open, eval_err};
 use crate::Error;
 use crate::compare::{self, Shape};
 use crate::handle::Handle;
@@ -18,6 +21,10 @@ use crate::plan::{Code, Node, P, SetOp};
 pub(super) enum Built {
     /// An operand's value.
     Value(Handle),
+    /// An operand that no element can be asked of, with the reason (default
+    /// profile): TLA+ leaves its identity open, or it is a `UNION` that the
+    /// core does not build.
+    Undecided(Error),
     /// The value of a node that was evaluated before or is memoized, and the
     /// node that writes it ([`Machine::member_kept`]).
     Kept(P, Handle),
@@ -35,7 +42,7 @@ pub(super) enum Built {
 type Shared = Vec<(u32, Rc<Built>)>;
 
 /// The answers for the parts of a set that stand in it more than once.
-type Asked = HashMap<(*const Built, Handle), bool>;
+type Asked = HashMap<(*const Built, Handle), Result<bool, Error>>;
 
 type Shapes = HashMap<*const Built, Option<Shape>>;
 type Listed = HashMap<*const Built, Handle>;
@@ -46,7 +53,7 @@ fn filters(set: &Rc<Built>, known: &mut HashMap<*const Built, bool>) -> bool {
         return found;
     }
     let found = match &**set {
-        Built::Value(_) | Built::Kept(..) => false,
+        Built::Value(_) | Built::Undecided(_) | Built::Kept(..) => false,
         Built::Op(_, a, b) => filters(a, known) || filters(b, known),
         Built::Filter(..) => true,
         Built::Functions(_, range) => filters(range, known),
@@ -57,23 +64,43 @@ fn filters(set: &Rc<Built>, known: &mut HashMap<*const Built, bool>) -> bool {
 }
 
 impl Machine {
-    /// Membership of `x` in the lazy set `set`, as TLC decides it.
-    pub(super) fn member_tlc(&mut self, code: &Code, x: Handle, set: P) -> Result<bool, Error> {
-        let built = self.built(code, set, &mut Shared::new())?;
-        self.member_of_built(code, x, &built, &mut Asked::new())
+    /// Membership of `x` in the lazy set `set`.
+    pub(super) fn member_built(&mut self, code: &Code, x: Handle, set: P) -> Result<bool, Error> {
+        let built = self.build_lazy(code, set)?;
+        self.member_of(code, x, &built)
+    }
+
+    /// The lazy set `set` with its operands evaluated.
+    pub(super) fn build_lazy(&mut self, code: &Code, set: P) -> Result<Rc<Built>, Error> {
+        self.built(code, set, &mut Shared::new())
+    }
+
+    /// Membership of `x` in a set from [`Self::build_lazy`].
+    pub(super) fn member_of(
+        &mut self,
+        code: &Code,
+        x: Handle,
+        set: &Rc<Built>,
+    ) -> Result<bool, Error> {
+        self.member_of_built(code, x, set, &mut Asked::new())
     }
 
     fn built(&mut self, code: &Code, set: P, shared: &mut Shared) -> Result<Rc<Built>, Error> {
+        let tlc = self.heap.store().semantics().tlc_comparisons;
         let node = code
             .nodes
             .get(set as usize)
-            .filter(|_| code.lazy_sets.contains(&set));
+            .filter(|_| !tlc || code.lazy_sets.contains(&set));
         let built = match node {
             Some(Node::Spec(b)) => return self.built(code, *b, shared),
             Some(&Node::Lazy { slot, body }) => {
                 let value = self.slot(slot);
                 if !value.is_empty() {
-                    Built::Kept(set, value)
+                    if tlc {
+                        Built::Kept(set, value)
+                    } else {
+                        Built::Value(value)
+                    }
                 } else if let Some((_, built)) = shared.iter().find(|(s, _)| *s == slot) {
                     return Ok(Rc::clone(built));
                 } else {
@@ -89,12 +116,12 @@ impl Machine {
                 shared.retain(|(s, _)| !reset.contains(s));
                 return self.built(code, *body, shared);
             }
-            Some(Node::Memo { site, body }) => {
-                if code.sites.get(*site as usize).is_some_and(|s| s.candidate) {
-                    return self.built(code, *body, shared);
-                }
-                Built::Kept(*body, self.eval(code, set)?)
+            Some(Node::Memo { site, body })
+                if code.sites.get(*site as usize).is_some_and(|s| s.candidate) =>
+            {
+                return self.built(code, *body, shared);
             }
+            Some(Node::Memo { body, .. }) if tlc => Built::Kept(*body, self.eval(code, set)?),
             Some(&Node::SetBin(op, a, b)) => {
                 let left = self.built(code, a, shared)?;
                 let right = self.built(code, b, shared)?;
@@ -127,7 +154,9 @@ impl Machine {
                 };
                 return self.built(code, value, shared);
             }
-            Some(&Node::BigUnion(sets)) if let Some(sets) = Self::written_sets(code, sets) => {
+            Some(&Node::BigUnion(sets))
+                if tlc && let Some(sets) = Self::written_sets(code, sets) =>
+            {
                 let mut members = Vec::with_capacity(sets.len());
                 for &s in sets {
                     members.push(self.built(code, s, shared)?);
@@ -138,7 +167,24 @@ impl Machine {
                 }
                 Built::Union(members)
             }
-            _ => Built::Value(self.eval(code, set)?),
+            _ => match self.eval(code, set) {
+                Ok(value) => Built::Value(value),
+                Err(e) if !tlc && crate::eq3::is_open(&e) => Built::Undecided(e),
+                Err(e)
+                    if !tlc
+                        && e.kind() == crate::ErrorKind::Unsupported
+                        && let Some(&Node::BigUnion(sets)) = node
+                        && let Some(sets) = Self::written_sets(code, sets) =>
+                {
+                    // The answer may not need it, but a set in it that has no
+                    // value stops the run.
+                    for &s in sets {
+                        self.built(code, s, shared)?;
+                    }
+                    Built::Undecided(e)
+                }
+                Err(e) => return Err(e),
+            },
         };
         Ok(Rc::new(built))
     }
@@ -173,6 +219,7 @@ impl Machine {
         }
         let shape = match &**set {
             Built::Value(value) | Built::Kept(_, value) => compare::set_shape(&self.heap, *value),
+            Built::Undecided(_) => None,
             Built::Op(_, a, b) => self
                 .built_shape(code, a, known)
                 .and_then(|a| a.unify(self.built_shape(code, b, known)?)),
@@ -202,6 +249,7 @@ impl Machine {
         }
         let value = match &**set {
             Built::Value(value) | Built::Kept(_, value) => *value,
+            Built::Undecided(e) => return Err(e.clone()),
             Built::Op(op, a, b) => {
                 let a = self.listed(code, a, known)?;
                 let b = self.listed(code, b, known)?;
@@ -248,15 +296,48 @@ impl Machine {
     ) -> Result<bool, Error> {
         let key = (Rc::as_ptr(set), x);
         let shared = Rc::strong_count(set) > 1;
-        if shared && let Some(&held) = asked.get(&key) {
-            return Ok(held);
+        if shared && let Some(held) = asked.get(&key) {
+            return held.clone();
         }
+        let held = self.ask(code, x, set, asked);
+        if shared {
+            asked.insert(key, held.clone());
+        }
+        held
+    }
+
+    /// [`Self::member_of_built`] of a part that was not asked before.
+    fn ask(
+        &mut self,
+        code: &Code,
+        x: Handle,
+        set: &Rc<Built>,
+        asked: &mut Asked,
+    ) -> Result<bool, Error> {
+        let tlc = self.heap.store().semantics().tlc_comparisons;
         let held = match &**set {
             Built::Value(value) => self.member(x, *value)?,
+            Built::Undecided(e) => return Err(e.clone()),
             Built::Kept(node, value) => match code.nodes.get(*node as usize) {
                 Some(Node::Lazy { .. }) => self.member_lazy(code, x, *node)?,
                 _ => self.member_kept(code, x, *node, *value)?,
             },
+            Built::Op(op, a, b) if !tlc => {
+                let decides = *op == SetOp::Cup;
+                let mut open = Open::default();
+                let left = |m: &mut Self| m.member_of_built(code, x, a, asked);
+                if self.kleene_try(&mut open, left)? == Some(decides) {
+                    return Ok(decides);
+                }
+                let right = |m: &mut Self| {
+                    m.member_of_built(code, x, b, asked)
+                        .map(|held| held != (*op == SetOp::Minus))
+                };
+                if self.kleene_try(&mut open, right)? == Some(decides) {
+                    return Ok(decides);
+                }
+                return open.error().map_or(Ok(!decides), Err);
+            }
             Built::Op(op, a, b) => {
                 let left = self.member_of_built(code, x, a, asked)?;
                 match op {
@@ -273,12 +354,20 @@ impl Machine {
                 let Some(Node::Filter { bind, pred, .. }) = code.nodes.get(*node as usize) else {
                     return Err(Error::internal("a lazy filter without its node"));
                 };
-                self.member_of_built(code, x, domain, asked)?
-                    && self.filter_pred(code, bind, *pred, x)?
+                if tlc {
+                    return Ok(self.member_of_built(code, x, domain, asked)?
+                        && self.filter_pred(code, bind, *pred, x)?);
+                }
+                return self.kleene_and(
+                    &mut |m| m.member_of_built(code, x, domain, asked),
+                    &mut |m| m.filter_pred(code, bind, *pred, x),
+                );
             }
             Built::Functions(domain, range) => {
-                let values = self.fcn_set_values(x, *domain, &mut |_| {
-                    Err(Error::internal("the range of a lazy set of functions"))
+                // Only a value that is no function needs the range as a value.
+                let values = self.fcn_set_values(x, *domain, &mut |m| {
+                    let range = m.listed(code, range, &mut Listed::new())?;
+                    m.eval_component_value(range)
                 })?;
                 let Some(values) = values else {
                     return Ok(false);
@@ -309,9 +398,6 @@ impl Machine {
                 }
             }
         };
-        if shared {
-            asked.insert(key, held);
-        }
         Ok(held)
     }
 }

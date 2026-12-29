@@ -1767,11 +1767,7 @@ impl Machine {
             }
             Node::InLazy { elem, set, neg } => {
                 let x = self.eval_norm(code, *elem)?;
-                let r = if self.heap.store().semantics().tlc_comparisons {
-                    self.member_tlc(code, x, *set)?
-                } else {
-                    self.member_lazy(code, x, *set)?
-                };
+                let r = self.member_built(code, x, *set)?;
                 Ok(Handle::bool(r != *neg))
             }
         }
@@ -2009,22 +2005,13 @@ impl Machine {
         }
     }
 
-    /// Membership in a set node TLC keeps lazy (`Node::InLazy`), without
+    /// Membership under `--compat=tlc` in a set node TLC keeps lazy, without
     /// building the set. Any other node is evaluated and tested.
     #[allow(clippy::too_many_lines, reason = "one arm per lazy set node")]
     fn member_lazy(&mut self, code: &Code, x: Handle, set: P) -> Result<bool, Error> {
         match code.nodes.get(set as usize) {
             // TLC's `SetPredValue.member`: the domain first, then the
             // predicate on the element.
-            Some(Node::Filter { bind, pred, .. })
-                if !self.heap.store().semantics().tlc_comparisons =>
-            {
-                // Strong-Kleene in the default profile (ADR 0172).
-                let (domain, pred) = (bind.domain, *pred);
-                self.kleene_and(&mut |m| m.member_lazy(code, x, domain), &mut |m| {
-                    m.filter_pred(code, bind, pred, x)
-                })
-            }
             Some(Node::Filter { .. }) if code.kept_filters.contains(&set) => {
                 Err(Error::unsupported(EMPTY_FILTER_REUSED))
             }
@@ -2067,18 +2054,6 @@ impl Machine {
             }
             // `SetCupValue`, `SetCapValue`, `SetDiffValue`: short-circuit, left
             // operand first.
-            Some(Node::SetBin(op, a, b)) if !self.heap.store().semantics().tlc_comparisons => {
-                // Strong-Kleene in the default profile (ADR 0172).
-                let (op, a, b) = (*op, *a, *b);
-                let mut left = |m: &mut Self| m.member_lazy(code, x, a);
-                match op {
-                    SetOp::Cup => self.kleene_or(&mut left, &mut |m| m.member_lazy(code, x, b)),
-                    SetOp::Cap => self.kleene_and(&mut left, &mut |m| m.member_lazy(code, x, b)),
-                    SetOp::Minus => {
-                        self.kleene_and(&mut left, &mut |m| m.member_lazy(code, x, b).map(|r| !r))
-                    }
-                }
-            }
             Some(Node::SetBin(op, a, b)) => {
                 let (op, mut a, mut b) = (*op, *a, *b);
                 // TLC's `\cup` puts the operand it holds as a set first.
@@ -2099,15 +2074,13 @@ impl Machine {
                 let v = self.slot(*slot);
                 if v.is_empty() {
                     self.member_lazy(code, x, *body)
-                } else if self.heap.store().semantics().tlc_comparisons {
+                } else {
                     // Enumerating a filter replaces its domain in TLC, and the
                     // slot does not say what forced it.
                     if self.is_empty_set(v) && Self::draws_from(code, *body, true) {
                         return Err(Error::unsupported(EMPTY_FILTER_REUSED));
                     }
                     self.member_kept(code, x, *body, v)
-                } else {
-                    self.member(x, v)
                 }
             }
             Some(Node::Scope { reset, body }) => {
@@ -2128,11 +2101,11 @@ impl Machine {
             {
                 self.member_lazy(code, x, *body)
             }
-            Some(Node::If(c, a, b)) if self.heap.store().semantics().tlc_comparisons => {
+            Some(Node::If(c, a, b)) => {
                 let taken = if self.eval_bool(code, *c)? { *a } else { *b };
                 self.member_lazy(code, x, taken)
             }
-            Some(Node::Case(arms, other)) if self.heap.store().semantics().tlc_comparisons => {
+            Some(Node::Case(arms, other)) => {
                 for &(guard, value) in arms {
                     if self.eval_bool(code, guard)? {
                         return self.member_lazy(code, x, value);
@@ -2145,7 +2118,7 @@ impl Machine {
             }
             // `UnionValue.member` asks the sets in TLC's order, which decides
             // between TRUE and an error.
-            Some(&Node::BigUnion(sets)) if self.heap.store().semantics().tlc_comparisons => {
+            Some(&Node::BigUnion(sets)) => {
                 let Some(Node::SetEnum(sets)) = code.nodes.get(sets as usize) else {
                     let s = self.eval(code, set)?;
                     return self.member(x, s);
@@ -2163,7 +2136,7 @@ impl Machine {
                     Some(_) => Err(Error::unsupported(UNION_PART_UNTESTED)),
                 }
             }
-            Some(Node::Memo { body, .. }) if self.heap.store().semantics().tlc_comparisons => {
+            Some(Node::Memo { body, .. }) => {
                 let value = self.eval(code, set)?;
                 self.member_kept(code, x, *body, value)
             }
@@ -2588,7 +2561,7 @@ impl Machine {
 
     /// `x \in s`. In the default profile, when building `s` stops on an
     /// identity TLA+ leaves open, membership is decided on the set's
-    /// expression instead ([`Self::member_lazy`]): `TRUE \in {y \in {TRUE,
+    /// expression instead ([`Self::member_built`]): `TRUE \in {y \in {TRUE,
     /// 1} : y = TRUE}` holds whatever `TRUE = 1` means (ADR 0172 rule 1).
     fn member_or_lazy(&mut self, code: &Code, x: Handle, s: P) -> Result<bool, Error> {
         let set = match self.eval(code, s) {
@@ -2598,7 +2571,7 @@ impl Machine {
                     && self.debugger.is_none()
                     && !self.heap.store().semantics().tlc_comparisons =>
             {
-                return self.member_lazy(code, x, s);
+                return self.member_built(code, x, s);
             }
             Err(e) => return Err(e),
         };
@@ -4314,16 +4287,18 @@ impl Machine {
         // A `y` whose building stops on an open identity is tested on its
         // expression, as `x \in y` is ([`Self::member_or_lazy`]).
         let y = match self.eval(code, b) {
-            Ok(y) => Some(y),
-            Err(e) if crate::eq3::is_open(&e) && self.debugger.is_none() => None,
+            Ok(y) => Ok(y),
+            Err(e) if crate::eq3::is_open(&e) && self.debugger.is_none() => {
+                Err(self.build_lazy(code, b)?)
+            }
             Err(e) => return Err(e),
         };
         self.charge(elems.len())?;
         let mut open = Open::default();
         for e in elems {
-            let member = |m: &mut Self| match y {
-                Some(y) => m.member(e, y),
-                None => m.member_lazy(code, e, b),
+            let member = |m: &mut Self| match &y {
+                Ok(y) => m.member(e, *y),
+                Err(built) => m.member_of(code, e, built),
             };
             if self.kleene_try(&mut open, member)? == Some(false) {
                 return Ok(Handle::FALSE);
