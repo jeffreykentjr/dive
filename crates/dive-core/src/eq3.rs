@@ -39,6 +39,12 @@ use crate::node::{Kind, View};
 /// decides the same expressions.
 pub(crate) const ATOM_BOUND: usize = 10;
 
+/// The most values inside the compared sets whose class the foundation check
+/// looks for. Past it a reading that cannot hold may count as one that can,
+/// and a determined claim is then reported as unspecified. Both kernels use
+/// the same bound.
+const INNER_BOUND: usize = 16;
+
 /// The most comparison steps one kernel query may take before it gives up
 /// as undecided.
 const STEP_BOUND: usize = 1 << 26;
@@ -924,6 +930,41 @@ impl<'h> Kernel<'h> {
                 }
             }
         }
+        // A member that is no end point is in the class of an end point that
+        // the identification makes equal to it.
+        let mut joined = vec![false; classes];
+        for i in 0..classes {
+            let root = find(&mut parent, i);
+            joined[root] |= root != i;
+        }
+        let inner = if joined.contains(&true) {
+            self.inner(&nodes)?
+        } else {
+            Vec::new()
+        };
+        for e in inner {
+            for (j, &m) in nodes.iter().enumerate() {
+                // Only a class that joins a set to another value closes a
+                // cycle that the values as written do not have.
+                if !joined[find(&mut parent, j)] || self.quick_unequal(e, m) {
+                    continue;
+                }
+                let mut sub = Kernel::new(heap);
+                let f = sub.eq(e, m)?;
+                if sub.atoms.len() > 63
+                    || self.under(&f, &sub.atoms, &nodes, &ends, assign, &mut parent) != Ok(true)
+                {
+                    continue;
+                }
+                let rj = find(&mut parent, j);
+                for (i, &n) in nodes.iter().enumerate() {
+                    if self.reaches(n, e, 0)? {
+                        edges[find(&mut parent, i)].push(rj);
+                    }
+                }
+                break;
+            }
+        }
         // Depth-first search for a cycle among the class roots.
         let mut state = vec![0u8; classes];
         for i in 0..classes {
@@ -938,6 +979,32 @@ impl<'h> Kernel<'h> {
         } else {
             Consistency::Consistent
         })
+    }
+
+    /// The sets and functions inside the sets `nodes` that are not among
+    /// `nodes`, through set memberships: [`INNER_BOUND`] of them at most.
+    fn inner(&mut self, nodes: &[Handle]) -> Result<Vec<Handle>, Error> {
+        let mut found: Vec<Handle> = Vec::new();
+        let mut open: Vec<Handle> = nodes.to_vec();
+        while let Some(s) = open.pop() {
+            if !s.is_compound() || !matches!(self.heap.view(s).kind, Kind::Set | Kind::SetEnum) {
+                continue;
+            }
+            for &e in self.heap.view(s).data {
+                self.step()?;
+                if class(self.heap, e) != Class::Set && class(self.heap, e) != Class::Fcn
+                    || nodes.iter().chain(&found).any(|&n| self.heap.eq(n, e))
+                {
+                    continue;
+                }
+                if found.len() == INNER_BOUND {
+                    return Ok(found);
+                }
+                found.push(e);
+                open.push(e);
+            }
+        }
+        Ok(found)
     }
 
     /// Whether `x = y` under the identification `assign` with the classes in
