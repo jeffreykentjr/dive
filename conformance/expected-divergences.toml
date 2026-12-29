@@ -447,6 +447,46 @@ generated_count_pair = { expected = 1350001, actual = 900001 }
 justification = "Nominal compat gap (ADR 0153): Core runs --action-composition=tlc with the TLA+ meaning (D-022) and generates 900001 states without TLC's 450000 composition intermediates (TLC: 1350001); success, 25000 distinct states and depth 16 agree"
 link = "docs/tlc-differences.md#compat-gaps"
 
+[[divergence]]
+id = "d022-symbolic-composition-holds"
+pattern = "specifications/Carry/Holds.cfg"
+profile = "dive"
+expected_verdict = "success"
+fields = []
+generated_count_pair = { expected = 58, actual = 22 }
+justification = "Action composition with its TLA+ meaning (D-022): symbolic generates 22 states without TLC's composition intermediates (TLC: 58); the verdict, 12 distinct states and depth 10 agree"
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d022-symbolic-composition-nested"
+pattern = "specifications/Carry/Nested.cfg"
+profile = "dive"
+expected_verdict = "success"
+fields = []
+generated_count_pair = { expected = 226, actual = 94 }
+justification = "Action composition with its TLA+ meaning (D-022): symbolic generates 94 states without TLC's composition intermediates (TLC: 226); the verdict, 21 distinct states and depth 5 agree"
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d022-symbolic-composition-scaled"
+pattern = "specifications/Carry/Scaled.cfg"
+profile = "dive"
+expected_verdict = "success"
+fields = []
+generated_count_pair = { expected = 124, actual = 52 }
+justification = "Action composition with its TLA+ meaning (D-022): symbolic generates 52 states without TLC's composition intermediates (TLC: 124); the verdict, 18 distinct states and depth agree"
+link = "docs/divergences.md#registry"
+
+[[divergence]]
+id = "d022-symbolic-composition-loops"
+pattern = "specifications/Carry/Loops.cfg"
+profile = "dive"
+expected_verdict = "liveness-violation"
+fields = []
+generated_count_pair = { expected = 58, actual = 22 }
+justification = "Action composition with its TLA+ meaning (D-022): symbolic generates 22 states without TLC's composition intermediates (TLC: 58); the verdict, the violated property, 12 distinct states and depth 10 agree"
+link = "docs/divergences.md#registry"
+
 # D-002: dive's own random streams. A start-up-fixed RandomElement graph
 # draws differently from TLC's java.util.Random in the default profile; under
 # --compat=tlc the counts agree (79550 distinct, 1357252 generated, depth 6).

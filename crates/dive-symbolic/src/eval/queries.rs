@@ -17,6 +17,14 @@ use dive_ir::{DefId, DefScope, Expr, ExprId, Ir, Level, OpRef};
 
 use crate::model::{Cx, Env};
 
+/// Whether a binding to the value of `expr` keeps its expression: it reads
+/// the successor, or it is `stale`, a value of the current state, and the
+/// specification has a `\cdot`, whose second action reads another one.
+#[must_use]
+pub fn keeps_source(cx: &Cx<'_>, expr: ExprId, env: &Env, stale: bool) -> bool {
+    stale && cx.model.has_compositions || reads_successor(cx, expr, env)
+}
+
 /// Whether the value of `expr`, read in `env`, can depend on the successor:
 /// it names a primed variable, itself or through the operators, arguments
 /// and `LET` values it uses. `ENABLED` inside `expr` has a successor of its

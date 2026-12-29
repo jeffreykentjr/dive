@@ -14,7 +14,7 @@ use dive_ir::{
 use crate::bdd::Bdd;
 use crate::dialect::{self, Binder};
 use crate::error::Error;
-use crate::eval::queries::reads_successor;
+use crate::eval::queries::{keeps_source, reads_successor};
 use crate::eval::{self, core, records};
 use crate::model::{Assigned, Cx, Env, Lazy, PartialLog};
 use crate::ops;
@@ -246,11 +246,12 @@ pub fn let_scope(
         };
         // Eager or lazy, a value bound here outside `e'` to a current-state
         // reading is refused inside `e'` (`core::stale`).
-        local.mark_stale(slot, core::stale(cx, definition.body, before));
+        let current = core::stale(cx, definition.body, before);
+        local.mark_stale(slot, current);
         // Binding a value is not reading it.
         cx.model.stale_reads = before;
         if let Some(value) = value {
-            if reads_successor(cx, definition.body, &local) {
+            if keeps_source(cx, definition.body, &local, current) {
                 let source = Lazy::new(definition.body, local.clone());
                 local.bind_source(slot, source, cx.model.query);
             }

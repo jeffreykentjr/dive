@@ -51,7 +51,7 @@ use crate::eval::comprehension::{Checkpoint, read_or_defer};
 use crate::eval::families::recursion;
 use crate::eval::families::sets::{align_sets, set_operand, subset_operand};
 use crate::eval::named_sets;
-use crate::eval::queries::reads_successor;
+use crate::eval::queries::keeps_source;
 use crate::input::Profile;
 use crate::limits::{ALTERNATIVES, Held};
 use crate::model::{
@@ -277,7 +277,7 @@ pub fn local(
 /// The definition's refusals, and a stop.
 fn force(cx: &mut Cx<'_>, lazy: &Lazy, assigned: &Assigned) -> Result<Value, Error> {
     let key = reading_key(cx);
-    let initial = cx.model.init_query.then(|| cx.model.state.clone());
+    let initial = (cx.model.init_query || cx.model.moved).then(|| cx.model.state.clone());
     let earlier = lazy.memo.borrow().get(&key).and_then(|readings| {
         readings
             .iter()
@@ -852,12 +852,13 @@ fn call_frame(
                             continue;
                         }
                         let value = read_or_defer(cx, *expr, env, assigned)?;
-                        frame.mark_stale(Slot(slot), stale(cx, *expr, before));
+                        let current = stale(cx, *expr, before);
+                        frame.mark_stale(Slot(slot), current);
                         // Binding a value is not reading it.
                         cx.model.stale_reads = before;
                         match value {
                             Some(value) => {
-                                if reads_successor(cx, *expr, env) {
+                                if keeps_source(cx, *expr, env, current) {
                                     let source = Lazy::new(*expr, env.clone());
                                     frame.bind_source(Slot(slot), source, cx.model.query);
                                 }
