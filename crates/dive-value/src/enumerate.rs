@@ -290,20 +290,24 @@ fn listed_element_bytes(s: &Set) -> u64 {
 
 /// Materializes `s` in normalized order, without changing anything observable. The
 /// caller ([`Set::quiet_elements`]) caches successes.
-pub(crate) fn enumerate(s: &Set, ctx: Ctx) -> Result<Vec<Value>> {
+pub(crate) fn enumerate(
+    s: &Set,
+    ctx: Ctx,
+    proceed: &mut dyn FnMut() -> bool,
+) -> Result<Vec<Value>, crate::ConstructionError> {
     let ctx = Ctx {
         order: s.order(),
         ..ctx
     };
     match s.repr() {
         SetRepr::Enum => Ok(Vec::new()),
-        SetRepr::Raw(raw) => crate::order::normalize_set(raw.to_vec(), ctx),
+        SetRepr::Raw(raw) => Ok(crate::order::normalize_set(raw.to_vec(), ctx)?),
         SetRepr::Deferred(src) => {
             let elems = src.elements(ctx)?;
             if src.identity_settled() {
                 Ok(crate::order::sort_canonical(elems, ctx.order))
             } else {
-                crate::order::normalize_set(elems, ctx)
+                Ok(crate::order::normalize_set(elems, ctx)?)
             }
         }
         _ => {
@@ -317,21 +321,22 @@ pub(crate) fn enumerate(s: &Set, ctx: Ctx) -> Result<Vec<Value>> {
                     };
                     let most = u128::from(MAX_SET_BYTES);
                     if bytes >= STEP && (!fits(bytes) || (bytes > most && !memory_is_limited())) {
-                        return Err(out_of_room());
+                        return Err(out_of_room().into());
                     }
                 }
-                Some(n) => return Err(too_large(&me, Some(n), ctx)),
-                None if is_infinite(s) => return Err(not_enumerable(&me, ctx)),
+                Some(n) => return Err(too_large(&me, Some(n), ctx).into()),
+                None if is_infinite(s) => return Err(not_enumerable(&me, ctx).into()),
                 None => {
                     // Not countable without enumerating a component: let the stream
                     // report why (an unenumerable component), or the size is too big.
                     let _ = stream(s, ctx, false)?;
-                    return Err(too_large(&me, None, ctx));
+                    return Err(too_large(&me, None, ctx).into());
                 }
             }
             let mut room = SetRoom::default();
             let mut out = Vec::new();
             for e in stream(s, ctx, false)? {
+                crate::construction::checkpoint(proceed)?;
                 room.push(&mut out, e)?;
             }
             SetRoom::finish(&out)?;

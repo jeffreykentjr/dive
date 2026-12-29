@@ -331,7 +331,7 @@ impl Core {
                         out.push(Value::tuple(sub));
                     }
                     if self.opts.comparisons == crate::options::Comparisons::Tla {
-                        crate::tla_cmp::checked_set(out, self.ctx)
+                        crate::tla_cmp::checked_set(self, out)
                     } else {
                         Ok(Value::set_raw(out, self.ctx))
                     }
@@ -1044,7 +1044,7 @@ impl Core {
             }
         }
         if self.opts.comparisons == crate::options::Comparisons::Tla {
-            crate::tla_cmp::checked_set(out, self.ctx)
+            crate::tla_cmp::checked_set(self, out)
         } else {
             Ok(Value::set_raw(out, self.ctx))
         }
@@ -1698,7 +1698,7 @@ impl Core {
     fn node_set(&self, nodes: &[Value]) -> Result<Value> {
         if self.opts.comparisons == crate::options::Comparisons::Tla && crate::eq3::reading_active()
         {
-            return crate::tla_cmp::checked_set(nodes.to_vec(), self.ctx);
+            return crate::tla_cmp::checked_set(self, nodes.to_vec());
         }
         Ok(Value::set(nodes.to_vec(), self.ctx)?)
     }
@@ -1754,7 +1754,7 @@ impl Core {
             extend_path(start, &adj, &mut path, &mut visited, &mut paths);
         }
         if self.opts.comparisons == crate::options::Comparisons::Tla {
-            crate::tla_cmp::checked_set(paths, self.ctx)
+            crate::tla_cmp::checked_set(self, paths)
         } else {
             Ok(Value::set_raw(paths, self.ctx))
         }

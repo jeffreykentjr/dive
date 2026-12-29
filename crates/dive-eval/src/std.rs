@@ -1294,7 +1294,7 @@ impl Core {
             }
         }
         if self.opts.comparisons == crate::options::Comparisons::Tla {
-            crate::tla_cmp::checked_set(fcns, self.ctx)
+            crate::tla_cmp::checked_set(self, fcns)
         } else {
             Ok(Value::set_raw(fcns, self.ctx))
         }

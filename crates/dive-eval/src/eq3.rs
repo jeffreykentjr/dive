@@ -586,10 +586,17 @@ impl<'a> Kernel<'a> {
         // own elements may all differ. Then its size is the written one, as in
         // Core, which builds it.
         if (ua || ub) && xs.len() != ys.len() && !reading_active() {
+            let stop = || self.poll.map_or(Ok(()), |poll| poll());
             let exact = |v: &[Value], unbuilt: bool| {
-                !unbuilt || matches!(check_identity(v, self.ctx), Ok(None))
+                if !unbuilt {
+                    return Ok(true);
+                }
+                match check_identity(v, self.ctx, &stop) {
+                    Err(error) if error.interruption().is_some() => Err(error),
+                    answer => Ok(matches!(answer, Ok(None))),
+                }
             };
-            if exact(&xs, ua) && exact(&ys, ub) {
+            if exact(&xs, ua)? && exact(&ys, ub)? {
                 return Ok(Form::F);
             }
         }
@@ -1707,50 +1714,58 @@ fn unify(left: Shape, right: Shape) -> Option<Shape> {
 }
 
 /// Whether all of `elems` fit one [`Shape`], so no pair among them is open.
-fn uniform_shape(elems: &[&Value]) -> bool {
+fn uniform_shape(elems: &[&Value], poll: &dyn Fn() -> Result<()>) -> Result<bool> {
     let mut acc = Shape::Hole;
     for e in elems {
+        poll()?;
         let Some(s) = shape(e) else {
-            return false;
+            return Ok(false);
         };
         let Some(u) = unify(acc, s) else {
-            return false;
+            return Ok(false);
         };
         acc = u;
     }
-    true
+    Ok(true)
 }
 
 /// Whether `elems` are records and tuples that fall into groups by domain
 /// size, where each group's shapes unify: no pair inside a group is open,
 /// and two functions whose domains differ in size differ (ADR 0172 rule 8).
 /// Core's `sized_groups_apart` decides the same.
-fn sized_groups_apart(elems: &[&Value]) -> bool {
+fn sized_groups_apart(elems: &[&Value], poll: &dyn Fn() -> Result<()>) -> Result<bool> {
     const GROUPS: usize = 16;
     let mut groups: Vec<(usize, Shape)> = Vec::new();
     for e in elems {
+        poll()?;
         let Some(s) = shape(e) else {
-            return false;
+            return Ok(false);
         };
         let size = match &s {
             Shape::Record(fields) => fields.len(),
             Shape::Tuple(items) => items.len(),
             Shape::Empty => 0,
-            _ => return false,
+            _ => return Ok(false),
         };
         if let Some((_, g)) = groups.iter_mut().find(|(n, _)| *n == size) {
             let old = std::mem::replace(g, Shape::Hole);
             let Some(u) = unify(old, s) else {
-                return false;
+                return Ok(false);
             };
             *g = u;
         } else if groups.len() < GROUPS {
             groups.push((size, s));
         } else {
-            return false;
+            return Ok(false);
         }
     }
-    groups.len() > 1
+    Ok(groups.len() > 1)
+}
+
+/// The poll of a check that has no run to stop for.
+#[allow(clippy::unnecessary_wraps, reason = "the signature of a poll")]
+pub(crate) fn unpolled() -> Result<()> {
+    Ok(())
 }
 
 /// The fail-closed builder check (ADR 0172 rule 1): refuses a set whose
@@ -1758,11 +1773,16 @@ fn sized_groups_apart(elems: &[&Value]) -> bool {
 ///
 /// Under an assumed reading ([`reading_active`]) the reading decides every
 /// pair, and the result is the elements that stay apart, the least of each
-/// class, when some are one value (`Some`).
+/// class, when some are one value (`Some`). `poll` is called for each element
+/// and pair.
 ///
 /// # Errors
-/// `unspecified-value` naming the pair, or a refusal.
-pub(crate) fn check_identity(elems: &[Value], ctx: Ctx) -> Result<Option<Vec<Value>>> {
+/// `unspecified-value` naming the pair, a refusal, or the error of `poll`.
+pub(crate) fn check_identity(
+    elems: &[Value],
+    ctx: Ctx,
+    poll: &dyn Fn() -> Result<()>,
+) -> Result<Option<Vec<Value>>> {
     if elems.len() < 2 {
         return Ok(None);
     }
@@ -1783,14 +1803,15 @@ pub(crate) fn check_identity(elems: &[Value], ctx: Ctx) -> Result<Option<Vec<Val
     } else {
         return Ok(None);
     }
-    if uniform_shape(&rest) || sized_groups_apart(&rest) {
+    if uniform_shape(&rest, poll)? || sized_groups_apart(&rest, poll)? {
         return Ok(None);
     }
     if reading_active() {
-        return reading_classes(elems, ctx);
+        return reading_classes(elems, ctx, poll);
     }
     for (i, a) in rest.iter().enumerate() {
         for b in &rest[i + 1..] {
+            poll()?;
             if Kernel::quick_unequal(a, b) {
                 continue;
             }
@@ -1808,7 +1829,7 @@ pub(crate) fn check_identity(elems: &[Value], ctx: Ctx) -> Result<Option<Vec<Val
                 Resolved::Bool(false) => {}
                 // Two representations of one value (`""` and `<<>>`): the
                 // set keeps the least of each class, as under a reading.
-                Resolved::Bool(true) => return reading_classes(elems, ctx),
+                Resolved::Bool(true) => return reading_classes(elems, ctx, poll),
                 Resolved::Unspecified { yes, no } => {
                     let error = unspecified(&format!(
                         "a set holding {} and {} has no determined size: they are one element if {} and two if {}; TLA+ does not say which",
@@ -1856,7 +1877,11 @@ pub(crate) fn reading_key(f: &dive_value::Fcn, arg: &Value, ctx: Ctx) -> Result<
 /// [`check_identity`] under an assumed reading: the least element of each
 /// class of the sorted `elems` that the reading makes one value, or `None`
 /// when all stay apart.
-fn reading_classes(elems: &[Value], ctx: Ctx) -> Result<Option<Vec<Value>>> {
+fn reading_classes(
+    elems: &[Value],
+    ctx: Ctx,
+    poll: &dyn Fn() -> Result<()>,
+) -> Result<Option<Vec<Value>>> {
     let mut root: Vec<usize> = (0..elems.len()).collect();
     let mut merged = false;
     for (i, a) in elems.iter().enumerate() {
@@ -1864,6 +1889,7 @@ fn reading_classes(elems: &[Value], ctx: Ctx) -> Result<Option<Vec<Value>>> {
             continue;
         }
         for (j, b) in elems.iter().enumerate().skip(i + 1) {
+            poll()?;
             if root[j] != j || Kernel::quick_unequal(a, b) {
                 continue;
             }

@@ -313,6 +313,76 @@ fn listing_a_large_set_for_equality_stops() {
     assert_eq!(run(&ev, "Wide").expect("retry"), Value::TRUE);
 }
 
+#[derive(Debug)]
+struct StopAt(AtomicUsize);
+impl HostControl for StopAt {
+    fn check(&self) -> Result<(), Interrupted> {
+        if self.0.fetch_sub(1, Ordering::Relaxed) == 1 {
+            Err(Interrupted::new(0))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// Listing a powerset, building a large set and comparing its elements ask
+/// for a stop all along, and a stop at any of these places ends the
+/// evaluation: it is not taken for an element identity that is left open.
+#[test]
+fn listing_building_and_comparing_a_large_set_stops_at_any_point() {
+    let source = r#"---- MODULE Steps ----
+EXTENDS Naturals, FiniteSets
+Ones == {<<i>> : i \in 1..60000}
+Twos == {<<0, i>> : i \in 1..60000}
+Listed == \E s \in SUBSET (1..18) : s = {}
+Joined == (Ones \cup Twos) # {}
+Filtered == {s \in SUBSET (1..17) : 18 \notin s} # {{}}
+Few == {<<i>> : i \in 1..600}
+Paired == Cardinality(Few \cup {<<"a">>}) > 1
+====
+"#;
+    let analysis = dive_sema::analyze_source("Steps.tla", source, &dive_sema::Options::default());
+    assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
+    let ir = Arc::new(dive_ir::lower(&analysis).expect("lower"));
+    let fresh = || Evaluator::new(Model::new(ir.clone()), Options::dive()).expect("evaluator");
+    let polls = |name: &str| {
+        let (ev, control) = (fresh(), Control::new(false));
+        let scope = ev.host_control(Some(control.clone())).expect("owner");
+        let value = run(&ev, name);
+        drop(scope);
+        (value, control.calls.load(Ordering::Relaxed))
+    };
+    let parts = polls("Ones").1 + polls("Twos").1;
+    for (name, more, least) in [
+        ("Listed", 0, 15),
+        ("Joined", parts, 125),
+        ("Filtered", 0, 200),
+        ("Paired", 0, 100),
+    ] {
+        let (value, polls) = polls(name);
+        // `Paired` has too many readings to be decided.
+        assert!(
+            value.map_or(name == "Paired", |value| value == Value::TRUE),
+            "{name}"
+        );
+        assert!(
+            polls >= more + least,
+            "{name}: {polls} polls, {more} before"
+        );
+        for at in [1, polls / 3, polls / 2, polls - 1, polls] {
+            let ev = fresh();
+            let control = Arc::new(StopAt(AtomicUsize::new(at)));
+            let _scope = ev.host_control(Some(control)).expect("owner");
+            let error = run(&ev, name).expect_err("interruption");
+            assert_eq!(
+                error.class(),
+                ErrorClass::Interrupted,
+                "{name}, {at} of {polls}: {error:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn startup_register_precompute_has_no_writer_and_preserves_errors_and_stops() {
     for options in [Options::tlc(), Options::dive()] {

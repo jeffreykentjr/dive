@@ -428,6 +428,32 @@ impl Set {
     /// [`ErrorKind::TooLarge`] when the set is too large, and comparison errors from
     /// normalization.
     pub fn elements(&self, ctx: Ctx) -> Result<Arc<[Value]>> {
+        self.elements_controlled(ctx, &mut || true)
+            .map_err(uncontrolled)
+    }
+
+    /// [`Self::elements`] with a cooperative checkpoint for each element a set
+    /// of functions, records, tuples or subsets lists. `proceed` returns false
+    /// to interrupt; nothing is kept then.
+    ///
+    /// ```
+    /// use dive_value::{ConstructionError, Ctx, Value};
+    /// let ctx = Ctx::dive();
+    /// let Value::Set(set) = Value::subset(Value::interval(1.into(), 9.into(), ctx), ctx) else {
+    ///     unreachable!()
+    /// };
+    /// let stopped = set.elements_controlled(ctx, &mut || false);
+    /// assert!(matches!(stopped, Err(ConstructionError::Interrupted)));
+    /// assert_eq!(set.elements(ctx).map(|e| e.len()), Ok(512));
+    /// ```
+    ///
+    /// # Errors
+    /// As [`Self::elements`], or the interruption.
+    pub fn elements_controlled(
+        &self,
+        ctx: Ctx,
+        proceed: &mut dyn FnMut() -> bool,
+    ) -> Result<Arc<[Value]>, crate::ConstructionError> {
         if !matches!(
             self.0.repr,
             SetRepr::Enum | SetRepr::Raw(_) | SetRepr::Deferred(_)
@@ -435,7 +461,7 @@ impl Set {
             // TLC's `toSetEnum` sizes the set first: its size errors come first.
             crate::enumerate::size(self, ctx)?;
         }
-        let e = self.cached_elements(ctx)?;
+        let e = self.cached_elements(ctx, proceed)?;
         self.mark_normalized();
         Ok(e)
     }
@@ -502,7 +528,8 @@ impl Set {
             return Ok(e.clone());
         }
         let _quiet = quiet::Quiet::enter();
-        self.cached_elements(ctx)
+        self.cached_elements(ctx, &mut || true)
+            .map_err(uncontrolled)
     }
 
     /// Enumerates and normalizes the set, caching the result unless a mark was
@@ -510,12 +537,16 @@ impl Set {
     /// would have normalized a nested set; the cache must not skip that side effect
     /// when a TLC operation later asks for the elements, so the result is
     /// recomputed then.
-    fn cached_elements(&self, ctx: Ctx) -> Result<Arc<[Value]>> {
+    fn cached_elements(
+        &self,
+        ctx: Ctx,
+        proceed: &mut dyn FnMut() -> bool,
+    ) -> Result<Arc<[Value]>, crate::ConstructionError> {
         if let Some(e) = self.0.elems.get() {
             return Ok(e.clone());
         }
         let before = quiet::suppressed();
-        let e: Arc<[Value]> = crate::enumerate::enumerate(self, ctx)?.into();
+        let e: Arc<[Value]> = crate::enumerate::enumerate(self, ctx, proceed)?.into();
         if quiet::suppressed() == before {
             Ok(self.0.elems.get_or_init(|| e).clone())
         } else {
@@ -732,6 +763,14 @@ impl Set {
     }
 }
 
+/// The error of an operation whose checkpoint never interrupts.
+fn uncontrolled(error: crate::ConstructionError) -> ValueError {
+    match error {
+        crate::ConstructionError::Value(error) => error,
+        other => ValueError::new(ErrorKind::DiveLimit, other.to_string()),
+    }
+}
+
 /// Quiet mode: while a [`quiet::Quiet`] guard is alive on this thread, operations
 /// that TLC performs with side effects (normalizing an unnormalized set) compute the
 /// same results without recording the side effect. `==`, [`Hash`] and `Debug` run
@@ -741,6 +780,7 @@ pub(crate) mod quiet {
 
     thread_local! {
         static DEPTH: Cell<u32> = const { Cell::new(0) };
+        static CONTROLLED: Cell<bool> = const { Cell::new(false) };
         static SUPPRESSED: Cell<u64> = const { Cell::new(0) };
     }
 
@@ -752,11 +792,32 @@ pub(crate) mod quiet {
             DEPTH.with(|d| d.set(d.get().saturating_add(1)));
             Self(())
         }
+
+        /// Quiet mode for an operation that returns an interruption. One
+        /// inside another quiet unit does not: that unit cannot.
+        pub(crate) fn enter_controlled() -> Self {
+            if !active() {
+                CONTROLLED.with(|c| c.set(true));
+            }
+            Self::enter()
+        }
     }
 
     impl Drop for Quiet {
         fn drop(&mut self) {
             DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+            if !active() {
+                CONTROLLED.with(|c| c.set(false));
+            }
+        }
+    }
+
+    /// Whether an interruption must wait for the end of the quiet unit.
+    pub(crate) fn uninterruptible() -> bool {
+        match DEPTH.with(Cell::get) {
+            0 => false,
+            1 => !CONTROLLED.with(Cell::get),
+            _ => true,
         }
     }
 
@@ -782,10 +843,12 @@ pub(crate) mod quiet {
 /// a cached structural hash. Quiet mode records normalization observability,
 /// rather than whether an operation is infallible. Ordinary error propagation
 /// is unchanged; cooperative interruption is deferred for the entire quiet
-/// unit, including fallible peek work nested inside it.
+/// unit, including fallible peek work nested inside it. The exception is
+/// [`Value::materialized_for_equality_controlled`], which returns the
+/// interruption: outside any other unit, it is not one of them.
 #[must_use]
 pub fn quiet_operation_active() -> bool {
-    quiet::active()
+    quiet::uninterruptible()
 }
 
 /// Sets with more elements than this hash by cardinality alone, so that hashing a
@@ -1524,10 +1587,27 @@ impl Value {
     /// A symbolic child whose mathematical identity is not established, including
     /// inside a singleton, nested set, function key or function value, or allocation failure.
     pub fn set_canonical(elems: Vec<Self>, ctx: Ctx) -> Result<Self> {
-        crate::construction::canonical_set(elems, ctx, &mut || true).map_err(|error| match error {
-            crate::ConstructionError::Value(error) => error,
-            other => ValueError::new(ErrorKind::DiveLimit, other.to_string()),
-        })
+        Self::set_canonical_controlled(elems, ctx, &mut || true).map_err(uncontrolled)
+    }
+
+    /// [`Self::set_canonical`] with a cooperative checkpoint for each value it
+    /// inspects or compares. `proceed` returns false to interrupt.
+    ///
+    /// ```
+    /// use dive_value::{ConstructionError, Ctx, Value};
+    /// let elements = vec![Value::Int(2), Value::Int(1)];
+    /// let result = Value::set_canonical_controlled(elements, Ctx::dive(), &mut || false);
+    /// assert!(matches!(result, Err(ConstructionError::Interrupted)));
+    /// ```
+    ///
+    /// # Errors
+    /// As [`Self::set_canonical`], or the interruption.
+    pub fn set_canonical_controlled(
+        elems: Vec<Self>,
+        ctx: Ctx,
+        proceed: &mut dyn FnMut() -> bool,
+    ) -> Result<Self, crate::ConstructionError> {
+        crate::construction::canonical_set(elems, ctx, proceed)
     }
 
     /// Requires a complete explicit finite value tree, including raw set storage.
@@ -1579,6 +1659,10 @@ impl Value {
     /// assert!(matches!(result, Err(ConstructionError::Interrupted)));
     /// ```
     ///
+    /// The provider of a deferred set that may visit more than 2^16 elements
+    /// may poll for itself; its interruption is returned as the provider's
+    /// error.
+    ///
     /// # Errors
     /// As [`Self::materialized_for_equality`], or the interruption.
     pub fn materialized_for_equality_controlled(
@@ -1586,7 +1670,15 @@ impl Value {
         ctx: Ctx,
         proceed: &mut dyn FnMut() -> bool,
     ) -> Result<Self, crate::ConstructionError> {
-        let _quiet = quiet::Quiet::enter();
+        // A provider that ends soon is left to finish.
+        const LONG: u64 = 1 << 16;
+        let long = matches!(self, Self::Set(set)
+            if set.enumeration_bound(ctx).is_none_or(|most| most > LONG));
+        let _quiet = if long {
+            quiet::Quiet::enter_controlled()
+        } else {
+            quiet::Quiet::enter()
+        };
         crate::construction::materialized_identity(self, ctx, proceed, 0)
     }
 

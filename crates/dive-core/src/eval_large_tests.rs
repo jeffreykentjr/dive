@@ -1244,3 +1244,22 @@ fn many_elements_are_sorted_with_polls_between() {
         }
     }
 }
+
+/// A powerset is listed with polls on the way, and a stop ends the listing.
+#[test]
+fn a_set_is_listed_with_polls_between() {
+    let mut m = machine(false, None);
+    let base = m.heap.interval(1, 18);
+    let set = m.heap.symbolic(Kind::Subset, 0, &[base]);
+    let work = Work::new(usize::MAX);
+    m.set_work_control(Some(work.clone()));
+    let listed = m.heap.norm(set).unwrap();
+    assert_eq!(m.heap.view(listed).data.len(), 1 << 18);
+    let polls = work.polls();
+    assert!(polls >= 1 << 6, "{polls} polls");
+    for allow in [0, polls / 2, polls - 1] {
+        m.set_work_control(Some(Work::new(allow)));
+        let e = m.heap.norm(set).unwrap_err();
+        assert_eq!(e.kind(), crate::ErrorKind::Stop, "{allow} of {polls}");
+    }
+}
