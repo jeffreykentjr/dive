@@ -1423,12 +1423,19 @@ pub fn startup(revision: &Revision, profile: Profile) -> Startup {
     startup_for(revision, profile, Applies::default(), &Budget::default())
 }
 
+/// The process's resident size now, for `Budget::memory_base`.
+#[doc(hidden)]
+#[must_use]
+pub fn memory_base() -> Option<u64> {
+    dive_runtime::budget::resident_bytes()
+}
+
 impl CheckRequest {
     /// Collects [`Startup`] diagnostics with this strategy's binding policy.
     /// Occupancy needs the original quantifiers even on a domain too large
     /// to split into individual actions. The request's time limit, counted
-    /// from this call, and its cancel flag stop the binding, which then
-    /// yields no warnings.
+    /// from this call, its memory limit and its cancel flag stop the binding,
+    /// which then yields no warnings.
     ///
     /// ```no_run
     /// use dive_api::symbolic::{CheckRequest, Strategy};
@@ -1451,8 +1458,19 @@ fn startup_for(
     applies: Applies,
     budget: &Budget,
 ) -> Startup {
-    let control = budget::startup_control(budget);
     let none = Startup::Warnings(Vec::new());
+    // Without a watchdog the check fails to start as well, and says so.
+    let Ok(watchdog) = budget::watch_startup(budget) else {
+        return none;
+    };
+    let control = watchdog.as_ref().map(|watchdog| {
+        let phase = dive_runtime::budget::Phase::Startup;
+        dive_runtime::budget::EvaluationControl::new(watchdog.budget(), phase)
+    });
+    let Ok(control) = control.transpose() else {
+        return none;
+    };
+    let control = control.map(|control| control as Arc<dyn dive_eval::HostControl>);
     let Ok(analysis) = dive_sema::analyze_file(&revision.module, &search_options(revision)) else {
         return none;
     };

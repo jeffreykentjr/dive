@@ -244,6 +244,10 @@ pub struct Budget {
     /// limit where that is lower; `Some(u64::MAX)` is no budget
     /// (`--max-memory none`).
     pub max_memory: Option<u64>,
+    /// The process's resident size the growth counts from: its size when the
+    /// check began if `None`. The command line evaluates constants before it.
+    #[doc(hidden)]
+    pub memory_base: Option<u64>,
     /// Set to stop the check with [`Status::Stopped`]. The supervisor
     /// gives the worker up to 50 ms to exit after signaling the stop.
     /// A blocked worker can outlive the call. No further rows are delivered.

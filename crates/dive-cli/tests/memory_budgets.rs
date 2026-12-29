@@ -281,3 +281,77 @@ fn a_false_constant_invariant_is_a_model_error_or_a_stop() -> Result<(), Box<dyn
     }
     Ok(())
 }
+
+/// The evaluation at start-up ends at the limit, with every strategy and for
+/// each way to build a large value (#2599). Each of these takes over 1 GiB.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_evaluation_at_start_up_stays_within_the_limit() -> Result<(), Box<dyn std::error::Error>> {
+    let folder = std::env::temp_dir().join(format!("dive-startup-memory-{}", std::process::id()));
+    std::fs::create_dir_all(&folder)?;
+    let values = [
+        ("subset", r"SUBSET (1..23) # {}"),
+        (
+            "union",
+            r"Cardinality(UNION {[1..8 -> 1..8], {<<>>}}) = 16777217",
+        ),
+        (
+            "sequence",
+            r"Len([k \in 1..20000000 |-> <<k, k>>]) = 20000000",
+        ),
+        (
+            "function",
+            r"LET F == [k \in 1..300 |-> {<<k, i>> : i \in 1..100000}] IN F = [F EXCEPT ![1] = {}]",
+        ),
+    ];
+    let runs: [&[&str]; 4] = [
+        &["--workers=1"],
+        &["--compat=tlc"],
+        &["--strategy", "symbolic"],
+        &["--strategy", "auto"],
+    ];
+    for (name, value) in values {
+        std::fs::write(
+            folder.join("Big.tla"),
+            format!(
+                "---- MODULE Big ----\nEXTENDS Integers, FiniteSets, Sequences\nVARIABLE x\n\
+                 Big == {value}\nInit == x = 0\nNext == x < 2 /\\ x' = x + 1\n====\n"
+            ),
+        )?;
+        std::fs::write(
+            folder.join("Big.cfg"),
+            "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\nINVARIANT Big\n",
+        )?;
+        for run in runs {
+            let mut child = Command::new(env!("CARGO_BIN_EXE_dive"))
+                .current_dir(&folder)
+                .env_remove("DIVE_COMPAT")
+                .args(["check", "Big.tla", "--max-memory=400m"])
+                .args(run)
+                .stdout(std::fs::File::create(folder.join("out"))?)
+                .stderr(std::process::Stdio::null())
+                .spawn()?;
+            let status = std::path::PathBuf::from(format!("/proc/{}/status", child.id()));
+            let mut peak = 0_u64;
+            let exit = loop {
+                if let Some(exit) = child.try_wait()? {
+                    break exit;
+                }
+                let seen = std::fs::read_to_string(&status).unwrap_or_default();
+                let kib = seen
+                    .lines()
+                    .find_map(|line| line.strip_prefix("VmHWM:"))
+                    .and_then(|line| line.split_whitespace().next())
+                    .and_then(|kib| kib.parse().ok());
+                peak = peak.max(kib.unwrap_or(0));
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            let out = std::fs::read_to_string(folder.join("out"))?;
+            let case = format!("{name} {run:?}, peak {peak} KiB: {out}");
+            assert_eq!(exit.code(), Some(5), "{case}");
+            assert!(peak < 700 << 10, "{name} {run:?}: peak {peak} KiB");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(())
+}

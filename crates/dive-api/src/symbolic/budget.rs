@@ -152,6 +152,19 @@ pub(super) fn over_limit(error: Error) -> Error {
     }
 }
 
+/// `error` of a run in which a set did not fit the memory limit. A constant
+/// that was not evaluated for that is left as an expression, which a
+/// strategy may refuse for its form: a larger limit can answer the question.
+fn without_room(error: Error) -> Error {
+    match over_limit(error) {
+        error if error.is_unsupported() => Error::Stopped(StopReason::Budget(format!(
+            "{MEMORY_EXHAUSTED}: a set takes more than the limit leaves, and without its value: \
+             {error}"
+        ))),
+        error => error,
+    }
+}
+
 /// The rows' worth of memory one reached row costs a sparse packed search: the
 /// hash set entry while the set doubles, and the row in its layer.
 const SPARSE_ROW_WORDS: u64 = 4;
@@ -224,6 +237,15 @@ pub(super) fn bounded(max_memory: Option<u64>) -> Option<u64> {
     max_memory.filter(|bytes| *bytes != u64::MAX)
 }
 
+/// The resident size a check with a resolved `budget` may reach.
+pub(super) fn ceiling(budget: &Budget) -> Option<u64> {
+    let bytes = bounded(budget.max_memory)?;
+    let base = budget
+        .memory_base
+        .or_else(dive_runtime::budget::resident_bytes)?;
+    Some(base.saturating_add(bytes))
+}
+
 /// A row on its way to the caller.
 enum Event {
     /// A finished row that others may follow.
@@ -268,7 +290,6 @@ enum Message<T> {
 }
 
 /// What the supervisor stops a check for.
-#[derive(Debug)]
 struct Monitor {
     /// The caller's cancel flag.
     cancel: Option<Arc<AtomicBool>>,
@@ -306,24 +327,19 @@ impl Monitor {
     }
 }
 
-impl dive_eval::HostControl for Monitor {
-    fn check(&self) -> Result<(), dive_eval::Interrupted> {
-        Monitor::check(self).map_err(|_| dive_eval::Interrupted::new(0))
-    }
-}
-
-/// Stops a binding made before the check with the check's interrupt and time
-/// limit, which counts from this call. `None` without either.
-pub(super) fn startup_control(budget: &Budget) -> Option<Arc<dyn dive_eval::HostControl>> {
-    let monitor = Monitor {
-        cancel: budget.cancel.clone(),
-        deadline: budget
-            .time_limit
-            .and_then(|limit| Instant::now().checked_add(limit)),
-        ceiling: None,
-    };
-    (monitor.cancel.is_some() || monitor.deadline.is_some())
-        .then(|| Arc::new(monitor) as Arc<dyn dive_eval::HostControl>)
+/// Watches a binding made before the check for the check's interrupt, memory
+/// limit and time limit, which counts from this call.
+///
+/// # Errors
+/// The watch cannot start.
+pub(super) fn watch_startup(
+    budget: &Budget,
+) -> Result<Option<dive_runtime::budget::Watchdog>, dive_runtime::budget::StartError> {
+    let mut budget = budget.clone();
+    budget.max_memory = budget.max_memory.or_else(default_memory);
+    dive_runtime::budget::Budget::new(budget.time_limit, ceiling(&budget))
+        .with_cancel(budget.cancel)
+        .start()
 }
 
 /// The memory budget of every strategy that is given none: half of the
@@ -390,11 +406,22 @@ where
         deadline: budget
             .time_limit
             .and_then(|limit| started.checked_add(limit)),
-        ceiling: bounded(budget.max_memory).and_then(|bytes| {
-            dive_runtime::budget::resident_bytes().map(|base| base.saturating_add(bytes))
-        }),
+        ceiling: ceiling(&budget),
     };
     monitor.check()?;
+    // Between two samples, a set being built stays within the limit.
+    let no_room = Arc::new(AtomicBool::new(false));
+    let _room = monitor.ceiling.map(|ceiling| {
+        let no_room = Arc::clone(&no_room);
+        dive_value::limit_memory(Arc::new(move |more| {
+            let fits = dive_runtime::budget::resident_bytes()
+                .is_none_or(|bytes| bytes.saturating_add(more) <= ceiling);
+            if !fits {
+                no_room.store(true, Ordering::Relaxed);
+            }
+            fits
+        }))
+    });
     let run = prepare();
     monitor.check()?;
     let run = run?;
@@ -453,7 +480,15 @@ where
                 retire(worker);
                 return Ok(Ended::Answered(status));
             }
-            Ok(Message::Done(result)) => return result.map(Ended::Returned),
+            Ok(Message::Done(result)) => {
+                return result.map(Ended::Returned).map_err(|error| {
+                    if no_room.load(Ordering::Relaxed) {
+                        without_room(error)
+                    } else {
+                        error
+                    }
+                });
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
                 return Err(Error::Bug("the check thread panicked".to_owned()));
@@ -572,6 +607,14 @@ mod tests {
             Error::Bug(refused.to_owned()),
         ] {
             assert_eq!(super::over_limit(kept.clone()), kept);
+        }
+        // Once a set did not fit, a refusal may be for want of its value.
+        let form = Error::refusal("mixed-type equality at line 4");
+        let stop = super::without_room(form.clone());
+        assert!(matches!(&stop, Error::Stopped(StopReason::Budget(_))));
+        assert!(stop.to_string().contains(&form.to_string()), "{stop}");
+        for kept in [Error::Bug("x".into()), Error::Stopped(StopReason::Canceled)] {
+            assert_eq!(super::without_room(kept.clone()), kept);
         }
     }
 
