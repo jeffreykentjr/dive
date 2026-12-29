@@ -272,15 +272,18 @@ T8 == \A t \in {1} \X {2} \X {3} : t[1] + t[2] = t[3]
 T9 == <<1>> = [i \in {1} |-> 1]
 Component == <<{1}>>
 T10 == Component[1] = {1}
+T11 == Component = [i \in {1} |-> {1}]
 F1 == <<1, 2>> = <<2, 1>>
 F2 == <<1>> \in {<<2>>}
 F3 == \E t \in {1, 2} \X {3} : t[2] = 1
+F4 == <<1>> = [i \in {2} |-> 1]
+F5 == Component = [i \in {0} |-> {1}]
 "#;
     with_defs(defs, |cx| {
-        for index in 1..=10 {
+        for index in 1..=11 {
             assert!(truth(cx, &format!("T{index}"))?, "T{index}");
         }
-        for index in 1..=3 {
+        for index in 1..=5 {
             assert!(!truth(cx, &format!("F{index}"))?, "F{index}");
         }
         let pair = Key::Tuple(vec![Key::Int(1), string("a")]);
@@ -293,7 +296,7 @@ Component == <<[i \in {2} |-> {1}]>>
 Position == <<1, 2>>[3]
 Scalar == 1[1]
 Factor == {1} \X 1
-Function == <<1>> = [i \in {2} |-> 1]
+Function == <<1>> = [i \in {TRUE} |-> 1]
 ",
         &[
             (

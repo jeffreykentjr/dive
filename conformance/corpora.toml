@@ -1514,3 +1514,10 @@ id = "symbolic-record-tuple"
 path = "conformance/corpus/symbolic-record-tuple"
 license = "MIT"
 layout = "examples-manifest"
+
+# Functions on `0..n-1` compared with sequences, under the symbolic strategies.
+[[corpus]]
+id = "symbolic-zero-based"
+path = "conformance/corpus/symbolic-zero-based"
+license = "MIT"
+layout = "examples-manifest"

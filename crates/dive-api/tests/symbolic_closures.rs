@@ -318,15 +318,14 @@ fn functions_on_one_to_n_are_tuples() -> Checked {
 #[test]
 fn a_function_on_another_domain_is_not_a_tuple() -> Checked {
     let folder = Folder::new("gap")?;
-    // A function on `{1, 3}` is no tuple: comparing it with one is refused
-    // by name, where Core answers FALSE.
-    let module = TUPLES.replace("====", "Gap == [i \\in {1, 3} |-> x] # <<x, x>>\n====");
-    let (status, row) = folder.check(&module, &cfg("Gap"), 5)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    assert!(
-        text(&row, "reason").contains("mixed-type equality"),
-        "{row:?}"
+    // A function on `{1, 3}` equals no tuple.
+    let module = TUPLES.replace(
+        "====",
+        "Gap == [i \\in {1, 3} |-> x] # <<x, x>>\nSame == ~Gap\n====",
     );
+    for invariant in ["Gap", "Same"] {
+        folder.agrees_with_core(&module, &cfg(invariant), 5)?;
+    }
     Ok(())
 }
 

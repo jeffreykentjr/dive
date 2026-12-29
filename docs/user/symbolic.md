@@ -390,7 +390,8 @@ on `1..n` with scalar values, as in `msgs \subseteq [table : [1..2 -> 0..2]]`.
 A table on another domain can still give a named refusal.
 A sequence is a tuple, and so is a function on `1..n` such as `[i \in 1..3 |->
 v]` or a member of `[1..n -> S]`, with `[i \in 1..0 |-> v] = <<>>`; a function
-on another domain compared with a tuple is refused as `mixed-type equality`.
+on another domain compared with a tuple is refused as `mixed-type equality`,
+unless that domain holds only integers, as `0..2` does: the two are then unequal.
 A record and a tuple of different sizes are unequal; of one size, the
 comparison is refused as `incomparable finite values` where a check reaches it.
 In the default profile, `Append("", v)` is `<<v>>`, `DOMAIN ""` is empty,
