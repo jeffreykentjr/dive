@@ -91,17 +91,17 @@ pub struct Call<'a> {
 /// The state variable `expr` reads and whether it is primed, when it is one.
 /// TLC also looks through an argument or `LET` value read where it is used,
 /// so that `p = 1` assigns `x` where `p` is `x'`, and `q' = 1` where `q` is
-/// `x`.
+/// `x`. In `Init`, `q = 1` assigns `x` there.
 fn variable(
     cx: &Cx<'_>,
     mut expr: ExprId,
-    env: &Env,
+    call: &Call<'_>,
 ) -> Result<Option<(dive_ir::VarId, bool)>, Error> {
     let mut through: Option<Rc<Lazy>> = None;
     loop {
-        let scope = through.as_ref().map_or(env, |lazy| &lazy.env);
+        let scope = through.as_ref().map_or(call.env, |lazy| &lazy.env);
         match &eval::node(cx.ir, expr)?.expr {
-            Expr::Var { var, primed } if *primed || through.is_none() => {
+            Expr::Var { var, primed } if *primed || call.init || through.is_none() => {
                 return Ok(Some((*var, *primed)));
             }
             Expr::Local(local) => {
@@ -124,7 +124,7 @@ fn variable(
 
 /// The state variable that `expr` names, itself or through the operator
 /// arguments and `LET` values bound to it, when it names one.
-fn named_variable(
+pub(crate) fn named_variable(
     cx: &Cx<'_>,
     mut expr: ExprId,
     env: &Env,
@@ -347,7 +347,7 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
             args,
         } if call.init => {
             if let [left, right] = &args[..]
-                && let Some((var, false)) = variable(cx, *left, call.env)?
+                && let Some((var, false)) = variable(cx, *left, call)?
                 && !assigned.contains_key(&var)
             {
                 let domain = member_domain(cx, call, *right)?;
@@ -373,7 +373,7 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
             args,
         } => {
             if let [left, right] = &args[..]
-                && let Some((var, primed)) = variable(cx, *left, call.env)?
+                && let Some((var, primed)) = variable(cx, *left, call)?
                 && primed != call.init
             {
                 // A variable assigned on this branch makes the equality a

@@ -83,9 +83,9 @@ impl Checkpoint {
 
 /// `body` read once, eagerly, for a binding TLC reads where it is used: a
 /// `LET` value or an operator argument. `None` when the reading met a
-/// partial operator, bound a Boolean in action position or, in a
-/// specification with `ENABLED`, read a primed variable not yet assigned, so
-/// the binding must be [`Lazy`].
+/// partial operator, bound a Boolean in action position, named a variable
+/// `Init` has not assigned yet or, in a specification with `ENABLED`, read a
+/// primed variable not yet assigned, so the binding must be [`Lazy`].
 ///
 /// # Errors
 ///
@@ -104,6 +104,15 @@ pub fn read_or_defer(
         && !cx.model.priming
         && let Expr::Var { var, primed: true } = cx.ir.expr(body)
         && !assigned.contains_key(var)
+    {
+        return Ok(None);
+    }
+    // The operator may be what assigns the variable, as in `Start(x)` with
+    // `Start(v) == v = 0`. A read before that still refuses.
+    if cx.model.reading_init
+        && !cx.model.priming
+        && let Some(var) = crate::branches::named_variable(cx, body, env)?
+        && !assigned.contains_key(&var)
     {
         return Ok(None);
     }

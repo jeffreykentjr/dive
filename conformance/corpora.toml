@@ -1600,3 +1600,10 @@ id = "step-subscript"
 path = "conformance/corpus/step-subscript"
 license = "MIT"
 layout = "examples-manifest"
+
+# Initial predicates that assign variables through operator parameters.
+[[corpus]]
+id = "symbolic-parameter-init"
+path = "conformance/corpus/symbolic-parameter-init"
+license = "MIT"
+layout = "examples-manifest"
