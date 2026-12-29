@@ -251,26 +251,34 @@ Inv == \E i \in DOMAIN f : f[i] = 0
     agrees_on_violation(&folder, module, CFG, 4)
 }
 
-/// `DOMAIN` of an integer, and a selection whose test reads the state, are
-/// refused by name.
+/// `DOMAIN` of an integer is refused by name.
 #[test]
-fn other_domains_and_state_dependent_tests_are_refused_by_name() -> Checked {
-    let late = queue("v", r"Inv == Len(SelectSeq(q, Late)) <= 3")
-        .replace("IsOdd(n) ==", "Late(n) == n < Len(q)\nIsOdd(n) ==");
-    for (name, module, reason) in [
-        (
-            "integer",
-            queue("v", r"Inv == DOMAIN Len(q) = {}"),
-            "DOMAIN of a value that is not a function",
-        ),
-        ("state-test", late, "state-dependent SelectSeq test"),
-    ] {
-        let folder = Folder::new(name)?;
-        let (status, row) = folder.check(&module, CFG, 3)?;
-        assert_eq!(status, Status::Unsupported, "{name}: {row:?}");
-        assert_eq!(text(&row, "reason"), reason, "{name}: {row:?}");
-    }
+fn the_domain_of_an_integer_is_refused_by_name() -> Checked {
+    let folder = Folder::new("integer")?;
+    let module = queue("v", r"Inv == DOMAIN Len(q) = {}");
+    let (status, row) = folder.check(&module, CFG, 3)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        text(&row, "reason"),
+        "DOMAIN of a value that is not a function"
+    );
     Ok(())
+}
+
+/// A selection whose test reads the state.
+#[test]
+fn a_state_dependent_test_agrees_with_core() -> Checked {
+    let late = |bound: &str| {
+        queue("v", &format!("Inv == Len(SelectSeq(q, Late)) <= {bound}"))
+            .replace("IsOdd(n) ==", "Late(n) == n < Len(q)\nIsOdd(n) ==")
+    };
+    let folder = Folder::new("state-test")?;
+    let (status, row) = folder.check(&late("3"), CFG, 3)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    assert_eq!(text(&row, "verdict"), "bounded-safe", "{row:?}");
+    assert_eq!(core(&folder)?["verdict"], "success");
+    let folder = Folder::new("state-test-violation")?;
+    agrees_on_violation(&folder, &late("1"), CFG, 5)
 }
 
 /// The partial read of an index outside a finite function domain (#1773)

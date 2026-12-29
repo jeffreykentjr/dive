@@ -535,14 +535,13 @@ fn on_positions(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Resul
 
 /// `SelectSeq(s, Test)`: the elements of each sequence alternative for
 /// which the one-argument operator `Test` holds. Its lexical environment
-/// is the caller's at definition time. It must hold or fail for each
-/// element whatever the state.
+/// is the caller's at definition time. A test that depends on the state
+/// splits the alternative by whether it keeps the element.
 ///
 /// # Errors
 ///
 /// A refusal of a test that is not a user operator of one argument,
-/// of a state-dependent result, the sequence's and the test's refusals,
-/// or the size refusal. A resource stop propagates to the caller.
+/// the sequence's and the test's refusals, or the size refusal. A resource stop propagates to the caller.
 pub fn select_seq(
     cx: &mut Cx<'_>,
     args: &[Arg],
@@ -566,21 +565,38 @@ pub fn select_seq(
     let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
     let mut held = Held::default();
     for (items, guard) in sequences(cx, &s, "SequencesSelectSeq")? {
-        let mut kept = Vec::new();
+        // The elements kept so far, and where exactly those are.
+        let mut partial = vec![(Vec::new(), guard.clone())];
         for item in items {
             let item_value = ops::bound_value(cx, item)?;
-            let kept_here = super::core::apply_values(cx, test, vec![item_value], env, assigned)?;
-            let kept_here = crate::dialect::boolean(cx, &kept_here)?;
-            if cx.manager.is_true(&kept_here) {
-                kept.push(item.clone());
-            } else {
-                require(
-                    cx.manager.is_false(&kept_here),
-                    "state-dependent SelectSeq test",
-                )?;
+            let keep = ops::narrowed(cx, guard, |cx| {
+                let value = super::core::apply_values(cx, test, vec![item_value], env, assigned)?;
+                crate::dialect::boolean(cx, &value)
+            })?;
+            let drop = cx.manager.not(&keep)?;
+            let mut next = Vec::with_capacity(partial.len());
+            let mut split = Held::default();
+            for (kept, when) in partial {
+                let without = cx.manager.and(&when, &drop)?;
+                let with = cx.manager.and(&when, &keep)?;
+                let size = Key::whole(&kept);
+                if !cx.manager.is_false(&without) {
+                    cx.limits.keep(&mut split, size, structural::SIZE)?;
+                    next.push((kept.clone(), without));
+                }
+                if !cx.manager.is_false(&with) {
+                    let size = size.saturating_add(item.components());
+                    cx.limits.keep(&mut split, size, structural::SIZE)?;
+                    let mut kept = kept;
+                    kept.push(item.clone());
+                    next.push((kept, with));
+                }
             }
+            partial = next;
         }
-        join(cx, &mut out, &mut held, Key::Tuple(kept), guard)?;
+        for (kept, when) in partial {
+            join(cx, &mut out, &mut held, Key::Tuple(kept), &when)?;
+        }
     }
     Ok(Atom(out).into())
 }
