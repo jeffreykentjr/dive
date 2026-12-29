@@ -1503,6 +1503,13 @@ impl Machine {
                     normed.push(self.work_norm(m)?);
                 }
                 if normed.iter().any(|&m| !self.heap.is_finite(m)) {
+                    // TLC sorts the members, and cannot compare this one.
+                    let written = Self::written_sets(code, *a).map_or(0, <[P]>::len);
+                    if self.heap.store().semantics().tlc_comparisons
+                        && normed.len().max(written) > 1
+                    {
+                        compare::guard_union(&self.heap, &normed)?;
+                    }
                     let mut it = normed.into_iter();
                     let Some(first) = it.next() else {
                         return Err(Error::internal("an empty UNION with an infinite member"));

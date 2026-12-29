@@ -8,7 +8,9 @@ use std::rc::Rc;
 
 use super::{Machine, eval_err};
 use crate::Error;
+use crate::compare::{self, Shape};
 use crate::handle::Handle;
+use crate::node::Kind;
 use crate::plan::{Code, Node, P, SetOp};
 
 /// A lazy set with its operands evaluated.
@@ -34,6 +36,25 @@ type Shared = Vec<(u32, Rc<Built>)>;
 
 /// The answers for the parts of a set that stand in it more than once.
 type Asked = HashMap<(*const Built, Handle), bool>;
+
+type Shapes = HashMap<*const Built, Option<Shape>>;
+type Listed = HashMap<*const Built, Handle>;
+
+/// Whether a filter stands in `set`.
+fn filters(set: &Rc<Built>, known: &mut HashMap<*const Built, bool>) -> bool {
+    if let Some(&found) = known.get(&Rc::as_ptr(set)) {
+        return found;
+    }
+    let found = match &**set {
+        Built::Value(_) | Built::Kept(..) => false,
+        Built::Op(_, a, b) => filters(a, known) || filters(b, known),
+        Built::Filter(..) => true,
+        Built::Functions(_, range) => filters(range, known),
+        Built::Union(sets) => sets.iter().any(|s| filters(s, known)),
+    };
+    known.insert(Rc::as_ptr(set), found);
+    found
+}
 
 impl Machine {
     /// Membership of `x` in the lazy set `set`, as TLC decides it.
@@ -106,18 +127,116 @@ impl Machine {
                 };
                 return self.built(code, value, shared);
             }
-            Some(&Node::BigUnion(sets))
-                if let Some(Node::SetEnum(sets)) = code.nodes.get(sets as usize) =>
-            {
+            Some(&Node::BigUnion(sets)) if let Some(sets) = Self::written_sets(code, sets) => {
                 let mut members = Vec::with_capacity(sets.len());
                 for &s in sets {
                     members.push(self.built(code, s, shared)?);
+                }
+                // TLC sorts the sets in the braces, so it compares them.
+                if members.len() > 1 {
+                    self.sorted(code, &members)?;
                 }
                 Built::Union(members)
             }
             _ => Built::Value(self.eval(code, set)?),
         };
         Ok(Rc::new(built))
+    }
+
+    /// The sets of a `UNION` written as `{S, T}`.
+    pub(super) fn written_sets(code: &Code, sets: P) -> Option<&[P]> {
+        match code.nodes.get(sets as usize) {
+            Some(Node::SetEnum(sets)) => Some(sets),
+            _ => None,
+        }
+    }
+
+    /// Refuses `sets` that TLC could fail to sort, and evaluates the filters in
+    /// them on every element, as listing them for the comparison does.
+    fn sorted(&mut self, code: &Code, sets: &[Rc<Built>]) -> Result<(), Error> {
+        let mut known = Shapes::new();
+        let shapes = sets.iter().map(|s| self.built_shape(code, s, &mut known));
+        compare::guard_shapes(shapes)?;
+        let mut listed = Listed::new();
+        for set in sets {
+            if filters(set, &mut HashMap::new()) {
+                self.listed(code, set, &mut listed)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The shape of a finite set, or `None`.
+    fn built_shape(&self, code: &Code, set: &Rc<Built>, known: &mut Shapes) -> Option<Shape> {
+        if let Some(shape) = known.get(&Rc::as_ptr(set)) {
+            return shape.clone();
+        }
+        let shape = match &**set {
+            Built::Value(value) | Built::Kept(_, value) => compare::set_shape(&self.heap, *value),
+            Built::Op(_, a, b) => self
+                .built_shape(code, a, known)
+                .and_then(|a| a.unify(self.built_shape(code, b, known)?)),
+            // The predicate runs once more on the element tested.
+            Built::Filter(node, _) if code.effects.contains(node) => None,
+            Built::Filter(_, domain) => self.built_shape(code, domain, known),
+            Built::Functions(domain, range) => self
+                .built_shape(code, range, known)
+                .and_then(|range| compare::functions_shape(&self.heap, *domain, range)),
+            Built::Union(sets) => sets.iter().try_fold(Shape::Hole, |all, s| {
+                all.unify(self.built_shape(code, s, known)?)
+            }),
+        };
+        known.insert(Rc::as_ptr(set), shape.clone());
+        shape
+    }
+
+    /// The elements of a set that has a shape, as one value.
+    fn listed(
+        &mut self,
+        code: &Code,
+        set: &Rc<Built>,
+        known: &mut Listed,
+    ) -> Result<Handle, Error> {
+        if let Some(&value) = known.get(&Rc::as_ptr(set)) {
+            return Ok(value);
+        }
+        let value = match &**set {
+            Built::Value(value) | Built::Kept(_, value) => *value,
+            Built::Op(op, a, b) => {
+                let a = self.listed(code, a, known)?;
+                let b = self.listed(code, b, known)?;
+                self.set_bin(*op, a, b)?
+            }
+            Built::Filter(node, domain) => {
+                let Some(Node::Filter { bind, pred, .. }) = code.nodes.get(*node as usize) else {
+                    return Err(Error::internal("a lazy filter without its node"));
+                };
+                let domain = self.listed(code, domain, known)?;
+                let domain = self.work_norm(domain)?;
+                let mut kept = Vec::new();
+                for e in self.work_elements(domain)? {
+                    self.charge(1)?;
+                    if self.filter_pred(code, bind, *pred, e)? {
+                        kept.push(e);
+                    }
+                }
+                self.heap.set_sorted(&kept)
+            }
+            Built::Functions(domain, range) => {
+                let range = self.listed(code, range, known)?;
+                self.heap.symbolic(Kind::FcnSet, 0, &[*domain, range])
+            }
+            Built::Union(sets) => {
+                let mut all = self.heap.set_sorted(&[]);
+                for s in sets {
+                    let s = self.listed(code, s, known)?;
+                    all = self.set_bin(SetOp::Cup, all, s)?;
+                }
+                all
+            }
+        };
+        known.insert(Rc::as_ptr(set), value);
+        Ok(value)
     }
 
     fn member_of_built(

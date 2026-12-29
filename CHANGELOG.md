@@ -6,6 +6,7 @@ are in git history.
 ## Unreleased
 
 - `dive simulate` reports the result of a trace that passes a state where another action of `Next` has an evaluation error, such as `B` steps past `x = 1` with `Next == A \/ B` and `A == x = 1 /\ x' = 1 \div 0`. `dive validate-trace` accepts the trace. The simulation ended with an internal error (exit 4).
+- `dive check --compat=tlc` refuses a membership test in a `UNION` of two or more sets that TLC cannot compare, as in `x \in UNION {0..2, Nat}` or `f \in UNION {[0..1 -> Int], [0..1 -> 0..3]}`. It answered, once with an internal error (exit 4).
 - `dive check --compat=tlc` stops with TLC's error when an operand of a union, intersection or difference has no value and the answer does not depend on it, as in `{1} \in SUBSET (1..2) \cup ({1 \div x} \cup SUBSET (1..2))` with `x = 0`. It reported success, or an internal error (exit 4).
 - A `.cfg` file can list the values of a constant operator, as in `Cost(a) = 1` and `Cost(b) = 2` for `CONSTANT Cost(_)`, in every engine. It was refused. See [the checking guide](docs/user/checking.md#select-a-closed-model-input-in-the-cfg).
 - When a conjunct fails after one whose value TLA+ leaves unspecified, dive reports the unspecified comparison, as TLC does: `x = "a" /\ Head(<<>>) = 1` exits 75. It reported the later failure and exited 255. A contradiction before the failure, as in `y = "b" /\ ~(y = "b") /\ 1 \div 0 = 1`, makes the conjunction `FALSE`. See [D-062](docs/tlc-differences.md#d-062-values-tla-leaves-unspecified).
