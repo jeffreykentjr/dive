@@ -2236,6 +2236,7 @@ It stops with the `unspecified-value` error when TLA+ does not:
 | `TRUE = 1`, `1 = "a"` | TLA+ does not say |
 | `<<1, TRUE>> = <<1, 3>>` | depends on whether `TRUE = 3` |
 | `Cardinality({TRUE, 1})` | 1 if `TRUE = 1`, 2 otherwise |
+| `Cardinality({a, 1})` with the typed model value `a = A_1` | 1 if `A_1 = 1`, 2 otherwise |
 | `{TRUE} \ {1}` | `{}` or `{TRUE}` |
 
 The error names the expression and both outcomes, for example "a set holding

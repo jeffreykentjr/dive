@@ -19,7 +19,8 @@
 //! - identical values are equal;
 //! - booleans, integers and strings each compare by value within their kind;
 //! - an untyped model value is unequal to every other value; a typed one
-//!   outside its type is TLC's error;
+//!   outside its type is TLC's error where the spec compares it, and a silly
+//!   atom where only the size of a set depends on it ([`Kernel::within`]);
 //! - a string is a function on `1..Len`; it is unequal to a function with
 //!   another domain size, and an equal size leaves it open;
 //! - functions are equal iff their domains are equal and they agree at every
@@ -206,6 +207,9 @@ pub(crate) struct Kernel<'h> {
     steps: usize,
     /// The equalities the last [`Consistency::Depends`] names.
     unmet: Vec<(Handle, Handle)>,
+    /// Whether a typed model value outside its type is an atom, not TLC's
+    /// error ([`Self::within`]).
+    typed_atoms: bool,
 }
 
 /// Whether every point of a dense integer domain has an inline handle.
@@ -343,6 +347,7 @@ impl<'h> Kernel<'h> {
             atoms: Vec::new(),
             steps: 0,
             unmet: Vec::new(),
+            typed_atoms: false,
         }
     }
 
@@ -354,6 +359,18 @@ impl<'h> Kernel<'h> {
             atoms,
             steps: 0,
             unmet: Vec::new(),
+            typed_atoms: false,
+        }
+    }
+
+    /// A query about an identification of atoms, or whether two values are
+    /// one element of a set or one point of a domain. The spec compares
+    /// nothing there, so a typed model value against a value outside its type
+    /// is open, at any depth, instead of TLC's error.
+    pub(crate) fn within(heap: &'h Heap) -> Self {
+        Self {
+            typed_atoms: true,
+            ..Self::new(heap)
         }
     }
 
@@ -455,6 +472,7 @@ impl<'h> Kernel<'h> {
         }
         match mv_comparable(heap, a, b) {
             Some(true) => return Ok(Form::F),
+            Some(false) if self.typed_atoms => return Ok(self.atom(a, b)),
             Some(false) => return Err(mv_error(heap, a, b)),
             None => {}
         }
@@ -911,7 +929,7 @@ impl<'h> Kernel<'h> {
                 if direct {
                     continue;
                 }
-                let mut sub = Kernel::new(heap);
+                let mut sub = Kernel::within(heap);
                 let f = sub.eq(nodes[i], nodes[j])?;
                 if sub.atoms.len() > 63 {
                     unknown = true;
@@ -957,7 +975,7 @@ impl<'h> Kernel<'h> {
                 if !joined[find(&mut parent, j)] || self.quick_unequal(e, m) {
                     continue;
                 }
-                let mut sub = Kernel::new(heap);
+                let mut sub = Kernel::within(heap);
                 let f = sub.eq(e, m)?;
                 if sub.atoms.len() > 63
                     || self.under(&f, &sub.atoms, &nodes, &ends, assign, &mut parent) != Ok(true)
@@ -1113,7 +1131,7 @@ impl<'h> Kernel<'h> {
                         continue;
                     }
                     self.step()?;
-                    let mut sub = Kernel::new(heap);
+                    let mut sub = Kernel::within(heap);
                     let f = sub.eq(nodes[i], nodes[j])?;
                     if sub.atoms.len() > 63 {
                         unknown = true;

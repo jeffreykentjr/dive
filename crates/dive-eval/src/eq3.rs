@@ -188,6 +188,19 @@ fn class(v: &Value) -> Class {
     }
 }
 
+/// Whether one of `a` and `b` is a typed model value and the other a value
+/// TLC does not compare it with: neither an untyped model value nor one of
+/// its type.
+fn outside_type(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Model(a), Value::Model(b)) => {
+            matches!((a.mv_type(), b.mv_type()), (Some(a), Some(b)) if a != b)
+        }
+        (Value::Model(m), _) | (_, Value::Model(m)) => m.mv_type().is_some(),
+        _ => false,
+    }
+}
+
 const fn scalar(c: Class) -> bool {
     matches!(c, Class::Bool | Class::Int | Class::Str)
 }
@@ -315,6 +328,9 @@ pub(crate) struct Kernel<'a> {
     poll: Option<Poll<'a>>,
     /// The equalities the last [`Consistency::Depends`] names.
     unmet: Vec<(Value, Value)>,
+    /// Whether a typed model value outside its type is an atom, not TLC's
+    /// error ([`Self::for_set`]).
+    typed_atoms: bool,
 }
 
 impl<'a> Kernel<'a> {
@@ -325,6 +341,7 @@ impl<'a> Kernel<'a> {
             steps: 0,
             poll: None,
             unmet: Vec::new(),
+            typed_atoms: false,
         }
     }
 
@@ -336,6 +353,30 @@ impl<'a> Kernel<'a> {
             steps: 0,
             poll: Some(poll),
             unmet: Vec::new(),
+            typed_atoms: false,
+        }
+    }
+
+    /// A query about whether two values are one element of a set or one point
+    /// of a domain. The spec compares nothing there, so a typed model value
+    /// against a value outside its type is open, at any depth, instead of
+    /// TLC's error.
+    const fn for_set(ctx: Ctx) -> Self {
+        let mut kernel = Self::new(ctx);
+        kernel.typed_atoms = true;
+        kernel
+    }
+
+    /// A query about an identification of this one's atoms, as
+    /// [`Self::for_set`].
+    const fn within(&self) -> Self {
+        Self {
+            ctx: self.ctx,
+            atoms: Vec::new(),
+            steps: 0,
+            poll: self.poll,
+            unmet: Vec::new(),
+            typed_atoms: true,
         }
     }
 
@@ -426,6 +467,9 @@ impl<'a> Kernel<'a> {
         if a == b {
             return Ok(Form::T);
         }
+        if self.typed_atoms && outside_type(a, b) {
+            return Ok(self.atom(a, b));
+        }
         if matches!(a, Value::Model(_)) || matches!(b, Value::Model(_)) {
             // An untyped one differs from every other value, also from a set
             // whose size is open.
@@ -478,9 +522,7 @@ impl<'a> Kernel<'a> {
         if cx == cy && scalar(cx) {
             return true;
         }
-        if let (Value::Model(m), _) | (_, Value::Model(m)) = (x, y)
-            && m.mv_type().is_none()
-        {
+        if (cx == Class::Model || cy == Class::Model) && !outside_type(x, y) {
             return true;
         }
         match (x, y) {
@@ -539,6 +581,17 @@ impl<'a> Kernel<'a> {
         let (lb, hb) = size_bounds(&ys, ub);
         if ha < lb || hb < la {
             return Ok(Form::F);
+        }
+        // A literal that holds an unbuilt one stays unbuilt itself, though its
+        // own elements may all differ. Then its size is the written one, as in
+        // Core, which builds it.
+        if (ua || ub) && xs.len() != ys.len() && !reading_active() {
+            let exact = |v: &[Value], unbuilt: bool| {
+                !unbuilt || matches!(check_identity(v, self.ctx), Ok(None))
+            };
+            if exact(&xs, ua) && exact(&ys, ub) {
+                return Ok(Form::F);
+            }
         }
         let order = self.ctx.order;
         let mut parts = Vec::new();
@@ -751,13 +804,7 @@ impl<'a> Kernel<'a> {
                 {
                     continue;
                 }
-                let mut sub = Kernel {
-                    ctx: self.ctx,
-                    atoms: Vec::new(),
-                    steps: 0,
-                    poll: self.poll,
-                    unmet: Vec::new(),
-                };
+                let mut sub = self.within();
                 let f = sub.eq(&nodes[i], &nodes[j])?;
                 if sub.atoms.len() > 63 {
                     unknown = true;
@@ -802,13 +849,7 @@ impl<'a> Kernel<'a> {
                 if !joined[find(&mut parent, j)] || Self::quick_unequal(&e, &nodes[j]) {
                     continue;
                 }
-                let mut sub = Kernel {
-                    ctx: self.ctx,
-                    atoms: Vec::new(),
-                    steps: 0,
-                    poll: self.poll,
-                    unmet: Vec::new(),
-                };
+                let mut sub = self.within();
                 let f = sub.eq(&e, &nodes[j])?;
                 if sub.atoms.len() > 63
                     || Self::under(&f, &sub.atoms, &nodes, &ends, assign, &mut parent) != Ok(true)
@@ -1005,13 +1046,7 @@ impl<'a> Kernel<'a> {
                         continue;
                     }
                     self.step()?;
-                    let mut sub = Kernel {
-                        ctx: self.ctx,
-                        atoms: Vec::new(),
-                        steps: 0,
-                        poll: self.poll,
-                        unmet: Vec::new(),
-                    };
+                    let mut sub = self.within();
                     let f = sub.eq(&nodes[i], &nodes[j])?;
                     if sub.atoms.len() > 63 {
                         unknown = true;
@@ -1363,6 +1398,7 @@ fn decide_in(ctx: Ctx, st: &mut Reading, a: &Value, b: &Value) -> Result<bool> {
         steps: 0,
         poll: None,
         unmet: Vec::new(),
+        typed_atoms: false,
     };
     let checked = kernel.consistency(base).and_then(|off| {
         let unmet = std::mem::take(&mut kernel.unmet);
@@ -1737,6 +1773,13 @@ pub(crate) fn check_identity(elems: &[Value], ctx: Ctx) -> Result<Option<Vec<Val
         if scalar(c) && rest.iter().all(|v| class(v) == c) {
             return Ok(None);
         }
+        if c == Class::Model
+            && rest
+                .iter()
+                .all(|v| class(v) == c && !outside_type(first, v))
+        {
+            return Ok(None);
+        }
     } else {
         return Ok(None);
     }
@@ -1748,16 +1791,10 @@ pub(crate) fn check_identity(elems: &[Value], ctx: Ctx) -> Result<Option<Vec<Val
     }
     for (i, a) in rest.iter().enumerate() {
         for b in &rest[i + 1..] {
-            // A model value is unequal to every other value; a typed one is
-            // TLC's error only where the spec compares it outside its type,
-            // which building a set does not (TLC builds `{A_x, 1}`).
-            if matches!(a, Value::Model(_)) || matches!(b, Value::Model(_)) {
-                continue;
-            }
             if Kernel::quick_unequal(a, b) {
                 continue;
             }
-            let mut kernel = Kernel::new(ctx);
+            let mut kernel = Kernel::for_set(ctx);
             let form = kernel.eq(a, b)?;
             if form == Form::F {
                 continue;
@@ -1795,14 +1832,14 @@ pub(crate) fn check_identity(elems: &[Value], ctx: Ctx) -> Result<Option<Vec<Val
 /// # Errors
 /// As the kernel's.
 pub(crate) fn reading_key(f: &dive_value::Fcn, arg: &Value, ctx: Ctx) -> Result<Option<Value>> {
-    if !reading_active() || matches!(arg, Value::Model(_)) {
+    if !reading_active() {
         return Ok(None);
     }
     for (k, _) in f.iter() {
-        if matches!(k, Value::Model(_)) || Kernel::quick_unequal(&k, arg) {
+        if Kernel::quick_unequal(&k, arg) {
             continue;
         }
-        let mut kernel = Kernel::new(ctx);
+        let mut kernel = Kernel::for_set(ctx);
         let form = kernel.eq(&k, arg)?;
         if form == Form::F {
             continue;
@@ -1827,14 +1864,10 @@ fn reading_classes(elems: &[Value], ctx: Ctx) -> Result<Option<Vec<Value>>> {
             continue;
         }
         for (j, b) in elems.iter().enumerate().skip(i + 1) {
-            if root[j] != j
-                || matches!(a, Value::Model(_))
-                || matches!(b, Value::Model(_))
-                || Kernel::quick_unequal(a, b)
-            {
+            if root[j] != j || Kernel::quick_unequal(a, b) {
                 continue;
             }
-            let mut kernel = Kernel::new(ctx);
+            let mut kernel = Kernel::for_set(ctx);
             let form = kernel.eq(a, b)?;
             if form == Form::F {
                 continue;

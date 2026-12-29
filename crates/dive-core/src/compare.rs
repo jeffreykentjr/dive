@@ -276,10 +276,10 @@ pub(crate) fn reading_key(heap: &Heap, x: Handle, keys: &[Handle]) -> Result<Opt
     }
     let probe = crate::eq3::Kernel::new(heap);
     for (i, &k) in keys.iter().enumerate() {
-        if probe.quick_unequal(x, k) || x.as_model_id().is_some() || k.as_model_id().is_some() {
+        if probe.quick_unequal(x, k) {
             continue;
         }
-        let mut kernel = crate::eq3::Kernel::new(heap);
+        let mut kernel = crate::eq3::Kernel::within(heap);
         let form = kernel.eq(x, k)?;
         let what = || {
             format!(
@@ -581,8 +581,8 @@ fn show_set(heap: &Heap, elems: &[Handle]) -> String {
 ///
 /// # Errors
 /// `unspecified-value` naming the pair, a named refusal when the kernel
-/// cannot decide or two representations are equal in TLA+, or TLC's error
-/// for a typed model value outside its type.
+/// cannot decide or two representations are equal in TLA+. A typed model
+/// value beside a value outside its type leaves the size open too.
 pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<Option<Vec<Handle>>, Error> {
     if elems.len() < 2 {
         return Ok(None);
@@ -590,6 +590,13 @@ pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<Option<Vec
     let k = elems.partition_point(|e| e.as_model_id().is_some());
     let (mvs, rest) = elems.split_at(k);
     let typed = mvs.iter().any(|&m| mv_type(heap, m).is_some());
+    if typed && rest.is_empty() {
+        let mut kinds = mvs.iter().filter_map(|&m| mv_type(heap, m));
+        let first = kinds.next();
+        if kinds.all(|ty| Some(ty) == first) {
+            return Ok(None);
+        }
+    }
     if !typed {
         // Untyped model values differ from everything; one scalar kind
         // settles every pair by value.
@@ -630,16 +637,10 @@ pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<Option<Vec
     for (i, &a) in elems.iter().enumerate() {
         for &b in &elems[i + 1..] {
             heap.work_poll()?;
-            // A model value is unequal to every other value; a typed one is
-            // TLC's error only where the spec compares it outside its type,
-            // which building a set does not (TLC builds `{A_x, 1}`).
-            if a.as_model_id().is_some() || b.as_model_id().is_some() {
-                continue;
-            }
             if probe.quick_unequal(a, b) {
                 continue;
             }
-            let mut kernel = crate::eq3::Kernel::new(heap);
+            let mut kernel = crate::eq3::Kernel::within(heap);
             let form = kernel.eq(a, b)?;
             let what = || {
                 format!(
@@ -691,14 +692,10 @@ fn reading_classes(heap: &Heap, elems: &[Handle]) -> Result<Option<Vec<Handle>>,
         }
         for (j, &b) in elems.iter().enumerate().skip(i + 1) {
             heap.work_poll()?;
-            if root[j] != j
-                || a.as_model_id().is_some()
-                || b.as_model_id().is_some()
-                || probe.quick_unequal(a, b)
-            {
+            if root[j] != j || probe.quick_unequal(a, b) {
                 continue;
             }
-            let mut kernel = crate::eq3::Kernel::new(heap);
+            let mut kernel = crate::eq3::Kernel::within(heap);
             let form = kernel.eq(a, b)?;
             if form.constant() == Some(false) {
                 continue;

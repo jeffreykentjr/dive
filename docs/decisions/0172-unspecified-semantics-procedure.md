@@ -65,7 +65,9 @@ fact. Nothing else counts.
    - An untyped model value is a fresh atom. It is unequal to every other value
      and is not a member of any set built without it, so `m \in Nat` is FALSE.
    - A typed model value is the user's own type assertion. Comparing it outside
-     its type is TLC's error, at any depth.
+     its type is TLC's error, at any depth. Building a set compares nothing, so
+     beside a value outside its type it leaves the set's identity open, as
+     `TRUE` beside `1` does (rule 1).
    - Overriding a defined operator (`Max <- 4`) transforms the spec. Verdicts
      are about the substituted spec.
 3. One chooser that dive declares (Level 4). It is the only fact dive adds.
