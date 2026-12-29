@@ -239,6 +239,24 @@ fn a_property_undefined_in_a_reached_state_is_refused() {
     }
 }
 
+/// `<>(1 \div x = 1)` has no value on `x = 0`, where `Next` fails too. The
+/// harness accepts exit 13 for this model, since a path search whose bound
+/// ends earlier reports the behavior that stays at `x = 3` (D-076). A search
+/// that reaches `x = 0` gives TLC's error.
+#[test]
+fn a_search_that_reaches_the_error_of_next_reports_it() {
+    let model = "LaterTableauNextError";
+    for strategy in [None, Some(Strategy::Symbolic), Some(Strategy::compiled(1))] {
+        let mut request = request("next-error-temporal", model, model, 5);
+        if let Some(strategy) = strategy {
+            request.strategy = strategy;
+        }
+        let (row, exit) = check(&request);
+        assert_eq!(exit, 255, "{row:?}");
+        assert_eq!(text(&row, "verdict"), "evaluation-error", "{row:?}");
+    }
+}
+
 /// k-induction proves the safety obligations. The temporal property was only
 /// checked within the bound, so the model is not proved.
 #[test]
