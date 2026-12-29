@@ -122,6 +122,18 @@ impl Key {
         matches!(self, Self::Padding(_))
     }
 
+    /// Whether this key is a spare layout code or holds one, as a record does
+    /// whose field was read from a variable.
+    #[must_use]
+    pub(crate) fn holds_padding(&self) -> bool {
+        match self {
+            Self::Padding(_) => true,
+            Self::Tuple(items) | Self::Subset(items) => items.iter().any(Self::holds_padding),
+            Self::Record(fields) => fields.iter().any(|(_, value)| value.holds_padding()),
+            _ => false,
+        }
+    }
+
     /// How many keys this one is made of, itself included, at every level. A
     /// long name or integer counts as several.
     #[must_use]
