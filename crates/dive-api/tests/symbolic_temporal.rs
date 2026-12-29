@@ -1121,3 +1121,103 @@ fn a_captured_primed_name_is_refused_under_compat_tlc() {
         }
     }
 }
+
+/// `UNCHANGED u` leaves `w'` free where an instance binds `u` and `w` to one
+/// variable, so the subscript can change and the action is enabled for ever at
+/// `x = 3`. The engines answered as if it were not. They may refuse; an answer
+/// has to be the true one. The last claim holds: there `w'` is not free.
+#[test]
+fn a_subscript_keeps_a_free_unknown_that_an_instance_merges() {
+    let directory = std::env::temp_dir().join(format!("dive-subscript-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(
+        directory.join("N.tla"),
+        r"---- MODULE N ----
+VARIABLES m, d
+J == INSTANCE A WITH u <- m, w <- m, v <- m, done <- d
+Claim == J!Claim
+====
+",
+    )
+    .unwrap();
+    let violated = ["liveness-violation", "invariant-violation"];
+    let one = "INSTANCE A WITH u <- x, w <- x, v <- x, done <- x >= 2";
+    let nested = "INSTANCE N WITH m <- x, d <- x >= 2";
+    let expression = "INSTANCE A WITH u <- x, w <- 3 - x, v <- x, done <- x >= 2";
+    for (instance, kind, claim, holds) in [
+        (one, "PROPERTY", r"WF_<<w, done>>(Act)", false),
+        (one, "PROPERTY", r"SF_<<w, done>>(Act)", false),
+        (one, "PROPERTY", r"WF_<<w, v>>(Act)", false),
+        (one, "PROPERTY", r"[]<>~ENABLED <<Act>>_<<w, done>>", false),
+        (one, "INVARIANT", r"~ENABLED <<Act>>_<<w, done>>", false),
+        (nested, "PROPERTY", r"WF_<<w, done>>(Act)", false),
+        (expression, "PROPERTY", r"WF_<<w, done>>(Act)", false),
+        (one, "PROPERTY", r"WF_<<w, done>>(Keep)", true),
+    ] {
+        // Only the claim: an unused ENABLED in the module is refused as well.
+        std::fs::write(
+            directory.join("A.tla"),
+            format!(
+                r"---- MODULE A ----
+VARIABLES u, w, v, done
+Act == /\ done
+       /\ done' = TRUE
+       /\ UNCHANGED u
+Keep == /\ done
+        /\ done' = TRUE
+        /\ UNCHANGED <<u, w>>
+Claim == {claim}
+====
+"
+            ),
+        )
+        .unwrap();
+        let module = directory.join("M.tla");
+        std::fs::write(
+            &module,
+            format!(
+                r"---- MODULE M ----
+EXTENDS Integers
+VARIABLES x, y
+I == {instance}
+TypeInvariant == x \in 0..3 /\ y \in 0..2
+Init == x = 0 /\ y = 0
+Next == \/ x = 1 /\ x' = 3 /\ y' = y
+        \/ y < 2 /\ x' = 3 /\ y' = y
+Spec == Init /\ [][Next]_<<x, y>>
+Prop == I!Claim
+====
+"
+            ),
+        )
+        .unwrap();
+        let config = directory.join("M.cfg");
+        std::fs::write(
+            &config,
+            format!(
+                "SPECIFICATION Spec\nINVARIANT TypeInvariant\n{kind} Prop\nCHECK_DEADLOCK FALSE\n"
+            ),
+        )
+        .unwrap();
+        for strategy in [
+            Strategy::Symbolic,
+            Strategy::compiled(1),
+            Strategy::symbolic_path(vec![6], None, PathReceipt::default()),
+        ] {
+            for compat in [false, true] {
+                let mut request =
+                    CheckRequest::new(module.clone(), config.clone(), strategy.clone());
+                request.compat_tlc = compat;
+                let mut rows = Vec::new();
+                symbolic::check(&request, &mut |row| rows.push(row.clone())).unwrap();
+                let row = rows.pop().unwrap();
+                let verdict = row.get("verdict").and_then(Json::as_str).unwrap();
+                assert!(
+                    verdict == "unsupported" || violated.contains(&verdict) != holds,
+                    "{instance} {claim} {strategy:?} compat={compat} {row:?}"
+                );
+            }
+        }
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
