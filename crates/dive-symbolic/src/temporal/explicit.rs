@@ -26,6 +26,7 @@ use crate::packed::cycle::{self, Moves, Obligation, Search, Word};
 use crate::packed::graph::{Graph, Reached, Room, longest};
 use crate::packed::lower::Lowering;
 use crate::packed::program::{Action, Dag, Edge as Root};
+use crate::packed::word::Packed;
 use crate::property::infer;
 use crate::report::{Ending, Row};
 use crate::witness::Trace;
@@ -46,12 +47,12 @@ const WORD_LIMIT: u64 = 1_000_000;
 const DOMAIN_NODES: usize = 100_000;
 
 /// The graph of a closed packed search, for its temporal properties.
-pub struct Explicit<'a> {
-    program: &'a CheckedProgram,
-    graph: Graph,
+pub struct Explicit<'a, W = u64> {
+    program: &'a CheckedProgram<W>,
+    graph: Graph<W>,
     initial: Vec<u32>,
     effects: Vec<(Bdd, Effect)>,
-    actions: Vec<Action>,
+    actions: Vec<Action<W>>,
     room: Room,
 }
 
@@ -61,7 +62,7 @@ struct Domain {
     edges: Vec<Edge>,
 }
 
-impl<'a> Explicit<'a> {
+impl<'a, W: Packed> Explicit<'a, W> {
     /// The graph of the states `reached` by a search of `program`, the
     /// lowering of `cx`. Its tables take at most `bytes`.
     ///
@@ -86,8 +87,8 @@ impl<'a> Explicit<'a> {
     /// ```
     pub fn new(
         cx: &mut Cx<'_>,
-        program: &'a CheckedProgram,
-        reached: Reached,
+        program: &'a CheckedProgram<W>,
+        reached: Reached<W>,
         bytes: u64,
     ) -> Result<Self, Error> {
         require(
@@ -137,7 +138,7 @@ impl<'a> Explicit<'a> {
         }
         let near = self.near(cx)?;
         let mut exact = None;
-        let mut shortest: Option<(&Property, Vec<u64>)> = None;
+        let mut shortest: Option<(&Property, Vec<W>)> = None;
         let mut obligations = Vec::with_capacity(properties.len());
         for property in properties {
             let Refuted::At(ends) = &property.refuted else {
@@ -215,7 +216,7 @@ impl<'a> Explicit<'a> {
         cx: &Cx<'_>,
         property: &Property,
         obligation: &Obligation,
-        find: impl FnOnce(&Search<'_>, &mut Room) -> Result<Option<T>, Error>,
+        find: impl FnOnce(&Search<'_, W>, &mut Room) -> Result<Option<T>, Error>,
     ) -> Result<Option<T>, Error> {
         let moves = Moves::new(self.program.program(), &self.actions);
         let violated = format!("property {}", property.name);
@@ -311,7 +312,7 @@ impl<'a> Explicit<'a> {
         })
     }
 
-    fn trace(&self, cx: &mut Cx<'_>, rows: &[u64], ending: Ending) -> Result<Trace, Error> {
+    fn trace(&self, cx: &mut Cx<'_>, rows: &[W], ending: Ending) -> Result<Trace, Error> {
         let states = rows
             .iter()
             .map(|&row| self.program.decode(cx, row))
@@ -328,7 +329,7 @@ impl<'a> Explicit<'a> {
         cx: &mut Cx<'_>,
         property: &Property,
         row: &mut Row,
-        word: &Word,
+        word: &Word<W>,
     ) -> Result<Trace, Error> {
         let ending = cycle_ending(&Lasso {
             property: property.name.clone(),
@@ -346,7 +347,7 @@ impl<'a> Explicit<'a> {
         cx: &mut Cx<'_>,
         property: &Property,
         row: &mut Row,
-        rows: &[u64],
+        rows: &[W],
     ) -> Result<Trace, Error> {
         let ending = Ending::BadPrefix {
             name: property.name.clone(),
@@ -379,13 +380,13 @@ impl<'a> Explicit<'a> {
         // The state the symbolic search takes.
         let bits: Vec<Bit> = cx.model.variables().collect();
         let point = cx.manager.pick(&initial, &bits)?.ok_or_else(missing)?;
-        let mut state = 0_u64;
-        for (position, bit) in program.bits.iter().enumerate() {
+        let mut state = W::default();
+        for (position, bit) in (0_u32..).zip(&program.bits) {
             if bits.iter().zip(&point).any(|(at, set)| at == bit && *set) {
-                state |= 1 << position;
+                state |= W::bit(position);
             }
         }
-        let mut seen: HashSet<u64> = program
+        let mut seen: HashSet<W> = program
             .initials
             .iter()
             .copied()
@@ -409,7 +410,7 @@ impl<'a> Explicit<'a> {
 }
 
 /// The set of `rows`, which agree above the lowest `free` positions.
-fn union(cx: &mut Cx<'_>, bits: &[Bit], free: usize, rows: &[u64]) -> Result<Bdd, Error> {
+fn union<W: Packed>(cx: &mut Cx<'_>, bits: &[Bit], free: usize, rows: &[W]) -> Result<Bdd, Error> {
     if rows.is_empty() {
         return Ok(cx.manager.constant(false));
     }
@@ -417,7 +418,8 @@ fn union(cx: &mut Cx<'_>, bits: &[Bit], free: usize, rows: &[u64]) -> Result<Bdd
         return Ok(cx.manager.constant(true));
     };
     // The numbers of the graph ascend with their rows.
-    let split = rows.partition_point(|row| row >> position & 1 == 0);
+    let at = u32::try_from(position).map_err(|_| Error::Bug("a packed position".to_owned()))?;
+    let split = rows.partition_point(|row| !row.has(at));
     let (low, high) = rows.split_at(split);
     let low = union(cx, bits, position, low)?;
     let high = union(cx, bits, position, high)?;

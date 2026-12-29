@@ -1232,8 +1232,9 @@ dive check MCKVS.tla --config MCKVSSafetyMedium.cfg --strategy compiled \
 
 `--strategy compiled` lowers the finite layout to a packed program and
 searches it breadth first over a membership bitset, with `--workers` from 1 to
-8 (default 1). It accepts layouts up to 63 bits. Up to 32 bits the bitset is
-indexed by the state. From 33 bits, a model with proved index symmetry over two
+8 (default 1). It accepts layouts up to 512 bits, in rows of 64, 128 or
+512 bits. Up to 32 bits the bitset is
+indexed by the state. From 33 to 63 bits, a model with proved index symmetry over two
 to six interchangeable lanes indexes it by the orbit; any other keeps the
 states it reaches in a hash set, which shares the bitset's half of
 `--max-memory` and stops with `compiled state bitset exceeds available memory`
@@ -1889,7 +1890,7 @@ the search up to that depth to rebuild the trace.
 | Inferred layout growth | 256 alternatives per field; more share the budget below |
 | Inferred layout trials | 8 for property proofs, 256 for inferred search (compiled can start a second series), and the longest path or induction bound plus 2 (minimum 8, maximum 16,384) for paths |
 | Finite induction API | 100,000 distinct candidate states, 100,000 distinct boundary states and 5,000,000 generated states including initial states |
-| Compiled layouts | 63 state bits |
+| Compiled layouts | 512 state bits, or 63 when `SYMMETRY` sorts the fields of its members |
 | Compiled programs | 1,048,576 decision nodes, 16,384 guarded updates |
 | Compiled temporal checks | 2^32 pairs of a state and a tableau node, 1,048,576 decision nodes per property |
 | Counterexample of a compiled check | the states that fit in half of `--max-memory`, at about 2 KiB each and 1 KiB more per field of the layout; at most 1,000,000 for a temporal property |

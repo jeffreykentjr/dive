@@ -14,6 +14,10 @@ use dive_ir::{ExprId, Ir};
 use dive_symbolic::bdd::{Bit, Manager};
 use dive_symbolic::input::{InputFormat, NamedExpr, SymbolicInput};
 use dive_symbolic::model::{Bound, Cx, Model};
+use dive_symbolic::packed::checked::CheckedProgram;
+use dive_symbolic::packed::lower::CHECKED_NODE_LIMIT;
+use dive_symbolic::packed::search::{BITSET_EXHAUSTED, Outcome as Found};
+use dive_symbolic::packed::word::{Packed, Wide};
 use dive_symbolic::property::infer;
 use dive_symbolic::property::model::{self, Property};
 use dive_symbolic::pyrepr::{self, Key};
@@ -352,26 +356,72 @@ fn nonground_values_are_refused() -> Outcome<()> {
 /// packed search refuses one that is too wide before it reads `Next`.
 #[test]
 fn a_packed_layout_is_sized_before_the_actions_are_bound() -> Outcome<()> {
-    let refusal = |fields: usize| -> Outcome<String> {
+    let refusal = |fields: usize, reached: bool| -> Outcome<String> {
         let input = document(&format!(
             "---- MODULE Wide ----\nEXTENDS Naturals\nVARIABLE f\n\
              Init == f = [i \\in 1..{fields} |-> FALSE]\n\
              Next == \\E n \\in Nat : f' = [f EXCEPT ![1] = n > 1]\n\
              Safe == ~f[1]\n====\n"
         ))?;
-        let answer =
-            dive_symbolic::over_packed_layouts(&input, &Limits::default(), |cx| Ok(cx.model.width));
+        let limits = Limits::default();
+        let answer = if reached {
+            dive_symbolic::over_reached_packed_layouts(&input, &limits, |cx| Ok(cx.model.width))
+        } else {
+            dive_symbolic::over_packed_layouts(&input, &limits, |cx| Ok(cx.model.width))
+        };
         match answer.map_err(|unanswered| unanswered.error) {
             Err(Error::Refusal(reason)) => Ok(reason),
             other => Err(format!("{other:?}")),
         }
     };
-    assert_eq!(
-        refusal(64)?,
-        "finite layout exceeds 63 state bits at f (64 bits so far)"
-    );
-    // A layout that fits is refused for what `Next` does.
-    let fits = refusal(63)?;
-    assert!(!fits.contains("finite layout"), "{fits}");
+    for (reached, most) in [(false, 63), (true, 512)] {
+        let over = most + 1;
+        assert_eq!(
+            refusal(over, reached)?,
+            format!("finite layout exceeds {most} state bits at f ({over} bits so far)")
+        );
+        // A layout that fits is refused for what `Next` does.
+        let fits = refusal(most, reached)?;
+        assert!(!fits.contains("finite layout"), "{fits}");
+    }
+    Ok(())
+}
+
+/// A search over any word stops at the caller's row limit, before it keeps
+/// one more row.
+#[test]
+fn a_wide_search_stops_at_its_row_limit() -> Outcome<()> {
+    fn search<W: Packed>(fields: usize, rows: u64) -> Outcome<Result<Found, Error>> {
+        let input = document(&format!(
+            "---- MODULE Wide ----\nEXTENDS Naturals\nVARIABLE f\n\
+             Init == f = [i \\in 1..{fields} |-> FALSE]\n\
+             Next == \\E n \\in {fields} - 7..{fields} : f' = [f EXCEPT ![n] = ~@]\n\
+             Safe == ~f[1]\n====\n"
+        ))?;
+        let limits = Limits::default();
+        let answer = dive_symbolic::over_reached_packed_layouts(&input, &limits, |cx| {
+            CheckedProgram::<W>::lower_within(cx, CHECKED_NODE_LIMIT)?.search_growing(cx, 1, rows)
+        });
+        Ok(answer
+            .map(|(found, _)| found)
+            .map_err(|unanswered| unanswered.error))
+    }
+    for (short, enough) in [
+        (search::<u64>(60, 255)?, search::<u64>(60, 256)?),
+        (search::<u128>(128, 255)?, search::<u128>(128, 256)?),
+        (search::<Wide>(512, 255)?, search::<Wide>(512, 256)?),
+    ] {
+        match short {
+            Err(error @ Error::Stopped(_)) => assert_eq!(error.to_string(), BITSET_EXHAUSTED),
+            other => return Err(format!("{other:?}")),
+        }
+        let Ok(Found::Success(counts)) = enough else {
+            return Err(format!("{enough:?}"));
+        };
+        assert_eq!(
+            (counts.distinct, counts.generated, counts.depth),
+            (256, 1 + 256 * 8, 9)
+        );
+    }
     Ok(())
 }

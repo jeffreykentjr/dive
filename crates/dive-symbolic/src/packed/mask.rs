@@ -1,36 +1,37 @@
 //! Short guards on actions that only set or clear bits.
 use super::lower::CHECKED_ACTION_LIMIT;
 use super::program::{Action, Edge};
+use super::word::Packed;
 
 /// A conjunction of literals, optionally excluding a second pattern.
 /// For instance, busy and a status different from 3 needs two masked
 /// comparisons regardless of the positions occupied by the status.
 #[derive(Clone, Copy, Default)]
-struct Guard {
-    required: u64,
-    value: u64,
-    excluded: u64,
-    except: u64,
+struct Guard<W> {
+    required: W,
+    value: W,
+    excluded: W,
+    except: W,
 }
 
-impl Guard {
-    fn accepts(self, row: u64) -> bool {
+impl<W: Packed> Guard<W> {
+    fn accepts(self, row: W) -> bool {
         row & self.required == self.value
-            && (self.excluded == 0 || row & self.excluded != self.except)
+            && (self.excluded == W::default() || row & self.excluded != self.except)
     }
 
     /// A path of decisions, with one constant branch at every step.
     /// A mismatch first rejects the row. Once a mismatch accepts it,
     /// all further mismatches must accept too, and reaching the end
     /// must reject it. Honor complemented edges along the entire path.
-    fn read(action: &Action) -> Option<Self> {
+    fn read(action: &Action<W>) -> Option<Self> {
         let mut guard = Self::default();
         let mut edge = action.guard;
         let mut flip = false;
         while let Edge::Node { index, negated } = edge {
             let node = action.dag.nodes.get(usize::try_from(index).ok()?)?;
-            let bit = 1_u64.checked_shl(node.position)?;
-            if (guard.required | guard.excluded) & bit != 0 {
+            let bit = W::bit(node.position);
+            if bit == W::default() || (guard.required | guard.excluded) & bit != W::default() {
                 return None;
             }
             flip ^= negated;
@@ -41,7 +42,7 @@ impl Guard {
                     if low == high {
                         return None;
                     }
-                    let accept = guard.excluded != 0;
+                    let accept = guard.excluded != W::default();
                     (None, low ^ flip == accept, accept)
                 }
                 (Edge::Const(low), next) => (Some(next), true, low ^ flip),
@@ -53,7 +54,7 @@ impl Guard {
                 if matches_high {
                     guard.except |= bit;
                 }
-            } else if guard.excluded == 0 {
+            } else if guard.excluded == W::default() {
                 guard.required |= bit;
                 if matches_high {
                     guard.value |= bit;
@@ -71,14 +72,14 @@ impl Guard {
 }
 
 /// The original action or an equivalent masked assignment.
-pub(super) struct Step<'a> {
-    guard: Option<Guard>,
-    action: &'a Action,
+pub(super) struct Step<'a, W> {
+    guard: Option<Guard<W>>,
+    action: &'a Action<W>,
     pub(super) weight: u64,
 }
 
-impl Step<'_> {
-    pub(super) fn successor(&self, row: u64, word: u32) -> Option<u64> {
+impl<W: Packed> Step<'_, W> {
+    pub(super) fn successor(&self, row: W, word: u32) -> Option<W> {
         match self.guard {
             Some(guard) => guard
                 .accepts(row)
@@ -90,7 +91,10 @@ impl Step<'_> {
 
 /// At most one entry per lowered action. A caller can also construct a
 /// larger program directly, which keeps the ordinary diagram walk.
-pub(super) fn prepare<'a>(actions: &'a [Action], weights: &[u64]) -> Vec<Step<'a>> {
+pub(super) fn prepare<'a, W: Packed>(
+    actions: &'a [Action<W>],
+    weights: &[u64],
+) -> Vec<Step<'a, W>> {
     let mut steps = Vec::new();
     if actions.len() as u64 > CHECKED_ACTION_LIMIT
         || steps.try_reserve_exact(actions.len()).is_err()

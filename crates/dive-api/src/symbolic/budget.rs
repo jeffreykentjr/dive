@@ -105,10 +105,13 @@ impl Watch {
     }
 
     /// The most rows a sparse packed membership set may hold: half of
-    /// `--max-memory`, the dense bitset's share, at [`SPARSE_ROW_BYTES`] a row.
-    pub(super) fn sparse_rows(&self) -> u64 {
-        self.max_memory
-            .map_or(u64::MAX, |budget| budget / 2 / SPARSE_ROW_BYTES)
+    /// `--max-memory`, the dense bitset's share, at [`SPARSE_ROW_WORDS`] times
+    /// the `bytes` of a row each.
+    pub(super) fn sparse_rows(&self, bytes: usize) -> u64 {
+        let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+        self.max_memory.map_or(u64::MAX, |budget| {
+            budget / 2 / SPARSE_ROW_WORDS.saturating_mul(bytes).max(1)
+        })
     }
 
     /// The bytes the tables of a packed temporal search may take: what a
@@ -139,9 +142,9 @@ impl Watch {
     }
 }
 
-/// The bytes one reached row costs a sparse packed search: the hash set entry
-/// while the set doubles, and the row in its layer.
-const SPARSE_ROW_BYTES: u64 = 32;
+/// The rows' worth of memory one reached row costs a sparse packed search: the
+/// hash set entry while the set doubles, and the row in its layer.
+const SPARSE_ROW_WORDS: u64 = 4;
 
 /// The engine limits of `budget`. The deadline starts now.
 ///
@@ -607,6 +610,9 @@ mod tests {
             refused.as_deref(),
             Some("compiled state bitset exceeds available memory")
         );
+        // Half of the budget holds four copies of each row.
+        assert_eq!(watch.sparse_rows(8), (24 << 20) / 32);
+        assert_eq!(watch.sparse_rows(64), (24 << 20) / 256);
 
         let large = Budget {
             max_memory: Some(64 << 30),

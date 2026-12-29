@@ -28,6 +28,7 @@ use super::graph::{Graph, Room, fits, too_long};
 use super::mask::{self, Step};
 use super::program::{Action, Dag, Edge, Program};
 use super::search::{CHUNK, out_of_memory};
+use super::word::Packed;
 use crate::error::Error;
 use crate::limits::Limits;
 
@@ -66,14 +67,14 @@ pub(crate) struct Obligation {
 }
 
 /// The program's distinct moves.
-pub(crate) struct Moves<'a> {
-    program: &'a Program,
-    actions: &'a [Action],
-    steps: Vec<Step<'a>>,
+pub(crate) struct Moves<'a, W = u64> {
+    program: &'a Program<W>,
+    actions: &'a [Action<W>],
+    steps: Vec<Step<'a, W>>,
 }
 
-impl<'a> Moves<'a> {
-    pub(crate) fn new(program: &'a Program, actions: &'a [Action]) -> Self {
+impl<'a, W: Packed> Moves<'a, W> {
+    pub(crate) fn new(program: &'a Program<W>, actions: &'a [Action<W>]) -> Self {
         Self {
             program,
             actions,
@@ -82,7 +83,7 @@ impl<'a> Moves<'a> {
     }
 
     /// The state move `at` takes `row` to, when there is one in the graph.
-    fn take(&self, at: usize, row: u64) -> Option<u64> {
+    fn take(&self, at: usize, row: W) -> Option<W> {
         let word = self.program.word;
         let next = match self.steps.get(at) {
             Some(step) => step.successor(row, word),
@@ -102,8 +103,8 @@ impl<'a> Moves<'a> {
 
 /// A behavior: a prefix, then a cycle back to the row at `back_to`.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Word {
-    pub(crate) rows: Vec<u64>,
+pub(crate) struct Word<W = u64> {
+    pub(crate) rows: Vec<W>,
     pub(crate) back_to: usize,
     pub(crate) stuttering: bool,
 }
@@ -161,8 +162,8 @@ impl Found {
 }
 
 /// One vertex of the depth-first path.
-struct Frame {
-    row: u64,
+struct Frame<W> {
+    row: W,
     vertex: u32,
     /// The move being followed.
     at: u32,
@@ -174,8 +175,8 @@ struct Frame {
 
 /// A decomposition in progress.
 #[derive(Default)]
-struct Decomposition {
-    path: Vec<Frame>,
+struct Decomposition<W> {
+    path: Vec<Frame<W>>,
     /// Vertices left whose component is still open. The last component
     /// returned is the part from `open`.
     stack: Vec<u32>,
@@ -206,16 +207,16 @@ impl Bits {
 }
 
 /// The end of a walk: its last edge.
-struct Last {
+struct Last<W> {
     node: usize,
-    row: u64,
+    row: W,
     at: usize,
 }
 
 /// A walk's vertices and, unless its first vertex ends it, its last edge.
-struct Walk {
+struct Walk<W> {
     vertices: Vec<u32>,
-    last: Option<Last>,
+    last: Option<Last<W>>,
 }
 
 /// What a fair cycle still has to meet.
@@ -227,9 +228,9 @@ enum Goal {
 }
 
 /// The search of one property.
-pub(crate) struct Search<'a> {
-    pub(crate) graph: &'a Graph,
-    pub(crate) moves: &'a Moves<'a>,
+pub(crate) struct Search<'a, W = u64> {
+    pub(crate) graph: &'a Graph<W>,
+    pub(crate) moves: &'a Moves<'a, W>,
     pub(crate) initial: &'a [u32],
     pub(crate) obligation: &'a Obligation,
     pub(crate) limits: &'a Limits,
@@ -241,15 +242,15 @@ pub(crate) struct Search<'a> {
 }
 
 /// The product with one component of the tableau.
-struct Product<'a> {
-    search: &'a Search<'a>,
+struct Product<'a, W> {
+    search: &'a Search<'a, W>,
     component: &'a Component,
     nodes: u32,
 }
 
-impl Search<'_> {
+impl<W: Packed> Search<'_, W> {
     /// A behavior that violates the property, if the graph has one.
-    pub(crate) fn violation(&self, room: &mut Room) -> Result<Option<Word>, Error> {
+    pub(crate) fn violation(&self, room: &mut Room) -> Result<Option<Word<W>>, Error> {
         for component in &self.obligation.components {
             let product = self.product(component)?;
             let mut marks = room.filled(self.graph.product(product.nodes)?, NEW)?;
@@ -278,15 +279,15 @@ impl Search<'_> {
         &self,
         ends: &[Vec<usize>],
         room: &mut Room,
-    ) -> Result<Option<Vec<u64>>, Error> {
-        let mut shortest: Option<Vec<u64>> = None;
+    ) -> Result<Option<Vec<W>>, Error> {
+        let mut shortest: Option<Vec<W>> = None;
         for (component, ends) in self.obligation.components.iter().zip(ends) {
             if ends.is_empty() {
                 continue;
             }
             let product = self.product(component)?;
             let mut marks = room.filled(self.graph.product(product.nodes)?, NEW)?;
-            let ends_at = |vertex: u32, row: u64| {
+            let ends_at = |vertex: u32, row: W| {
                 let node = product.node(vertex);
                 ends.contains(&node) && self.holds(component.nodes[node].holds, row)
             };
@@ -314,7 +315,7 @@ impl Search<'_> {
         Ok(shortest)
     }
 
-    fn product<'a>(&'a self, component: &'a Component) -> Result<Product<'a>, Error> {
+    fn product<'a>(&'a self, component: &'a Component) -> Result<Product<'a, W>, Error> {
         let nodes = u16::try_from(component.nodes.len())
             .map_err(|_| Error::refusal("a temporal tableau of more than 65535 nodes"))?;
         Ok(Product {
@@ -324,7 +325,7 @@ impl Search<'_> {
         })
     }
 
-    fn holds(&self, predicate: Edge, row: u64) -> bool {
+    fn holds(&self, predicate: Edge, row: W) -> bool {
         self.obligation.dag.holds(predicate, row)
     }
 
@@ -339,16 +340,16 @@ impl Search<'_> {
     }
 }
 
-impl Product<'_> {
+impl<W: Packed> Product<'_, W> {
     fn node(&self, vertex: u32) -> usize {
         (vertex % self.nodes) as usize
     }
 
-    fn row(&self, vertex: u32) -> Result<u64, Error> {
+    fn row(&self, vertex: u32) -> Result<W, Error> {
         self.search.graph.row(vertex / self.nodes)
     }
 
-    fn rows(&self, vertices: &[u32]) -> Result<Vec<u64>, Error> {
+    fn rows(&self, vertices: &[u32]) -> Result<Vec<W>, Error> {
         vertices.iter().map(|&vertex| self.row(vertex)).collect()
     }
 
@@ -367,7 +368,7 @@ impl Product<'_> {
 
     /// Where move `at` takes `row` from `node`, unless a literal or
     /// `allowed` excludes the edge. The node's state literals hold.
-    fn take(&self, node: usize, at: usize, row: u64, allowed: Allowed<'_>) -> Option<u64> {
+    fn take(&self, node: usize, at: usize, row: W, allowed: Allowed<'_>) -> Option<W> {
         let search = self.search;
         let next = search.moves.take(at, row)?;
         let obligation = search.obligation;
@@ -387,9 +388,9 @@ impl Product<'_> {
     fn edges(
         &self,
         vertex: u32,
-        row: u64,
+        row: W,
         allowed: Allowed<'_>,
-        mut visit: impl FnMut(usize, u64) -> Result<bool, Error>,
+        mut visit: impl FnMut(usize, W) -> Result<bool, Error>,
     ) -> Result<(), Error> {
         let node = self.node(vertex);
         if !self.search.holds(self.component.nodes[node].holds, row) {
@@ -528,7 +529,7 @@ impl Product<'_> {
     /// [`INSIDE`] until the next call.
     fn next(
         &self,
-        run: &mut Decomposition,
+        run: &mut Decomposition<W>,
         starts: &mut dyn Iterator<Item = u32>,
         allowed: Allowed<'_>,
         marks: &mut [u32],
@@ -591,9 +592,9 @@ impl Product<'_> {
 
     fn enter(
         &self,
-        run: &mut Decomposition,
+        run: &mut Decomposition<W>,
         vertex: u32,
-        row: u64,
+        row: W,
         marks: &mut [u32],
         room: &mut Room,
     ) -> Result<(), Error> {
@@ -620,7 +621,7 @@ impl Product<'_> {
     }
 
     /// The next vertex an edge of `frame` leads to.
-    fn advance(&self, frame: &mut Frame, allowed: Allowed<'_>) -> Result<Option<u32>, Error> {
+    fn advance(&self, frame: &mut Frame<W>, allowed: Allowed<'_>) -> Result<Option<u32>, Error> {
         let node = self.node(frame.vertex);
         let followers = &self.component.nodes[node].successors;
         loop {
@@ -645,7 +646,7 @@ impl Product<'_> {
     }
 
     /// The row of the vertex [`Self::advance`] just returned.
-    fn row_after(&self, frame: &Frame) -> Result<u64, Error> {
+    fn row_after(&self, frame: &Frame<W>) -> Result<W, Error> {
         self.search
             .moves
             .take(frame.at as usize, frame.row)
@@ -654,13 +655,7 @@ impl Product<'_> {
 
     /// Whether some follower of `node` in the state `next` is a member.
     /// `alone` is the row of a component of one vertex.
-    fn stays(
-        &self,
-        node: usize,
-        next: u64,
-        alone: Option<u64>,
-        marks: &[u32],
-    ) -> Result<bool, Error> {
+    fn stays(&self, node: usize, next: W, alone: Option<W>, marks: &[u32]) -> Result<bool, Error> {
         let followers = &self.component.nodes[node].successors;
         if let Some(row) = alone {
             return Ok(next == row && followers.iter().any(|&f| usize::from(f) == node));
@@ -739,7 +734,7 @@ impl Product<'_> {
         goal: Goal,
         fairness: Option<&Fairness>,
         node: usize,
-        row: u64,
+        row: W,
         at: usize,
     ) -> bool {
         let search = self.search;
@@ -765,11 +760,11 @@ impl Product<'_> {
         from: &[u32],
         allowed: Allowed<'_>,
         within: Option<&Bits>,
-        starts: &dyn Fn(u32, u64) -> bool,
-        ends: &dyn Fn(&Last, u32, u64) -> bool,
+        starts: &dyn Fn(u32, W) -> bool,
+        ends: &dyn Fn(&Last<W>, u32, W) -> bool,
         marks: &mut [u32],
         room: &mut Room,
-    ) -> Result<Option<Walk>, Error> {
+    ) -> Result<Option<Walk<W>>, Error> {
         let mut queue = Vec::new();
         let mut found = None;
         for &vertex in from {
@@ -835,7 +830,7 @@ impl Product<'_> {
     }
 
     /// Whether stuttering forever at `vertex` is fair.
-    fn rests(&self, fairness: &Fairness, vertex: u32, row: u64) -> bool {
+    fn rests(&self, fairness: &Fairness, vertex: u32, row: W) -> bool {
         let node = self.node(vertex);
         let still = self.search.moves.len() - 1;
         let allowed = Allowed {
@@ -871,13 +866,13 @@ impl Product<'_> {
         found: &Found,
         marks: &mut [u32],
         room: &mut Room,
-    ) -> Result<Word, Error> {
+    ) -> Result<Word<W>, Error> {
         let missing = || Error::Bug("a fair component without its cycle".to_owned());
         let mut inside = Bits::new(marks.len(), room)?;
         for &member in &found.members {
             inside.add(member);
         }
-        let ends = |vertex: u32, row: u64| inside.has(vertex) || self.rests(fairness, vertex, row);
+        let ends = |vertex: u32, row: W| inside.has(vertex) || self.rests(fairness, vertex, row);
         let prefix = self
             .walk(
                 &self.roots(),

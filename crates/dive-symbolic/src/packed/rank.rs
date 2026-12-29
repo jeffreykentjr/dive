@@ -11,6 +11,7 @@
 //! and `identity` of `packed_worker.rs.in`.
 
 use super::program::{INVALID, Program, Ranks};
+use super::word::Packed;
 use crate::error::Error;
 
 /// The canonical row of `row`'s orbit and its index in the membership
@@ -21,7 +22,7 @@ use crate::error::Error;
 /// use dive_symbolic::packed::program::Program;
 /// use dive_symbolic::packed::rank::identity;
 ///
-/// let program = Program {
+/// let program: Program = Program {
 ///     bits: Vec::new(),
 ///     word: 32,
 ///     fixed: 1,
@@ -40,22 +41,27 @@ use crate::error::Error;
 /// assert_eq!(identity(&program, 0b10_01_1), Some((0b10_01_1, 0b10_01_1)));
 /// assert_eq!(identity(&program, 0b01_10_1), Some((0b10_01_1, 0b10_01_1)));
 /// ```
+/// A program with several lanes has a row of at most 64 bits.
 #[must_use]
-pub fn identity(program: &Program, row: u64) -> Option<(u64, u64)> {
-    match program.roles {
-        0 | 1 => Some((row, row)),
-        2 => ordered::<2>(program, row),
-        3 => ordered::<3>(program, row),
-        4 => ordered::<4>(program, row),
-        5 => ordered::<5>(program, row),
-        6 => ordered::<6>(program, row),
-        _ => None,
+pub fn identity<W: Packed>(program: &Program<W>, row: W) -> Option<(W, W)> {
+    if program.roles <= 1 {
+        return Some((row, row));
     }
+    let row = row.low();
+    let (key, rank) = match program.roles {
+        2 => ordered::<2, W>(program, row),
+        3 => ordered::<3, W>(program, row),
+        4 => ordered::<4, W>(program, row),
+        5 => ordered::<5, W>(program, row),
+        6 => ordered::<6, W>(program, row),
+        _ => None,
+    }?;
+    Some((W::from_low(key), W::from_low(rank)))
 }
 
 /// Specialize the sort and both bit shuffles to the number of lanes.
 /// In particular a pair only needs a single comparison.
-fn ordered<const N: usize>(program: &Program, row: u64) -> Option<(u64, u64)> {
+fn ordered<const N: usize, W>(program: &Program<W>, row: u64) -> Option<(u64, u64)> {
     let lane_mask = low_mask(program.lane);
     let mut lanes = [0_u64; N];
     for (index, lane) in lanes.iter_mut().enumerate() {
@@ -93,7 +99,7 @@ pub const RANK_MISSING: &str =
     "compiled orbit rank is missing for a state satisfying all invariants";
 
 /// The position of lane `index`.
-fn lane_shift(program: &Program, index: usize) -> Option<u32> {
+fn lane_shift<W>(program: &Program<W>, index: usize) -> Option<u32> {
     let index = u32::try_from(index).ok()?;
     program.fixed.checked_add(program.lane.checked_mul(index)?)
 }

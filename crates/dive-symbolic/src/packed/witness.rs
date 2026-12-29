@@ -14,6 +14,7 @@ use super::checked::Checks;
 use super::permutation;
 use super::program::{Action, Program};
 use super::search::{Seen, out_of_memory, push, rank_missing};
+use super::word::Packed;
 use crate::error::Error;
 use crate::limits::Limits;
 
@@ -39,14 +40,14 @@ pub enum Target {
 
 /// The first path of `depth` rows to a finding of the kind `target`, and the
 /// position of the property it breaks.
-pub(super) fn find(
-    program: &Program,
-    checks: &Checks,
+pub(super) fn find<W: Packed>(
+    program: &Program<W>,
+    checks: &Checks<W>,
     depth: usize,
     target: Target,
     limits: &Limits,
-) -> Result<(Vec<u64>, usize), Error> {
-    let shows = |row: u64| match target {
+) -> Result<(Vec<W>, usize), Error> {
+    let shows = |row: W| match target {
         Target::Invariant => program.failed_property(row),
         Target::Initial => checks
             .initial
@@ -61,13 +62,13 @@ pub(super) fn find(
             (program.admits(row) && !enabled).then_some(0)
         }
     };
-    let breaks = |row: u64| {
+    let breaks = |row: W| {
         checks.breaking.iter().find_map(|(property, action)| {
             let next = action.successor(row, program.word)?;
             Some((next, *property))
         })
     };
-    let step: Option<&Breaks<'_>> = (target == Target::Step).then_some(&breaks);
+    let step: Option<&Breaks<'_, W>> = (target == Target::Step).then_some(&breaks);
     // An invariant is checked on a row that only a rejected step reaches. A
     // deadlock is not: the search does not expand that row.
     let past = target == Target::Invariant;
@@ -75,7 +76,11 @@ pub(super) fn find(
 }
 
 /// The successors of `row` by the steps an `ACTION_CONSTRAINT` rejects.
-fn rejected(program: &Program, checks: &Checks, row: u64) -> impl Iterator<Item = u64> {
+fn rejected<W: Packed>(
+    program: &Program<W>,
+    checks: &Checks<W>,
+    row: W,
+) -> impl Iterator<Item = W> {
     let word = program.word;
     checks
         .excluded
@@ -85,7 +90,7 @@ fn rejected(program: &Program, checks: &Checks, row: u64) -> impl Iterator<Item 
 
 /// A step from a row that breaks an action property: the row it leads to and
 /// the property.
-type Breaks<'a> = dyn Fn(u64) -> Option<(u64, usize)> + 'a;
+type Breaks<'a, W> = dyn Fn(W) -> Option<(W, usize)> + 'a;
 
 /// The parent of an initial row.
 const ROOT: usize = usize::MAX;
@@ -143,13 +148,13 @@ pub fn witness(
 
 /// Use the same orbit identity as the search. Retain each original
 /// predecessor so a trace never jumps between equivalent states.
-pub(super) fn with_checks(
-    program: &Program,
-    checks: &Checks,
+pub(super) fn with_checks<W: Packed>(
+    program: &Program<W>,
+    checks: &Checks<W>,
     depth: usize,
     property: usize,
     limits: &Limits,
-) -> Result<Vec<u64>, Error> {
+) -> Result<Vec<W>, Error> {
     let shows = |row| (program.failed_property(row) == Some(property)).then_some(property);
     let (rows, _) = search(program, checks, depth, &shows, None, true, limits)?;
     Ok(rows)
@@ -158,19 +163,19 @@ pub(super) fn with_checks(
 /// The first path of `depth` rows whose last one `shows` a finding, or whose
 /// last step is one that `step` gives. With `past` the last step can be one an
 /// `ACTION_CONSTRAINT` rejects.
-fn search(
-    program: &Program,
-    checks: &Checks,
+fn search<W: Packed>(
+    program: &Program<W>,
+    checks: &Checks<W>,
     depth: usize,
-    shows: &dyn Fn(u64) -> Option<usize>,
-    step: Option<&Breaks<'_>>,
+    shows: &dyn Fn(W) -> Option<usize>,
+    step: Option<&Breaks<'_, W>>,
     past: bool,
     limits: &Limits,
-) -> Result<(Vec<u64>, usize), Error> {
+) -> Result<(Vec<W>, usize), Error> {
     // The pass visits no row the search did not, so the search's row limit
     // already bounds it.
     let seen = Seen::new(program, u64::MAX).map_err(|_| out_of_memory())?;
-    let mut nodes: Vec<(u64, usize)> = Vec::new();
+    let mut nodes: Vec<(W, usize)> = Vec::new();
     let (mut start, mut end) = (0, 0);
     for layer in 1..=depth {
         limits.check()?;
@@ -238,22 +243,22 @@ fn search(
 }
 
 /// The visit of one layer's rows.
-struct Visit<'a> {
-    program: &'a Program,
-    permutations: &'a [Action],
-    seen: &'a Seen,
-    nodes: &'a mut Vec<(u64, usize)>,
+struct Visit<'a, W> {
+    program: &'a Program<W>,
+    permutations: &'a [Action<W>],
+    seen: &'a Seen<W>,
+    nodes: &'a mut Vec<(W, usize)>,
     terminal: bool,
-    shows: &'a dyn Fn(u64) -> Option<usize>,
+    shows: &'a dyn Fn(W) -> Option<usize>,
 }
 
-impl Visit<'_> {
+impl<W: Packed> Visit<'_, W> {
     /// Visits `rows` with their parents: on the last layer, the first that
     /// shows the finding; before it, admits each new orbit.
     fn layer(
         &mut self,
-        rows: impl IntoIterator<Item = (u64, usize)>,
-    ) -> Result<Option<(u64, usize, usize)>, Error> {
+        rows: impl IntoIterator<Item = (W, usize)>,
+    ) -> Result<Option<(W, usize, usize)>, Error> {
         for (row, parent) in rows {
             if self.terminal {
                 if let Some(property) = (self.shows)(row) {
@@ -277,7 +282,7 @@ impl Visit<'_> {
 }
 
 /// The rows from an initial row to `row`.
-fn path(nodes: &[(u64, usize)], row: u64, mut parent: usize) -> Result<Vec<u64>, Error> {
+fn path<W: Packed>(nodes: &[(W, usize)], row: W, mut parent: usize) -> Result<Vec<W>, Error> {
     let mut rows = vec![row];
     while parent != ROOT {
         let &(row, predecessor) = nodes.get(parent).ok_or_else(|| {

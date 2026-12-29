@@ -7,6 +7,7 @@
 use super::lower::{self, WeightedProgram};
 use super::program::{Action, Dag, Edge, Program, Property};
 use super::witness::Target;
+use super::word::Packed;
 use super::{search, witness};
 use crate::bdd::Bit;
 use crate::dialect;
@@ -22,7 +23,7 @@ pub(super) struct Failure {
     pub(super) root: Edge,
 }
 
-pub(super) fn check(failures: &[Failure], row: u64, depth: u64) -> Result<(), Error> {
+pub(super) fn check<W: Packed>(failures: &[Failure], row: W, depth: u64) -> Result<(), Error> {
     for failure in failures {
         if failure.dag.holds(failure.root, row) {
             let error = Error::refusal(format!(
@@ -39,8 +40,8 @@ pub(super) fn check(failures: &[Failure], row: u64, depth: u64) -> Result<(), Er
 }
 
 #[derive(Debug, Default)]
-pub(super) struct Checks {
-    pub(super) permutations: Vec<Action>,
+pub(super) struct Checks<W = u64> {
+    pub(super) permutations: Vec<Action<W>>,
     pub(super) invariant: Vec<Failure>,
     pub(super) action: Vec<Failure>,
     /// The implied initial predicates.
@@ -49,22 +50,22 @@ pub(super) struct Checks {
     /// breaks it.
     pub(super) unbroken: Vec<Property>,
     /// The steps that break an action property, with its position.
-    pub(super) breaking: Vec<(usize, Action)>,
+    pub(super) breaking: Vec<(usize, Action<W>)>,
     /// The steps an `ACTION_CONSTRAINT` rejects. TLC counts them and checks
     /// the invariants of their successors, and does not go on from there.
-    pub(super) excluded: Vec<Action>,
+    pub(super) excluded: Vec<Action<W>>,
 }
 
 /// A packed program that checks partial operators as it searches. The
 /// underlying program stays private so a search cannot omit the checks.
 #[derive(Debug)]
-pub struct CheckedProgram {
-    pub(super) weighted: WeightedProgram,
-    pub(super) checks: Checks,
+pub struct CheckedProgram<W = u64> {
+    pub(super) weighted: WeightedProgram<W>,
+    pub(super) checks: Checks<W>,
 }
 
-impl From<Program> for CheckedProgram {
-    fn from(program: Program) -> Self {
+impl<W: Packed> From<Program<W>> for CheckedProgram<W> {
+    fn from(program: Program<W>) -> Self {
         Self {
             weighted: program.into(),
             checks: Checks::default(),
@@ -91,8 +92,30 @@ impl CheckedProgram {
     /// # }
     /// ```
     pub fn lower(cx: &mut Cx<'_>) -> Result<Self, Error> {
+        Self::lower_within(cx, lower::CHECKED_NODE_LIMIT)
+    }
+}
+
+impl<W: Packed> CheckedProgram<W> {
+    /// [`CheckedProgram::lower`] for a layout that may need a wider word, with
+    /// at most `nodes` decision nodes.
+    ///
+    /// ```
+    /// # use dive_symbolic::{Error, model::Cx, packed::checked::CheckedProgram};
+    /// # fn run(cx: &mut Cx<'_>) -> Result<(), Error> {
+    /// use dive_symbolic::packed::lower::CHECKED_NODE_LIMIT;
+    ///
+    /// let program = CheckedProgram::<u128>::lower_within(cx, CHECKED_NODE_LIMIT)?;
+    /// let result = program.search_within(1, 100_000, cx.limits)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    /// As [`CheckedProgram::lower`].
+    pub fn lower_within(cx: &mut Cx<'_>, nodes: usize) -> Result<Self, Error> {
         let mut checks = Checks::default();
-        let weighted = lower::lower_program(cx, true, Some(&mut checks))?;
+        let weighted = lower::lower_program(cx, true, Some((&mut checks, nodes)))?;
         Ok(Self { weighted, checks })
     }
 
@@ -114,7 +137,7 @@ impl CheckedProgram {
         search::bitset_bytes(&self.weighted.program)
     }
 
-    pub(crate) fn program(&self) -> &Program {
+    pub(crate) fn program(&self) -> &Program<W> {
         &self.weighted.program
     }
 
@@ -133,12 +156,7 @@ impl CheckedProgram {
     ///
     /// # Errors
     /// As [`witness::witness`].
-    pub fn witness(
-        &self,
-        depth: usize,
-        property: usize,
-        limits: &Limits,
-    ) -> Result<Vec<u64>, Error> {
+    pub fn witness(&self, depth: usize, property: usize, limits: &Limits) -> Result<Vec<W>, Error> {
         witness::with_checks(
             &self.weighted.program,
             &self.checks,
@@ -159,7 +177,7 @@ impl CheckedProgram {
         depth: usize,
         target: Target,
         limits: &Limits,
-    ) -> Result<(Vec<u64>, usize), Error> {
+    ) -> Result<(Vec<W>, usize), Error> {
         witness::find(&self.weighted.program, &self.checks, depth, target, limits)
     }
 
@@ -167,16 +185,16 @@ impl CheckedProgram {
     ///
     /// # Errors
     /// A refusal of a value the layout cannot decode, or a stop.
-    pub fn decode(&self, cx: &mut Cx<'_>, row: u64) -> Result<StateValues, Error> {
+    pub fn decode(&self, cx: &mut Cx<'_>, row: W) -> Result<StateValues, Error> {
         let width = usize::try_from(cx.model.width)
             .map_err(|_| Error::Bug("a model wider than the address space".to_owned()))?;
         let mut point: Point = vec![false; width];
-        for (position, bit) in self.bits().iter().enumerate() {
+        for (position, bit) in (0_u32..).zip(self.bits()) {
             let slot = usize::try_from(bit.0)
                 .ok()
                 .and_then(|index| point.get_mut(index))
                 .ok_or_else(|| Error::Bug(format!("b{} is not a state bit", bit.0)))?;
-            *slot = (row >> position) & 1 == 1;
+            *slot = row.has(position);
         }
         dialect::decode(cx, &point)
     }

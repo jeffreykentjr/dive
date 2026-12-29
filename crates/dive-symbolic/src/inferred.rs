@@ -20,7 +20,7 @@ use crate::input::SymbolicInput;
 use crate::limits::Limits;
 use crate::model::{Bound, Cx, Path};
 use crate::ordered::OrderedMap;
-use crate::packed::lower::STATE_BIT_LIMIT;
+use crate::packed::lower::{CHECKED_BIT_LIMIT, STATE_BIT_LIMIT};
 use crate::path::{self, InferredPathDialect, Refused};
 use crate::property::infer;
 use crate::pyrepr::Key;
@@ -267,7 +267,7 @@ pub fn over_reached_packed_layouts<T>(
     // A failed attempt with other layouts does not count.
     limits.discard_bounds();
     limits.reset_large_values();
-    located(input, STATE_BIT_LIMIT, limits, true, attempt)
+    located(input, CHECKED_BIT_LIMIT, limits, true, attempt)
 }
 
 fn trials<T>(

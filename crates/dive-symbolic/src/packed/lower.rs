@@ -18,6 +18,7 @@ use super::checked::{Checks, Failure};
 use super::permutation;
 use super::program::{Action, Dag, Edge, Node, Program, Property};
 use super::rank;
+use super::word::{Packed, Wide};
 use crate::allocate::{Plan, TableOrder};
 use crate::bdd::{Bdd, Bit, Manager};
 use crate::bind::{self, Request};
@@ -31,6 +32,10 @@ use crate::symmetry::permuted::{self, Permuted};
 
 /// The most state bits the bind allocates for a packed program.
 pub const STATE_BIT_LIMIT: u32 = 63;
+
+/// The most state bits of a checked search, which takes a wider word past
+/// [`STATE_BIT_LIMIT`].
+pub const CHECKED_BIT_LIMIT: u32 = Wide::BITS;
 
 /// The most decision nodes the generator emits, over all actions and
 /// invariants.
@@ -116,9 +121,18 @@ fn bind_program(
         direct_induction: false,
         defer_escapes: checked,
     };
-    match bind::source_model(manager, &request, Box::new(Base), &plan(), limits) {
+    let state_bit_limit = if checked {
+        CHECKED_BIT_LIMIT
+    } else {
+        STATE_BIT_LIMIT
+    };
+    let plan = Plan {
+        state_bit_limit,
+        ..plan()
+    };
+    match bind::source_model(manager, &request, Box::new(Base), &plan, limits) {
         Err(Error::NeedsValuePermutation(_)) if checked => {
-            permuted::bind_capped(manager, &request, limits, STATE_BIT_LIMIT)
+            permuted::bind_capped(manager, &request, limits, state_bit_limit)
         }
         result => result,
     }
@@ -160,12 +174,16 @@ const TOO_MANY_ACTIONS: &str = "generated worker exceeds 512 action witnesses";
 
 /// The refusals past [`CHECKED_NODE_LIMIT`] and [`CHECKED_ACTION_LIMIT`].
 const TOO_MANY_CHECKED_NODES: &str = "compiled decision diagrams exceed 1048576 nodes";
+const TOO_MANY_GIVEN_NODES: &str = "compiled decision diagrams exceed the node limit given";
 const TOO_MANY_CHECKED_ACTIONS: &str = "compiled search exceeds 16384 action witnesses";
 
 impl Lowering {
     /// A lowering of more predicates on the rows of `program`, with a node
     /// `limit` of its own.
-    pub(crate) fn over(program: &Program, limit: (usize, &'static str)) -> Result<Self, Error> {
+    pub(crate) fn over<W>(
+        program: &Program<W>,
+        limit: (usize, &'static str),
+    ) -> Result<Self, Error> {
         let mut positions = Vec::new();
         for (position, bit) in (0_u32..).zip(&program.bits) {
             let index = usize::try_from(bit.0).map_err(|_| too_many_bits())?;
@@ -203,7 +221,7 @@ impl Lowering {
 
     /// `Rust.edge`: the edge of `f` in `dag`, adding the nodes it needs.
     /// The walk descends one level per call (and one more for a
-    /// complement), so it is at most twice the 63 state bits deep.
+    /// complement), so it is at most twice as deep as the layout has bits.
     pub(crate) fn edge(
         &mut self,
         manager: &mut Manager,
@@ -262,12 +280,12 @@ impl Lowering {
         Ok((dag, holds))
     }
 
-    fn checks(
+    fn checks<W: Packed>(
         &mut self,
         manager: &mut Manager,
         model: &crate::model::Model,
         group: Option<&Permuted>,
-        checks: Option<&mut Checks>,
+        checks: Option<&mut Checks<W>>,
     ) -> Result<(), Error> {
         let Some(checks) = checks else {
             require(
@@ -356,13 +374,13 @@ impl Lowering {
     }
 
     /// Check the action cap before lowering any DAG, as for a flat program.
-    fn actions(
+    fn actions<W: Packed>(
         &mut self,
         manager: &mut Manager,
         effects: &OrderedMap<(Bdd, Effect), u64>,
         weighted: bool,
         (limit, too_many): (u64, &'static str),
-    ) -> Result<(Vec<Action>, Vec<u64>), Error> {
+    ) -> Result<(Vec<Action<W>>, Vec<u64>), Error> {
         let total = effects
             .values()
             .copied()
@@ -393,33 +411,33 @@ impl Lowering {
 
     /// `Rust.action`: one guarded update. Adjacent destination bits that
     /// copy a contiguous source field move together.
-    pub(crate) fn action(
+    pub(crate) fn action<W: Packed>(
         &mut self,
         manager: &mut Manager,
         guard: &Bdd,
         effect: &Effect,
-    ) -> Result<Action, Error> {
+    ) -> Result<Action<W>, Error> {
         let mut memo = OrderedMap::new();
         let mut dag = Dag::default();
         let condition = self.edge(manager, guard, &mut memo, &mut dag)?;
         let guard_nodes = dag.nodes.len();
-        let mut copies: BTreeMap<u32, u64> = BTreeMap::new();
-        let mut set = 0_u64;
-        let mut written = 0_u64;
+        let mut copies: BTreeMap<u32, W> = BTreeMap::new();
+        let mut set = W::default();
+        let mut written = W::default();
         let mut compute = Vec::new();
         // The effect is in the string order of the bits' names, as
         // `sorted(updates)` is.
         for (target, root) in effect.iter() {
             let index = self.position(*target)?;
-            written |= 1 << index;
+            written |= W::bit(index);
             if manager.is_true(root) {
-                set |= 1 << index;
+                set |= W::bit(index);
             } else if manager.is_false(root) {
                 // Cleared by `keep`.
             } else if let Some(source) = literal(manager, root)? {
                 let source = self.position(source)?;
                 let shift = (index + self.word - source) % self.word;
-                *copies.entry(shift).or_default() |= 1 << source;
+                *copies.entry(shift).or_default() |= W::bit(source);
             } else {
                 let function = self.edge(manager, root, &mut memo, &mut dag)?;
                 compute.push((index, function));
@@ -429,7 +447,7 @@ impl Lowering {
             dag,
             guard_nodes,
             guard: condition,
-            keep: word_mask(self.word) ^ written,
+            keep: W::ones(self.word) & written.inverse(),
             set,
             copies: copies.into_iter().collect(),
             compute,
@@ -450,34 +468,26 @@ fn literal(manager: &mut Manager, f: &Bdd) -> Result<Option<Bit>, Error> {
     Ok((*f == manager.current(bit)?).then_some(bit))
 }
 
-/// The `word` low bits.
-fn word_mask(word: u32) -> u64 {
-    u64::MAX
-        .checked_shr(64_u32.saturating_sub(word))
-        .unwrap_or(0)
-}
-
 /// The value of a point over packed positions, read as an integer
 /// (`Rust.rank`).
-fn word_of(point: &[bool]) -> u64 {
-    point
-        .iter()
-        .enumerate()
+fn word_of<W: Packed>(point: &[bool]) -> W {
+    (0_u32..)
+        .zip(point)
         .filter(|(_, set)| **set)
-        .fold(0, |word, (position, _)| word | 1 << position)
+        .fold(W::default(), |word, (position, _)| word | W::bit(position))
 }
 
 /// A search program with exact action multiplicities, created by
 /// [`lower_weighted`] or converted from a flat [`Program`].
 #[derive(Debug)]
-pub struct WeightedProgram {
-    pub(super) program: Program,
+pub struct WeightedProgram<W = u64> {
+    pub(super) program: Program<W>,
     /// Empty for flat programs, otherwise one positive weight per action.
     pub(super) weights: Vec<u64>,
 }
 
-impl From<Program> for WeightedProgram {
-    fn from(program: Program) -> Self {
+impl<W> From<Program<W>> for WeightedProgram<W> {
+    fn from(program: Program<W>) -> Self {
         Self {
             program,
             weights: Vec::new(),
@@ -485,12 +495,12 @@ impl From<Program> for WeightedProgram {
     }
 }
 
-impl WeightedProgram {
+impl<W> WeightedProgram<W> {
     /// The packed layout and actions for sizing and witness reconstruction.
     /// Repeated copies of an action add no edges to a shortest path. Use
     /// [`Self::search_within`] to count all their generated successors.
     #[must_use]
-    pub fn replay_program(&self) -> &Program {
+    pub fn replay_program(&self) -> &Program<W> {
         &self.program
     }
 }
@@ -531,30 +541,37 @@ pub fn lower(cx: &mut Cx<'_>) -> Result<Program, Error> {
     Ok(lower_program(cx, false, None)?.program)
 }
 
-fn check_width(model: &crate::model::Model, width: u32, checked: bool) -> Result<(), Error> {
+fn check_width<W: Packed>(
+    model: &crate::model::Model,
+    width: u32,
+    checked: bool,
+) -> Result<(), Error> {
     // A checked model without state bits has just one possible word, 0.
     // The initial predicate can still exclude it. Keep the generator's
     // original admission rules for plain and weighted programs.
     let singleton = checked && !model.names.is_empty() && !model.symmetry && model.roles.is_empty();
+    // The generator leaves the top bit of its word free.
     require(
-        (width > 0 || singleton) && width < 64,
+        (width > 0 || singleton) && (width < 64 || (width <= W::BITS && W::BITS > 64)),
         "expected one to 63 state bits",
+    )?;
+    require(
+        width < 64 || model.roles.len() < 2,
+        "symmetry over more than 63 state bits",
     )
 }
 
 /// The most decision nodes and actions of a program, with the refusal past
-/// each.
-fn program_limits(checked: bool) -> ((usize, &'static str), (u64, &'static str)) {
-    if checked {
-        (
-            (CHECKED_NODE_LIMIT, TOO_MANY_CHECKED_NODES),
-            (CHECKED_ACTION_LIMIT, TOO_MANY_CHECKED_ACTIONS),
-        )
-    } else {
-        (
+/// each. `checked` is the node limit of a checked search.
+fn program_limits(checked: Option<usize>) -> ((usize, &'static str), (u64, &'static str)) {
+    let actions = (CHECKED_ACTION_LIMIT, TOO_MANY_CHECKED_ACTIONS);
+    match checked {
+        Some(CHECKED_NODE_LIMIT) => ((CHECKED_NODE_LIMIT, TOO_MANY_CHECKED_NODES), actions),
+        Some(nodes) => ((nodes, TOO_MANY_GIVEN_NODES), actions),
+        None => (
             (NODE_LIMIT, TOO_MANY_NODES),
             (ACTION_LIMIT, TOO_MANY_ACTIONS),
-        )
+        ),
     }
 }
 
@@ -571,11 +588,12 @@ fn positions(width: u32, bits: &[Bit]) -> Result<Vec<Option<u32>>, Error> {
     Ok(positions)
 }
 
-pub(super) fn lower_program(
+pub(super) fn lower_program<W: Packed>(
     cx: &mut Cx<'_>,
     weighted: bool,
-    checks: Option<&mut Checks>,
-) -> Result<WeightedProgram, Error> {
+    checked: Option<(&mut Checks<W>, usize)>,
+) -> Result<WeightedProgram<W>, Error> {
+    let (checks, nodes) = checked.unzip();
     // Flat programs do not carry fault guards. Checking one representative
     // of an orbit would need a proof that every failure respects symmetry.
     if checks.is_none() || cx.model.symmetry {
@@ -597,8 +615,8 @@ pub(super) fn lower_program(
     let fixed = u32::try_from(bits.len()).map_err(|_| too_many_bits())?;
     bits.extend(model.roles.iter().flatten().copied());
     let width = u32::try_from(bits.len()).map_err(|_| too_many_bits())?;
-    let word = if width <= 32 { 32 } else { 64 };
-    let (limit, action_limit) = program_limits(checks.is_some());
+    let word = if width <= 32 { 32 } else { W::BITS };
+    let (limit, action_limit) = program_limits(nodes);
     let mut lowering = Lowering {
         positions: positions(model.width, &bits)?,
         word,
@@ -607,7 +625,7 @@ pub(super) fn lower_program(
     };
 
     // `emit`.
-    check_width(model, width, checks.is_some())?;
+    check_width::<W>(model, width, checks.is_some())?;
     require(model.roles.len() <= ROLE_LIMIT, "too many symmetry lanes")?;
     let lane_widths: HashSet<usize> = model.roles.iter().map(Vec::len).collect();
     require(
