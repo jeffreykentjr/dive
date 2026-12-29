@@ -152,14 +152,6 @@ impl Folder {
         Ok(())
     }
 
-    /// Checks that Core finds a violation of `module` and that both symbolic
-    /// checks refuse it, the path check with `reason`.
-    fn refuses_where_core_fails(&self, module: &str, cfg: &str, reason: &str) -> Checked {
-        let core = self.refuses(module, cfg, reason)?;
-        assert_eq!(core["verdict"], "invariant-violation", "{core}");
-        Ok(())
-    }
-
     /// Checks that both symbolic checks refuse `module`, the path check with
     /// `reason`, where Core gives a verdict; returns Core's report.
     fn refuses(
@@ -297,9 +289,8 @@ fn a_primed_expression_agrees_with_core() -> Checked {
     Ok(())
 }
 
-/// `e'` over an operator argument or `LET` value bound outside it to a
-/// state-level expression: an eager binding holds the current state's
-/// value, so the engines refuse it rather than read `x` for `x'`.
+/// `@'` over an `@` bound outside it, whose value is that of the current
+/// state: the engines refuse it rather than read `x` for `x'`.
 const STALE: &str = "prime of an operator argument or LET value bound outside it";
 
 /// `LET v == x IN y' = v'`: `v'` is `x'`, so `y` follows `x` and reaches
@@ -477,11 +468,11 @@ Inv == ~(f[1] = 1 /\ y[1] = 1)
 ";
 
 #[test]
-fn a_prime_over_a_state_level_argument_or_let_value_is_refused() -> Checked {
+fn a_prime_over_a_state_level_argument_or_let_value_agrees_with_core() -> Checked {
     let folder = Folder::new("stale")?;
     let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK Inv\nCHECK_DEADLOCK FALSE\n";
-    // The mark follows the value through each operator call, `LET` and `@`,
-    // where a parameter's own level is constant.
+    // The expression is read in the successor through each operator call and
+    // `LET`, where a parameter's own level is constant.
     for module in [
         LET_VALUE,
         PARAMETER,
@@ -495,7 +486,7 @@ fn a_prime_over_a_state_level_argument_or_let_value_is_refused() -> Checked {
         HOP_LET_LET,
         HOP_LET_CALL,
     ] {
-        folder.refuses_where_core_fails(module, cfg, STALE)?;
+        folder.agrees_with_core(module, cfg, "TypeOK", 4)?;
     }
     // TLC binds `@` to a value, so Core may read `@'` as `@`; the engines
     // refuse it either way.
@@ -538,8 +529,7 @@ fn a_property_proof_does_not_reuse_a_definition_read_under_a_prime() -> Checked 
 
 /// A lazy `LET` value bound outside `e'`: `r`'s first reading meets the
 /// missing witness of its choice in the initial state, so it is read where
-/// it is used, and `r'` is the choice over `s'`. Its definition is above
-/// constant level, so the engines refuse it as stale where Core reads it.
+/// it is used, and `r'` is the choice over `s'`.
 const LAZY_OUTSIDE: &str = r"---- MODULE Model ----
 EXTENDS Naturals
 VARIABLES s, y
@@ -568,10 +558,10 @@ Inv == y # 1
 ";
 
 #[test]
-fn a_lazy_let_value_forced_inside_a_prime_is_refused_or_read_in_the_successor() -> Checked {
+fn a_lazy_let_value_forced_inside_a_prime_is_read_in_the_successor() -> Checked {
     let folder = Folder::new("lazy")?;
     let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK Inv\nCHECK_DEADLOCK FALSE\n";
-    folder.refuses_where_core_fails(LAZY_OUTSIDE, cfg, STALE)?;
+    folder.agrees_with_core(LAZY_OUTSIDE, cfg, "TypeOK", 4)?;
     folder.agrees_with_core(LAZY_INSIDE, cfg, "TypeOK", 4)?;
     Ok(())
 }

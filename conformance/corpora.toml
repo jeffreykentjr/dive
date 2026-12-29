@@ -1542,3 +1542,10 @@ id = "symbolic-select-seq"
 path = "conformance/corpus/symbolic-select-seq"
 license = "MIT"
 layout = "examples-manifest"
+
+# Actions that assign or prime an operator parameter or LET value, under the symbolic strategies.
+[[corpus]]
+id = "symbolic-parameter-primes"
+path = "conformance/corpus/symbolic-parameter-primes"
+license = "MIT"
+layout = "examples-manifest"

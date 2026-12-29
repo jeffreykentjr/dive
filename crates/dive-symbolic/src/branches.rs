@@ -90,7 +90,8 @@ pub struct Call<'a> {
 
 /// The state variable `expr` reads and whether it is primed, when it is one.
 /// TLC also looks through an argument or `LET` value read where it is used,
-/// so that `p = 1` assigns `x` where `p` is `x'`.
+/// so that `p = 1` assigns `x` where `p` is `x'`, and `q' = 1` where `q` is
+/// `x`.
 fn variable(
     cx: &Cx<'_>,
     mut expr: ExprId,
@@ -107,6 +108,36 @@ fn variable(
                 let Some(lazy) = scope
                     .frame(local.up)
                     .and_then(|frame| frame.deferred(local.slot, cx.model.query))
+                else {
+                    return Ok(None);
+                };
+                expr = lazy.body;
+                through = Some(lazy);
+            }
+            Expr::Prime(operand) => {
+                return Ok(named_variable(cx, *operand, scope)?.map(|var| (var, true)));
+            }
+            _ => return Ok(None),
+        }
+    }
+}
+
+/// The state variable that `expr` names, itself or through the operator
+/// arguments and `LET` values bound to it, when it names one.
+fn named_variable(
+    cx: &Cx<'_>,
+    mut expr: ExprId,
+    env: &Env,
+) -> Result<Option<dive_ir::VarId>, Error> {
+    let mut through: Option<Rc<Lazy>> = None;
+    loop {
+        let scope = through.as_ref().map_or(env, |lazy| &lazy.env);
+        match &eval::node(cx.ir, expr)?.expr {
+            Expr::Var { var, primed: false } => return Ok(Some(*var)),
+            Expr::Local(local) => {
+                let Some(lazy) = scope
+                    .frame(local.up)
+                    .and_then(|frame| frame.expression(local.slot))
                 else {
                     return Ok(None);
                 };

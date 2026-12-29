@@ -1,38 +1,51 @@
 //! `UNCHANGED`.
 
-use super::{Call, name, variable};
+use super::{Call, name, named_variable};
 use crate::dialect::{self, EmitBranch};
 use crate::error::{Error, require};
 use crate::eval::{self, core};
-use crate::model::Cx;
+use crate::model::{Cx, Env};
 use crate::ops;
 use crate::value::Value;
 use dive_ir::{Expr, ExprId};
 
-/// The leaves of `UNCHANGED` operand `expr`, in order: definitions that are
-/// not replaced by a value are expanded and tuples flattened at every depth,
+/// The refusal of `UNCHANGED e` where a leaf of `e` is no state variable.
+const NOT_VARIABLE: &str = "UNCHANGED of non-variable";
+
+/// The state variables of `UNCHANGED` operand `expr`, in order. Definitions
+/// that are not replaced by a value, and the expressions of operator arguments
+/// and `LET` values, are expanded, and tuples are flattened at every depth,
 /// since `<<a, <<b, c>>>>' = <<a, <<b, c>>>>` holds exactly when each of `a`,
 /// `b` and `c` is unchanged.
 pub(super) fn unchanged_items(
     cx: &mut Cx<'_>,
     call: &Call<'_>,
     expr: ExprId,
-    items: &mut Vec<ExprId>,
+    env: &Env,
+    items: &mut Vec<dive_ir::VarId>,
 ) -> Result<(), Error> {
     let ir = cx.ir;
     match &eval::node(ir, expr)?.expr {
         Expr::Def(def) if !cx.model.overrides.contains_key(def) => {
-            let body = core::call(cx, *def, &[], call.env, call.assigned)?.0;
-            cx.nested(|cx| unchanged_items(cx, call, body, items))
+            let (body, frame) = core::call(cx, *def, &[], env, call.assigned)?;
+            cx.nested(|cx| unchanged_items(cx, call, body, &frame, items))
         }
         Expr::Tuple(elements) => {
             for &element in elements {
-                unchanged_items(cx, call, element, items)?;
+                unchanged_items(cx, call, element, env, items)?;
             }
             Ok(())
         }
+        Expr::Local(local) => {
+            let bound = env
+                .frame(local.up)
+                .and_then(|frame| frame.expression(local.slot))
+                .ok_or_else(|| Error::refusal(NOT_VARIABLE))?;
+            cx.nested(|cx| unchanged_items(cx, call, bound.body, &bound.env, items))
+        }
         _ => {
-            items.push(expr);
+            let var = named_variable(cx, expr, env)?;
+            items.push(var.ok_or_else(|| Error::refusal(NOT_VARIABLE))?);
             Ok(())
         }
     }
@@ -49,13 +62,10 @@ pub(super) fn unchanged(
 ) -> Result<(), Error> {
     require(!call.init, "UNCHANGED in Init")?;
     let mut items = Vec::new();
-    unchanged_items(cx, call, operand, &mut items)?;
+    unchanged_items(cx, call, operand, call.env, &mut items)?;
     let mut result = call.assigned.clone();
     let mut guard = call.guard.clone();
-    for item in items {
-        let Some((var, false)) = variable(cx, item, call.env)? else {
-            return Err(Error::refusal("UNCHANGED of non-variable"));
-        };
+    for var in items {
         let current = cx.model.state.get(&var).cloned().ok_or_else(|| {
             if cx.model.init_query {
                 let name = name(cx, var).unwrap_or("?");

@@ -323,6 +323,16 @@ impl Env {
         self.lazy(slot)
     }
 
+    /// The expression `slot` was bound to, where it was kept.
+    #[must_use]
+    pub fn expression(&self, slot: Slot) -> Option<Rc<Lazy>> {
+        if self.locals.contains_key(&slot) {
+            let source = self.sources.as_ref()?.get(&slot)?;
+            return Some(Rc::clone(&source.lazy));
+        }
+        self.lazy(slot)
+    }
+
     /// Whether `slot` holds a value of the current state bound outside
     /// `e'`, which `e'` must not read.
     #[must_use]
@@ -698,6 +708,9 @@ pub struct Model {
     pub successor_definitions: HashSet<DefId>,
     /// Whether the specification contains `\cdot`.
     pub has_compositions: bool,
+    /// Whether `e'` or `UNCHANGED e` can name an operator argument or `LET`
+    /// value bound outside it ([`crate::eval::queries::names_successor`]).
+    pub primes_bindings: bool,
     /// Whether the value of a binding is being read before its use
     /// ([`crate::eval::comprehension::read_or_defer`]).
     pub reading_ahead: bool,
@@ -848,6 +861,7 @@ impl Model {
         };
         let has_queries = contains(|expr| matches!(expr, dive_ir::Expr::Enabled(_)));
         let has_compositions = contains(|expr| matches!(expr, dive_ir::Expr::Cdot(..)));
+        let primes_bindings = crate::eval::queries::names_successor(&doc.ir);
         Self {
             doc,
             width: 0,
@@ -869,6 +883,7 @@ impl Model {
             has_queries,
             successor_definitions,
             has_compositions,
+            primes_bindings,
             reading_ahead: false,
             repeatable: false,
             stale_reads: 0,
