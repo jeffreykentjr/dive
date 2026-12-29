@@ -1567,6 +1567,29 @@ impl Value {
         self.materialized_identity(ctx)
     }
 
+    /// [`Self::materialized_for_equality`], ended when `proceed` returns
+    /// false. `proceed` runs at least once for each element listed; it must
+    /// not evaluate.
+    ///
+    /// ```
+    /// use dive_value::{ConstructionError, Ctx, Value};
+    /// let ctx = Ctx::dive();
+    /// let set = Value::subset(Value::interval(1.into(), 9.into(), ctx), ctx);
+    /// let result = set.materialized_for_equality_controlled(ctx, &mut || false);
+    /// assert!(matches!(result, Err(ConstructionError::Interrupted)));
+    /// ```
+    ///
+    /// # Errors
+    /// As [`Self::materialized_for_equality`], or the interruption.
+    pub fn materialized_for_equality_controlled(
+        &self,
+        ctx: Ctx,
+        proceed: &mut dyn FnMut() -> bool,
+    ) -> Result<Self, crate::ConstructionError> {
+        let _quiet = quiet::Quiet::enter();
+        crate::construction::materialized_identity(self, ctx, proceed, 0)
+    }
+
     /// Materializes explicit/deferred children for an identity-demanding operation.
     ///
     /// Provider evaluation retains its normal controls. Symbolic operator

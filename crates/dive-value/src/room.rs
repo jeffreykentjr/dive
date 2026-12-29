@@ -218,6 +218,15 @@ fn grow(built: u64, out: &mut Vec<Value>) -> bool {
     })
 }
 
+/// Checks that the memory limit leaves `bytes` for storage of a set, when
+/// they are enough to matter.
+pub(crate) fn require_bytes(bytes: u64) -> Result<()> {
+    if bytes >= LARGE_ALLOCATION as u64 && memory_allows(bytes) == Some(false) {
+        return Err(out_of_room());
+    }
+    Ok(())
+}
+
 pub(crate) fn out_of_room() -> ValueError {
     ValueError::new(ErrorKind::TooLarge, MEMORY_CAP.to_owned())
 }

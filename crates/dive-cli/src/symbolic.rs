@@ -292,6 +292,8 @@ pub(super) fn run(
     }
     let mut request = request;
     request.budget.cancel = Some(super::signals::flag());
+    // Binding at start-up spends the memory budget too.
+    request.budget.memory_base = symbolic::memory_base();
     // The time limit counts from the start of the invocation.
     let limit = request.budget.time_limit;
     let remaining = || limit.map(|limit| limit.saturating_sub(started.elapsed()));

@@ -176,7 +176,7 @@ fn a_value_interruption_without_a_typed_provider_receipt_fails_closed() {
 }
 
 fn comparison_evaluator(options: Options) -> Evaluator {
-    let source = "---- MODULE CompareControl ----\nEXTENDS Naturals, TLC, Bags, Functions\nD == {f \\in [1..12 -> {0,1}] : f[1]=0}\nE2 == {g \\in [1..12 -> {0,1}] : g[1]=0}\nQ == \\A k \\in 1..10000: k>=0\nSame == D=E2\nBag == BagIn(D, (3 :> 1) @@ (4 :> 1))\nCopies == CopiesIn(D, (3 :> 1) @@ (4 :> 1))\nAnti == AntiFunction(<<D, {}>>)\nMember == D \\in {0,D}\nBadBag == BagIn({1}, (3 :> 1) @@ (4 :> 1))\nBadAnti == AntiFunction(<<1, \"a\">>)\nEarlyError == BagIn(1 \\div 0, (3 :> 1) @@ (4 :> 1))\n====\n";
+    let source = "---- MODULE CompareControl ----\nEXTENDS Naturals, TLC, Bags, Functions\nD == {f \\in [1..12 -> {0,1}] : f[1]=0}\nE2 == {g \\in [1..12 -> {0,1}] : g[1]=0}\nQ == \\A k \\in 1..10000: k>=0\nSame == D=E2\nWide == {f \\in [1..18 -> {0,1}] : f[1]=0} = {g \\in [1..18 -> {0,1}] : g[1]=0}\nBag == BagIn(D, (3 :> 1) @@ (4 :> 1))\nCopies == CopiesIn(D, (3 :> 1) @@ (4 :> 1))\nAnti == AntiFunction(<<D, {}>>)\nMember == D \\in {0,D}\nBadBag == BagIn({1}, (3 :> 1) @@ (4 :> 1))\nBadAnti == AntiFunction(<<1, \"a\">>)\nEarlyError == BagIn(1 \\div 0, (3 :> 1) @@ (4 :> 1))\n====\n";
     let mut sema = dive_sema::Options::default();
     sema.search.after_standard.push(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/community-modules"),
@@ -301,6 +301,16 @@ fn quiet_equality_and_hash_never_publish_interrupted_fallbacks() {
     assert_eq!(run(&ev, "Same").expect("retry"), Value::TRUE);
     let _scope = ev.host_control(Some(control)).expect("restored owner");
     interrupted(&ev, "Q");
+}
+
+/// Listing a set of many elements for `=` takes long enough to be stopped.
+#[test]
+fn listing_a_large_set_for_equality_stops() {
+    let ev = comparison_evaluator(Options::dive());
+    let scope = ev.host_control(Some(Control::new(true))).expect("owner");
+    interrupted(&ev, "Wide");
+    drop(scope);
+    assert_eq!(run(&ev, "Wide").expect("retry"), Value::TRUE);
 }
 
 #[test]

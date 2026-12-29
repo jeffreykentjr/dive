@@ -488,6 +488,7 @@ impl Core {
             };
             let elems = self.explore(set)?;
             for x in elems.iter() {
+                self.loop_work()?;
                 self.bind_one(&mut env, &b.slots, b.tuple, x, f.node)?;
                 let v = self.eval_embed(&mut env, &st, f.body)?;
                 pairs.push((x.clone(), v));
@@ -498,6 +499,7 @@ impl Core {
         } else {
             let groups = self.param_tuples(&f.bounds)?;
             for args in groups {
+                self.loop_work()?;
                 let mut k = 0;
                 for b in &f.bounds {
                     if b.tuple {

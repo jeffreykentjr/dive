@@ -52,7 +52,26 @@ fn equality_operand(core: &Core, value: &Value) -> Result<Value> {
     {
         return Ok(set);
     }
-    Ok(value.materialized_for_equality(core.ctx)?)
+    materialized(core, value)
+}
+
+/// `value` with its sets listed, ended at the run's stop.
+fn materialized(core: &Core, value: &Value) -> Result<Value> {
+    use dive_value::{ConstructionError, ErrorKind, ValueError};
+    let (mut work, mut stopped) = (0_u32, None);
+    let listed = value.materialized_for_equality_controlled(core.ctx, &mut || {
+        work = work.wrapping_add(1);
+        if work.is_multiple_of(1 << 16) {
+            stopped = core.host.check_control().err();
+        }
+        stopped.is_none()
+    });
+    match (listed, stopped) {
+        (_, Some(stop)) => Err(stop),
+        (Ok(listed), None) => Ok(listed),
+        (Err(ConstructionError::Value(error)), None) => Err(error.into()),
+        (Err(error), None) => Err(ValueError::new(ErrorKind::DiveLimit, error.to_string()).into()),
+    }
 }
 
 /// The set an empty axis decides, whatever the other axes are: the empty set,
@@ -751,7 +770,7 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
             tests::READ
                 .with(|read| read.set(read.get() + s.stored_elements().map_or(0, <[_]>::len)));
             set.require_materialized(core.ctx)?;
-            let materialized = set.materialized_for_equality(core.ctx)?;
+            let materialized = materialized(core, set)?;
             let Value::Set(materialized_set) = &materialized else {
                 return Err(crate::EvalError::bug("materialized set changed value kind"));
             };

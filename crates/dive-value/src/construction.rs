@@ -55,6 +55,13 @@ pub(crate) fn reserve<T>(out: &mut Vec<T>, additional: usize, poll: &mut Poll<'_
         .map_err(|_| ConstructionError::Allocation)
 }
 
+/// [`reserve`] for storage that is filled at once: a large request asks the
+/// memory limit first.
+fn reserve_filled<T>(out: &mut Vec<T>, additional: usize, poll: &mut Poll<'_>) -> Result<()> {
+    crate::room::require_bytes((additional.saturating_mul(std::mem::size_of::<T>())) as u64)?;
+    reserve(out, additional, poll)
+}
+
 /// Stable merge sort with fallible scratch allocation and comparison.
 fn sort<T: Clone>(
     items: &mut [T],
@@ -77,6 +84,7 @@ fn sort<T: Clone>(
         return Ok(());
     }
     let mut scratch = Vec::new();
+    crate::room::require_bytes(std::mem::size_of_val(items) as u64)?;
     scratch
         .try_reserve_exact(items.len())
         .map_err(|_| ConstructionError::Allocation)?;
@@ -448,7 +456,7 @@ pub(crate) fn canonical_set(
         total(a, b, ctx, poll)
     })?;
     let mut out = Vec::new();
-    reserve(&mut out, elements.len(), poll)?;
+    reserve_filled(&mut out, elements.len(), poll)?;
     for value in elements {
         if let Some(last) = out.last()
             && total(&value, last, ctx, poll)? == Ordering::Equal
@@ -493,9 +501,16 @@ pub(crate) fn materialized_identity(
                     if !crate::stream::bounded_concrete(set, ctx, 1 << 24) {
                         return Err(not_materialized());
                     }
-                    set.concrete_element_stream(ctx)?
+                    let mut room = crate::SetRoom::default();
+                    let mut listed = Vec::new();
+                    for element in set
+                        .concrete_element_stream(ctx)?
                         .ok_or_else(not_materialized)?
-                        .collect()
+                    {
+                        checkpoint(poll)?;
+                        room.push(&mut listed, element)?;
+                    }
+                    listed
                 }
                 SetRepr::Deferred(source) => source.elements(ctx).map_err(|error| {
                     if error.kind() == ErrorKind::NotEnumerable {
@@ -507,7 +522,7 @@ pub(crate) fn materialized_identity(
                 _ => return Err(not_materialized()),
             };
             let mut out = Vec::new();
-            reserve(&mut out, elements.len(), poll)?;
+            reserve_filled(&mut out, elements.len(), poll)?;
             for child in elements {
                 // `canonical_set` keeps a closed child as it is.
                 if closed(&child, ctx, poll)? {
