@@ -3133,7 +3133,9 @@ An `ASSUME` can still build the elements a filter keeps for a `\E` or a
 The large set must be a set of functions, records, tuples or subsets, an
 interval, or a filter of one of these. A large set written with `\cup`, `\cap`,
 `\` or `UNION` is refused by name, because an error in one operand could stay
-unseen. `Big \cap T` and `T \ Big` with a small `T` are answered.
+unseen. `Big \cap T` and `T \ Big` with a small `T` are answered, and so is
+`(Big \cup S) \subseteq T`, which ends at the first element outside `T`, as in
+TLC.
 
 A set that has to be built, such as `x' = Big`, is refused by name
 (`unsupported`, exit 3) when it is too large. So is a search through a set of
