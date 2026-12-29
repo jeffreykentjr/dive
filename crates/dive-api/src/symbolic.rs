@@ -932,6 +932,17 @@ struct BoundInput {
     source: Option<Box<dive_model::Model>>,
     effectful: bool,
     print_only: bool,
+    /// The run has temporal properties, so it ignores `SYMMETRY` (D-005).
+    unreduced: bool,
+}
+
+impl BoundInput {
+    /// Notes in `row` that the run did not apply `SYMMETRY`.
+    fn note_unreduced(&self, row: &mut Row) {
+        if self.unreduced {
+            row.insert("not_applied", Json::Array(vec![Json::from("SYMMETRY")]));
+        }
+    }
 }
 
 /// Diagnostics may discard printed lines under D-066. Restrict this to
@@ -1095,12 +1106,15 @@ fn bind(
     };
     let effectful = dive_runtime::admission::effectful(&m);
     let print_only = effectful && input.assumptions.is_empty() && only_print_effects(&m.ir, &cfg);
+    let unreduced =
+        cfg.symmetry.is_some() && !applies.drops_symmetry(&cfg) && !m.implied_temporals.is_empty();
     let source = (!input.assumptions.is_empty() || !input.temporal.is_empty()).then(|| Box::new(m));
     Ok(BoundInput {
         input,
         source,
         effectful,
         print_only,
+        unreduced,
     })
 }
 
@@ -1237,7 +1251,7 @@ fn declared(
 }
 
 /// The reduction the engine applies: none where TLC warns that the permuted
-/// sets are too small for one.
+/// sets are too small for one, or where the run checks a temporal property.
 fn reduction(
     m: &dive_model::Model,
     cfg: &dive_config::ModelConfig,
@@ -1246,15 +1260,12 @@ fn reduction(
     let declared = declared(m, cfg).map_err(|e| rejected(format!("{e:?}")))?;
     // A reduction can hide a violation of a property from TLC. Its operator
     // is still evaluated, so that a wrong declaration is an error.
-    if applies.drops_symmetry(cfg) {
+    if applies.drops_symmetry(cfg) || !m.implied_temporals.is_empty() {
         return Ok(None);
     }
     let Some(reduction) = declared.and_then(|p| p.reduction) else {
         return Ok(None);
     };
-    if !m.implied_temporals.is_empty() {
-        return Err(unsupported("temporal properties under SYMMETRY"));
-    }
     Ok(Some(Symmetry {
         atoms: reduction
             .universe()

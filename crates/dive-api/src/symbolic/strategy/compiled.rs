@@ -189,16 +189,20 @@ fn check(
         }
     };
     limits.check()?;
-    let result = check_source(request, revision, workers, watch, &source);
+    let mut result = check_source(request, revision, workers, watch, &source);
     if let Err(error) = &result {
         if let Some(found) = super::confirmation(request, revision, &source, error, watch)? {
-            return diagnosed(request, found);
-        }
-        if let Some(found) = startup::behind_refusal(request, revision, &source, error, watch)? {
-            return diagnosed(request, found);
+            result = diagnosed(request, found);
+        } else if let Some(found) =
+            startup::behind_refusal(request, revision, &source, error, watch)?
+        {
+            result = diagnosed(request, found);
         }
     }
-    result
+    result.map(|(mut row, status, trace)| {
+        source.note_unreduced(&mut row);
+        (row, status, trace)
+    })
 }
 
 /// The answer for an error that the evaluator of the source model reports,

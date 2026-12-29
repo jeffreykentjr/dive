@@ -54,7 +54,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:d75e4b1ec3e36729c77023ec9853018c90125e4cfa4e664a98497424ddd89f84",
+    "corpus_commit": "sha256:d21c58ab3e934da1c3076bb5015a009c462cf044763439b7923a025398c7062e",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -72,9 +72,9 @@
       "Subaction.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "temporal properties in the compiled strategy",
+    "reason": "new model: the symmetric temporal check without SYMMETRY",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-27T05:46:17Z",
+    "generated_at": "2026-12-28T19:18:30Z",
     "elapsed_ms": 161
   }
 }

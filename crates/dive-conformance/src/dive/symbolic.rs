@@ -343,6 +343,9 @@ fn row_result(
                 states_left_on_queue: None,
                 depth: row["depth"].as_u64(),
             };
+            result.native_unreduced_symmetry = row["not_applied"]
+                .as_array()
+                .is_some_and(|names| names.iter().any(|name| name == "SYMMETRY"));
         }
         "invariant-violation" | "deadlock" => {
             result.trace = finite_trace(row);
@@ -872,6 +875,20 @@ mod tests {
     fn violation(name: &str, states: usize) -> Value {
         json!({"verdict": "invariant-violation", "ending": {"kind": "invariant", "name": name},
                "trace": {"states": vec![0; states]}})
+    }
+
+    #[test]
+    fn only_a_row_without_symmetry_is_unreduced() {
+        for (names, unreduced) in [
+            (json!(["SYMMETRY"]), true),
+            (json!(["ALIAS", "SYMMETRY"]), true),
+            (json!(["ALIAS"]), false),
+            (Value::Null, false),
+        ] {
+            let row = json!({"verdict": "success", "distinct": 3, "not_applied": names});
+            let read = result(&row).map(|r| r.native_unreduced_symmetry);
+            assert_eq!(read, Some(unreduced), "{row}");
+        }
     }
 
     #[test]

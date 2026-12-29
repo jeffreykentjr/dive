@@ -129,10 +129,15 @@ fn agrees_with(strategy: &Strategy, corpus: &str, refused: &[(&str, &str)]) {
             verdict => verdict,
         };
         assert_eq!(verdict, expected["verdict"].as_str(), "{model}: {row:?}");
-        if matches!(
-            text(&row, "verdict"),
-            Some("success" | "liveness-violation")
-        ) {
+        // Without `SYMMETRY` the counts are those of the twin configuration.
+        let unreduced = row.get("not_applied").is_some();
+        assert_eq!(unreduced, model == "Refused/RefusedSymmetry", "{model}");
+        if !unreduced
+            && matches!(
+                text(&row, "verdict"),
+                Some("success" | "liveness-violation")
+            )
+        {
             for (field, name) in [
                 ("distinct", "distinct_states"),
                 ("generated", "states_generated"),
@@ -191,13 +196,7 @@ fn a_deadlock_comes_before_a_temporal_property() {
 fn each_form_holds_and_fails_as_in_tlc() {
     agrees(
         "compiled-temporal",
-        &[
-            (
-                "Refused/RefusedSymmetry",
-                "temporal properties under SYMMETRY",
-            ),
-            ("Refused/RefusedView", "temporal or implied obligations"),
-        ],
+        &[("Refused/RefusedView", "temporal or implied obligations")],
     );
 }
 
@@ -205,6 +204,52 @@ fn each_form_holds_and_fails_as_in_tlc() {
 fn the_symbolic_searchs_models_agree_with_tlc() {
     agrees("symbolic-temporal", &[("PartialAtom/PartialAtom", "")]);
     agrees("symbolic-refinement", &[]);
+}
+
+/// D-005: a temporal property is checked on the states without `SYMMETRY`,
+/// with the verdict and counts TLC gives without it. TLC's reduced run
+/// misses one violation and invents another.
+#[test]
+fn a_temporal_property_is_checked_without_symmetry() {
+    let named = Json::Array(vec![Json::from("SYMMETRY")]);
+    for (corpus, reduced, plain) in [
+        (
+            "symbolic-path-symmetry",
+            "Token/MissedReduced",
+            "Token/Missed",
+        ),
+        ("symbolic-path-symmetry", "Token/FairReduced", "Token/Fair"),
+        (
+            "compiled-temporal",
+            "Refused/RefusedSymmetry",
+            "Refused/WithoutSymmetry",
+        ),
+    ] {
+        let expected = goldens(corpus)
+            .into_iter()
+            .find_map(|(model, golden)| (model == plain).then_some(golden))
+            .unwrap();
+        for strategy in [Strategy::compiled(1), Strategy::Symbolic] {
+            for compat_tlc in [false, true] {
+                let mut request = request_with(corpus, reduced, strategy.clone());
+                request.compat_tlc = compat_tlc;
+                let (row, _, code) = run(&request);
+                assert_eq!(Some(code), expected["exit_code"].as_u64(), "{row:?}");
+                assert_eq!(row.get("not_applied"), Some(&named), "{reduced}: {row:?}");
+                for (field, name) in [
+                    ("distinct", "distinct_states"),
+                    ("generated", "states_generated"),
+                    ("depth", "depth"),
+                ] {
+                    assert_eq!(
+                        number(&row, field),
+                        expected["counts"][name].as_u64(),
+                        "{reduced} {field}: {row:?}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// Under `SYMMETRY` a property that a permutation does not preserve is
