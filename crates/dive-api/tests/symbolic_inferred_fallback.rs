@@ -446,3 +446,43 @@ fn a_subscript_without_a_value_is_refused_where_the_action_is_disabled() -> Chec
     }
     Ok(())
 }
+
+/// TLC reads the subscript of `<<A>>_v` on every step, a stuttering one
+/// included, and then `A` where the subscript changes; it reads the action of
+/// `[A]_v` on every step. It stops with an error on each of the `failing`
+/// properties, whose step in question is the stuttering one at `<<>>`.
+#[test]
+fn a_subscript_without_a_value_on_a_stuttering_step_is_refused() -> Checked {
+    let failing = [
+        "~[]<><<h' = 1>>_h",
+        "[]<><<h' = 1>>_h",
+        "~[]<><<Len(q)' = 7>>_h",
+        "~[]<><<Len(q)' = Len(q)>>_h",
+        "~[]<><<q' = <<7, 7>> /\\ q # q>>_h",
+        "<>[][t' = t + Head(q)]_q",
+        "~<>[][t' = t + Head(q)]_q",
+    ];
+    let holding = ["~[]<><<t' = t + Head(q)>>_t", "~[]<><<t' = 1 \\div 0>>_t"];
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let check = |index: usize, live: &str| {
+            let body = format!(
+                "VARIABLE q\nInit == q = <<>>\nNext == q' = q\nh == Head(q)\nt == Len(q)\n\
+                 Safe == Len(q) < 3\nLive == {live}"
+            );
+            let name = format!("subscript-{index}-{}", strategy.name());
+            let checked = "Safe\nPROPERTY Live\nCHECK_DEADLOCK FALSE";
+            run_with(&name, "Integers, Sequences", &body, checked, |request| {
+                request.strategy = strategy.clone();
+            })
+        };
+        for (index, live) in failing.iter().enumerate() {
+            let (status, row) = check(index, live)?;
+            assert_eq!(status, Status::Unsupported, "{live}: {row:?}");
+        }
+        for (index, live) in holding.iter().enumerate() {
+            let (status, row) = check(100 + index, live)?;
+            assert_eq!(status, Status::Success, "{live}: {row:?}");
+        }
+    }
+    Ok(())
+}

@@ -135,8 +135,9 @@ where TLC stops with an error, and when the subscript of a fairness condition
 reads a variable to which its action gives no primed value. `WF_x(x' = x + 1)`
 beside a variable `y` is checked: a step that also changes `y` is a step of
 that action.
-A property can name a step, as in `[]<><<Tick>>_hr`. Another action in a temporal
-formula, such as `[]<>(x' = 1)`, is refused.
+A property can name a step, as in `[]<><<Tick>>_hr`, also where `Tick` and `hr`
+are defined over the variables, as the steps of a refinement mapping are.
+Another action in a temporal formula, such as `[]<>(x' = 1)`, is refused.
 
 An operator argument or `LET` value that contains a prime refers, inside
 `ENABLED`, to the successor `ENABLED` looks for. With
