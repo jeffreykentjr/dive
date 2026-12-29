@@ -175,6 +175,29 @@ fn action_bins_precede_state_bins_and_quiet_actions_do_not_skip_state_errors() -
     Ok(())
 }
 
+/// The row reads the subscript of a written `<<A>>_v` before `A`, as TLC does,
+/// so its error stands beside an `A` that is false (#2761).
+#[test]
+fn the_subscript_of_a_written_step_formula_fails_before_a_false_action() -> TestResult {
+    let source = SAFE_NEXT
+        .replace("x' = CHOOSE v \\in {1, 2} : v > 5", "x'=0")
+        .replace(
+            "Live == <>(s = 1)",
+            "BadState == (CHOOSE v \\in {1,2}: v>9+x)=0\nLive == []<><<x' = 7>>_BadState",
+        );
+    for options in [Options::dive(), Options::tlc()] {
+        let (session, document) = input_request(&source, options, "", "BadState")?;
+        assert_eq!(session.try_read(&document)?.0.validation, Validation::Valid);
+        let kept = source.replace("7>>_BadState", "7>>_s");
+        let (session, document) = input_request(&kept, options, "", "BadState")?;
+        assert!(matches!(
+            session.try_read(&document)?.0.validation,
+            Validation::Invalid(_)
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Debug)]
 struct StopAfter {
     polls: std::sync::atomic::AtomicUsize,

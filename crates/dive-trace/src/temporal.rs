@@ -823,11 +823,14 @@ impl Word<'_> {
                     let after = read(self.successor(i))?;
                     ev.same_state_values(&before, &after)
                 })()
-                // A step that changes no variable changes no subscript, also
-                // where the subscript has no value.
+                // `[A]_v` is TRUE on a step that changes no variable or that
+                // `A` allows, also where the subscript has no value. A
+                // `<<A>>_v` needs the value.
                 .or_else(|error: dive_eval::EvalError| {
-                    if error.class() == dive_eval::ErrorClass::Eval
-                        && self.states[i] == *self.successor(i)
+                    if boxed
+                        && error.class() == dive_eval::ErrorClass::Eval
+                        && (self.states[i] == *self.successor(i)
+                            || self.action_at(i, action, scope).is_ok_and(|holds| holds))
                     {
                         Ok(true)
                     } else {

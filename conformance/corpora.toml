@@ -1592,3 +1592,11 @@ id = "symbolic-wide-layout"
 path = "conformance/corpus/symbolic-wide-layout"
 license = "MIT"
 layout = "examples-manifest"
+
+# A step formula under a temporal operator whose subscript has no value on some
+# step (#2761).
+[[corpus]]
+id = "step-subscript"
+path = "conformance/corpus/step-subscript"
+license = "MIT"
+layout = "examples-manifest"
