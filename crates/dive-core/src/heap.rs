@@ -222,6 +222,31 @@ pub(crate) fn minus_enumerated() -> Error {
     Error::unsupported("enumerating a set built on the difference of an infinite set")
 }
 
+/// An empty vector with room for `n` elements.
+///
+/// # Errors
+/// [`Error::no_room`]: the memory limit or the system refuses the memory.
+pub(crate) fn room_for(n: usize) -> Result<Vec<Handle>, Error> {
+    let mut elems = Vec::new();
+    if crate::arena::try_grow(&mut elems, n) {
+        Ok(elems)
+    } else {
+        Err(Error::no_room())
+    }
+}
+
+/// Appends `e` to `out`, asking for memory as [`room_for`] does.
+///
+/// # Errors
+/// As [`room_for`].
+pub(crate) fn push_in_room(out: &mut Vec<Handle>, e: Handle) -> Result<(), Error> {
+    if !crate::arena::try_grow(out, 1) {
+        return Err(Error::no_room());
+    }
+    out.push(e);
+    Ok(())
+}
+
 impl Heap {
     /// A heap over `store` with a fresh arena.
     #[must_use]
@@ -1590,7 +1615,9 @@ impl Heap {
         if h.is_compound() {
             let v = self.view(h);
             if v.kind == Kind::Set {
-                return Ok(v.data.to_vec());
+                let mut elems = room_for(v.data.len())?;
+                elems.extend_from_slice(v.data);
+                return Ok(elems);
             }
         }
         self.listing(h, "enumerating", |_, out| Ok(out))
