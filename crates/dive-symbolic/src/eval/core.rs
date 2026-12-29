@@ -1139,6 +1139,18 @@ pub fn fcn_set(
     Ok(Value::function_space(domain, range))
 }
 
+/// Whether every state a search reaches binds `key`, which is no integer: a
+/// spare layout code can make `guard` false although no state holds it.
+fn always_bound(cx: &mut Cx<'_>, key: &Key, guard: &Bdd) -> Result<bool, Error> {
+    if matches!(key, Key::Int(_)) || cx.manager.is_false(guard) {
+        return Ok(false);
+    }
+    let legal = legal_codes(cx)?;
+    let absent = cx.manager.not(guard)?;
+    let reached = cx.manager.and(&absent, &legal)?;
+    Ok(cx.manager.is_false(&reached))
+}
+
 /// `[x \in S |-> e]` (`FcnCons`).
 ///
 /// # Errors
@@ -1174,7 +1186,7 @@ pub fn fcn_cons(
             require(cx.manager.is_false(&reached), VARYING_KEYS)?;
             return Ok(());
         }
-        let value = if cx.manager.is_true(&guard) {
+        let value = if cx.manager.is_true(&guard) || always_bound(cx, &key, &guard)? {
             eval::eval(cx, body, scope, assigned)?
         } else {
             // A difference can retain keys from its right operand with

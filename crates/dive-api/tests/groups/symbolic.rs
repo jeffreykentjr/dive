@@ -102,6 +102,8 @@ mod symbolic_extra_init;
 mod symbolic_finite_open_factor;
 #[path = "../symbolic_finite_set.rs"]
 mod symbolic_finite_set;
+#[path = "../symbolic_fixed_set.rs"]
+mod symbolic_fixed_set;
 #[path = "../symbolic_flash_actions.rs"]
 mod symbolic_flash_actions;
 #[path = "../symbolic_folds.rs"]

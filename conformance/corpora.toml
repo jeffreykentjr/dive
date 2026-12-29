@@ -1549,3 +1549,10 @@ id = "symbolic-parameter-primes"
 path = "conformance/corpus/symbolic-parameter-primes"
 license = "MIT"
 layout = "examples-manifest"
+
+# A variable that holds one set in every state, as the domain of functions, under the symbolic strategies.
+[[corpus]]
+id = "symbolic-fixed-set"
+path = "conformance/corpus/symbolic-fixed-set"
+license = "MIT"
+layout = "examples-manifest"
