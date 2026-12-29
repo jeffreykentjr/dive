@@ -1202,15 +1202,31 @@ impl Heap {
             | Kind::SetEnum => true,
             Kind::Nat | Kind::Int | Kind::Minus => false,
             Kind::SeqSet => self.view_is_empty_set(v.data[0]),
-            Kind::Subset | Kind::FcnSet | Kind::Product => {
-                v.data.iter().all(|&d| self.is_finite(d))
+            Kind::Subset => v.data.iter().all(|&d| self.is_finite(d)),
+            Kind::FcnSet | Kind::Product => {
+                v.data.iter().all(|&d| self.is_finite(d)) || self.decided_by_empty_axis(h)
             }
-            Kind::RecSet => v.data[v.data.len() / 2..]
-                .iter()
-                .all(|&d| self.is_finite(d)),
+            Kind::RecSet => {
+                v.data[v.data.len() / 2..]
+                    .iter()
+                    .all(|&d| self.is_finite(d))
+                    || self.decided_by_empty_axis(h)
+            }
             Kind::Union => v.data.iter().all(|&d| self.is_finite(d)),
             Kind::SetPred => self.is_finite(v.data[0]),
         }
+    }
+
+    /// Whether an empty axis decides a product, record set or function set
+    /// that has an infinite axis: the set is empty, or its only element is
+    /// the function with the empty domain.
+    fn decided_by_empty_axis(&self, h: Handle) -> bool {
+        let known = |h| {
+            self.product_empty(h)
+                .is_ok_and(|(empty, _)| empty == Some(true))
+        };
+        let v = self.view(h);
+        known(h) || (v.kind == Kind::FcnSet && known(v.data[0]))
     }
 
     fn view_is_empty_set(&self, h: Handle) -> bool {
@@ -1382,8 +1398,11 @@ impl Heap {
         Ok(out)
     }
 
-    /// Read-only `Value.isEmpty` on concrete explicit/interval/product axes.
-    /// Unknown axes decline in source order; later emptiness cannot waive them.
+    /// Read-only `Value.isEmpty` of a set, from its axes in source order. An
+    /// axis that cannot be enumerated, such as `[{1} -> Int]`, is not empty;
+    /// the axes after an empty one are not read. An axis that is not a set,
+    /// or not known, declines; later emptiness cannot waive it, except in a
+    /// record set of the default profile, whose fields have no order.
     /// Returns visited work for callers that also own a finite fuel budget.
     pub(crate) fn product_empty(&self, h: Handle) -> Result<(Option<bool>, usize), Error> {
         let mut work = 0;
@@ -1420,14 +1439,33 @@ impl Heap {
                 .big_range_len(h)
                 .and_then(|n| i32::try_from(n).ok())
                 .map(|_| false)),
-            Kind::Product => {
-                for &axis in view.data {
+            Kind::Nat | Kind::Int | Kind::SeqSet | Kind::Subset => Ok(Some(false)),
+            Kind::FcnSet => match self.concrete_product_empty(view.data[0], depth + 1, work)? {
+                Some(false) => self.concrete_product_empty(view.data[1], depth + 1, work),
+                domain => Ok(domain.map(|_| false)),
+            },
+            Kind::Product | Kind::RecSet => {
+                let records = view.kind == Kind::RecSet;
+                // Canonical field order is not the order TLC reads the
+                // fields in, and TLA+ gives them none: an empty one decides
+                // beside one that is not a set, wherever it stands.
+                let ordered = !records
+                    || self.store.semantics().string_order == crate::strings::StringOrder::Token;
+                let fields = if records { view.data.len() / 2 } else { 0 };
+                let mut all = Some(false);
+                for &axis in &view.data[fields..] {
                     match self.concrete_product_empty(axis, depth + 1, work)? {
                         Some(false) => {}
-                        empty => return Ok(empty),
+                        Some(true) => return Ok(Some(true)),
+                        None if !ordered
+                            && crate::compare::class(self, axis) != crate::compare::Class::Set =>
+                        {
+                            all = None;
+                        }
+                        None => return Ok(None),
                     }
                 }
-                Ok(Some(false))
+                Ok(all)
             }
             _ => Ok(None),
         }
@@ -1447,6 +1485,16 @@ impl Heap {
         Ok(set)
     }
 
+    /// The elements of each axis of a product or record set.
+    fn axis_elements(&mut self, axes: &[Handle]) -> Result<Vec<Vec<Handle>>, Error> {
+        axes.iter()
+            .map(|&axis| {
+                let set = self.norm(axis)?;
+                self.elements(set)
+            })
+            .collect()
+    }
+
     /// A cursor over a set's elements in canonical order.
     ///
     /// # Errors
@@ -1459,6 +1507,17 @@ impl Heap {
         }
         let v = self.view(h);
         let (kind, lo, data) = (v.kind, v.lo, v.data.to_vec());
+        // TLC's enumerators stop at the first empty axis in source order.
+        // Decide that before normalizing any axis or requiring the later
+        // ones to be sets.
+        if matches!(kind, Kind::Product | Kind::RecSet | Kind::FcnSet)
+            && self.product_empty(h)?.0 == Some(true)
+        {
+            return Ok(Cursor::Array {
+                set: self.empty_set(),
+                i: 0,
+            });
+        }
         Ok(match kind {
             Kind::Set => Cursor::Array { set: h, i: 0 },
             Kind::Interval => Cursor::Range {
@@ -1472,42 +1531,25 @@ impl Heap {
                 Cursor::BigRange { cur, hi }
             }
             Kind::Product => {
-                // SetOfTuplesValue.elements first checks source-order emptiness.
-                // Do this at materialization, including compound components,
-                // before normalizing any axis or requiring later axes be sets.
-                if self.product_empty(h)?.0 == Some(true) {
-                    return Ok(Cursor::Array {
-                        set: self.empty_set(),
-                        i: 0,
-                    });
-                }
-                let comps = data
-                    .iter()
-                    .map(|&s| {
-                        let s = self.norm(s)?;
-                        self.elements(s)
-                    })
-                    .collect::<Result<Vec<_>, Error>>()?;
+                let comps = self.axis_elements(&data)?;
                 Cursor::odometer(Shape::Tuple, comps)
             }
             Kind::FcnSet => {
                 let dom = self.norm(data[0])?;
                 let keys = self.elements(dom)?;
-                let rng = self.norm(data[1])?;
-                let r = self.elements(rng)?;
+                let r = if keys.is_empty() {
+                    Vec::new()
+                } else {
+                    let rng = self.norm(data[1])?;
+                    self.elements(rng)?
+                };
                 let comps = vec![r; keys.len()];
                 Cursor::odometer(Shape::Fcn(keys), comps)
             }
             Kind::RecSet => {
                 let n = data.len() / 2;
                 let names = data[..n].to_vec();
-                let comps = data[n..]
-                    .iter()
-                    .map(|&s| {
-                        let s = self.norm(s)?;
-                        self.elements(s)
-                    })
-                    .collect::<Result<Vec<_>, Error>>()?;
+                let comps = self.axis_elements(&data[n..])?;
                 Cursor::odometer(Shape::Fcn(names), comps)
             }
             Kind::Subset => {
@@ -2253,8 +2295,8 @@ mod tests {
         let mut h = heap(false);
         let empty = h.empty_set();
         let naturals = h.symbolic(Kind::Nat, 0, &[]);
-        let product = h.symbolic(Kind::Product, 0, &[empty, naturals]);
         let range = h.interval(1, 1);
+        let product = h.symbolic(Kind::Product, 0, &[range, naturals]);
         let sequence = h.symbolic(Kind::SeqSet, 0, &[range]);
         for symbolic in [sequence, product] {
             let tuple = h.tuple(&[symbolic]);
@@ -2275,6 +2317,10 @@ mod tests {
                 assert_eq!(h.store().stats().nodes, before);
             }
         }
+        // `{} \X Nat` is the empty set.
+        let none = h.symbolic(Kind::Product, 0, &[empty, naturals]);
+        let (none, empty) = (h.intern(none), h.intern(empty));
+        assert!(matches!((none, empty), (Ok(none), Ok(empty)) if none == empty));
     }
 
     #[test]

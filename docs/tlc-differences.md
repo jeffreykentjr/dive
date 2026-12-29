@@ -1164,7 +1164,7 @@ dive refuses by name where it cannot match TLC. These are the refusals.
   - `TLCGet` keys that read TLC's internal description of the run (`"spec"`, `"action"`, `"revision"`) or its JVM (`"-D..."`), the live counters (`"generated"`, `"distinct"`, `"queue"`, `"diameter"`, `"stats"`, `"duration"`) while states are being checked (they are provided while assumptions are checked), and `TLCSet("pause", TRUE)`;
   - the random operators when the evaluator runs without a model checker providing a random stream (for example `ASSUME`s evaluated on their own);
   - a function that TLC keeps unevaluated (`[x \in S |-> e]` over an infinite domain, or a recursive function) stored inside another value, when computing it could fail or has side effects;
-  - enumerating `S \X T` or `[a : S]` with an infinite component, a set too large to count when it is enumerated lazily, and `IsFiniteSet` of a lazily evaluated set, or of a set built from one, where the answer depends on comparing elements;
+  - enumerating `S \X T` or `[a : S]` with an infinite component and no empty one, a set too large to count when it is enumerated lazily, and `IsFiniteSet` of a lazily evaluated set, or of a set built from one, where the answer depends on comparing elements;
   - in `dive validate-trace`, a check of the trace that fails while comparing a lazily evaluated set, such as `S \cap T`, or a value that holds one: TLC may never make that comparison. The default profile refuses it too;
   - applying a function of 32 or more arguments to a value TLC cannot compare with its domain.
 
@@ -1772,8 +1772,7 @@ whose answer depends on a set such as `{<<1>>, <<TRUE>>}` stop with
 axis is empty whatever its other axes hold. Malformed graph fields, non-function arguments to
 `AntiFunction` and empty arguments to `LongestCommonPrefix` still report their
 errors. dive also reaches the non-set operand error in `UnknownFirstProjection`
-and `PrefixUnknownFirst`, and refuses the infinite enumeration in
-`PrefixInfiniteFirst`.
+and `PrefixUnknownFirst`.
 
 Finite bag results use the same canonical construction for their materialized
 keys. For instance, a message bag can have a record carrying an integer and
@@ -2290,6 +2289,22 @@ TLC stops with an error on all of these. A string in such a set, or a set
 that holds a function or a string, is decided under each way of deciding the
 equalities, as above; so is a membership in an expression that connectives
 alone do not decide.
+
+An empty part decides a product, record set or function set whatever the other
+parts are: `{} \X {0, TRUE}` is `{}`, and with `F` for
+`[({} \X {0, TRUE}) -> Nat]`, which is `{<<>>}`, dive answers these where TLC
+stops with an error:
+
+| Expression | dive | Why |
+|---|---|---|
+| `{1, "a"} = F` | `FALSE` | `"a"` is not the empty sequence |
+| `[z : 7, a : {}] = {}` | `TRUE` | an empty field leaves no record |
+| `(1..3) \subseteq F` | `FALSE` | 1 and 2 cannot both be `<<>>` |
+
+TLC reads the fields of a record set in the order in which the module first
+names them and stops at one that is not a set. In dive an empty field decides,
+in any order: `[z : 7, a : {}]` is `{}`, where TLC stops with an error.
+A product is read from the left in both, so `7 \X {}` is an error.
 
 The library operators that compare elements decide as connectives do:
 `Contains(s, x)` is `TRUE` when some element of `s` equals `x`, whatever

@@ -642,6 +642,13 @@ fn fcn_shape(dom: &[Value]) -> FcnShape {
     }
 }
 
+/// Whether an axis is empty and every axis before it is a set. An error is
+/// left to the enumeration of the axes, which reports it as TLC does.
+fn known_empty(some_empty: impl FnOnce() -> Result<bool>, mark: bool) -> bool {
+    let _quiet = (!mark).then(crate::value::quiet::Quiet::enter);
+    some_empty().unwrap_or(false)
+}
+
 /// Streams the elements of `s` in normalized order (under `s`'s own order).
 ///
 /// `mark` selects TLC's view: with `mark`, unnormalized sets met on the way count as
@@ -689,6 +696,12 @@ pub(crate) fn stream(s: &Set, ctx: Ctx, mark: bool) -> Result<Elems> {
             odometer(vec![rng; dom.len()], Build::Fcn(dom, shape, ctx.order))
         }
         SetRepr::RcdSet(fs) => {
+            if known_empty(
+                || crate::tlc::some_field_empty(fs.iter().map(|(_, v)| v), ctx),
+                mark,
+            ) {
+                return Ok(Box::new(std::iter::empty()));
+            }
             let mut comps = Vec::with_capacity(fs.len());
             for (_, v) in fs {
                 comps.push(component(v, ctx, mark)?);
@@ -697,6 +710,9 @@ pub(crate) fn stream(s: &Set, ctx: Ctx, mark: bool) -> Result<Elems> {
             odometer(comps, Build::Record(names, ctx.order))
         }
         SetRepr::Product(fs) => {
+            if known_empty(|| crate::tlc::some_empty(fs.iter(), ctx), mark) {
+                return Ok(Box::new(std::iter::empty()));
+            }
             let mut comps = Vec::with_capacity(fs.len());
             for v in fs {
                 comps.push(component(v, ctx, mark)?);

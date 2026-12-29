@@ -53,6 +53,14 @@ impl Machine {
         }
         let v = self.heap.view(h);
         let (kind, len) = (v.kind, v.data.len());
+        if matches!(kind, Kind::Product | Kind::RecSet | Kind::FcnSet) {
+            // `Heap::cursor` reads no axis after an empty one.
+            let (empty, work) = self.heap.product_empty(h)?;
+            self.charge(work)?;
+            if empty == Some(true) {
+                return Ok(0);
+            }
+        }
         match kind {
             Kind::Interval | Kind::BigRange => {
                 let count = self.interval_count(h).ok_or_else(quota)?;

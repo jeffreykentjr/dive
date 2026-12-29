@@ -166,9 +166,10 @@ fn empty_subset_base_skips_a_genuinely_failing_component_conversion() -> TestRes
             assert_eq!(cursor.next(), Some(Value::empty_set(ctx)));
             assert_eq!(cursor.next(), None);
             assert!(!set(&mixed)?.is_tlc_normalized());
-            // This is a real conversion trap, not an always-empty reference:
-            // bulk BASE conversion still visits the incomparable dead column.
-            assert!(set(&base)?.elements(ctx).is_err());
+            // The dead column is a real conversion trap: its elements cannot
+            // be compared. Listing the base does not visit it either.
+            assert!(set(&mixed)?.elements(ctx).is_err());
+            assert!(set(&base)?.elements(ctx)?.is_empty());
         }
     }
     Ok(())

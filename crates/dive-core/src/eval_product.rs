@@ -589,6 +589,11 @@ impl Machine {
         ) {
             return Ok(Err(s));
         }
+        let (empty, work) = self.heap.product_empty(s)?;
+        self.charge(work)?;
+        if empty == Some(true) {
+            return Ok(Ok(self.heap.int_from_big(&BigInt::zero())));
+        }
         if self.heap.int_mode() == crate::int::IntMode::Big {
             if let Some(n) = self.exact_composite_size(s, 0)? {
                 return Ok(Ok(self.heap.int_from_big(&n)));

@@ -212,6 +212,31 @@ fn outer_collection_of_multiple_sets_is_canonical_by_default()
     Ok(())
 }
 
+/// `(1..x) \X Nat` with `x = 0` is the empty set, also as an element and as a
+/// key (#2665). TLC answers all four; Core refuses the keys under
+/// `--compat=tlc`.
+#[test]
+fn a_product_with_an_empty_axis_is_the_empty_set() -> Result<(), Box<dyn std::error::Error>> {
+    for (name, exit) in [
+        ("CanonicalEmptyOuterOne", 0),
+        ("CanonicalEmptyOuterTwo", 12),
+        ("CanonicalEmptyKeyOne", 0),
+        ("CanonicalEmptyKeyTwo", 12),
+    ] {
+        for compat_tlc in [false, true] {
+            let exit = if compat_tlc && name.contains("Key") {
+                3
+            } else {
+                exit
+            };
+            let report = check_file(&request(name, compat_tlc))?;
+            let found = report.exit_code_for(dive_api::ExitConvention::Tlc);
+            assert_eq!(found, exit, "{name}/{compat_tlc}: {}", report.to_json());
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn unproved_symbolic_identity_cannot_create_a_verdict_or_error_certificate()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -220,10 +245,6 @@ fn unproved_symbolic_identity_cannot_create_a_verdict_or_error_certificate()
         "CanonicalSeqUnequal",
         "CanonicalSeqOuterOne",
         "CanonicalSeqOuterTwo",
-        "CanonicalEmptyOuterOne",
-        "CanonicalEmptyOuterTwo",
-        "CanonicalEmptyKeyOne",
-        "CanonicalEmptyKeyTwo",
     ] {
         let request = request(name, false);
         // Pinned TLC review for #808/#809: Equal/OuterOne hold, while

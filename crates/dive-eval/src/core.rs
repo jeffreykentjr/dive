@@ -414,6 +414,9 @@ impl Core {
                 }
             }
             SetKind::Product | SetKind::RcdSet => {
+                if self.empty_axis(set) {
+                    return Ok(());
+                }
                 for (_, c) in &comps {
                     if is_user_value(c) {
                         return Err(EvalError::unsupported(format!(
@@ -438,6 +441,15 @@ impl Core {
         Ok(())
     }
 
+    /// Whether a product or record set has an empty axis and every axis
+    /// before it is a set. TLC reads no axis after an empty one. An axis that
+    /// has no value, or whose identity TLA+ leaves open, answers `false`: the
+    /// caller's enumeration of the axes reports it.
+    pub(crate) fn empty_axis(&self, set: &dive_value::Set) -> bool {
+        matches!(set.kind(), SetKind::Product | SetKind::RcdSet)
+            && dive_value::tlc::is_empty(&Value::Set(set.clone()), self.ctx).unwrap_or(false)
+    }
+
     /// TLC's error for the size of a lazy set with a component that is a
     /// special set constant (`UserValue.size`).
     pub(crate) fn size_guard(&self, set: &dive_value::Set) -> Result<()> {
@@ -457,6 +469,9 @@ impl Core {
                 return Ok(());
             }
             return self.component_size_guard(d);
+        }
+        if self.empty_axis(set) {
+            return Ok(());
         }
         for (_, c) in set.components() {
             self.component_size_guard(&c)?;

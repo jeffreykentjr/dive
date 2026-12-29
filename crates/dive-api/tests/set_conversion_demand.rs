@@ -156,9 +156,13 @@ fn conversion_does_not_erase_receiver_or_later_error_demand() {
                     .is_some_and(|s| s.contains("second argument of \\div is 0"))
             );
             let req = request("ProviderProjectionRefusal", compat);
-            let report = check_file(&req).expect("provider refusal");
-            assert_eq!(report.to_json()["verdict"], "unsupported");
-            assert_eq!(report.exit_code_for(ExitConvention::Tlc), 3);
+            // `Seq({x}) \X {}` is empty, and TLC converts it without listing
+            // `Seq({x})` (#2665).
+            let report = check_file(&req).expect("empty projection");
+            let d = report.to_json();
+            assert_eq!(d["verdict"], "success", "{d}");
+            assert_eq!(d["statistics"]["distinct"], 3);
+            assert_eq!(report.exit_code_for(ExitConvention::Tlc), 0);
         }
     }
 }
@@ -218,6 +222,7 @@ fn prefix_diagnostic_preserves_selective_original_product_demand() {
             "PrefixNestedUnknown",
             "PrefixUnknownAfterEmpty",
             "PrefixInfiniteAfterEmpty",
+            "PrefixInfiniteFirst",
         ] {
             let request = if name == "PrefixRawEmpty" {
                 request(name, compat)
@@ -238,9 +243,17 @@ fn prefix_diagnostic_preserves_selective_original_product_demand() {
             assert_eq!(d["verdict"], "evaluation-error", "{name}/{compat}");
             assert_eq!(report.exit_code_for(ExitConvention::Tlc), 75);
             assert_eq!(d["tlc"]["verified"], false);
+            // TLC prints a product as written when it cannot count a factor.
+            let set = if name == "PrefixInfiniteFirst" {
+                r"(Nat \X {})"
+            } else {
+                "{}"
+            };
             assert_eq!(
                 d["message"],
-                "@!@!@STARTMSG 2283:0 @!@!@\nThe argument of LongestCommonPrefix should be a non-empty set, but instead it is:\n{}\n@!@!@ENDMSG 2283 @!@!@",
+                format!(
+                    "@!@!@STARTMSG 2283:0 @!@!@\nThe argument of LongestCommonPrefix should be a non-empty set, but instead it is:\n{set}\n@!@!@ENDMSG 2283 @!@!@"
+                ),
                 "{name}/{compat}"
             );
         }
@@ -258,17 +271,6 @@ fn prefix_diagnostic_preserves_selective_original_product_demand() {
             d["message"]
                 .as_str()
                 .is_some_and(|s| s.contains("Shouldn't call isEmpty() on value 0"))
-        );
-
-        let report = check_file(&diagnostic_request("PrefixInfiniteFirst", compat))
-            .expect("retained infinite conversion refusal");
-        let d = report.to_json();
-        assert_eq!(d["verdict"], "unsupported");
-        assert_eq!(report.exit_code_for(ExitConvention::Tlc), 3);
-        assert!(
-            d["message"]
-                .as_str()
-                .is_some_and(|s| s.contains("infinite component Nat"))
         );
 
         ordinary_prefix_matches_golden(compat);
@@ -289,15 +291,7 @@ fn core_prefix_results(compat: bool) {
     ] {
         let req = diagnostic_request(name, compat);
         let report = check_file(&req).expect("Core prefix result");
-        if name == "PrefixInfiniteFirst" {
-            assert_eq!(report.verdict(), "unsupported");
-            assert_eq!(report.exit_code_for(ExitConvention::Tlc), 3);
-            assert!(
-                report.to_json()["message"]
-                    .as_str()
-                    .is_some_and(|message| message.contains("infinite component Nat"))
-            );
-        } else if compat
+        if compat
             && matches!(
                 name,
                 "PrefixReverse" | "PrefixNestedReverse" | "PrefixNestedUnknown"

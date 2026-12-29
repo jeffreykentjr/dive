@@ -1830,6 +1830,17 @@ is `unsupported: undecided-unspecified-dependence`.
   like the no-integer assumption, so the run is partial. Core's
   `reading_kind_member` and the validator's `tla_cmp::reading_kind_member`
   decide the same.
+- *Empty parts.* A product with an empty factor, a record set with an empty
+  field, and a function set with an empty range over a nonempty domain are
+  `{}`, and `[{} -> T]` is `{<<>>}`, whatever the other parts are, also when
+  they cannot be listed or their elements cannot be compared. Claims over such
+  sets are then answered by the rules above where TLC stops with an error
+  (`{1, "a"} = [({} \X {0, TRUE}) -> Nat]` is `FALSE`). A factor of a product
+  that is not a set is TLC's error unless an empty one precedes it. The fields
+  of a record set have no such order, so an empty one decides:
+  `[z : 7, a : {}]` is `{}`, where TLC, which reads `z` first, stops.
+  `--compat=tlc` keeps TLC's order. Tests: `empty-axis-enumeration`,
+  `initial_axis_order_preserves_operand_errors`.
 - *Library comparisons.* `Contains`, `IsPrefix` and `IsInjective` are
   strong-Kleene: a determined comparison that decides the result wins over
   an open one. An open comparison that decides it is settled under the
