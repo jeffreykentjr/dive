@@ -12,6 +12,10 @@
 //! every configured invariant, the type invariant included, is still
 //! checked as a property, so nothing is assumed from it (#1638).
 //!
+//! Under `SYMMETRY`, where no layout is inferred from `Init`, an invariant
+//! such as `Inv == TypeOK /\ Safe` declares the bounds among its conjuncts
+//! when no invariant consists of bounds alone.
+//!
 //! Ported from `scripts/symbolic/engine.py` (`layout_expression`,
 //! `layout_types`, `infer_types`, `complete_layout`), with its refusals in
 //! its order.
@@ -98,17 +102,30 @@ pub fn layout_types(cx: &mut Cx<'_>, name: Option<&str>) -> Result<Types, Error>
     // A compound bound can request a second bind that permutes values.
     // Remember that request while trying any later index-only layouts.
     let mut retry = None;
-    for (candidate, role) in candidates {
-        match infer_types(cx, role) {
-            Ok(types) => {
-                cx.model.layout_name = Some(candidate);
-                return Ok(types);
+    // A bind that permutes values reads the document without its symmetry.
+    let symmetric = cx.model.doc.symmetry.is_some()
+        || cx
+            .dialect
+            .as_any()
+            .is::<crate::symmetry::permuted::Permuted>();
+    let passes: &[Conjuncts] = if symmetric {
+        &[Conjuncts::Bounds, Conjuncts::Any]
+    } else {
+        &[Conjuncts::Bounds]
+    };
+    for &conjuncts in passes {
+        for (candidate, role) in &candidates {
+            match read_types(cx, *role, conjuncts) {
+                Ok(types) => {
+                    cx.model.layout_name = Some(candidate.clone());
+                    return Ok(types);
+                }
+                Err(error @ Error::NeedsValuePermutation(_)) => {
+                    retry.get_or_insert(error);
+                }
+                Err(error) if error.is_unsupported() => {}
+                Err(error) => return Err(error),
             }
-            Err(error @ Error::NeedsValuePermutation(_)) => {
-                retry.get_or_insert(error);
-            }
-            Err(error) if error.is_unsupported() => {}
-            Err(error) => return Err(error),
         }
     }
     if let Some(error) = retry {
@@ -129,14 +146,33 @@ pub fn layout_types(cx: &mut Cx<'_>, name: Option<&str>) -> Result<Types, Error>
 /// unprimed state variable, of a second bound on one variable, the bounds'
 /// evaluation refusals, and the hook's refusal.
 pub fn infer_types(cx: &mut Cx<'_>, role: ExprId) -> Result<Types, Error> {
+    read_types(cx, role, Conjuncts::Bounds)
+}
+
+/// Which conjuncts a layout is read from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Conjuncts {
+    /// Every conjunct is a bound; another one is refused.
+    Bounds,
+    /// A conjunct that gives no bound is left out. A later bound of a
+    /// variable is too.
+    Any,
+}
+
+fn read_types(cx: &mut Cx<'_>, role: ExprId, conjuncts: Conjuncts) -> Result<Types, Error> {
     let mut found = Types::new();
-    visit(cx, role, &mut found)?;
+    visit(cx, role, &mut found, conjuncts)?;
     dialect::complete_layout(cx, &mut found)?;
     Ok(found)
 }
 
 /// Adds the bounds `expr` declares to `found`.
-fn visit(cx: &mut Cx<'_>, expr: ExprId, found: &mut Types) -> Result<(), Error> {
+fn visit(
+    cx: &mut Cx<'_>,
+    expr: ExprId,
+    found: &mut Types,
+    conjuncts: Conjuncts,
+) -> Result<(), Error> {
     cx.nested(|cx| {
         let ir = cx.ir;
         match &eval::node(ir, expr)?.expr {
@@ -144,7 +180,7 @@ fn visit(cx: &mut Cx<'_>, expr: ExprId, found: &mut Types) -> Result<(), Error> 
                 // A definition without arguments binds nothing, so the
                 // engine's "parameterized layout" check always passes.
                 let (body, _) = call(cx, *def, &[], &Env::default(), &Assigned::new())?;
-                visit(cx, body, found)
+                visit(cx, body, found, conjuncts)
             }
             Expr::Junction {
                 kind: JunctionKind::And,
@@ -152,7 +188,10 @@ fn visit(cx: &mut Cx<'_>, expr: ExprId, found: &mut Types) -> Result<(), Error> 
                 ..
             } => {
                 for &item in items {
-                    visit(cx, item, found)?;
+                    match visit(cx, item, found, conjuncts) {
+                        Err(Error::Refusal(_)) if conjuncts == Conjuncts::Any => {}
+                        read => read?,
+                    }
                 }
                 Ok(())
             }

@@ -232,7 +232,8 @@ text by default, as `dive check` does, and text selects Core.
 A symbolic strategy needs a finite bound for every state variable. It reads
 the bound from a configured invariant: the one `--type-invariant NAME` names,
 otherwise `TypeInvariant`, otherwise the first configured invariant that bounds
-every variable finitely, such as `TypeOK`. The checker verifies that every initial
+every variable finitely, such as `TypeOK`. Under `SYMMETRY` the bounds can also
+stand beside other conjuncts, as in `Inv == TypeOK /\ Safe`. The checker verifies that every initial
 state and every successor fits the layout. A bound never silently drops a
 state: a reached step that leaves it is checked over a layout inferred from
 Init, described below, or refused by name. A bounded path check also tries

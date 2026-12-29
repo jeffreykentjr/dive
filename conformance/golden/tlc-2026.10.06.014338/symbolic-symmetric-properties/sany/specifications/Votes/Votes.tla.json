@@ -54,7 +54,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:2fc6f06cae1abed450551afa0338a2878aa6a3896c74358bd1a3e39164b6327d",
+    "corpus_commit": "sha256:d009dcc1f496d61af0c273c1d16554fd261fb3412b2997b02bc42098d649f812",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -72,9 +72,9 @@
       "Votes.tla"
     ],
     "timeout_seconds": 300,
-    "reason": "new corpus: step properties under SYMMETRY in the symbolic strategies",
+    "reason": "new models: bounds beside other conjuncts under SYMMETRY",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-28T18:39:00Z",
-    "elapsed_ms": 240
+    "generated_at": "2026-12-28T19:58:26Z",
+    "elapsed_ms": 210
   }
 }
