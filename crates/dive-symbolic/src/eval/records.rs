@@ -826,6 +826,12 @@ pub(crate) fn field_membership(
     ops::contains(cx, member, field)
 }
 
+/// Whether `function` is on integers other than `1..n`, as `[i \in 0..2 |->
+/// 0]` is. It equals no tuple then, not even `<<>>`: their domains differ.
+pub(crate) fn never_tuple(function: &Function) -> bool {
+    function.0.keys().all(|key| matches!(key, Key::Int(_))) && indices(function.0.keys()).is_none()
+}
+
 /// The length `n` of a domain whose keys are exactly the integers `1..n`
 /// (`0` for the empty domain), or `None`.
 pub(crate) fn indices<'k>(keys: impl Iterator<Item = &'k Key>) -> Option<usize> {
@@ -1259,4 +1265,30 @@ fn large_product(
         }
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Function, Key, Value, never_tuple};
+    use crate::value::Atom;
+
+    #[test]
+    fn a_function_on_one_to_n_can_be_a_tuple() {
+        let on = |keys: &[Key]| {
+            let cells = keys.iter().cloned();
+            Function(
+                cells
+                    .map(|key| (key, Value::from(Atom::default())))
+                    .collect(),
+            )
+        };
+        let integers = |keys: &[i64]| on(&keys.iter().copied().map(Key::Int).collect::<Vec<_>>());
+        for tuple in [&[][..], &[1], &[2, 1]] {
+            assert!(!never_tuple(&integers(tuple)), "{tuple:?}");
+        }
+        for other in [&[0][..], &[0, 1, 2], &[1, 3], &[2]] {
+            assert!(never_tuple(&integers(other)), "{other:?}");
+        }
+        assert!(!never_tuple(&on(&[Key::Bool(true)])));
+    }
 }

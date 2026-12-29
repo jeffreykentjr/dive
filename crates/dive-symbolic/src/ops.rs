@@ -883,6 +883,14 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
             if let Some(equal) = records::same_tuple(cx, function, atom)? {
                 return Ok(equal);
             }
+            if records::never_tuple(function)
+                && atom
+                    .0
+                    .keys()
+                    .all(|key| key.is_padding() || matches!(key, Key::Tuple(_)))
+            {
+                return Ok(cx.manager.constant(false));
+            }
         }
         _ => {}
     }
