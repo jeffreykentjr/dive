@@ -546,3 +546,199 @@ Next == {next}
     }
     Ok(())
 }
+
+/// Actions passed to an operator of `G` that asks whether they can happen, and
+/// whether the answer is given where the instance keeps `v` and `w` apart. The
+/// operator of the other one primes `w` itself, which is refused for any
+/// binding.
+const PASSED: [(&str, bool); 9] = [
+    ("En(Act)", true),
+    (r"En(v' = 0 /\ w' = 1)", true),
+    ("Twice(Act)", true),
+    ("Both(v' = 0, w' = 1)", true),
+    ("Set(v, w)", true),
+    ("Named(Act)", true),
+    ("Chain(Act)", true),
+    ("Part(v' = 0)", false),
+    ("Step(Act, <<v, w>>)", true),
+];
+
+/// Instances of `G`, and whether each keeps `v` and `w` apart.
+const PASSED_FROM: [(&str, bool); 5] = [
+    ("INSTANCE G WITH v <- x, w <- x", false),
+    ("INSTANCE G WITH v <- x, w <- 0", false),
+    ("INSTANCE G WITH v <- x, w <- K", false),
+    ("INSTANCE G WITH v <- x, w <- 1 - x", false),
+    ("INSTANCE G WITH v <- x, w <- y", true),
+];
+
+/// `Q` holds in every state, so `z` reaches 2 unless `~Q` stops it. TLC
+/// still checks the invariants of a state that a constraint drops.
+const PASSED_ROLES: [(&str, &str, &str, bool); 14] = [
+    ("Init", "Next", "INVARIANT Q", true),
+    ("Init", "Next", "INVARIANT NotQ", false),
+    ("Init", "Guarded", "INVARIANT Still", false),
+    ("Init", "NotGuarded", "INVARIANT Still", true),
+    ("Chosen", "Next", "INVARIANT Low", false),
+    ("NotChosen", "Next", "INVARIANT Low", true),
+    ("Init", "Next", "INVARIANT Still\nCONSTRAINT Q", false),
+    ("Init", "Next", "INVARIANT Still\nCONSTRAINT NotQ", true),
+    (
+        "Init",
+        "Next",
+        "INVARIANT Still\nACTION_CONSTRAINT Q",
+        false,
+    ),
+    (
+        "Init",
+        "Next",
+        "INVARIANT Still\nACTION_CONSTRAINT NotQ",
+        true,
+    ),
+    ("Init", "Next", "PROPERTY Steps", true),
+    ("Init", "Next", "PROPERTY NotSteps", false),
+    ("Init", "Next", "PROPERTY Always", true),
+    ("Init", "Next", "PROPERTY NotAlways", false),
+];
+
+/// `v'` and `w'` are two unknowns of `G`, whatever an instance binds them to,
+/// so each `ENABLED` here is true. Written out first, the two are one unknown
+/// or `w'` is a constant, and each is false. The answer must be right or a
+/// refusal by name, and right where the instance keeps the two apart.
+#[test]
+fn an_action_passed_to_enabled_keeps_its_own_unknowns() -> Checked {
+    let folder = Folder::new("argument")?;
+    for (form, answered) in PASSED {
+        std::fs::write(
+            folder.file("G.tla"),
+            format!(
+                r"---- MODULE G ----
+EXTENDS Integers
+VARIABLES v, w
+Act == v' = 0 /\ w' = 1
+En(A) == ENABLED A
+Twice(A) == En(A)
+Both(A, B) == ENABLED (A /\ B)
+Set(p, q) == ENABLED (p' = 0 /\ q' = 1)
+Named(A) == LET B == A IN ENABLED B
+Chain(A) == LET B == A C == B IN ENABLED C
+Part(A) == ENABLED (A /\ w' = 1)
+Step(A, s) == ENABLED <<A>>_s \/ s = <<0, 1>>
+Q == {form}
+====
+"
+            ),
+        )?;
+        for (instance, apart) in PASSED_FROM {
+            let module = format!(
+                r"---- MODULE Model ----
+EXTENDS Integers
+CONSTANT K
+VARIABLES x, y, z
+I == {instance}
+Q == I!Q
+NotQ == ~I!Q
+Low == x = 0
+Still == z < 2
+Init == x = 0 /\ y = 0 /\ z = 0
+Chosen == x \in 0..1 /\ y = 0 /\ z = 0 /\ (x = 0 \/ I!Q)
+NotChosen == x \in 0..1 /\ y = 0 /\ z = 0 /\ (x = 0 \/ ~I!Q)
+Next == z' = (z + 1) % 3 /\ UNCHANGED <<x, y>>
+Guarded == I!Q /\ Next
+NotGuarded == ~I!Q /\ Next
+Steps == [][I!Q]_z
+NotSteps == [][~I!Q]_z
+Always == []I!Q
+NotAlways == []~I!Q
+====
+"
+            );
+            std::fs::write(folder.file("Model.tla"), module)?;
+            for (init, next, claims, holds) in PASSED_ROLES {
+                std::fs::write(
+                    folder.file("Model.cfg"),
+                    format!(
+                        "INIT {init}\nNEXT {next}\n{claims}\nCONSTANT K = 0\nCHECK_DEADLOCK FALSE\n"
+                    ),
+                )?;
+                let mut request = CheckRequest::new(
+                    folder.file("Model.tla"),
+                    folder.file("Model.cfg"),
+                    Strategy::Symbolic,
+                );
+                let context = format!("{form} {instance} {init} {next} {claims}");
+                for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+                    request.strategy = strategy;
+                    let mut rows = Vec::new();
+                    symbolic::check(&request, &mut |row| rows.push(row.clone()))
+                        .map_err(|error| format!("{context}: {error:?}"))?;
+                    let row = rows.pop().ok_or("no row")?;
+                    let verdict = text(&row, "verdict");
+                    let right = if holds {
+                        verdict == "success"
+                    } else {
+                        verdict.ends_with("-violation")
+                    };
+                    assert!(
+                        right || (!(apart && answered) && verdict == "unsupported"),
+                        "{context} {row:?}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The operator primes `x` beside the action it is given. The instance binds
+/// `x` to the root's `x` by name, so that one is already the root's variable
+/// when `w` is bound to it as well.
+#[test]
+fn an_action_passed_to_enabled_counts_a_variable_of_the_same_name() -> Checked {
+    let folder = Folder::new("argument-name")?;
+    std::fs::write(
+        folder.file("G.tla"),
+        r"---- MODULE G ----
+EXTENDS Integers
+VARIABLES x, w
+Beside(A) == ENABLED (A /\ x' = 1)
+Q == Beside(w' = 0)
+====
+",
+    )?;
+    for (target, apart) in [("x", false), ("y", true)] {
+        std::fs::write(
+            folder.file("Model.tla"),
+            format!(
+                r"---- MODULE Model ----
+EXTENDS Integers
+VARIABLES x, y
+I == INSTANCE G WITH w <- {target}
+Q == I!Q
+NotQ == ~I!Q
+Init == x = 0 /\ y = 0
+Next == x' = 1 - x /\ y' = y
+====
+"
+            ),
+        )?;
+        for (claim, right) in [("Q", "success"), ("NotQ", "invariant-violation")] {
+            std::fs::write(
+                folder.file("Model.cfg"),
+                format!("INIT Init\nNEXT Next\nINVARIANT {claim}\nCHECK_DEADLOCK FALSE\n"),
+            )?;
+            for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+                let request =
+                    CheckRequest::new(folder.file("Model.tla"), folder.file("Model.cfg"), strategy);
+                let mut rows = Vec::new();
+                symbolic::check(&request, &mut |row| rows.push(row.clone()))
+                    .map_err(|error| format!("{target} {claim}: {error:?}"))?;
+                let row = rows.pop().ok_or("no row")?;
+                let verdict = text(&row, "verdict");
+                let expected = if apart { right } else { "unsupported" };
+                assert_eq!(verdict, expected, "{target} {claim} {row:?}");
+            }
+        }
+    }
+    Ok(())
+}

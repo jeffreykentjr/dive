@@ -838,6 +838,16 @@ fn roots(
     roots
 }
 
+/// What an `ENABLED` of an instance asks of an action passed to it: TLC's
+/// question in its own profile, TLA+'s otherwise.
+fn unknowns(m: &dive_model::Model) -> dive_ir::Unknowns {
+    if m.evaluator.options().is_tlc() {
+        dive_ir::Unknowns::Written
+    } else {
+        dive_ir::Unknowns::Apart
+    }
+}
+
 /// The specification the engines read: `ir` with its plain renamings
 /// resolved, and each role with its instances of plain variables and
 /// constants written out. `overrides` are the definitions the engines read
@@ -939,7 +949,7 @@ fn exported(
         .and_then(|name| resolved.root_def(&name.text))
         .into_iter()
         .collect();
-    match resolved.with_instances_specialized(&roots, &bodies, &fixed) {
+    match resolved.with_instances_specialized(&roots, &bodies, &fixed, unknowns(m)) {
         Ok((specialized, written)) => Exported {
             ir: Arc::new(specialized),
             written: roots.into_iter().zip(written).collect(),

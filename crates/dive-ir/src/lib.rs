@@ -71,7 +71,7 @@ pub use ids::{ConstId, DeclId, DefId, ExprId, FileId, ModuleId, Slot, VarId};
 pub use lower::{LowerError, lower};
 pub use origin::{FileInfo, Origin};
 pub use prefix::PrefixEquation;
-pub use specialize::{MAX_SPECIALIZED_DEFINITIONS, Unspecialized};
+pub use specialize::{MAX_SPECIALIZED_DEFINITIONS, Unknowns, Unspecialized};
 pub use std_op::{StdKind, StdOp, StdSupport};
 
 use serde::{Deserialize, Serialize};
