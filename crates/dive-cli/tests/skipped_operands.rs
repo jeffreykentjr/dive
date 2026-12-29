@@ -19,6 +19,17 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 /// The exit code of `dive check` for a model with `x` from 0 to 2.
 fn check(name: &str, guard: &str, inv: &str) -> Result<Option<i32>, Box<dyn std::error::Error>> {
+    check_with(name, "", "", guard, inv)
+}
+
+/// [`check`] with a declaration in the module and lines in the `.cfg` file.
+fn check_with(
+    name: &str,
+    declared: &str,
+    cfg: &str,
+    guard: &str,
+    inv: &str,
+) -> Result<Option<i32>, Box<dyn std::error::Error>> {
     let folder = Folder(std::env::temp_dir().join(format!(
         "dive-skipped-operands-{name}-{}",
         std::process::id()
@@ -27,13 +38,13 @@ fn check(name: &str, guard: &str, inv: &str) -> Result<Option<i32>, Box<dyn std:
     fs::write(
         folder.0.join("M.tla"),
         format!(
-            "---- MODULE M ----\nEXTENDS Integers, Sequences\nVARIABLE x\nId(p) == p\n\
+            "---- MODULE M ----\nEXTENDS Integers, Sequences\n{declared}\nVARIABLE x\nId(p) == p\n\
              Init == x = 0\nNext == x < 2 /\\ {guard} /\\ x' = x + 1\nInv == {inv}\n====\n"
         ),
     )?;
     fs::write(
         folder.0.join("M.cfg"),
-        "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+        format!("INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n{cfg}"),
     )?;
     let output = Command::new(env!("CARGO_BIN_EXE_dive"))
         .current_dir(&folder.0)
@@ -109,6 +120,65 @@ fn an_operand_that_cannot_change_the_answer_is_passed_over() -> TestResult {
     Ok(())
 }
 
+/// TLC lists a filter over a set it can list, so the condition is evaluated on
+/// every element, whichever element the answer needs.
+#[test]
+fn the_condition_of_a_listed_filter_is_evaluated() -> TestResult {
+    for (name, filter) in [
+        ("every", r"{k \in {{1}} : Head(<<>>)}"),
+        ("one", r"{k \in {{1}, {2}} : k = {1} /\ Head(<<>>)}"),
+        (
+            "part",
+            r"{k \in {{1}} \cup ({{2}} \ {{1}}) : 1 \in k \/ Head(<<>>)}",
+        ),
+        ("cap", r"{k \in SUBSET (1..2) \cap {{2}} : Head(<<>>)}"),
+        ("open", r"{k \in {{1}, 2} : 1 = TRUE /\ Head(<<>>)}"),
+        ("nested", r"{k \in {j \in {{1}} : 1 \in j} : 1 \div x = 1}"),
+        ("let", r"(LET d == {k \in {{1}} : Head(<<>>)} IN d)"),
+    ] {
+        for test in [
+            format!(r"{{2}} \in ({S} \ {filter})"),
+            format!(r"{{3}} \in ({S} \cup ({S} \ {filter}))"),
+        ] {
+            for inv in [test.clone(), format!("~({test})")] {
+                let exit = check(&format!("{name}-filter"), "TRUE", &inv)?;
+                assert_eq!(exit, Some(75), "{inv}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_condition_that_nothing_evaluates_changes_no_answer() -> TestResult {
+    for (name, inv) in [
+        (
+            "lazy-domain",
+            format!(r"{{3}} \notin ({S} \ {{k \in {S} : Head(<<>>)}})"),
+        ),
+        (
+            "constant-domain",
+            format!(r"{{3}} \notin ({S} \ {{k \in ({{{{1}}}} \cup {S}) : 1 \div x = 1}})"),
+        ),
+        (
+            "empty-domain",
+            format!(r"{{2}} \in ({S} \ {{k \in {{}} : Head(<<>>)}})"),
+        ),
+        (
+            "dropped",
+            format!(r"{{2}} \in ({S} \ {{k \in {{{{1}}}} \ {{{{1}}}} : Head(<<>>)}})"),
+        ),
+        // Listing the interval would take minutes.
+        (
+            "interval",
+            r"5 \in (Nat \ {k \in 1..2000000000 : k > x + 7 /\ k % 2 = 0})".to_owned(),
+        ),
+    ] {
+        assert_eq!(check(name, "TRUE", &inv)?, Some(0), "{inv}");
+    }
+    Ok(())
+}
+
 /// A set used twice is built and asked once. Doing so per use would take 2^30
 /// steps here.
 #[test]
@@ -119,5 +189,21 @@ fn a_chain_of_definitions_is_evaluated_once() -> TestResult {
     }
     let inv = format!(r"{{3}} \notin ({set})");
     assert_eq!(check("chain", "TRUE", &inv)?, Some(0));
+    // A filter over the chain asks what its parts are once, too.
+    let mut set = r"{{x}} \cap {{x}, {1}}".to_owned();
+    for i in 0..30 {
+        set = format!(r"LET d{i} == {set} IN d{i} \cup d{i}");
+    }
+    let inv = format!(r"{{3}} \notin ({S} \ {{k \in ({set}) : Cardinality(k) > 0}})");
+    assert_eq!(
+        check_with(
+            "filtered-chain",
+            "LOCAL INSTANCE FiniteSets",
+            "",
+            "TRUE",
+            &inv
+        )?,
+        Some(0)
+    );
     Ok(())
 }

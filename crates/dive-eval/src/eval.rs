@@ -2889,7 +2889,8 @@ impl Core {
         {
             // An unbuilt domain (ADR 0172 rule 1) is filtered as written, as
             // Core filters it. Where a predicate is open the filter stays
-            // lazy: membership asks the domain and the predicate.
+            // lazy: membership asks the domain and the predicate. A later
+            // element whose predicate fails still stops the evaluation.
             let elems = elems.to_vec();
             let mut out = Vec::new();
             let mut open = false;
@@ -2907,7 +2908,6 @@ impl Core {
                     Ok(false) => {}
                     Err(error) if crate::eq3::is_open(&error) => {
                         open = true;
-                        break;
                     }
                     Err(error) => return Err(error),
                 }
@@ -2921,6 +2921,7 @@ impl Core {
             };
             let elems = self.explore(s)?;
             let mut out = Vec::new();
+            let mut open = false;
             for x in elems.iter() {
                 self.loop_work()?;
                 if bound.tuple && !matches!(x, Value::Fcn(f) if f.as_tuple().is_some()) {
@@ -2936,14 +2937,25 @@ impl Core {
                         v,
                         c.loc(pred)
                     ))
-                })?;
-                if keep {
-                    out.push(x.clone());
+                });
+                match keep {
+                    Ok(true) => out.push(x.clone()),
+                    Ok(false) => {}
+                    // As for an unbuilt domain.
+                    Err(error)
+                        if self.opts.comparisons == Comparisons::Tla
+                            && crate::eq3::is_open(&error) =>
+                    {
+                        open = true;
+                    }
+                    Err(error) => return Err(error),
                 }
             }
             // `new SetEnumValue(vals, inVal.isNormalized())`: enumerating a set
             // enumeration normalizes it, so the result is normalized.
-            return Ok(Ev::V(self.filtered_set(out)?));
+            if !open {
+                return Ok(Ev::V(self.filtered_set(out)?));
+            }
         }
         let f = Filter {
             core: self.clone(),

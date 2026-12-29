@@ -2301,7 +2301,9 @@ with `unspecified-value`.
 
 Every operand is still evaluated. `{3} \in (SUBSET (1..2) \ Head(<<>>))` stops
 with the error of `Head(<<>>)`, as in TLC, although `{3}` is not in the first
-set.
+set. The condition of a filter over a set that TLC lists counts too, for every
+element: `{2} \in (SUBSET (1..2) \ {k \in {{1}} : Head(<<>>)})` stops with the
+same error.
 
 A value of another kind than every element of a set of functions, records,
 tuples or sequences, or than every element of `SUBSET S`, is in it only if it

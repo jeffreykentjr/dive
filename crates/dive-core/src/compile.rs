@@ -584,6 +584,12 @@ struct Info {
     /// operand (`SetCupValue`), `\cap` of two, `\` and a filter over one, and
     /// a conditional or `UNION {..}` that may give one.
     kept: bool,
+    /// Whether TLC may keep the set lazy, in either profile. The value of a
+    /// folded constant no longer shows it.
+    stays: bool,
+    /// Whether TLC keeps the set lazy, where the text shows it: not through a
+    /// parameter or a conditional.
+    lazy: Option<bool>,
     /// A lazy union can look like an ordinary set after constant folding.
     initial_set: InitialSet,
 }
@@ -1861,7 +1867,9 @@ impl Compiler<'_> {
             }
         }
         i.red = self.red_of(n);
-        i.kept = self.tlc() && self.kept_of(n, i.red);
+        i.stays = self.stays_of(n, i.red);
+        i.lazy = self.lazy_of(n, i.red, i.stays);
+        i.kept = self.tlc() && i.stays;
         if self.init_mode {
             i.initial_set = self.initial_set(n);
         }
@@ -2131,25 +2139,50 @@ impl Compiler<'_> {
         self.info.get(p as usize).is_some_and(|i| i.kept)
     }
 
-    /// Whether TLC keeps the set `n` lazy (`Info::kept`).
-    fn kept_of(&self, n: &Node, red: Red) -> bool {
+    /// Whether TLC keeps the set `n` lazy (`Info::lazy`).
+    fn lazy_of(&self, n: &Node, red: Red, stays: bool) -> Option<bool> {
+        let lazy = |p: P| self.info.get(p as usize).and_then(|i| i.lazy);
+        match (red, n) {
+            (Red::No, _) => Some(true),
+            (Red::Yes, _) => Some(false),
+            (_, Node::Const(_)) => Some(stays),
+            (
+                _,
+                Node::Spec(b)
+                | Node::Lazy { body: b, .. }
+                | Node::Scope { body: b, .. }
+                | Node::Memo { body: b, .. },
+            ) => lazy(*b),
+            (_, &Node::SetBin(SetOp::Minus, a, _)) => lazy(a),
+            (_, Node::Filter { bind, .. }) => lazy(bind.domain),
+            (_, &Node::SetBin(op, a, b)) => match (op, lazy(a), lazy(b)) {
+                (SetOp::Cup, Some(true), _) | (SetOp::Cup, _, Some(true)) => Some(true),
+                (SetOp::Cap, Some(false), _) | (SetOp::Cap, _, Some(false)) => Some(false),
+                (_, Some(a), Some(b)) => Some(if op == SetOp::Cup { a || b } else { a && b }),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Whether TLC keeps the set `n` lazy (`Info::stays`).
+    fn stays_of(&self, n: &Node, red: Red) -> bool {
+        let stays = |p: P| self.info.get(p as usize).is_some_and(|i| i.stays);
         red == Red::No
             || match n {
                 Node::Spec(b)
                 | Node::Lazy { body: b, .. }
                 | Node::Scope { body: b, .. }
-                | Node::Memo { body: b, .. } => self.kept(*b),
-                Node::SetBin(SetOp::Cup, a, b) | Node::If(_, a, b) => {
-                    self.kept(*a) || self.kept(*b)
-                }
-                Node::SetBin(SetOp::Cap, a, b) => self.kept(*a) && self.kept(*b),
-                Node::SetBin(SetOp::Minus, a, _) => self.kept(*a),
-                Node::Filter { bind, .. } => self.kept(bind.domain),
+                | Node::Memo { body: b, .. } => stays(*b),
+                Node::SetBin(SetOp::Cup, a, b) | Node::If(_, a, b) => stays(*a) || stays(*b),
+                Node::SetBin(SetOp::Cap, a, b) => stays(*a) && stays(*b),
+                Node::SetBin(SetOp::Minus, a, _) => stays(*a),
+                Node::Filter { bind, .. } => stays(bind.domain),
                 Node::Case(arms, other) => {
-                    arms.iter().any(|&(_, p)| self.kept(p)) || other.is_some_and(|p| self.kept(p))
+                    arms.iter().any(|&(_, p)| stays(p)) || other.is_some_and(stays)
                 }
                 Node::BigUnion(a) => match self.code.nodes.get(*a as usize) {
-                    Some(Node::SetEnum(sets)) => sets.iter().any(|&p| self.kept(p)),
+                    Some(Node::SetEnum(sets)) => sets.iter().any(|&p| stays(p)),
                     _ => false,
                 },
                 _ => false,
@@ -2965,6 +2998,11 @@ impl Compiler<'_> {
         if matches!(n, Node::Lazy { .. }) {
             self.lazies.push((self.frame, id));
         }
+        if let Node::Filter { bind, .. } = &n
+            && self.info[bind.domain as usize].lazy == Some(true)
+        {
+            self.code.lazy_filters.insert(id);
+        }
         self.code.nodes.push(n);
         let closed = info.vars == 0
             && info.primed == 0
@@ -3020,6 +3058,8 @@ impl Compiler<'_> {
                 *info = Info {
                     red: info.red,
                     kept: info.kept,
+                    stays: info.stays,
+                    lazy: info.lazy,
                     initial_set: info.initial_set,
                     ..Info::default()
                 };
@@ -5833,6 +5873,8 @@ impl Compiler<'_> {
                 *info = Info {
                     red: info.red,
                     kept: info.kept,
+                    stays: info.stays,
+                    lazy: info.lazy,
                     initial_set: info.initial_set,
                     ..Info::default()
                 };

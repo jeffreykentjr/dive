@@ -6,15 +6,16 @@
 //! strong-Kleene (ADR 0172), so an operand that is no set, or whose identity
 //! TLA+ leaves open, does not change an answer that another one decides.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use super::{Machine, Open, eval_err};
 use crate::Error;
 use crate::compare::{self, Shape};
-use crate::handle::Handle;
+use crate::handle::{Handle, Tag};
+use crate::heap::MAX_ENUMERATE;
 use crate::node::Kind;
-use crate::plan::{Code, Node, P, SetOp};
+use crate::plan::{Arith, Bind, Code, Node, P, SetOp};
 
 /// A lazy set with its operands evaluated.
 #[derive(Debug)]
@@ -43,6 +44,33 @@ type Shared = Vec<(u32, Rc<Built>)>;
 
 /// The answers for the parts of a set that stand in it more than once.
 type Asked = HashMap<(*const Built, Handle), Result<bool, Error>>;
+
+type Listings = HashMap<*const Built, Listing>;
+
+/// How TLC reads the domain of a filter.
+#[derive(Clone)]
+enum Listing {
+    /// Element by element.
+    Listed,
+    /// It keeps the filter lazy.
+    Lazy,
+    /// TLA+ leaves the domain's identity open, or the core does not build it.
+    Open(Error),
+}
+
+/// The kind of a value whose evaluation cannot fail.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sure {
+    Bool,
+    Int,
+}
+
+/// The largest set whose elements [`Machine::integers`] looks at.
+const SMALL_SET: usize = 64;
+
+/// The refusal of a filter whose condition may have no value on an element
+/// that cannot be listed.
+const OPEN_FILTER_DOMAIN: &str = "membership in a set operation on a filter whose condition can fail, over a set whose elements depend on an equality TLA+ leaves unspecified";
 
 type Shapes = HashMap<*const Built, Option<Shape>>;
 type Listed = HashMap<*const Built, Handle>;
@@ -94,20 +122,7 @@ impl Machine {
         let built = match node {
             Some(Node::Spec(b)) => return self.built(code, *b, shared),
             Some(&Node::Lazy { slot, body }) => {
-                let value = self.slot(slot);
-                if !value.is_empty() {
-                    if tlc {
-                        Built::Kept(set, value)
-                    } else {
-                        Built::Value(value)
-                    }
-                } else if let Some((_, built)) = shared.iter().find(|(s, _)| *s == slot) {
-                    return Ok(Rc::clone(built));
-                } else {
-                    let built = self.built(code, body, shared)?;
-                    shared.push((slot, Rc::clone(&built)));
-                    return Ok(built);
-                }
+                return self.built_thunk(code, set, (slot, body), shared);
             }
             Some(Node::Scope { reset, body }) => {
                 for &s in reset {
@@ -136,8 +151,12 @@ impl Machine {
                 let domain = self.eval_component(code, d)?;
                 Built::Functions(domain, self.built(code, r, shared)?)
             }
-            Some(Node::Filter { bind, .. }) => {
-                Built::Filter(set, self.built(code, bind.domain, shared)?)
+            Some(Node::Filter { bind, pred, .. }) => {
+                let domain = self.built(code, bind.domain, shared)?;
+                if !tlc && !code.lazy_filters.contains(&set) {
+                    self.check_filter(code, bind, *pred, &domain)?;
+                }
+                Built::Filter(set, domain)
             }
             Some(&Node::If(c, a, b)) => {
                 let taken = if self.eval_bool(code, c)? { a } else { b };
@@ -169,7 +188,7 @@ impl Machine {
             }
             _ => match self.eval(code, set) {
                 Ok(value) => Built::Value(value),
-                Err(e) if !tlc && crate::eq3::is_open(&e) => Built::Undecided(e),
+                Err(e) if self.kleene() && crate::eq3::is_open(&e) => Built::Undecided(e),
                 Err(e)
                     if !tlc
                         && e.kind() == crate::ErrorKind::Unsupported
@@ -187,6 +206,261 @@ impl Machine {
             },
         };
         Ok(Rc::new(built))
+    }
+
+    /// [`Self::built`] of the thunk `thunk`, with its slot and its body.
+    fn built_thunk(
+        &mut self,
+        code: &Code,
+        thunk: P,
+        (slot, body): (u32, P),
+        shared: &mut Shared,
+    ) -> Result<Rc<Built>, Error> {
+        let value = self.slot(slot);
+        if !value.is_empty() {
+            let tlc = self.heap.store().semantics().tlc_comparisons;
+            return Ok(Rc::new(if tlc {
+                Built::Kept(thunk, value)
+            } else {
+                Built::Value(value)
+            }));
+        }
+        if let Some((_, built)) = shared.iter().find(|(s, _)| *s == slot) {
+            return Ok(Rc::clone(built));
+        }
+        let built = match self.kept_filter(code, thunk, body, shared)? {
+            Some(value) => Rc::new(Built::Value(value)),
+            None => self.built(code, body, shared)?,
+        };
+        shared.push((slot, Rc::clone(&built)));
+        Ok(built)
+    }
+
+    /// The value of the unforced thunk `thunk`, kept in its slot, when `body`
+    /// is a filter whose condition [`Self::check_filter`] would evaluate on
+    /// every element: each later use of the definition then reads the value.
+    fn kept_filter(
+        &mut self,
+        code: &Code,
+        thunk: P,
+        body: P,
+        shared: &mut Shared,
+    ) -> Result<Option<Handle>, Error> {
+        let filter = match code.nodes.get(body as usize) {
+            Some(&Node::Spec(filter)) => filter,
+            _ => body,
+        };
+        let Some(Node::Filter { bind, pred, .. }) = code.nodes.get(filter as usize) else {
+            return Ok(None);
+        };
+        if self.heap.store().semantics().tlc_comparisons || code.lazy_filters.contains(&filter) {
+            return Ok(None);
+        }
+        let domain = self.built(code, bind.domain, shared)?;
+        let integers = !bind.tuple && self.integers(&domain);
+        if self.surely(code, *pred, bind, integers) == Some(Sure::Bool)
+            || !matches!(self.listing(&domain, &mut Listings::new()), Listing::Listed)
+        {
+            return Ok(None);
+        }
+        match self.eval(code, thunk) {
+            Ok(value) => Ok(Some(value)),
+            // `Node::Spec` refuses an error that TLC might not raise. This
+            // filter is one it lists, so `check_filter` gives the error.
+            Err(e) if crate::eq3::is_open(&e) || e.kind() == crate::ErrorKind::Unsupported => {
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Evaluates the condition of a filter on every element of its domain, as
+    /// TLC does when it can list the domain, so that a condition without a
+    /// value stops the run although the element asked about decides. A
+    /// condition that is surely a Boolean needs no evaluation, which keeps a
+    /// large interval cheap. An open comparison stops nothing here: the
+    /// membership test meets it where the answer depends on it.
+    fn check_filter(
+        &mut self,
+        code: &Code,
+        bind: &Bind,
+        pred: P,
+        domain: &Rc<Built>,
+    ) -> Result<(), Error> {
+        let integers = !bind.tuple && self.integers(domain);
+        if self.surely(code, pred, bind, integers) == Some(Sure::Bool) {
+            return Ok(());
+        }
+        let mut known = Listings::new();
+        match self.listing(domain, &mut known) {
+            Listing::Lazy => return Ok(()),
+            Listing::Open(e) => {
+                return Err(match e.kind() {
+                    crate::ErrorKind::Unsupported => e,
+                    _ => Error::unsupported(OPEN_FILTER_DOMAIN),
+                });
+            }
+            Listing::Listed => {}
+        }
+        let whole = matches!(&**domain, Built::Value(_));
+        for list in self.lists(domain, &mut known) {
+            if self.heap.interval_exceeds(list, MAX_ENUMERATE) {
+                return Err(Error::unsupported(
+                    "filtering an interval larger than dive's enumeration limit of 2147483647 elements",
+                ));
+            }
+            let mut written = self.written(list).map(Vec::into_iter);
+            let mut cursor = match &written {
+                Some(_) => None,
+                None => Some(self.work_cursor(list)?),
+            };
+            loop {
+                let before = self.heap.mark();
+                let forced = self.thunk_mark();
+                let next = match (&mut written, &mut cursor) {
+                    (Some(elements), _) => elements.next(),
+                    (None, Some(cursor)) => self.work_next(cursor)?,
+                    (None, None) => None,
+                };
+                let Some(e) = next else {
+                    break;
+                };
+                self.charge(1)?;
+                let mut open = Open::default();
+                // A set operation in the domain may drop the element.
+                let drawn = whole
+                    || self.kleene_try(&mut open, |m| m.member_of(code, e, domain))? != Some(false);
+                if drawn {
+                    self.kleene_try(&mut open, |m| m.filter_pred(code, bind, pred, e))?;
+                }
+                if self.thunks_released(forced) {
+                    self.heap.rollback(before);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether TLC lists `set` when it filters it: a set enumeration, an
+    /// interval, or an operation on them.
+    fn listing(&self, set: &Rc<Built>, known: &mut Listings) -> Listing {
+        if let Some(listing) = known.get(&Rc::as_ptr(set)) {
+            return listing.clone();
+        }
+        let listing = match &**set {
+            Built::Value(value) | Built::Kept(_, value) => match self.heap.kind(*value) {
+                Some(Kind::Set | Kind::SetEnum | Kind::Interval) => Listing::Listed,
+                _ => Listing::Lazy,
+            },
+            Built::Undecided(e) => Listing::Open(e.clone()),
+            Built::Op(SetOp::Cup, a, b) => match (self.listing(a, known), self.listing(b, known)) {
+                (Listing::Listed, other) | (other, Listing::Listed) => other,
+                (Listing::Lazy, _) | (_, Listing::Lazy) => Listing::Lazy,
+                (open, _) => open,
+            },
+            Built::Op(SetOp::Cap, a, b) => match (self.listing(a, known), self.listing(b, known)) {
+                (Listing::Listed, _) | (_, Listing::Listed) => Listing::Listed,
+                (open @ Listing::Open(_), _) | (_, open @ Listing::Open(_)) => open,
+                _ => Listing::Lazy,
+            },
+            Built::Op(SetOp::Minus, a, _) | Built::Filter(_, a) => self.listing(a, known),
+            Built::Functions(..) | Built::Union(_) => Listing::Lazy,
+        };
+        known.insert(Rc::as_ptr(set), listing.clone());
+        listing
+    }
+
+    /// The sets that hold the elements of a listed `set`. An intersection, a
+    /// difference or a filter may drop some of them.
+    fn lists(&self, set: &Rc<Built>, known: &mut Listings) -> Vec<Handle> {
+        let (mut lists, mut open, mut seen) = (Vec::new(), vec![set], HashSet::new());
+        while let Some(set) = open.pop() {
+            if !seen.insert(Rc::as_ptr(set)) {
+                continue;
+            }
+            match &**set {
+                Built::Value(value) | Built::Kept(_, value) => lists.push(*value),
+                Built::Op(SetOp::Cup, a, b) => open.extend([b, a]),
+                Built::Op(SetOp::Cap, a, b) => {
+                    let listed = matches!(self.listing(a, known), Listing::Listed);
+                    open.push(if listed { a } else { b });
+                }
+                Built::Op(SetOp::Minus, a, _) | Built::Filter(_, a) => open.push(a),
+                Built::Undecided(_) | Built::Functions(..) | Built::Union(_) => {}
+            }
+        }
+        lists
+    }
+
+    /// Whether every element of `set` is an integer, from its parts.
+    fn integers(&self, set: &Rc<Built>) -> bool {
+        self.integers_in(set, &mut HashMap::new())
+    }
+
+    fn integers_in(&self, set: &Rc<Built>, known: &mut HashMap<*const Built, bool>) -> bool {
+        if let Some(&held) = known.get(&Rc::as_ptr(set)) {
+            return held;
+        }
+        let held = match &**set {
+            Built::Value(value) | Built::Kept(_, value) => match self.heap.kind(*value) {
+                Some(Kind::Interval | Kind::Nat | Kind::Int) => true,
+                Some(Kind::Set) => {
+                    let elements = self.heap.view(*value).data;
+                    elements.len() <= SMALL_SET && elements.iter().all(|e| e.as_int().is_some())
+                }
+                _ => false,
+            },
+            Built::Op(SetOp::Cup, a, b) => self.integers_in(a, known) && self.integers_in(b, known),
+            Built::Op(SetOp::Cap, a, b) => self.integers_in(a, known) || self.integers_in(b, known),
+            Built::Op(SetOp::Minus, a, _) | Built::Filter(_, a) => self.integers_in(a, known),
+            Built::Undecided(_) | Built::Functions(..) | Built::Union(_) => false,
+        };
+        known.insert(Rc::as_ptr(set), held);
+        held
+    }
+
+    /// The kind of the value of `p` for every element that `bind` binds, when
+    /// its evaluation cannot fail; `integers` when these elements are
+    /// integers.
+    fn surely(&self, code: &Code, p: P, bind: &Bind, integers: bool) -> Option<Sure> {
+        let sure = |p: P| self.surely(code, p, bind, integers);
+        let both = |a: P, b: P, kind: Sure| sure(a) == Some(kind) && sure(b) == Some(kind);
+        let of = |value: Handle| {
+            if value.as_int().is_some() {
+                Some(Sure::Int)
+            } else {
+                (value.tag() == Tag::Bool).then_some(Sure::Bool)
+            }
+        };
+        match code.nodes.get(p as usize)? {
+            Node::Const(value) => of(*value),
+            Node::Slot(slot) if bind.slots.contains(slot) => integers.then_some(Sure::Int),
+            Node::Slot(slot) => of(self.slot(*slot)),
+            Node::Var(i) => of(*self.s0.get(usize::from(*i))?),
+            Node::Not(a) => (sure(*a) == Some(Sure::Bool)).then_some(Sure::Bool),
+            Node::And(parts) | Node::Or(parts) => parts
+                .iter()
+                .all(|&part| sure(part) == Some(Sure::Bool))
+                .then_some(Sure::Bool),
+            Node::Implies(a, b) | Node::Equiv(a, b) => {
+                both(*a, *b, Sure::Bool).then_some(Sure::Bool)
+            }
+            Node::Cmp(_, a, b) => both(*a, *b, Sure::Int).then_some(Sure::Bool),
+            Node::Eq(a, b) | Node::Neq(a, b) => {
+                (both(*a, *b, Sure::Int) || both(*a, *b, Sure::Bool)).then_some(Sure::Bool)
+            }
+            Node::Arith(Arith::Add | Arith::Sub | Arith::Mul, a, b) => {
+                both(*a, *b, Sure::Int).then_some(Sure::Int)
+            }
+            Node::Arith(Arith::Div | Arith::Mod, a, b) => {
+                let divisor = match code.nodes.get(*b as usize) {
+                    Some(Node::Const(value)) => value.as_int(),
+                    _ => None,
+                };
+                (sure(*a) == Some(Sure::Int) && divisor.is_some_and(|d| d > 0)).then_some(Sure::Int)
+            }
+            _ => None,
+        }
     }
 
     /// The sets of a `UNION` written as `{S, T}`.

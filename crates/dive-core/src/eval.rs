@@ -4516,7 +4516,9 @@ impl Machine {
 
     /// Runs `f`, which decides a boolean: an error that depends on an
     /// equality TLA+ leaves open is kept in `open` and gives `None`, its
-    /// transients discarded.
+    /// transients discarded. Folding does not tell such an error from one
+    /// with a failure after it (`1 = TRUE /\ Head(<<>>)`), so there it
+    /// stands, and the expression is evaluated where it is used.
     pub(crate) fn kleene_try(
         &mut self,
         open: &mut Open,
@@ -4526,7 +4528,7 @@ impl Machine {
         let forced = self.thunk_mark();
         match f(self) {
             Ok(b) => Ok(Some(b)),
-            Err(e) if crate::eq3::is_open(&e) => {
+            Err(e) if self.kleene() && crate::eq3::is_open(&e) => {
                 if self.thunks_released(forced) {
                     self.heap.rollback(before);
                 }
