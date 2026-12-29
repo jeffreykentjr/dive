@@ -3190,7 +3190,7 @@ Kept == [](x = 1 => [](x = 1))
 
 **What TLC does.** TLC also checks temporal properties while it searches. The step from 1 to 2 refutes `Kept`, so it stops with exit 12 before it looks for the successors of `x = 3`.
 
-**What dive does.** These strategies look for a temporal violation when they know every reached state. They stop at the deadlock first (exit 11). Fix it, or turn the deadlock check off, and the check reports `Kept`. A model with a violation never passes, and `dive check` without a strategy follows TLC here.
+**What dive does.** These strategies look for a temporal violation when they know every reached state. They stop at the deadlock first (exit 11). Fix it, or turn the deadlock check off, and the check reports `Kept`. A model with a violation never passes. `dive check` without a strategy reports `Kept` in this model; in general it checks temporal properties during the search on the schedule of [D-014](#d-014-periodic-liveness-checking-has-a-replayable-schedule), while TLC goes by the clock.
 
 **Reproduce.** `temporal-after-search` `Deadlock.cfg` and `Alone.cfg`.
 
