@@ -18,7 +18,9 @@
 //! frame around the instance: an instance with parameters, such as
 //! `I(p) == INSTANCE M WITH x <- p`, stays refused. The substituted
 //! reads must not sit under an `ENABLED` the binding is outside of (TLC cuts
-//! the lookup off there), and a definition is cloned only when it is a
+//! the lookup off there). An argument is read where the operator uses it, so
+//! one that an `ENABLED` of the operator can read must keep the unknowns of
+//! the instance apart ([`Unknowns`]). A definition is cloned only when it is a
 //! non-recursive top-level one without `LET` or `LAMBDA` definitions. Anything
 //! else is an [`Unspecialized`] reason, and at most
 //! [`MAX_SPECIALIZED_DEFINITIONS`] definitions are cloned.
@@ -27,7 +29,7 @@
 //! `RECURSIVE`: `Op <- B`, where `B` calls `I!Get` and `Get` calls `Op`. Its
 //! clone then calls the clone.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::{
     Arg, BuiltinOp, ConstId, DeclId, Def, DefId, DefScope, Expr, ExprId, Ir, LocalRef, Node, OpRef,
@@ -42,6 +44,18 @@ pub const MAX_SPECIALIZED_DEFINITIONS: usize = 1024;
 /// other bindings, before the recursion is refused.
 const MAX_NESTED_BINDINGS: usize = 32;
 
+/// What the primed variables of an instance's action are to an `ENABLED` that
+/// reads the action through an argument, as `En(Act)` with `En(A) == ENABLED A`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unknowns {
+    /// Each is an unknown of its own, whatever the instance binds it to.
+    /// This is what TLA+ says.
+    Apart,
+    /// Each is the expression it is bound to, written in the argument before
+    /// the operator is applied, as TLC does.
+    Written,
+}
+
 /// Why [`Ir::with_instances_specialized`] left a substitution in place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unspecialized {
@@ -51,7 +65,7 @@ pub enum Unspecialized {
     /// A binding is an expression that reads the frame around the instance.
     ExpressionBinding(String),
     /// A substituted read sits under an `ENABLED` outside of which it is
-    /// bound.
+    /// bound, or is passed to one.
     Enabled,
     /// A definition to clone is `RECURSIVE`, or calls itself under a new
     /// binding each time.
@@ -265,8 +279,30 @@ fn reads(ir: &Ir) -> Vec<Reads> {
     }
 }
 
+/// What reading some trees can meet, in them and in every definition they use.
+#[derive(Debug, Default)]
+struct Met {
+    /// An `ENABLED`.
+    enables: bool,
+    /// A name of a frame read in the next state, as `p'`.
+    primes_names: bool,
+    /// An operator that is itself a parameter or is bound by an instance.
+    unknown: bool,
+    /// The declarations and the variables read in the next state.
+    decls: BTreeSet<DeclId>,
+    vars: BTreeSet<VarId>,
+    /// The names read, except inside another top-level definition.
+    names: HashSet<LocalRef>,
+}
+
 struct Specializer<'a> {
     original: &'a Ir,
+    unknowns: Unknowns,
+    /// Whether the specification has an `ENABLED` at all.
+    asks: bool,
+    /// The definitions whose bodies are being written out, the innermost
+    /// last.
+    within: Vec<DefId>,
     out: Ir,
     reads: Vec<Reads>,
     fixed: &'a BTreeSet<DefId>,
@@ -389,7 +425,9 @@ impl Specializer<'_> {
         }
         let inner: Env = key.1.iter().copied().collect();
         self.open.insert(key.clone(), None);
+        self.within.push(def);
         let body = self.expr(d.body, &inner);
+        self.within.pop();
         let called = self.open.remove(&key).flatten();
         let body = body?;
         if body == d.body && called.is_none() {
@@ -631,6 +669,151 @@ impl Specializer<'_> {
         false
     }
 
+    /// What evaluating `trees` can read, each in the next state when `primed`.
+    fn met(&self, trees: &[ExprId], primed: bool) -> Met {
+        let mut met = Met::default();
+        let mut seen = BTreeSet::new();
+        // The last field: whether the tree is in the frame of `trees`.
+        let mut stack: Vec<(ExprId, bool, bool)> =
+            trees.iter().map(|&e| (e, primed, true)).collect();
+        while let Some((e, primed, here)) = stack.pop() {
+            if !seen.insert((e, primed, here)) {
+                continue;
+            }
+            let Some(node) = self.original.exprs.get(e.index()) else {
+                continue;
+            };
+            let node = &node.expr;
+            let mut names = Vec::new();
+            match node {
+                Expr::Var { var, primed: own } if *own || primed => {
+                    met.vars.insert(*var);
+                }
+                Expr::SubstRef { decl, primed: own } if *own || primed => {
+                    met.decls.insert(*decl);
+                }
+                Expr::Local(local) => names.push(*local),
+                Expr::Enabled(_) => met.enables = true,
+                _ => {}
+            }
+            for op in node.op_refs() {
+                match op {
+                    OpRef::Param(local) => {
+                        met.unknown = true;
+                        names.push(*local);
+                    }
+                    OpRef::Subst(_) => met.unknown = true,
+                    _ => {}
+                }
+            }
+            met.primes_names |= primed && !names.is_empty();
+            if here {
+                met.names.extend(names);
+            }
+            let mut used = Vec::new();
+            referenced(node, &mut used);
+            for def in used
+                .iter()
+                .filter_map(|d| self.original.defs.get(d.index()))
+            {
+                if def.std.is_none() {
+                    // A `LET` definition or `LAMBDA` also reads the frame
+                    // around it, with other numbers for the frames.
+                    let local = def.scope != DefScope::TopLevel;
+                    stack.push((def.body, primed, here && local));
+                }
+            }
+            match node {
+                Expr::Prime(a) | Expr::Unchanged(a) => stack.push((*a, true, here)),
+                Expr::StepBox { action, sub }
+                | Expr::StepAngle { action, sub }
+                | Expr::Wf { action, sub }
+                | Expr::Sf { action, sub } => {
+                    stack.push((*action, primed, here));
+                    stack.push((*sub, true, here));
+                }
+                Expr::Subst { bindings, body } => {
+                    // The instance can prime what it binds.
+                    for binding in bindings {
+                        if let Arg::Expr { expr, .. } = &binding.value {
+                            stack.push((*expr, true, here));
+                        }
+                    }
+                    stack.push((*body, primed, here));
+                }
+                _ => node.for_each_child(|child| stack.push((child, primed, here))),
+            }
+        }
+        met
+    }
+
+    /// Whether `local`, read in the definition being written out, is bound by
+    /// a quantifier or another binder and so has a value. Any other name can
+    /// stand for an action.
+    fn holds_a_value(&self, local: LocalRef) -> bool {
+        local.up == 0
+            && self
+                .within
+                .last()
+                .and_then(|def| {
+                    self.original.defs[def.index()]
+                        .frame
+                        .get(local.slot.0 as usize)
+                })
+                .is_some_and(|slot| !matches!(slot.kind, SlotKind::Param | SlotKind::LetValue(_)))
+    }
+
+    /// Refuses `args`, about to be written out under `env` and passed to
+    /// `callee`, when an `ENABLED` there would ask another question of them:
+    /// two of the variables the instance binds, or one of them and a root
+    /// variable, would be one unknown, or an unknown would be an expression.
+    fn passed(&self, callee: &OpRef, args: &[ExprId], env: &Env) -> Result<(), Unspecialized> {
+        if self.unknowns == Unknowns::Written || !self.asks || env.is_empty() || args.is_empty() {
+            return Ok(());
+        }
+        let operator = match callee {
+            OpRef::Std(_) | OpRef::Builtin(_) | OpRef::Const(_) => return Ok(()),
+            OpRef::Def(d) => {
+                let def = &self.original.defs[d.index()];
+                if def.std.is_some() {
+                    return Ok(());
+                }
+                self.met(&[def.body], false)
+            }
+            _ => Met {
+                unknown: true,
+                ..Met::default()
+            },
+        };
+        if !operator.enables && !operator.unknown {
+            return Ok(());
+        }
+        let given = self.met(args, operator.primes_names || operator.unknown);
+        if !given.decls.iter().any(|d| env.contains_key(d)) {
+            return Ok(());
+        }
+        let mut vars: BTreeSet<VarId> = given.vars.union(&operator.vars).copied().collect();
+        let apart = !operator.unknown
+            && !given.unknown
+            && given.names.iter().all(|&name| self.holds_a_value(name))
+            && given.decls.union(&operator.decls).all(|decl| {
+                env.get(decl).is_none_or(|bound| match bound.target {
+                    Target::Var(var) => vars.insert(var),
+                    Target::Const(_) => !self
+                        .original
+                        .decls
+                        .get(decl.index())
+                        .is_none_or(|decl| decl.variable),
+                    _ => false,
+                })
+            });
+        if apart {
+            Ok(())
+        } else {
+            Err(Unspecialized::Enabled)
+        }
+    }
+
     fn written(&mut self, e: ExprId, env: &Env) -> Result<ExprId, Unspecialized> {
         let node = self.original.exprs[e.index()].expr.clone();
         match node {
@@ -690,6 +873,14 @@ impl Specializer<'_> {
             mut other => {
                 let mut changed = false;
                 if let Expr::Apply { callee, args } = &mut other {
+                    let given: Vec<ExprId> = args
+                        .iter()
+                        .filter_map(|a| match a {
+                            Arg::Expr { expr, .. } => Some(*expr),
+                            Arg::Op { .. } => None,
+                        })
+                        .collect();
+                    self.passed(callee, &given, env)?;
                     let new = self.op(callee, env, false)?;
                     changed |= new != *callee;
                     *callee = new;
@@ -892,6 +1083,8 @@ impl Ir {
     /// So is a Java override. A copy that cannot read any
     /// substitution loses its instance marker ([`Def::source`]).
     ///
+    /// `unknowns` says what an `ENABLED` asks of an action passed to it.
+    ///
     /// Meant, like [`Ir::with_renamings_resolved`] and after it, for
     /// consumers that do not model dynamic substitution.
     ///
@@ -900,7 +1093,7 @@ impl Ir {
     /// that cannot be written out exactly.
     ///
     /// ```
-    /// use dive_ir::{Expr, lower};
+    /// use dive_ir::{Expr, Unknowns, lower};
     /// use dive_sema::Options;
     ///
     /// let inner = "---- MODULE Cell ----\nEXTENDS Naturals\nVARIABLE c\nInc == c' = c + 1\n====\n";
@@ -914,7 +1107,7 @@ impl Ir {
     /// let analysis = dive_sema::analyze_file(&dir.join("Two.tla"), &Options::default())?;
     /// let ir = lower(&analysis).map_err(|e| format!("{e:?}"))?.with_renamings_resolved();
     /// let next = ir.def(ir.root_def("Next").ok_or("Next")?).body;
-    /// let (specialized, roots) = ir.with_instances_specialized(&[next], &[], &Default::default())?;
+    /// let (specialized, roots) = ir.with_instances_specialized(&[next], &[], &Default::default(), Unknowns::Apart)?;
     /// let mut stack = vec![roots[0]];
     /// while let Some(e) = stack.pop() {
     ///     let node = specialized.expr(e);
@@ -932,9 +1125,16 @@ impl Ir {
         roots: &[ExprId],
         bodies: &[DefId],
         fixed: &BTreeSet<DefId>,
+        unknowns: Unknowns,
     ) -> Result<(Ir, Vec<ExprId>), Unspecialized> {
         let mut s = Specializer {
             original: self,
+            unknowns,
+            asks: self
+                .exprs
+                .iter()
+                .any(|node| matches!(node.expr, Expr::Enabled(_))),
+            within: Vec::new(),
             out: self.clone(),
             reads: reads(self),
             fixed,
