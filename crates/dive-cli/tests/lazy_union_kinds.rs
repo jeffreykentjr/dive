@@ -2,6 +2,8 @@
 //! element of another kind. In the default profile Core finds the violation and
 //! the independent validator lists the same union, although TLC's comparison
 //! cannot order a function and a string. A claim that holds has exit 0.
+//! `SetToSeq` and `CHOOSE` read a set in one order in both engines, also when
+//! its members hold sets of open size, such as `{"a", TRUE}` (#2749).
 
 use std::fs;
 use std::path::PathBuf;
@@ -27,9 +29,11 @@ fn check(name: &str, claim: &str, exit: i32) -> TestResult {
     fs::write(
         folder.0.join("M.tla"),
         format!(
-            "---- MODULE M ----\nEXTENDS Integers, FiniteSets\nVARIABLE x\n\
+            "---- MODULE M ----\nEXTENDS Integers, FiniteSets, SequencesExt\nVARIABLE x\n\
              S == [{{\"a\", \"b\"}} -> 1..3]\nT == [{{\"a\", \"b\"}} -> 1..2]\n\
              R == [a : 1..3, b : 1..3]\n\
+             O == {{<<{{\"b\", 10}}, 2>>, <<{{\"a\", TRUE}}, 9>>, <<{{}}, 1>>}}\n\
+             P == {{<<<<{{\"a\", TRUE}}>>, 9>>, <<{{1}}, 2>>}}\n\
              Init == x = 0\nNext == x < 2 /\\ x' = x + 1\n\
              Inv == x = 1 => ({claim})\n====\n"
         ),
@@ -86,6 +90,21 @@ fn the_claims_that_hold_pass() -> TestResult {
         ("quantifier", r#"\E e \in S \cup {"a"} : e = "a""#),
     ] {
         check(name, claim, 0)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn members_of_open_size_have_one_order() -> TestResult {
+    for (name, claim, exit) in [
+        ("second", r#"SetToSeq(O)[2] = <<{"a", TRUE}, 9>>"#, 0),
+        ("not-second", r#"SetToSeq(O)[2] # <<{"a", TRUE}, 9>>"#, 12),
+        ("function-beside-set", r"SetToSeq(P)[1][2] = 9", 12),
+        ("function-beside-set-length", r"Len(SetToSeq(P)) = 3", 12),
+        ("choice", r"(CHOOSE e \in P : TRUE)[2] = 9", 12),
+        ("no-choice", r"(CHOOSE e \in P : TRUE)[2] # 9", 0),
+    ] {
+        check(name, claim, exit)?;
     }
     Ok(())
 }
