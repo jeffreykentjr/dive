@@ -685,6 +685,8 @@ fn a_finite_refutation_ends_the_check_as_in_tlc() {
         ("TfpNotEvTrue", Some(1)),
         ("TfpSafetyBounded", Some(3)),
         ("TfpSafetyTableau", Some(3)),
+        ("TfpSecondHolds", Some(4)),
+        ("TfpSecondStart", Some(4)),
         ("TfpEvFalse", None),
         ("TfpEvAlwaysFalse", None),
         ("TfpInfOftenFalse", None),
