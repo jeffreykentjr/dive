@@ -347,9 +347,10 @@ impl Core {
     /// normalized order unless the options say to follow the value order.
     pub(crate) fn explore(&self, set: &dive_value::Set) -> Result<Arc<[Value]>> {
         self.enum_guard(set)?;
-        let elems = set.elements(self.ctx).map_err(|error| {
+        let listed =
+            crate::tla_cmp::polled(self, |proceed| set.elements_controlled(self.ctx, proceed));
+        let elems = listed.map_err(|error| {
             // Enumerating the lazy set itself needs its elements.
-            let error = EvalError::from(error);
             let held = error.is_in_lazy_elements() && set.kind() != SetKind::Deferred;
             error.in_lazy_elements(held)
         })?;

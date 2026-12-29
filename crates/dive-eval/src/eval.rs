@@ -266,12 +266,17 @@ impl Core {
         }
         let mut aborted = false;
         let mut refused = false;
+        let mut stopped = None;
         let verdict = dive_value::readings::explore(|prefix| {
             crate::eq3::begin_reading(prefix);
             let outcome = match run() {
                 Ok(v) => Outcome::Value(v),
                 Err(e) if e.message() == NOT_COMPARABLE => {
                     aborted = true;
+                    Outcome::Abort
+                }
+                Err(e) if e.interruption().is_some() => {
+                    stopped = Some(e);
                     Outcome::Abort
                 }
                 Err(e) if crate::eq3::is_open(&e) => Outcome::Open,
@@ -290,6 +295,10 @@ impl Core {
                 reading,
             }
         });
+        // The stop of the run is no answer under a reading.
+        if let Some(stop) = stopped {
+            return Err(stop);
+        }
         match verdict {
             Verdict::Agreed(v) => Ok(v),
             Verdict::Error(Failure(e)) => Err(e),
@@ -536,7 +545,7 @@ impl Core {
     fn fcn_of(&self, pairs: Vec<(Value, Value)>) -> Result<Value> {
         if self.opts.comparisons == Comparisons::Tla {
             let keys: Vec<Value> = pairs.iter().map(|(k, _)| k.clone()).collect();
-            if !Value::elements_comparable(&keys) && self.keys_differ(&keys) {
+            if !Value::elements_comparable(&keys) && self.keys_differ(&keys)? {
                 return Ok(Value::fcn_canonical(pairs, self.ctx)?);
             }
         }
@@ -732,7 +741,7 @@ impl Core {
                     // as written, and the image is left unbuilt when its
                     // identity is open, as in Core.
                     self.for_each_quantified_context(env, st, bounds, e, &mut push)?;
-                    return Ok(Ev::V(crate::tla_cmp::literal_set(vals, self.ctx)?));
+                    return Ok(Ev::V(crate::tla_cmp::literal_set(self, vals)?));
                 }
                 self.for_each_context(env, st, bounds, e, &mut push)?;
                 Ok(Ev::V(Value::set_raw(vals, self.ctx)))
@@ -748,7 +757,7 @@ impl Core {
                     vals.push(self.eval_embed(env, st, i)?);
                 }
                 let value = if self.opts.comparisons == Comparisons::Tla {
-                    crate::tla_cmp::literal_set(vals, self.ctx)?
+                    crate::tla_cmp::literal_set(self, vals)?
                 } else {
                     Value::set_raw(vals, self.ctx)
                 };
@@ -2929,7 +2938,7 @@ impl Core {
                 }
             }
             if !open {
-                return Ok(Ev::V(crate::tla_cmp::literal_set(out, self.ctx)?));
+                return Ok(Ev::V(crate::tla_cmp::literal_set(self, out)?));
             }
         } else if is_reducible(&in_val) {
             let Value::Set(s) = &in_val else {
@@ -3529,20 +3538,25 @@ impl Core {
             // A key equal to `arg` decides where every two keys certainly
             // differ, whatever their kinds, as in Core.
             Err(error)
-                if error.interruption().is_none()
-                    && self.opts.comparisons == Comparisons::Tla
-                    && self.keys_differ(&f.iter().map(|(k, _)| k).collect::<Vec<_>>()) =>
+                if error.interruption().is_none() && self.opts.comparisons == Comparisons::Tla =>
             {
+                if !self.keys_differ(&f.iter().map(|(k, _)| k).collect::<Vec<_>>())? {
+                    return Err(error);
+                }
                 f.apply(arg).map_or(Err(error), |v| Ok(Some(v.clone())))
             }
             answer => answer,
         }
     }
 
-    /// Whether every two of these keys certainly differ.
-    fn keys_differ(&self, keys: &[Value]) -> bool {
-        crate::eq3::check_identity(keys, self.ctx)
-            .is_ok_and(|kept| kept.is_none_or(|kept| kept.len() == keys.len()))
+    /// Whether every two of these keys certainly differ. The only error is a
+    /// stop of the run.
+    fn keys_differ(&self, keys: &[Value]) -> Result<bool> {
+        match crate::eq3::check_identity(keys, self.ctx, &|| self.loop_work()) {
+            Ok(kept) => Ok(kept.is_none_or(|kept| kept.len() == keys.len())),
+            Err(error) if error.interruption().is_some() => Err(error),
+            Err(_) => Ok(false),
+        }
     }
 
     fn fcn_select_checked(&self, f: &dive_value::Fcn, arg: &Value) -> Result<Option<Value>> {
@@ -4227,7 +4241,7 @@ impl Core {
                     for &i in items {
                         vals.push(self.eval_embed(env, st, i)?);
                     }
-                    let set = crate::tla_cmp::literal_set(vals, self.ctx)?;
+                    let set = crate::tla_cmp::literal_set(self, vals)?;
                     let m = self.member(&a, &set)?;
                     return Ok(Ev::V(Value::Bool(if op == BuiltinOp::In { m } else { !m })));
                 }
@@ -4612,7 +4626,7 @@ impl Core {
             BuiltinOp::Cup => match (written(&a), written(&b)) {
                 (Some(mut x), Some(y)) => {
                     x.extend(y);
-                    crate::tla_cmp::literal_set(x, self.ctx)
+                    crate::tla_cmp::literal_set(self, x)
                 }
                 _ => Ok(lazy(DeferredKind::Cup, a, b)),
             },
@@ -4656,7 +4670,7 @@ impl Core {
                 out.push(e);
             }
         }
-        crate::tla_cmp::literal_set(out, self.ctx)
+        crate::tla_cmp::literal_set(self, out)
     }
 
     /// `SetEnumValue.cup` / `IntervalValue.cup` with a `Reducible` receiver.
@@ -4679,7 +4693,7 @@ impl Core {
                 }
             }
             // Left unbuilt when its identity is open (ADR 0172 rule 1).
-            return crate::tla_cmp::literal_set(values, self.ctx);
+            return crate::tla_cmp::literal_set(self, values);
         }
         let empty = match &a {
             Value::Set(s) => match s.raw_elements() {
@@ -4715,7 +4729,7 @@ impl Core {
                 }
             }
             if whole {
-                return crate::tla_cmp::literal_set(out, self.ctx);
+                return crate::tla_cmp::literal_set(self, out);
             }
         }
         let combinable = |v: &Value| matches!(v, Value::Set(s) if matches!(s.kind(), dive_value::SetKind::Enum | dive_value::SetKind::Raw));
@@ -4737,7 +4751,7 @@ impl Core {
                             out.extend(set.elements(self.ctx)?.iter().cloned());
                         }
                     }
-                    return crate::tla_cmp::literal_set(out, self.ctx);
+                    return crate::tla_cmp::literal_set(self, out);
                 }
                 let mut out: Vec<Value> = Vec::new();
                 for inner in &elems {
@@ -4898,7 +4912,7 @@ impl Core {
         if self.opts.comparisons != Comparisons::Tla {
             return Ok(out);
         }
-        match crate::tla_cmp::checked_set(out, self.ctx)? {
+        match crate::tla_cmp::checked_set(self, out)? {
             Value::Set(s) => Ok(s.elements(self.ctx)?.to_vec()),
             _ => Err(EvalError::bug("a checked set is not a set")),
         }

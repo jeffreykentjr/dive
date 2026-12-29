@@ -1441,6 +1441,9 @@ impl Heap {
                 if out.len() >= most {
                     return Err(too_many());
                 }
+                if out.len() & 0xfff == 0xfff {
+                    self.poll_now()?;
+                }
                 self.make_room(&room, &mut out)?;
                 out.push(e);
             }
@@ -2202,7 +2205,15 @@ impl Heap {
     pub(crate) fn work_poll(&self) -> Result<(), Error> {
         let steps = self.work_steps.get();
         self.work_steps.set(steps.wrapping_add(1));
-        if steps.trailing_zeros() >= 6 && self.work_control.as_ref().is_some_and(|c| !c.proceed()) {
+        if steps.trailing_zeros() >= 6 {
+            self.poll_now()?;
+        }
+        Ok(())
+    }
+
+    /// Ends the evaluation when its caller asks for a stop.
+    fn poll_now(&self) -> Result<(), Error> {
+        if self.work_control.as_ref().is_some_and(|c| !c.proceed()) {
             self.mark_work_interrupted();
             return Err(Error::stop());
         }

@@ -57,18 +57,35 @@ fn equality_operand(core: &Core, value: &Value) -> Result<Value> {
 
 /// `value` with its sets listed, ended at the run's stop.
 fn materialized(core: &Core, value: &Value) -> Result<Value> {
+    let listed = polled(core, |proceed| {
+        value.materialized_for_equality_controlled(core.ctx, proceed)
+    });
+    if listed.is_err() && !dive_value::quiet_operation_active() {
+        // A failed inspection may have been the stop of a provider.
+        core.host.check_control()?;
+    }
+    listed
+}
+
+/// Runs an operation on values that checks in at each step, ended at the
+/// run's stop.
+pub(crate) fn polled<T>(
+    core: &Core,
+    run: impl FnOnce(&mut dyn FnMut() -> bool) -> std::result::Result<T, dive_value::ConstructionError>,
+) -> Result<T> {
     use dive_value::{ConstructionError, ErrorKind, ValueError};
+    let quiet = dive_value::quiet_operation_active();
     let (mut work, mut stopped) = (0_u32, None);
-    let listed = value.materialized_for_equality_controlled(core.ctx, &mut || {
+    let result = run(&mut || {
         work = work.wrapping_add(1);
-        if work.is_multiple_of(1 << 16) {
+        if !quiet && work.is_multiple_of(1 << 14) {
             stopped = core.host.check_control().err();
         }
         stopped.is_none()
     });
-    match (listed, stopped) {
+    match (result, stopped) {
         (_, Some(stop)) => Err(stop),
-        (Ok(listed), None) => Ok(listed),
+        (Ok(value), None) => Ok(value),
         (Err(ConstructionError::Value(error)), None) => Err(error.into()),
         (Err(error), None) => Err(ValueError::new(ErrorKind::DiveLimit, error.to_string()).into()),
     }
@@ -161,15 +178,22 @@ pub(crate) fn member_of(core: &Core, x: &Value, elems: &[Value]) -> Result<bool>
     })
 }
 
+/// [`Value::set_canonical`], ended at the run's stop.
+fn canonical(core: &Core, values: Vec<Value>) -> Result<Value> {
+    polled(core, |proceed| {
+        Value::set_canonical_controlled(values, core.ctx, proceed)
+    })
+}
+
 /// A set built canonically from `values`, refused when its identity
 /// depends on an equality TLA+ leaves open (ADR 0172 rule 1).
-pub(crate) fn checked_set(values: Vec<Value>, ctx: dive_value::Ctx) -> Result<Value> {
-    let set = Value::set_canonical(values, ctx)?;
+pub(crate) fn checked_set(core: &Core, values: Vec<Value>) -> Result<Value> {
+    let set = canonical(core, values)?;
     if let Value::Set(s) = &set
         && let Some(elems) = s.stored_elements()
-        && let Some(kept) = crate::eq3::check_identity(elems, ctx)?
+        && let Some(kept) = crate::eq3::check_identity(elems, core.ctx, &|| core.loop_work())?
     {
-        return Ok(Value::set_canonical(kept, ctx)?);
+        return canonical(core, kept);
     }
     Ok(set)
 }
@@ -181,7 +205,7 @@ pub(crate) fn checked_set(values: Vec<Value>, ctx: dive_value::Ctx) -> Result<Va
 pub(crate) fn reading_fcn(pairs: Vec<(Value, Value)>, ctx: dive_value::Ctx) -> Result<Value> {
     if crate::eq3::reading_active() {
         let keys: Vec<Value> = pairs.iter().map(|(k, _)| k.clone()).collect();
-        if let Ok(kept) = crate::eq3::check_identity(&keys, ctx)
+        if let Ok(kept) = crate::eq3::check_identity(&keys, ctx, &crate::eq3::unpolled)
             && kept.as_ref().is_none_or(|kept| kept.len() == keys.len())
         {
             return Ok(Value::fcn_canonical(pairs, ctx)?);
@@ -193,7 +217,8 @@ pub(crate) fn reading_fcn(pairs: Vec<(Value, Value)>, ctx: dive_value::Ctx) -> R
 /// A set literal `{e1, ..., en}`: built as [`checked_set`] does, or, when its
 /// identity depends on an equality TLA+ leaves open or the user's typing
 /// forbids, left unbuilt (ADR 0172 rule 1).
-pub(crate) fn literal_set(mut values: Vec<Value>, ctx: dive_value::Ctx) -> Result<Value> {
+pub(crate) fn literal_set(core: &Core, mut values: Vec<Value>) -> Result<Value> {
+    let ctx = core.ctx;
     if values.iter().any(|v| has_unbuilt(v, 0)) {
         // An element holding an unbuilt literal is kept as written, and so
         // is the set: building it canonically would demand that literal's
@@ -207,16 +232,17 @@ pub(crate) fn literal_set(mut values: Vec<Value>, ctx: dive_value::Ctx) -> Resul
             ctx,
         ));
     }
-    let set = Value::set_canonical(values, ctx)?;
+    let set = canonical(core, values)?;
     let Value::Set(s) = &set else {
         return Ok(set);
     };
     let Some(elems) = s.stored_elements() else {
         return Ok(set);
     };
-    match crate::eq3::check_identity(elems, ctx) {
+    match crate::eq3::check_identity(elems, ctx, &|| core.loop_work()) {
         Ok(None) => return Ok(set),
-        Ok(Some(kept)) => return Ok(Value::set_canonical(kept, ctx)?),
+        Ok(Some(kept)) => return canonical(core, kept),
+        Err(error) if error.interruption().is_some() => return Err(error),
         Err(_) => {}
     }
     Ok(Value::deferred(
@@ -254,7 +280,7 @@ impl dive_value::DeferredSet for Unbuilt {
             // The elements depend on the assumed reading.
             dive_value::readings::note_uncacheable();
         }
-        match crate::eq3::check_identity(&self.elems, ctx) {
+        match crate::eq3::check_identity(&self.elems, ctx, &crate::eq3::unpolled) {
             Err(error) => Err(crate::lazy::to_value_error(error)),
             Ok(None) => Ok(self.elems.to_vec()),
             Ok(Some(kept)) => Ok(kept),
@@ -389,7 +415,8 @@ pub(crate) fn built(set: &dive_value::Set, ctx: dive_value::Ctx) -> Result<Value
     let Some(elems) = unbuilt_elements(set) else {
         return Ok(Value::Set(set.clone()));
     };
-    let kept = crate::eq3::check_identity(elems, ctx)?.unwrap_or_else(|| elems.to_vec());
+    let kept = crate::eq3::check_identity(elems, ctx, &crate::eq3::unpolled)?
+        .unwrap_or_else(|| elems.to_vec());
     Ok(Value::set_canonical(kept, ctx)?)
 }
 
@@ -525,7 +552,7 @@ fn require_identity(
                     require_identity(e, ctx, depth + 1, source)?;
                 }
                 if matches!(source, IdentitySource::Decoded) {
-                    crate::eq3::check_identity(elems, ctx)?;
+                    crate::eq3::check_identity(elems, ctx, &crate::eq3::unpolled)?;
                 }
                 return Ok(());
             }
@@ -584,7 +611,7 @@ fn rule_size(set: &dive_value::Set, ctx: dive_value::Ctx) -> Result<Option<u64>>
     if let Some(elems) = unbuilt_elements(set) {
         // Written elements whose identity is determined are distinct, so
         // they count as written; an open identity is the literal's error.
-        let kept = crate::eq3::check_identity(elems, ctx)?;
+        let kept = crate::eq3::check_identity(elems, ctx, &crate::eq3::unpolled)?;
         return Ok(u64::try_from(kept.map_or(elems.len(), |k| k.len())).ok());
     }
     if !involves_unbuilt(set) {
