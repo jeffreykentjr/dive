@@ -3172,6 +3172,13 @@ with the violating state when an invariant also fails on an initial state, and
 refuses when the order of such names decides. For other forms it may report that
 invariant.
 
+Two evaluation errors can also change the exit code, which follows the error
+that is reported. TLC computes every successor of a state before it checks the
+first one. When `Next` fails on one successor and an action property, an action
+constraint or the `VIEW` fails on an earlier one, TLC reports the error of
+`Next` and Core the other. If `Next` fails an `Assert` and the property reads
+`<<1>>[5]`, TLC exits 14 and dive 75.
+
 dive reports another fault in place of TLC's error only when that fault is
 real. The trace of a deadlock or violation replays from the specification, and
 `dive validate-trace` confirms it. A failed `ASSUME` has no trace: evaluate the
