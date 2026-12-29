@@ -1205,3 +1205,42 @@ fn a_large_set_of_functions_is_compared_without_building_it() {
         }
     }
 }
+
+/// Many elements are sorted in parts, with the result of one sort, and a stop
+/// between two parts ends it.
+#[test]
+fn many_elements_are_sorted_with_polls_between() {
+    let mut plans = Plans::new(3);
+    for (n, values) in [
+        (1u64 << 16, 1 << 40),
+        ((1 << 16) + 1, 1 << 40),
+        (300_000, 1 << 40),
+        (300_000, 1000),
+        (200_000, 1),
+    ] {
+        let mut m = machine(false, None);
+        let elems: Vec<Handle> = (0..n)
+            .map(|i| {
+                let v = Handle::int(i64::try_from(plans.random(values)).unwrap()).unwrap();
+                if i % 3 == 0 { m.heap.tuple(&[v]) } else { v }
+            })
+            .collect();
+        let (mut whole, mut parts) = (elems.clone(), elems.clone());
+        m.heap.sort_distinct(&mut whole);
+        let work = Work::new(usize::MAX);
+        m.set_work_control(Some(work.clone()));
+        m.sort_distinct(&mut parts).unwrap();
+        // Equal elements may have different handles: any of them is kept.
+        assert_eq!(whole.len(), parts.len(), "{n} elements of {values} values");
+        assert!(whole.iter().zip(&parts).all(|(&a, &b)| m.heap.eq(a, b)));
+        let polls = work.polls();
+        assert_eq!(polls > 5, n > 1 << 16, "{polls} polls for {n}");
+        for allow in [0, polls / 2, polls.saturating_sub(1)] {
+            if polls > 0 {
+                m.set_work_control(Some(Work::new(allow)));
+                let e = m.sort_distinct(&mut elems.clone()).unwrap_err();
+                assert_eq!(e.kind(), crate::ErrorKind::Stop, "{allow} of {polls}");
+            }
+        }
+    }
+}

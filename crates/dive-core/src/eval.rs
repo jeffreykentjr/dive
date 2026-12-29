@@ -2642,7 +2642,8 @@ impl Machine {
     /// keeps it.
     fn written_set(&mut self, mut elems: Vec<Handle>) -> Result<Handle, Error> {
         compare::require_comparable(&self.heap, &elems)?;
-        let r = self.heap.set_from(&mut elems);
+        self.sort_distinct(&mut elems)?;
+        let r = self.heap.set_sorted(&elems);
         self.built_or_unbuilt(r)
     }
 
