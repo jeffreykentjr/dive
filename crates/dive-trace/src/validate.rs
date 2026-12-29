@@ -1040,12 +1040,22 @@ impl<'a> Run<'a> {
             let constrained_step = step
                 .as_ref()
                 .filter(|_| !(named_lasso && trace.states[k - 1] == trace.states[k]));
-            let admitted = self.constraints(
-                &here,
-                constrained_step,
-                k,
-                is_last && terminal_before_exclusion,
-            )?;
+            // TLC's simulator checks invariants and step properties on a
+            // successor before it reads the constraints, so a constraint
+            // without a value there leaves the violation standing.
+            let checked_first = is_last
+                && trace.simulation
+                && matches!(
+                    goal,
+                    Goal::Invariant(_) | Goal::ImpliedInit(_) | Goal::ImpliedAction(_)
+                );
+            let admitted = checked_first
+                || self.constraints(
+                    &here,
+                    constrained_step,
+                    k,
+                    is_last && terminal_before_exclusion,
+                )?;
             // Under a VIEW, the search checks invariants only on a successor
             // whose VIEW value it has not recorded. An earlier state of the
             // trace with the same VIEW value was recorded before this step.
