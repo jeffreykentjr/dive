@@ -1216,6 +1216,13 @@ path = "conformance/corpus/compiled-temporal"
 license = "MIT"
 layout = "examples-manifest"
 
+# Fairness on the actions of an instance in the symbolic strategies.
+[[corpus]]
+id = "symbolic-instance-fairness"
+path = "conformance/corpus/symbolic-instance-fairness"
+license = "MIT"
+layout = "examples-manifest"
+
 # Properties of a symmetric model with and without SYMMETRY (D-005).
 [[corpus]]
 id = "symbolic-path-symmetry"

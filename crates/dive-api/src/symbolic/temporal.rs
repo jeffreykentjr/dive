@@ -99,6 +99,8 @@ pub(super) struct Mixed {
     pub(super) roots: Vec<ExprId>,
     /// Whether the claims cannot be planned over the exported specification.
     required: bool,
+    /// Why the claims were not planned over the source model.
+    refusal: Option<ExportError>,
 }
 
 fn visit_slots(
@@ -301,7 +303,7 @@ pub(super) fn mixed(m: &dive_model::Model, ir: &mut Ir) -> Result<Mixed, ExportE
         }
         Err(error) if required => Err(error),
         // The exported specification may still be one the binder accepts.
-        Err(_) => Ok(Mixed::default()),
+        Err(error) => Ok(Mixed::refused(error)),
     }
 }
 
@@ -353,6 +355,13 @@ fn source_plans(m: &dive_model::Model, merged: &Merged, ir: &mut Ir) -> Result<M
 }
 
 impl Mixed {
+    fn refused(refusal: ExportError) -> Self {
+        Self {
+            refusal: Some(refusal),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn finish(
         mut self,
         m: &dive_model::Model,
@@ -365,7 +374,12 @@ impl Mixed {
             return Ok(Vec::new());
         }
         if self.plans.is_empty() {
-            return plan(&exported.ir, cfg, binding, cancel);
+            // The source evaluator may not bind the exported specification,
+            // whose expressions are shared. The refusal is then the source's.
+            return plan(&exported.ir, cfg, binding, cancel).map_err(|error| match self.refusal {
+                Some(refusal) if dive_eval::validate_ir(&exported.ir).is_err() => refusal,
+                _ => error,
+            });
         }
         let written = self.plans.iter_mut().try_for_each(|property| {
             expressions(property, |expr| {
