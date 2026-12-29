@@ -557,20 +557,32 @@ impl Certifier<'_> {
         let scope = &atom.pred.scope;
         Ok(match atom.test {
             AtomTest::Nonstuttering { sub } => {
-                let a = self.session.eval(scope, sub, m, None)?;
-                let b = self.session.eval(scope, sub, t, None)?;
-                match self.session.equal_state(&a, &b)? {
-                    Some(true) => false,
-                    Some(false) => truth(
+                let action = || {
+                    truth(
                         &self.session.eval(scope, atom.pred.expr, m, Some(t))?,
                         atom.pred.expr,
-                    )?,
-                    None => {
-                        return Err(Fail::Undecided {
-                            expr: sub,
-                            what: "a step's subscript",
-                        });
+                    )
+                };
+                let same = (|| {
+                    let a = self.session.eval(scope, sub, m, None)?;
+                    let b = self.session.eval(scope, sub, t, None)?;
+                    self.session.equal_state(&a, &b)?.ok_or(Fail::Undecided {
+                        expr: sub,
+                        what: "a step's subscript",
+                    })
+                })();
+                match same {
+                    Ok(true) => false,
+                    Ok(false) => action()?,
+                    // The subscript may read data the VIEW drops. An action
+                    // that is false whatever that data is decides the step.
+                    Err(fail @ (Fail::Undecided { .. } | Fail::Unsupported { .. })) => {
+                        if !matches!(action(), Ok(false)) {
+                            return Err(fail);
+                        }
+                        false
                     }
+                    Err(fail) => return Err(fail),
                 }
             }
             _ => truth(

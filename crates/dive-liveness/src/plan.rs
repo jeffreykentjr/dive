@@ -309,6 +309,10 @@ struct Lower<'a> {
     /// Set while [`contains_action`] asks for the level a formula has, not the one
     /// to evaluate it at: whether a recursive leaf's level was not decided.
     undecided: Option<bool>,
+    /// Whether the formula is reached through an argument, with no temporal
+    /// operator in between. TLC keeps such an action whole
+    /// ([`Lower::written_step`]).
+    argument: bool,
 }
 
 /// The atoms of one actual, fully bound behavior prefix, lowered once and
@@ -1893,6 +1897,38 @@ impl Lower<'_> {
         self.push(Node::Atom(Atom { kind, index }))
     }
 
+    /// Runs `lower` with [`Self::argument`] set to `argument`.
+    fn under<T>(&mut self, argument: bool, lower: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = std::mem::replace(&mut self.argument, argument);
+        let result = lower(self);
+        self.argument = outer;
+        result
+    }
+
+    /// The action and subscript of a `<<A>>_v` written under a temporal
+    /// operator. TLC's `Liveness.astToLive` gives it its own atom, whose
+    /// `LNAction.eval` reads `v` in both states before `A`, so a `v` without
+    /// a value is an error also where `A` is false. `[A]_v`, and an action
+    /// that is an operator's argument, stay whole, and `A` comes first.
+    fn written_step(
+        &mut self,
+        expr: ExprId,
+        scope: &Scope,
+        level: Level,
+        depth: usize,
+    ) -> Result<Option<(ExprId, ExprId)>, PlanningError> {
+        let Expr::StepAngle { action, sub } = *self.model.ir.expr(expr) else {
+            return Ok(None);
+        };
+        if self.argument
+            || level != Level::Action
+            || self.scoped_level(sub, scope, depth)? > Level::State
+        {
+            return Ok(None);
+        }
+        Ok(Some((action, sub)))
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "explicit supported temporal constructors and refusal paths"
@@ -1928,7 +1964,7 @@ impl Lower<'_> {
         } = &node.expr
             && let SlotView::Lazy(body, sc) = ev.scope_subst_slot(scope, *decl)
         {
-            return self.expr(body, &sc, depth + 1);
+            return self.under(true, |cx| cx.expr(body, &sc, depth + 1));
         }
         if let Expr::Let { body, .. } = &node.expr {
             let sc = ev
@@ -1939,7 +1975,7 @@ impl Lower<'_> {
         if let Expr::Local(r) = &node.expr
             && let SlotView::Lazy(body, sc) = ev.scope_slot(scope, *r)
         {
-            return self.expr(body, &sc, depth + 1);
+            return self.under(true, |cx| cx.expr(body, &sc, depth + 1));
         }
         if let Expr::Apply {
             callee: OpRef::Def(d),
@@ -1977,7 +2013,7 @@ impl Lower<'_> {
                 .is_none()
         {
             let (def, called) = self.parameter_call(expr, scope, *local, args, depth + 1)?;
-            return self.expr(ir.def(def).body, &called, depth + 1);
+            return self.under(true, |cx| cx.expr(ir.def(def).body, &called, depth + 1));
         }
         let level = self.scoped_level(expr, scope, depth)?;
         if let Expr::Not(child) = &node.expr
@@ -2046,6 +2082,14 @@ impl Lower<'_> {
                 || self.scoped_level_mode(expr, scope, depth, true)? == Level::Action)
         {
             self.pure_atom(expr, scope)?;
+            if let Some((action, sub)) = self.written_step(expr, scope, level, depth)? {
+                return self.special_atom(
+                    action,
+                    scope,
+                    AtomKind::Action,
+                    AtomTest::Nonstuttering { sub },
+                );
+            }
             if level == Level::Constant {
                 let b = self.bool_constant(expr, scope)?;
                 return self.push(Node::Bool(b));
@@ -2065,8 +2109,10 @@ impl Lower<'_> {
         }
         let depth = depth + 1;
         let n = match &node.expr {
-            Expr::Always(c) => Node::Always(self.expr(*c, scope, depth)?),
-            Expr::Eventually(c) => Node::Eventually(self.expr(*c, scope, depth)?),
+            Expr::Always(c) => Node::Always(self.under(false, |cx| cx.expr(*c, scope, depth))?),
+            Expr::Eventually(c) => {
+                Node::Eventually(self.under(false, |cx| cx.expr(*c, scope, depth))?)
+            }
             Expr::Not(c) => Node::Not(self.expr(*c, scope, depth)?),
             Expr::Junction { kind, items, .. } => {
                 let cs = items
@@ -2253,6 +2299,7 @@ fn lower_role(
         root_scope: Some(pred.scope.clone()),
         equivalence: None,
         undecided: None,
+        argument: false,
     };
     model
         .evaluator
@@ -2290,6 +2337,7 @@ pub(crate) fn contains_action(model: &Model, atom: &PredicateAtom, limits: Limit
         root_scope: Some(atom.pred.scope.clone()),
         equivalence: None,
         undecided: Some(false),
+        argument: false,
     };
     let level = cx
         .scoped_level_mode(atom.pred.expr, &atom.pred.scope, 0, true)
@@ -2352,6 +2400,7 @@ pub fn lower_violation(
         root_scope: Some(property.scope.clone()),
         equivalence: None,
         undecided: None,
+        argument: false,
     };
     let mut conjuncts = Vec::new();
     for behavior in &model.temporals {
@@ -2412,6 +2461,7 @@ fn lower_frozen_claims(
         root_scope: properties.first().map(|p| p.scope.clone()),
         equivalence: None,
         undecided: None,
+        argument: false,
     };
     let mut fairness = Vec::new();
     for behavior in &model.temporals {
@@ -2450,6 +2500,7 @@ fn lower_frozen_claims(
                 root_scope: Some(property.scope.clone()),
                 equivalence: None,
                 undecided: None,
+                argument: false,
             };
             let property = claim.expr(property.expr, &property.scope, 0)?;
             let mut conjuncts = fairness.clone();

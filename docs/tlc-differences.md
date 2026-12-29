@@ -1269,7 +1269,12 @@ can still panic before reaching them.
 
 TLC's liveness evaluator skips an action body on a subscript stutter, while
 ordinary action evaluation checks the body first. dive follows TLC's liveness
-order, also on replay. The division-by-zero example and 36 controls are in
+order, also on replay. The order holds for `WF_v(A)`, `SF_v(A)` and a written
+`<<A>>_v`, as in `[]<><<A>>_v`, so a `v` without a value ends the check also
+where `A` is false: TLC stops with its error (exit 255), and Core refuses the
+check with that error's message. TLC evaluates `[A]_v`, and an `<<A>>_v` that
+is an operator's argument, body first. The `step-subscript` corpus holds
+these cases. The division-by-zero example and 36 controls are in
 `crates/dive-liveness/tests/fixtures/probes/temporal-action-order/`.
 
 ### Runtime names in TLC order

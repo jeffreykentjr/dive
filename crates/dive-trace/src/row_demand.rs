@@ -327,6 +327,8 @@ impl Lower<'_> {
         }
         enum Task {
             Enter(Pred),
+            /// What an argument stands for: TLC keeps an action in it whole.
+            Argument(Pred),
             Leave,
             Finish(Finish),
         }
@@ -387,13 +389,34 @@ impl Lower<'_> {
                     };
                     push(&mut values, value)?;
                 }
-                Task::Enter(pred) => {
+                Task::Argument(pred)
+                    if self.source_row
+                        && metadata::level(self.model, &pred, self.control)? == Level::Action =>
+                {
+                    self.model
+                        .evaluator
+                        .validate_predicate(&pred.scope, pred.expr)?;
+                    let atom = self.atom(pred, Level::Action, AtomTest::Predicate)?;
+                    push(&mut values, atom)?;
+                }
+                Task::Enter(pred) | Task::Argument(pred) => {
                     enter_active(&mut active, &pred, self.control)?;
                     push(&mut tasks, Task::Leave)?;
                     self.model
                         .evaluator
                         .validate_predicate(&pred.scope, pred.expr)?;
                     let level = metadata::level(self.model, &pred, self.control)?;
+                    // TLC gives a written `<<A>>_v` its own atom, which
+                    // reads the subscript before the action.
+                    if self.source_row
+                        && level == Level::Action
+                        && let Expr::StepAngle { action, sub } = *self.model.ir.expr(pred.expr)
+                    {
+                        let step = Pred::new(action, pred.scope.clone());
+                        let atom = self.atom(step, level, AtomTest::Nonstuttering { sub })?;
+                        push(&mut values, atom)?;
+                        continue;
+                    }
                     if level <= Level::State || self.source_row && level == Level::Action {
                         let atom = self.atom(pred, level, AtomTest::Predicate)?;
                         push(&mut values, atom)?;
@@ -415,7 +438,7 @@ impl Lower<'_> {
                         )?,
                         Expr::Local(local) => match ev.scope_slot(scope, *local) {
                             SlotView::Lazy(expr, scope) => {
-                                push(&mut tasks, Task::Enter(Pred::new(expr, scope)))?;
+                                push(&mut tasks, Task::Argument(Pred::new(expr, scope)))?;
                             }
                             _ => return Err(refused("opaque temporal local")),
                         },
@@ -424,7 +447,7 @@ impl Lower<'_> {
                             primed: false,
                         } => match ev.scope_subst_slot(scope, *decl) {
                             SlotView::Lazy(expr, scope) => {
-                                push(&mut tasks, Task::Enter(Pred::new(expr, scope)))?;
+                                push(&mut tasks, Task::Argument(Pred::new(expr, scope)))?;
                             }
                             _ => return Err(refused("opaque temporal substitution")),
                         },

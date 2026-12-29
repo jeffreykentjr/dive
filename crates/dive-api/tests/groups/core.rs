@@ -161,6 +161,8 @@ mod core_standard_target;
 mod core_startup_constants;
 #[path = "../core_startup_stop.rs"]
 mod core_startup_stop;
+#[path = "../core_step_subscript.rs"]
+mod core_step_subscript;
 #[path = "../core_storage.rs"]
 mod core_storage;
 #[path = "../core_subset_filter.rs"]
