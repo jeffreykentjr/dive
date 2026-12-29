@@ -139,7 +139,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:e19533c6ad50351f7f34cbc3fb09c74d435e86a6cefec8e4a4d38052a40cdcbc",
+    "corpus_commit": "sha256:451ad454eb3a5d726a93b16415452cd8bd77e9919bfcd4bb9c94cadbacd2fb70",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -202,9 +202,9 @@
       "$TMP/trace.json"
     ],
     "timeout_seconds": 300,
-    "reason": "new corpus: primes and assignments of operator parameters",
+    "reason": "primes of parameters in one shape each",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-29T01:03:42Z",
-    "elapsed_ms": 430
+    "generated_at": "2026-12-29T08:05:36Z",
+    "elapsed_ms": 485
   }
 }
