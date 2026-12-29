@@ -1208,6 +1208,14 @@ path = "conformance/corpus/symbolic-symmetric-properties"
 license = "MIT"
 layout = "examples-manifest"
 
+# Temporal properties that name steps of a refinement mapping, under the
+# symbolic strategies.
+[[corpus]]
+id = "symbolic-mapped-step"
+path = "conformance/corpus/symbolic-mapped-step"
+license = "MIT"
+layout = "examples-manifest"
+
 # Action properties, `[][A]_v`, in the symbolic strategies (#1972).
 [[corpus]]
 id = "symbolic-step"

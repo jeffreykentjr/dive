@@ -300,6 +300,14 @@ fn an_instance_that_binds_a_function_of_a_bound_name_agrees_with_tlc() {
 }
 
 #[test]
+fn a_step_of_a_mapping_agrees_with_tlc() {
+    // TLC stops with an error there: a subscript is read on every step.
+    let refused = [("Mapped/MappedFails", "Head of the empty sequence")];
+    agrees("symbolic-mapped-step", &refused);
+    agrees_with(&Strategy::Symbolic, "symbolic-mapped-step", &refused);
+}
+
+#[test]
 fn fairness_on_an_action_that_leaves_a_variable_unassigned_agrees_with_tlc() {
     agrees("symbolic-partial-fairness", &[]);
     agrees_with(&Strategy::Symbolic, "symbolic-partial-fairness", &[]);

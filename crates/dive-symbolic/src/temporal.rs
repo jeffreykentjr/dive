@@ -18,6 +18,7 @@ use std::collections::BTreeSet;
 
 mod explicit;
 mod projected;
+mod stepped;
 
 pub use explicit::{EXACT_STATES, Explicit, NODE_LIMIT};
 
@@ -319,7 +320,7 @@ fn truth(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<T
             };
             // `[A]_v` is `<<A>>_v` or a step that leaves `v` unchanged.
             step_box::read_subscript(cx, sub, &env)?;
-            let taken = steps(cx, action, sub, &env, states, edges)?;
+            let taken = steps(cx, action, sub, &env, states, edges, true)?;
             let kept = keeping(cx, sub, edges)?;
             let mut per = Vec::with_capacity(edges.len());
             for (taken, kept) in taken.iter().zip(&kept) {
@@ -338,12 +339,14 @@ fn truth(cx: &mut Cx<'_>, atom: &Atom, states: &Bdd, edges: &[Edge]) -> Result<T
             // Every state has a stuttering edge, so TLC reads the subscript in
             // each of them, whatever the action allows.
             step_box::read_subscript(cx, sub, &env)?;
-            Truth::Action(steps(cx, atom.expr, sub, &env, states, edges)?)
+            let per = steps(cx, atom.expr, sub, &env, states, edges, false)?;
+            Truth::Action(per)
         }
     })
 }
 
-/// Where each edge is an `action` step that changes `sub`.
+/// Where each edge is an `action` step that changes `sub`; `boxed` for the
+/// action of `[A]_v`.
 fn steps(
     cx: &mut Cx<'_>,
     action: ExprId,
@@ -351,6 +354,7 @@ fn steps(
     env: &Env,
     states: &Bdd,
     edges: &[Edge],
+    boxed: bool,
 ) -> Result<Vec<Bdd>, Error> {
     let mut witnesses = Vec::new();
     let empty = Assigned::default();
@@ -362,7 +366,7 @@ fn steps(
         assigned: &empty,
         action_conjunct: false,
     };
-    dialect::branches(cx, &call, &mut |cx, guard, values| {
+    let walked = dialect::branches(cx, &call, &mut |cx, guard, values| {
         let same = step_box::unchanged(cx, sub, env, values)?;
         let changed = cx.manager.not(&same)?;
         let guard = cx.manager.and(&guard, &changed)?;
@@ -370,7 +374,13 @@ fn steps(
             witnesses.push(witness(cx, &guard, values)?);
         }
         Ok(())
-    })?;
+    });
+    match walked {
+        // The action gives an expression over the variables its next value,
+        // and so not the variables.
+        Err(Error::FreePrime(_)) => return stepped::steps(cx, action, sub, env, edges, boxed),
+        walked => walked?,
+    }
     let mut per = Vec::with_capacity(edges.len());
     for edge in edges {
         let mut holds = cx.manager.constant(false);
