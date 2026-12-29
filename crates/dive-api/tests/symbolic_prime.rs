@@ -565,3 +565,38 @@ fn a_lazy_let_value_forced_inside_a_prime_is_read_in_the_successor() -> Checked 
     folder.agrees_with_core(LAZY_INSIDE, cfg, "TypeOK", 4)?;
     Ok(())
 }
+
+/// `Field' = e` assigns the variable that `Field` names, as in TLC, and a
+/// second one tests what the first assigned.
+#[test]
+fn a_definition_that_names_a_variable_assigns_it() -> Checked {
+    let folder = Folder::new("named")?;
+    let module = |next: &str| {
+        format!(
+            r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+Field == x
+Again == Field
+Set == Again' = (x + 1) % 4
+TypeOK == x \in 0..3 /\ y \in 0..3
+Init == x = 0 /\ y = 0
+Next == {next}
+Below == x + y < 5
+====
+"
+        )
+    };
+    for next in [
+        r"(Set /\ y' = y) \/ (Field' = x /\ y' = (y + 1) % 4)",
+        r"(Set /\ y' = Field') \/ (Field' \in {0, 2} /\ UNCHANGED y)",
+        r"x' \in 0..3 /\ Set /\ y' = x",
+        r"LET f == Field IN f' = 3 - x /\ y' = 1",
+    ] {
+        for invariants in ["TypeOK", "TypeOK Below"] {
+            let cfg = format!("INIT Init\nNEXT Next\nINVARIANTS {invariants}\n");
+            folder.agrees_with_core(&module(next), &cfg, "TypeOK", 5)?;
+        }
+    }
+    Ok(())
+}

@@ -646,8 +646,9 @@ variable must be assigned before it is read. A primed expression such as
 by a conjunct to its left. A prime over an operator argument or `LET` value
 is a prime of the expression it was bound to: with `F(a) == a'`, `F(x + 1)`
 is `(x + 1)'`. An operator can assign the variable it is given, as `Lose(q)
-== q' = Tail(q)` does in `Lose(msgQ)`, and leave it `UNCHANGED q`. The prime
-of an `@` bound outside it, as in `[f EXCEPT ![1] = F(@)]`, is refused by
+== q' = Tail(q)` does in `Lose(msgQ)`, and leave it `UNCHANGED q`. A
+definition that names a variable, as `Field == x`, can stand for it: `Field' =
+1` assigns `x`. The prime of an `@` bound outside it, as in `[f EXCEPT ![1] = F(@)]`, is refused by
 name.
 A guard over the current state may combine tests, Boolean variables and reads
 through fields and indices such as `coordinator.request[i]` with `~`,
