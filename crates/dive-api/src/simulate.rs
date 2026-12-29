@@ -659,6 +659,7 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
     let sampled = std::mem::take(&mut result.traces);
     let mut traces = Vec::<crate::simulate_traces::Written>::new();
     let mut verdicts = Vec::<TraceVerdict>::new();
+    let mut error_unconfirmed = false;
     let startup = runtime.startup_draws();
     for (number, trace) in sampled.into_iter().enumerate() {
         if stop() {
@@ -738,6 +739,7 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
             }
         };
         let validation = crate::trace::report_json(&validation);
+        error_unconfirmed |= trace.step_error && validation["result"] != "valid";
         verdicts.push(TraceVerdict {
             result: validation["result"].as_str().map(str::to_owned),
             unsupported: validation["unsupported"].as_str().map(str::to_owned),
@@ -758,6 +760,7 @@ pub fn simulate_file(req: &SimulateRequest) -> Result<SimulateReport, crate::Api
         _ => false,
     };
     let undecidable = trace_refusal.is_some()
+        || error_unconfirmed
         || (matches!(result.outcome, Outcome::Violation { .. }) && !violation_validated)
         || (matches!(result.outcome, Outcome::Sampled) && verdicts.iter().any(|t| !t.is("valid")));
     let internal = validation_failed || trace_bug.is_some();

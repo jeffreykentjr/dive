@@ -238,6 +238,10 @@ pub struct Trace {
     /// constraints, with deadlock checking off: TLC's simulator ends a trace
     /// there too. Such a trace can be shorter than the depth.
     pub terminal: bool,
+    /// The step out of the last state met an evaluation error, in `Next` or
+    /// in a constraint: `states` ends at the state the step left, as TLC's
+    /// simulator prints it.
+    pub step_error: bool,
 }
 
 /// How a temporal counterexample word continues after its last state.

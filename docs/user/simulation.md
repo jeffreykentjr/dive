@@ -108,6 +108,15 @@ exclude. A state-level part of a `PROPERTY`, such as `PROPERTY x = 1`, is
 checked on every initial state and reported as error 2108; TLC's simulator
 never checks it ([D-036](../tlc-differences.md#d-036-simulation-checks-implied-initial-properties)).
 
+An evaluation error in `Next`, or in a constraint on a sampled successor,
+ends the run with the trace up to the state that the step leaves, as in TLC's
+simulator. The exit code is 13, or TLC's 255 with `--compat=tlc`. Independent
+validation generates the last state's successors again and confirms that one
+of them, or a constraint on it, has no value. dive refuses the run when it
+cannot confirm the error, or when the step drew random values. When a step
+violates an invariant or a step property and a constraint has no value there,
+the violation is reported.
+
 `SYMMETRY` and `VIEW` do not affect simulation, which never merges equal or
 equivalent states: the traces, counts and verdicts are the ones you get
 without them, and the report's `notes` say so. The `SYMMETRY` declaration is

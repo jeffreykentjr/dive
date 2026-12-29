@@ -178,9 +178,10 @@ fn indexed_intervals_keep_tlc_cardinality_admission_before_the_body()
 -> Result<(), Box<dyn std::error::Error>> {
     {
         let report = simulate_file(&request("LargeTlc", true))?.to_json();
-        // Finite mode still refuses unowned Next error wrappers. The original
-        // cardinality demand must occur before any sampled assignment.
-        assert_eq!(report["result"], "unsupported", "{report}");
+        // TLC stops with this error, exit 255. The cardinality demand must
+        // occur before any sampled assignment.
+        assert_eq!(report["result"], "evaluation-error", "{report}");
+        assert_eq!(report["exit_code"], 255, "{report}");
         assert!(
             report["message"]
                 .as_str()

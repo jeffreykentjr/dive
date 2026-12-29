@@ -164,3 +164,47 @@ fn excluded_successor_violating_a_property_refutes_the_ending() {
         }
     }
 }
+
+/// A simulated prefix ends in an evaluation error when generating a successor
+/// of its last state, or reading a constraint on one, has no value there.
+#[test]
+fn a_sampled_error_needs_a_step_without_a_value() {
+    const ERRORS: &str = "---- MODULE D ----\nEXTENDS Integers\nVARIABLE x\nInit == x = 0\nNext == x' = x + 1\nFails == x' = x + 1 + 0 * (1 \\div (2 - x))\nC == 1 \\div (3 - x) # 9\nA == 1 \\div (3 - x') # 9\nI == x # 1\n====\n";
+    let analysis = dive_sema::analyze_source("D.tla", ERRORS, &dive_sema::Options::default());
+    assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
+    let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+    let word = |last: i64| {
+        TraceDoc::behavior((0..=last).map(|x| serde_json::json!({ "x": x })).collect())
+            .expect("word")
+    };
+    for options in [dive_eval::Options::dive(), dive_eval::Options::tlc()] {
+        let read = |config: &str, last: i64| {
+            let config = dive_config::parse(&format!("INIT Init\n{config}\n"))
+                .into_config()
+                .expect("config");
+            let recipe = dive_model::Recipe::new(Arc::clone(&ir), config, options, false);
+            let doc = word(last);
+            Session::new(recipe, None)
+                .read_sampled_error_source(&doc.header(), &doc, None)
+                .expect("completed replay")
+                .validation
+        };
+        for config in [
+            "NEXT Fails",
+            "NEXT Next CONSTRAINT C",
+            "NEXT Next ACTION_CONSTRAINT A",
+        ] {
+            assert_eq!(read(config, 2), Validation::Valid, "{config}");
+            assert!(
+                matches!(read(config, 1), Validation::Unsupported(_)),
+                "{config}"
+            );
+        }
+        assert!(matches!(read("NEXT Next", 2), Validation::Unsupported(_)));
+        // Every row passed the checks that simulation makes.
+        assert!(matches!(
+            read("NEXT Fails INVARIANT I", 2),
+            Validation::Invalid(_)
+        ));
+    }
+}

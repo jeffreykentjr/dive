@@ -435,6 +435,76 @@ fn simulated(name: &str, text: &str, config: &str, compat: bool, generate: bool)
     Ok(simulate_file(&request)?.to_json())
 }
 
+/// An evaluation error in `Next` or in a constraint ends the run with a trace
+/// up to the state the step left, as TLC's simulator does (exit 255).
+#[test]
+fn an_error_in_next_or_a_constraint_is_reported_with_the_trace_before_it() -> Result {
+    const COUNT: &str = "x < 4 /\\ x' = x + 1";
+    let next = [
+        "x' = x + 1 + 0 * (1 \\div (2 - x))",
+        "1 \\div (2 - x) # 7 /\\ x' = x + 1",
+        "(x = 2 /\\ x' = 1 \\div 0) \\/ x' = x + 1",
+        "x' = IF x = 2 THEN Head(<<>>) ELSE x + 1",
+        "x' = IF x = 2 THEN [a |-> 1].b ELSE x + 1",
+        "Assert(x < 2, \"stop\") /\\ x' = x + 1",
+        "x' = IF x = 2 THEN x + TRUE ELSE x + 1",
+        "IF x = 2 THEN (IF x THEN x' = 0 ELSE x' = 1) ELSE x' = x + 1",
+        "x' = CASE x < 2 -> x + 1",
+    ];
+    let constraints = [
+        ("C == 1 \\div (3 - x) # 9", "CONSTRAINT C"),
+        ("C == Assert(x < 3, \"stop\")", "CONSTRAINT C"),
+        ("C == 1 \\div (3 - x') # 9", "ACTION_CONSTRAINT C"),
+        ("C == IF x = 3 THEN x ELSE TRUE", "CONSTRAINT C"),
+    ];
+    let models = next.iter().map(|next| (module("E", next, ""), "")).chain(
+        constraints
+            .iter()
+            .map(|(more, config)| (module("E", COUNT, more), *config)),
+    );
+    for (text, constraint) in models {
+        let config = format!("INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n{constraint}\n");
+        for compat in [false, true] {
+            // A constructed step may take the other disjunct.
+            for generate in [false, true] {
+                if generate && text.contains("\\/") {
+                    continue;
+                }
+                let report = simulated("E", &text, &config, compat, generate)?;
+                let at = format!("{text} {compat} {generate}: {report}");
+                assert_eq!(report["result"], "evaluation-error", "{at}");
+                assert_eq!(report["exit_code"], if compat { 255 } else { 13 }, "{at}");
+                let trace = &report["traces"][0];
+                assert_eq!(trace["validation"]["result"], "valid", "{at}");
+                let states = trace["document"]["states"].as_array().ok_or("states")?;
+                assert_eq!(states.len(), 3, "{at}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_constraint_without_a_value_on_an_initial_state_is_an_error() -> Result {
+    let text = module("E", "x' = x", "C == 1 \\div x > 0");
+    for compat in [false, true] {
+        let report = simulated(
+            "E",
+            &text,
+            "INIT Init\nNEXT Next\nCONSTRAINT C\n",
+            compat,
+            false,
+        )?;
+        assert_eq!(report["result"], "evaluation-error", "{report}");
+        assert_eq!(
+            report["exit_code"],
+            if compat { 255 } else { 13 },
+            "{report}"
+        );
+    }
+    Ok(())
+}
+
 /// TLC's simulator checks invariants and step properties before it reads the
 /// constraints, so the violation stands (#2659).
 #[test]
