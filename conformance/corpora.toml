@@ -1500,3 +1500,10 @@ id = "symbolic-step-guard"
 path = "conformance/corpus/symbolic-step-guard"
 license = "MIT"
 layout = "examples-manifest"
+
+# Records compared with tuples, under the symbolic strategies.
+[[corpus]]
+id = "symbolic-record-tuple"
+path = "conformance/corpus/symbolic-record-tuple"
+license = "MIT"
+layout = "examples-manifest"

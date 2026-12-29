@@ -894,6 +894,9 @@ pub fn same(cx: &mut Cx<'_>, left: &Value, right: &Value) -> Result<Bdd, Error> 
             {
                 return Ok(equal);
             }
+            if let Some(equal) = record_tuple(cx, a, b)? {
+                return Ok(equal);
+            }
             cx.limits.reading(&a.0)?;
             cx.limits.reading(&b.0)?;
             comparable([a.0.keys(), b.0.keys()])?;
@@ -968,6 +971,55 @@ fn string_tuple(cx: &mut Cx<'_>, left: &Atom, right: &Atom) -> Result<Option<Bdd
         }
     }
     Ok(Some(equal))
+}
+
+/// `=` between records and tuples. Both are functions, on field names and on
+/// `1..n`. With domains of different sizes they are unequal; TLA+ does not
+/// say whether a field name is an integer, so domains of one size are
+/// "incomparable finite values" where both alternatives hold (ADR 0172). The
+/// TLC profile takes no answer from sizes. `None` unless every live
+/// alternative of one side is a record and of the other a tuple.
+fn record_tuple(cx: &mut Cx<'_>, left: &Atom, right: &Atom) -> Result<Option<Bdd>, Error> {
+    let live = |cx: &Cx<'_>, atom: &Atom| {
+        let mut kind = None;
+        let mut sizes: OrderedMap<usize, Vec<Bdd>> = OrderedMap::new();
+        for (key, when) in atom.0.iter() {
+            if key.is_padding() || cx.manager.is_false(when) {
+                continue;
+            }
+            let (next, size) = match key {
+                Key::Record(fields) => (Kind::Record, fields.len()),
+                Key::Tuple(members) => (Kind::Tuple, members.len()),
+                _ => return None,
+            };
+            if *kind.get_or_insert(next) != next {
+                return None;
+            }
+            sizes.get_or_insert_with(size, Vec::new).push(when.clone());
+        }
+        kind.map(|kind| (kind, sizes))
+    };
+    let (Some((kind, sizes)), Some((other, others))) = (live(cx, left), live(cx, right)) else {
+        return Ok(None);
+    };
+    if kind == other {
+        return Ok(None);
+    }
+    let by_size = cx.model.doc.profile == Profile::Default;
+    let mut open = cx.manager.constant(false);
+    for (size, whens) in sizes.iter() {
+        let when = cx.manager.any(whens)?;
+        for (against, holds) in others.iter() {
+            if by_size && size != against {
+                continue;
+            }
+            let holds = cx.manager.any(holds)?;
+            let both = cx.manager.and(&when, &holds)?;
+            open = cx.manager.or(&open, &both)?;
+        }
+    }
+    partial(cx, &open, "incomparable finite values")?;
+    Ok(Some(cx.manager.constant(false)))
 }
 
 /// The live alternatives of `atom` as ground functions on their field names,
