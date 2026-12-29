@@ -1521,7 +1521,7 @@ TLC. A zero exit from a translator never proves the model or the artifact
 | **Kind** | Different answer (only for specs that use `\cdot`) |
 | **Default** | `--action-composition=tla`: `A \cdot B` is evaluated, in successor generation, in expressions and under `ENABLED`, as TLA+ defines it |
 | **TLC behavior** | `--action-composition=off`, selected by `--compat=tlc`: every use is TLC's error. `--action-composition=tlc` (also spelled `-Dtlc2.tool.impl.Tool.cdot=true`) asks for TLC with that switch; dive runs it with the TLA+ meaning, a [compat gap](#compat-gaps) |
-| **Status** | default for a complete enumerable first stage followed by a deterministic tail that assigns each variable once from unprimed expressions; other shapes refuse by name |
+| **Status** | default for a complete enumerable first stage followed by a deterministic tail that assigns each variable once from unprimed expressions; other shapes refuse by name. The symbolic strategies also accept guards, several successors and nested compositions |
 
 **What TLC does.** TLC refuses `A \cdot B` ("The current version of TLC does not support action composition") unless its JVM runs with `-Dtlc2.tool.impl.Tool.cdot=true`, which enables what TLC calls an incomplete implementation. With the switch, TLC enumerates the states `t` that `A` leads to, then the states `B` leads to from each `t`. Two things go wrong:
 

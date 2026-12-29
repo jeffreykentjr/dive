@@ -12,6 +12,7 @@ use crate::bdd::Bdd;
 use crate::dialect;
 use crate::error::{Error, require};
 use crate::eval::{self, sparse, structural};
+use crate::input::Profile;
 use crate::limits::Held;
 use crate::model::{Assigned, Cx, Env};
 use crate::ops;
@@ -24,6 +25,25 @@ const ASSERT_FAILED: &str = "Assert evaluated to FALSE";
 
 /// The reason `@@` is refused with when its domain depends on the state.
 const VARYING_DOMAIN: &str = "@@ of functions whose domain depends on the state";
+
+/// The TLC setting that enables action composition.
+const COMPOSITION: &str = "-Dtlc2.tool.impl.Tool.cdot";
+
+/// `TLCGet` of [`COMPOSITION`], as Core answers it: `"true"` where `\cdot` is
+/// supported, and otherwise the key itself. No other key is read.
+fn composes(cx: &mut Cx<'_>, key: ExprId) -> Taken {
+    let Expr::Str(text) = cx.ir.expr(key) else {
+        return None;
+    };
+    if text.as_ref() != COMPOSITION {
+        return None;
+    }
+    let value = match cx.model.doc.profile {
+        Profile::Tlc => COMPOSITION,
+        Profile::Default => "true",
+    };
+    Some(ops::atom(cx, &Key::Str(value.to_owned())))
+}
 
 /// The value of an application of `op`, if it is one of this family's.
 pub(super) fn std_op(
@@ -48,6 +68,7 @@ pub(super) fn std_op(
     match (op, exprs?.as_slice()) {
         (StdOp::TlcMakeFcn, &[key, value]) => Some(make(cx, key, value, env, assigned)),
         (StdOp::TlcCombineFcn, &[left, right]) => Some(combine(cx, left, right, env, assigned)),
+        (StdOp::TlcTLCGet, &[key]) => composes(cx, key),
         (StdOp::TlcAssert, &[condition, message]) => {
             Some(assert(cx, condition, message, env, assigned))
         }

@@ -1237,6 +1237,13 @@ path = "conformance/corpus/symbolic-assumptions"
 license = "MIT"
 layout = "examples-manifest"
 
+# Action composition, `A \cdot B` (D-022).
+[[corpus]]
+id = "symbolic-composition"
+path = "conformance/corpus/symbolic-composition"
+license = "MIT"
+layout = "examples-manifest"
+
 # A primed predicate as a guard.
 [[corpus]]
 id = "symbolic-primed-guard"

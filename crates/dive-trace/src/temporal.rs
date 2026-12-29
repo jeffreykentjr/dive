@@ -270,6 +270,15 @@ fn enabled_refusal(e: &crate::enabled::EnabledError, context: &str) -> TemporalE
     }
 }
 
+/// Whether an application of `op` reads TLC's action composition setting. It
+/// is fixed for a run, unlike what else `TLCGet` returns.
+fn reads_composition(ir: &dive_ir::Ir, op: Option<StdOp>, args: &[Arg]) -> bool {
+    op == Some(StdOp::TlcTLCGet)
+        && matches!(args, [Arg::Expr { expr, .. }]
+            if matches!(ir.expr(*expr), Expr::Str(key)
+                if key.as_ref() == "-Dtlc2.tool.impl.Tool.cdot"))
+}
+
 /// Entering `INSTANCE ... WITH` evaluates its strict bindings eagerly:
 /// refuse a binding from another model's context or with side effects
 /// before entering. Names it creates are refused after evaluation
@@ -2273,7 +2282,9 @@ impl Word<'_> {
                     }
                     _ => None,
                 };
-                Self::check_native(standard)?;
+                if !reads_composition(ir, standard, args) {
+                    Self::check_native(standard)?;
+                }
                 if inspect_only && args.iter().any(|arg| matches!(arg, Arg::Op { .. })) {
                     return Err(TemporalError::Unsupported(
                         "higher-order configured temporal argument".into(),

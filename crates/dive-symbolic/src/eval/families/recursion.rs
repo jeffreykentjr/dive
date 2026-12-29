@@ -323,7 +323,7 @@ pub(crate) fn apply(
         enumerating: cx.model.enumerating,
         reading_ahead: cx.model.reading_ahead,
     };
-    let initial = cx.model.init_query.then(|| cx.model.state.clone());
+    let initial = (cx.model.init_query || cx.model.moved).then(|| cx.model.state.clone());
     let earlier = function.calls.borrow().get(&key).and_then(|calls| {
         calls
             .iter()

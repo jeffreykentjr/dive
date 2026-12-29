@@ -332,6 +332,15 @@ impl Env {
             .is_some_and(|stale| stale.slots.contains(&slot))
     }
 
+    /// This environment for a formula read in another state: each operator
+    /// argument and `LET` value of the current state is its expression, read
+    /// again where it is used, and so is every value not read yet, with what
+    /// it names. `None` where an expression was not kept.
+    #[must_use]
+    pub fn moved(&self) -> Option<Env> {
+        Moved::default().env(self)
+    }
+
     /// Whether `@` was bound outside `e'`.
     #[must_use]
     pub fn at_stale(&self) -> bool {
@@ -367,6 +376,89 @@ impl Env {
         if *marks == Stale::default() {
             self.stale = None;
         }
+    }
+}
+
+/// The bindings of one [`Env::moved`], each converted once: the frames of a
+/// chain of `LET` values share the ones before.
+#[derive(Default)]
+struct Moved {
+    lazies: HashMap<*const Lazy, Rc<Lazy>>,
+    frames: HashMap<*const Env, Rc<Env>>,
+}
+
+impl Moved {
+    fn env(&mut self, env: &Env) -> Option<Env> {
+        if env.at_stale() {
+            return None;
+        }
+        let mut moved = env.clone();
+        if let Some(lazies) = &env.lazy {
+            let read = lazies
+                .iter()
+                .map(|(slot, lazy)| Some((*slot, self.lazy(lazy)?)))
+                .collect::<Option<_>>()?;
+            moved.lazy = Some(Rc::new(read));
+        }
+        if let Some(sources) = &env.sources {
+            let mut kept = OrderedMap::new();
+            for (&slot, source) in sources.iter() {
+                let lazy = self.lazy(&source.lazy)?;
+                if env.is_stale(slot) {
+                    moved.locals.remove(&slot);
+                    Rc::make_mut(moved.lazy.get_or_insert_with(Rc::default)).insert(slot, lazy);
+                } else {
+                    let query = source.query;
+                    kept.insert(slot, Source { lazy, query });
+                }
+            }
+            moved.sources = Some(Rc::new(kept));
+        }
+        let stale = env.stale.iter().flat_map(|stale| &stale.slots);
+        if stale.clone().any(|slot| moved.locals.contains_key(slot)) {
+            return None;
+        }
+        if let Some(scope) = &env.scope {
+            let mut scope = Scope::clone(scope);
+            scope.parent = self.parent(scope.parent.as_ref())?;
+            for (_, closure) in scope.operators.iter_mut() {
+                closure.parent = self.parent(closure.parent.as_ref())?;
+            }
+            for (_, frame) in scope.closures.iter_mut() {
+                *frame = self.frame(frame)?;
+            }
+            moved.scope = Some(Rc::new(scope));
+        }
+        Some(moved)
+    }
+
+    /// The enclosing frame, if there is one; `None` when it cannot be moved.
+    #[allow(
+        clippy::option_option,
+        reason = "a frame without a parent is not one that cannot be moved"
+    )]
+    fn parent(&mut self, frame: Option<&Rc<Env>>) -> Option<Option<Rc<Env>>> {
+        frame.map_or(Some(None), |frame| self.frame(frame).map(Some))
+    }
+
+    fn frame(&mut self, frame: &Rc<Env>) -> Option<Rc<Env>> {
+        if let Some(known) = self.frames.get(&Rc::as_ptr(frame)) {
+            return Some(Rc::clone(known));
+        }
+        let moved = Rc::new(self.env(frame)?);
+        self.frames.insert(Rc::as_ptr(frame), Rc::clone(&moved));
+        Some(moved)
+    }
+
+    fn lazy(&mut self, lazy: &Rc<Lazy>) -> Option<Rc<Lazy>> {
+        if let Some(known) = self.lazies.get(&Rc::as_ptr(lazy)) {
+            return Some(Rc::clone(known));
+        }
+        let mut moved = Lazy::new(lazy.body, self.env(&lazy.env)?);
+        moved.by_argument = lazy.by_argument;
+        let moved = Rc::new(moved);
+        self.lazies.insert(Rc::as_ptr(lazy), Rc::clone(&moved));
+        Some(moved)
     }
 }
 
@@ -471,7 +563,7 @@ pub struct Forced {
     /// The use's assignments.
     pub assigned: Assigned,
     /// The state it was read in, inside an `ENABLED` of `Init`
-    /// ([`Model::init_query`]).
+    /// ([`Model::init_query`]) or after a `\cdot` ([`Model::moved`]).
     pub initial: Option<Assigned>,
     /// The value read.
     pub value: Value,
@@ -583,6 +675,9 @@ pub struct Model {
     /// holds what the branch of `Init` has assigned, and changes with it, so
     /// no value read from it may be kept for another branch.
     pub init_query: bool,
+    /// Whether the second action of `A \cdot B` is being read: [`Model::state`]
+    /// then holds the intermediate state, one for each witness of `A`.
+    pub moved: bool,
     /// Whether the set of `x' \in S` is being read, whose members the action
     /// enumerates one by one, as `Init` does.
     pub enumerating: bool,
@@ -601,6 +696,8 @@ pub struct Model {
     /// specification with `ENABLED`
     /// ([`crate::eval::queries::successor_definitions`]).
     pub successor_definitions: HashSet<DefId>,
+    /// Whether the specification contains `\cdot`.
+    pub has_compositions: bool,
     /// Whether the value of a binding is being read before its use
     /// ([`crate::eval::comprehension::read_or_defer`]).
     pub reading_ahead: bool,
@@ -746,6 +843,11 @@ impl Model {
         } else {
             HashSet::new()
         };
+        let contains = |wanted: fn(&dive_ir::Expr) -> bool| {
+            doc.ir.nodes().iter().any(|node| wanted(&node.expr))
+        };
+        let has_queries = contains(|expr| matches!(expr, dive_ir::Expr::Enabled(_)));
+        let has_compositions = contains(|expr| matches!(expr, dive_ir::Expr::Cdot(..)));
         Self {
             doc,
             width: 0,
@@ -759,12 +861,14 @@ impl Model {
             state: OrderedMap::new(),
             reading_init: true,
             init_query: false,
+            moved: false,
             enumerating: false,
             priming: false,
             query: 0,
             multiplicity: None,
             has_queries,
             successor_definitions,
+            has_compositions,
             reading_ahead: false,
             repeatable: false,
             stale_reads: 0,

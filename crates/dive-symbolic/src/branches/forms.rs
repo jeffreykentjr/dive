@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use dive_ir::{DefScope, Expr, ExprId, Level};
 
+use super::composition::composition;
 use super::guard::one_test;
 use super::{Call, evaluated, names_state, yield_guard};
 use crate::bdd::Bdd;
@@ -31,6 +32,7 @@ pub(super) fn walk(
     match expr {
         Expr::Implies(premise, conclusion) => implication(cx, call, *premise, *conclusion, emit),
         Expr::FcnApply { fcn, arg } => application(cx, call, *fcn, *arg, emit),
+        Expr::Cdot(first, second) => composition(cx, call, *first, *second, emit),
         _ => Ok(false),
     }
 }

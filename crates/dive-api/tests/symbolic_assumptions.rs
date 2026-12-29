@@ -1,5 +1,5 @@
-//! Specifications that assume more of whole behaviors than fairness, against the
-//! pinned TLC's goldens.
+//! Specifications that assume more of whole behaviors than fairness, or whose
+//! steps compose actions, against the pinned TLC's goldens.
 
 #![allow(
     clippy::unwrap_used,
@@ -103,6 +103,34 @@ fn an_initial_predicate_written_out_is_not_an_assumption() {
     for config in ["Settled", "Unsettled"] {
         agrees_as(&module, "symbolic-assumptions", "Settle", config);
     }
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
+/// `A \cdot B`, where `B` reads operator arguments and `LET` values in the
+/// state `A` leads to.
+#[test]
+fn a_composition_reads_the_state_between_its_actions() {
+    for config in ["Holds", "Broken", "Loops", "Nested", "Scaled"] {
+        agrees("symbolic-composition", "Carry", config);
+    }
+}
+
+/// A conjunct after `A \cdot B` reads the state the step starts from. TLC also
+/// reads it in the state between, and loses the step (D-022), so its golden for
+/// the same guard inside `A` is the judge.
+#[test]
+fn a_conjunct_after_a_composition_reads_the_first_state() {
+    let source = include_str!(
+        "../../../conformance/corpus/symbolic-composition/specifications/Carry/Carry.tla"
+    );
+    let inside = r"(x = 2 /\ Step(1)) \cdot Step(1)";
+    let after = r"(Step(1) \cdot Step(1)) /\ x = 2";
+    assert_eq!(source.matches(inside).count(), 1);
+    let directory = std::env::temp_dir().join(format!("dive-composition-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let module = directory.join("Carry.tla");
+    std::fs::write(&module, source.replace(inside, after)).unwrap();
+    agrees_as(&module, "symbolic-composition", "Carry", "Nested");
     std::fs::remove_dir_all(&directory).unwrap();
 }
 

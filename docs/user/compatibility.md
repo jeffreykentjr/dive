@@ -59,6 +59,11 @@ recursive composition, a tail dive cannot show to be deterministic, and
 generation with pending conjuncts or preassigned variables. Predicates on complete steps use the same composition
 relation.
 
+The symbolic strategies also accept a tail with guards or several successors
+and a composition inside another. A violation whose trace passes through such a
+step cannot be replayed, and is refused rather than reported. `--compat=tlc`
+refuses every composition there.
+
 From a source checkout:
 
 ```sh

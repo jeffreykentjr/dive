@@ -24,6 +24,7 @@
 //! | a conjunction | the product of the items', left to right |
 //! | `\E` | each binding's body, every witness of which must assign |
 //! | `IF` or `CASE` | the first arm's whose condition holds, each under its condition and the earlier ones' negation |
+//! | `A \cdot B` | those of `B` from each state `A` leads to |
 //! | `UNCHANGED` | one, assigning the current values |
 //! | `x \in S` in `Init` | one per member of `S`, or per function of a function set `[D -> T]`; one for all of them where the set is large or nests functions (`unexpanded`) |
 //! | `x' \in S` in an action, `x'` not yet assigned | one per member of `S` |
@@ -38,6 +39,7 @@
 //! `action_alternatives`).
 
 mod choice;
+mod composition;
 mod forms;
 mod guard;
 mod junction;
