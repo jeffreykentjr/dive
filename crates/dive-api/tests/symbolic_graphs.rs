@@ -1,6 +1,9 @@
-//! Invariant checks that need no edge comparison (#2073).
+//! Graph operators: checks that need no edge comparison (#2073), and paths
+//! and components of a graph that depends on the state.
 
-use super::symbolic_golden::{Checked, check, evaluation, golden, inline, number, paths};
+use super::symbolic_golden::{
+    Checked, check, evaluation, golden, inline, number, paths, paths_match_tlc, search_matches_tlc,
+};
 use dive_api::symbolic::{Json, Status, Strategy};
 
 #[test]
@@ -109,5 +112,51 @@ Inv == G!IsStronglyConnected([node |-> {}, edge |-> {} \X {x, TRUE, 1 \div (1-x)
         "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\n",
     )?;
     evaluation(status, &row, 76, true);
+    Ok(())
+}
+
+const PATHS: &[&str] = &[
+    "DirectedPath",
+    "DirectedPathViolation",
+    "Components",
+    "ComponentsViolation",
+];
+
+#[test]
+fn paths_and_components_match_tlc() -> Checked {
+    search_matches_tlc("symbolic-graph-paths", PATHS)?;
+    paths_match_tlc("symbolic-graph-paths", PATHS)
+}
+
+/// TLC skips an edge that is not a pair, or not a set of one or two nodes.
+#[test]
+fn an_edge_of_another_shape_is_refused_by_name() -> Checked {
+    for (call, reason) in [
+        (
+            r"G!AreConnectedIn(0, 1, [node |-> 0..2, edge |-> {<<0, 1, x>>}])",
+            "graph edge is not a pair",
+        ),
+        (
+            r"H!ConnectedComponents([node |-> 0..2, edge |-> {{0, 1, 2}}]) # {{x}}",
+            "graph edge is not a set of one or two nodes",
+        ),
+    ] {
+        let module = format!(
+            r"---- MODULE Model ----
+EXTENDS Naturals
+G == INSTANCE Graphs
+H == INSTANCE UndirectedGraphs
+VARIABLE x
+TypeInvariant == x \in 0..1
+Init == x = 0
+Next == x' = 1 - x
+Inv == {call}
+===="
+        );
+        let config = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Inv\n";
+        let (_, status, row) = inline("graph-edge-shape", &module, config)?;
+        assert_eq!(status, Status::Unsupported, "{row:?}");
+        assert!(format!("{row:?}").contains(reason), "{row:?}");
+    }
     Ok(())
 }
