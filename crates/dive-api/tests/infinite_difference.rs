@@ -205,3 +205,47 @@ fn a_function_domain_is_not_compared_as_written() {
         }
     }
 }
+
+/// An intersection with an infinite set on either side is listed from the
+/// finite one, by the search and by the check of its counterexample (#2821).
+#[test]
+fn an_intersection_is_listed_from_its_finite_side() {
+    let pairs = "((1..2) \\X (1..2))";
+    for infinite in [
+        "[1..2 -> Nat]",
+        "(Nat \\X Nat)",
+        "([1..2 -> Nat] \\cup {<<0, 0>>})",
+        "([1..2 -> Nat] \\ {<<0, 0>>})",
+    ] {
+        for both in [
+            format!("({infinite} \\cap {pairs})"),
+            format!("({pairs} \\cap {infinite})"),
+        ] {
+            for listed in [
+                format!("{{e : e \\in {both}}} = {pairs}"),
+                format!("UNION {{{{e}} : e \\in {both}}} = {pairs}"),
+                format!("Cardinality({{e : e \\in {both}}}) = 4"),
+            ] {
+                for (inv, exit) in [
+                    (format!("x > 0 => {listed}"), 0),
+                    (format!("x > 0 => ~({listed})"), 12),
+                ] {
+                    let source = format!(
+                        "---- MODULE M ----\nEXTENDS Integers, FiniteSets\nVARIABLE x\n\
+                         Init == x = 3\nNext == x > 1 /\\ x' = x - 1\nInv == {inv}\n====\n"
+                    );
+                    let report = core_final::run(&source, CFG, &CheckOptions::dive(0));
+                    let json = report.to_json();
+                    assert_eq!(
+                        report.exit_code_for(ExitConvention::Tlc),
+                        exit,
+                        "{inv}: {json}"
+                    );
+                    if exit == 12 {
+                        assert_eq!(json["counterexample"]["validation"], "valid", "{inv}");
+                    }
+                }
+            }
+        }
+    }
+}
