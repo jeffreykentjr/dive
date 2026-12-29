@@ -95,6 +95,11 @@ TLC's simulator ends it, and its word has the `terminal` ending: it can be
 shorter than the depth, and its validation checks the same successor
 condition.
 
+Each step expands one action of `Next`, so a trace can pass a state on which
+another action has an evaluation error, as in TLC's simulator. The error is
+reported when its action is drawn. Independent validation accepts such a step
+when one action gives it.
+
 Initial states may hold compound values: sets, functions, records and
 sequences. A `SPECIFICATION` with fairness conjuncts is simulated; fairness
 decides which infinite behaviors of a trace count for temporal properties
