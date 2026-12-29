@@ -2417,8 +2417,11 @@ TLC reads the predicates of a property on an initial state in the order of its
 tableau construction. Symbolic checking does not follow that order. It reports
 TLC's error there when every order meets it, and otherwise the other fault, as
 for `<>(x = 0) \/ 1 \div x = 1` from `x = 0`. TLC exits 75 when it meets errors
-on two initial states, and so does dive when every order meets both; when only
-TLC's order meets the second, dive exits 255. The harness keeps no golden for
+on two initial states, and so does dive. Once one state has the error in every
+order, dive reads the others in TLC's order, as for `(1 \div 0 = x) ~> (x = 0)`
+from `x \in 0..1`, where TLC reads the left side first. In a formula with
+several nested `[]`, `<>` and `~>`, TLC's order can differ from dive's, and one
+of them then exits 75 and the other 255. The harness keeps no golden for
 exit 75. With more than 65,536 initial states, and in a model with effects,
 dive reports the other fault. It also reports the violation of an initial state
 when `Init` reads strings, model values or records, because TLC's order of

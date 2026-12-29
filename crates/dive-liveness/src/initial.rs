@@ -10,11 +10,13 @@
 //! has one too. The operand of an outer `[]<>` or `<>[]` and fairness are not
 //! in the tableau, so they are first evaluated when a state is expanded.
 //!
-//! The order of the predicates in a node comes from TLC's tableau construction
-//! and is not followed here. A node counts as an error only when no predicate
-//! in it has the wrong value, so that every order meets the error.
+//! The order of the predicates in a node comes from TLC's tableau construction.
+//! It does not decide whether there is an error: a node counts as one only when
+//! no predicate in it has the wrong value, so that every order meets the error.
+//! Beside such an error, TLC's order decides whether another state has one too,
+//! and with it the exit code.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use dive_eval::{ErrorClass, EvalError, St};
@@ -96,6 +98,7 @@ pub fn first_event(
         return Ok(InitialEvent::Unknown);
     };
     let mut found: Option<InitialError> = None;
+    let mut others = Vec::new();
     for state in &queue.queued {
         poll()?;
         let here = St::state(state.clone());
@@ -103,6 +106,7 @@ pub fn first_event(
             .iter()
             .try_for_each(|property| property.evaluate(model, &here))
         else {
+            others.push(here);
             continue;
         };
         let not_boolean = matches!(failed, AtomError::NonBoolean(_));
@@ -126,7 +130,26 @@ pub fn first_event(
             violation: queue.violation.clone(),
         });
     }
-    Ok(found.map_or(InitialEvent::Clear, InitialEvent::Error))
+    let Some(mut found) = found else {
+        return Ok(InitialEvent::Clear);
+    };
+    for state in &others {
+        if found.repeated {
+            break;
+        }
+        poll()?;
+        for property in &properties {
+            match property.evaluate_in_order(model, state) {
+                Ok(()) => {}
+                Err(error) => match error.class() {
+                    ErrorClass::Eval => found.repeated = true,
+                    ErrorClass::Unsupported => return Ok(InitialEvent::Unknown),
+                    _ => return Err(error.into_error()),
+                },
+            }
+        }
+    }
+    Ok(InitialEvent::Error(found))
 }
 
 /// The violation of one property, with the state predicates TLC keeps whole.
@@ -141,6 +164,8 @@ struct Property {
     fails: bool,
     /// The state predicates of each initial node.
     initial: BTreeSet<Vec<Literal>>,
+    /// The place of each atom in TLC's order.
+    order: Vec<usize>,
 }
 
 impl Property {
@@ -151,6 +176,7 @@ impl Property {
         let (read, whole) = whole_predicates(&nodes, root, &plan.atoms);
         let (read, root) = simplified(&read, root);
         let fails = matches!(read[root], Node::Bool(true));
+        let order = expansion_order(&read, root, plan.atoms.len());
         let formula = Formula::new(read, root).ok()?;
         Some(Self {
             fails,
@@ -158,7 +184,31 @@ impl Property {
             atoms: plan.atoms,
             nodes,
             whole,
+            order,
         })
+    }
+
+    /// The error TLC meets in the initial nodes, whose predicates it reads in
+    /// the order of its tableau construction.
+    fn evaluate_in_order(&self, model: &Model, state: &St) -> Result<(), AtomError> {
+        for node in &self.initial {
+            let mut literals: Vec<&Literal> = node.iter().collect();
+            literals.sort_by_key(|literal| self.order[literal.atom.index]);
+            for literal in literals {
+                if self.value(model, state, literal.atom.index)? != literal.positive {
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The value of the atom `index`, or of the predicate it stands for.
+    fn value(&self, model: &Model, state: &St, index: usize) -> Result<bool, AtomError> {
+        match self.whole.get(&index) {
+            Some(node) => self.holds(model, state, *node),
+            None => self.atoms[index].evaluate_detailed(model, state),
+        }
     }
 
     /// The error TLC meets in the initial nodes in every order of their
@@ -170,11 +220,7 @@ impl Property {
             let mut decided = false;
             for literal in node {
                 let index = literal.atom.index;
-                let value = match (values[index], self.whole.get(&index)) {
-                    (Some(value), _) => Ok(value),
-                    (None, Some(node)) => self.holds(model, state, *node),
-                    (None, None) => self.atoms[index].evaluate_detailed(model, state),
-                };
+                let value = values[index].map_or_else(|| self.value(model, state, index), Ok);
                 match value {
                     Ok(value) => {
                         values[index] = Some(value);
@@ -225,6 +271,56 @@ impl Property {
             }
         })
     }
+}
+
+/// The place of each of `atoms` atoms in TLC's tableau construction. TLC takes
+/// the formulas of a node in turn and appends the parts of each conjunction and
+/// each `[]`. When none is left, it splits the disjunctions and `<>`.
+///
+/// Where a disjunction or `<>` stands beside a `[]`, TLC sometimes reads the
+/// predicates in another order.
+fn expansion_order(nodes: &[Node], root: usize, atoms: usize) -> Vec<usize> {
+    let mut order = vec![usize::MAX; atoms];
+    let mut place = 0;
+    let mut seen = BTreeSet::new();
+    let mut open = VecDeque::from([(root, true)]);
+    let mut split = VecDeque::new();
+    loop {
+        let (id, positive) = if let Some(next) = open.pop_front() {
+            if !seen.insert(next) {
+                continue;
+            }
+            let splits = match &nodes[next.0] {
+                Node::Or(_) | Node::Eventually(_) => next.1,
+                Node::And(_) | Node::Always(_) => !next.1,
+                Node::Bool(_) | Node::Atom(_) | Node::Not(_) => false,
+            };
+            if splits {
+                split.push_back(next);
+                continue;
+            }
+            next
+        } else if let Some(next) = split.pop_front() {
+            next
+        } else {
+            break;
+        };
+        match &nodes[id] {
+            Node::Bool(_) => {}
+            Node::Atom(atom) => {
+                if atom.kind == AtomKind::State && order[atom.index] == usize::MAX {
+                    order[atom.index] = place;
+                    place += 1;
+                }
+            }
+            Node::Not(inner) => open.push_front((*inner, !positive)),
+            Node::Always(inner) | Node::Eventually(inner) => open.push_back((*inner, positive)),
+            Node::And(items) | Node::Or(items) => {
+                open.extend(items.iter().map(|item| (*item, positive)));
+            }
+        }
+    }
+    order
 }
 
 /// `nodes` with each largest state-level subformula that contains `ENABLED`
