@@ -110,12 +110,14 @@ fn session(request: &CheckRequest, out: Output<'_>) -> Result<Outcome, Error> {
         let ended = ended(&mut engine, request, revision, &mut bound, &options, &watch)?;
         let step = match ended {
             Attempt::Done(step) => *step,
-            Attempt::Error(row) => {
+            Attempt::Error(mut row) => {
                 stopped(&watch)?;
+                bound.note_unreduced(&mut row);
                 return Ok(out.answer(envelope(row), dive_symbolic::Status::Violation));
             }
         };
         let mut row = step.row;
+        bound.note_unreduced(&mut row);
         if let Some((path, bytes)) = request.write_predicate.as_deref().zip(step.predicate) {
             files::write_atomic(path, &bytes)
                 .map_err(|error| settle(&watch, Error::refusal(error.to_string())))?;

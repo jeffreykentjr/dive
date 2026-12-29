@@ -731,7 +731,9 @@ three others. The report counts symmetry classes. For this search,
 actions must be symmetric on every state whose fields hold real values.
 An asymmetric one is refused as
 `asymmetric Init, constraint or invariant`, `asymmetric property` or
-`asymmetric action witnesses`. A temporal property under `SYMMETRY` is refused.
+`asymmetric action witnesses`. With a temporal property the
+checks ignore `SYMMETRY` and report the counts without it
+([D-005](../tlc-differences.md#d-005-symmetry-with-liveness-uses-the-full-state-space)).
 TLC's warning about a set too small to permute is printed, and the check goes on.
 
 For a single safety search with four to six interchangeable indices and
@@ -1769,7 +1771,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `distinct`, `generated` | Exact counts of a completed search |
 | `depth` | Depth of a completed search or validated counterexample |
 | `invariants` | The configured invariants a search checked |
-| `not_applied` | Lists unused options. The checker ignores `ALIAS` to show the original states and `VIEW` to keep all states distinct ([D-067](../tlc-differences.md#d-067-symbolic-checks-do-not-apply-view)). Property proofs also list `SYMMETRY` when they keep every labeling ([D-075](../tlc-differences.md#d-075-property-proofs-check-unreduced-states)), and so does `symbolic-path` when it checks a `PROPERTY` ([D-005](../tlc-differences.md#d-005-symmetry-with-liveness-uses-the-full-state-space)). |
+| `not_applied` | Lists unused options. The checker ignores `ALIAS` to show the original states and `VIEW` to keep all states distinct ([D-067](../tlc-differences.md#d-067-symbolic-checks-do-not-apply-view)). Property proofs also list `SYMMETRY` when they keep every labeling ([D-075](../tlc-differences.md#d-075-property-proofs-check-unreduced-states)), and so do `symbolic-path` when it checks a `PROPERTY` and the other strategies when they check a temporal property ([D-005](../tlc-differences.md#d-005-symmetry-with-liveness-uses-the-full-state-space)). |
 | `ending`, `trace` or `trace_file`, `trace_validated` | The counterexample, always validated |
 | `strategy` | The route that ran. `auto` reports its selected finite strategy |
 | `reused`, `reused_layer_images` | Reuse across `--recheck` revisions |
@@ -1903,7 +1905,7 @@ These end with `verdict: "unsupported"`, exit 3, and a reason naming the
 feature:
 
 - temporal properties outside an exhaustive `symbolic` check of one revision
-  a `compiled` check or a `symbolic-path` check, all without symmetry or `VIEW`, `VIEW` under `--compat=tlc`, in proofs and path
+  a `compiled` check or a `symbolic-path` check, all without `VIEW`, `VIEW` under `--compat=tlc`, in proofs and path
   queries a `VIEW` that is more than state variables and literals in tuples and
   records after applying configuration redirects and value assignments,
   `ACTION_CONSTRAINT` outside an exhaustive `symbolic` check of one

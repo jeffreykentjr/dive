@@ -626,6 +626,26 @@ unreduced_symmetry_counts = { expected = [32293, 63082, 13], actual = [189664, 3
 justification = "Nominal compat gap (ADR 0153): --compat=tlc checks Termination with SYMMETRY unreduced (D-005) instead of TLC's symmetry-reduced liveness. The pinned TLC on MCKVsnap.cfg with only SYMMETRY removed gives exactly 189664 distinct, 365596 generated, depth 13; the reduced TLC original is 32293/63082/13. The actual unreduced mode and every tuple fact are required."
 link = "docs/tlc-differences.md#compat-gaps"
 
+[[divergence]]
+id = "symmetry-liveness-unreduced-compiled-temporal"
+pattern = "specifications/Refused/RefusedSymmetry.cfg"
+profile = "dive"
+expected_verdict = "success"
+fields = []
+unreduced_symmetry_counts = { expected = [3, 4, 3], actual = [4, 5, 3] }
+justification = "D-005: the run checks Every on the states without SYMMETRY. TLC gives dive's counts on WithoutSymmetry.cfg, the same configuration without SYMMETRY. The actual unreduced mode and every tuple fact are required."
+link = "docs/divergences.md#symmetry-with-liveness"
+
+[[divergence]]
+id = "symmetry-liveness-unreduced-compiled-temporal-tlc"
+pattern = "specifications/Refused/RefusedSymmetry.cfg"
+profile = "tlc"
+expected_verdict = "success"
+fields = []
+unreduced_symmetry_counts = { expected = [3, 4, 3], actual = [4, 5, 3] }
+justification = "D-005, a compat gap (ADR 0153): the run checks Every on the states without SYMMETRY. TLC gives dive's counts on WithoutSymmetry.cfg, the same configuration without SYMMETRY. The actual unreduced mode and every tuple fact are required."
+link = "docs/tlc-differences.md#compat-gaps"
+
 # D-062: the receiver-provenance controls compare values whose equality TLA+
 # leaves unspecified; dive reports unspecified-value with Core's general class.
 

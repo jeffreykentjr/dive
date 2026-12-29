@@ -488,7 +488,8 @@ in both profiles, and lists `SYMMETRY` in `not_applied`. It has no
 symmetry preserves the model. Under `SYMMETRY`, `symbolic` and
 `compiled` check the action properties and initial predicates that the symmetry
 preserves, with TLC's counts. They refuse one that it does not preserve, where
-TLC can miss a violation, and temporal properties.
+TLC can miss a violation. With a temporal property they check the whole model
+without `SYMMETRY`, as Core does, and list it in `not_applied`.
 
 **Reproduce.** `SymLiveMissed`, `SymLiveMissedNone`, `SymLiveSymProp` and
 `SymLiveWarn` in `crates/dive-liveness/tests/fixtures/tlc-probes/`.
