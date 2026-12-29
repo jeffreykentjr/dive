@@ -13,6 +13,7 @@
 //! and `layout_escape`), with its refusals in its order.
 
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 use crate::bdd::{Bdd, Bit};
 use crate::branches::Call;
@@ -24,6 +25,7 @@ use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::{self, Key};
 use crate::value::{Members, RecordSpace, Value};
+use dive_ir::{BuiltinOp, Expr, ExprId, VarId};
 
 /// The most trials `bind_property` binds before it gives up.
 pub const TRIALS: usize = 8;
@@ -104,6 +106,7 @@ pub(crate) fn initial_layout_with_sequences(
     let width = cx.model.names.len();
     let mut found = Types::new();
     let mut disabled = None;
+    let mut fixed = FixedSets::new(cx);
     let mut index = 0_usize;
     dialect::branches(cx, &call, &mut |cx, guard, values| {
         require(index < INIT_LIMIT, "Init exceeds 100000 expanded witnesses")?;
@@ -124,6 +127,7 @@ pub(crate) fn initial_layout_with_sequences(
             "incomplete inferred Init layout",
         )?;
         let within = open.then_some(&guard);
+        fixed.observe(cx, values, open)?;
         for (var, value) in values.iter() {
             let bound = if let Some(layout) = cx.model.unexpanded.layouts.get(var).cloned() {
                 layout
@@ -166,7 +170,107 @@ pub(crate) fn initial_layout_with_sequences(
         found.len() == width,
         "no initial values for inferred layout",
     )?;
+    fixed.lay_out(cx, &mut found);
     Ok(found)
+}
+
+/// The sets that `Init` gives the variables no step changes.
+struct FixedSets {
+    /// Those variables.
+    unassigned: HashSet<VarId>,
+    /// The one set each holds in the witnesses so far; `None` once two differ
+    /// or a value is no such set.
+    sets: OrderedMap<VarId, Option<Key>>,
+}
+
+impl FixedSets {
+    fn new(cx: &Cx<'_>) -> Self {
+        Self {
+            unassigned: unassigned_variables(cx),
+            sets: OrderedMap::new(),
+        }
+    }
+
+    /// Notes the `values` of one witness of `Init`, `open` when it leaves
+    /// choices unexpanded.
+    fn observe(&mut self, cx: &mut Cx<'_>, values: &Assigned, open: bool) -> Result<(), Error> {
+        for (var, value) in values.iter() {
+            if !self.unassigned.contains(var) {
+                continue;
+            }
+            let key = if open { None } else { fixed_set(cx, value)? };
+            let same = match self.sets.get(var) {
+                Some(known) if *known != key => None,
+                _ => key,
+            };
+            self.sets.insert(*var, same);
+        }
+        Ok(())
+    }
+
+    /// Gives each such variable the layout of a scalar whose one alternative
+    /// is its set.
+    fn lay_out(&self, cx: &Cx<'_>, found: &mut Types) {
+        for (var, key) in self.sets.iter() {
+            if let Some(key) = key {
+                let truth = cx.manager.constant(true);
+                found.insert(*var, Members::from_iter([(key.clone(), truth)]).into());
+            }
+        }
+    }
+}
+
+/// The variables no formula of the specification assigns, apart from
+/// `UNCHANGED` and `x' = x`. A set such a variable holds is laid out whole,
+/// so that its members do not depend on the state. This only chooses a
+/// layout: an assignment of another value still escapes it. Empty where a
+/// parameter can be primed, which can assign the variable it names.
+fn unassigned_variables(cx: &Cx<'_>) -> HashSet<VarId> {
+    if cx.model.primes_bindings {
+        return HashSet::new();
+    }
+    let ir = cx.ir;
+    let primed = |expr: ExprId| match ir.expr(expr) {
+        Expr::Var { var, primed: true } => Some(*var),
+        _ => None,
+    };
+    let mut uses: HashMap<VarId, usize> = HashMap::new();
+    let mut kept: HashMap<VarId, usize> = HashMap::new();
+    for node in ir.nodes() {
+        match &node.expr {
+            Expr::Var { var, primed: true } => *uses.entry(*var).or_default() += 1,
+            Expr::Builtin {
+                op: BuiltinOp::Eq,
+                args,
+            } => {
+                if let [left, right] = args[..]
+                    && let Some(var) = primed(left)
+                    && matches!(ir.expr(right), Expr::Var { var: same, primed: false } if *same == var)
+                {
+                    *kept.entry(var).or_default() += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    ir.vars()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, _)| u32::try_from(index).ok().map(VarId))
+        .filter(|var| uses.get(var).copied().unwrap_or(0) <= kept.get(var).copied().unwrap_or(0))
+        .collect()
+}
+
+/// The key of `value` when it is a set with the same members in every state.
+fn fixed_set(cx: &mut Cx<'_>, value: &Value) -> Result<Option<Key>, Error> {
+    let Value::Members(set) = value else {
+        return Ok(None);
+    };
+    match ops::set_key(cx, set) {
+        Ok(key) => Ok(Some(key)),
+        Err(Error::Refusal(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// The layout of one ground value of `Init`: a Boolean ranges over both
