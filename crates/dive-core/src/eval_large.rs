@@ -1069,6 +1069,67 @@ impl Machine {
         result
     }
 
+    /// Puts the closed `elems` in canonical order and drops repeated ones, as
+    /// [`crate::heap::Heap::sort_distinct`]. Many elements take seconds to
+    /// sort, so they are sorted in parts, with a poll of the run's budget
+    /// between two.
+    pub(super) fn sort_distinct(&mut self, elems: &mut Vec<Handle>) -> Result<(), Error> {
+        const PART: usize = 1 << 16;
+        let mut merged = Vec::new();
+        let bytes = std::mem::size_of_val(elems.as_slice()) as u64;
+        if elems.len() <= PART
+            || dive_value::memory_allows(bytes) == Some(false)
+            || merged.try_reserve_exact(elems.len()).is_err()
+        {
+            self.heap.sort_distinct(elems);
+            return Ok(());
+        }
+        for part in elems.chunks_mut(PART) {
+            self.poll_work()?;
+            part.sort_unstable_by(|&a, &b| self.heap.cmp(a, b));
+        }
+        let mut ends: Vec<usize> = (PART..elems.len()).step_by(PART).collect();
+        ends.push(elems.len());
+        while ends.len() > 1 {
+            merged.clear();
+            let mut start = 0;
+            let mut joined = Vec::with_capacity(ends.len().div_ceil(2));
+            for pair in ends.chunks(2) {
+                let (middle, end) = (pair[0], pair[pair.len() - 1]);
+                self.merge(&elems[start..middle], &elems[middle..end], &mut merged)?;
+                joined.push(merged.len());
+                start = end;
+            }
+            std::mem::swap(elems, &mut merged);
+            ends = joined;
+        }
+        Ok(())
+    }
+
+    /// Appends the elements of the sorted `a` and `b` to `out` in order, each
+    /// once.
+    fn merge(&mut self, a: &[Handle], b: &[Handle], out: &mut Vec<Handle>) -> Result<(), Error> {
+        const POLLED: usize = 1 << 14;
+        let first = out.len();
+        let (mut i, mut j) = (0, 0);
+        while i < a.len() || j < b.len() {
+            if (i + j).is_multiple_of(POLLED) {
+                self.poll_work()?;
+            }
+            let left = j == b.len() || i < a.len() && self.heap.cmp(a[i], b[j]).is_le();
+            let next = if left { a[i] } else { b[j] };
+            if left {
+                i += 1;
+            } else {
+                j += 1;
+            }
+            if out.len() == first || !self.heap.eq(out[out.len() - 1], next) {
+                out.push(next);
+            }
+        }
+        Ok(())
+    }
+
     /// `{body : binds}`.
     pub(super) fn map_set(
         &mut self,
@@ -1089,7 +1150,7 @@ impl Machine {
                 let v = m.work_norm(v)?;
                 m.charge(1)?;
                 if out.len() >= full {
-                    m.heap.sort_distinct(&mut out);
+                    m.sort_distinct(&mut out)?;
                     let most = m.heap.set_limit.kept_of(&out);
                     if out.len() > most {
                         return Err(Error::too_large(format!(
