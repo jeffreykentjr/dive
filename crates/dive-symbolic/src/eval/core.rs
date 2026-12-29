@@ -3238,6 +3238,13 @@ fn subset_by_member(
     Ok(inside)
 }
 
+/// `a = b` of two evaluated operands.
+pub(super) fn equal(cx: &mut Cx<'_>, a: Value, b: Value) -> Result<Bdd, Error> {
+    let (a, b) = align_sets(cx, a, b)?;
+    let result = equal_values(cx, &a, &b);
+    ops::source_comparison(cx, result, &a, &b, false)
+}
+
 /// Nonempty domains and ranges can both be recovered from a function
 /// set. Every member has the given domain, and each range element occurs
 /// in a constant function. Neither inference is valid in general for an
@@ -3346,9 +3353,7 @@ pub fn builtin(
     let b = read(cx, second)?;
     match op {
         BuiltinOp::Eq | BuiltinOp::Neq => {
-            let (a, b) = align_sets(cx, a, b)?;
-            let result = equal_values(cx, &a, &b);
-            let equal = ops::source_comparison(cx, result, &a, &b, false)?;
+            let equal = equal(cx, a, b)?;
             if op == BuiltinOp::Eq {
                 Ok(Value::Bool(equal))
             } else {

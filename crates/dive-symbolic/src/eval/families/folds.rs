@@ -1,9 +1,12 @@
-//! Folds over sets, functions and sequences, `Quantify` and sequence searches.
+//! Folds over sets, functions and sequences, `IsInjective`, `Quantify` and
+//! sequence searches.
 //!
 //! A set or a function is folded in ascending order of its members or
 //! arguments, as TLC folds it. Where they are not all integers the engine
 //! does not know TLC's order, so it folds only an operator whose result
 //! does not depend on one ([`unordered`]).
+
+use std::collections::HashSet;
 
 use dive_ir::{Arg, BuiltinOp, Expr, ExprId, LocalRef, OpRef, Slot, StdOp};
 
@@ -59,6 +62,13 @@ pub(super) fn std_op(
             search @ (StdOp::SequencesExtSelectInSeq | StdOp::SequencesExtSelectLastInSeq),
             [E { expr, .. }, O { op, .. }],
         ) => fold.position(cx, *expr, op, search == StdOp::SequencesExtSelectLastInSeq),
+        (StdOp::FunctionsIsInjective, [E { expr, .. }]) => {
+            let function = match fold.eval(cx, *expr) {
+                Ok(function) => function,
+                Err(error) => return Some(Err(error)),
+            };
+            injective(cx, &function).map(Value::Bool)
+        }
         (StdOp::FiniteSetsExtQuantify, [E { expr: set, .. }, O { op, .. }]) => {
             fold.quantify(cx, *set, op)
         }
@@ -357,6 +367,39 @@ impl Fold<'_> {
         }
         numeric::numeric(cx, StdOp::FiniteSetsCardinality, &[passing.into()])
     }
+}
+
+/// Whether no two arguments of `function` have equal results. As in TLC,
+/// every pair of results must be comparable.
+fn injective(cx: &mut Cx<'_>, function: &Value) -> Result<Bdd, Error> {
+    if let Value::Function(function) = function {
+        let values: Vec<&Value> = function.0.values().collect();
+        let mut distinct = cx.manager.constant(true);
+        for (index, left) in values.iter().enumerate() {
+            for right in &values[index + 1..] {
+                let equal = eval::core::equal(cx, (*left).clone(), (*right).clone())?;
+                let differ = cx.manager.not(&equal)?;
+                distinct = cx.manager.and(&distinct, &differ)?;
+            }
+        }
+        return Ok(distinct);
+    }
+    let whole = structural::whole(cx, function)?;
+    let mut distinct = cx.manager.constant(false);
+    for (items, guard) in sequences::sequences(cx, &whole, "IsInjective")? {
+        if let Err(error) = ops::comparable([items.iter()]) {
+            let Error::Refusal(reason) = &error else {
+                return Err(error);
+            };
+            ops::partial(cx, guard, reason)?;
+            continue;
+        }
+        let seen: HashSet<&Key> = items.iter().collect();
+        if seen.len() == items.len() {
+            distinct = cx.manager.or(&distinct, guard)?;
+        }
+    }
+    Ok(distinct)
 }
 
 /// The candidates of a set with their conditions.
