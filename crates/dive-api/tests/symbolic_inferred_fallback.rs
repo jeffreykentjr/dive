@@ -416,3 +416,33 @@ fn a_declared_layouts_own_refusal_stands() -> Checked {
     }
     Ok(())
 }
+
+/// TLC reads the subscript of `<<A>>_v` on every step, a stuttering one
+/// included, and stops with an error where it has no value, whatever `A`
+/// allows. These were answered while no step satisfied the guard of `A`.
+#[test]
+fn a_subscript_without_a_value_is_refused_where_the_action_is_disabled() -> Checked {
+    let properties = [
+        "~[]<><<q # q /\\ q' = <<7, 7>>>>_h",
+        "[]<><<q # q /\\ q' = <<7, 7>>>>_h",
+        "~[]<><<q = <<1, 1>> /\\ q' = <<>>>>_h",
+        "~[]<><<FALSE /\\ q' = q>>_h",
+        "~[]<><<q # q /\\ q' = <<7, 7>>>>_<<q, h>>",
+    ];
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        for (index, live) in properties.iter().enumerate() {
+            let body = format!(
+                "VARIABLE q\nInit == q = <<>>\nNext == q' = q\nh == Head(q)\n\
+                 Safe == Len(q) < 3\nLive == {live}"
+            );
+            let name = format!("disabled-{index}-{}", strategy.name());
+            let checked = "Safe\nPROPERTY Live\nCHECK_DEADLOCK FALSE";
+            let (status, row) =
+                run_with(&name, "Integers, Sequences", &body, checked, |request| {
+                    request.strategy = strategy.clone();
+                })?;
+            assert_eq!(status, Status::Unsupported, "{live}: {row:?}");
+        }
+    }
+    Ok(())
+}

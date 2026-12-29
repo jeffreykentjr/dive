@@ -105,6 +105,27 @@ pub fn unchanged(
     })
 }
 
+/// Reads the subscript `sub` in the current state, for its refusals alone: TLC
+/// reads it on every step, a stuttering one included, before the action.
+/// Each component of a tuple is read by itself, as [`unchanged`] does.
+///
+/// # Errors
+///
+/// The subscript's refusals, and a stop.
+pub fn read_subscript(cx: &mut Cx<'_>, sub: ExprId, env: &Env) -> Result<(), Error> {
+    cx.nested(|cx| match &eval::node(cx.ir, sub)?.expr {
+        Expr::Var { .. } => Ok(()),
+        Expr::Def(def) => {
+            let (body, env) = eval::core::call(cx, *def, &[], env, &Assigned::new())?;
+            read_subscript(cx, body, &env)
+        }
+        Expr::Tuple(terms) => terms
+            .iter()
+            .try_for_each(|&term| read_subscript(cx, term, env)),
+        _ => eval::eval(cx, sub, env, &Assigned::new()).map(|_| ()),
+    })
+}
+
 /// The first action property, in configured order, that a step from one of
 /// `sources` breaks: its ending and the successors those steps reach.
 ///
