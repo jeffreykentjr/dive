@@ -220,3 +220,55 @@ fn interrupted_function_choice_does_not_publish_a_startup_value() {
         assert_eq!(actual, expected);
     }
 }
+
+/// A set that says on which thread it is freed.
+#[derive(Debug)]
+struct Freed(std::sync::mpsc::Sender<std::thread::ThreadId>);
+
+impl dive_value::DeferredSet for Freed {
+    fn kind(&self) -> DeferredKind {
+        DeferredKind::Filter
+    }
+    fn elements(&self, _: Ctx) -> std::result::Result<Vec<Value>, dive_value::ValueError> {
+        Ok(Vec::new())
+    }
+    fn member(
+        &self,
+        _: &Value,
+        _: Ctx,
+    ) -> Option<std::result::Result<bool, dive_value::ValueError>> {
+        None
+    }
+}
+
+impl Drop for Freed {
+    fn drop(&mut self) {
+        let _ = self.0.send(std::thread::current().id());
+    }
+}
+
+/// Freeing millions of collected values takes seconds. A stop does not wait
+/// for it; after another error the memory is free before the run goes on.
+#[test]
+fn a_stop_does_not_wait_for_collected_values_to_be_freed() {
+    let stop = EvalError::interrupted(Interrupted::new(1));
+    let other = EvalError::general("no room");
+    for (error, count, here) in [
+        (&stop, 1 << 16, false),
+        (&other, 1 << 16, true),
+        (&stop, 10, true),
+    ] {
+        let (send, freed) = std::sync::mpsc::channel();
+        let mut values = vec![Value::Int(0); count];
+        values.push(Value::deferred(Arc::new(Freed(send)), Ctx::dive()));
+        free_after_stop(values, error);
+        let thread = if here {
+            freed.try_recv().expect("freed at once")
+        } else {
+            freed
+                .recv_timeout(std::time::Duration::from_secs(60))
+                .expect("freed")
+        };
+        assert_eq!(thread == std::thread::current().id(), here, "{count}");
+    }
+}
