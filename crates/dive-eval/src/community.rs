@@ -613,7 +613,13 @@ impl Core {
         if let Some(t) = f.as_tuple() {
             return Ok(Value::interval(Int::ONE, Int::from(t.len()), self.ctx));
         }
-        Ok(Value::set(f.iter().map(|(d, _)| d).collect(), self.ctx)?)
+        let keys = f.iter().map(|(d, _)| d).collect();
+        if self.opts.comparisons == crate::options::Comparisons::Tla {
+            // TLC's order fails between keys of different kinds. The keys are
+            // distinct already, and Core folds them in the canonical order.
+            return Ok(Value::set_canonical(keys, self.ctx)?);
+        }
+        Ok(Value::set(keys, self.ctx)?)
     }
 
     /// Applies a one-argument predicate; a non-boolean result is TLC's error
@@ -1397,7 +1403,11 @@ impl Core {
     ) -> Result<Value> {
         let mut acc = base.clone();
         for x in domain {
-            let y = self.apply_fcn(fun, x)?;
+            let y = match fun.apply(x) {
+                // `x` is a key of `fun`, so nothing else can equal it.
+                Some(y) if self.opts.comparisons == crate::options::Comparisons::Tla => y.clone(),
+                _ => self.apply_fcn(fun, x)?,
+            };
             acc = self.apply_op_values(env, st, f, &[y, acc], e)?;
         }
         Ok(acc)

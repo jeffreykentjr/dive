@@ -516,7 +516,7 @@ impl Core {
         }
         let mut v = match result {
             Some(v) => v,
-            None => Value::fcn(pairs, self.ctx)?,
+            None => self.fcn_of(pairs)?,
         };
         for ex in &f.excepts {
             let new = self.embed_component(ex.value.clone())?;
@@ -526,6 +526,19 @@ impl Core {
             f.materialized.set(domain, v.clone());
         }
         Ok(v)
+    }
+
+    /// The function with these pairs. TLC cannot order keys of different kinds;
+    /// under TLA+ comparisons keys that are certainly distinct need no such
+    /// order, as in Core.
+    fn fcn_of(&self, pairs: Vec<(Value, Value)>) -> Result<Value> {
+        if self.opts.comparisons == Comparisons::Tla {
+            let keys: Vec<Value> = pairs.iter().map(|(k, _)| k.clone()).collect();
+            if !Value::elements_comparable(&keys) && self.keys_differ(&keys) {
+                return Ok(Value::fcn_canonical(pairs, self.ctx)?);
+            }
+        }
+        Ok(Value::fcn(pairs, self.ctx)?)
     }
 
     /// A function over an interval domain `lo..hi` (TLC's `FcnRcdValue` with
@@ -3363,6 +3376,27 @@ impl Core {
     /// `FcnRcdValue.select` (array domain): `None` when `arg` is not in the
     /// domain; TLC's equality errors for incomparable arguments.
     fn fcn_select(&self, f: &dive_value::Fcn, arg: &Value) -> Result<Option<Value>> {
+        match self.fcn_select_checked(f, arg) {
+            // A key equal to `arg` decides where every two keys certainly
+            // differ, whatever their kinds, as in Core.
+            Err(error)
+                if error.interruption().is_none()
+                    && self.opts.comparisons == Comparisons::Tla
+                    && self.keys_differ(&f.iter().map(|(k, _)| k).collect::<Vec<_>>()) =>
+            {
+                f.apply(arg).map_or(Err(error), |v| Ok(Some(v.clone())))
+            }
+            answer => answer,
+        }
+    }
+
+    /// Whether every two of these keys certainly differ.
+    fn keys_differ(&self, keys: &[Value]) -> bool {
+        crate::eq3::check_identity(keys, self.ctx)
+            .is_ok_and(|kept| kept.is_none_or(|kept| kept.len() == keys.len()))
+    }
+
+    fn fcn_select_checked(&self, f: &dive_value::Fcn, arg: &Value) -> Result<Option<Value>> {
         // TLC compares `arg` with the domain elements with its checked
         // equality (`selectLinearSearch`), which may fail. Rust `==` is not
         // used: it may change TLC's view of nested unnormalized sets.
