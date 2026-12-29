@@ -105,7 +105,7 @@ fn field_choice(cx: &mut Cx<'_>, condition: &Bdd, context: Option<&Bdd>) -> Resu
 /// One key per distinct set value. Each branch fixes both presence
 /// and absence, so a proper subset never names the same choice. Splitting
 /// only the alternatives that can hold also handles correlated fields.
-fn set_field(cx: &mut Cx<'_>, set: &Members) -> Result<Value, Error> {
+pub(crate) fn set_alternatives(cx: &mut Cx<'_>, set: &Members, limit: &str) -> Result<Atom, Error> {
     let live = set.items.iter().filter_map(|(key, when)| {
         if cx.manager.is_false(when) {
             None
@@ -125,7 +125,7 @@ fn set_field(cx: &mut Cx<'_>, set: &Members) -> Result<Value, Error> {
         let present = set
             .items
             .get(&key)
-            .ok_or_else(|| Error::Bug("missing set field member".to_owned()))?;
+            .ok_or_else(|| Error::Bug("missing set member".to_owned()))?;
         if cx.manager.is_true(present) {
             for (elements, _) in &mut choices {
                 elements.push(key.clone());
@@ -140,16 +140,16 @@ fn set_field(cx: &mut Cx<'_>, set: &Members) -> Result<Value, Error> {
             let excluded = cx.manager.and(&when, &absent)?;
             let included = cx.manager.and(&when, present)?;
             if field_choice(cx, &excluded, context.as_ref())? {
-                cx.limits.keep(&mut held, size, SET_FIELD)?;
+                cx.limits.keep(&mut held, size, limit)?;
                 next.push((elements.clone(), excluded));
             }
             if field_choice(cx, &included, context.as_ref())? {
                 let size = size.saturating_add(key.components());
-                cx.limits.keep(&mut held, size, SET_FIELD)?;
+                cx.limits.keep(&mut held, size, limit)?;
                 elements.push(key.clone());
                 next.push((elements, included));
             }
-            require(next.len() <= 1 << ops::SUBSET_ALPHABET, SET_FIELD)?;
+            require(next.len() <= 1 << ops::SUBSET_ALPHABET, limit)?;
         }
         choices = next;
     }
@@ -157,8 +157,7 @@ fn set_field(cx: &mut Cx<'_>, set: &Members) -> Result<Value, Error> {
         choices
             .into_iter()
             .map(|(members, when)| (Key::Subset(members), when)),
-    )
-    .into())
+    ))
 }
 
 /// A record containing a set or positional function, read as one member of a
@@ -179,7 +178,7 @@ pub(crate) fn record_element(cx: &mut Cx<'_>, function: &Function) -> Result<Opt
             return Ok(None);
         };
         let item = match value {
-            Value::Members(set) => set_field(cx, set)?,
+            Value::Members(set) => set_alternatives(cx, set, SET_FIELD)?.into(),
             Value::Function(function) => {
                 let Some(tuples) = function_tuple(cx, function)? else {
                     return Ok(None);

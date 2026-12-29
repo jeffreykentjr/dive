@@ -721,9 +721,13 @@ of the declared family wherever it is enabled. A variable may hold a set of
 strings in one state and a set of sets in another. When comparing it with
 a fixed set, different cardinalities establish inequality. Comparing a
 string with a set at equal cardinalities is refused as `incomparable finite
-values`. Constructing a new family
-with a state-dependent member, such as `{{x}}`, is refused with
-`set-valued element with state-dependent members`.
+values`. A new family can have members that
+depend on the state, as in `{{x}}` or `{<<s, s \ {x}>> : s \in board}`. Such a
+member can be up to 4,096 different sets; one that can be more is refused as
+`set-valued element exceeds 4096 alternatives`. A step can choose from a map
+of such sets, as in `board' \in {(board \ {s}) \cup {Moved(s)} : s \in board}`,
+whatever the number of sets. With `SYMMETRY` a member that depends on the
+state is refused as `set-valued element with state-dependent members`.
 
 An inferred field can start with an untyped model value and later hold
 members of a finite family of sets. A binder such as `\E i \in temp[p]`

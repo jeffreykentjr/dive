@@ -1,6 +1,6 @@
 //! Assignments by membership: `x \in S` and `x' \in S`.
 
-use super::{Call, extended, member_domain, variable};
+use super::{Call, extended, image, member_domain, variable};
 use crate::bdd::Bdd;
 use crate::dialect::{self, EmitBranch, EmitChoice};
 use crate::error::{Error, require};
@@ -206,6 +206,9 @@ pub(super) fn primed_choice(
     };
     if call.assigned.contains_key(&var) {
         return Ok(false);
+    }
+    if image::choose(cx, call, var, *right, emit)? {
+        return Ok(true);
     }
     let before = std::mem::replace(&mut cx.model.enumerating, true);
     let domain = member_domain(cx, call, *right);

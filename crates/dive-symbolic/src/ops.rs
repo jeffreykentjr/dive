@@ -207,12 +207,15 @@ pub fn set_key(cx: &mut Cx<'_>, set: &Members) -> Result<Key, Error> {
     Ok(Key::Subset(pyrepr::sorted(live)?))
 }
 
-/// Represent a ground set or a record with finite set fields as one
-/// element of another set. Other values keep their representation.
+/// Represent a set or a record with finite set fields as one element of
+/// another set. A set with members that depend on the state is one
+/// alternative for each set it can be. Other values keep their
+/// representation.
 ///
 /// # Errors
 ///
-/// The refusals of [`set_key`] or a record with too many alternatives.
+/// The refusals of [`set_key`], a refusal of a set that can be more than
+/// 4,096 sets and of a record with too many alternatives; a stop.
 pub fn element(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error> {
     if let Value::Function(record) = &value
         && let Some(member) = records::record_element(cx, record)?
@@ -222,10 +225,36 @@ pub fn element(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error> {
     let Value::Members(set) = &value else {
         return Ok(value);
     };
-    let key = set_key(cx, set)?;
-    let truth = cx.manager.constant(true);
-    Ok(Atom::from_iter([(key, truth)]).into())
+    let ground = set
+        .items
+        .values()
+        .all(|when| cx.manager.is_true(when) || cx.manager.is_false(when));
+    if ground
+        || cx.model.doc.symmetry.is_some()
+        || !set.empty_products.is_empty()
+        || set.tuple_required.is_some()
+    {
+        let key = set_key(cx, set)?;
+        let truth = cx.manager.constant(true);
+        return Ok(Atom::from_iter([(key, truth)]).into());
+    }
+    let sets = records::set_alternatives(cx, set, ELEMENT_SETS)?;
+    let mut out = Atom::default();
+    for (key, when) in sets.0.iter() {
+        // A set read with a spare layout code in it is no value.
+        if key.holds_padding() {
+            require(!live_spare(cx, when)?, ELEMENT_SPARE)?;
+            continue;
+        }
+        out.0.insert(key.clone(), when.clone());
+    }
+    Ok(out.into())
 }
+
+/// The refusal of a set that can be too many sets to be an element.
+const ELEMENT_SETS: &str = "set-valued element exceeds 4096 alternatives";
+/// The refusal of a set that holds a spare layout code in a legal state.
+const ELEMENT_SPARE: &str = "set-valued element with a spare layout code";
 
 /// The single key of a ground scalar, or the [`set_key`] of a set.
 ///
