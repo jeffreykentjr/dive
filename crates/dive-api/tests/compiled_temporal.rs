@@ -161,6 +161,14 @@ fn agrees_with(strategy: &Strategy, corpus: &str, refused: &[(&str, &str)]) {
     assert_eq!(seen, refused.len(), "every refused model is in {corpus}");
 }
 
+/// A fairness condition compares a variable that holds a model value with one
+/// that holds a set.
+#[test]
+fn a_placeholder_before_a_set_agrees_with_tlc() {
+    agrees("symbolic-placeholder-set", &[]);
+    agrees_with(&Strategy::Symbolic, "symbolic-placeholder-set", &[]);
+}
+
 /// D-087: TLC reports the temporal property, which the step from 1 to 2
 /// refutes, and stops before it looks for the successors of the last state.
 #[test]
