@@ -1,4 +1,7 @@
 //! Real generated-body checksum controls; procedure-header alias emulation is retired.
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{
     Code, FairnessOption, TranslationOptions, algorithm_checksum_at,
     rewrite::{RewriteOptions, select_rewrite, translation_checksum},
@@ -11,9 +14,8 @@ fn genuine_primary_inputs_keep_generated_body_crc_and_source_failures()
 -> Result<(), Box<dyn std::error::Error>> {
     let base =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recursive-procedure-checksum");
-    let manifest: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
-        base.join("primary/manifest.json"),
-    )?)?;
+    let manifest: serde_json::Value =
+        serde_json::from_str(&bundle::read_to_string(base.join("primary/manifest.json"))?)?;
     let rows = manifest["rows"].as_array().ok_or("rows")?;
     assert_eq!(rows.len(), 162);
     let fixture_root = base.parent().ok_or("fixture root")?;
@@ -46,7 +48,9 @@ fn genuine_primary_inputs_keep_generated_body_crc_and_source_failures()
             .any(|missing| missing.as_str() == Some(id))
         {
             assert!(
-                candidates.iter().all(|path| !path.is_file()),
+                candidates
+                    .iter()
+                    .all(|path| bundle::read_to_string(path).is_err()),
                 "{id}: recovered inputs must be exercised"
             );
             unexercised += 1;
@@ -56,9 +60,9 @@ fn genuine_primary_inputs_keep_generated_body_crc_and_source_failures()
         }
         let source_path = candidates
             .iter()
-            .find(|path| path.is_file())
+            .find(|path| bundle::read_to_string(path).is_ok())
             .ok_or("missing genuine source")?;
-        let source = std::fs::read_to_string(source_path)?;
+        let source = bundle::read_to_string(source_path)?;
         exercised += 1;
         check_primary_generation(row, id, &source)?;
     }
@@ -144,9 +148,10 @@ fn check_primary_generation(
 
 #[test]
 fn exact_procedure_crc_is_unavailable_without_guessing() -> Result<(), Box<dyn std::error::Error>> {
-    let source = include_str!(
-        "fixtures/recursive-procedure-checksum/cases/RecursiveHeader_P_mutual_local.tla"
-    );
+    let source = &bundle::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/recursive-procedure-checksum/cases/RecursiveHeader_P_mutual_local.tla"
+    ))?;
     let selection = select_rewrite(source, &RewriteOptions::default())?;
     for debug in [false, true] {
         let options = TranslationOptions {
@@ -182,9 +187,10 @@ fn exact_procedure_crc_is_unavailable_without_guessing() -> Result<(), Box<dyn s
 #[test]
 fn generation_output_limits_remain_errors_without_partial_body()
 -> Result<(), Box<dyn std::error::Error>> {
-    let source = include_str!(
-        "fixtures/recursive-procedure-checksum/cases/RecursiveHeader_P_mutual_local.tla"
-    );
+    let source = &bundle::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/recursive-procedure-checksum/cases/RecursiveHeader_P_mutual_local.tla"
+    ))?;
     let selection = select_rewrite(source, &RewriteOptions::default())?;
     let region = selection.algorithm.start..selection.algorithm.end;
     let baseline = translate_at(source, region.clone(), &TranslationOptions::default())?;

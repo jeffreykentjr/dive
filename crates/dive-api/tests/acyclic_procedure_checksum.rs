@@ -7,7 +7,7 @@ fn genuine_source_population_preserves_body_crc_and_artifact_acceptance()
 -> Result<(), Box<dyn std::error::Error>> {
     let base = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../dive-pluscal/tests/fixtures/acyclic-procedure-checksum");
-    let manifest: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+    let manifest: serde_json::Value = serde_json::from_str(&crate::bundle::read_to_string(
         base.join("primary/manifest.json"),
     )?)?;
     let fixture_root = base.parent().ok_or("fixture root")?;
@@ -40,7 +40,9 @@ fn genuine_source_population_preserves_body_crc_and_artifact_acceptance()
             .any(|missing| missing.as_str() == Some(id))
         {
             assert!(
-                candidates.iter().all(|path| !path.is_file()),
+                candidates
+                    .iter()
+                    .all(|path| crate::bundle::read_to_string(path).is_err()),
                 "{id}: recovered inputs must be exercised"
             );
             unexercised += 1;
@@ -50,9 +52,9 @@ fn genuine_source_population_preserves_body_crc_and_artifact_acceptance()
         }
         let source_path = candidates
             .iter()
-            .find(|path| path.is_file())
+            .find(|path| crate::bundle::read_to_string(path).is_ok())
             .ok_or("missing genuine source")?;
-        let source = std::fs::read_to_string(source_path)?;
+        let source = crate::bundle::read_to_string(source_path)?;
         exercised += 1;
         check_primary_rewrite(row, id, &source)?;
     }
@@ -138,8 +140,10 @@ fn check_primary_rewrite(
 #[test]
 fn the_best_effort_policy_round_trips_and_generation_limits_still_refuse()
 -> Result<(), Box<dyn std::error::Error>> {
-    let source =
-        include_str!("../../dive-pluscal/tests/fixtures/procedure/cases/Procedure_P_simple.tla");
+    let source = &crate::bundle::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../dive-pluscal/tests/fixtures/procedure/cases/Procedure_P_simple.tla"
+    ))?;
     {
         let spelling = "BestEffort";
         let policy: ChecksumPolicy = serde_json::from_value(serde_json::json!(spelling))?;

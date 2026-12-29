@@ -1,4 +1,7 @@
 //! Exact post-translation expression/conditional/binder serialization controls.
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{
     Code, Options, TranslationOptions, algorithm_checksum_at, parse,
     rewrite::{RewriteOptions, select_rewrite},
@@ -23,11 +26,11 @@ fn complete_nesting_layout_selection_matches_or_refuses() -> Result<(), Box<dyn 
     ] {
         let directory = base.join(folder);
         let manifest: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(directory.join("manifest.json"))?)?;
+            serde_json::from_str(&bundle::read_to_string(directory.join("manifest.json"))?)?;
         for row in manifest["rows"].as_array().ok_or("missing rows")? {
             total += 1;
             let id = row["id"].as_str().ok_or("missing id")?;
-            let source = std::fs::read_to_string(directory.join(format!("{id}.tla")))?;
+            let source = bundle::read_to_string(directory.join(format!("{id}.tla")))?;
             let selection = select_rewrite(&source, &RewriteOptions::default())?;
             match algorithm_checksum_at(
                 &source,
@@ -38,7 +41,7 @@ fn complete_nesting_layout_selection_matches_or_refuses() -> Result<(), Box<dyn 
                     assert_eq!(row["primary_translated"], true, "{id}");
                     assert_eq!(
                         checksum.serialized_ast,
-                        std::fs::read_to_string(directory.join(format!("{id}.translated.ast")))?,
+                        bundle::read_to_string(directory.join(format!("{id}.translated.ast")))?,
                         "{id}"
                     );
                     assert_eq!(checksum.checksum, row["primary_crc"], "{id}");

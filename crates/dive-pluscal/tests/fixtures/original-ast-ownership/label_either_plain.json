@@ -1,9 +1,0 @@
-{
-  "id": "label_either_plain",
-  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A begin L:either skip; T:skip; or E:skip; end either; B:skip; end algorithm *)\n====\n",
-  "debug": false,
-  "insert_labels": false,
-  "stage": "pre-generation WriteAST",
-  "primary_exit": 255,
-  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<>>,\n defs   |-> <<  >>,\n prcds  |-> <<>>,\n body  |-> <<[label |-> \"L\",\n              stmts |-> <<[type    |-> \"labelEither\",\n                           clauses |-> <<[unlabOr |-> <<[type |-> \"skip\"]>>,\n                                          labOr   |-> <<[label |-> \"T\",\n                                                         stmts |-> <<[type |-> \"skip\"]>>]>>]\n                                         , \n                                         [unlabOr |-> <<>>,\n                                          labOr   |-> <<[label |-> \"E\",\n                                                         stmts |-> <<[type |-> \"skip\"]>>]>>]\n                                         >>]\n                          >>], \n             [label |-> \"B\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
-}

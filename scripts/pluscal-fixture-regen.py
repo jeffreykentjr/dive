@@ -5,6 +5,7 @@ Usage: python3 -I scripts/pluscal-fixture-regen.py crates/dive-pluscal/tests/fix
 Only normalization, fairness, process and multiple tests read label documents.
 Other families retain translated modules only. Before committing new fixtures,
 verify that each output is read by a passing test and is at most 100 KB.
+The fixtures are read from and written to the bundles of pluscal_fixture_bundles.py.
 """
 import hashlib
 import json
@@ -19,6 +20,9 @@ import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import pluscal_fixture_bundles as bundles  # noqa: E402
+
 CACHE = Path(os.environ.get("DIVE_CACHE_DIR", Path.home() / ".cache/dive"))
 PINS = tomllib.loads((ROOT / "conformance/oracles.toml").read_text())
 ORACLE = next(pin for pin in PINS["tlc"] if pin.get("default"))
@@ -50,7 +54,21 @@ def write(path, text):
     path.write_text(text)
 
 
-def main(root):
+def main(fixtures):
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        bundles.unpack(fixtures, root)
+        before = bundles.on_disk(root)
+        status = generate(root)
+        for path, data in bundles.on_disk(root).items():
+            if before.get(path) != data:
+                (fixtures / path).parent.mkdir(parents=True, exist_ok=True)
+                (fixtures / path).write_bytes(data)
+    bundles.pack(fixtures)
+    return status
+
+
+def generate(root):
     if JAVA is None:
         raise ValueError("missing pinned JRE; run the harness oracle fetch")
     if hashlib.sha256(JAR.read_bytes()).hexdigest() != ORACLE["sha256"]:

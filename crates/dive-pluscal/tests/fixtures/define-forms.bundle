@@ -1,0 +1,4369 @@
+PlusCal test fixtures, packed by scripts/pluscal_fixture_bundles.py
+=== 193 cases/Forms_C_function_action_body.tla
+---- MODULE Forms_C_function_action_body ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}]==x'
+ }
+{ L:y:=0; E:skip; }
+}
+*)
+====
+
+=== 193 cases/Forms_C_function_action_domain.tla
+---- MODULE Forms_C_function_action_domain ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {x'}]==a
+ }
+{ L:y:=0; E:skip; }
+}
+*)
+====
+
+=== 211 cases/Forms_C_function_bound_dependency.tla
+---- MODULE Forms_C_function_bound_dependency ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ LOCAL S=={1,2} F[a \in S]==a
+ }
+{ L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 199 cases/Forms_C_function_bound_recursive.tla
+---- MODULE Forms_C_function_bound_recursive ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in DOMAIN F]==a
+ }
+{ L:y:=0; E:skip; }
+}
+*)
+====
+
+=== 214 cases/Forms_C_function_calls_local.tla
+---- MODULE Forms_C_function_calls_local ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ LOCAL G(a)==a+1 F[a \in {1,2}]==G(a)
+ }
+{ L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 214 cases/Forms_C_function_case.tla
+---- MODULE Forms_C_function_case ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}]==CASE a=1 -> 2 [] OTHER -> 0
+ }
+{ L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 189 cases/Forms_C_function_conflict.tla
+---- MODULE Forms_C_function_conflict ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ x[a \in {1,2}]==a
+ }
+{ L:y:=0; E:skip; }
+}
+*)
+====
+
+=== 196 cases/Forms_C_function_constant.tla
+---- MODULE Forms_C_function_constant ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}] == a+1
+ }
+{ L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 213 cases/Forms_C_function_constant_crlf.tla
+---- MODULE Forms_C_function_constant_crlf ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}] == a+1
+ }
+{ L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 206 cases/Forms_C_function_constant_fair.tla
+---- MODULE Forms_C_function_constant_fair ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--fair algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}] == a+1
+ }
+{ L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 240 cases/Forms_C_function_constant_process.tla
+---- MODULE Forms_C_function_constant_process ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}] == a+1
+ }
+process (P \in {1,2}) variable z=0; { L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 201 cases/Forms_C_function_constant_tabs.tla
+---- MODULE Forms_C_function_constant_tabs ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+	variables x=0,y=0;
+	define {
+	F[a \in {1,2}] == a+1
+	}
+{ L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 231 cases/Forms_C_function_constant_unicode-comment.tla
+---- MODULE Forms_C_function_constant_unicode_comment ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define \* comment λ🙂
+ {
+ F[a \in {1,2}] == a+1
+ }
+{ L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 210 cases/Forms_C_function_duplicate.tla
+---- MODULE Forms_C_function_duplicate ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}]==a F[a \in {1,2}]==a+1
+ }
+{ L:y:=0; E:skip; }
+}
+*)
+====
+
+=== 203 cases/Forms_C_function_empty.tla
+---- MODULE Forms_C_function_empty ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {}]==a
+ }
+{ L:y:=Cardinality(DOMAIN F); E:skip; }
+}
+*)
+====
+
+=== 211 cases/Forms_C_function_fields.tla
+---- MODULE Forms_C_function_fields ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ LOCAL G==1 F[a \in {1,2}]==[G |-> a].G
+ }
+{ L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 193 cases/Forms_C_function_forward.tla
+---- MODULE Forms_C_function_forward ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in S]==a S=={1,2}
+ }
+{ L:y:=0; E:skip; }
+}
+*)
+====
+
+=== 208 cases/Forms_C_function_helper_shadow.tla
+---- MODULE Forms_C_function_helper_shadow ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ LOCAL F==1 G[F \in {1,2}]==F
+ }
+{ L:y:=G[1]; E:skip; }
+}
+*)
+====
+
+=== 197 cases/Forms_C_function_init_conflict.tla
+---- MODULE Forms_C_function_init_conflict ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ Init[a \in {1,2}]==a
+ }
+{ L:y:=0; E:skip; }
+}
+*)
+====
+
+=== 207 cases/Forms_C_function_let.tla
+---- MODULE Forms_C_function_let ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}]==LET H(q)==q+1 IN H(a)
+ }
+{ L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 211 cases/Forms_C_function_multiple.tla
+---- MODULE Forms_C_function_multiple ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}, b \in {2,3}] == a+b
+ }
+{ L:y:=F[1,2]; E:skip; }
+}
+*)
+====
+
+=== 220 cases/Forms_C_function_multiple_local.tla
+---- MODULE Forms_C_function_multiple_local ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ LOCAL F[a \in {1,2},b \in {2,3}]==a+b
+ }
+{ L:y:=F[1,2]; E:skip; }
+}
+*)
+====
+
+=== 202 cases/Forms_C_function_parameter_shadow.tla
+---- MODULE Forms_C_function_parameter_shadow ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[x \in {1,2}]==x+1
+ }
+{ L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 228 cases/Forms_C_function_quantifier.tla
+---- MODULE Forms_C_function_quantifier ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}]==IF \E q \in {1,2}:q=a THEN a ELSE 0
+ }
+{ L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 208 cases/Forms_C_function_record.tla
+---- MODULE Forms_C_function_record ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}]==[value |-> a]
+ }
+{ L:y:=F[1].value; E:skip; }
+}
+*)
+====
+
+=== 217 cases/Forms_C_function_recursive.tla
+---- MODULE Forms_C_function_recursive ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}]==IF a=1 THEN 0 ELSE F[a-1]
+ }
+{ L:y:=F[2]; E:skip; }
+}
+*)
+====
+
+=== 190 cases/Forms_C_function_sf.tla
+---- MODULE Forms_C_function_sf ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}] == a+1
+ }
+{ L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 199 cases/Forms_C_function_state.tla
+---- MODULE Forms_C_function_state ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}] == x+a
+ }
+{ L:x:=1; y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 199 cases/Forms_C_function_state_domain.tla
+---- MODULE Forms_C_function_state_domain ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in 0..x] == a+1
+ }
+{ L:y:=F[0]; E:skip; }
+}
+*)
+====
+
+=== 243 cases/Forms_C_function_state_domain_process.tla
+---- MODULE Forms_C_function_state_domain_process ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in 0..x] == a+1
+ }
+process (P \in {1,2}) variable z=0; { L:y:=F[0]; E:skip; }
+}
+*)
+====
+
+=== 243 cases/Forms_C_function_state_process.tla
+---- MODULE Forms_C_function_state_process ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}] == x+a
+ }
+process (P \in {1,2}) variable z=0; { L:x:=1; y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 196 cases/Forms_C_function_temporal.tla
+---- MODULE Forms_C_function_temporal ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}]==[] (x=a)
+ }
+{ L:y:=0; E:skip; }
+}
+*)
+====
+
+=== 209 cases/Forms_C_function_tuple.tla
+---- MODULE Forms_C_function_tuple ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[<<a,b>> \in {<<1,2>>}] == a+b
+ }
+{ L:y:=F[<<1,2>>]; E:skip; }
+}
+*)
+====
+
+=== 253 cases/Forms_C_function_tuple_process.tla
+---- MODULE Forms_C_function_tuple_process ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[<<a,b>> \in {<<1,2>>}] == a+b
+ }
+process (P \in {1,2}) variable z=0; { L:y:=F[<<1,2>>]; E:skip; }
+}
+*)
+====
+
+=== 198 cases/Forms_C_function_undefined_bound.tla
+---- MODULE Forms_C_function_undefined_bound ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in Missing]==a
+ }
+{ L:y:=0; E:skip; }
+}
+*)
+====
+
+=== 190 cases/Forms_C_function_wf.tla
+---- MODULE Forms_C_function_wf ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}] == a+1
+ }
+{ L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 214 cases/Forms_C_local_calls_function.tla
+---- MODULE Forms_C_local_calls_function ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ F[a \in {1,2}]==a+1 LOCAL G(a)==F[a]
+ }
+{ L:y:=G(1); E:skip; }
+}
+*)
+====
+
+=== 201 cases/Forms_C_local_chain.tla
+---- MODULE Forms_C_local_chain ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ LOCAL G(a)==a+1 LOCAL F(a)==G(a)
+ }
+{ L:y:=F(x); E:skip; }
+}
+*)
+====
+
+=== 179 cases/Forms_C_local_constant.tla
+---- MODULE Forms_C_local_constant ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ LOCAL F==1
+ }
+{ L:y:=F; E:skip; }
+}
+*)
+====
+
+=== 223 cases/Forms_C_local_constant_process.tla
+---- MODULE Forms_C_local_constant_process ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ LOCAL F==1
+ }
+process (P \in {1,2}) variable z=0; { L:y:=F; E:skip; }
+}
+*)
+====
+
+=== 199 cases/Forms_C_local_function.tla
+---- MODULE Forms_C_local_function ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ LOCAL F[a \in {1,2}] == a+1
+ }
+{ L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 243 cases/Forms_C_local_function_process.tla
+---- MODULE Forms_C_local_function_process ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ LOCAL F[a \in {1,2}] == a+1
+ }
+process (P \in {1,2}) variable z=0; { L:y:=F[1]; E:skip; }
+}
+*)
+====
+
+=== 188 cases/Forms_C_local_parameter.tla
+---- MODULE Forms_C_local_parameter ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ LOCAL F(a)==a+1
+ }
+{ L:y:=F(x); E:skip; }
+}
+*)
+====
+
+=== 232 cases/Forms_C_local_parameter_process.tla
+---- MODULE Forms_C_local_parameter_process ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ LOCAL F(a)==a+1
+ }
+process (P \in {1,2}) variable z=0; { L:y:=F(x); E:skip; }
+}
+*)
+====
+
+=== 225 cases/Forms_C_local_recursive.tla
+---- MODULE Forms_C_local_recursive ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ RECURSIVE F(_) LOCAL F(a)==IF a=0 THEN 0 ELSE F(a-1)
+ }
+{ L:y:=F(2); E:skip; }
+}
+*)
+====
+
+=== 182 cases/Forms_C_local_state.tla
+---- MODULE Forms_C_local_state ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ LOCAL F==x
+ }
+{ L:x:=1; y:=F; E:skip; }
+}
+*)
+====
+
+=== 226 cases/Forms_C_local_state_process.tla
+---- MODULE Forms_C_local_state_process ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ LOCAL F==x
+ }
+process (P \in {1,2}) variable z=0; { L:x:=1; y:=F; E:skip; }
+}
+*)
+====
+
+=== 186 cases/Forms_C_local_undefined.tla
+---- MODULE Forms_C_local_undefined ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ LOCAL F==Missing
+ }
+{ L:y:=F; E:skip; }
+}
+*)
+====
+
+=== 195 cases/Forms_C_symbolic_local.tla
+---- MODULE Forms_C_symbolic_local ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A {
+ variables x=0,y=0;
+ define {
+ LOCAL a (+) b == a+b
+ }
+{ L:y:=1 (+) 2; E:skip; }
+}
+*)
+====
+
+=== 214 cases/Forms_P_function_action_body.tla
+---- MODULE Forms_P_function_action_body ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}]==x'
+ end define;
+begin L:y:=0; E:skip;
+end algorithm;
+*)
+====
+
+=== 214 cases/Forms_P_function_action_domain.tla
+---- MODULE Forms_P_function_action_domain ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {x'}]==a
+ end define;
+begin L:y:=0; E:skip;
+end algorithm;
+*)
+====
+
+=== 232 cases/Forms_P_function_bound_dependency.tla
+---- MODULE Forms_P_function_bound_dependency ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ LOCAL S=={1,2} F[a \in S]==a
+ end define;
+begin L:y:=F[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 220 cases/Forms_P_function_bound_recursive.tla
+---- MODULE Forms_P_function_bound_recursive ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in DOMAIN F]==a
+ end define;
+begin L:y:=0; E:skip;
+end algorithm;
+*)
+====
+
+=== 235 cases/Forms_P_function_calls_local.tla
+---- MODULE Forms_P_function_calls_local ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ LOCAL G(a)==a+1 F[a \in {1,2}]==G(a)
+ end define;
+begin L:y:=F[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 235 cases/Forms_P_function_case.tla
+---- MODULE Forms_P_function_case ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}]==CASE a=1 -> 2 [] OTHER -> 0
+ end define;
+begin L:y:=F[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 210 cases/Forms_P_function_conflict.tla
+---- MODULE Forms_P_function_conflict ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ x[a \in {1,2}]==a
+ end define;
+begin L:y:=0; E:skip;
+end algorithm;
+*)
+====
+
+=== 217 cases/Forms_P_function_constant.tla
+---- MODULE Forms_P_function_constant ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}] == a+1
+ end define;
+begin L:y:=F[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 234 cases/Forms_P_function_constant_crlf.tla
+---- MODULE Forms_P_function_constant_crlf ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}] == a+1
+ end define;
+begin L:y:=F[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 227 cases/Forms_P_function_constant_fair.tla
+---- MODULE Forms_P_function_constant_fair ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--fair algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}] == a+1
+ end define;
+begin L:y:=F[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 272 cases/Forms_P_function_constant_process.tla
+---- MODULE Forms_P_function_constant_process ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}] == a+1
+ end define;
+process P \in {1,2} variable z=0; begin L:y:=F[1]; E:skip; end process;
+end algorithm;
+*)
+====
+
+=== 222 cases/Forms_P_function_constant_tabs.tla
+---- MODULE Forms_P_function_constant_tabs ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+	variables x=0,y=0;
+	define
+	F[a \in {1,2}] == a+1
+	end define;
+begin L:y:=F[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 252 cases/Forms_P_function_constant_unicode-comment.tla
+---- MODULE Forms_P_function_constant_unicode_comment ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define \* comment λ🙂
+
+ F[a \in {1,2}] == a+1
+ end define;
+begin L:y:=F[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 231 cases/Forms_P_function_duplicate.tla
+---- MODULE Forms_P_function_duplicate ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}]==a F[a \in {1,2}]==a+1
+ end define;
+begin L:y:=0; E:skip;
+end algorithm;
+*)
+====
+
+=== 224 cases/Forms_P_function_empty.tla
+---- MODULE Forms_P_function_empty ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {}]==a
+ end define;
+begin L:y:=Cardinality(DOMAIN F); E:skip;
+end algorithm;
+*)
+====
+
+=== 232 cases/Forms_P_function_fields.tla
+---- MODULE Forms_P_function_fields ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ LOCAL G==1 F[a \in {1,2}]==[G |-> a].G
+ end define;
+begin L:y:=F[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 214 cases/Forms_P_function_forward.tla
+---- MODULE Forms_P_function_forward ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in S]==a S=={1,2}
+ end define;
+begin L:y:=0; E:skip;
+end algorithm;
+*)
+====
+
+=== 229 cases/Forms_P_function_helper_shadow.tla
+---- MODULE Forms_P_function_helper_shadow ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ LOCAL F==1 G[F \in {1,2}]==F
+ end define;
+begin L:y:=G[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 218 cases/Forms_P_function_init_conflict.tla
+---- MODULE Forms_P_function_init_conflict ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ Init[a \in {1,2}]==a
+ end define;
+begin L:y:=0; E:skip;
+end algorithm;
+*)
+====
+
+=== 228 cases/Forms_P_function_let.tla
+---- MODULE Forms_P_function_let ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}]==LET H(q)==q+1 IN H(a)
+ end define;
+begin L:y:=F[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 232 cases/Forms_P_function_multiple.tla
+---- MODULE Forms_P_function_multiple ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}, b \in {2,3}] == a+b
+ end define;
+begin L:y:=F[1,2]; E:skip;
+end algorithm;
+*)
+====
+
+=== 241 cases/Forms_P_function_multiple_local.tla
+---- MODULE Forms_P_function_multiple_local ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ LOCAL F[a \in {1,2},b \in {2,3}]==a+b
+ end define;
+begin L:y:=F[1,2]; E:skip;
+end algorithm;
+*)
+====
+
+=== 223 cases/Forms_P_function_parameter_shadow.tla
+---- MODULE Forms_P_function_parameter_shadow ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[x \in {1,2}]==x+1
+ end define;
+begin L:y:=F[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 249 cases/Forms_P_function_quantifier.tla
+---- MODULE Forms_P_function_quantifier ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}]==IF \E q \in {1,2}:q=a THEN a ELSE 0
+ end define;
+begin L:y:=F[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 229 cases/Forms_P_function_record.tla
+---- MODULE Forms_P_function_record ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}]==[value |-> a]
+ end define;
+begin L:y:=F[1].value; E:skip;
+end algorithm;
+*)
+====
+
+=== 238 cases/Forms_P_function_recursive.tla
+---- MODULE Forms_P_function_recursive ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}]==IF a=1 THEN 0 ELSE F[a-1]
+ end define;
+begin L:y:=F[2]; E:skip;
+end algorithm;
+*)
+====
+
+=== 211 cases/Forms_P_function_sf.tla
+---- MODULE Forms_P_function_sf ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}] == a+1
+ end define;
+begin L:y:=F[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 220 cases/Forms_P_function_state.tla
+---- MODULE Forms_P_function_state ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}] == x+a
+ end define;
+begin L:x:=1; y:=F[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 220 cases/Forms_P_function_state_domain.tla
+---- MODULE Forms_P_function_state_domain ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in 0..x] == a+1
+ end define;
+begin L:y:=F[0]; E:skip;
+end algorithm;
+*)
+====
+
+=== 275 cases/Forms_P_function_state_domain_process.tla
+---- MODULE Forms_P_function_state_domain_process ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in 0..x] == a+1
+ end define;
+process P \in {1,2} variable z=0; begin L:y:=F[0]; E:skip; end process;
+end algorithm;
+*)
+====
+
+=== 275 cases/Forms_P_function_state_process.tla
+---- MODULE Forms_P_function_state_process ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}] == x+a
+ end define;
+process P \in {1,2} variable z=0; begin L:x:=1; y:=F[1]; E:skip; end process;
+end algorithm;
+*)
+====
+
+=== 217 cases/Forms_P_function_temporal.tla
+---- MODULE Forms_P_function_temporal ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}]==[] (x=a)
+ end define;
+begin L:y:=0; E:skip;
+end algorithm;
+*)
+====
+
+=== 230 cases/Forms_P_function_tuple.tla
+---- MODULE Forms_P_function_tuple ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[<<a,b>> \in {<<1,2>>}] == a+b
+ end define;
+begin L:y:=F[<<1,2>>]; E:skip;
+end algorithm;
+*)
+====
+
+=== 285 cases/Forms_P_function_tuple_process.tla
+---- MODULE Forms_P_function_tuple_process ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[<<a,b>> \in {<<1,2>>}] == a+b
+ end define;
+process P \in {1,2} variable z=0; begin L:y:=F[<<1,2>>]; E:skip; end process;
+end algorithm;
+*)
+====
+
+=== 219 cases/Forms_P_function_undefined_bound.tla
+---- MODULE Forms_P_function_undefined_bound ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in Missing]==a
+ end define;
+begin L:y:=0; E:skip;
+end algorithm;
+*)
+====
+
+=== 211 cases/Forms_P_function_wf.tla
+---- MODULE Forms_P_function_wf ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}] == a+1
+ end define;
+begin L:y:=F[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 235 cases/Forms_P_local_calls_function.tla
+---- MODULE Forms_P_local_calls_function ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ F[a \in {1,2}]==a+1 LOCAL G(a)==F[a]
+ end define;
+begin L:y:=G(1); E:skip;
+end algorithm;
+*)
+====
+
+=== 222 cases/Forms_P_local_chain.tla
+---- MODULE Forms_P_local_chain ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ LOCAL G(a)==a+1 LOCAL F(a)==G(a)
+ end define;
+begin L:y:=F(x); E:skip;
+end algorithm;
+*)
+====
+
+=== 200 cases/Forms_P_local_constant.tla
+---- MODULE Forms_P_local_constant ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ LOCAL F==1
+ end define;
+begin L:y:=F; E:skip;
+end algorithm;
+*)
+====
+
+=== 255 cases/Forms_P_local_constant_process.tla
+---- MODULE Forms_P_local_constant_process ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ LOCAL F==1
+ end define;
+process P \in {1,2} variable z=0; begin L:y:=F; E:skip; end process;
+end algorithm;
+*)
+====
+
+=== 220 cases/Forms_P_local_function.tla
+---- MODULE Forms_P_local_function ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ LOCAL F[a \in {1,2}] == a+1
+ end define;
+begin L:y:=F[1]; E:skip;
+end algorithm;
+*)
+====
+
+=== 275 cases/Forms_P_local_function_process.tla
+---- MODULE Forms_P_local_function_process ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ LOCAL F[a \in {1,2}] == a+1
+ end define;
+process P \in {1,2} variable z=0; begin L:y:=F[1]; E:skip; end process;
+end algorithm;
+*)
+====
+
+=== 209 cases/Forms_P_local_parameter.tla
+---- MODULE Forms_P_local_parameter ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ LOCAL F(a)==a+1
+ end define;
+begin L:y:=F(x); E:skip;
+end algorithm;
+*)
+====
+
+=== 264 cases/Forms_P_local_parameter_process.tla
+---- MODULE Forms_P_local_parameter_process ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ LOCAL F(a)==a+1
+ end define;
+process P \in {1,2} variable z=0; begin L:y:=F(x); E:skip; end process;
+end algorithm;
+*)
+====
+
+=== 246 cases/Forms_P_local_recursive.tla
+---- MODULE Forms_P_local_recursive ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ RECURSIVE F(_) LOCAL F(a)==IF a=0 THEN 0 ELSE F(a-1)
+ end define;
+begin L:y:=F(2); E:skip;
+end algorithm;
+*)
+====
+
+=== 203 cases/Forms_P_local_state.tla
+---- MODULE Forms_P_local_state ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ LOCAL F==x
+ end define;
+begin L:x:=1; y:=F; E:skip;
+end algorithm;
+*)
+====
+
+=== 258 cases/Forms_P_local_state_process.tla
+---- MODULE Forms_P_local_state_process ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ LOCAL F==x
+ end define;
+process P \in {1,2} variable z=0; begin L:x:=1; y:=F; E:skip; end process;
+end algorithm;
+*)
+====
+
+=== 207 cases/Forms_P_local_undefined.tla
+---- MODULE Forms_P_local_undefined ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ LOCAL F==Missing
+ end define;
+begin L:y:=F; E:skip;
+end algorithm;
+*)
+====
+
+=== 216 cases/Forms_P_symbolic_local.tla
+---- MODULE Forms_P_symbolic_local ----
+EXTENDS Integers, Sequences, TLC, FiniteSets
+(*
+--algorithm A
+ variables x=0,y=0;
+ define
+ LOCAL a (+) b == a+b
+ end define;
+begin L:y:=1 (+) 2; E:skip;
+end algorithm;
+*)
+====
+
+=== 618 primary/Forms_C_function_bound_dependency.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "S", "==", "{", "1", ",", "2", "}", "F", "[", "a", "\\in", "S", "]", "==", "a" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 658 primary/Forms_C_function_calls_local.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "G", "(", "a", ")", "==", "a", "+", "1", "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "G", "(", "a", ")" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 648 primary/Forms_C_function_case.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "CASE", "a", "=", "1", "->", "2", "[]", "OTHER", "->", "0" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 603 primary/Forms_C_function_constant.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 603 primary/Forms_C_function_constant_crlf.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 603 primary/Forms_C_function_constant_fair.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 990 primary/Forms_C_function_constant_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 603 primary/Forms_C_function_constant_tabs.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 603 primary/Forms_C_function_constant_unicode-comment.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 598 primary/Forms_C_function_empty.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "}", "]", "==", "a" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "Cardinality", "(", "DOMAIN", "F", ")" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 650 primary/Forms_C_function_fields.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "G", "==", "1", "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "[", "G", "|->", "a", "]", ".", "G" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 594 primary/Forms_C_function_forward.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "S", "]", "==", "a", "S", "==", "{", "1", ",", "2", "}" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "0" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 618 primary/Forms_C_function_helper_shadow.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "F", "==", "1", "G", "[", "F", "\\in", "{", "1", ",", "2", "}", "]", "==", "F" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "G", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 662 primary/Forms_C_function_let.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "LET", "H", "(", "q", ")", "==", "q", "+", "1", "IN", "H", "(", "a", ")" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 656 primary/Forms_C_function_multiple.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", ",", "b", "\\in", "{", "2", ",", "3", "}", "]", "==", "a", "+", "b" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", ",", "2", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 665 primary/Forms_C_function_multiple_local.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "F", "[", "a", "\\in", "{", "1", ",", "2", "}", ",", "b", "\\in", "{", "2", ",", "3", "}", "]", "==", "a", "+", "b" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", ",", "2", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 603 primary/Forms_C_function_parameter_shadow.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "x", "\\in", "{", "1", ",", "2", "}", "]", "==", "x", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 685 primary/Forms_C_function_quantifier.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "IF", "\\E", "q", "\\in", "{", "1", ",", "2", "}", ":", "q", "=", "a", "THEN", "a", "ELSE", "0" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 633 primary/Forms_C_function_record.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "[", "value", "|->", "a", "]" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]", ".", "value" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 603 primary/Forms_C_function_sf.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 794 primary/Forms_C_function_state.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "x", "+", "a" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 594 primary/Forms_C_function_state_domain.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "0", "..", "x", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "0", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 981 primary/Forms_C_function_state_domain_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "[", "a", "\\in", "0", "..", "x", "]", "==", "a", "+", "1" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F", "[", "0", "]" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 1223 primary/Forms_C_function_state_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "x", "+", "a" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "1" >>]>>], 
+                                        [type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 659 primary/Forms_C_function_tuple.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "<<", "a", ",", "b", ">>", "\\in", "{", "<<", "1", ",", "2", ">>", "}", "]", "==", "a", "+", "b" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "<<", "1", ",", "2", ">>", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 1046 primary/Forms_C_function_tuple_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "[", "<<", "a", ",", "b", ">>", "\\in", "{", "<<", "1", ",", "2", ">>", "}", "]", "==", "a", "+", "b" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F", "[", "<<", "1", ",", "2", ">>", "]" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 564 primary/Forms_C_function_undefined_bound.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "Missing", "]", "==", "a" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "0" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 603 primary/Forms_C_function_wf.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 658 primary/Forms_C_local_calls_function.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1", "LOCAL", "G", "(", "a", ")", "==", "F", "[", "a", "]" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "G", "(", "1", ")" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 634 primary/Forms_C_local_chain.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "G", "(", "a", ")", "==", "a", "+", "1", "LOCAL", "F", "(", "a", ")", "==", "G", "(", "a", ")" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "x", ")" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 539 primary/Forms_C_local_constant.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "F", "==", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 926 primary/Forms_C_local_constant_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "LOCAL", "F", "==", "1" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 612 primary/Forms_C_local_function.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 999 primary/Forms_C_local_function_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "LOCAL", "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 579 primary/Forms_C_local_parameter.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "x", ")" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 966 primary/Forms_C_local_parameter_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "LOCAL", "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F", "(", "x", ")" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 730 primary/Forms_C_local_state.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "F", "==", "x" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 1159 primary/Forms_C_local_state_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "LOCAL", "F", "==", "x" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "1" >>]>>], 
+                                        [type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 545 primary/Forms_C_local_undefined.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "F", "==", "Missing" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 618 primary/Forms_P_function_bound_dependency.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "S", "==", "{", "1", ",", "2", "}", "F", "[", "a", "\\in", "S", "]", "==", "a" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 658 primary/Forms_P_function_calls_local.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "G", "(", "a", ")", "==", "a", "+", "1", "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "G", "(", "a", ")" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 648 primary/Forms_P_function_case.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "CASE", "a", "=", "1", "->", "2", "[]", "OTHER", "->", "0" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 603 primary/Forms_P_function_constant.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 603 primary/Forms_P_function_constant_crlf.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 603 primary/Forms_P_function_constant_fair.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 990 primary/Forms_P_function_constant_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 603 primary/Forms_P_function_constant_tabs.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 603 primary/Forms_P_function_constant_unicode-comment.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 598 primary/Forms_P_function_empty.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "}", "]", "==", "a" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "Cardinality", "(", "DOMAIN", "F", ")" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 650 primary/Forms_P_function_fields.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "G", "==", "1", "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "[", "G", "|->", "a", "]", ".", "G" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 594 primary/Forms_P_function_forward.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "S", "]", "==", "a", "S", "==", "{", "1", ",", "2", "}" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "0" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 618 primary/Forms_P_function_helper_shadow.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "F", "==", "1", "G", "[", "F", "\\in", "{", "1", ",", "2", "}", "]", "==", "F" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "G", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 662 primary/Forms_P_function_let.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "LET", "H", "(", "q", ")", "==", "q", "+", "1", "IN", "H", "(", "a", ")" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 656 primary/Forms_P_function_multiple.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", ",", "b", "\\in", "{", "2", ",", "3", "}", "]", "==", "a", "+", "b" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", ",", "2", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 665 primary/Forms_P_function_multiple_local.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "F", "[", "a", "\\in", "{", "1", ",", "2", "}", ",", "b", "\\in", "{", "2", ",", "3", "}", "]", "==", "a", "+", "b" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", ",", "2", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 603 primary/Forms_P_function_parameter_shadow.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "x", "\\in", "{", "1", ",", "2", "}", "]", "==", "x", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 685 primary/Forms_P_function_quantifier.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "IF", "\\E", "q", "\\in", "{", "1", ",", "2", "}", ":", "q", "=", "a", "THEN", "a", "ELSE", "0" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 633 primary/Forms_P_function_record.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "[", "value", "|->", "a", "]" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]", ".", "value" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 603 primary/Forms_P_function_sf.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 794 primary/Forms_P_function_state.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "x", "+", "a" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 594 primary/Forms_P_function_state_domain.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "0", "..", "x", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "0", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 981 primary/Forms_P_function_state_domain_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "[", "a", "\\in", "0", "..", "x", "]", "==", "a", "+", "1" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F", "[", "0", "]" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 1223 primary/Forms_P_function_state_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "x", "+", "a" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "1" >>]>>], 
+                                        [type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 659 primary/Forms_P_function_tuple.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "<<", "a", ",", "b", ">>", "\\in", "{", "<<", "1", ",", "2", ">>", "}", "]", "==", "a", "+", "b" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "<<", "1", ",", "2", ">>", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 1046 primary/Forms_P_function_tuple_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "F", "[", "<<", "a", ",", "b", ">>", "\\in", "{", "<<", "1", ",", "2", ">>", "}", "]", "==", "a", "+", "b" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F", "[", "<<", "1", ",", "2", ">>", "]" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 564 primary/Forms_P_function_undefined_bound.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "Missing", "]", "==", "a" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "0" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 603 primary/Forms_P_function_wf.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 658 primary/Forms_P_local_calls_function.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1", "LOCAL", "G", "(", "a", ")", "==", "F", "[", "a", "]" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "G", "(", "1", ")" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 634 primary/Forms_P_local_chain.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "G", "(", "a", ")", "==", "a", "+", "1", "LOCAL", "F", "(", "a", ")", "==", "G", "(", "a", ")" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "x", ")" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 539 primary/Forms_P_local_constant.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "F", "==", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 926 primary/Forms_P_local_constant_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "LOCAL", "F", "==", "1" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 612 primary/Forms_P_local_function.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 999 primary/Forms_P_local_function_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "LOCAL", "F", "[", "a", "\\in", "{", "1", ",", "2", "}", "]", "==", "a", "+", "1" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F", "[", "1", "]" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 579 primary/Forms_P_local_parameter.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F", "(", "x", ")" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 966 primary/Forms_P_local_parameter_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "LOCAL", "F", "(", "a", ")", "==", "a", "+", "1" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F", "(", "x", ")" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 730 primary/Forms_P_local_state.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "F", "==", "x" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 1159 primary/Forms_P_local_state_process.translated.ast
+[type    |-> "multiprocess", 
+ name  |-> "A", 
+ decls |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+             [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs  |-> << "LOCAL", "F", "==", "x" >>,
+ prcds |-> <<>>,
+ procs |-> <<[name   |-> "P",
+              fairness |-> "unfair", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,
+              eqOrIn |-> "\\in",
+              id     |-> << "{", "1", ",", "2", "}" >>,
+              decls  |-> <<[var |-> "z", eqOrIn |-> "=", val |-> << "0" >>]>>,
+              body   |-> <<[label |-> "L",
+                            stmts |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "1" >>]>>], 
+                                        [type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                                     rhs |-> << "F" >>]>>]>>], 
+                           [label |-> "E",
+                            stmts |-> <<[type |-> "skip"]>>]>>]>>]
+=== 545 primary/Forms_P_local_undefined.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "LOCAL", "F", "==", "Missing" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "F" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 29163 primary/manifest.json
+{
+ "rows": [
+  {
+   "id": "Forms_C_local_constant",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "34659b7",
+    "a0629e95"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "34659b7"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_local_parameter",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "873db946",
+    "bc6ffa7f"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "873db946"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_local_state",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7b47b043",
+    "9409cf88"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7b47b043"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_constant",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5a5bdb72",
+    "2b5b5f14"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5a5bdb72"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_state",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "142584c2",
+    "842cb583"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "142584c2"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_state_domain",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "dfb915f1",
+    "491f4602"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "dfb915f1"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_local_function",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "574abab0",
+    "b1dd6523"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "574abab0"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_tuple",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "b4fe21a5",
+    "67c7c3e9"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "b4fe21a5"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_multiple",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "8ba735b8",
+    "8e3a5eda"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "8ba735b8"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_local_chain",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7839a02d",
+    "bf14963"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7839a02d"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_calls_local",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "21ce4322",
+    "a047fc88"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "21ce4322"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_local_calls_function",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "901e4dd9",
+    "525aa856"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "901e4dd9"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_let",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "2ad5deb3",
+    "5e93639d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "2ad5deb3"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_quantifier",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7ac9d41c",
+    "3204dbc6"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7ac9d41c"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_case",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5361ffde",
+    "668eee95"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5361ffde"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_record",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9ede4e4a",
+    "7648947a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9ede4e4a"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_empty",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e697476d",
+    "86b81f90"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e697476d"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_bound_dependency",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "a57f809c",
+    "75f42afd"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "a57f809c"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_recursive",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "ad97e45c",
+    "7adab161"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "ad97e45c"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_local_recursive",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "625294e7",
+    "b3f5d843"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "625294e7"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_bound_recursive",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "55e67943",
+    "a07836e4"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "55e67943"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_C_function_action_domain",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "59beae45",
+    "3d2cf259"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "59beae45"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_action_body",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "8ac9e1dc",
+    "e291d330"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "8ac9e1dc"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_temporal",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "bb82b540",
+    "dc4838d8"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "bb82b540"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_conflict",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "33cc4c35",
+    "80a600b5"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "33cc4c35"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_C_function_init_conflict",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "f6d8e03d",
+    "370acd45"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "f6d8e03d"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_C_function_duplicate",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9ce30b76",
+    "e89e8420"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9ce30b76"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_C_function_parameter_shadow",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "35ef6c35",
+    "3738553f"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "35ef6c35"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_C_function_helper_shadow",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "42f04965",
+    "c915e8db"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "42f04965"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_C_function_fields",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7f145ffe",
+    "bf79206a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7f145ffe"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_local_undefined",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "289e811e",
+    "1e1dc0ec"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "289e811e"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_C_function_undefined_bound",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5eb2d477",
+    "9590546a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5eb2d477"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_C_function_forward",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "82abfbd1",
+    "59795d4"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "82abfbd1"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_C_function_multiple_local",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "8b37b76c",
+    "eb0df60d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "8b37b76c"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_symbolic_local",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "c1a05fb7",
+    "ffbaf738"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "c1a05fb7"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_local_constant_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9d74bccc",
+    "d9691058"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9d74bccc"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_local_parameter_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "c8a24c39",
+    "d51739f9"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "c8a24c39"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_local_state_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "986e490e",
+    "ab2e7e8f"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "986e490e"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_constant_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9334f505",
+    "d5c7826d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9334f505"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_state_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "6b57b5b2",
+    "dc9cf709"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "6b57b5b2"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_state_domain_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "dab6f939",
+    "a50cf980"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "dab6f939"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_local_function_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3aa52ad7",
+    "27946c5b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3aa52ad7"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_tuple_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "a8ea8125",
+    "c77fdd3e"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "a8ea8125"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_constant_crlf",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5a5bdb72",
+    "2b5b5f14"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5a5bdb72"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_constant_tabs",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5a5bdb72",
+    "2b5b5f14"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5a5bdb72"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_constant_unicode-comment",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5a5bdb72",
+    "2b5b5f14"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5a5bdb72"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_constant_fair",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7c28162a",
+    "523c0734"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_wf",
+   "flags": [
+    "-wf"
+   ],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5a5bdb72",
+    "523c0734"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5a5bdb72"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_C_function_sf",
+   "flags": [
+    "-sf"
+   ],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5a5bdb72",
+    "523c0734"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5a5bdb72"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_local_constant",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "34659b7",
+    "a0629e95"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "34659b7"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_local_parameter",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "873db946",
+    "bc6ffa7f"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "873db946"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_local_state",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7b47b043",
+    "9409cf88"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7b47b043"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_constant",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5a5bdb72",
+    "2b5b5f14"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5a5bdb72"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_state",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "142584c2",
+    "842cb583"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "142584c2"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_state_domain",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "dfb915f1",
+    "491f4602"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "dfb915f1"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_local_function",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "574abab0",
+    "b1dd6523"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "574abab0"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_tuple",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "b4fe21a5",
+    "67c7c3e9"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "b4fe21a5"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_multiple",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "8ba735b8",
+    "8e3a5eda"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "8ba735b8"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_local_chain",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7839a02d",
+    "bf14963"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7839a02d"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_calls_local",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "21ce4322",
+    "a047fc88"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "21ce4322"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_local_calls_function",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "901e4dd9",
+    "525aa856"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "901e4dd9"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_let",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "2ad5deb3",
+    "5e93639d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "2ad5deb3"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_quantifier",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7ac9d41c",
+    "3204dbc6"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7ac9d41c"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_case",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5361ffde",
+    "668eee95"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5361ffde"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_record",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9ede4e4a",
+    "7648947a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9ede4e4a"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_empty",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e697476d",
+    "86b81f90"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e697476d"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_bound_dependency",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "a57f809c",
+    "75f42afd"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "a57f809c"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_recursive",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "ad97e45c",
+    "7adab161"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "ad97e45c"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_local_recursive",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "625294e7",
+    "b3f5d843"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "625294e7"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_bound_recursive",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "55e67943",
+    "a07836e4"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "55e67943"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_P_function_action_domain",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "59beae45",
+    "3d2cf259"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "59beae45"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_action_body",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "8ac9e1dc",
+    "e291d330"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "8ac9e1dc"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_temporal",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "bb82b540",
+    "dc4838d8"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "bb82b540"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_conflict",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "33cc4c35",
+    "80a600b5"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "33cc4c35"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_P_function_init_conflict",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "f6d8e03d",
+    "370acd45"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "f6d8e03d"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_P_function_duplicate",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9ce30b76",
+    "e89e8420"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9ce30b76"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_P_function_parameter_shadow",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "35ef6c35",
+    "3738553f"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "35ef6c35"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_P_function_helper_shadow",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "42f04965",
+    "c915e8db"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "42f04965"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_P_function_fields",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7f145ffe",
+    "bf79206a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7f145ffe"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_local_undefined",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "289e811e",
+    "1e1dc0ec"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "289e811e"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_P_function_undefined_bound",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5eb2d477",
+    "9590546a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5eb2d477"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_P_function_forward",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "82abfbd1",
+    "59795d4"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "82abfbd1"
+    }
+   },
+   "sany": {
+    "accepted": false
+   }
+  },
+  {
+   "id": "Forms_P_function_multiple_local",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "8b37b76c",
+    "eb0df60d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "8b37b76c"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_symbolic_local",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "c1a05fb7",
+    "ffbaf738"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "c1a05fb7"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_local_constant_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9d74bccc",
+    "d9691058"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9d74bccc"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_local_parameter_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "c8a24c39",
+    "d51739f9"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "c8a24c39"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_local_state_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "986e490e",
+    "ab2e7e8f"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "986e490e"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_constant_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "9334f505",
+    "d5c7826d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "9334f505"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_state_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "6b57b5b2",
+    "dc9cf709"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "6b57b5b2"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_state_domain_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "dab6f939",
+    "a50cf980"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "dab6f939"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_local_function_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "3aa52ad7",
+    "27946c5b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "3aa52ad7"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_tuple_process",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "a8ea8125",
+    "c77fdd3e"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "a8ea8125"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_constant_crlf",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5a5bdb72",
+    "2b5b5f14"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5a5bdb72"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_constant_tabs",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5a5bdb72",
+    "2b5b5f14"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5a5bdb72"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_constant_unicode-comment",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5a5bdb72",
+    "2b5b5f14"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5a5bdb72"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_constant_fair",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7c28162a",
+    "523c0734"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_wf",
+   "flags": [
+    "-wf"
+   ],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5a5bdb72",
+    "523c0734"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5a5bdb72"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "Forms_P_function_sf",
+   "flags": [
+    "-sf"
+   ],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5a5bdb72",
+    "523c0734"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5a5bdb72"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  }
+ ]
+}
+

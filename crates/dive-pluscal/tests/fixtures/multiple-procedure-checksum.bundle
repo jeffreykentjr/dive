@@ -1,0 +1,1587 @@
+PlusCal test fixtures, packed by scripts/pluscal_fixture_bundles.py
+=== 285 cases/MultipleHeader_C_assert_before_call.tla
+---- MODULE MultipleHeader_C_assert_before_call ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:assert x=0;call Put(1,2); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 260 cases/MultipleHeader_C_both.tla
+---- MODULE MultipleHeader_C_both ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Put(1,2); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 262 cases/MultipleHeader_C_call_goto_first.tla
+---- MODULE MultipleHeader_C_call_goto_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Put(1,2); goto E; E:skip; } } *)
+====
+
+=== 263 cases/MultipleHeader_C_call_goto_second.tla
+---- MODULE MultipleHeader_C_call_goto_second ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Get(3,4); goto E; E:skip; } } *)
+====
+
+=== 295 cases/MultipleHeader_C_either.tla
+---- MODULE MultipleHeader_C_either ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:either { call Put(1,2); goto E; } or { call Get(3,4); goto E; }; E:skip; } } *)
+====
+
+=== 307 cases/MultipleHeader_C_either_return_second.tla
+---- MODULE MultipleHeader_C_either_return_second ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:either { return; } or { x:=b; return; }; G2:skip; }; { L:call Put(1,2); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 274 cases/MultipleHeader_C_goto_return_first.tla
+---- MODULE MultipleHeader_C_goto_return_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:goto P2; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Put(1,2); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 313 cases/MultipleHeader_C_if_first_else_second.tla
+---- MODULE MultipleHeader_C_if_first_else_second ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:if (x=0) { call Put(1,2); goto E; } else { call Get(3,4); goto E; }; E:skip; } } *)
+====
+
+=== 302 cases/MultipleHeader_C_if_return_first.tla
+---- MODULE MultipleHeader_C_if_return_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:if (x=0) { return; } else { x:=a+z; }; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Put(1,2); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 277 cases/MultipleHeader_C_implicit_continuation.tla
+---- MODULE MultipleHeader_C_implicit_continuation ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Put(1,2); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 302 cases/MultipleHeader_C_local_from_parameter.tla
+---- MODULE MultipleHeader_C_local_from_parameter ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { variable u=a;P1:x:=u+z; P2:return; };procedure Get(q=0,b=0) { variable v=b;G1:x:=v+q; G2:return; }; { L:call Put(1,2); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 306 cases/MultipleHeader_C_locals.tla
+---- MODULE MultipleHeader_C_locals ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { variable u=0;P1:u:=a+z; P2:x:=u; P3:return; };procedure Get(q=0,b=0) { variable v=0;G1:v:=b+q; G2:x:=v; G3:return; }; { L:call Put(1,2); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 331 cases/MultipleHeader_C_nested_if.tla
+---- MODULE MultipleHeader_C_nested_if ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:if (x=0) { if (x<1) { call Put(1,2); goto E; } else { call Get(3,4); goto E; }; } else { skip; }; E:skip; } } *)
+====
+
+=== 238 cases/MultipleHeader_C_no_calls.tla
+---- MODULE MultipleHeader_C_no_calls ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:skip; E:skip; } } *)
+====
+
+=== 255 cases/MultipleHeader_C_one_arg.tla
+---- MODULE MultipleHeader_C_one_arg ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(a=0) { P1:x:=a; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Put(3); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 277 cases/MultipleHeader_C_params_reversed_first.tla
+---- MODULE MultipleHeader_C_params_reversed_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(a=0,z=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Put(1,2); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 278 cases/MultipleHeader_C_params_reversed_second.tla
+---- MODULE MultipleHeader_C_params_reversed_second ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(b=0,q=0) { G1:x:=b+q; G2:return; }; { L:call Put(1,2); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 281 cases/MultipleHeader_C_print_before_call.tla
+---- MODULE MultipleHeader_C_print_before_call ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:print x;call Put(1,2); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 273 cases/MultipleHeader_C_record_argument.tla
+---- MODULE MultipleHeader_C_record_argument ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(a=0) { P1:x:=a.k; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Put([k |-> 3]); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 268 cases/MultipleHeader_C_repeat_first.tla
+---- MODULE MultipleHeader_C_repeat_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Put(1,2); M:call Put(1,2); E:skip; } } *)
+====
+
+=== 269 cases/MultipleHeader_C_repeat_second.tla
+---- MODULE MultipleHeader_C_repeat_second ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Get(3,4); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 269 cases/MultipleHeader_C_reverse_calls.tla
+---- MODULE MultipleHeader_C_reverse_calls ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Get(3,4); M:call Put(1,2); E:skip; } } *)
+====
+
+=== 276 cases/MultipleHeader_C_reverse_declarations.tla
+---- MODULE MultipleHeader_C_reverse_declarations ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; };procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; }; { L:call Put(1,2); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 277 cases/MultipleHeader_C_skip_before_call.tla
+---- MODULE MultipleHeader_C_skip_before_call ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:skip;call Put(1,2); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 269 cases/MultipleHeader_C_tuple_argument.tla
+---- MODULE MultipleHeader_C_tuple_argument ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(a=0) { P1:x:=a[1]; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Put(<<3>>); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 251 cases/MultipleHeader_C_unused_first.tla
+---- MODULE MultipleHeader_C_unused_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Get(3,4); E:skip; } } *)
+====
+
+=== 252 cases/MultipleHeader_C_unused_second.tla
+---- MODULE MultipleHeader_C_unused_second ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Put(1,2); E:skip; } } *)
+====
+
+=== 291 cases/MultipleHeader_C_while_return_first.tla
+---- MODULE MultipleHeader_C_while_return_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:while (x<0) { return; }; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Put(1,2); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 273 cases/MultipleHeader_C_with_first.tla
+---- MODULE MultipleHeader_C_with_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:with (t=2) { call Put(t,1); goto E; }; E:skip; } } *)
+====
+
+=== 293 cases/MultipleHeader_C_with_return_first.tla
+---- MODULE MultipleHeader_C_with_return_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:with (t=a) { x:=t; return; }; P2:skip; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Put(1,2); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 274 cases/MultipleHeader_C_with_second.tla
+---- MODULE MultipleHeader_C_with_second ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put(z=0,a=0) { P1:x:=a+z; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:with (t=2) { call Get(t,1); goto E; }; E:skip; } } *)
+====
+
+=== 253 cases/MultipleHeader_C_zero_args.tla
+---- MODULE MultipleHeader_C_zero_args ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A { variable x=0; procedure Put() { P1:x:=3; P2:return; };procedure Get(q=0,b=0) { G1:x:=b+q; G2:return; }; { L:call Put(); M:call Get(3,4); E:skip; } } *)
+====
+
+=== 332 cases/MultipleHeader_P_assert_before_call.tla
+---- MODULE MultipleHeader_P_assert_before_call ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:assert x=0;call Put(1,2); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 307 cases/MultipleHeader_P_both.tla
+---- MODULE MultipleHeader_P_both ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Put(1,2); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 309 cases/MultipleHeader_P_call_goto_first.tla
+---- MODULE MultipleHeader_P_call_goto_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Put(1,2); goto E; E:skip; end algorithm; *)
+====
+
+=== 310 cases/MultipleHeader_P_call_goto_second.tla
+---- MODULE MultipleHeader_P_call_goto_second ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Get(3,4); goto E; E:skip; end algorithm; *)
+====
+
+=== 345 cases/MultipleHeader_P_either.tla
+---- MODULE MultipleHeader_P_either ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:either call Put(1,2); goto E; or call Get(3,4); goto E; end either; E:skip; end algorithm; *)
+====
+
+=== 357 cases/MultipleHeader_P_either_return_second.tla
+---- MODULE MultipleHeader_P_either_return_second ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:either return; or x:=b; return; end either; G2:skip; end procedure; begin L:call Put(1,2); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 321 cases/MultipleHeader_P_goto_return_first.tla
+---- MODULE MultipleHeader_P_goto_return_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:goto P2; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Put(1,2); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 362 cases/MultipleHeader_P_if_first_else_second.tla
+---- MODULE MultipleHeader_P_if_first_else_second ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:if x=0 then call Put(1,2); goto E; else call Get(3,4); goto E; end if; E:skip; end algorithm; *)
+====
+
+=== 351 cases/MultipleHeader_P_if_return_first.tla
+---- MODULE MultipleHeader_P_if_return_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:if x=0 then return; else x:=a+z; end if; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Put(1,2); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 324 cases/MultipleHeader_P_implicit_continuation.tla
+---- MODULE MultipleHeader_P_implicit_continuation ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Put(1,2); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 349 cases/MultipleHeader_P_local_from_parameter.tla
+---- MODULE MultipleHeader_P_local_from_parameter ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) variable u=a; begin P1:x:=u+z; P2:return; end procedure;procedure Get(q=0,b=0) variable v=b; begin G1:x:=v+q; G2:return; end procedure; begin L:call Put(1,2); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 353 cases/MultipleHeader_P_locals.tla
+---- MODULE MultipleHeader_P_locals ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0) variable u=0; begin P1:u:=a+z; P2:x:=u; P3:return; end procedure;procedure Get(q=0,b=0) variable v=0; begin G1:v:=b+q; G2:x:=v; G3:return; end procedure; begin L:call Put(1,2); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 382 cases/MultipleHeader_P_nested_if.tla
+---- MODULE MultipleHeader_P_nested_if ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:if x=0 then if x<1 then call Put(1,2); goto E; else call Get(3,4); goto E; end if; else skip; end if; E:skip; end algorithm; *)
+====
+
+=== 285 cases/MultipleHeader_P_no_calls.tla
+---- MODULE MultipleHeader_P_no_calls ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:skip; E:skip; end algorithm; *)
+====
+
+=== 302 cases/MultipleHeader_P_one_arg.tla
+---- MODULE MultipleHeader_P_one_arg ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(a=0)  begin P1:x:=a; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Put(3); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 324 cases/MultipleHeader_P_params_reversed_first.tla
+---- MODULE MultipleHeader_P_params_reversed_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(a=0,z=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Put(1,2); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 325 cases/MultipleHeader_P_params_reversed_second.tla
+---- MODULE MultipleHeader_P_params_reversed_second ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(b=0,q=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Put(1,2); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 328 cases/MultipleHeader_P_print_before_call.tla
+---- MODULE MultipleHeader_P_print_before_call ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:print x;call Put(1,2); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 320 cases/MultipleHeader_P_record_argument.tla
+---- MODULE MultipleHeader_P_record_argument ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(a=0)  begin P1:x:=a.k; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Put([k |-> 3]); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 315 cases/MultipleHeader_P_repeat_first.tla
+---- MODULE MultipleHeader_P_repeat_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Put(1,2); M:call Put(1,2); E:skip; end algorithm; *)
+====
+
+=== 316 cases/MultipleHeader_P_repeat_second.tla
+---- MODULE MultipleHeader_P_repeat_second ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Get(3,4); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 316 cases/MultipleHeader_P_reverse_calls.tla
+---- MODULE MultipleHeader_P_reverse_calls ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Get(3,4); M:call Put(1,2); E:skip; end algorithm; *)
+====
+
+=== 323 cases/MultipleHeader_P_reverse_declarations.tla
+---- MODULE MultipleHeader_P_reverse_declarations ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure;procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure; begin L:call Put(1,2); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 324 cases/MultipleHeader_P_skip_before_call.tla
+---- MODULE MultipleHeader_P_skip_before_call ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:skip;call Put(1,2); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 316 cases/MultipleHeader_P_tuple_argument.tla
+---- MODULE MultipleHeader_P_tuple_argument ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(a=0)  begin P1:x:=a[1]; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Put(<<3>>); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 298 cases/MultipleHeader_P_unused_first.tla
+---- MODULE MultipleHeader_P_unused_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 299 cases/MultipleHeader_P_unused_second.tla
+---- MODULE MultipleHeader_P_unused_second ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Put(1,2); E:skip; end algorithm; *)
+====
+
+=== 345 cases/MultipleHeader_P_while_return_first.tla
+---- MODULE MultipleHeader_P_while_return_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:while x<0 do return; end while; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Put(1,2); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 326 cases/MultipleHeader_P_with_first.tla
+---- MODULE MultipleHeader_P_with_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:with t=2 do call Put(t,1); goto E; end with; E:skip; end algorithm; *)
+====
+
+=== 346 cases/MultipleHeader_P_with_return_first.tla
+---- MODULE MultipleHeader_P_with_return_first ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:with t=a do x:=t; return; end with; P2:skip; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Put(1,2); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 327 cases/MultipleHeader_P_with_second.tla
+---- MODULE MultipleHeader_P_with_second ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put(z=0,a=0)  begin P1:x:=a+z; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:with t=2 do call Get(t,1); goto E; end with; E:skip; end algorithm; *)
+====
+
+=== 300 cases/MultipleHeader_P_zero_args.tla
+---- MODULE MultipleHeader_P_zero_args ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A variable x=0; procedure Put()  begin P1:x:=3; P2:return; end procedure;procedure Get(q=0,b=0)  begin G1:x:=b+q; G2:return; end procedure; begin L:call Put(); M:call Get(3,4); E:skip; end algorithm; *)
+====
+
+=== 19017 primary/manifest.json
+{
+ "rows": [
+  {
+   "id": "MultipleHeader_C_both",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "99cb7254",
+    "52a06a3d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "99cb7254"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_reverse_declarations",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "8197b276",
+    "523f6536"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "8197b276"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_reverse_calls",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "182d4367",
+    "7393fdb7"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "182d4367"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_repeat_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "975416b",
+    "919cb281"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "975416b"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_repeat_second",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5deeed04",
+    "b0af250b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5deeed04"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_unused_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "61aae376",
+    "14c40d9c"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "61aae376"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_unused_second",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5bada679",
+    "2e12a73d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5bada679"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_no_calls",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "76e9135a",
+    "b6e73b06"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "76e9135a"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_if_first_else_second",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "49fef32",
+    "4fe4622a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "49fef32"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_nested_if",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "6db6f104",
+    "84646780"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "6db6f104"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_either",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "b8cd50f7",
+    "1dba62e0"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "b8cd50f7"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_with_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "a60626f8",
+    "ae0c2826"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "a60626f8"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_with_second",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "64c29727",
+    "cdb758d1"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "64c29727"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_call_goto_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "ad8440b5",
+    "2e12a73d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "ad8440b5"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_call_goto_second",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "938dc1",
+    "14c40d9c"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "938dc1"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_implicit_continuation",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "99cb7254",
+    "52a06a3d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "99cb7254"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_params_reversed_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "97a2bce1",
+    "fd6e721d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "97a2bce1"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_params_reversed_second",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92e53d0b",
+    "2989b894"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92e53d0b"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_zero_args",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d2137595",
+    "806a4fc2"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d2137595"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_one_arg",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "4cccb1c0",
+    "d9f3594"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "4cccb1c0"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_locals",
+   "flags": [],
+   "primary": {},
+   "reference_errors": true,
+   "translated": false,
+   "header": null,
+   "stages": {}
+  },
+  {
+   "id": "MultipleHeader_C_local_from_parameter",
+   "flags": [],
+   "primary": {},
+   "reference_errors": true,
+   "translated": false,
+   "header": null,
+   "stages": {}
+  },
+  {
+   "id": "MultipleHeader_C_record_argument",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "b2101932",
+    "8e25408c"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "b2101932"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_tuple_argument",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "500db48d",
+    "e9d45cd3"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "500db48d"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_if_return_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "1fe7716c",
+    "4b135e1d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "1fe7716c"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_with_return_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "8c48ed84",
+    "acc90d5f"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "8c48ed84"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_either_return_second",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e2b4abd8",
+    "46743207"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e2b4abd8"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_while_return_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "34c814ab",
+    "4f316822"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "34c814ab"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_goto_return_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "8887846",
+    "19293e6f"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "8887846"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_print_before_call",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "82a48ba9",
+    "3bf9d3e2"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "82a48ba9"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_assert_before_call",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "bb1b0a6e",
+    "46084678"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "bb1b0a6e"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_C_skip_before_call",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7417cd82",
+    "25bc791"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7417cd82"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_both",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "99cb7254",
+    "52a06a3d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "99cb7254"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_reverse_declarations",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "8197b276",
+    "523f6536"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "8197b276"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_reverse_calls",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "182d4367",
+    "7393fdb7"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "182d4367"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_repeat_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "975416b",
+    "919cb281"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "975416b"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_repeat_second",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5deeed04",
+    "b0af250b"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5deeed04"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_unused_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "61aae376",
+    "14c40d9c"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "61aae376"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_unused_second",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "5bada679",
+    "2e12a73d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "5bada679"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_no_calls",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "76e9135a",
+    "b6e73b06"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "76e9135a"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_if_first_else_second",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "49fef32",
+    "4fe4622a"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "49fef32"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_nested_if",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "6db6f104",
+    "84646780"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "6db6f104"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_either",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "b8cd50f7",
+    "1dba62e0"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "b8cd50f7"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_with_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "a60626f8",
+    "ae0c2826"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "a60626f8"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_with_second",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "64c29727",
+    "cdb758d1"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "64c29727"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_call_goto_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "ad8440b5",
+    "2e12a73d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "ad8440b5"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_call_goto_second",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "938dc1",
+    "14c40d9c"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "938dc1"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_implicit_continuation",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "99cb7254",
+    "52a06a3d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "99cb7254"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_params_reversed_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "97a2bce1",
+    "fd6e721d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "97a2bce1"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_params_reversed_second",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "92e53d0b",
+    "2989b894"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "92e53d0b"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_zero_args",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "d2137595",
+    "806a4fc2"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "d2137595"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_one_arg",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "4cccb1c0",
+    "d9f3594"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "4cccb1c0"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_locals",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "37b3820",
+    "79479742"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "37b3820"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_local_from_parameter",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "b029bae9",
+    "e0b032a4"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "b029bae9"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_record_argument",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "b2101932",
+    "8e25408c"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "b2101932"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_tuple_argument",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "500db48d",
+    "e9d45cd3"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "500db48d"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_if_return_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "1fe7716c",
+    "4b135e1d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "1fe7716c"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_with_return_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "8c48ed84",
+    "acc90d5f"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "8c48ed84"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_either_return_second",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "e2b4abd8",
+    "46743207"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "e2b4abd8"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_while_return_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "34c814ab",
+    "4f316822"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "34c814ab"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_goto_return_first",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "8887846",
+    "19293e6f"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "8887846"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_print_before_call",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "82a48ba9",
+    "3bf9d3e2"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "82a48ba9"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_assert_before_call",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "bb1b0a6e",
+    "26f00a4d"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "bb1b0a6e"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  },
+  {
+   "id": "MultipleHeader_P_skip_before_call",
+   "flags": [],
+   "primary": {},
+   "reference_errors": false,
+   "translated": true,
+   "header": [
+    "7417cd82",
+    "25bc791"
+   ],
+   "stages": {
+    "translated": {
+     "crc": "7417cd82"
+    }
+   },
+   "sany": {
+    "accepted": true
+   }
+  }
+ ]
+}
+

@@ -1,4 +1,7 @@
 //! Genuine procedural Elsif generation and body CRCs; header alias emulation is retired.
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{
     Code, FairnessOption, TranslationOptions, algorithm_checksum_at,
     rewrite::{RewriteOptions, select_rewrite, translation_checksum},
@@ -9,13 +12,12 @@ use std::path::Path;
 fn genuine_elsif_inputs_preserve_primary_generated_body_crc()
 -> Result<(), Box<dyn std::error::Error>> {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/p-elsif-checksum");
-    let manifest: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
-        base.join("primary/manifest.json"),
-    )?)?;
+    let manifest: serde_json::Value =
+        serde_json::from_str(&bundle::read_to_string(base.join("primary/manifest.json"))?)?;
     let rows = manifest["rows"].as_array().ok_or("missing rows")?;
     for row in rows {
         let id = row["id"].as_str().ok_or("missing id")?;
-        let source = std::fs::read_to_string(base.join(format!("cases/{id}.tla")))?;
+        let source = bundle::read_to_string(base.join(format!("cases/{id}.tla")))?;
         let selected = select_rewrite(&source, &RewriteOptions::default())?;
         let fairness = match row["flags"][0].as_str() {
             Some("-wf") => FairnessOption::Weak,
@@ -59,7 +61,7 @@ fn elsif_generation_output_and_parser_bounds_remain_real_refusals()
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/p-elsif-checksum");
     for shape in ["all_call", "nested_call", "either_return", "while_return"] {
         let source =
-            std::fs::read_to_string(base.join(format!("cases/ElsifProcedure_P_{shape}.tla")))?;
+            bundle::read_to_string(base.join(format!("cases/ElsifProcedure_P_{shape}.tla")))?;
         let selected = select_rewrite(&source, &RewriteOptions::default())?;
         let region = selected.algorithm.start..selected.algorithm.end;
         let reference = translate_at(&source, region.clone(), &TranslationOptions::default())?;

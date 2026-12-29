@@ -10,7 +10,8 @@ fn generated_declarations_precede_trailing_definitions() -> Result<(), Box<dyn s
         for compat_tlc in [false, true] {
             for (folder, prefix) in [("insertion", "Trailing"), ("insertion-old", "OldTrailing")] {
                 let file = format!("{prefix}_{syntax}.tla");
-                let source = std::fs::read_to_string(root.join(folder).join("cases").join(&file))?;
+                let source =
+                    crate::bundle::read_to_string(root.join(folder).join("cases").join(&file))?;
                 let request = RewriteRequest {
                     translation: TranslationRequest {
                         compat_tlc,
@@ -34,7 +35,7 @@ fn generated_declarations_precede_trailing_definitions() -> Result<(), Box<dyn s
                 assert!(variables < invariant);
             }
             let file = format!("UnknownTrailing_{syntax}.tla");
-            let source = std::fs::read_to_string(root.join("insertion/cases").join(&file))?;
+            let source = crate::bundle::read_to_string(root.join("insertion/cases").join(&file))?;
             let report = dive_api::rewrite_source(
                 &file,
                 &source,
@@ -63,13 +64,13 @@ fn closing_line_context_matches_reference_admission() -> Result<(), Box<dyn std:
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../dive-pluscal/tests/fixtures/macro-checksum");
     for folder in ["closing-line", "inline"] {
         let base = root.join(folder);
-        let manifest: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        let manifest: serde_json::Value = serde_json::from_str(&crate::bundle::read_to_string(
             base.join("primary/manifest.json"),
         )?)?;
         for row in manifest["rows"].as_array().ok_or("missing primary rows")? {
             let name = row["id"].as_str().ok_or("missing primary id")?;
             let file = format!("{name}.tla");
-            let source = std::fs::read_to_string(base.join("cases").join(&file))?;
+            let source = crate::bundle::read_to_string(base.join("cases").join(&file))?;
             let expected = row["reference_errors"] == false && row["sany"]["accepted"] == true;
             for compat_tlc in [false, true] {
                 let request = TranslationRequest {
@@ -110,12 +111,13 @@ fn marker_order_and_lexical_boundaries_match_primary() -> Result<(), Box<dyn std
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../dive-pluscal/tests/fixtures/macro-checksum");
     for folder in ["marker", "marker-extra", "marker-single"] {
         let base = root.join(folder);
-        let manifest: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        let manifest: serde_json::Value = serde_json::from_str(&crate::bundle::read_to_string(
             base.join("primary/manifest.json"),
         )?)?;
         for row in manifest["rows"].as_array().ok_or("missing rows")? {
             let id = row["id"].as_str().ok_or("missing identifier")?;
-            let source = std::fs::read_to_string(base.join("cases").join(format!("{id}.tla")))?;
+            let source =
+                crate::bundle::read_to_string(base.join("cases").join(format!("{id}.tla")))?;
             for compat_tlc in [false, true] {
                 let report = dive_api::rewrite_source(
                     id,
@@ -135,7 +137,7 @@ fn marker_order_and_lexical_boundaries_match_primary() -> Result<(), Box<dyn std
                     assert!(report.accepted(), "{id}: {document}");
                     assert_eq!(
                         exact_algorithm_ast(&source)?,
-                        std::fs::read_to_string(
+                        crate::bundle::read_to_string(
                             base.join("primary").join(format!("{id}.translated.ast"))
                         )?,
                         "{id}"

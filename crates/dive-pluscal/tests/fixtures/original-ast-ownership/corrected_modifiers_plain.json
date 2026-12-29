@@ -1,9 +1,0 @@
-{
-  "id": "corrected_modifiers_plain",
-  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A procedure P() begin P1:-return; end procedure;\nprocedure Q() begin Q1:+return; end procedure;\nbegin E:-call P(); B:+call Q(); C:skip; end algorithm *)\n====\n",
-  "debug": false,
-  "insert_labels": false,
-  "stage": "pre-generation WriteAST",
-  "primary_exit": 255,
-  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<>>,\n defs   |-> <<  >>,\n prcds  |-> <<[name   |-> \"P\", \n              minusLabels |-> <<\"P1\">>, plusLabels |-><<>>, proceduresCalled |-><<>>,\n               params |-> <<>>,\n               decls  |-> <<>>,\n               body   |-> <<[label |-> \"P1\",\n                             stmts |-> <<[type |-> \"return\", from |-> \"P\"]>>]>>], \n              [name   |-> \"Q\", \n              minusLabels |-> <<\"E\">>, plusLabels |-><<\"Q1\", \"B\">>, proceduresCalled |-><<\"P\", \"Q\">>,\n               params |-> <<>>,\n               decls  |-> <<>>,\n               body   |-> <<[label |-> \"Q1\",\n                             stmts |-> <<[type |-> \"return\", from |-> \"Q\"]>>]>>]>>,\n body  |-> <<[label |-> \"E\",\n              stmts |-> <<[type     |-> \"call\",\n                           returnTo |-> \"\",\n                           to       |-> \"P\",\n                           args     |-> <<>>]>>], \n             [label |-> \"B\",\n              stmts |-> <<[type     |-> \"call\",\n                           returnTo |-> \"\",\n                           to       |-> \"Q\",\n                           args     |-> <<>>]>>], \n             [label |-> \"C\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
-}

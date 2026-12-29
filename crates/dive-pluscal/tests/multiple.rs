@@ -1,4 +1,7 @@
 //! Source-owned multi-process storage and action controls; no model-proof claims.
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{Code, FairnessOption, TranslationOptions, translate_at};
 use std::path::Path;
 fn words(source: &str) -> Vec<String> {
@@ -16,14 +19,15 @@ fn retained_selection(
     let base = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/multiple")
         .join(directory);
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(base.join("fixtures/manifest.json"))?)?;
+    let manifest: serde_json::Value = serde_json::from_str(&bundle::read_to_string(
+        base.join("fixtures/manifest.json"),
+    )?)?;
     let rows = manifest["rows"].as_array().ok_or("missing rows")?;
     assert_eq!(rows.len(), selected);
     let mut artifacts = 0;
     for row in rows {
         let id = row["id"].as_str().ok_or("missing id")?;
-        let source = std::fs::read_to_string(
+        let source = bundle::read_to_string(
             base.join("cases")
                 .join(row["input"].as_str().ok_or("input")?),
         )?;
@@ -56,7 +60,7 @@ fn retained_selection(
             Ok(artifact) => {
                 assert_eq!(row["primary"]["status"], "translated", "{id}");
                 assert_eq!(row["sany"]["status"], "accepted", "{id}");
-                let primary = std::fs::read_to_string(
+                let primary = bundle::read_to_string(
                     base.join("fixtures")
                         .join(row["translated"]["path"].as_str().ok_or("artifact")?),
                 )?;
@@ -67,7 +71,7 @@ fn retained_selection(
                     .take_while(|l| !l.contains("END TRANSLATION"))
                     .collect();
                 assert_eq!(words(&artifact.tla), words(&body.join("\n")), "{id}");
-                let normalized: serde_json::Value = serde_json::from_slice(&std::fs::read(
+                let normalized: serde_json::Value = serde_json::from_str(&bundle::read_to_string(
                     base.join("fixtures").join(
                         row["normalized_reference_adapter"]["document"]["path"]
                             .as_str()

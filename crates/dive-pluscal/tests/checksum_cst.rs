@@ -1,4 +1,7 @@
 //! Complete reference syntax trees keep generated CASE assignment scope exact.
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{TranslationOptions, translate_at};
 use std::path::Path;
 
@@ -25,7 +28,7 @@ fn case_arrows_preserve_assignment_scope_in_both_syntaxes() -> Result<(), Box<dy
     let base = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/ast-checksum/expression-controls");
     for id in ["C_expression_case", "P_expression_case"] {
-        let source = std::fs::read_to_string(base.join(format!("{id}.tla")))?;
+        let source = bundle::read_to_string(base.join(format!("{id}.tla")))?;
         let start = source.find("--algorithm").ok_or("missing algorithm")?;
         let end = source.rfind("*)").ok_or("missing algorithm comment end")?;
         let artifact = translate_at(&source, start..end, &TranslationOptions::default())?;
@@ -36,7 +39,7 @@ fn case_arrows_preserve_assignment_scope_in_both_syntaxes() -> Result<(), Box<dy
             artifact.tla,
             &source[terminator..]
         );
-        let primary = std::fs::read_to_string(base.join(format!("{id}.translated.tla")))?;
+        let primary = bundle::read_to_string(base.join(format!("{id}.translated.tla")))?;
         let native = dive_syntax::parse_module(&native);
         let primary = dive_syntax::parse_module(&primary);
         assert!(native.is_ok() && primary.is_ok(), "{id}");

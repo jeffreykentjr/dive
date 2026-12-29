@@ -1,4 +1,7 @@
 //! Offline pinned translator controls; all selected rows remain accounted for.
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{Code, TranslationOptions, translate, translate_at};
 use std::path::Path;
 fn words(source: &str) -> Vec<String> {
@@ -33,8 +36,9 @@ fn structure(node: &dive_syntax::SyntaxNode) -> serde_json::Value {
 )]
 fn retained_primary_token_streams() -> Result<(), Box<dyn std::error::Error>> {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/translation");
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(base.join("fixtures/manifest.json"))?)?;
+    let manifest: serde_json::Value = serde_json::from_str(&bundle::read_to_string(
+        base.join("fixtures/manifest.json"),
+    )?)?;
     let rows = manifest["rows"]
         .as_array()
         .ok_or("missing retained selection")?;
@@ -44,7 +48,7 @@ fn retained_primary_token_streams() -> Result<(), Box<dyn std::error::Error>> {
     let mut raw_invalid = 0;
     for row in rows {
         let id = row["id"].as_str().ok_or("missing case id")?;
-        let source = std::fs::read_to_string(
+        let source = bundle::read_to_string(
             base.join("cases")
                 .join(row["input"].as_str().ok_or("missing input")?),
         )?;
@@ -65,7 +69,7 @@ fn retained_primary_token_streams() -> Result<(), Box<dyn std::error::Error>> {
             }
             Ok(artifact) => {
                 assert_eq!(row["primary"]["status"], "translated", "{id}");
-                let primary = std::fs::read_to_string(
+                let primary = bundle::read_to_string(
                     base.join("fixtures").join(
                         row["translated"]["path"]
                             .as_str()

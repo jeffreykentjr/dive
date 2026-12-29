@@ -322,7 +322,10 @@ fairness uses the reference conjunction-list formatting and its width calculatio
 ## Tests
 
 Translator fixtures (inputs and expected pinned-translator output) live under
-`crates/dive-pluscal/tests/fixtures/`. Bulky oracle captures are regenerated from
+`crates/dive-pluscal/tests/fixtures/`, packed into one text bundle per fixture
+directory. `python3 -I scripts/pluscal_fixture_bundles.py unpack --into DIRECTORY`
+writes them out as files; after adding files to a fixture directory, run it with
+`pack`. Bulky oracle captures are regenerated from
 the pinned translator, not committed. Regenerate missing consumed outputs with
 `python3 -I scripts/pluscal-fixture-regen.py crates/dive-pluscal/tests/fixtures`.
 The script verifies the oracle pin; commit only files read by a passing test,

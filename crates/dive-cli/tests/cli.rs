@@ -1,5 +1,8 @@
 //! Smoke tests for the `dive` binary's command surface.
 
+#[path = "../../dive-pluscal/tests/support/bundle.rs"]
+mod bundle;
+
 use std::process::Command;
 
 fn dive(args: &[&str]) -> std::process::Output {
@@ -1878,7 +1881,7 @@ fn translate_original_ownership_controls_keep_files_untouched()
             "owners_sequences_translation_debug",
         ] {
             let row: serde_json::Value =
-                serde_json::from_str(&std::fs::read_to_string(root.join(format!("{id}.json")))?)?;
+                serde_json::from_str(&bundle::read_to_string(root.join(format!("{id}.json")))?)?;
             let source = row["source"].as_str().ok_or("source")?;
             let file = temp_file(&format!("Ownership-{id}-{compat_tlc}.tla"), source)
                 .with_file_name("Case.tla");
@@ -2003,8 +2006,11 @@ fn translate_original_ownership_controls_keep_files_untouched()
 #[test]
 fn translate_best_effort_checksum_is_data_and_invalid_fair_flag_stays_a_cli_error()
 -> Result<(), Box<dyn std::error::Error>> {
-    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../dive-pluscal/tests/fixtures/procedure/cases/Procedure_P_simple.tla");
+    let source = bundle::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../dive-pluscal/tests/fixtures/procedure/cases/Procedure_P_simple.tla"),
+    )?;
+    let file = temp_file("Procedure_P_simple.tla", &source);
     let text = file.to_str().ok_or("path")?;
     let before = std::fs::read(&file)?;
     for compat_tlc in [false, true] {
@@ -2054,10 +2060,10 @@ fn translate_compat_overwrites_like_primary_noop_and_default_requires_the_grant(
 -> Result<(), Box<dyn std::error::Error>> {
     let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../dive-pluscal/tests/fixtures/best-effort-checksum/Case.modified-body-input.tla");
-    let before = std::fs::read(&file)?;
-    let input = std::str::from_utf8(&before)?;
+    let input = &bundle::read_to_string(&file)?;
+    let before = input.as_bytes();
     let run_file = temp_file("Primary-modified-body", input).with_file_name("Case.tla");
-    std::fs::write(&run_file, &before)?;
+    std::fs::write(&run_file, before)?;
     let path = run_file.to_str().ok_or("path")?;
     for (flags, accepted) in [
         (vec![], false),
@@ -2085,7 +2091,7 @@ fn translate_compat_overwrites_like_primary_noop_and_default_requires_the_grant(
             assert_eq!(doc["editing"]["replace_modified"], false);
             assert!(doc.get("replacement").is_none());
         }
-        assert_eq!(std::fs::read(&file)?, before);
+        assert_eq!(bundle::read_to_string(&file)?, *input);
         assert_eq!(std::fs::read(&run_file)?, before);
     }
     Ok(())

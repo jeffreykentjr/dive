@@ -1,9 +1,0 @@
-{
-  "id": "macro_multiline_debug",
-  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0;\nmacro Set(v,a) begin v:=a; end macro;\nbegin L:Set(x,IF x=0\n                  THEN x+1\n                  ELSE x); B:skip; end algorithm *)\n====\n",
-  "debug": true,
-  "insert_labels": false,
-  "stage": "pre-generation WriteAST",
-  "primary_exit": 255,
-  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<(*3, 28*)[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n         defs   |-> <<  >>,\n         prcds  |-> <<>>,\n         body  |-> <<(*4, 22*)[label |-> \"L\",\n                               stmts |-> <<(*4, 22*)[type |-> \"assignment\",\n                                                     ass  |-> <<(*4, 22*)[lhs |-> (*0, 0*)[var |-> \"x\", sub |-> <<  >>],\n                                                                          rhs |-> << \"IF\", \"x\", \"=\", \"0\"\n, \"THEN\", \"x\", \"+\", \"1\"\n, \"ELSE\", \"x\" >>]>>]>>], \n                     (*7, 30*)[label |-> \"B\",\n                               stmts |-> <<(*7, 30*)[type |-> \"skip\"]>>]>>]\n==========================\n"
-}

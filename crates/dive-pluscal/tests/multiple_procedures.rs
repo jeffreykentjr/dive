@@ -1,4 +1,7 @@
 //! Shared procedure actions and individually owned process calls.
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{Code, FairnessOption, TranslationOptions, translate, translate_at};
 use std::path::Path;
 fn words(source: &str) -> Vec<String> {
@@ -25,7 +28,7 @@ fn retained(
         .join("tests/fixtures/multiple-procedure")
         .join(directory);
     let manifest: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(base.join("primary/manifest.json"))?)?;
+        serde_json::from_str(&bundle::read_to_string(base.join("primary/manifest.json"))?)?;
     let rows = manifest["rows"].as_array().ok_or("rows")?;
     assert_eq!(rows.len(), selected);
     let mut matched = 0;
@@ -33,7 +36,7 @@ fn retained(
     let mut raw_invalid = 0;
     for row in rows {
         let id = row["id"].as_str().ok_or("id")?;
-        let source = std::fs::read_to_string(
+        let source = bundle::read_to_string(
             base.join("cases")
                 .join(row["input"].as_str().ok_or("source")?),
         )?;
@@ -79,7 +82,7 @@ fn retained(
             }
             Ok(artifact) => {
                 assert_eq!(row["primary"]["status"], "translated", "{id}");
-                let primary = std::fs::read_to_string(
+                let primary = bundle::read_to_string(
                     base.join("primary")
                         .join(row["translated"]["path"].as_str().ok_or("artifact")?),
                 )?;

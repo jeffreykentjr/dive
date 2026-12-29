@@ -1,4 +1,7 @@
 //! Pinned semantic controls for former translation-admission limitations.
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{Code, TranslationOptions, translate, translate_at};
 use std::{fmt::Write, path::Path};
 
@@ -15,20 +18,21 @@ fn words(source: &str) -> Vec<String> {
 #[test]
 fn former_limits_follow_the_pinned_translator() -> Result<(), Box<dyn std::error::Error>> {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/port-controls");
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(base.join("fixtures/manifest.json"))?)?;
+    let manifest: serde_json::Value = serde_json::from_str(&bundle::read_to_string(
+        base.join("fixtures/manifest.json"),
+    )?)?;
     let rows = manifest["rows"].as_array().ok_or("rows")?;
     assert_eq!(rows.len(), 21);
     for row in rows {
         let id = row["id"].as_str().ok_or("id")?;
-        let source = std::fs::read_to_string(
+        let source = bundle::read_to_string(
             base.join("cases")
                 .join(row["input"].as_str().ok_or("input")?),
         )?;
         let start = source.find("--algorithm").ok_or("algorithm")?;
         let end = source.rfind("*)").ok_or("comment")?;
         let artifact = translate_at(&source, start..end, &TranslationOptions::default())?;
-        let primary = std::fs::read_to_string(
+        let primary = bundle::read_to_string(
             base.join("fixtures")
                 .join(row["translated"]["path"].as_str().ok_or("translation")?),
         )?;
@@ -174,7 +178,7 @@ fn generated_byte_budget_admits_its_exact_boundary() -> Result<(), Box<dyn std::
         "primary/C_unicode-junction.tla",
         "supplemental/P_process-lines.tla",
     ] {
-        let module = std::fs::read_to_string(base.join(relative))?;
+        let module = bundle::read_to_string(base.join(relative))?;
         let start = module
             .find("--fair")
             .or_else(|| module.find("--algorithm"))

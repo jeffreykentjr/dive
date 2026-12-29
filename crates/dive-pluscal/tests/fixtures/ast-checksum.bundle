@@ -1,0 +1,5015 @@
+PlusCal test fixtures, packed by scripts/pluscal_fixture_bundles.py
+=== 127 context-controls/C_context_algorithm-name.tla
+---- MODULE C_context_algorithm_name ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables A=0; {L:skip;}} *)
+====
+
+=== 228 context-controls/C_context_algorithm-name.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "A", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 138 context-controls/C_context_default-name.tla
+---- MODULE C_context_default_name ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables defaultInitValue; {L:skip;}} *)
+====
+
+=== 126 context-controls/C_context_done-label.tla
+---- MODULE C_context_done_label ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; {Done:skip;}} *)
+====
+
+=== 123 context-controls/C_context_missing-root.tla
+---- MODULE C_context_missing_root ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; {skip;}} *)
+====
+
+=== 232 context-controls/C_context_missing-root.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "Lbl_1",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 121 context-controls/C_context_pc-name.tla
+---- MODULE C_context_pc_name ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables pc=0; {L:skip;}} *)
+====
+
+=== 127 context-controls/C_context_variable-label.tla
+---- MODULE C_context_variable_label ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables L=0; {L:skip;}} *)
+====
+
+=== 137 context-controls/C_fair_context_algorithm-name.tla
+---- MODULE C_fair_context_algorithm_name ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables A=0; {L:skip;}} *)
+====
+
+=== 228 context-controls/C_fair_context_algorithm-name.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "A", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 148 context-controls/C_fair_context_default-name.tla
+---- MODULE C_fair_context_default_name ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables defaultInitValue; {L:skip;}} *)
+====
+
+=== 136 context-controls/C_fair_context_done-label.tla
+---- MODULE C_fair_context_done_label ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; {Done:skip;}} *)
+====
+
+=== 133 context-controls/C_fair_context_missing-root.tla
+---- MODULE C_fair_context_missing_root ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; {skip;}} *)
+====
+
+=== 232 context-controls/C_fair_context_missing-root.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "Lbl_1",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 131 context-controls/C_fair_context_pc-name.tla
+---- MODULE C_fair_context_pc_name ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables pc=0; {L:skip;}} *)
+====
+
+=== 137 context-controls/C_fair_context_variable-label.tla
+---- MODULE C_fair_context_variable_label ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables L=0; {L:skip;}} *)
+====
+
+=== 144 context-controls/P_context_algorithm-name.tla
+---- MODULE P_context_algorithm_name ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables A=0; begin L:skip; end algorithm; *)
+====
+
+=== 228 context-controls/P_context_algorithm-name.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "A", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 155 context-controls/P_context_default-name.tla
+---- MODULE P_context_default_name ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables defaultInitValue; begin L:skip; end algorithm; *)
+====
+
+=== 143 context-controls/P_context_done-label.tla
+---- MODULE P_context_done_label ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin Done:skip; end algorithm; *)
+====
+
+=== 140 context-controls/P_context_missing-root.tla
+---- MODULE P_context_missing_root ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin skip; end algorithm; *)
+====
+
+=== 232 context-controls/P_context_missing-root.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "Lbl_1",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 138 context-controls/P_context_pc-name.tla
+---- MODULE P_context_pc_name ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables pc=0; begin L:skip; end algorithm; *)
+====
+
+=== 144 context-controls/P_context_variable-label.tla
+---- MODULE P_context_variable_label ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables L=0; begin L:skip; end algorithm; *)
+====
+
+=== 154 context-controls/P_fair_context_algorithm-name.tla
+---- MODULE P_fair_context_algorithm_name ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables A=0; begin L:skip; end algorithm; *)
+====
+
+=== 228 context-controls/P_fair_context_algorithm-name.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "A", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 165 context-controls/P_fair_context_default-name.tla
+---- MODULE P_fair_context_default_name ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables defaultInitValue; begin L:skip; end algorithm; *)
+====
+
+=== 153 context-controls/P_fair_context_done-label.tla
+---- MODULE P_fair_context_done_label ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin Done:skip; end algorithm; *)
+====
+
+=== 150 context-controls/P_fair_context_missing-root.tla
+---- MODULE P_fair_context_missing_root ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin skip; end algorithm; *)
+====
+
+=== 232 context-controls/P_fair_context_missing-root.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "Lbl_1",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 148 context-controls/P_fair_context_pc-name.tla
+---- MODULE P_fair_context_pc_name ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables pc=0; begin L:skip; end algorithm; *)
+====
+
+=== 154 context-controls/P_fair_context_variable-label.tla
+---- MODULE P_fair_context_variable_label ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables L=0; begin L:skip; end algorithm; *)
+====
+
+=== 3545 context-controls/manifest.json
+{
+ "rows": [
+  {
+   "id": "C_context_variable-label",
+   "primary_translated": true,
+   "primary_crc": "776edd39",
+   "stages": {
+    "translated": {
+     "crc": "776edd39"
+    }
+   }
+  },
+  {
+   "id": "C_context_default-name",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "C_context_algorithm-name",
+   "primary_translated": true,
+   "primary_crc": "ef6d3321",
+   "stages": {
+    "translated": {
+     "crc": "ef6d3321"
+    }
+   }
+  },
+  {
+   "id": "C_context_pc-name",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "C_context_done-label",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "C_context_missing-root",
+   "primary_translated": true,
+   "primary_crc": "e0cfef38",
+   "stages": {
+    "translated": {
+     "crc": "e0cfef38"
+    }
+   }
+  },
+  {
+   "id": "C_fair_context_variable-label",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_context_default-name",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "C_fair_context_algorithm-name",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_context_pc-name",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "C_fair_context_done-label",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "C_fair_context_missing-root",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_context_variable-label",
+   "primary_translated": true,
+   "primary_crc": "776edd39",
+   "stages": {
+    "translated": {
+     "crc": "776edd39"
+    }
+   }
+  },
+  {
+   "id": "P_context_default-name",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "P_context_algorithm-name",
+   "primary_translated": true,
+   "primary_crc": "ef6d3321",
+   "stages": {
+    "translated": {
+     "crc": "ef6d3321"
+    }
+   }
+  },
+  {
+   "id": "P_context_pc-name",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "P_context_done-label",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "P_context_missing-root",
+   "primary_translated": true,
+   "primary_crc": "e0cfef38",
+   "stages": {
+    "translated": {
+     "crc": "e0cfef38"
+    }
+   }
+  },
+  {
+   "id": "P_fair_context_variable-label",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_context_default-name",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "P_fair_context_algorithm-name",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_context_pc-name",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "P_fair_context_done-label",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "P_fair_context_missing-root",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  }
+ ]
+}
+
+=== 168 control-shapes/C_fair_shape_either-three.tla
+---- MODULE C_fair_shape_either_three ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; { L: either {x:=1;} or {x:=2;} or {skip;} } } *)
+====
+
+=== 772 control-shapes/C_fair_shape_either-three.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "either", 
+                           ors  |-> << <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "1" >>]>>]>>, 
+                                       <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "2" >>]>>]>>, 
+                                       <<[type |-> "skip"]>> >>]>>]>>]
+=== 151 control-shapes/C_fair_shape_either.tla
+---- MODULE C_fair_shape_either ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; { L: either {x:=1;} or {x:=2;} } } *)
+====
+
+=== 709 control-shapes/C_fair_shape_either.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "either", 
+                           ors  |-> << <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "1" >>]>>]>>, 
+                                       <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "2" >>]>>]>> >>]>>]>>]
+=== 184 control-shapes/C_fair_shape_elsif.tla
+---- MODULE C_fair_shape_elsif ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; { L: if (x=0) { x:=1; } else { if (x=1) { x:=2; } else {skip;} } } } *)
+====
+
+=== 986 control-shapes/C_fair_shape_elsif.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type |-> "assignment",
+                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                   rhs |-> << "1" >>]>>]>>,
+                           else |-> <<[type    |-> "if", 
+                                       test    |-> << "x", "=", "1" >>,
+                                       then |-> <<[type |-> "assignment",
+                                                   ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                               rhs |-> << "2" >>]>>]>>,
+                                       else |-> <<[type |-> "skip"]>>]>>]>>]>>]
+=== 147 control-shapes/C_fair_shape_goto-done.tla
+---- MODULE C_fair_shape_goto_done ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; { L: x:=1; goto "Done"; } } *)
+====
+
+=== 435 control-shapes/C_fair_shape_goto-done.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>], 
+                          [type |-> "goto",  to |-> "Done"]>>]>>]
+=== 148 control-shapes/C_fair_shape_if-no-else.tla
+---- MODULE C_fair_shape_if_no_else ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; { L: if (x=0) { x:=1; } } } *)
+====
+
+=== 560 control-shapes/C_fair_shape_if-no-else.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type |-> "assignment",
+                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                   rhs |-> << "1" >>]>>]>>,
+                           else |-> <<>>]>>]>>]
+=== 155 control-shapes/C_fair_shape_if.tla
+---- MODULE C_fair_shape_if ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; { L: if (x=0) { x:=1; } else { skip; } } } *)
+====
+
+=== 577 control-shapes/C_fair_shape_if.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type |-> "assignment",
+                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                   rhs |-> << "1" >>]>>]>>,
+                           else |-> <<[type |-> "skip"]>>]>>]>>]
+=== 158 control-shapes/C_fair_shape_inner-label.tla
+---- MODULE C_fair_shape_inner_label ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; { L: if(x=0){B:x:=1;}else{skip;} } } *)
+====
+
+=== 174 control-shapes/C_fair_shape_nested-if.tla
+---- MODULE C_fair_shape_nested_if ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; { L: if(x=0){if(x=1){x:=2;}else{x:=1;}}else{skip;} } } *)
+====
+
+=== 1010 control-shapes/C_fair_shape_nested-if.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type    |-> "if", 
+                                       test    |-> << "x", "=", "1" >>,
+                                       then |-> <<[type |-> "assignment",
+                                                   ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                               rhs |-> << "2" >>]>>]>>,
+                                       else |-> <<[type |-> "assignment",
+                                                   ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                               rhs |-> << "1" >>]>>]>>]>>,
+                           else |-> <<[type |-> "skip"]>>]>>]>>]
+=== 160 control-shapes/C_fair_shape_nested-with.tla
+---- MODULE C_fair_shape_nested_with ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; { L: with(a=1){with(b=2){x:=a+b;}} } } *)
+====
+
+=== 893 control-shapes/C_fair_shape_nested-with.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "=",
+                           exp    |-> << "1" >>,
+                           do     |-> <<[type   |-> "with", 
+                                         var    |-> "b",
+                                         eqOrIn |-> "=",
+                                         exp    |-> << "2" >>,
+                                         do     |-> <<[type |-> "assignment",
+                                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                                   rhs |-> << "a", "+", "b" >>]>>]>>]>>]>>]>>]
+=== 160 control-shapes/C_fair_shape_while-mixed.tla
+---- MODULE C_fair_shape_while_mixed ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; { L: while (x<2) {x:=x+1; B:skip;} } } *)
+====
+
+=== 675 control-shapes/C_fair_shape_while-mixed.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "x", "<", "2" >>,
+                           labDo   |-> <<[label |-> "B",
+                                          stmts |-> <<[type |-> "skip"]>>]>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "x", "+", "1" >>]>>]>>]>>]>>]
+=== 152 control-shapes/C_fair_shape_while-true.tla
+---- MODULE C_fair_shape_while_true ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; { L: while (TRUE) {x:=x+1;} } } *)
+====
+
+=== 578 control-shapes/C_fair_shape_while-true.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "TRUE" >>,
+                           labDo   |-> <<>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "x", "+", "1" >>]>>]>>]>>]>>]
+=== 146 control-shapes/C_fair_shape_while.tla
+---- MODULE C_fair_shape_while ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; { L: while (x<2) {x:=x+1;} } } *)
+====
+
+=== 585 control-shapes/C_fair_shape_while.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "x", "<", "2" >>,
+                           labDo   |-> <<>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "x", "+", "1" >>]>>]>>]>>]>>]
+=== 157 control-shapes/C_fair_shape_with-member.tla
+---- MODULE C_fair_shape_with_member ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; { L: with (a \in {0,1}) {x:=a;} } } *)
+====
+
+=== 623 control-shapes/C_fair_shape_with-member.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "\\in",
+                           exp    |-> << "{", "0", ",", "1", "}" >>,
+                           do     |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "a" >>]>>]>>]>>]>>]
+=== 152 control-shapes/C_fair_shape_with-two.tla
+---- MODULE C_fair_shape_with_two ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; { L: with (a=1,b=2) {x:=a+b;} } } *)
+====
+
+=== 893 control-shapes/C_fair_shape_with-two.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "=",
+                           exp    |-> << "1" >>,
+                           do     |-> <<[type   |-> "with", 
+                                         var    |-> "b",
+                                         eqOrIn |-> "=",
+                                         exp    |-> << "2" >>,
+                                         do     |-> <<[type |-> "assignment",
+                                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                                   rhs |-> << "a", "+", "b" >>]>>]>>]>>]>>]>>]
+=== 142 control-shapes/C_fair_shape_with.tla
+---- MODULE C_fair_shape_with ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A {variables x=0; { L: with (a=1) {x:=a;} } } *)
+====
+
+=== 600 control-shapes/C_fair_shape_with.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "=",
+                           exp    |-> << "1" >>,
+                           do     |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "a" >>]>>]>>]>>]>>]
+=== 158 control-shapes/C_shape_either-three.tla
+---- MODULE C_shape_either_three ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: either {x:=1;} or {x:=2;} or {skip;} } } *)
+====
+
+=== 772 control-shapes/C_shape_either-three.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "either", 
+                           ors  |-> << <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "1" >>]>>]>>, 
+                                       <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "2" >>]>>]>>, 
+                                       <<[type |-> "skip"]>> >>]>>]>>]
+=== 141 control-shapes/C_shape_either.tla
+---- MODULE C_shape_either ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: either {x:=1;} or {x:=2;} } } *)
+====
+
+=== 709 control-shapes/C_shape_either.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "either", 
+                           ors  |-> << <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "1" >>]>>]>>, 
+                                       <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "2" >>]>>]>> >>]>>]>>]
+=== 174 control-shapes/C_shape_elsif.tla
+---- MODULE C_shape_elsif ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: if (x=0) { x:=1; } else { if (x=1) { x:=2; } else {skip;} } } } *)
+====
+
+=== 986 control-shapes/C_shape_elsif.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type |-> "assignment",
+                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                   rhs |-> << "1" >>]>>]>>,
+                           else |-> <<[type    |-> "if", 
+                                       test    |-> << "x", "=", "1" >>,
+                                       then |-> <<[type |-> "assignment",
+                                                   ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                               rhs |-> << "2" >>]>>]>>,
+                                       else |-> <<[type |-> "skip"]>>]>>]>>]>>]
+=== 137 control-shapes/C_shape_goto-done.tla
+---- MODULE C_shape_goto_done ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: x:=1; goto "Done"; } } *)
+====
+
+=== 435 control-shapes/C_shape_goto-done.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>], 
+                          [type |-> "goto",  to |-> "Done"]>>]>>]
+=== 138 control-shapes/C_shape_if-no-else.tla
+---- MODULE C_shape_if_no_else ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: if (x=0) { x:=1; } } } *)
+====
+
+=== 560 control-shapes/C_shape_if-no-else.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type |-> "assignment",
+                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                   rhs |-> << "1" >>]>>]>>,
+                           else |-> <<>>]>>]>>]
+=== 145 control-shapes/C_shape_if.tla
+---- MODULE C_shape_if ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: if (x=0) { x:=1; } else { skip; } } } *)
+====
+
+=== 577 control-shapes/C_shape_if.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type |-> "assignment",
+                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                   rhs |-> << "1" >>]>>]>>,
+                           else |-> <<[type |-> "skip"]>>]>>]>>]
+=== 148 control-shapes/C_shape_inner-label.tla
+---- MODULE C_shape_inner_label ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: if(x=0){B:x:=1;}else{skip;} } } *)
+====
+
+=== 164 control-shapes/C_shape_nested-if.tla
+---- MODULE C_shape_nested_if ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: if(x=0){if(x=1){x:=2;}else{x:=1;}}else{skip;} } } *)
+====
+
+=== 1010 control-shapes/C_shape_nested-if.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type    |-> "if", 
+                                       test    |-> << "x", "=", "1" >>,
+                                       then |-> <<[type |-> "assignment",
+                                                   ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                               rhs |-> << "2" >>]>>]>>,
+                                       else |-> <<[type |-> "assignment",
+                                                   ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                               rhs |-> << "1" >>]>>]>>]>>,
+                           else |-> <<[type |-> "skip"]>>]>>]>>]
+=== 150 control-shapes/C_shape_nested-with.tla
+---- MODULE C_shape_nested_with ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: with(a=1){with(b=2){x:=a+b;}} } } *)
+====
+
+=== 893 control-shapes/C_shape_nested-with.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "=",
+                           exp    |-> << "1" >>,
+                           do     |-> <<[type   |-> "with", 
+                                         var    |-> "b",
+                                         eqOrIn |-> "=",
+                                         exp    |-> << "2" >>,
+                                         do     |-> <<[type |-> "assignment",
+                                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                                   rhs |-> << "a", "+", "b" >>]>>]>>]>>]>>]>>]
+=== 150 control-shapes/C_shape_while-mixed.tla
+---- MODULE C_shape_while_mixed ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: while (x<2) {x:=x+1; B:skip;} } } *)
+====
+
+=== 675 control-shapes/C_shape_while-mixed.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "x", "<", "2" >>,
+                           labDo   |-> <<[label |-> "B",
+                                          stmts |-> <<[type |-> "skip"]>>]>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "x", "+", "1" >>]>>]>>]>>]>>]
+=== 142 control-shapes/C_shape_while-true.tla
+---- MODULE C_shape_while_true ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: while (TRUE) {x:=x+1;} } } *)
+====
+
+=== 578 control-shapes/C_shape_while-true.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "TRUE" >>,
+                           labDo   |-> <<>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "x", "+", "1" >>]>>]>>]>>]>>]
+=== 136 control-shapes/C_shape_while.tla
+---- MODULE C_shape_while ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: while (x<2) {x:=x+1;} } } *)
+====
+
+=== 585 control-shapes/C_shape_while.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "x", "<", "2" >>,
+                           labDo   |-> <<>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "x", "+", "1" >>]>>]>>]>>]>>]
+=== 147 control-shapes/C_shape_with-member.tla
+---- MODULE C_shape_with_member ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: with (a \in {0,1}) {x:=a;} } } *)
+====
+
+=== 623 control-shapes/C_shape_with-member.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "\\in",
+                           exp    |-> << "{", "0", ",", "1", "}" >>,
+                           do     |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "a" >>]>>]>>]>>]>>]
+=== 142 control-shapes/C_shape_with-two.tla
+---- MODULE C_shape_with_two ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: with (a=1,b=2) {x:=a+b;} } } *)
+====
+
+=== 893 control-shapes/C_shape_with-two.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "=",
+                           exp    |-> << "1" >>,
+                           do     |-> <<[type   |-> "with", 
+                                         var    |-> "b",
+                                         eqOrIn |-> "=",
+                                         exp    |-> << "2" >>,
+                                         do     |-> <<[type |-> "assignment",
+                                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                                   rhs |-> << "a", "+", "b" >>]>>]>>]>>]>>]>>]
+=== 132 control-shapes/C_shape_with.tla
+---- MODULE C_shape_with ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: with (a=1) {x:=a;} } } *)
+====
+
+=== 600 control-shapes/C_shape_with.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "=",
+                           exp    |-> << "1" >>,
+                           do     |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "a" >>]>>]>>]>>]>>]
+=== 188 control-shapes/P_fair_shape_either-three.tla
+---- MODULE P_fair_shape_either_three ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin L: either x:=1; or x:=2; or skip; end either; end algorithm; *)
+====
+
+=== 772 control-shapes/P_fair_shape_either-three.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "either", 
+                           ors  |-> << <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "1" >>]>>]>>, 
+                                       <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "2" >>]>>]>>, 
+                                       <<[type |-> "skip"]>> >>]>>]>>]
+=== 173 control-shapes/P_fair_shape_either.tla
+---- MODULE P_fair_shape_either ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin L: either x:=1; or x:=2; end either; end algorithm; *)
+====
+
+=== 709 control-shapes/P_fair_shape_either.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "either", 
+                           ors  |-> << <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "1" >>]>>]>>, 
+                                       <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "2" >>]>>]>> >>]>>]>>]
+=== 196 control-shapes/P_fair_shape_elsif.tla
+---- MODULE P_fair_shape_elsif ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin L: if x=0 then x:=1; elsif x=1 then x:=2; else skip; end if; end algorithm; *)
+====
+
+=== 986 control-shapes/P_fair_shape_elsif.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type |-> "assignment",
+                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                   rhs |-> << "1" >>]>>]>>,
+                           else |-> <<[type    |-> "if", 
+                                       test    |-> << "x", "=", "1" >>,
+                                       then |-> <<[type |-> "assignment",
+                                                   ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                               rhs |-> << "2" >>]>>]>>,
+                                       else |-> <<[type |-> "skip"]>>]>>]>>]>>]
+=== 161 control-shapes/P_fair_shape_goto-done.tla
+---- MODULE P_fair_shape_goto_done ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin L: x:=1; goto "Done"; end algorithm; *)
+====
+
+=== 435 control-shapes/P_fair_shape_goto-done.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>], 
+                          [type |-> "goto",  to |-> "Done"]>>]>>]
+=== 169 control-shapes/P_fair_shape_if-no-else.tla
+---- MODULE P_fair_shape_if_no_else ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin L: if x=0 then x:=1; end if; end algorithm; *)
+====
+
+=== 560 control-shapes/P_fair_shape_if-no-else.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type |-> "assignment",
+                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                   rhs |-> << "1" >>]>>]>>,
+                           else |-> <<>>]>>]>>]
+=== 172 control-shapes/P_fair_shape_if.tla
+---- MODULE P_fair_shape_if ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin L: if x=0 then x:=1; else skip; end if; end algorithm; *)
+====
+
+=== 577 control-shapes/P_fair_shape_if.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type |-> "assignment",
+                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                   rhs |-> << "1" >>]>>]>>,
+                           else |-> <<[type |-> "skip"]>>]>>]>>]
+=== 183 control-shapes/P_fair_shape_inner-label.tla
+---- MODULE P_fair_shape_inner_label ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin L: if x=0 then B:x:=1; else skip; end if; end algorithm; *)
+====
+
+=== 210 control-shapes/P_fair_shape_nested-if.tla
+---- MODULE P_fair_shape_nested_if ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin L: if x=0 then if x=1 then x:=2; else x:=1; end if; else skip; end if; end algorithm; *)
+====
+
+=== 1010 control-shapes/P_fair_shape_nested-if.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type    |-> "if", 
+                                       test    |-> << "x", "=", "1" >>,
+                                       then |-> <<[type |-> "assignment",
+                                                   ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                               rhs |-> << "2" >>]>>]>>,
+                                       else |-> <<[type |-> "assignment",
+                                                   ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                               rhs |-> << "1" >>]>>]>>]>>,
+                           else |-> <<[type |-> "skip"]>>]>>]>>]
+=== 196 control-shapes/P_fair_shape_nested-with.tla
+---- MODULE P_fair_shape_nested_with ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin L: with a=1 do with b=2 do x:=a+b; end with; end with; end algorithm; *)
+====
+
+=== 893 control-shapes/P_fair_shape_nested-with.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "=",
+                           exp    |-> << "1" >>,
+                           do     |-> <<[type   |-> "with", 
+                                         var    |-> "b",
+                                         eqOrIn |-> "=",
+                                         exp    |-> << "2" >>,
+                                         do     |-> <<[type |-> "assignment",
+                                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                                   rhs |-> << "a", "+", "b" >>]>>]>>]>>]>>]>>]
+=== 185 control-shapes/P_fair_shape_while-mixed.tla
+---- MODULE P_fair_shape_while_mixed ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin L: while x<2 do x:=x+1; B: skip; end while; end algorithm; *)
+====
+
+=== 675 control-shapes/P_fair_shape_while-mixed.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "x", "<", "2" >>,
+                           labDo   |-> <<[label |-> "B",
+                                          stmts |-> <<[type |-> "skip"]>>]>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "x", "+", "1" >>]>>]>>]>>]>>]
+=== 176 control-shapes/P_fair_shape_while-true.tla
+---- MODULE P_fair_shape_while_true ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin L: while TRUE do x:=x+1; end while; end algorithm; *)
+====
+
+=== 578 control-shapes/P_fair_shape_while-true.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "TRUE" >>,
+                           labDo   |-> <<>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "x", "+", "1" >>]>>]>>]>>]>>]
+=== 170 control-shapes/P_fair_shape_while.tla
+---- MODULE P_fair_shape_while ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin L: while x<2 do x:=x+1; end while; end algorithm; *)
+====
+
+=== 585 control-shapes/P_fair_shape_while.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "x", "<", "2" >>,
+                           labDo   |-> <<>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "x", "+", "1" >>]>>]>>]>>]>>]
+=== 180 control-shapes/P_fair_shape_with-member.tla
+---- MODULE P_fair_shape_with_member ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin L: with a \in {0,1} do x:=a; end with; end algorithm; *)
+====
+
+=== 623 control-shapes/P_fair_shape_with-member.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "\\in",
+                           exp    |-> << "{", "0", ",", "1", "}" >>,
+                           do     |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "a" >>]>>]>>]>>]>>]
+=== 175 control-shapes/P_fair_shape_with-two.tla
+---- MODULE P_fair_shape_with_two ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin L: with a=1,b=2 do x:=a+b; end with; end algorithm; *)
+====
+
+=== 893 control-shapes/P_fair_shape_with-two.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "=",
+                           exp    |-> << "1" >>,
+                           do     |-> <<[type   |-> "with", 
+                                         var    |-> "b",
+                                         eqOrIn |-> "=",
+                                         exp    |-> << "2" >>,
+                                         do     |-> <<[type |-> "assignment",
+                                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                                   rhs |-> << "a", "+", "b" >>]>>]>>]>>]>>]>>]
+=== 165 control-shapes/P_fair_shape_with.tla
+---- MODULE P_fair_shape_with ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; begin L: with a=1 do x:=a; end with; end algorithm; *)
+====
+
+=== 600 control-shapes/P_fair_shape_with.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "=",
+                           exp    |-> << "1" >>,
+                           do     |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "a" >>]>>]>>]>>]>>]
+=== 178 control-shapes/P_shape_either-three.tla
+---- MODULE P_shape_either_three ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: either x:=1; or x:=2; or skip; end either; end algorithm; *)
+====
+
+=== 772 control-shapes/P_shape_either-three.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "either", 
+                           ors  |-> << <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "1" >>]>>]>>, 
+                                       <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "2" >>]>>]>>, 
+                                       <<[type |-> "skip"]>> >>]>>]>>]
+=== 163 control-shapes/P_shape_either.tla
+---- MODULE P_shape_either ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: either x:=1; or x:=2; end either; end algorithm; *)
+====
+
+=== 709 control-shapes/P_shape_either.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "either", 
+                           ors  |-> << <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "1" >>]>>]>>, 
+                                       <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "2" >>]>>]>> >>]>>]>>]
+=== 186 control-shapes/P_shape_elsif.tla
+---- MODULE P_shape_elsif ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: if x=0 then x:=1; elsif x=1 then x:=2; else skip; end if; end algorithm; *)
+====
+
+=== 986 control-shapes/P_shape_elsif.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type |-> "assignment",
+                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                   rhs |-> << "1" >>]>>]>>,
+                           else |-> <<[type    |-> "if", 
+                                       test    |-> << "x", "=", "1" >>,
+                                       then |-> <<[type |-> "assignment",
+                                                   ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                               rhs |-> << "2" >>]>>]>>,
+                                       else |-> <<[type |-> "skip"]>>]>>]>>]>>]
+=== 151 control-shapes/P_shape_goto-done.tla
+---- MODULE P_shape_goto_done ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: x:=1; goto "Done"; end algorithm; *)
+====
+
+=== 435 control-shapes/P_shape_goto-done.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>], 
+                          [type |-> "goto",  to |-> "Done"]>>]>>]
+=== 159 control-shapes/P_shape_if-no-else.tla
+---- MODULE P_shape_if_no_else ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: if x=0 then x:=1; end if; end algorithm; *)
+====
+
+=== 560 control-shapes/P_shape_if-no-else.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type |-> "assignment",
+                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                   rhs |-> << "1" >>]>>]>>,
+                           else |-> <<>>]>>]>>]
+=== 162 control-shapes/P_shape_if.tla
+---- MODULE P_shape_if ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: if x=0 then x:=1; else skip; end if; end algorithm; *)
+====
+
+=== 577 control-shapes/P_shape_if.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type |-> "assignment",
+                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                   rhs |-> << "1" >>]>>]>>,
+                           else |-> <<[type |-> "skip"]>>]>>]>>]
+=== 173 control-shapes/P_shape_inner-label.tla
+---- MODULE P_shape_inner_label ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: if x=0 then B:x:=1; else skip; end if; end algorithm; *)
+====
+
+=== 200 control-shapes/P_shape_nested-if.tla
+---- MODULE P_shape_nested_if ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: if x=0 then if x=1 then x:=2; else x:=1; end if; else skip; end if; end algorithm; *)
+====
+
+=== 1010 control-shapes/P_shape_nested-if.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type    |-> "if", 
+                                       test    |-> << "x", "=", "1" >>,
+                                       then |-> <<[type |-> "assignment",
+                                                   ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                               rhs |-> << "2" >>]>>]>>,
+                                       else |-> <<[type |-> "assignment",
+                                                   ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                               rhs |-> << "1" >>]>>]>>]>>,
+                           else |-> <<[type |-> "skip"]>>]>>]>>]
+=== 186 control-shapes/P_shape_nested-with.tla
+---- MODULE P_shape_nested_with ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: with a=1 do with b=2 do x:=a+b; end with; end with; end algorithm; *)
+====
+
+=== 893 control-shapes/P_shape_nested-with.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "=",
+                           exp    |-> << "1" >>,
+                           do     |-> <<[type   |-> "with", 
+                                         var    |-> "b",
+                                         eqOrIn |-> "=",
+                                         exp    |-> << "2" >>,
+                                         do     |-> <<[type |-> "assignment",
+                                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                                   rhs |-> << "a", "+", "b" >>]>>]>>]>>]>>]>>]
+=== 175 control-shapes/P_shape_while-mixed.tla
+---- MODULE P_shape_while_mixed ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: while x<2 do x:=x+1; B: skip; end while; end algorithm; *)
+====
+
+=== 675 control-shapes/P_shape_while-mixed.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "x", "<", "2" >>,
+                           labDo   |-> <<[label |-> "B",
+                                          stmts |-> <<[type |-> "skip"]>>]>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "x", "+", "1" >>]>>]>>]>>]>>]
+=== 166 control-shapes/P_shape_while-true.tla
+---- MODULE P_shape_while_true ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: while TRUE do x:=x+1; end while; end algorithm; *)
+====
+
+=== 578 control-shapes/P_shape_while-true.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "TRUE" >>,
+                           labDo   |-> <<>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "x", "+", "1" >>]>>]>>]>>]>>]
+=== 160 control-shapes/P_shape_while.tla
+---- MODULE P_shape_while ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: while x<2 do x:=x+1; end while; end algorithm; *)
+====
+
+=== 585 control-shapes/P_shape_while.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "x", "<", "2" >>,
+                           labDo   |-> <<>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "x", "+", "1" >>]>>]>>]>>]>>]
+=== 170 control-shapes/P_shape_with-member.tla
+---- MODULE P_shape_with_member ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: with a \in {0,1} do x:=a; end with; end algorithm; *)
+====
+
+=== 623 control-shapes/P_shape_with-member.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "\\in",
+                           exp    |-> << "{", "0", ",", "1", "}" >>,
+                           do     |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "a" >>]>>]>>]>>]>>]
+=== 165 control-shapes/P_shape_with-two.tla
+---- MODULE P_shape_with_two ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: with a=1,b=2 do x:=a+b; end with; end algorithm; *)
+====
+
+=== 893 control-shapes/P_shape_with-two.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "=",
+                           exp    |-> << "1" >>,
+                           do     |-> <<[type   |-> "with", 
+                                         var    |-> "b",
+                                         eqOrIn |-> "=",
+                                         exp    |-> << "2" >>,
+                                         do     |-> <<[type |-> "assignment",
+                                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                                   rhs |-> << "a", "+", "b" >>]>>]>>]>>]>>]>>]
+=== 155 control-shapes/P_shape_with.tla
+---- MODULE P_shape_with ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: with a=1 do x:=a; end with; end algorithm; *)
+====
+
+=== 600 control-shapes/P_shape_with.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "=",
+                           exp    |-> << "1" >>,
+                           do     |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "a" >>]>>]>>]>>]>>]
+=== 10259 control-shapes/manifest.json
+{
+ "rows": [
+  {
+   "id": "C_shape_if",
+   "primary_translated": true,
+   "primary_crc": "cf9a30e6",
+   "stages": {
+    "translated": {
+     "crc": "cf9a30e6"
+    }
+   }
+  },
+  {
+   "id": "C_shape_if-no-else",
+   "primary_translated": true,
+   "primary_crc": "5c5ff3aa",
+   "stages": {
+    "translated": {
+     "crc": "5c5ff3aa"
+    }
+   }
+  },
+  {
+   "id": "C_shape_elsif",
+   "primary_translated": true,
+   "primary_crc": "ec16a3e4",
+   "stages": {
+    "translated": {
+     "crc": "ec16a3e4"
+    }
+   }
+  },
+  {
+   "id": "C_shape_either",
+   "primary_translated": true,
+   "primary_crc": "e7c15ecc",
+   "stages": {
+    "translated": {
+     "crc": "e7c15ecc"
+    }
+   }
+  },
+  {
+   "id": "C_shape_either-three",
+   "primary_translated": true,
+   "primary_crc": "6ba02066",
+   "stages": {
+    "translated": {
+     "crc": "6ba02066"
+    }
+   }
+  },
+  {
+   "id": "C_shape_with",
+   "primary_translated": true,
+   "primary_crc": "ceb20d5c",
+   "stages": {
+    "translated": {
+     "crc": "ceb20d5c"
+    }
+   }
+  },
+  {
+   "id": "C_shape_with-member",
+   "primary_translated": true,
+   "primary_crc": "f6a8437",
+   "stages": {
+    "translated": {
+     "crc": "f6a8437"
+    }
+   }
+  },
+  {
+   "id": "C_shape_with-two",
+   "primary_translated": true,
+   "primary_crc": "e2bc84a9",
+   "stages": {
+    "translated": {
+     "crc": "e2bc84a9"
+    }
+   }
+  },
+  {
+   "id": "C_shape_while",
+   "primary_translated": true,
+   "primary_crc": "29bf749a",
+   "stages": {
+    "translated": {
+     "crc": "29bf749a"
+    }
+   }
+  },
+  {
+   "id": "C_shape_while-mixed",
+   "primary_translated": true,
+   "primary_crc": "7f1c2782",
+   "stages": {
+    "translated": {
+     "crc": "7f1c2782"
+    }
+   }
+  },
+  {
+   "id": "C_shape_while-true",
+   "primary_translated": true,
+   "primary_crc": "4e3c0790",
+   "stages": {
+    "translated": {
+     "crc": "4e3c0790"
+    }
+   }
+  },
+  {
+   "id": "C_shape_nested-if",
+   "primary_translated": true,
+   "primary_crc": "9964651d",
+   "stages": {
+    "translated": {
+     "crc": "9964651d"
+    }
+   }
+  },
+  {
+   "id": "C_shape_nested-with",
+   "primary_translated": true,
+   "primary_crc": "e2bc84a9",
+   "stages": {
+    "translated": {
+     "crc": "e2bc84a9"
+    }
+   }
+  },
+  {
+   "id": "C_shape_inner-label",
+   "primary_translated": true,
+   "primary_crc": "93b01db0",
+   "stages": {
+    "translated": {
+     "crc": "93b01db0"
+    }
+   }
+  },
+  {
+   "id": "C_shape_goto-done",
+   "primary_translated": true,
+   "primary_crc": "39e59272",
+   "stages": {
+    "translated": {
+     "crc": "39e59272"
+    }
+   }
+  },
+  {
+   "id": "C_fair_shape_if",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_shape_if-no-else",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_shape_elsif",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_shape_either",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_shape_either-three",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_shape_with",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_shape_with-member",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_shape_with-two",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_shape_while",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_shape_while-mixed",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_shape_while-true",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_shape_nested-if",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_shape_nested-with",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_shape_inner-label",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_shape_goto-done",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_shape_if",
+   "primary_translated": true,
+   "primary_crc": "cf9a30e6",
+   "stages": {
+    "translated": {
+     "crc": "cf9a30e6"
+    }
+   }
+  },
+  {
+   "id": "P_shape_if-no-else",
+   "primary_translated": true,
+   "primary_crc": "5c5ff3aa",
+   "stages": {
+    "translated": {
+     "crc": "5c5ff3aa"
+    }
+   }
+  },
+  {
+   "id": "P_shape_elsif",
+   "primary_translated": true,
+   "primary_crc": "ec16a3e4",
+   "stages": {
+    "translated": {
+     "crc": "ec16a3e4"
+    }
+   }
+  },
+  {
+   "id": "P_shape_either",
+   "primary_translated": true,
+   "primary_crc": "e7c15ecc",
+   "stages": {
+    "translated": {
+     "crc": "e7c15ecc"
+    }
+   }
+  },
+  {
+   "id": "P_shape_either-three",
+   "primary_translated": true,
+   "primary_crc": "6ba02066",
+   "stages": {
+    "translated": {
+     "crc": "6ba02066"
+    }
+   }
+  },
+  {
+   "id": "P_shape_with",
+   "primary_translated": true,
+   "primary_crc": "ceb20d5c",
+   "stages": {
+    "translated": {
+     "crc": "ceb20d5c"
+    }
+   }
+  },
+  {
+   "id": "P_shape_with-member",
+   "primary_translated": true,
+   "primary_crc": "f6a8437",
+   "stages": {
+    "translated": {
+     "crc": "f6a8437"
+    }
+   }
+  },
+  {
+   "id": "P_shape_with-two",
+   "primary_translated": true,
+   "primary_crc": "e2bc84a9",
+   "stages": {
+    "translated": {
+     "crc": "e2bc84a9"
+    }
+   }
+  },
+  {
+   "id": "P_shape_while",
+   "primary_translated": true,
+   "primary_crc": "29bf749a",
+   "stages": {
+    "translated": {
+     "crc": "29bf749a"
+    }
+   }
+  },
+  {
+   "id": "P_shape_while-mixed",
+   "primary_translated": true,
+   "primary_crc": "7f1c2782",
+   "stages": {
+    "translated": {
+     "crc": "7f1c2782"
+    }
+   }
+  },
+  {
+   "id": "P_shape_while-true",
+   "primary_translated": true,
+   "primary_crc": "4e3c0790",
+   "stages": {
+    "translated": {
+     "crc": "4e3c0790"
+    }
+   }
+  },
+  {
+   "id": "P_shape_nested-if",
+   "primary_translated": true,
+   "primary_crc": "9964651d",
+   "stages": {
+    "translated": {
+     "crc": "9964651d"
+    }
+   }
+  },
+  {
+   "id": "P_shape_nested-with",
+   "primary_translated": true,
+   "primary_crc": "e2bc84a9",
+   "stages": {
+    "translated": {
+     "crc": "e2bc84a9"
+    }
+   }
+  },
+  {
+   "id": "P_shape_inner-label",
+   "primary_translated": true,
+   "primary_crc": "93b01db0",
+   "stages": {
+    "translated": {
+     "crc": "93b01db0"
+    }
+   }
+  },
+  {
+   "id": "P_shape_goto-done",
+   "primary_translated": true,
+   "primary_crc": "39e59272",
+   "stages": {
+    "translated": {
+     "crc": "39e59272"
+    }
+   }
+  },
+  {
+   "id": "P_fair_shape_if",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_shape_if-no-else",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_shape_elsif",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_shape_either",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_shape_either-three",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_shape_with",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_shape_with-member",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_shape_with-two",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_shape_while",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_shape_while-mixed",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_shape_while-true",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_shape_nested-if",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_shape_nested-with",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_shape_inner-label",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_shape_goto-done",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  }
+ ]
+}
+
+=== 152 expression-controls/C_expression_case.tla
+---- MODULE C_expression_case ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: x:= CASE TRUE -> 1 [] OTHER -> 0; } } *)
+====
+
+=== 653 expression-controls/C_expression_case.translated.tla
+---- MODULE C_expression_case ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A {variables x=0; { L: x:= CASE TRUE -> 1 [] OTHER -> 0; } } *)
+\* BEGIN TRANSLATION (chksum(pcal) = "6114eded" /\ chksum(tla) = "5e3deb5a")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = (CASE TRUE -> 1 [] OTHER -> 0)
+     /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 166 expression-controls/P_expression_case.tla
+---- MODULE P_expression_case ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: x:= CASE TRUE -> 1 [] OTHER -> 0; end algorithm; *)
+====
+
+=== 667 expression-controls/P_expression_case.translated.tla
+---- MODULE P_expression_case ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L: x:= CASE TRUE -> 1 [] OTHER -> 0; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "6114eded" /\ chksum(tla) = "5e3deb5a")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = (CASE TRUE -> 1 [] OTHER -> 0)
+     /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 128 primary/C_assert.tla
+---- MODULE C_assert ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=0; { L: assert x=0; x:=1; } } *)
+====
+
+=== 478 primary/C_assert.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assert", 
+                           exp |-> << "x", "=", "0" >>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 120 primary/C_assign.tla
+---- MODULE C_assign ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=0; { L: x := x+1; } } *)
+====
+
+=== 383 primary/C_assign.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "x", "+", "1" >>]>>]>>]>>]
+=== 126 primary/C_await.tla
+---- MODULE C_await ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=0; { L: await x=0; x:=1; } } *)
+====
+
+=== 476 primary/C_await.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "when", 
+                           exp |-> << "x", "=", "0" >>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 132 primary/C_backslash.tla
+---- MODULE C_backslash ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x={0}; { L: x := x \cup {1}; } } *)
+====
+
+=== 407 primary/C_backslash.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "{", "0", "}" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "x", "\\cup", "{", "1", "}" >>]>>]>>]>>]
+=== 115 primary/C_default.tla
+---- MODULE C_default ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x; { L: x:=1; } } *)
+====
+
+=== 388 primary/C_default.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "defaultInitValue" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 138 primary/C_fair_assert.tla
+---- MODULE C_fair_assert ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x=0; { L: assert x=0; x:=1; } } *)
+====
+
+=== 478 primary/C_fair_assert.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assert", 
+                           exp |-> << "x", "=", "0" >>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 130 primary/C_fair_assign.tla
+---- MODULE C_fair_assign ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x=0; { L: x := x+1; } } *)
+====
+
+=== 383 primary/C_fair_assign.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "x", "+", "1" >>]>>]>>]>>]
+=== 136 primary/C_fair_await.tla
+---- MODULE C_fair_await ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x=0; { L: await x=0; x:=1; } } *)
+====
+
+=== 476 primary/C_fair_await.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "when", 
+                           exp |-> << "x", "=", "0" >>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 142 primary/C_fair_backslash.tla
+---- MODULE C_fair_backslash ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x={0}; { L: x := x \cup {1}; } } *)
+====
+
+=== 407 primary/C_fair_backslash.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "{", "0", "}" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "x", "\\cup", "{", "1", "}" >>]>>]>>]>>]
+=== 125 primary/C_fair_default.tla
+---- MODULE C_fair_default ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x; { L: x:=1; } } *)
+====
+
+=== 388 primary/C_fair_default.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "defaultInitValue" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 132 primary/C_fair_goto.tla
+---- MODULE C_fair_goto ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x=0; { L: x:=1; goto L; } } *)
+====
+
+=== 432 primary/C_fair_goto.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>], 
+                          [type |-> "goto",  to |-> "L"]>>]>>]
+=== 125 primary/C_fair_implicit.tla
+---- MODULE C_fair_implicit ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x=0; { x:=1; } } *)
+====
+
+=== 377 primary/C_fair_implicit.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "Lbl_1",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 144 primary/C_fair_junction.tla
+---- MODULE C_fair_junction ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x=0; { L: await /\ TRUE /\ x=0; } } *)
+====
+
+=== 321 primary/C_fair_junction.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "when", 
+                           exp |-> << "(col0) /\\", "TRUE", "(col8) /\\", "x", "=", "0" >>]>>]>>]
+=== 135 primary/C_fair_label-modifier.tla
+---- MODULE C_fair_label_modifier ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x=0; { L:+ x:=1; } } *)
+====
+
+=== 373 primary/C_fair_label-modifier.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 134 primary/C_fair_member.tla
+---- MODULE C_fair_member ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x \in {0,1}; { L: x:=1; } } *)
+====
+
+=== 396 primary/C_fair_member.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "\\in", val |-> << "{", "0", ",", "1", "}" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 138 primary/C_fair_multiline.tla
+---- MODULE C_fair_multiline ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x=0; { L: x := (1 +
+ 2); } } *)
+====
+
+=== 394 primary/C_fair_multiline.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "(", "1", "+"
+, "2", ")" >>]>>]>>]>>]
+=== 140 primary/C_fair_parallel.tla
+---- MODULE C_fair_parallel ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x=0,y=1; { L: x:=y || y:=x; } } *)
+====
+
+=== 576 primary/C_fair_parallel.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "1" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "y" >>], 
+                                      [lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "x" >>]>>]>>]>>]
+=== 134 primary/C_fair_print.tla
+---- MODULE C_fair_print ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x=0; { L: print x; x:=1; } } *)
+====
+
+=== 467 primary/C_fair_print.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "print", 
+                           exp |-> << "x" >>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 137 primary/C_fair_selector.tla
+---- MODULE C_fair_selector ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x=<<0,1>>; { L: x[1]:=1; } } *)
+====
+
+=== 124 primary/C_fair_skip.tla
+---- MODULE C_fair_skip ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x=0; { L: skip; } } *)
+====
+
+=== 228 primary/C_fair_skip.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 130 primary/C_fair_string.tla
+---- MODULE C_fair_string ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x="a"; { L: x:="b"; } } *)
+====
+
+=== 397 primary/C_fair_string.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "\"", "a", "\"" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "\"", "b", "\"" >>]>>]>>]>>]
+=== 139 primary/C_fair_two-labels.tla
+---- MODULE C_fair_two_labels ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x=0; { L: x:=1; E: skip; } } *)
+====
+
+=== 451 primary/C_fair_two-labels.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 129 primary/C_fair_undefined.tla
+---- MODULE C_fair_undefined ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A { variables x=0; { L: x:=q; } } *)
+====
+
+=== 373 primary/C_fair_undefined.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "q" >>]>>]>>]>>]
+=== 122 primary/C_goto.tla
+---- MODULE C_goto ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=0; { L: x:=1; goto L; } } *)
+====
+
+=== 432 primary/C_goto.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>], 
+                          [type |-> "goto",  to |-> "L"]>>]>>]
+=== 115 primary/C_implicit.tla
+---- MODULE C_implicit ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=0; { x:=1; } } *)
+====
+
+=== 377 primary/C_implicit.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "Lbl_1",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 134 primary/C_junction.tla
+---- MODULE C_junction ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=0; { L: await /\ TRUE /\ x=0; } } *)
+====
+
+=== 321 primary/C_junction.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "when", 
+                           exp |-> << "(col0) /\\", "TRUE", "(col8) /\\", "x", "=", "0" >>]>>]>>]
+=== 125 primary/C_label-modifier.tla
+---- MODULE C_label_modifier ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=0; { L:+ x:=1; } } *)
+====
+
+=== 373 primary/C_label-modifier.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 124 primary/C_member.tla
+---- MODULE C_member ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x \in {0,1}; { L: x:=1; } } *)
+====
+
+=== 396 primary/C_member.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "\\in", val |-> << "{", "0", ",", "1", "}" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 128 primary/C_multiline.tla
+---- MODULE C_multiline ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=0; { L: x := (1 +
+ 2); } } *)
+====
+
+=== 394 primary/C_multiline.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "(", "1", "+"
+, "2", ")" >>]>>]>>]>>]
+=== 130 primary/C_parallel.tla
+---- MODULE C_parallel ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=0,y=1; { L: x:=y || y:=x; } } *)
+====
+
+=== 576 primary/C_parallel.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "1" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "y" >>], 
+                                      [lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "x" >>]>>]>>]>>]
+=== 124 primary/C_print.tla
+---- MODULE C_print ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=0; { L: print x; x:=1; } } *)
+====
+
+=== 467 primary/C_print.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "print", 
+                           exp |-> << "x" >>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 127 primary/C_selector.tla
+---- MODULE C_selector ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=<<0,1>>; { L: x[1]:=1; } } *)
+====
+
+=== 114 primary/C_skip.tla
+---- MODULE C_skip ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=0; { L: skip; } } *)
+====
+
+=== 228 primary/C_skip.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 120 primary/C_string.tla
+---- MODULE C_string ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x="a"; { L: x:="b"; } } *)
+====
+
+=== 397 primary/C_string.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "\"", "a", "\"" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "\"", "b", "\"" >>]>>]>>]>>]
+=== 129 primary/C_two-labels.tla
+---- MODULE C_two_labels ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=0; { L: x:=1; E: skip; } } *)
+====
+
+=== 451 primary/C_two-labels.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 119 primary/C_undefined.tla
+---- MODULE C_undefined ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=0; { L: x:=q; } } *)
+====
+
+=== 373 primary/C_undefined.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "q" >>]>>]>>]>>]
+=== 141 primary/P_assert.tla
+---- MODULE P_assert ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin L: assert x=0; x:=1; end algorithm; *)
+====
+
+=== 478 primary/P_assert.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assert", 
+                           exp |-> << "x", "=", "0" >>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 133 primary/P_assign.tla
+---- MODULE P_assign ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin L: x := x+1; end algorithm; *)
+====
+
+=== 383 primary/P_assign.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "x", "+", "1" >>]>>]>>]>>]
+=== 139 primary/P_await.tla
+---- MODULE P_await ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin L: await x=0; x:=1; end algorithm; *)
+====
+
+=== 476 primary/P_await.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "when", 
+                           exp |-> << "x", "=", "0" >>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 145 primary/P_backslash.tla
+---- MODULE P_backslash ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x={0};
+begin L: x := x \cup {1}; end algorithm; *)
+====
+
+=== 407 primary/P_backslash.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "{", "0", "}" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "x", "\\cup", "{", "1", "}" >>]>>]>>]>>]
+=== 128 primary/P_default.tla
+---- MODULE P_default ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x;
+begin L: x:=1; end algorithm; *)
+====
+
+=== 388 primary/P_default.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "defaultInitValue" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 152 primary/P_define.tla
+---- MODULE P_define ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; define Z==1 end define;
+begin L:x:=Z; end algorithm; *)
+====
+
+=== 387 primary/P_define.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "Z", "==", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "Z" >>]>>]>>]>>]
+=== 157 primary/P_either.tla
+---- MODULE P_either ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin L: either x:=1; or x:=2; end either; end algorithm; *)
+====
+
+=== 709 primary/P_either.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "either", 
+                           ors  |-> << <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "1" >>]>>]>>, 
+                                       <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "2" >>]>>]>> >>]>>]>>]
+=== 151 primary/P_fair_assert.tla
+---- MODULE P_fair_assert ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin L: assert x=0; x:=1; end algorithm; *)
+====
+
+=== 478 primary/P_fair_assert.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assert", 
+                           exp |-> << "x", "=", "0" >>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 143 primary/P_fair_assign.tla
+---- MODULE P_fair_assign ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin L: x := x+1; end algorithm; *)
+====
+
+=== 383 primary/P_fair_assign.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "x", "+", "1" >>]>>]>>]>>]
+=== 149 primary/P_fair_await.tla
+---- MODULE P_fair_await ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin L: await x=0; x:=1; end algorithm; *)
+====
+
+=== 476 primary/P_fair_await.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "when", 
+                           exp |-> << "x", "=", "0" >>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 155 primary/P_fair_backslash.tla
+---- MODULE P_fair_backslash ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x={0};
+begin L: x := x \cup {1}; end algorithm; *)
+====
+
+=== 407 primary/P_fair_backslash.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "{", "0", "}" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "x", "\\cup", "{", "1", "}" >>]>>]>>]>>]
+=== 138 primary/P_fair_default.tla
+---- MODULE P_fair_default ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x;
+begin L: x:=1; end algorithm; *)
+====
+
+=== 388 primary/P_fair_default.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "defaultInitValue" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 162 primary/P_fair_define.tla
+---- MODULE P_fair_define ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0; define Z==1 end define;
+begin L:x:=Z; end algorithm; *)
+====
+
+=== 387 primary/P_fair_define.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> << "Z", "==", "1" >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "Z" >>]>>]>>]>>]
+=== 167 primary/P_fair_either.tla
+---- MODULE P_fair_either ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin L: either x:=1; or x:=2; end either; end algorithm; *)
+====
+
+=== 709 primary/P_fair_either.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "either", 
+                           ors  |-> << <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "1" >>]>>]>>, 
+                                       <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "2" >>]>>]>> >>]>>]>>]
+=== 145 primary/P_fair_goto.tla
+---- MODULE P_fair_goto ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin L: x:=1; goto L; end algorithm; *)
+====
+
+=== 432 primary/P_fair_goto.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>], 
+                          [type |-> "goto",  to |-> "L"]>>]>>]
+=== 166 primary/P_fair_if.tla
+---- MODULE P_fair_if ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin L: if x=0 then x:=1; else skip; end if; end algorithm; *)
+====
+
+=== 577 primary/P_fair_if.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type |-> "assignment",
+                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                   rhs |-> << "1" >>]>>]>>,
+                           else |-> <<[type |-> "skip"]>>]>>]>>]
+=== 138 primary/P_fair_implicit.tla
+---- MODULE P_fair_implicit ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin x:=1; end algorithm; *)
+====
+
+=== 377 primary/P_fair_implicit.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "Lbl_1",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 172 primary/P_fair_inner-label.tla
+---- MODULE P_fair_inner_label ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin L: while x<2 do B:x:=x+1; end while; end algorithm; *)
+====
+
+=== 684 primary/P_fair_inner-label.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "x", "<", "2" >>,
+                           labDo   |-> <<[label |-> "B",
+                                          stmts |-> <<[type |-> "assignment",
+                                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                                   rhs |-> << "x", "+", "1" >>]>>]>>]>>,
+                           unlabDo |-> <<>>]>>]>>]
+=== 157 primary/P_fair_junction.tla
+---- MODULE P_fair_junction ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin L: await /\ TRUE /\ x=0; end algorithm; *)
+====
+
+=== 321 primary/P_fair_junction.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "when", 
+                           exp |-> << "(col0) /\\", "TRUE", "(col8) /\\", "x", "=", "0" >>]>>]>>]
+=== 148 primary/P_fair_label-modifier.tla
+---- MODULE P_fair_label_modifier ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin L:+ x:=1; end algorithm; *)
+====
+
+=== 373 primary/P_fair_label-modifier.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 147 primary/P_fair_member.tla
+---- MODULE P_fair_member ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x \in {0,1};
+begin L: x:=1; end algorithm; *)
+====
+
+=== 396 primary/P_fair_member.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "\\in", val |-> << "{", "0", ",", "1", "}" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 151 primary/P_fair_multiline.tla
+---- MODULE P_fair_multiline ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin L: x := (1 +
+ 2); end algorithm; *)
+====
+
+=== 394 primary/P_fair_multiline.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "(", "1", "+"
+, "2", ")" >>]>>]>>]>>]
+=== 153 primary/P_fair_parallel.tla
+---- MODULE P_fair_parallel ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0,y=1;
+begin L: x:=y || y:=x; end algorithm; *)
+====
+
+=== 576 primary/P_fair_parallel.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "1" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "y" >>], 
+                                      [lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "x" >>]>>]>>]>>]
+=== 147 primary/P_fair_print.tla
+---- MODULE P_fair_print ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin L: print x; x:=1; end algorithm; *)
+====
+
+=== 467 primary/P_fair_print.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "print", 
+                           exp |-> << "x" >>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 150 primary/P_fair_selector.tla
+---- MODULE P_fair_selector ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=<<0,1>>;
+begin L: x[1]:=1; end algorithm; *)
+====
+
+=== 137 primary/P_fair_skip.tla
+---- MODULE P_fair_skip ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin L: skip; end algorithm; *)
+====
+
+=== 228 primary/P_fair_skip.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 143 primary/P_fair_string.tla
+---- MODULE P_fair_string ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x="a";
+begin L: x:="b"; end algorithm; *)
+====
+
+=== 397 primary/P_fair_string.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "\"", "a", "\"" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "\"", "b", "\"" >>]>>]>>]>>]
+=== 152 primary/P_fair_two-labels.tla
+---- MODULE P_fair_two_labels ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin L: x:=1; E: skip; end algorithm; *)
+====
+
+=== 451 primary/P_fair_two-labels.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 142 primary/P_fair_undefined.tla
+---- MODULE P_fair_undefined ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin L: x:=q; end algorithm; *)
+====
+
+=== 373 primary/P_fair_undefined.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "q" >>]>>]>>]>>]
+=== 164 primary/P_fair_while.tla
+---- MODULE P_fair_while ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin L: while x<2 do x:=x+1; end while; end algorithm; *)
+====
+
+=== 585 primary/P_fair_while.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "x", "<", "2" >>,
+                           labDo   |-> <<>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "x", "+", "1" >>]>>]>>]>>]>>]
+=== 159 primary/P_fair_with.tla
+---- MODULE P_fair_with ----
+EXTENDS Integers, TLC, Sequences
+(* --fair algorithm A variables x=0;
+begin L: with a=1 do x:=a; end with; end algorithm; *)
+====
+
+=== 600 primary/P_fair_with.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "=",
+                           exp    |-> << "1" >>,
+                           do     |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "a" >>]>>]>>]>>]>>]
+=== 135 primary/P_goto.tla
+---- MODULE P_goto ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin L: x:=1; goto L; end algorithm; *)
+====
+
+=== 432 primary/P_goto.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>], 
+                          [type |-> "goto",  to |-> "L"]>>]>>]
+=== 156 primary/P_if.tla
+---- MODULE P_if ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin L: if x=0 then x:=1; else skip; end if; end algorithm; *)
+====
+
+=== 577 primary/P_if.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "if", 
+                           test    |-> << "x", "=", "0" >>,
+                           then |-> <<[type |-> "assignment",
+                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                   rhs |-> << "1" >>]>>]>>,
+                           else |-> <<[type |-> "skip"]>>]>>]>>]
+=== 128 primary/P_implicit.tla
+---- MODULE P_implicit ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin x:=1; end algorithm; *)
+====
+
+=== 377 primary/P_implicit.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "Lbl_1",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 162 primary/P_inner-label.tla
+---- MODULE P_inner_label ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin L: while x<2 do B:x:=x+1; end while; end algorithm; *)
+====
+
+=== 684 primary/P_inner-label.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "x", "<", "2" >>,
+                           labDo   |-> <<[label |-> "B",
+                                          stmts |-> <<[type |-> "assignment",
+                                                       ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                                   rhs |-> << "x", "+", "1" >>]>>]>>]>>,
+                           unlabDo |-> <<>>]>>]>>]
+=== 147 primary/P_junction.tla
+---- MODULE P_junction ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin L: await /\ TRUE /\ x=0; end algorithm; *)
+====
+
+=== 321 primary/P_junction.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "when", 
+                           exp |-> << "(col0) /\\", "TRUE", "(col8) /\\", "x", "=", "0" >>]>>]>>]
+=== 138 primary/P_label-modifier.tla
+---- MODULE P_label_modifier ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin L:+ x:=1; end algorithm; *)
+====
+
+=== 373 primary/P_label-modifier.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 137 primary/P_member.tla
+---- MODULE P_member ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x \in {0,1};
+begin L: x:=1; end algorithm; *)
+====
+
+=== 396 primary/P_member.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "\\in", val |-> << "{", "0", ",", "1", "}" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 141 primary/P_multiline.tla
+---- MODULE P_multiline ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin L: x := (1 +
+ 2); end algorithm; *)
+====
+
+=== 394 primary/P_multiline.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "(", "1", "+"
+, "2", ")" >>]>>]>>]>>]
+=== 143 primary/P_parallel.tla
+---- MODULE P_parallel ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0,y=1;
+begin L: x:=y || y:=x; end algorithm; *)
+====
+
+=== 576 primary/P_parallel.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>], 
+              [var |-> "y", eqOrIn |-> "=", val |-> << "1" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "y" >>], 
+                                      [lhs |-> [var |-> "y", sub |-> <<  >>],
+                                       rhs |-> << "x" >>]>>]>>]>>]
+=== 137 primary/P_print.tla
+---- MODULE P_print ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin L: print x; x:=1; end algorithm; *)
+====
+
+=== 467 primary/P_print.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "print", 
+                           exp |-> << "x" >>], 
+                          [type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>]>>]
+=== 140 primary/P_selector.tla
+---- MODULE P_selector ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=<<0,1>>;
+begin L: x[1]:=1; end algorithm; *)
+====
+
+=== 127 primary/P_skip.tla
+---- MODULE P_skip ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin L: skip; end algorithm; *)
+====
+
+=== 228 primary/P_skip.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 133 primary/P_string.tla
+---- MODULE P_string ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x="a";
+begin L: x:="b"; end algorithm; *)
+====
+
+=== 397 primary/P_string.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "\"", "a", "\"" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "\"", "b", "\"" >>]>>]>>]>>]
+=== 142 primary/P_two-labels.tla
+---- MODULE P_two_labels ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin L: x:=1; E: skip; end algorithm; *)
+====
+
+=== 451 primary/P_two-labels.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "1" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 132 primary/P_undefined.tla
+---- MODULE P_undefined ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin L: x:=q; end algorithm; *)
+====
+
+=== 373 primary/P_undefined.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "q" >>]>>]>>]>>]
+=== 154 primary/P_while.tla
+---- MODULE P_while ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin L: while x<2 do x:=x+1; end while; end algorithm; *)
+====
+
+=== 585 primary/P_while.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type    |-> "while", 
+                           test    |-> << "x", "<", "2" >>,
+                           labDo   |-> <<>>,
+                           unlabDo |-> <<[type |-> "assignment",
+                                          ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                      rhs |-> << "x", "+", "1" >>]>>]>>]>>]>>]
+=== 149 primary/P_with.tla
+---- MODULE P_with ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0;
+begin L: with a=1 do x:=a; end with; end algorithm; *)
+====
+
+=== 600 primary/P_with.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type   |-> "with", 
+                           var    |-> "a",
+                           eqOrIn |-> "=",
+                           exp    |-> << "1" >>,
+                           do     |-> <<[type |-> "assignment",
+                                         ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                                     rhs |-> << "a" >>]>>]>>]>>]>>]
+=== 13527 primary/manifest.json
+{
+ "rows": [
+  {
+   "id": "P_skip",
+   "primary_translated": true,
+   "primary_crc": "d50b505e",
+   "stages": {
+    "translated": {
+     "crc": "d50b505e"
+    }
+   }
+  },
+  {
+   "id": "P_assign",
+   "primary_translated": true,
+   "primary_crc": "3923bd05",
+   "stages": {
+    "translated": {
+     "crc": "3923bd05"
+    }
+   }
+  },
+  {
+   "id": "P_two-labels",
+   "primary_translated": true,
+   "primary_crc": "40fe0264",
+   "stages": {
+    "translated": {
+     "crc": "40fe0264"
+    }
+   }
+  },
+  {
+   "id": "P_parallel",
+   "primary_translated": true,
+   "primary_crc": "32d790f2",
+   "stages": {
+    "translated": {
+     "crc": "32d790f2"
+    }
+   }
+  },
+  {
+   "id": "P_goto",
+   "primary_translated": true,
+   "primary_crc": "51648c35",
+   "stages": {
+    "translated": {
+     "crc": "51648c35"
+    }
+   }
+  },
+  {
+   "id": "P_await",
+   "primary_translated": true,
+   "primary_crc": "c878be1e",
+   "stages": {
+    "translated": {
+     "crc": "c878be1e"
+    }
+   }
+  },
+  {
+   "id": "P_assert",
+   "primary_translated": true,
+   "primary_crc": "2e08062f",
+   "stages": {
+    "translated": {
+     "crc": "2e08062f"
+    }
+   }
+  },
+  {
+   "id": "P_print",
+   "primary_translated": true,
+   "primary_crc": "b331fc6c",
+   "stages": {
+    "translated": {
+     "crc": "b331fc6c"
+    }
+   }
+  },
+  {
+   "id": "P_member",
+   "primary_translated": true,
+   "primary_crc": "8de8bcc2",
+   "stages": {
+    "translated": {
+     "crc": "8de8bcc2"
+    }
+   }
+  },
+  {
+   "id": "P_default",
+   "primary_translated": true,
+   "primary_crc": "345ecc24",
+   "stages": {
+    "translated": {
+     "crc": "345ecc24"
+    }
+   }
+  },
+  {
+   "id": "P_selector",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "P_string",
+   "primary_translated": true,
+   "primary_crc": "3ee15138",
+   "stages": {
+    "translated": {
+     "crc": "3ee15138"
+    }
+   }
+  },
+  {
+   "id": "P_backslash",
+   "primary_translated": true,
+   "primary_crc": "fb90761a",
+   "stages": {
+    "translated": {
+     "crc": "fb90761a"
+    }
+   }
+  },
+  {
+   "id": "P_if",
+   "primary_translated": true,
+   "primary_crc": "cf9a30e6",
+   "stages": {
+    "translated": {
+     "crc": "cf9a30e6"
+    }
+   }
+  },
+  {
+   "id": "P_either",
+   "primary_translated": true,
+   "primary_crc": "e7c15ecc",
+   "stages": {
+    "translated": {
+     "crc": "e7c15ecc"
+    }
+   }
+  },
+  {
+   "id": "P_with",
+   "primary_translated": true,
+   "primary_crc": "ceb20d5c",
+   "stages": {
+    "translated": {
+     "crc": "ceb20d5c"
+    }
+   }
+  },
+  {
+   "id": "P_while",
+   "primary_translated": true,
+   "primary_crc": "29bf749a",
+   "stages": {
+    "translated": {
+     "crc": "29bf749a"
+    }
+   }
+  },
+  {
+   "id": "P_inner-label",
+   "primary_translated": true,
+   "primary_crc": "ee715f15",
+   "stages": {
+    "translated": {
+     "crc": "ee715f15"
+    }
+   }
+  },
+  {
+   "id": "P_junction",
+   "primary_translated": true,
+   "primary_crc": "bd1bf589",
+   "stages": {
+    "translated": {
+     "crc": "bd1bf589"
+    }
+   }
+  },
+  {
+   "id": "P_multiline",
+   "primary_translated": true,
+   "primary_crc": "42b7fb93",
+   "stages": {
+    "translated": {
+     "crc": "42b7fb93"
+    }
+   }
+  },
+  {
+   "id": "P_implicit",
+   "primary_translated": true,
+   "primary_crc": "2d0b7386",
+   "stages": {
+    "translated": {
+     "crc": "2d0b7386"
+    }
+   }
+  },
+  {
+   "id": "P_label-modifier",
+   "primary_translated": true,
+   "primary_crc": "dbedd2a2",
+   "stages": {
+    "translated": {
+     "crc": "dbedd2a2"
+    }
+   }
+  },
+  {
+   "id": "P_undefined",
+   "primary_translated": true,
+   "primary_crc": "1116a9df",
+   "stages": {
+    "translated": {
+     "crc": "1116a9df"
+    }
+   }
+  },
+  {
+   "id": "P_define",
+   "primary_translated": true,
+   "primary_crc": "dc306b0a",
+   "stages": {
+    "translated": {
+     "crc": "dc306b0a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_skip",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_assign",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_two-labels",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_parallel",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_goto",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_await",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_assert",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_print",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_member",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_default",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_selector",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "P_fair_string",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_backslash",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_if",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_either",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_with",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_while",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_inner-label",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_junction",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_multiline",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_implicit",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_label-modifier",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_undefined",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "P_fair_define",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_skip",
+   "primary_translated": true,
+   "primary_crc": "d50b505e",
+   "stages": {
+    "translated": {
+     "crc": "d50b505e"
+    }
+   }
+  },
+  {
+   "id": "C_assign",
+   "primary_translated": true,
+   "primary_crc": "3923bd05",
+   "stages": {
+    "translated": {
+     "crc": "3923bd05"
+    }
+   }
+  },
+  {
+   "id": "C_two-labels",
+   "primary_translated": true,
+   "primary_crc": "40fe0264",
+   "stages": {
+    "translated": {
+     "crc": "40fe0264"
+    }
+   }
+  },
+  {
+   "id": "C_parallel",
+   "primary_translated": true,
+   "primary_crc": "32d790f2",
+   "stages": {
+    "translated": {
+     "crc": "32d790f2"
+    }
+   }
+  },
+  {
+   "id": "C_goto",
+   "primary_translated": true,
+   "primary_crc": "51648c35",
+   "stages": {
+    "translated": {
+     "crc": "51648c35"
+    }
+   }
+  },
+  {
+   "id": "C_await",
+   "primary_translated": true,
+   "primary_crc": "c878be1e",
+   "stages": {
+    "translated": {
+     "crc": "c878be1e"
+    }
+   }
+  },
+  {
+   "id": "C_assert",
+   "primary_translated": true,
+   "primary_crc": "2e08062f",
+   "stages": {
+    "translated": {
+     "crc": "2e08062f"
+    }
+   }
+  },
+  {
+   "id": "C_print",
+   "primary_translated": true,
+   "primary_crc": "b331fc6c",
+   "stages": {
+    "translated": {
+     "crc": "b331fc6c"
+    }
+   }
+  },
+  {
+   "id": "C_member",
+   "primary_translated": true,
+   "primary_crc": "8de8bcc2",
+   "stages": {
+    "translated": {
+     "crc": "8de8bcc2"
+    }
+   }
+  },
+  {
+   "id": "C_default",
+   "primary_translated": true,
+   "primary_crc": "345ecc24",
+   "stages": {
+    "translated": {
+     "crc": "345ecc24"
+    }
+   }
+  },
+  {
+   "id": "C_selector",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "C_string",
+   "primary_translated": true,
+   "primary_crc": "3ee15138",
+   "stages": {
+    "translated": {
+     "crc": "3ee15138"
+    }
+   }
+  },
+  {
+   "id": "C_backslash",
+   "primary_translated": true,
+   "primary_crc": "fb90761a",
+   "stages": {
+    "translated": {
+     "crc": "fb90761a"
+    }
+   }
+  },
+  {
+   "id": "C_junction",
+   "primary_translated": true,
+   "primary_crc": "bd1bf589",
+   "stages": {
+    "translated": {
+     "crc": "bd1bf589"
+    }
+   }
+  },
+  {
+   "id": "C_multiline",
+   "primary_translated": true,
+   "primary_crc": "42b7fb93",
+   "stages": {
+    "translated": {
+     "crc": "42b7fb93"
+    }
+   }
+  },
+  {
+   "id": "C_implicit",
+   "primary_translated": true,
+   "primary_crc": "2d0b7386",
+   "stages": {
+    "translated": {
+     "crc": "2d0b7386"
+    }
+   }
+  },
+  {
+   "id": "C_label-modifier",
+   "primary_translated": true,
+   "primary_crc": "dbedd2a2",
+   "stages": {
+    "translated": {
+     "crc": "dbedd2a2"
+    }
+   }
+  },
+  {
+   "id": "C_undefined",
+   "primary_translated": true,
+   "primary_crc": "1116a9df",
+   "stages": {
+    "translated": {
+     "crc": "1116a9df"
+    }
+   }
+  },
+  {
+   "id": "C_fair_skip",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_assign",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_two-labels",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_parallel",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_goto",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_await",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_assert",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_print",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_member",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_default",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_selector",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "C_fair_string",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_backslash",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_junction",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_multiline",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_implicit",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_label-modifier",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  },
+  {
+   "id": "C_fair_undefined",
+   "primary_translated": true,
+   "primary_crc": "7c28162a",
+   "stages": {
+    "translated": {
+     "crc": "7c28162a"
+    }
+   }
+  }
+ ]
+}
+
+=== 140 token-controls/C_token_adjacent.tla
+---- MODULE C_token_adjacent ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=<<0,1>>; { L:x[1]:=1; E:skip; } } *)
+====
+
+=== 137 token-controls/C_token_empty.tla
+---- MODULE C_token_empty ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x = <<>>; { L:x:=<<1>>; E:skip; } } *)
+====
+
+=== 470 token-controls/C_token_empty.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "<<", ">>" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "<<", "1", ">>" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 147 token-controls/C_token_junction.tla
+---- MODULE C_token_junction ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=0; { L:await /\ TRUE /\ x=0; E:skip; } } *)
+====
+
+=== 399 token-controls/C_token_junction.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "when", 
+                           exp |-> << "(col0) /\\", "TRUE", "(col8) /\\", "x", "=", "0" >>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 143 token-controls/C_token_missing-close.tla
+---- MODULE C_token_missing_close ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x = <<0,1>; { L:x:=1; E:skip; } } *)
+====
+
+=== 146 token-controls/C_token_quoted-escape.tla
+---- MODULE C_token_quoted_escape ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x="a\"b"; { L:x:="c\\d"; E:skip; } } *)
+====
+
+=== 481 token-controls/C_token_quoted-escape.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "\"", "a\"b", "\"" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "\"", "c\\d", "\"" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 141 token-controls/C_token_record.tla
+---- MODULE C_token_record ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x = [a |-> 0]; { L:x.a:=1; E:skip; } } *)
+====
+
+=== 481 token-controls/C_token_record.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "[", "a", "|->", "0", "]" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> << ".", "a" >>],
+                                       rhs |-> << "1" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 145 token-controls/C_token_rhs-adjacent.tla
+---- MODULE C_token_rhs_adjacent ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=0,y=0; { L:x:=y=<<1>>; E:skip; } } *)
+====
+
+=== 142 token-controls/C_token_spaced.tla
+---- MODULE C_token_spaced ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x = <<0,1>>; { L:x[1] := 1; E:skip; } } *)
+====
+
+=== 486 token-controls/C_token_spaced.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "<<", "0", ",", "1", ">>" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> << "[", "1", "]" >>],
+                                       rhs |-> << "1" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 139 token-controls/C_token_split.tla
+---- MODULE C_token_split ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x =< <0,1>>; { L:x[1]:=1; E:skip; } } *)
+====
+
+=== 135 token-controls/C_token_too-few.tla
+---- MODULE C_token_too_few ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=<0,1>>; { L:x:=1; E:skip; } } *)
+====
+
+=== 138 token-controls/C_token_too-many.tla
+---- MODULE C_token_too_many ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x=<<<0,1>>; { L:x:=1; E:skip; } } *)
+====
+
+=== 149 token-controls/C_token_tuple-nested.tla
+---- MODULE C_token_tuple_nested ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A { variables x = <<<<0>>>>; { L:x:=<<1>>; E:skip; } } *)
+====
+
+=== 487 token-controls/C_token_tuple-nested.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "<<", "<<", "0", ">>", ">>" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "<<", "1", ">>" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 153 token-controls/P_token_adjacent.tla
+---- MODULE P_token_adjacent ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=<<0,1>>; begin L:x[1]:=1; E:skip; end algorithm; *)
+====
+
+=== 150 token-controls/P_token_empty.tla
+---- MODULE P_token_empty ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x = <<>>; begin L:x:=<<1>>; E:skip; end algorithm; *)
+====
+
+=== 470 token-controls/P_token_empty.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "<<", ">>" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "<<", "1", ">>" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 160 token-controls/P_token_junction.tla
+---- MODULE P_token_junction ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0; begin L:await /\ TRUE /\ x=0; E:skip; end algorithm; *)
+====
+
+=== 399 token-controls/P_token_junction.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "0" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "when", 
+                           exp |-> << "(col0) /\\", "TRUE", "(col8) /\\", "x", "=", "0" >>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 156 token-controls/P_token_missing-close.tla
+---- MODULE P_token_missing_close ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x = <<0,1>; begin L:x:=1; E:skip; end algorithm; *)
+====
+
+=== 159 token-controls/P_token_quoted-escape.tla
+---- MODULE P_token_quoted_escape ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x="a\"b"; begin L:x:="c\\d"; E:skip; end algorithm; *)
+====
+
+=== 481 token-controls/P_token_quoted-escape.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "\"", "a\"b", "\"" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "\"", "c\\d", "\"" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 154 token-controls/P_token_record.tla
+---- MODULE P_token_record ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x = [a |-> 0]; begin L:x.a:=1; E:skip; end algorithm; *)
+====
+
+=== 481 token-controls/P_token_record.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "[", "a", "|->", "0", "]" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> << ".", "a" >>],
+                                       rhs |-> << "1" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 158 token-controls/P_token_rhs-adjacent.tla
+---- MODULE P_token_rhs_adjacent ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=0,y=0; begin L:x:=y=<<1>>; E:skip; end algorithm; *)
+====
+
+=== 155 token-controls/P_token_spaced.tla
+---- MODULE P_token_spaced ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x = <<0,1>>; begin L:x[1] := 1; E:skip; end algorithm; *)
+====
+
+=== 486 token-controls/P_token_spaced.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "<<", "0", ",", "1", ">>" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> << "[", "1", "]" >>],
+                                       rhs |-> << "1" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 152 token-controls/P_token_split.tla
+---- MODULE P_token_split ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x =< <0,1>>; begin L:x[1]:=1; E:skip; end algorithm; *)
+====
+
+=== 148 token-controls/P_token_too-few.tla
+---- MODULE P_token_too_few ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=<0,1>>; begin L:x:=1; E:skip; end algorithm; *)
+====
+
+=== 151 token-controls/P_token_too-many.tla
+---- MODULE P_token_too_many ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x=<<<0,1>>; begin L:x:=1; E:skip; end algorithm; *)
+====
+
+=== 162 token-controls/P_token_tuple-nested.tla
+---- MODULE P_token_tuple_nested ----
+EXTENDS Integers, TLC, Sequences
+(* --algorithm A variables x = <<<<0>>>>; begin L:x:=<<1>>; E:skip; end algorithm; *)
+====
+
+=== 487 token-controls/P_token_tuple-nested.translated.ast
+[type     |-> "uniprocess", 
+ name  |-> "A", 
+ decls  |-> <<[var |-> "x", eqOrIn |-> "=", val |-> << "<<", "<<", "0", ">>", ">>" >>]>>,
+ defs   |-> <<  >>,
+ prcds  |-> <<>>,
+ body  |-> <<[label |-> "L",
+              stmts |-> <<[type |-> "assignment",
+                           ass  |-> <<[lhs |-> [var |-> "x", sub |-> <<  >>],
+                                       rhs |-> << "<<", "1", ">>" >>]>>]>>], 
+             [label |-> "E",
+              stmts |-> <<[type |-> "skip"]>>]>>]
+=== 3367 token-controls/manifest.json
+{
+ "rows": [
+  {
+   "id": "C_token_adjacent",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "C_token_spaced",
+   "primary_translated": true,
+   "primary_crc": "69f7eb03",
+   "stages": {
+    "translated": {
+     "crc": "69f7eb03"
+    }
+   }
+  },
+  {
+   "id": "C_token_split",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "C_token_empty",
+   "primary_translated": true,
+   "primary_crc": "cea5e583",
+   "stages": {
+    "translated": {
+     "crc": "cea5e583"
+    }
+   }
+  },
+  {
+   "id": "C_token_too-many",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "C_token_too-few",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "C_token_missing-close",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "C_token_rhs-adjacent",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "C_token_quoted-escape",
+   "primary_translated": true,
+   "primary_crc": "e31cce1e",
+   "stages": {
+    "translated": {
+     "crc": "e31cce1e"
+    }
+   }
+  },
+  {
+   "id": "C_token_junction",
+   "primary_translated": true,
+   "primary_crc": "4f27fc36",
+   "stages": {
+    "translated": {
+     "crc": "4f27fc36"
+    }
+   }
+  },
+  {
+   "id": "C_token_tuple-nested",
+   "primary_translated": true,
+   "primary_crc": "afd19d29",
+   "stages": {
+    "translated": {
+     "crc": "afd19d29"
+    }
+   }
+  },
+  {
+   "id": "C_token_record",
+   "primary_translated": true,
+   "primary_crc": "699469b4",
+   "stages": {
+    "translated": {
+     "crc": "699469b4"
+    }
+   }
+  },
+  {
+   "id": "P_token_adjacent",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "P_token_spaced",
+   "primary_translated": true,
+   "primary_crc": "69f7eb03",
+   "stages": {
+    "translated": {
+     "crc": "69f7eb03"
+    }
+   }
+  },
+  {
+   "id": "P_token_split",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "P_token_empty",
+   "primary_translated": true,
+   "primary_crc": "cea5e583",
+   "stages": {
+    "translated": {
+     "crc": "cea5e583"
+    }
+   }
+  },
+  {
+   "id": "P_token_too-many",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "P_token_too-few",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "P_token_missing-close",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "P_token_rhs-adjacent",
+   "primary_translated": false,
+   "primary_crc": null,
+   "stages": {}
+  },
+  {
+   "id": "P_token_quoted-escape",
+   "primary_translated": true,
+   "primary_crc": "e31cce1e",
+   "stages": {
+    "translated": {
+     "crc": "e31cce1e"
+    }
+   }
+  },
+  {
+   "id": "P_token_junction",
+   "primary_translated": true,
+   "primary_crc": "4f27fc36",
+   "stages": {
+    "translated": {
+     "crc": "4f27fc36"
+    }
+   }
+  },
+  {
+   "id": "P_token_tuple-nested",
+   "primary_translated": true,
+   "primary_crc": "afd19d29",
+   "stages": {
+    "translated": {
+     "crc": "afd19d29"
+    }
+   }
+  },
+  {
+   "id": "P_token_record",
+   "primary_translated": true,
+   "primary_crc": "699469b4",
+   "stages": {
+    "translated": {
+     "crc": "699469b4"
+    }
+   }
+  }
+ ]
+}
+

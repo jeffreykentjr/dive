@@ -1,0 +1,273 @@
+PlusCal test fixtures, packed by scripts/pluscal_fixture_bundles.py
+=== 168 source-spacing/C_missing-parenthesis.tla
+---- MODULE C_missing_parenthesis ----
+EXTENDS Integers,TLC,Sequences
+(* PlusCal options -wf *)
+(* --algorithm A {variables g=0; process(P=1){L:g:=1; E:skip;}} *)
+====
+
+=== 164 source-spacing/C_multiline-open.tla
+---- MODULE C_multiline_open ----
+EXTENDS Integers,TLC,Sequences
+(*
+PlusCal options(-wf)
+*)
+(* --algorithm A {variables g=0; process(P=1){L:g:=1; E:skip;}} *)
+====
+
+=== 158 source-spacing/C_prefix.tla
+---- MODULE C_prefix ----
+EXTENDS Integers,TLC,Sequences
+(* XPlusCal options (-wf) *)
+(* --algorithm A {variables g=0; process(P=1){L:g:=1; E:skip;}} *)
+====
+
+=== 161 source-spacing/C_punctuation.tla
+---- MODULE C_punctuation ----
+EXTENDS Integers,TLC,Sequences
+(*;PlusCal options (-wf)*)
+(* --algorithm A {variables g=0; process(P=1){L:g:=1; E:skip;}} *)
+====
+
+=== 172 source-spacing/C_separated-punctuation.tla
+---- MODULE C_separated_punctuation ----
+EXTENDS Integers,TLC,Sequences
+(*; PlusCal options (-wf)*)
+(* --algorithm A {variables g=0; process(P=1){L:g:=1; E:skip;}} *)
+====
+
+=== 156 source-spacing/C_split.tla
+---- MODULE C_split ----
+EXTENDS Integers,TLC,Sequences
+(* PlusCal
+options (-wf) *)
+(* --algorithm A {variables g=0; process(P=1){L:g:=1; E:skip;}} *)
+====
+
+=== 155 source-spacing/C_tabs.tla
+---- MODULE C_tabs ----
+EXTENDS Integers,TLC,Sequences
+(* PlusCal	options	(-wf) *)
+(* --algorithm A {variables g=0; process(P=1){L:g:=1; E:skip;}} *)
+====
+
+=== 157 source-spacing/C_tight-line.tla
+---- MODULE C_tight_line ----
+EXTENDS Integers,TLC,Sequences
+\*PlusCal options (-wf)
+(* --algorithm A {variables g=0; process(P=1){L:g:=1; E:skip;}} *)
+====
+
+=== 159 source-spacing/C_tight-open.tla
+---- MODULE C_tight_open ----
+EXTENDS Integers,TLC,Sequences
+(*PlusCal options (-wf)*)
+(* --algorithm A {variables g=0; process(P=1){L:g:=1; E:skip;}} *)
+====
+
+=== 163 source-spacing/C_tight-options.tla
+---- MODULE C_tight_options ----
+EXTENDS Integers,TLC,Sequences
+(* PlusCal options(-wf) *)
+(* --algorithm A {variables g=0; process(P=1){L:g:=1; E:skip;}} *)
+====
+
+=== 198 source-spacing/P_missing-parenthesis.tla
+---- MODULE P_missing_parenthesis ----
+EXTENDS Integers,TLC,Sequences
+(* PlusCal options -wf *)
+(* --algorithm A variables g=0; process P=1 begin L:g:=1; E:skip; end process; end algorithm; *)
+====
+
+=== 194 source-spacing/P_multiline-open.tla
+---- MODULE P_multiline_open ----
+EXTENDS Integers,TLC,Sequences
+(*
+PlusCal options(-wf)
+*)
+(* --algorithm A variables g=0; process P=1 begin L:g:=1; E:skip; end process; end algorithm; *)
+====
+
+=== 188 source-spacing/P_prefix.tla
+---- MODULE P_prefix ----
+EXTENDS Integers,TLC,Sequences
+(* XPlusCal options (-wf) *)
+(* --algorithm A variables g=0; process P=1 begin L:g:=1; E:skip; end process; end algorithm; *)
+====
+
+=== 191 source-spacing/P_punctuation.tla
+---- MODULE P_punctuation ----
+EXTENDS Integers,TLC,Sequences
+(*;PlusCal options (-wf)*)
+(* --algorithm A variables g=0; process P=1 begin L:g:=1; E:skip; end process; end algorithm; *)
+====
+
+=== 202 source-spacing/P_separated-punctuation.tla
+---- MODULE P_separated_punctuation ----
+EXTENDS Integers,TLC,Sequences
+(*; PlusCal options (-wf)*)
+(* --algorithm A variables g=0; process P=1 begin L:g:=1; E:skip; end process; end algorithm; *)
+====
+
+=== 186 source-spacing/P_split.tla
+---- MODULE P_split ----
+EXTENDS Integers,TLC,Sequences
+(* PlusCal
+options (-wf) *)
+(* --algorithm A variables g=0; process P=1 begin L:g:=1; E:skip; end process; end algorithm; *)
+====
+
+=== 185 source-spacing/P_tabs.tla
+---- MODULE P_tabs ----
+EXTENDS Integers,TLC,Sequences
+(* PlusCal	options	(-wf) *)
+(* --algorithm A variables g=0; process P=1 begin L:g:=1; E:skip; end process; end algorithm; *)
+====
+
+=== 187 source-spacing/P_tight-line.tla
+---- MODULE P_tight_line ----
+EXTENDS Integers,TLC,Sequences
+\*PlusCal options (-wf)
+(* --algorithm A variables g=0; process P=1 begin L:g:=1; E:skip; end process; end algorithm; *)
+====
+
+=== 189 source-spacing/P_tight-open.tla
+---- MODULE P_tight_open ----
+EXTENDS Integers,TLC,Sequences
+(*PlusCal options (-wf)*)
+(* --algorithm A variables g=0; process P=1 begin L:g:=1; E:skip; end process; end algorithm; *)
+====
+
+=== 193 source-spacing/P_tight-options.tla
+---- MODULE P_tight_options ----
+EXTENDS Integers,TLC,Sequences
+(* PlusCal options(-wf) *)
+(* --algorithm A variables g=0; process P=1 begin L:g:=1; E:skip; end process; end algorithm; *)
+====
+
+=== 2231 source-spacing/report.json
+{
+ "rows": [
+  {
+   "id": "C_tight-open",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": false
+  },
+  {
+   "id": "C_tight-line",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": false
+  },
+  {
+   "id": "C_punctuation",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": false
+  },
+  {
+   "id": "C_separated-punctuation",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": true
+  },
+  {
+   "id": "C_tight-options",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": true
+  },
+  {
+   "id": "C_split",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": true
+  },
+  {
+   "id": "C_tabs",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": true
+  },
+  {
+   "id": "C_prefix",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": false
+  },
+  {
+   "id": "C_missing-parenthesis",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": true
+  },
+  {
+   "id": "C_multiline-open",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": true
+  },
+  {
+   "id": "P_tight-open",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": false
+  },
+  {
+   "id": "P_tight-line",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": false
+  },
+  {
+   "id": "P_punctuation",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": false
+  },
+  {
+   "id": "P_separated-punctuation",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": true
+  },
+  {
+   "id": "P_tight-options",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": true
+  },
+  {
+   "id": "P_split",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": true
+  },
+  {
+   "id": "P_tabs",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": true
+  },
+  {
+   "id": "P_prefix",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": false
+  },
+  {
+   "id": "P_missing-parenthesis",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": true
+  },
+  {
+   "id": "P_multiline-open",
+   "primary": {},
+   "primary_translated": true,
+   "native_guarded": true
+  }
+ ]
+}
+

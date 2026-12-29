@@ -1,4 +1,7 @@
 //! Every retained primary row keeps its stage-specific disposition.
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{
     Code, FairnessOption, TranslationOptions, algorithm_checksum_at,
     rewrite::{RewriteOptions, select_rewrite},
@@ -26,12 +29,11 @@ fn exact_macro_ast_bytes_and_uncredited_reference_failures()
         "marker-single",
     ] {
         let base = root.join(folder);
-        let manifest: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
-            base.join("primary/manifest.json"),
-        )?)?;
+        let manifest: serde_json::Value =
+            serde_json::from_str(&bundle::read_to_string(base.join("primary/manifest.json"))?)?;
         for row in manifest["rows"].as_array().ok_or("missing primary rows")? {
             let id = row["id"].as_str().ok_or("missing identifier")?;
-            let source = std::fs::read_to_string(base.join("cases").join(format!("{id}.tla")))?;
+            let source = bundle::read_to_string(base.join("cases").join(format!("{id}.tla")))?;
             let flags = row["flags"].as_array().ok_or("missing flags")?;
             let has = |flag: &str| flags.iter().any(|actual| actual == flag);
             let options = TranslationOptions {
@@ -64,7 +66,7 @@ fn exact_macro_ast_bytes_and_uncredited_reference_failures()
                     assert_eq!(row["reference_errors"], false, "{folder}/{id}");
                     assert_eq!(
                         actual.serialized_ast,
-                        std::fs::read_to_string(
+                        bundle::read_to_string(
                             base.join("primary").join(format!("{id}.translated.ast"))
                         )?,
                         "{folder}/{id}"

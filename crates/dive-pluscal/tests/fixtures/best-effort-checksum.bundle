@@ -1,0 +1,285 @@
+PlusCal test fixtures, packed by scripts/pluscal_fixture_bundles.py
+=== 667 Case.disabled-primary.tla
+---- MODULE Case ----
+EXTENDS Naturals, TLC
+
+(* --algorithm A variables x = 0; begin A: x := 1; B: skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) \in STRING /\ chksum(tla) = "f2b11a0b")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "A"
+
+A == /\ pc = "A"
+     /\ x' = 1
+     /\ pc' = "B"
+
+B == /\ pc = "B"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == A \/ B
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 669 Case.exact-primary.tla
+---- MODULE Case ----
+EXTENDS Naturals, TLC
+
+(* --algorithm A variables x = 0; begin A: x := 1; B: skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "d1c14d58" /\ chksum(tla) = "f2b11a0b")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "A"
+
+A == /\ pc = "A"
+     /\ x' = 1
+     /\ pc' = "B"
+
+B == /\ pc = "B"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == A \/ B
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 669 Case.modified-body-input.tla
+---- MODULE Case ----
+EXTENDS Naturals, TLC
+
+(* --algorithm A variables x = 0; begin A: x := 1; B: skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "d1c14d58" /\ chksum(tla) = "f2b11a0b")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "A"
+
+A == /\ pc = "A"
+     /\ x' = 2
+     /\ pc' = "B"
+
+B == /\ pc = "B"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == A \/ B
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 128 Case.source.tla
+---- MODULE Case ----
+EXTENDS Naturals, TLC
+
+(* --algorithm A variables x = 0; begin A: x := 1; B: skip; end algorithm; *)
+====
+
+=== 1276 Procedure_P_simple.disabled-primary.tla
+---- MODULE Procedure_P_simple ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; R: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) \in STRING /\ chksum(tla) = "9f510ab6")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1278 Procedure_P_simple.exact-primary.tla
+---- MODULE Procedure_P_simple ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; R: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "46170852" /\ chksum(tla) = "9f510ab6")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Put *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "L"
+
+P == /\ pc = "P"
+     /\ x' = a
+     /\ pc' = "R"
+     /\ UNCHANGED << stack, a >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ x' = x
+
+Put == P \/ R
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ stack' = << [ procedure |->  "Put",
+                         pc        |->  "E",
+                         a         |->  a ] >>
+                     \o stack
+     /\ pc' = "P"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Put \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 215 Procedure_P_simple.source.tla
+---- MODULE Procedure_P_simple ----
+EXTENDS Integers, Sequences, TLC
+(* --algorithm A
+variable x=0;
+procedure Put(a=0)
+
+begin
+P: x:=a; R: return;
+end procedure;
+begin
+L: call Put(2); E: skip;
+end algorithm; *)
+====
+
+=== 826 manifest.json
+{
+  "upstream_commit": "94d0c5070852b37b801bb8998c436383ab7ee37b",
+  "oracle_sha256": "7beec0f04818732a62fa193731711a99aa4f11279499b2360a7d156c519ea78d",
+  "rows": [
+    {
+      "module": "Case",
+      "source": "Case.source.tla",
+      "exact_primary": "Case.exact-primary.tla",
+      "disabled_primary": "Case.disabled-primary.tla",
+      "primary_disabled_route": "actual pcal.trans on predeclared disabled-header INPUT, flags[]",
+      "procedure": false
+    },
+    {
+      "module": "Procedure_P_simple",
+      "source": "Procedure_P_simple.source.tla",
+      "exact_primary": "Procedure_P_simple.exact-primary.tla",
+      "disabled_primary": "Procedure_P_simple.disabled-primary.tla",
+      "primary_disabled_route": "actual pcal.trans on predeclared disabled-header INPUT, flags[]",
+      "procedure": true
+    }
+  ]
+}
+

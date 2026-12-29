@@ -296,8 +296,9 @@ fn invalid_primary_macro_generation_is_not_public_admission()
     let mut selected = Vec::new();
     for directory in ["", "extra", "process", "scope"] {
         let directory = base.join(directory);
-        let manifest: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(directory.join("fixtures/manifest.json"))?)?;
+        let manifest: serde_json::Value = serde_json::from_str(&crate::bundle::read_to_string(
+            directory.join("fixtures/manifest.json"),
+        )?)?;
         for row in manifest["rows"].as_array().ok_or("rows")? {
             selected.push((directory.clone(), row.clone()));
         }
@@ -306,7 +307,7 @@ fn invalid_primary_macro_generation_is_not_public_admission()
         if row["sany"]["status"] != "rejected" {
             continue;
         }
-        let source = std::fs::read_to_string(
+        let source = crate::bundle::read_to_string(
             base.join("cases")
                 .join(row["input"].as_str().ok_or("input")?),
         )?;
@@ -356,14 +357,15 @@ fn invalid_primary_procedure_outputs_are_never_public_artifacts()
 -> Result<(), Box<dyn std::error::Error>> {
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../dive-pluscal/tests/fixtures/procedure");
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(base.join("fixtures/manifest.json"))?)?;
+    let manifest: serde_json::Value = serde_json::from_str(&crate::bundle::read_to_string(
+        base.join("fixtures/manifest.json"),
+    )?)?;
     let mut controls = 0;
     for row in manifest["rows"].as_array().ok_or("rows")? {
         if row["sany"]["status"] != "rejected" {
             continue;
         }
-        let source = std::fs::read_to_string(
+        let source = crate::bundle::read_to_string(
             base.join("cases")
                 .join(row["input"].as_str().ok_or("input")?),
         )?;
@@ -395,14 +397,15 @@ fn invalid_primary_graph_outputs_are_never_public_artifacts()
 -> Result<(), Box<dyn std::error::Error>> {
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../dive-pluscal/tests/fixtures/procedure-graph");
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(base.join("fixtures/manifest.json"))?)?;
+    let manifest: serde_json::Value = serde_json::from_str(&crate::bundle::read_to_string(
+        base.join("fixtures/manifest.json"),
+    )?)?;
     let mut controls = 0;
     for row in manifest["rows"].as_array().ok_or("rows")? {
         if row["sany"]["status"] != "rejected" {
             continue;
         }
-        let source = std::fs::read_to_string(
+        let source = crate::bundle::read_to_string(
             base.join("cases")
                 .join(row["input"].as_str().ok_or("input")?),
         )?;
@@ -475,8 +478,9 @@ fn pinned_controls_preserve_translation_and_analysis_stages()
 -> Result<(), Box<dyn std::error::Error>> {
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../dive-pluscal/tests/fixtures/port-controls");
-    let manifest: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(base.join("fixtures/manifest.json"))?)?;
+    let manifest: serde_json::Value = serde_json::from_str(&crate::bundle::read_to_string(
+        base.join("fixtures/manifest.json"),
+    )?)?;
     let mut selected = 0;
     for row in manifest["rows"].as_array().ok_or("rows")? {
         let id = row["id"].as_str().ok_or("id")?;
@@ -491,7 +495,7 @@ fn pinned_controls_preserve_translation_and_analysis_stages()
             continue;
         }
         let input = row["input"].as_str().ok_or("input")?;
-        let source = std::fs::read_to_string(base.join("cases").join(input))?;
+        let source = crate::bundle::read_to_string(base.join("cases").join(input))?;
         assert_eq!(row["primary"]["status"], "translated");
         let accepted = row["sany"]["status"]
             .as_str()

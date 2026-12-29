@@ -45,7 +45,7 @@ fn complete_selected_multiline_artifacts_match_primary_trees()
 -> Result<(), Box<dyn std::error::Error>> {
     let base =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../dive-pluscal/tests/fixtures/multiline");
-    let report: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+    let report: serde_json::Value = serde_json::from_str(&crate::bundle::read_to_string(
         base.join("full-controls/report.json"),
     )?)?;
     let mut matched = 0;
@@ -58,7 +58,7 @@ fn complete_selected_multiline_artifacts_match_primary_trees()
         let id = row["id"].as_str().ok_or("missing id")?;
         let (folder, name) = id.split_once("__").unwrap_or(("primary", id));
         let directory = base.join(folder);
-        let source = std::fs::read_to_string(directory.join(format!("{name}.tla")))?;
+        let source = crate::bundle::read_to_string(directory.join(format!("{name}.tla")))?;
         let request = RewriteRequest::default();
         let module_name = name.replace('-', "_");
         let actual = rewrite_source(&format!("{module_name}.tla"), &source, &request);
@@ -81,7 +81,7 @@ fn complete_selected_multiline_artifacts_match_primary_trees()
                 .as_str()
                 .ok_or("missing module")?;
             let primary =
-                std::fs::read_to_string(directory.join(format!("{name}.translated.tla")))?;
+                crate::bundle::read_to_string(directory.join(format!("{name}.translated.tla")))?;
             let primary_crc = primary
                 .split_once("chksum(pcal) = \"")
                 .and_then(|(_, tail)| tail.split_once('"').map(|(crc, _)| crc))
@@ -99,7 +99,7 @@ fn complete_selected_multiline_artifacts_match_primary_trees()
                 "{id}"
             );
             let expected =
-                std::fs::read_to_string(directory.join(format!("{name}.translated.ast")))?;
+                crate::bundle::read_to_string(directory.join(format!("{name}.translated.ast")))?;
             assert_eq!(exact_algorithm_ast(&source)?, expected, "{id}");
             matched += 1;
         } else {
@@ -154,16 +154,17 @@ fn multiline_scope_and_lowered_budgets_never_admit_partial_output()
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../dive-pluscal/tests/fixtures/bare-cr-checksum");
     assert_eq!(
-        std::fs::read_to_string(fixture.join("B.lf-source.tla"))?,
+        crate::bundle::read_to_string(fixture.join("B.lf-source.tla"))?,
         source
     );
     assert_eq!(
-        std::fs::read_to_string(fixture.join("B.bare-cr-source.tla"))?,
+        crate::bundle::read_to_string(fixture.join("B.bare-cr-source.tla"))?,
         cr
     );
-    let primary = std::fs::read_to_string(fixture.join("B.primary.tla"))?;
-    let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(fixture.join("manifest.json"))?)?;
+    let primary = crate::bundle::read_to_string(fixture.join("B.primary.tla"))?;
+    let manifest: serde_json::Value = serde_json::from_str(&crate::bundle::read_to_string(
+        fixture.join("manifest.json"),
+    )?)?;
     assert_eq!(manifest["sany_accepted"], true);
     let primary_body_crc = primary
         .split_once("chksum(tla) = \"")

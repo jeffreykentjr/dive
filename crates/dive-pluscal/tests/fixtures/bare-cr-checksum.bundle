@@ -1,0 +1,64 @@
+PlusCal test fixtures, packed by scripts/pluscal_fixture_bundles.py
+=== 116 B.bare-cr-source.tla
+---- MODULE B ----
+EXTENDS Integers
+(* --algorithm A variable x=0; begin L:x:=1+ 2; E:skip; end algorithm; *)
+====
+
+=== 116 B.lf-source.tla
+---- MODULE B ----
+EXTENDS Integers
+(* --algorithm A variable x=0; begin L:x:=1+
+ 2; E:skip; end algorithm; *)
+====
+
+=== 714 B.primary.tla
+---- MODULE B ----
+EXTENDS Integers
+(* --algorithm A variable x=0; begin L:x:=1+
+ 2; E:skip; end algorithm; *)
+\* BEGIN TRANSLATION (chksum(pcal) = "550dfca8" /\ chksum(tla) = "c38de1c8")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' =                                          1+
+             2
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 572 manifest.json
+{
+  "upstream_commit": "94d0c5070852b37b801bb8998c436383ab7ee37b",
+  "oracle_sha256": "7beec0f04818732a62fa193731711a99aa4f11279499b2360a7d156c519ea78d",
+  "flags": [],
+  "pcal_exit": 0,
+  "sany_exit": 0,
+  "sany_accepted": true,
+  "actual_primary_lf_and_cr_modules_equal": true,
+  "actual_primary_body_crc": "c38de1c8",
+  "qualification": "Genuine ordinary pinned pcal.trans/SANY outputs. Original bareCR input preserved raw. Native unavailable algorithm header is deliberately unlike original primary exact header; no whole-module identity credit for unlike modules."
+}
+

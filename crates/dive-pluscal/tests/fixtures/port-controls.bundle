@@ -1,0 +1,1571 @@
+PlusCal test fixtures, packed by scripts/pluscal_fixture_bundles.py
+=== 142 cases/ApiAwait.tla
+---- MODULE ApiAwait ----
+EXTENDS Integers,TLC
+(*
+--algorithm A
+variable x=0; begin L: await /\ TRUE
+ /\ x=0; E: skip; end algorithm;
+*)
+====
+
+=== 249 cases/ApiForeignRead.tla
+---- MODULE ApiForeignRead ----
+EXTENDS Integers,TLC
+(*
+--algorithm A
+variable g=0; process P=1 variable x=0; begin L: x:=1; E: g:=x; end process; fair process Q \in{2,3} variable y=0; begin M: + y:=x; F: - g:=y; end process; end algorithm;
+*)
+====
+
+=== 245 cases/ApiOverlap.tla
+---- MODULE ApiOverlap ----
+EXTENDS Integers,TLC
+(*
+--algorithm A
+variable g=0; process P=1 variable x=0; begin L: x:=1; E: g:=x; end process; fair process Q \in{1,2} variable y=0; begin M: + y:=2; F: - g:=y; end process; end algorithm;
+*)
+====
+
+=== 154 cases/ChoosePrint.tla
+---- MODULE ChoosePrint ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; begin L: print CHOOSE k \in {1}: TRUE; end algorithm
+*)
+====
+
+=== 161 cases/EmptyThen.tla
+---- MODULE EmptyThen ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; begin L:if x=0 then else x:=1; end if; E:skip; end algorithm;
+*)
+====
+
+=== 266 cases/MacroFreeProcessName.tla
+---- MODULE MacroFreeProcessName ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; macro M(v) begin v:=w; end macro; process P=1 variable z=0; begin L: M(z); end process; process Q=2 variable w=0; begin K: skip; end process; end algorithm
+*)
+====
+
+=== 150 cases/NonliteralDomain.tla
+---- MODULE NonliteralDomain ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A process P \in S begin L: skip; end process; end algorithm
+*)
+====
+
+=== 286 cases/OverlappingDomains.tla
+---- MODULE OverlappingDomains ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; procedure P(a=0) begin F:x:=a; R:return; end procedure; process One=1 begin L:call P(1); E:skip; end process; process Two=1 begin M:call P(2); N:skip; end process; end algorithm
+*)
+====
+
+=== 105 cases/PrintWithoutTLC.tla
+---- MODULE PrintWithoutTLC ----
+(*
+--algorithm A
+variable x=0; begin L: print x; end algorithm;
+*)
+====
+
+=== 316 cases/ProcedureGraph.tla
+---- MODULE ProcedureGraph ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; procedure Outer(a=0) variable u=1; begin O: call Inner(a+u); R: return; end procedure; procedure Inner(b=0) variable v=2; begin I: x:=b+v; S: return; end procedure; begin L: call Outer(3); E: skip; end algorithm
+*)
+====
+
+=== 306 cases/ProcedureProcessFreeName.tla
+---- MODULE ProcedureProcessFreeName ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; procedure P(a=0) begin F:x:=y; R:return; end procedure; process One=1 variable y=0; begin L:call P(1); E:skip; end process; process Two=2 begin M:call P(2); N:skip; end process; end algorithm
+*)
+====
+
+=== 171 cases/ProcessSelfInitializer.tla
+---- MODULE ProcessSelfInitializer ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A process P =1 variables x=self; begin L: skip; end process; end algorithm
+*)
+====
+
+=== 276 cases/ProcessSelfTail.tla
+---- MODULE ProcessSelfTail ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; procedure Recur(a=0,c=0) variable u=a+c; begin F: call Recur(a-1,a); return; end procedure; process Worker=1 begin L: call Recur(2,3); E: skip; end process; end algorithm
+*)
+====
+
+=== 244 cases/ProcessStack.tla
+---- MODULE ProcessStack ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; procedure P(a=0) begin F:x:=Len(stack[self]); R:return; end procedure; process Worker=1 begin L:call P(1); E:skip; end process; end algorithm
+*)
+====
+
+=== 239 cases/SelfTail.tla
+---- MODULE SelfTail ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; procedure Recur(a=0,c=0) variable u=a+c; begin F: call Recur(a-1,a); return; end procedure; begin L: call Recur(2,3); E: skip; end algorithm
+*)
+====
+
+=== 202 cases/SequentialModifier.tla
+---- MODULE SequentialModifier ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A { variable x=0; procedure Add(a=0) { Entry: + x:=x+a; Finish:return; }; { Start:call Add(1); Last:skip; } }
+*)
+====
+
+=== 289 cases/SharedProcedure.tla
+---- MODULE SharedProcedure ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; procedure P(a=0) begin F:x:=a; R:return; end procedure; process One \in {2} begin L:call P(1); E:skip; end process; process Two=1 begin M:call P(2); N:skip; end process; end algorithm
+*)
+====
+
+=== 158 cases/UnicodeExists.tla
+---- MODULE UnicodeExists ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; begin L: x:=1; print ∃ k ∈ {1}: k=x; end algorithm
+*)
+====
+
+=== 158 cases/UnicodeForall.tla
+---- MODULE UnicodeForall ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; begin L: x:=1; print ∀ k ∈ {1}: k=x; end algorithm
+*)
+====
+
+=== 161 cases/UnicodeFunction.tla
+---- MODULE UnicodeFunction ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; begin L: x:=1; print [k ∈ {1} ↦ k+x]; end algorithm
+*)
+====
+
+=== 148 cases/WithPc.tla
+---- MODULE WithPc ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; begin L: with pc=1 do skip; end with; end algorithm
+*)
+====
+
+=== 741 fixtures/ApiAwait.translated.tla
+---- MODULE ApiAwait ----
+EXTENDS Integers,TLC
+(*
+--algorithm A
+variable x=0; begin L: await /\ TRUE
+ /\ x=0; E: skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "6dbbda3b" /\ chksum(tla) = "314b4f0")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\                             /\ TRUE
+        /\ x=0
+     /\ pc' = "E"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1667 fixtures/ApiForeignRead.translated.tla
+---- MODULE ApiForeignRead ----
+EXTENDS Integers,TLC
+(*
+--algorithm A
+variable g=0; process P=1 variable x=0; begin L: x:=1; E: g:=x; end process; fair process Q \in{2,3} variable y=0; begin M: + y:=x; F: - g:=y; end process; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "a01e57e3" /\ chksum(tla) = "b880d052")
+VARIABLES pc, g, x, y
+
+vars == << pc, g, x, y >>
+
+ProcSet == {1} \cup ({2,3})
+
+Init == (* Global variables *)
+        /\ g = 0
+        (* Process P *)
+        /\ x = 0
+        (* Process Q *)
+        /\ y = [self \in {2,3} |-> 0]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self \in {2,3} -> "M"]
+
+L == /\ pc[1] = "L"
+     /\ x' = 1
+     /\ pc' = [pc EXCEPT ![1] = "E"]
+     /\ UNCHANGED << g, y >>
+
+E == /\ pc[1] = "E"
+     /\ g' = x
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, y >>
+
+P == L \/ E
+
+M(self) == /\ pc[self] = "M"
+           /\ y' = [y EXCEPT ![self] = x]
+           /\ pc' = [pc EXCEPT ![self] = "F"]
+           /\ UNCHANGED << g, x >>
+
+F(self) == /\ pc[self] = "F"
+           /\ g' = y[self]
+           /\ pc' = [pc EXCEPT ![self] = "Done"]
+           /\ UNCHANGED << x, y >>
+
+Q(self) == M(self) \/ F(self)
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == P
+           \/ (\E self \in {2,3}: Q(self))
+           \/ Terminating
+
+Spec == /\ Init /\ [][Next]_vars
+        /\ \A self \in {2,3} : WF_vars((pc[self] # "F") /\ Q(self)) /\ SF_vars(M(self))
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1663 fixtures/ApiOverlap.translated.tla
+---- MODULE ApiOverlap ----
+EXTENDS Integers,TLC
+(*
+--algorithm A
+variable g=0; process P=1 variable x=0; begin L: x:=1; E: g:=x; end process; fair process Q \in{1,2} variable y=0; begin M: + y:=2; F: - g:=y; end process; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "a65b71d2" /\ chksum(tla) = "1f9aef61")
+VARIABLES pc, g, x, y
+
+vars == << pc, g, x, y >>
+
+ProcSet == {1} \cup ({1,2})
+
+Init == (* Global variables *)
+        /\ g = 0
+        (* Process P *)
+        /\ x = 0
+        (* Process Q *)
+        /\ y = [self \in {1,2} |-> 0]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self \in {1,2} -> "M"]
+
+L == /\ pc[1] = "L"
+     /\ x' = 1
+     /\ pc' = [pc EXCEPT ![1] = "E"]
+     /\ UNCHANGED << g, y >>
+
+E == /\ pc[1] = "E"
+     /\ g' = x
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, y >>
+
+P == L \/ E
+
+M(self) == /\ pc[self] = "M"
+           /\ y' = [y EXCEPT ![self] = 2]
+           /\ pc' = [pc EXCEPT ![self] = "F"]
+           /\ UNCHANGED << g, x >>
+
+F(self) == /\ pc[self] = "F"
+           /\ g' = y[self]
+           /\ pc' = [pc EXCEPT ![self] = "Done"]
+           /\ UNCHANGED << x, y >>
+
+Q(self) == M(self) \/ F(self)
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == P
+           \/ (\E self \in {1,2}: Q(self))
+           \/ Terminating
+
+Spec == /\ Init /\ [][Next]_vars
+        /\ \A self \in {1,2} : WF_vars((pc[self] # "F") /\ Q(self)) /\ SF_vars(M(self))
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 665 fixtures/ChoosePrint.translated.tla
+---- MODULE ChoosePrint ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; begin L: print CHOOSE k \in {1}: TRUE; end algorithm
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "56ba8554" /\ chksum(tla) = "c86a7e5b")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ PrintT(CHOOSE k \in {1}: TRUE)
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 754 fixtures/EmptyThen.translated.tla
+---- MODULE EmptyThen ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; begin L:if x=0 then else x:=1; end if; E:skip; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "8190097c" /\ chksum(tla) = "515a60f2")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ IF x=0
+           THEN /\ x' = x
+           ELSE /\ x' = 1
+     /\ pc' = "E"
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1206 fixtures/MacroFreeProcessName.translated.tla
+---- MODULE MacroFreeProcessName ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; macro M(v) begin v:=w; end macro; process P=1 variable z=0; begin L: M(z); end process; process Q=2 variable w=0; begin K: skip; end process; end algorithm
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "43002725" /\ chksum(tla) = "6d11b1be")
+VARIABLES pc, x, z, w
+
+vars == << pc, x, z, w >>
+
+ProcSet == {1} \cup {2}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Process P *)
+        /\ z = 0
+        (* Process Q *)
+        /\ w = 0
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 2 -> "K"]
+
+L == /\ pc[1] = "L"
+     /\ z' = w
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, w >>
+
+P == L
+
+K == /\ pc[2] = "K"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "Done"]
+     /\ UNCHANGED << x, z, w >>
+
+Q == K
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == P \/ Q
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 765 fixtures/NonliteralDomain.translated.tla
+---- MODULE NonliteralDomain ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A process P \in S begin L: skip; end process; end algorithm
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "e0f3e97a" /\ chksum(tla) = "e763b167")
+VARIABLE pc
+
+vars == << pc >>
+
+ProcSet == (S)
+
+Init == /\ pc = [self \in ProcSet |-> "L"]
+
+L(self) == /\ pc[self] = "L"
+           /\ TRUE
+           /\ pc' = [pc EXCEPT ![self] = "Done"]
+
+P(self) == L(self)
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == (\E self \in S: P(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 2486 fixtures/OverlappingDomains.translated.tla
+---- MODULE OverlappingDomains ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; procedure P(a=0) begin F:x:=a; R:return; end procedure; process One=1 begin L:call P(1); E:skip; end process; process Two=1 begin M:call P(2); N:skip; end process; end algorithm
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "2c637b66" /\ chksum(tla) = "f140b9fe")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+ProcSet == {1} \cup {1}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure P *)
+        /\ a = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 1 -> "M"]
+
+F(self) == /\ pc[self] = "F"
+           /\ x' = a[self]
+           /\ pc' = [pc EXCEPT ![self] = "R"]
+           /\ UNCHANGED << stack, a >>
+
+R(self) == /\ pc[self] = "R"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ x' = x
+
+P(self) == F(self) \/ R(self)
+
+L == /\ pc[1] = "L"
+     /\ /\ a' = [a EXCEPT ![1] = 1]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "P",
+                                              pc        |->  "E",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ x' = x
+
+E == /\ pc[1] = "E"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a >>
+
+One == L \/ E
+
+M == /\ pc[1] = "M"
+     /\ /\ a' = [a EXCEPT ![1] = 2]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "P",
+                                              pc        |->  "N",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ x' = x
+
+N == /\ pc[1] = "N"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a >>
+
+Two == M \/ N
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == One \/ Two
+           \/ (\E self \in ProcSet: P(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 595 fixtures/PrintWithoutTLC.translated.tla
+---- MODULE PrintWithoutTLC ----
+(*
+--algorithm A
+variable x=0; begin L: print x; end algorithm;
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "4fc7e373" /\ chksum(tla) = "1d7afdca")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ PrintT(x)
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 2130 fixtures/ProcedureGraph.translated.tla
+---- MODULE ProcedureGraph ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; procedure Outer(a=0) variable u=1; begin O: call Inner(a+u); R: return; end procedure; procedure Inner(b=0) variable v=2; begin I: x:=b+v; S: return; end procedure; begin L: call Outer(3); E: skip; end algorithm
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "44efb2e4" /\ chksum(tla) = "e532b2ae")
+VARIABLES pc, x, stack, a, u, b, v
+
+vars == << pc, x, stack, a, u, b, v >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Outer *)
+        /\ a = 0
+        /\ u = 1
+        (* Procedure Inner *)
+        /\ b = 0
+        /\ v = 2
+        /\ stack = << >>
+        /\ pc = "L"
+
+O == /\ pc = "O"
+     /\ /\ b' = a+u
+        /\ stack' = << [ procedure |->  "Inner",
+                         pc        |->  "R",
+                         v         |->  v,
+                         b         |->  b ] >>
+                     \o stack
+     /\ v' = 2
+     /\ pc' = "I"
+     /\ UNCHANGED << x, a, u >>
+
+R == /\ pc = "R"
+     /\ pc' = Head(stack).pc
+     /\ u' = Head(stack).u
+     /\ a' = Head(stack).a
+     /\ stack' = Tail(stack)
+     /\ UNCHANGED << x, b, v >>
+
+Outer == O \/ R
+
+I == /\ pc = "I"
+     /\ x' = b+v
+     /\ pc' = "S"
+     /\ UNCHANGED << stack, a, u, b, v >>
+
+S == /\ pc = "S"
+     /\ pc' = Head(stack).pc
+     /\ v' = Head(stack).v
+     /\ b' = Head(stack).b
+     /\ stack' = Tail(stack)
+     /\ UNCHANGED << x, a, u >>
+
+Inner == I \/ S
+
+L == /\ pc = "L"
+     /\ /\ a' = 3
+        /\ stack' = << [ procedure |->  "Outer",
+                         pc        |->  "E",
+                         u         |->  u,
+                         a         |->  a ] >>
+                     \o stack
+     /\ u' = 1
+     /\ pc' = "O"
+     /\ UNCHANGED << x, b, v >>
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a, u, b, v >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Outer \/ Inner \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 2598 fixtures/ProcedureProcessFreeName.translated.tla
+---- MODULE ProcedureProcessFreeName ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; procedure P(a=0) begin F:x:=y; R:return; end procedure; process One=1 variable y=0; begin L:call P(1); E:skip; end process; process Two=2 begin M:call P(2); N:skip; end process; end algorithm
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "fd7faed" /\ chksum(tla) = "ac57774")
+VARIABLES pc, x, stack, a, y
+
+vars == << pc, x, stack, a, y >>
+
+ProcSet == {1} \cup {2}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure P *)
+        /\ a = [ self \in ProcSet |-> 0]
+        (* Process One *)
+        /\ y = 0
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self = 1 -> "L"
+                                        [] self = 2 -> "M"]
+
+F(self) == /\ pc[self] = "F"
+           /\ x' = y
+           /\ pc' = [pc EXCEPT ![self] = "R"]
+           /\ UNCHANGED << stack, a, y >>
+
+R(self) == /\ pc[self] = "R"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ UNCHANGED << x, y >>
+
+P(self) == F(self) \/ R(self)
+
+L == /\ pc[1] = "L"
+     /\ /\ a' = [a EXCEPT ![1] = 1]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "P",
+                                              pc        |->  "E",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ UNCHANGED << x, y >>
+
+E == /\ pc[1] = "E"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a, y >>
+
+One == L \/ E
+
+M == /\ pc[2] = "M"
+     /\ /\ a' = [a EXCEPT ![2] = 2]
+        /\ stack' = [stack EXCEPT ![2] = << [ procedure |->  "P",
+                                              pc        |->  "N",
+                                              a         |->  a[2] ] >>
+                                          \o stack[2]]
+     /\ pc' = [pc EXCEPT ![2] = "F"]
+     /\ UNCHANGED << x, y >>
+
+N == /\ pc[2] = "N"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![2] = "Done"]
+     /\ UNCHANGED << x, stack, a, y >>
+
+Two == M \/ N
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == One \/ Two
+           \/ (\E self \in ProcSet: P(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 792 fixtures/ProcessSelfInitializer.translated.tla
+---- MODULE ProcessSelfInitializer ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A process P =1 variables x=self; begin L: skip; end process; end algorithm
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "19aff19" /\ chksum(tla) = "87e8d811")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+ProcSet == {1}
+
+Init == (* Process P *)
+        /\ x = self
+        /\ pc = [self \in ProcSet |-> "L"]
+
+L == /\ pc[1] = "L"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ x' = x
+
+P == L
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == P
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 2125 fixtures/ProcessSelfTail.translated.tla
+---- MODULE ProcessSelfTail ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; procedure Recur(a=0,c=0) variable u=a+c; begin F: call Recur(a-1,a); return; end procedure; process Worker=1 begin L: call Recur(2,3); E: skip; end process; end algorithm
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "c8502391" /\ chksum(tla) = "90f3c88e")
+VARIABLES pc, x, stack, a, c, u
+
+vars == << pc, x, stack, a, c, u >>
+
+ProcSet == {1}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Recur *)
+        /\ a = [ self \in ProcSet |-> 0]
+        /\ c = [ self \in ProcSet |-> 0]
+        /\ u = [ self \in ProcSet |-> a[self]+c[self]]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> "L"]
+
+F(self) == /\ pc[self] = "F"
+           /\ /\ a' = [a EXCEPT ![self] = a[self]-1]
+              /\ c' = [c EXCEPT ![self] = a[self]]
+           /\ u' = [u EXCEPT ![self] = a'[self]+c'[self]]
+           /\ pc' = [pc EXCEPT ![self] = "F"]
+           /\ UNCHANGED << x, stack >>
+
+Recur(self) == F(self)
+
+L == /\ pc[1] = "L"
+     /\ /\ a' = [a EXCEPT ![1] = 2]
+        /\ c' = [c EXCEPT ![1] = 3]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "Recur",
+                                              pc        |->  "E",
+                                              u         |->  u[1],
+                                              a         |->  a[1],
+                                              c         |->  c[1] ] >>
+                                          \o stack[1]]
+     /\ u' = [u EXCEPT ![1] = a'[1]+c'[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ x' = x
+
+E == /\ pc[1] = "E"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a, c, u >>
+
+Worker == L \/ E
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == Worker
+           \/ (\E self \in ProcSet: Recur(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1875 fixtures/ProcessStack.translated.tla
+---- MODULE ProcessStack ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; procedure P(a=0) begin F:x:=Len(stack[self]); R:return; end procedure; process Worker=1 begin L:call P(1); E:skip; end process; end algorithm
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "9a6f8e40" /\ chksum(tla) = "eda17c86")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+ProcSet == {1}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure P *)
+        /\ a = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> "L"]
+
+F(self) == /\ pc[self] = "F"
+           /\ x' = Len(stack[self])
+           /\ pc' = [pc EXCEPT ![self] = "R"]
+           /\ UNCHANGED << stack, a >>
+
+R(self) == /\ pc[self] = "R"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ x' = x
+
+P(self) == F(self) \/ R(self)
+
+L == /\ pc[1] = "L"
+     /\ /\ a' = [a EXCEPT ![1] = 1]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "P",
+                                              pc        |->  "E",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ x' = x
+
+E == /\ pc[1] = "E"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a >>
+
+Worker == L \/ E
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == Worker
+           \/ (\E self \in ProcSet: P(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1406 fixtures/SelfTail.translated.tla
+---- MODULE SelfTail ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; procedure Recur(a=0,c=0) variable u=a+c; begin F: call Recur(a-1,a); return; end procedure; begin L: call Recur(2,3); E: skip; end algorithm
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "e19a87ee" /\ chksum(tla) = "cc68b3e8")
+VARIABLES pc, x, stack, a, c, u
+
+vars == << pc, x, stack, a, c, u >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Recur *)
+        /\ a = 0
+        /\ c = 0
+        /\ u = a+c
+        /\ stack = << >>
+        /\ pc = "L"
+
+F == /\ pc = "F"
+     /\ /\ a' = a-1
+        /\ c' = a
+     /\ u' = a'+c'
+     /\ pc' = "F"
+     /\ UNCHANGED << x, stack >>
+
+Recur == F
+
+L == /\ pc = "L"
+     /\ /\ a' = 2
+        /\ c' = 3
+        /\ stack' = << [ procedure |->  "Recur",
+                         pc        |->  "E",
+                         u         |->  u,
+                         a         |->  a,
+                         c         |->  c ] >>
+                     \o stack
+     /\ u' = a'+c'
+     /\ pc' = "F"
+     /\ x' = x
+
+E == /\ pc = "E"
+     /\ TRUE
+     /\ pc' = "Done"
+     /\ UNCHANGED << x, stack, a, c, u >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Recur \/ L \/ E
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 1399 fixtures/SequentialModifier.translated.tla
+---- MODULE SequentialModifier ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A { variable x=0; procedure Add(a=0) { Entry: + x:=x+a; Finish:return; }; { Start:call Add(1); Last:skip; } }
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "adeceacd" /\ chksum(tla) = "51cfb43")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure Add *)
+        /\ a = 0
+        /\ stack = << >>
+        /\ pc = "Start"
+
+Entry == /\ pc = "Entry"
+         /\ x' = x+a
+         /\ pc' = "Finish"
+         /\ UNCHANGED << stack, a >>
+
+Finish == /\ pc = "Finish"
+          /\ pc' = Head(stack).pc
+          /\ a' = Head(stack).a
+          /\ stack' = Tail(stack)
+          /\ x' = x
+
+Add == Entry \/ Finish
+
+Start == /\ pc = "Start"
+         /\ /\ a' = 1
+            /\ stack' = << [ procedure |->  "Add",
+                             pc        |->  "Last",
+                             a         |->  a ] >>
+                         \o stack
+         /\ pc' = "Entry"
+         /\ x' = x
+
+Last == /\ pc = "Last"
+        /\ TRUE
+        /\ pc' = "Done"
+        /\ UNCHANGED << x, stack, a >>
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == Add \/ Start \/ Last
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 2654 fixtures/SharedProcedure.translated.tla
+---- MODULE SharedProcedure ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; procedure P(a=0) begin F:x:=a; R:return; end procedure; process One \in {2} begin L:call P(1); E:skip; end process; process Two=1 begin M:call P(2); N:skip; end process; end algorithm
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "2cce9d67" /\ chksum(tla) = "92693d39")
+VARIABLES pc, x, stack, a
+
+vars == << pc, x, stack, a >>
+
+ProcSet == ({2}) \cup {1}
+
+Init == (* Global variables *)
+        /\ x = 0
+        (* Procedure P *)
+        /\ a = [ self \in ProcSet |-> 0]
+        /\ stack = [self \in ProcSet |-> << >>]
+        /\ pc = [self \in ProcSet |-> CASE self \in {2} -> "L"
+                                        [] self = 1 -> "M"]
+
+F(self) == /\ pc[self] = "F"
+           /\ x' = a[self]
+           /\ pc' = [pc EXCEPT ![self] = "R"]
+           /\ UNCHANGED << stack, a >>
+
+R(self) == /\ pc[self] = "R"
+           /\ pc' = [pc EXCEPT ![self] = Head(stack[self]).pc]
+           /\ a' = [a EXCEPT ![self] = Head(stack[self]).a]
+           /\ stack' = [stack EXCEPT ![self] = Tail(stack[self])]
+           /\ x' = x
+
+P(self) == F(self) \/ R(self)
+
+L(self) == /\ pc[self] = "L"
+           /\ /\ a' = [a EXCEPT ![self] = 1]
+              /\ stack' = [stack EXCEPT ![self] = << [ procedure |->  "P",
+                                                       pc        |->  "E",
+                                                       a         |->  a[self] ] >>
+                                                   \o stack[self]]
+           /\ pc' = [pc EXCEPT ![self] = "F"]
+           /\ x' = x
+
+E(self) == /\ pc[self] = "E"
+           /\ TRUE
+           /\ pc' = [pc EXCEPT ![self] = "Done"]
+           /\ UNCHANGED << x, stack, a >>
+
+One(self) == L(self) \/ E(self)
+
+M == /\ pc[1] = "M"
+     /\ /\ a' = [a EXCEPT ![1] = 2]
+        /\ stack' = [stack EXCEPT ![1] = << [ procedure |->  "P",
+                                              pc        |->  "N",
+                                              a         |->  a[1] ] >>
+                                          \o stack[1]]
+     /\ pc' = [pc EXCEPT ![1] = "F"]
+     /\ x' = x
+
+N == /\ pc[1] = "N"
+     /\ TRUE
+     /\ pc' = [pc EXCEPT ![1] = "Done"]
+     /\ UNCHANGED << x, stack, a >>
+
+Two == M \/ N
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == /\ \A self \in ProcSet: pc[self] = "Done"
+               /\ UNCHANGED vars
+
+Next == Two
+           \/ (\E self \in ProcSet: P(self))
+           \/ (\E self \in {2}: One(self))
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 666 fixtures/UnicodeExists.translated.tla
+---- MODULE UnicodeExists ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; begin L: x:=1; print ∃ k ∈ {1}: k=x; end algorithm
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "5b4891c5" /\ chksum(tla) = "af804f0d")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ PrintT(∃ k ∈ {1}: k=x')
+     /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 666 fixtures/UnicodeForall.translated.tla
+---- MODULE UnicodeForall ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; begin L: x:=1; print ∀ k ∈ {1}: k=x; end algorithm
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "e09c9fd6" /\ chksum(tla) = "b7b4db67")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ PrintT(∀ k ∈ {1}: k=x')
+     /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 670 fixtures/UnicodeFunction.translated.tla
+---- MODULE UnicodeFunction ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; begin L: x:=1; print [k ∈ {1} ↦ k+x]; end algorithm
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "6295c4bf" /\ chksum(tla) = "79c7f3ca")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ x' = 1
+     /\ PrintT([k ∈ {1} ↦ k+x'])
+     /\ pc' = "Done"
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 658 fixtures/WithPc.translated.tla
+---- MODULE WithPc ----
+EXTENDS Integers, TLC
+CONSTANT S
+(*
+--algorithm A variable x=0; begin L: with pc=1 do skip; end with; end algorithm
+*)
+\* BEGIN TRANSLATION (chksum(pcal) = "334296b9" /\ chksum(tla) = "363126df")
+VARIABLES pc, x
+
+vars == << pc, x >>
+
+Init == (* Global variables *)
+        /\ x = 0
+        /\ pc = "L"
+
+L == /\ pc = "L"
+     /\ LET pc == 1 IN
+          TRUE
+     /\ pc' = "Done"
+     /\ x' = x
+
+(* Allow infinite stuttering to prevent deadlock on termination. *)
+Terminating == pc = "Done" /\ UNCHANGED vars
+
+Next == L
+           \/ Terminating
+
+Spec == Init /\ [][Next]_vars
+
+Termination == <>(pc = "Done")
+
+\* END TRANSLATION 
+====
+
+=== 5542 fixtures/manifest.json
+{
+  "oracle": "tlc-2026.10.06.014338",
+  "reason": "Replace former translator admission limitations with pinned semantic controls",
+  "rows": [
+    {
+      "id": "EmptyThen",
+      "input": "EmptyThen.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "EmptyThen.translated.tla"
+      }
+    },
+    {
+      "id": "WithPc",
+      "input": "WithPc.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "WithPc.translated.tla"
+      }
+    },
+    {
+      "id": "ChoosePrint",
+      "input": "ChoosePrint.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "ChoosePrint.translated.tla"
+      }
+    },
+    {
+      "id": "UnicodeForall",
+      "input": "UnicodeForall.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "UnicodeForall.translated.tla"
+      }
+    },
+    {
+      "id": "UnicodeExists",
+      "input": "UnicodeExists.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "UnicodeExists.translated.tla"
+      }
+    },
+    {
+      "id": "UnicodeFunction",
+      "input": "UnicodeFunction.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "UnicodeFunction.translated.tla"
+      }
+    },
+    {
+      "id": "MacroFreeProcessName",
+      "input": "MacroFreeProcessName.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "MacroFreeProcessName.translated.tla"
+      }
+    },
+    {
+      "id": "NonliteralDomain",
+      "input": "NonliteralDomain.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "NonliteralDomain.translated.tla"
+      }
+    },
+    {
+      "id": "ProcessSelfInitializer",
+      "input": "ProcessSelfInitializer.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "ProcessSelfInitializer.translated.tla"
+      }
+    },
+    {
+      "id": "OverlappingDomains",
+      "input": "OverlappingDomains.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "OverlappingDomains.translated.tla"
+      }
+    },
+    {
+      "id": "ProcedureProcessFreeName",
+      "input": "ProcedureProcessFreeName.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "ProcedureProcessFreeName.translated.tla"
+      }
+    },
+    {
+      "id": "SharedProcedure",
+      "input": "SharedProcedure.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "SharedProcedure.translated.tla"
+      }
+    },
+    {
+      "id": "SelfTail",
+      "input": "SelfTail.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "SelfTail.translated.tla"
+      }
+    },
+    {
+      "id": "ProcessSelfTail",
+      "input": "ProcessSelfTail.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "ProcessSelfTail.translated.tla"
+      }
+    },
+    {
+      "id": "ProcessStack",
+      "input": "ProcessStack.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "ProcessStack.translated.tla"
+      }
+    },
+    {
+      "id": "SequentialModifier",
+      "input": "SequentialModifier.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "SequentialModifier.translated.tla"
+      }
+    },
+    {
+      "id": "ProcedureGraph",
+      "input": "ProcedureGraph.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "ProcedureGraph.translated.tla"
+      }
+    },
+    {
+      "id": "ApiAwait",
+      "input": "ApiAwait.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "ApiAwait.translated.tla"
+      },
+      "sany": {
+        "status": "accepted",
+        "exit_code": 0
+      }
+    },
+    {
+      "id": "ApiOverlap",
+      "input": "ApiOverlap.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "ApiOverlap.translated.tla"
+      },
+      "sany": {
+        "status": "accepted",
+        "exit_code": 0
+      }
+    },
+    {
+      "id": "ApiForeignRead",
+      "input": "ApiForeignRead.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "ApiForeignRead.translated.tla"
+      },
+      "sany": {
+        "status": "accepted",
+        "exit_code": 0
+      }
+    },
+    {
+      "id": "PrintWithoutTLC",
+      "input": "PrintWithoutTLC.tla",
+      "options": [],
+      "primary": {
+        "status": "translated"
+      },
+      "translated": {
+        "path": "PrintWithoutTLC.translated.tla"
+      },
+      "sany": {
+        "status": "rejected",
+        "exit_code": 4,
+        "error_class": "unknown-name",
+        "unknown_operator": "PrintT"
+      }
+    }
+  ]
+}
+

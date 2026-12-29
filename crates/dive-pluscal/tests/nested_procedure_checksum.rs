@@ -1,4 +1,7 @@
 //! Real generated-body checksum controls; procedure-header alias emulation is retired.
+#[path = "support/bundle.rs"]
+mod bundle;
+
 use dive_pluscal::{
     Code, FairnessOption, TranslationOptions, algorithm_checksum_at,
     rewrite::{RewriteOptions, select_rewrite, translation_checksum},
@@ -11,14 +14,13 @@ fn genuine_primary_inputs_keep_generated_body_crc_and_source_failures()
 -> Result<(), Box<dyn std::error::Error>> {
     let base =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/nested-procedure-checksum");
-    let manifest: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
-        base.join("primary/manifest.json"),
-    )?)?;
+    let manifest: serde_json::Value =
+        serde_json::from_str(&bundle::read_to_string(base.join("primary/manifest.json"))?)?;
     let rows = manifest["rows"].as_array().ok_or("rows")?;
     assert_eq!(rows.len(), 180);
     for row in rows {
         let id = row["id"].as_str().ok_or("id")?;
-        let source = std::fs::read_to_string(base.join(format!("cases/{id}.tla")))?;
+        let source = bundle::read_to_string(base.join(format!("cases/{id}.tla")))?;
         let selection = select_rewrite(&source, &RewriteOptions::default())?;
         let fairness = match row["flags"][0].as_str() {
             Some("-wf") => FairnessOption::Weak,
@@ -81,7 +83,10 @@ fn genuine_primary_inputs_keep_generated_body_crc_and_source_failures()
 
 #[test]
 fn exact_procedure_crc_is_unavailable_without_guessing() -> Result<(), Box<dyn std::error::Error>> {
-    let source = include_str!("fixtures/nested-procedure-checksum/cases/Procedure_P_simple.tla");
+    let source = &bundle::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/nested-procedure-checksum/cases/Procedure_P_simple.tla"
+    ))?;
     let selection = select_rewrite(source, &RewriteOptions::default())?;
     for debug in [false, true] {
         let options = TranslationOptions {
@@ -117,7 +122,10 @@ fn exact_procedure_crc_is_unavailable_without_guessing() -> Result<(), Box<dyn s
 #[test]
 fn generation_output_limits_remain_errors_without_partial_body()
 -> Result<(), Box<dyn std::error::Error>> {
-    let source = include_str!("fixtures/nested-procedure-checksum/cases/Procedure_P_simple.tla");
+    let source = &bundle::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/nested-procedure-checksum/cases/Procedure_P_simple.tla"
+    ))?;
     let selection = select_rewrite(source, &RewriteOptions::default())?;
     let region = selection.algorithm.start..selection.algorithm.end;
     let baseline = translate_at(source, region.clone(), &TranslationOptions::default())?;

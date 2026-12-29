@@ -1,0 +1,669 @@
+PlusCal test fixtures, packed by scripts/pluscal_fixture_bundles.py
+=== 304 c_with_plain.json
+{
+  "id": "c_with_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A { variable x=0; L:with (a=1, b \\in {2,3}) { x:=a+b; }; B:skip; } *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "source-error",
+  "primary_exit": 255,
+  "artifact_exists": false
+}
+
+=== 286 c_wrapper_plain.json
+{
+  "id": "c_wrapper_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A { variable x=0; L:{ x:=1; skip; }; B:skip; } *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "source-error",
+  "primary_exit": 255,
+  "artifact_exists": false
+}
+
+=== 1999 corrected_c_with_debug.json
+{
+  "id": "corrected_c_with_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A { variable x=0; {L:with (a=1, b \\in {2,3}) { x:=a+b; }; B:skip; }} *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<(*3, 29*)[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n         defs   |-> <<  >>,\n         prcds  |-> <<>>,\n         body  |-> <<(*3, 42*)[label |-> \"L\",\n                               stmts |-> <<(*3, 42*)[type   |-> \"with\", \n                                                     var    |-> \"a\",\n                                                     eqOrIn |-> \"=\",\n                                                     exp    |-> << \"1\" >>,\n                                                     do     |-> <<(*3, 46*)[type   |-> \"with\", \n                                                                            var    |-> \"b\",\n                                                                            eqOrIn |-> \"\\\\in\",\n                                                                            exp    |-> << \"{\", \"2\", \",\", \"3\", \"}\" >>,\n                                                                            do     |-> <<(*3, 63*)[type |-> \"assignment\",\n                                                                                                   ass  |-> <<(*3, 63*)[lhs |-> (*3, 63*)[var |-> \"x\", sub |-> <<  >>],\n                                                                                                                        rhs |-> << \"a\", \"+\", \"b\" >>]>>]>>]>>]>>], \n                     (*3, 76*)[label |-> \"B\",\n                               stmts |-> <<(*3, 76*)[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1488 corrected_c_with_plain.json
+{
+  "id": "corrected_c_with_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A { variable x=0; {L:with (a=1, b \\in {2,3}) { x:=a+b; }; B:skip; }} *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n defs   |-> <<  >>,\n prcds  |-> <<>>,\n body  |-> <<[label |-> \"L\",\n              stmts |-> <<[type   |-> \"with\", \n                           var    |-> \"a\",\n                           eqOrIn |-> \"=\",\n                           exp    |-> << \"1\" >>,\n                           do     |-> <<[type   |-> \"with\", \n                                         var    |-> \"b\",\n                                         eqOrIn |-> \"\\\\in\",\n                                         exp    |-> << \"{\", \"2\", \",\", \"3\", \"}\" >>,\n                                         do     |-> <<[type |-> \"assignment\",\n                                                       ass  |-> <<[lhs |-> [var |-> \"x\", sub |-> <<  >>],\n                                                                   rhs |-> << \"a\", \"+\", \"b\" >>]>>]>>]>>]>>], \n             [label |-> \"B\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1110 corrected_c_with_translation_debug.json
+{
+  "id": "corrected_c_with_translation_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A { variable x=0; {L:with (a=1, b \\in {2,3}) { x:=a+b; }; B:skip; }} *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "post-generation header",
+  "primary_exit": 0,
+  "sany_exit": 0,
+  "algorithm_crc": "9652bba0",
+  "body_crc": "74c8e8d1",
+  "generated_body": "VARIABLES pc, x\n\nvars == << pc, x >>\n\nInit == (* Global variables *)\n        /\\ x = 0\n        /\\ pc = \"L\"\n\nL == /\\ pc = \"L\"\n     /\\ LET a == 1 IN\n          \\E b \\in {2,3}:\n            x' = a+b\n     /\\ pc' = \"B\"\n\nB == /\\ pc = \"B\"\n     /\\ TRUE\n     /\\ pc' = \"Done\"\n     /\\ x' = x\n\n(* Allow infinite stuttering to prevent deadlock on termination. *)\nTerminating == pc = \"Done\" /\\ UNCHANGED vars\n\nNext == L \\/ B\n           \\/ Terminating\n\nSpec == Init /\\ [][Next]_vars\n\nTermination == <>(pc = \"Done\")\n\n",
+  "sany_semantic_accepted": true,
+  "sany_warning_count": 1,
+  "sany_embedded_validator_error": false,
+  "sany_original_checksum_validated": false
+}
+
+=== 1177 corrected_c_wrapper_debug.json
+{
+  "id": "corrected_c_wrapper_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A { variable x=0; {L:{ x:=1; skip; }; B:skip; }} *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<(*3, 29*)[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n         defs   |-> <<  >>,\n         prcds  |-> <<>>,\n         body  |-> <<(*3, 39*)[label |-> \"L\",\n                               stmts |-> <<(*3, 39*)[type |-> \"assignment\",\n                                                     ass  |-> <<(*3, 39*)[lhs |-> (*3, 39*)[var |-> \"x\", sub |-> <<  >>],\n                                                                          rhs |-> << \"1\" >>]>>], \n                                           (*3, 45*)[type |-> \"skip\"]>>], \n                     (*3, 56*)[label |-> \"B\",\n                               stmts |-> <<(*3, 56*)[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 938 corrected_c_wrapper_plain.json
+{
+  "id": "corrected_c_wrapper_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A { variable x=0; {L:{ x:=1; skip; }; B:skip; }} *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n defs   |-> <<  >>,\n prcds  |-> <<>>,\n body  |-> <<[label |-> \"L\",\n              stmts |-> <<[type |-> \"assignment\",\n                           ass  |-> <<[lhs |-> [var |-> \"x\", sub |-> <<  >>],\n                                       rhs |-> << \"1\" >>]>>], \n                          [type |-> \"skip\"]>>], \n             [label |-> \"B\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1049 corrected_c_wrapper_translation_debug.json
+{
+  "id": "corrected_c_wrapper_translation_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A { variable x=0; {L:{ x:=1; skip; }; B:skip; }} *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "post-generation header",
+  "primary_exit": 0,
+  "sany_exit": 0,
+  "algorithm_crc": "f90c66b7",
+  "body_crc": "88509748",
+  "generated_body": "VARIABLES pc, x\n\nvars == << pc, x >>\n\nInit == (* Global variables *)\n        /\\ x = 0\n        /\\ pc = \"L\"\n\nL == /\\ pc = \"L\"\n     /\\ x' = 1\n     /\\ TRUE\n     /\\ pc' = \"B\"\n\nB == /\\ pc = \"B\"\n     /\\ TRUE\n     /\\ pc' = \"Done\"\n     /\\ x' = x\n\n(* Allow infinite stuttering to prevent deadlock on termination. *)\nTerminating == pc = \"Done\" /\\ UNCHANGED vars\n\nNext == L \\/ B\n           \\/ Terminating\n\nSpec == Init /\\ [][Next]_vars\n\nTermination == <>(pc = \"Done\")\n\n",
+  "sany_semantic_accepted": true,
+  "sany_warning_count": 1,
+  "sany_embedded_validator_error": false,
+  "sany_original_checksum_validated": false
+}
+
+=== 1600 corrected_macro_nested_debug.json
+{
+  "id": "corrected_macro_nested_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0;\nmacro Set(v,a) begin v:=a; end macro;\nmacro Twice(v,a) begin Set(v,a+1); Set(v,a+2); end macro;\nbegin L:Twice(x,3); B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": true,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<(*3, 28*)[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n         defs   |-> <<  >>,\n         prcds  |-> <<>>,\n         body  |-> <<(*4, 22*)[label |-> \"L\",\n                               stmts |-> <<(*4, 22*)[type |-> \"assignment\",\n                                                     ass  |-> <<(*4, 22*)[lhs |-> (*0, 0*)[var |-> \"x\", sub |-> <<  >>],\n                                                                          rhs |-> << \"3\", \"+\", \"1\" >>]>>]>>], \n                     (*4, 22*)[label |-> \"Lbl_1\",\n                               stmts |-> <<(*4, 22*)[type |-> \"assignment\",\n                                                     ass  |-> <<(*4, 22*)[lhs |-> (*0, 0*)[var |-> \"x\", sub |-> <<  >>],\n                                                                          rhs |-> << \"3\", \"+\", \"2\" >>]>>]>>], \n                     (*6, 23*)[label |-> \"B\",\n                               stmts |-> <<(*6, 23*)[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1267 corrected_macro_nested_plain.json
+{
+  "id": "corrected_macro_nested_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0;\nmacro Set(v,a) begin v:=a; end macro;\nmacro Twice(v,a) begin Set(v,a+1); Set(v,a+2); end macro;\nbegin L:Twice(x,3); B:skip; end algorithm *)\n====\n",
+  "debug": false,
+  "insert_labels": true,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n defs   |-> <<  >>,\n prcds  |-> <<>>,\n body  |-> <<[label |-> \"L\",\n              stmts |-> <<[type |-> \"assignment\",\n                           ass  |-> <<[lhs |-> [var |-> \"x\", sub |-> <<  >>],\n                                       rhs |-> << \"3\", \"+\", \"1\" >>]>>]>>], \n             [label |-> \"Lbl_1\",\n              stmts |-> <<[type |-> \"assignment\",\n                           ass  |-> <<[lhs |-> [var |-> \"x\", sub |-> <<  >>],\n                                       rhs |-> << \"3\", \"+\", \"2\" >>]>>]>>], \n             [label |-> \"B\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1239 corrected_macro_nested_translation_debug.json
+{
+  "id": "corrected_macro_nested_translation_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0;\nmacro Set(v,a) begin v:=a; end macro;\nmacro Twice(v,a) begin Set(v,a+1); Set(v,a+2); end macro;\nbegin L:Twice(x,3); B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": true,
+  "stage": "post-generation header",
+  "primary_exit": 0,
+  "sany_exit": 0,
+  "algorithm_crc": "9271264e",
+  "body_crc": "cfd3b51",
+  "generated_body": "VARIABLES pc, x\n\nvars == << pc, x >>\n\nInit == (* Global variables *)\n        /\\ x = 0\n        /\\ pc = \"L\"\n\nL == /\\ pc = \"L\"\n     /\\ x' = 3+1\n     /\\ pc' = \"Lbl_1\"\n\nLbl_1 == /\\ pc = \"Lbl_1\"\n         /\\ x' = 3+2\n         /\\ pc' = \"B\"\n\nB == /\\ pc = \"B\"\n     /\\ TRUE\n     /\\ pc' = \"Done\"\n     /\\ x' = x\n\n(* Allow infinite stuttering to prevent deadlock on termination. *)\nTerminating == pc = \"Done\" /\\ UNCHANGED vars\n\nNext == L \\/ Lbl_1 \\/ B\n           \\/ Terminating\n\nSpec == Init /\\ [][Next]_vars\n\nTermination == <>(pc = \"Done\")\n\n",
+  "sany_semantic_accepted": true,
+  "sany_warning_count": 1,
+  "sany_embedded_validator_error": true,
+  "sany_original_checksum_validated": false
+}
+
+=== 2389 corrected_modifiers_debug.json
+{
+  "id": "corrected_modifiers_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A procedure P() begin P1:-return; end procedure;\nprocedure Q() begin Q1:+return; end procedure;\nbegin E:-call P(); B:+call Q(); C:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<>>,\n         defs   |-> <<  >>,\n         prcds  |-> <<(*3, 18*)[name   |-> \"P\", \n                               minusLabels |-> <<\"P1\">>, plusLabels |-><<>>, proceduresCalled |-><<>>,\n                                params |-> <<>>,\n                                decls  |-> <<>>,\n                                body   |-> <<(*3, 42*)[label |-> \"P1\",\n                                                       stmts |-> <<(*3, 42*)[type |-> \"return\", from |-> \"P\"]>>]>>], \n                      (*4, 1*)[name   |-> \"Q\", \n                              minusLabels |-> <<\"E\">>, plusLabels |-><<\"Q1\", \"B\">>, proceduresCalled |-><<\"P\", \"Q\">>,\n                               params |-> <<>>,\n                               decls  |-> <<>>,\n                               body   |-> <<(*4, 25*)[label |-> \"Q1\",\n                                                      stmts |-> <<(*4, 25*)[type |-> \"return\", from |-> \"Q\"]>>]>>]>>,\n         body  |-> <<(*5, 10*)[label |-> \"E\",\n                               stmts |-> <<(*5, 10*)[type     |-> \"call\",\n                                                     returnTo |-> \"\",\n                                                     to       |-> \"P\",\n                                                     args     |-> <<>>]>>], \n                     (*5, 23*)[label |-> \"B\",\n                               stmts |-> <<(*5, 23*)[type     |-> \"call\",\n                                                     returnTo |-> \"\",\n                                                     to       |-> \"Q\",\n                                                     args     |-> <<>>]>>], \n                     (*5, 35*)[label |-> \"C\",\n                               stmts |-> <<(*5, 35*)[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1821 corrected_modifiers_plain.json
+{
+  "id": "corrected_modifiers_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A procedure P() begin P1:-return; end procedure;\nprocedure Q() begin Q1:+return; end procedure;\nbegin E:-call P(); B:+call Q(); C:skip; end algorithm *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<>>,\n defs   |-> <<  >>,\n prcds  |-> <<[name   |-> \"P\", \n              minusLabels |-> <<\"P1\">>, plusLabels |-><<>>, proceduresCalled |-><<>>,\n               params |-> <<>>,\n               decls  |-> <<>>,\n               body   |-> <<[label |-> \"P1\",\n                             stmts |-> <<[type |-> \"return\", from |-> \"P\"]>>]>>], \n              [name   |-> \"Q\", \n              minusLabels |-> <<\"E\">>, plusLabels |-><<\"Q1\", \"B\">>, proceduresCalled |-><<\"P\", \"Q\">>,\n               params |-> <<>>,\n               decls  |-> <<>>,\n               body   |-> <<[label |-> \"Q1\",\n                             stmts |-> <<[type |-> \"return\", from |-> \"Q\"]>>]>>]>>,\n body  |-> <<[label |-> \"E\",\n              stmts |-> <<[type     |-> \"call\",\n                           returnTo |-> \"\",\n                           to       |-> \"P\",\n                           args     |-> <<>>]>>], \n             [label |-> \"B\",\n              stmts |-> <<[type     |-> \"call\",\n                           returnTo |-> \"\",\n                           to       |-> \"Q\",\n                           args     |-> <<>>]>>], \n             [label |-> \"C\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1169 define_gap_debug.json
+{
+  "id": "define_gap_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; define H == x +\n\n 1 end define; begin L:x:=H; B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<(*3, 28*)[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n         defs   |-> << \"H\", \"==\", \"x\", \"+\"\n\n, \"1\" >>,\n         prcds  |-> <<>>,\n         body  |-> <<(*5, 24*)[label |-> \"L\",\n                               stmts |-> <<(*5, 24*)[type |-> \"assignment\",\n                                                     ass  |-> <<(*5, 24*)[lhs |-> (*5, 24*)[var |-> \"x\", sub |-> <<  >>],\n                                                                          rhs |-> << \"H\" >>]>>]>>], \n                     (*5, 32*)[label |-> \"B\",\n                               stmts |-> <<(*5, 32*)[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 956 define_gap_plain.json
+{
+  "id": "define_gap_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; define H == x +\n\n 1 end define; begin L:x:=H; B:skip; end algorithm *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n defs   |-> << \"H\", \"==\", \"x\", \"+\"\n\n, \"1\" >>,\n prcds  |-> <<>>,\n body  |-> <<[label |-> \"L\",\n              stmts |-> <<[type |-> \"assignment\",\n                           ass  |-> <<[lhs |-> [var |-> \"x\", sub |-> <<  >>],\n                                       rhs |-> << \"H\" >>]>>]>>], \n             [label |-> \"B\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1017 either_debug.json
+{
+  "id": "either_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A begin L:either skip; or skip; end either; B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<>>,\n         defs   |-> <<  >>,\n         prcds  |-> <<>>,\n         body  |-> <<(*3, 26*)[label |-> \"L\",\n                               stmts |-> <<(*0, 0*)[type |-> \"either\", \n                                                    ors  |-> << <<(*3, 33*)[type |-> \"skip\"]>>, \n                                                                <<(*3, 42*)[type |-> \"skip\"]>> >>]>>], \n                     (*3, 62*)[label |-> \"B\",\n                               stmts |-> <<(*3, 62*)[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 825 either_plain.json
+{
+  "id": "either_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A begin L:either skip; or skip; end either; B:skip; end algorithm *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<>>,\n defs   |-> <<  >>,\n prcds  |-> <<>>,\n body  |-> <<[label |-> \"L\",\n              stmts |-> <<[type |-> \"either\", \n                           ors  |-> << <<[type |-> \"skip\"]>>, \n                                       <<[type |-> \"skip\"]>> >>]>>], \n             [label |-> \"B\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 991 either_translation_debug.json
+{
+  "id": "either_translation_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A begin L:either skip; or skip; end either; B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "post-generation header",
+  "primary_exit": 0,
+  "sany_exit": 0,
+  "algorithm_crc": "b4018400",
+  "body_crc": "d435ff30",
+  "generated_body": "VARIABLE pc\n\nvars == << pc >>\n\nInit == /\\ pc = \"L\"\n\nL == /\\ pc = \"L\"\n     /\\ \\/ /\\ TRUE\n        \\/ /\\ TRUE\n     /\\ pc' = \"B\"\n\nB == /\\ pc = \"B\"\n     /\\ TRUE\n     /\\ pc' = \"Done\"\n\n(* Allow infinite stuttering to prevent deadlock on termination. *)\nTerminating == pc = \"Done\" /\\ UNCHANGED vars\n\nNext == L \\/ B\n           \\/ Terminating\n\nSpec == Init /\\ [][Next]_vars\n\nTermination == <>(pc = \"Done\")\n\n",
+  "sany_semantic_accepted": true,
+  "sany_warning_count": 1,
+  "sany_embedded_validator_error": false,
+  "sany_original_checksum_validated": false
+}
+
+=== 2124 if_debug.json
+{
+  "id": "if_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; begin L:if x=0 then x:=1; elsif x=1 then skip; else x:=2; end if; B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<(*3, 28*)[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n         defs   |-> <<  >>,\n         prcds  |-> <<>>,\n         body  |-> <<(*3, 41*)[label |-> \"L\",\n                               stmts |-> <<(*0, 0*)[type    |-> \"if\", \n                                                    test    |-> << \"x\", \"=\", \"0\" >>,\n                                                    then |-> <<(*3, 53*)[type |-> \"assignment\",\n                                                                         ass  |-> <<(*3, 53*)[lhs |-> (*3, 53*)[var |-> \"x\", sub |-> <<  >>],\n                                                                                              rhs |-> << \"1\" >>]>>]>>,\n                                                    else |-> <<(*0, 0*)[type    |-> \"if\", \n                                                                        test    |-> << \"x\", \"=\", \"1\" >>,\n                                                                        then |-> <<(*3, 74*)[type |-> \"skip\"]>>,\n                                                                        else |-> <<(*3, 85*)[type |-> \"assignment\",\n                                                                                             ass  |-> <<(*3, 85*)[lhs |-> (*3, 85*)[var |-> \"x\", sub |-> <<  >>],\n                                                                                                                  rhs |-> << \"2\" >>]>>]>>]>>]>>], \n                     (*3, 101*)[label |-> \"B\",\n                                stmts |-> <<(*3, 101*)[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1573 if_plain.json
+{
+  "id": "if_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; begin L:if x=0 then x:=1; elsif x=1 then skip; else x:=2; end if; B:skip; end algorithm *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n defs   |-> <<  >>,\n prcds  |-> <<>>,\n body  |-> <<[label |-> \"L\",\n              stmts |-> <<[type    |-> \"if\", \n                           test    |-> << \"x\", \"=\", \"0\" >>,\n                           then |-> <<[type |-> \"assignment\",\n                                       ass  |-> <<[lhs |-> [var |-> \"x\", sub |-> <<  >>],\n                                                   rhs |-> << \"1\" >>]>>]>>,\n                           else |-> <<[type    |-> \"if\", \n                                       test    |-> << \"x\", \"=\", \"1\" >>,\n                                       then |-> <<[type |-> \"skip\"]>>,\n                                       else |-> <<[type |-> \"assignment\",\n                                                   ass  |-> <<[lhs |-> [var |-> \"x\", sub |-> <<  >>],\n                                                               rhs |-> << \"2\" >>]>>]>>]>>]>>], \n             [label |-> \"B\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1244 if_translation_debug.json
+{
+  "id": "if_translation_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; begin L:if x=0 then x:=1; elsif x=1 then skip; else x:=2; end if; B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "post-generation header",
+  "primary_exit": 0,
+  "sany_exit": 0,
+  "algorithm_crc": "24eb2b6b",
+  "body_crc": "d560a31a",
+  "generated_body": "VARIABLES pc, x\n\nvars == << pc, x >>\n\nInit == (* Global variables *)\n        /\\ x = 0\n        /\\ pc = \"L\"\n\nL == /\\ pc = \"L\"\n     /\\ IF x=0\n           THEN /\\ x' = 1\n           ELSE /\\ IF x=1\n                      THEN /\\ TRUE\n                           /\\ x' = x\n                      ELSE /\\ x' = 2\n     /\\ pc' = \"B\"\n\nB == /\\ pc = \"B\"\n     /\\ TRUE\n     /\\ pc' = \"Done\"\n     /\\ x' = x\n\n(* Allow infinite stuttering to prevent deadlock on termination. *)\nTerminating == pc = \"Done\" /\\ UNCHANGED vars\n\nNext == L \\/ B\n           \\/ Terminating\n\nSpec == Init /\\ [][Next]_vars\n\nTermination == <>(pc = \"Done\")\n\n",
+  "sany_semantic_accepted": true,
+  "sany_warning_count": 1,
+  "sany_embedded_validator_error": false,
+  "sany_original_checksum_validated": false
+}
+
+=== 1095 junction_macro_debug.json
+{
+  "id": "junction_macro_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; macro Test(a) begin assert a; end macro;\nbegin L:Test(/\\ x=0\n             /\\ x<2); B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<(*3, 28*)[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n         defs   |-> <<  >>,\n         prcds  |-> <<>>,\n         body  |-> <<(*3, 53*)[label |-> \"L\",\n                               stmts |-> <<(*3, 53*)[type |-> \"assert\", \n                                                     exp |-> << \"(col0) /\\\\\", \"x\", \"=\", \"0\"\n, \"(col0) /\\\\\", \"x\", \"<\", \"2\" >>]>>], \n                     (*5, 25*)[label |-> \"B\",\n                               stmts |-> <<(*5, 25*)[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 935 junction_macro_plain.json
+{
+  "id": "junction_macro_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; macro Test(a) begin assert a; end macro;\nbegin L:Test(/\\ x=0\n             /\\ x<2); B:skip; end algorithm *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n defs   |-> <<  >>,\n prcds  |-> <<>>,\n body  |-> <<[label |-> \"L\",\n              stmts |-> <<[type |-> \"assert\", \n                           exp |-> << \"(col0) /\\\\\", \"x\", \"=\", \"0\"\n, \"(col0) /\\\\\", \"x\", \"<\", \"2\" >>]>>], \n             [label |-> \"B\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1256 junction_macro_translation_debug.json
+{
+  "id": "junction_macro_translation_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; macro Test(a) begin assert a; end macro;\nbegin L:Test(/\\ x=0\n             /\\ x<2); B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "post-generation header",
+  "primary_exit": 0,
+  "sany_exit": 0,
+  "algorithm_crc": "3e2298a3",
+  "body_crc": "1ca261c",
+  "generated_body": "VARIABLES pc, x\n\nvars == << pc, x >>\n\nInit == (* Global variables *)\n        /\\ x = 0\n        /\\ pc = \"L\"\n\nL == /\\ pc = \"L\"\n     /\\ Assert(/\\ x=0\n               /\\ x<2, \n               \"Failure of assertion at line 3, column 53 of macro called at line 4, column 9.\")\n     /\\ pc' = \"B\"\n     /\\ x' = x\n\nB == /\\ pc = \"B\"\n     /\\ TRUE\n     /\\ pc' = \"Done\"\n     /\\ x' = x\n\n(* Allow infinite stuttering to prevent deadlock on termination. *)\nTerminating == pc = \"Done\" /\\ UNCHANGED vars\n\nNext == L \\/ B\n           \\/ Terminating\n\nSpec == Init /\\ [][Next]_vars\n\nTermination == <>(pc = \"Done\")\n\n",
+  "sany_semantic_accepted": true,
+  "sany_warning_count": 1,
+  "sany_embedded_validator_error": false,
+  "sany_original_checksum_validated": false
+}
+
+=== 1802 label_either_debug.json
+{
+  "id": "label_either_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A begin L:either skip; T:skip; or E:skip; end either; B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<>>,\n         defs   |-> <<  >>,\n         prcds  |-> <<>>,\n         body  |-> <<(*3, 26*)[label |-> \"L\",\n                               stmts |-> <<(*3, 26*)[type    |-> \"labelEither\",\n                                                     clauses |-> <<(*0, 0*)[unlabOr |-> <<(*3, 33*)[type |-> \"skip\"]>>,\n                                                                            labOr   |-> <<(*3, 41*)[label |-> \"T\",\n                                                                                                    stmts |-> <<(*3, 41*)[type |-> \"skip\"]>>]>>]\n                                                                           , \n                                                                   (*0, 0*)[unlabOr |-> <<>>,\n                                                                            labOr   |-> <<(*3, 52*)[label |-> \"E\",\n                                                                                                    stmts |-> <<(*3, 52*)[type |-> \"skip\"]>>]>>]\n                                                                           >>]\n                                                    >>], \n                     (*3, 72*)[label |-> \"B\",\n                               stmts |-> <<(*3, 72*)[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1316 label_either_plain.json
+{
+  "id": "label_either_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A begin L:either skip; T:skip; or E:skip; end either; B:skip; end algorithm *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<>>,\n defs   |-> <<  >>,\n prcds  |-> <<>>,\n body  |-> <<[label |-> \"L\",\n              stmts |-> <<[type    |-> \"labelEither\",\n                           clauses |-> <<[unlabOr |-> <<[type |-> \"skip\"]>>,\n                                          labOr   |-> <<[label |-> \"T\",\n                                                         stmts |-> <<[type |-> \"skip\"]>>]>>]\n                                         , \n                                         [unlabOr |-> <<>>,\n                                          labOr   |-> <<[label |-> \"E\",\n                                                         stmts |-> <<[type |-> \"skip\"]>>]>>]\n                                         >>]\n                          >>], \n             [label |-> \"B\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1151 label_either_translation_debug.json
+{
+  "id": "label_either_translation_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A begin L:either skip; T:skip; or E:skip; end either; B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "post-generation header",
+  "primary_exit": 0,
+  "sany_exit": 0,
+  "sany_semantic_accepted": true,
+  "sany_warning_count": 1,
+  "sany_embedded_validator_error": false,
+  "sany_original_checksum_validated": false,
+  "algorithm_crc": "353d1411",
+  "body_crc": "8e40268",
+  "generated_body": "VARIABLE pc\n\nvars == << pc >>\n\nInit == /\\ pc = \"L\"\n\nL == /\\ pc = \"L\"\n     /\\ \\/ /\\ TRUE\n           /\\ pc' = \"T\"\n        \\/ /\\ pc' = \"E\"\n\nT == /\\ pc = \"T\"\n     /\\ TRUE\n     /\\ pc' = \"B\"\n\nE == /\\ pc = \"E\"\n     /\\ TRUE\n     /\\ pc' = \"B\"\n\nB == /\\ pc = \"B\"\n     /\\ TRUE\n     /\\ pc' = \"Done\"\n\n(* Allow infinite stuttering to prevent deadlock on termination. *)\nTerminating == pc = \"Done\" /\\ UNCHANGED vars\n\nNext == L \\/ T \\/ E \\/ B\n           \\/ Terminating\n\nSpec == Init /\\ [][Next]_vars\n\nTermination == <>(pc = \"Done\")\n\n"
+}
+
+=== 2339 label_if_debug.json
+{
+  "id": "label_if_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; begin L:if x=0 then skip; T:x:=1; else E:x:=2; end if; B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<(*3, 28*)[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n         defs   |-> <<  >>,\n         prcds  |-> <<>>,\n         body  |-> <<(*3, 41*)[label |-> \"L\",\n                               stmts |-> <<(*3, 41*)[type      |-> \"labelIf\",\n                                                     test      |-> << \"x\", \"=\", \"0\" >>,\n                                                     unlabThen |-> <<(*3, 53*)[type |-> \"skip\"]>>,\n                                                     labThen   |-> <<(*3, 61*)[label |-> \"T\",\n                                                                               stmts |-> <<(*3, 61*)[type |-> \"assignment\",\n                                                                                                     ass  |-> <<(*3, 61*)[lhs |-> (*3, 61*)[var |-> \"x\", sub |-> <<  >>],\n                                                                                                                          rhs |-> << \"1\" >>]>>]>>]>>,\n                                                     unlabElse |-> <<>>,\n                                                     labElse   |-> <<(*3, 74*)[label |-> \"E\",\n                                                                               stmts |-> <<(*3, 74*)[type |-> \"assignment\",\n                                                                                                     ass  |-> <<(*3, 74*)[lhs |-> (*3, 74*)[var |-> \"x\", sub |-> <<  >>],\n                                                                                                                          rhs |-> << \"2\" >>]>>]>>]>>]\n                                                    >>], \n                     (*3, 90*)[label |-> \"B\",\n                               stmts |-> <<(*3, 90*)[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1704 label_if_plain.json
+{
+  "id": "label_if_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; begin L:if x=0 then skip; T:x:=1; else E:x:=2; end if; B:skip; end algorithm *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n defs   |-> <<  >>,\n prcds  |-> <<>>,\n body  |-> <<[label |-> \"L\",\n              stmts |-> <<[type      |-> \"labelIf\",\n                           test      |-> << \"x\", \"=\", \"0\" >>,\n                           unlabThen |-> <<[type |-> \"skip\"]>>,\n                           labThen   |-> <<[label |-> \"T\",\n                                            stmts |-> <<[type |-> \"assignment\",\n                                                         ass  |-> <<[lhs |-> [var |-> \"x\", sub |-> <<  >>],\n                                                                     rhs |-> << \"1\" >>]>>]>>]>>,\n                           unlabElse |-> <<>>,\n                           labElse   |-> <<[label |-> \"E\",\n                                            stmts |-> <<[type |-> \"assignment\",\n                                                         ass  |-> <<[lhs |-> [var |-> \"x\", sub |-> <<  >>],\n                                                                     rhs |-> << \"2\" >>]>>]>>]>>]\n                          >>], \n             [label |-> \"B\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1291 label_if_translation_debug.json
+{
+  "id": "label_if_translation_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; begin L:if x=0 then skip; T:x:=1; else E:x:=2; end if; B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "post-generation header",
+  "primary_exit": 0,
+  "sany_exit": 0,
+  "sany_semantic_accepted": true,
+  "sany_warning_count": 1,
+  "sany_embedded_validator_error": false,
+  "sany_original_checksum_validated": false,
+  "algorithm_crc": "54df338d",
+  "body_crc": "a015b6c5",
+  "generated_body": "VARIABLES pc, x\n\nvars == << pc, x >>\n\nInit == (* Global variables *)\n        /\\ x = 0\n        /\\ pc = \"L\"\n\nL == /\\ pc = \"L\"\n     /\\ IF x=0\n           THEN /\\ TRUE\n                /\\ pc' = \"T\"\n           ELSE /\\ pc' = \"E\"\n     /\\ x' = x\n\nT == /\\ pc = \"T\"\n     /\\ x' = 1\n     /\\ pc' = \"B\"\n\nE == /\\ pc = \"E\"\n     /\\ x' = 2\n     /\\ pc' = \"B\"\n\nB == /\\ pc = \"B\"\n     /\\ TRUE\n     /\\ pc' = \"Done\"\n     /\\ x' = x\n\n(* Allow infinite stuttering to prevent deadlock on termination. *)\nTerminating == pc = \"Done\" /\\ UNCHANGED vars\n\nNext == L \\/ T \\/ E \\/ B\n           \\/ Terminating\n\nSpec == Init /\\ [][Next]_vars\n\nTermination == <>(pc = \"Done\")\n\n"
+}
+
+=== 1278 macro_multiline_debug.json
+{
+  "id": "macro_multiline_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0;\nmacro Set(v,a) begin v:=a; end macro;\nbegin L:Set(x,IF x=0\n                  THEN x+1\n                  ELSE x); B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<(*3, 28*)[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n         defs   |-> <<  >>,\n         prcds  |-> <<>>,\n         body  |-> <<(*4, 22*)[label |-> \"L\",\n                               stmts |-> <<(*4, 22*)[type |-> \"assignment\",\n                                                     ass  |-> <<(*4, 22*)[lhs |-> (*0, 0*)[var |-> \"x\", sub |-> <<  >>],\n                                                                          rhs |-> << \"IF\", \"x\", \"=\", \"0\"\n, \"THEN\", \"x\", \"+\", \"1\"\n, \"ELSE\", \"x\" >>]>>]>>], \n                     (*7, 30*)[label |-> \"B\",\n                               stmts |-> <<(*7, 30*)[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1066 macro_multiline_plain.json
+{
+  "id": "macro_multiline_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0;\nmacro Set(v,a) begin v:=a; end macro;\nbegin L:Set(x,IF x=0\n                  THEN x+1\n                  ELSE x); B:skip; end algorithm *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n defs   |-> <<  >>,\n prcds  |-> <<>>,\n body  |-> <<[label |-> \"L\",\n              stmts |-> <<[type |-> \"assignment\",\n                           ass  |-> <<[lhs |-> [var |-> \"x\", sub |-> <<  >>],\n                                       rhs |-> << \"IF\", \"x\", \"=\", \"0\"\n, \"THEN\", \"x\", \"+\", \"1\"\n, \"ELSE\", \"x\" >>]>>]>>], \n             [label |-> \"B\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1198 macro_multiline_translation_debug.json
+{
+  "id": "macro_multiline_translation_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0;\nmacro Set(v,a) begin v:=a; end macro;\nbegin L:Set(x,IF x=0\n                  THEN x+1\n                  ELSE x); B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "post-generation header",
+  "primary_exit": 0,
+  "sany_exit": 0,
+  "algorithm_crc": "f9f58f0e",
+  "body_crc": "91cda804",
+  "generated_body": "VARIABLES pc, x\n\nvars == << pc, x >>\n\nInit == (* Global variables *)\n        /\\ x = 0\n        /\\ pc = \"L\"\n\nL == /\\ pc = \"L\"\n     /\\ x' = (IF x=0\n                  THEN x+1\n                  ELSE x)\n     /\\ pc' = \"B\"\n\nB == /\\ pc = \"B\"\n     /\\ TRUE\n     /\\ pc' = \"Done\"\n     /\\ x' = x\n\n(* Allow infinite stuttering to prevent deadlock on termination. *)\nTerminating == pc = \"Done\" /\\ UNCHANGED vars\n\nNext == L \\/ B\n           \\/ Terminating\n\nSpec == Init /\\ [][Next]_vars\n\nTermination == <>(pc = \"Done\")\n\n",
+  "sany_semantic_accepted": true,
+  "sany_warning_count": 1,
+  "sany_embedded_validator_error": false,
+  "sany_original_checksum_validated": false
+}
+
+=== 400 macro_nested_plain.json
+{
+  "id": "macro_nested_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0;\nmacro Set(v,a) begin v:=a; end macro;\nmacro Twice(v,a) begin Set(v,a+1); Set(v,a+2); end macro;\nbegin L:Twice(x,3); B:skip; end algorithm *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "source-error",
+  "primary_exit": 255,
+  "artifact_exists": false
+}
+
+=== 1511 manifest.json
+{
+  "upstream_commit": "94d0c5070852b37b801bb8998c436383ab7ee37b",
+  "jar_sha256": "7beec0f04818732a62fa193731711a99aa4f11279499b2360a7d156c519ea78d",
+  "controls": [
+    "define_gap_plain",
+    "define_gap_debug",
+    "junction_macro_plain",
+    "junction_macro_debug",
+    "junction_macro_translation_debug",
+    "owners_plain",
+    "owners_debug",
+    "recursive_plain",
+    "recursive_debug",
+    "process_plain",
+    "process_debug",
+    "modifiers_plain",
+    "macro_nested_plain",
+    "macro_multiline_plain",
+    "macro_multiline_debug",
+    "macro_multiline_translation_debug",
+    "if_plain",
+    "if_debug",
+    "if_translation_debug",
+    "label_if_plain",
+    "label_if_debug",
+    "label_if_translation_debug",
+    "either_plain",
+    "either_debug",
+    "either_translation_debug",
+    "label_either_plain",
+    "label_either_debug",
+    "label_either_translation_debug",
+    "with_plain",
+    "with_debug",
+    "with_translation_debug",
+    "while_plain",
+    "while_debug",
+    "while_translation_debug",
+    "c_wrapper_plain",
+    "c_with_plain",
+    "corrected_modifiers_plain",
+    "corrected_modifiers_debug",
+    "corrected_macro_nested_plain",
+    "corrected_macro_nested_debug",
+    "corrected_macro_nested_translation_debug",
+    "corrected_c_wrapper_plain",
+    "corrected_c_wrapper_debug",
+    "corrected_c_wrapper_translation_debug",
+    "corrected_c_with_plain",
+    "corrected_c_with_debug",
+    "corrected_c_with_translation_debug",
+    "owners_sequences_translation_debug"
+  ]
+}
+
+=== 391 modifiers_plain.json
+{
+  "id": "modifiers_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A procedure P() begin P1-:return; end procedure;\nprocedure Q() begin Q1+:return; end procedure;\nbegin E-:call P(); B+:call Q(); C:skip; end algorithm *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "source-error",
+  "primary_exit": 255,
+  "artifact_exists": false
+}
+
+=== 3098 owners_debug.json
+{
+  "id": "owners_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0;\nprocedure First(a=1) variable local=2; begin F:call Last(a); return; end procedure;\nprocedure Last(b=0) begin T:return; end procedure;\nbegin E:call First(3); B:call Last(4); C:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<(*3, 28*)[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n         defs   |-> <<  >>,\n         prcds  |-> <<(*4, 1*)[name   |-> \"First\", \n                              minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<\"Last\">>,\n                               params |-> <<(*4, 17*)[var |-> \"a\", eqOrIn |-> \"=\", val |-> << \"1\" >>]>>,\n                               decls  |-> <<(*4, 31*)[var |-> \"local\", eqOrIn |-> \"=\", val |-> << \"2\" >>]>>,\n                               body   |-> <<(*4, 48*)[label |-> \"F\",\n                                                      stmts |-> <<(*4, 48*)[type     |-> \"callReturn\",\n                                                                            from     |-> \"First\",\n                                                                            to       |-> \"Last\",\n                                                                           args     |-> <<<< \"a\" >>>>]\n                                                                                        >>]>>], \n                      (*5, 1*)[name   |-> \"Last\", \n                              minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<\"First\", \"Last\">>,\n                               params |-> <<(*5, 16*)[var |-> \"b\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n                               decls  |-> <<>>,\n                               body   |-> <<(*5, 29*)[label |-> \"T\",\n                                                      stmts |-> <<(*5, 29*)[type |-> \"return\", from |-> \"Last\"]>>]>>]>>,\n         body  |-> <<(*6, 9*)[label |-> \"E\",\n                              stmts |-> <<(*6, 9*)[type     |-> \"call\",\n                                                   returnTo |-> \"\",\n                                                   to       |-> \"First\",\n                                                   args     |-> <<<< \"3\" >>>>]>>], \n                     (*6, 26*)[label |-> \"B\",\n                               stmts |-> <<(*6, 26*)[type     |-> \"call\",\n                                                     returnTo |-> \"\",\n                                                     to       |-> \"Last\",\n                                                     args     |-> <<<< \"4\" >>>>]>>], \n                     (*6, 42*)[label |-> \"C\",\n                               stmts |-> <<(*6, 42*)[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 2373 owners_plain.json
+{
+  "id": "owners_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0;\nprocedure First(a=1) variable local=2; begin F:call Last(a); return; end procedure;\nprocedure Last(b=0) begin T:return; end procedure;\nbegin E:call First(3); B:call Last(4); C:skip; end algorithm *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n defs   |-> <<  >>,\n prcds  |-> <<[name   |-> \"First\", \n              minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<\"Last\">>,\n               params |-> <<[var |-> \"a\", eqOrIn |-> \"=\", val |-> << \"1\" >>]>>,\n               decls  |-> <<[var |-> \"local\", eqOrIn |-> \"=\", val |-> << \"2\" >>]>>,\n               body   |-> <<[label |-> \"F\",\n                             stmts |-> <<[type     |-> \"callReturn\",\n                                          from     |-> \"First\",\n                                          to       |-> \"Last\",\n                                         args     |-> <<<< \"a\" >>>>]\n                                                      >>]>>], \n              [name   |-> \"Last\", \n              minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<\"First\", \"Last\">>,\n               params |-> <<[var |-> \"b\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n               decls  |-> <<>>,\n               body   |-> <<[label |-> \"T\",\n                             stmts |-> <<[type |-> \"return\", from |-> \"Last\"]>>]>>]>>,\n body  |-> <<[label |-> \"E\",\n              stmts |-> <<[type     |-> \"call\",\n                           returnTo |-> \"\",\n                           to       |-> \"First\",\n                           args     |-> <<<< \"3\" >>>>]>>], \n             [label |-> \"B\",\n              stmts |-> <<[type     |-> \"call\",\n                           returnTo |-> \"\",\n                           to       |-> \"Last\",\n                           args     |-> <<<< \"4\" >>>>]>>], \n             [label |-> \"C\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 2534 owners_sequences_translation_debug.json
+{
+  "id": "owners_sequences_translation_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC, Sequences\n(* --algorithm A variables x=0;\nprocedure First(a=1) variable local=2; begin F:call Last(a); return; end procedure;\nprocedure Last(b=0) begin T:return; end procedure;\nbegin E:call First(3); B:call Last(4); C:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "post-generation header",
+  "primary_exit": 0,
+  "sany_exit": 0,
+  "sany_semantic_accepted": true,
+  "sany_warning_count": 1,
+  "sany_embedded_validator_error": false,
+  "sany_original_checksum_validated": false,
+  "algorithm_crc": "b8cfe3ef",
+  "body_crc": "5cd8f98a",
+  "generated_body": "VARIABLES pc, x, stack, a, local, b\n\nvars == << pc, x, stack, a, local, b >>\n\nInit == (* Global variables *)\n        /\\ x = 0\n        (* Procedure First *)\n        /\\ a = 1\n        /\\ local = 2\n        (* Procedure Last *)\n        /\\ b = 0\n        /\\ stack = << >>\n        /\\ pc = \"E\"\n\nF == /\\ pc = \"F\"\n     /\\ /\\ b' = a\n        /\\ local' = Head(stack).local\n        /\\ stack' = << [ procedure |->  \"Last\",\n                         pc        |->  Head(stack).pc,\n                         b         |->  b ] >>\n                     \\o Tail(stack)\n     /\\ pc' = \"T\"\n     /\\ UNCHANGED << x, a >>\n\nFirst == F\n\nT == /\\ pc = \"T\"\n     /\\ pc' = Head(stack).pc\n     /\\ b' = Head(stack).b\n     /\\ stack' = Tail(stack)\n     /\\ UNCHANGED << x, a, local >>\n\nLast == T\n\nE == /\\ pc = \"E\"\n     /\\ /\\ a' = 3\n        /\\ stack' = << [ procedure |->  \"First\",\n                         pc        |->  \"B\",\n                         local     |->  local,\n                         a         |->  a ] >>\n                     \\o stack\n     /\\ local' = 2\n     /\\ pc' = \"F\"\n     /\\ UNCHANGED << x, b >>\n\nB == /\\ pc = \"B\"\n     /\\ /\\ b' = 4\n        /\\ stack' = << [ procedure |->  \"Last\",\n                         pc        |->  \"C\",\n                         b         |->  b ] >>\n                     \\o stack\n     /\\ pc' = \"T\"\n     /\\ UNCHANGED << x, a, local >>\n\nC == /\\ pc = \"C\"\n     /\\ TRUE\n     /\\ pc' = \"Done\"\n     /\\ UNCHANGED << x, stack, a, local, b >>\n\n(* Allow infinite stuttering to prevent deadlock on termination. *)\nTerminating == pc = \"Done\" /\\ UNCHANGED vars\n\nNext == First \\/ Last \\/ E \\/ B \\/ C\n           \\/ Terminating\n\nSpec == Init /\\ [][Next]_vars\n\nTermination == <>(pc = \"Done\")\n\n"
+}
+
+=== 2667 process_debug.json
+{
+  "id": "process_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; procedure P() begin P1:return; end procedure;\nfair process Worker \\in {1,2} begin A:call P(); B:skip; end process;\nprocess Other=3 begin C:skip; end process; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type    |-> \"multiprocess\", \n         name  |-> \"A\", \n         decls |-> <<(*3, 28*)[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n         defs  |-> <<  >>,\n         prcds |-> <<(*3, 33*)[name   |-> \"P\", \n                              minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,\n                               params |-> <<>>,\n                               decls  |-> <<>>,\n                               body   |-> <<(*3, 56*)[label |-> \"P1\",\n                                                      stmts |-> <<(*3, 56*)[type |-> \"return\", from |-> \"P\"]>>]>>]>>,\n         procs |-> <<(*4, 6*)[name   |-> \"Worker\",\n                              fairness |-> \"wf\", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<\"P\">>,\n                              eqOrIn |-> \"\\\\in\",\n                              id     |-> << \"{\", \"1\", \",\", \"2\", \"}\" >>,\n                              decls  |-> <<>>,\n                              body   |-> <<(*4, 39*)[label |-> \"A\",\n                                                     stmts |-> <<(*4, 39*)[type     |-> \"call\",\n                                                                           returnTo |-> \"\",\n                                                                           to       |-> \"P\",\n                                                                           args     |-> <<>>]>>], \n                                           (*4, 51*)[label |-> \"B\",\n                                                     stmts |-> <<(*4, 51*)[type |-> \"skip\"]>>]>>], \n                     (*5, 1*)[name   |-> \"Other\",\n                              fairness |-> \"unfair\", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,\n                              eqOrIn |-> \"=\",\n                              id     |-> << \"3\" >>,\n                              decls  |-> <<>>,\n                              body   |-> <<(*5, 25*)[label |-> \"C\",\n                                                     stmts |-> <<(*5, 25*)[type |-> \"skip\"]>>]>>]>>]\n==========================\n"
+}
+
+=== 2059 process_plain.json
+{
+  "id": "process_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; procedure P() begin P1:return; end procedure;\nfair process Worker \\in {1,2} begin A:call P(); B:skip; end process;\nprocess Other=3 begin C:skip; end process; end algorithm *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type    |-> \"multiprocess\", \n name  |-> \"A\", \n decls |-> <<[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n defs  |-> <<  >>,\n prcds |-> <<[name   |-> \"P\", \n             minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,\n              params |-> <<>>,\n              decls  |-> <<>>,\n              body   |-> <<[label |-> \"P1\",\n                            stmts |-> <<[type |-> \"return\", from |-> \"P\"]>>]>>]>>,\n procs |-> <<[name   |-> \"Worker\",\n              fairness |-> \"wf\", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<\"P\">>,\n              eqOrIn |-> \"\\\\in\",\n              id     |-> << \"{\", \"1\", \",\", \"2\", \"}\" >>,\n              decls  |-> <<>>,\n              body   |-> <<[label |-> \"A\",\n                            stmts |-> <<[type     |-> \"call\",\n                                         returnTo |-> \"\",\n                                         to       |-> \"P\",\n                                         args     |-> <<>>]>>], \n                           [label |-> \"B\",\n                            stmts |-> <<[type |-> \"skip\"]>>]>>], \n             [name   |-> \"Other\",\n              fairness |-> \"unfair\", minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<>>,\n              eqOrIn |-> \"=\",\n              id     |-> << \"3\" >>,\n              decls  |-> <<>>,\n              body   |-> <<[label |-> \"C\",\n                            stmts |-> <<[type |-> \"skip\"]>>]>>]>>]\n==========================\n"
+}
+
+=== 2750 recursive_debug.json
+{
+  "id": "recursive_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A procedure P() begin P1:call P(); return; end procedure;\nprocedure Q() begin Q1:call P(); return; end procedure;\nbegin E:call Q(); B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<>>,\n         defs   |-> <<  >>,\n         prcds  |-> <<(*3, 18*)[name   |-> \"P\", \n                               minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<\"P\">>,\n                                params |-> <<>>,\n                                decls  |-> <<>>,\n                                body   |-> <<(*3, 41*)[label |-> \"P1\",\n                                                       stmts |-> <<(*3, 41*)[type     |-> \"callReturn\",\n                                                                             from     |-> \"P\",\n                                                                             to       |-> \"P\",\n                                                                            args     |-> <<>>]\n                                                                                         >>]>>], \n                      (*4, 1*)[name   |-> \"Q\", \n                              minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<\"P\", \"Q\">>,\n                               params |-> <<>>,\n                               decls  |-> <<>>,\n                               body   |-> <<(*4, 24*)[label |-> \"Q1\",\n                                                      stmts |-> <<(*4, 24*)[type     |-> \"callReturn\",\n                                                                            from     |-> \"Q\",\n                                                                            to       |-> \"P\",\n                                                                           args     |-> <<>>]\n                                                                                        >>]>>]>>,\n         body  |-> <<(*5, 9*)[label |-> \"E\",\n                              stmts |-> <<(*5, 9*)[type     |-> \"call\",\n                                                   returnTo |-> \"\",\n                                                   to       |-> \"Q\",\n                                                   args     |-> <<>>]>>], \n                     (*5, 21*)[label |-> \"B\",\n                               stmts |-> <<(*5, 21*)[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 2036 recursive_plain.json
+{
+  "id": "recursive_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A procedure P() begin P1:call P(); return; end procedure;\nprocedure Q() begin Q1:call P(); return; end procedure;\nbegin E:call Q(); B:skip; end algorithm *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<>>,\n defs   |-> <<  >>,\n prcds  |-> <<[name   |-> \"P\", \n              minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<\"P\">>,\n               params |-> <<>>,\n               decls  |-> <<>>,\n               body   |-> <<[label |-> \"P1\",\n                             stmts |-> <<[type     |-> \"callReturn\",\n                                          from     |-> \"P\",\n                                          to       |-> \"P\",\n                                         args     |-> <<>>]\n                                                      >>]>>], \n              [name   |-> \"Q\", \n              minusLabels |-> <<>>, plusLabels |-><<>>, proceduresCalled |-><<\"P\", \"Q\">>,\n               params |-> <<>>,\n               decls  |-> <<>>,\n               body   |-> <<[label |-> \"Q1\",\n                             stmts |-> <<[type     |-> \"callReturn\",\n                                          from     |-> \"Q\",\n                                          to       |-> \"P\",\n                                         args     |-> <<>>]\n                                                      >>]>>]>>,\n body  |-> <<[label |-> \"E\",\n              stmts |-> <<[type     |-> \"call\",\n                           returnTo |-> \"\",\n                           to       |-> \"Q\",\n                           args     |-> <<>>]>>], \n             [label |-> \"B\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1606 while_debug.json
+{
+  "id": "while_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; begin L:while x<2 do x:=x+1; I:skip; end while; B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<(*3, 28*)[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n         defs   |-> <<  >>,\n         prcds  |-> <<>>,\n         body  |-> <<(*3, 41*)[label |-> \"L\",\n                               stmts |-> <<(*3, 41*)[type    |-> \"while\", \n                                                     test    |-> << \"x\", \"<\", \"2\" >>,\n                                                     labDo   |-> <<(*3, 64*)[label |-> \"I\",\n                                                                             stmts |-> <<(*3, 64*)[type |-> \"skip\"]>>]>>,\n                                                     unlabDo |-> <<(*3, 54*)[type |-> \"assignment\",\n                                                                             ass  |-> <<(*3, 54*)[lhs |-> (*3, 54*)[var |-> \"x\", sub |-> <<  >>],\n                                                                                                  rhs |-> << \"x\", \"+\", \"1\" >>]>>]>>]>>], \n                     (*3, 83*)[label |-> \"B\",\n                               stmts |-> <<(*3, 83*)[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1235 while_plain.json
+{
+  "id": "while_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; begin L:while x<2 do x:=x+1; I:skip; end while; B:skip; end algorithm *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n defs   |-> <<  >>,\n prcds  |-> <<>>,\n body  |-> <<[label |-> \"L\",\n              stmts |-> <<[type    |-> \"while\", \n                           test    |-> << \"x\", \"<\", \"2\" >>,\n                           labDo   |-> <<[label |-> \"I\",\n                                          stmts |-> <<[type |-> \"skip\"]>>]>>,\n                           unlabDo |-> <<[type |-> \"assignment\",\n                                          ass  |-> <<[lhs |-> [var |-> \"x\", sub |-> <<  >>],\n                                                      rhs |-> << \"x\", \"+\", \"1\" >>]>>]>>]>>], \n             [label |-> \"B\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1241 while_translation_debug.json
+{
+  "id": "while_translation_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; begin L:while x<2 do x:=x+1; I:skip; end while; B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "post-generation header",
+  "primary_exit": 0,
+  "sany_exit": 0,
+  "sany_semantic_accepted": true,
+  "sany_warning_count": 1,
+  "sany_embedded_validator_error": false,
+  "sany_original_checksum_validated": false,
+  "algorithm_crc": "5df9de",
+  "body_crc": "d97a07ec",
+  "generated_body": "VARIABLES pc, x\n\nvars == << pc, x >>\n\nInit == (* Global variables *)\n        /\\ x = 0\n        /\\ pc = \"L\"\n\nL == /\\ pc = \"L\"\n     /\\ IF x<2\n           THEN /\\ x' = x+1\n                /\\ pc' = \"I\"\n           ELSE /\\ pc' = \"B\"\n                /\\ x' = x\n\nI == /\\ pc = \"I\"\n     /\\ TRUE\n     /\\ pc' = \"L\"\n     /\\ x' = x\n\nB == /\\ pc = \"B\"\n     /\\ TRUE\n     /\\ pc' = \"Done\"\n     /\\ x' = x\n\n(* Allow infinite stuttering to prevent deadlock on termination. *)\nTerminating == pc = \"Done\" /\\ UNCHANGED vars\n\nNext == L \\/ I \\/ B\n           \\/ Terminating\n\nSpec == Init /\\ [][Next]_vars\n\nTermination == <>(pc = \"Done\")\n\n"
+}
+
+=== 2008 with_debug.json
+{
+  "id": "with_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; begin L:with a=1, b \\in {2,3} do x:=a+b; end with; B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n(*0, 0*)[type     |-> \"uniprocess\", \n         name  |-> \"A\", \n         decls  |-> <<(*3, 28*)[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n         defs   |-> <<  >>,\n         prcds  |-> <<>>,\n         body  |-> <<(*3, 41*)[label |-> \"L\",\n                               stmts |-> <<(*3, 41*)[type   |-> \"with\", \n                                                     var    |-> \"a\",\n                                                     eqOrIn |-> \"=\",\n                                                     exp    |-> << \"1\" >>,\n                                                     do     |-> <<(*3, 49*)[type   |-> \"with\", \n                                                                            var    |-> \"b\",\n                                                                            eqOrIn |-> \"\\\\in\",\n                                                                            exp    |-> << \"{\", \"2\", \",\", \"3\", \"}\" >>,\n                                                                            do     |-> <<(*3, 66*)[type |-> \"assignment\",\n                                                                                                   ass  |-> <<(*3, 66*)[lhs |-> (*3, 66*)[var |-> \"x\", sub |-> <<  >>],\n                                                                                                                        rhs |-> << \"a\", \"+\", \"b\" >>]>>]>>]>>]>>], \n                     (*3, 86*)[label |-> \"B\",\n                               stmts |-> <<(*3, 86*)[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1497 with_plain.json
+{
+  "id": "with_plain",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; begin L:with a=1, b \\in {2,3} do x:=a+b; end with; B:skip; end algorithm *)\n====\n",
+  "debug": false,
+  "insert_labels": false,
+  "stage": "pre-generation WriteAST",
+  "primary_exit": 255,
+  "original_module": "------ MODULE AST -------\nEXTENDS TLC\nfairness == \"\"\n \nast == \n[type     |-> \"uniprocess\", \n name  |-> \"A\", \n decls  |-> <<[var |-> \"x\", eqOrIn |-> \"=\", val |-> << \"0\" >>]>>,\n defs   |-> <<  >>,\n prcds  |-> <<>>,\n body  |-> <<[label |-> \"L\",\n              stmts |-> <<[type   |-> \"with\", \n                           var    |-> \"a\",\n                           eqOrIn |-> \"=\",\n                           exp    |-> << \"1\" >>,\n                           do     |-> <<[type   |-> \"with\", \n                                         var    |-> \"b\",\n                                         eqOrIn |-> \"\\\\in\",\n                                         exp    |-> << \"{\", \"2\", \",\", \"3\", \"}\" >>,\n                                         do     |-> <<[type |-> \"assignment\",\n                                                       ass  |-> <<[lhs |-> [var |-> \"x\", sub |-> <<  >>],\n                                                                   rhs |-> << \"a\", \"+\", \"b\" >>]>>]>>]>>]>>], \n             [label |-> \"B\",\n              stmts |-> <<[type |-> \"skip\"]>>]>>]\n==========================\n"
+}
+
+=== 1119 with_translation_debug.json
+{
+  "id": "with_translation_debug",
+  "source": "---- MODULE Case ----\nEXTENDS Naturals, TLC\n(* --algorithm A variables x=0; begin L:with a=1, b \\in {2,3} do x:=a+b; end with; B:skip; end algorithm *)\n====\n",
+  "debug": true,
+  "insert_labels": false,
+  "stage": "post-generation header",
+  "primary_exit": 0,
+  "sany_exit": 0,
+  "algorithm_crc": "7db65460",
+  "body_crc": "74c8e8d1",
+  "generated_body": "VARIABLES pc, x\n\nvars == << pc, x >>\n\nInit == (* Global variables *)\n        /\\ x = 0\n        /\\ pc = \"L\"\n\nL == /\\ pc = \"L\"\n     /\\ LET a == 1 IN\n          \\E b \\in {2,3}:\n            x' = a+b\n     /\\ pc' = \"B\"\n\nB == /\\ pc = \"B\"\n     /\\ TRUE\n     /\\ pc' = \"Done\"\n     /\\ x' = x\n\n(* Allow infinite stuttering to prevent deadlock on termination. *)\nTerminating == pc = \"Done\" /\\ UNCHANGED vars\n\nNext == L \\/ B\n           \\/ Terminating\n\nSpec == Init /\\ [][Next]_vars\n\nTermination == <>(pc = \"Done\")\n\n",
+  "sany_semantic_accepted": true,
+  "sany_warning_count": 1,
+  "sany_embedded_validator_error": false,
+  "sany_original_checksum_validated": false
+}
+

@@ -7,6 +7,8 @@
 mod acyclic_procedure_checksum;
 #[path = "../best_effort_checksum.rs"]
 mod best_effort_checksum;
+#[path = "../../../dive-pluscal/tests/support/bundle.rs"]
+mod bundle;
 #[path = "../elsif_procedure_checksum.rs"]
 mod elsif_procedure_checksum;
 #[path = "../multiline.rs"]
