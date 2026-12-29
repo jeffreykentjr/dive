@@ -82,7 +82,7 @@ pub(super) fn check_config(
             "ACTION_CONSTRAINT outside an exhaustive symbolic, compiled or symbolic-path search without symmetry",
         ));
     }
-    if (!orbits && !cfg.properties.is_empty() && (!applies.action_properties || reduced))
+    if (!orbits && !cfg.properties.is_empty() && !applies.action_properties)
         || !cfg.postconditions.is_empty()
         || cfg.periodic.is_some()
         || cfg.rl_reward.is_some()

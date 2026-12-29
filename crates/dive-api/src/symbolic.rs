@@ -1025,19 +1025,7 @@ fn bind(
     let ir = &ir;
     check_substitutions(&cfg, ir)?;
     let (m, viewed) = bind_viewing(ir, &cfg, &binding, applies, cancel)?;
-    let symmetry = m
-        .prepare_symmetry(
-            &cfg,
-            dive_model::symmetry::Mode::Checked,
-            dive_model::symmetry::Limits::default(),
-        )
-        .map_err(|e| rejected(format!("{e:?}")))?;
-    // A reduction can hide a violation of a property from TLC. Its operator
-    // is still evaluated, so that a wrong declaration is an error.
-    let symmetry = symmetry.filter(|_| !applies.drops_symmetry(&cfg));
-    if symmetry.as_ref().is_some_and(|p| !p.warnings.is_empty()) {
-        return Err(unsupported("symmetry startup warning"));
-    }
+    let symmetry = reduction(&m, &cfg, applies)?;
     check_features(&m, applies.temporal)?;
     check_output(&m, applies)?;
     if applies.temporal {
@@ -1070,14 +1058,6 @@ fn bind(
     let (read, invariants) = view_obligation(&m, ir.clone(), invariants, viewed)?;
     let assumptions = assumptions(&ir, &m);
     let constraints = predicates(&m, &exported, &m.constraints)?;
-    let symmetry = symmetry.and_then(|p| p.reduction).map(|r| Symmetry {
-        atoms: r
-            .universe()
-            .iter()
-            .map(|atom| atom.as_str().to_owned())
-            .collect(),
-        maps: r.maps().iter().map(|map| map.images().to_vec()).collect(),
-    });
     let action_constraints = predicates(&m, &exported, &m.action_constraints)?;
     let constants = constants(&m, orbits)?;
     let overrides = overrides?;
@@ -1244,6 +1224,51 @@ fn lower(analysis: &dive_sema::Analysis) -> Result<Arc<Ir>, ExportError> {
     ))
 }
 
+/// What `SYMMETRY` declares, as TLC reads it.
+fn declared(
+    m: &dive_model::Model,
+    cfg: &dive_config::ModelConfig,
+) -> Result<Option<dive_model::symmetry::Prepared>, dive_model::BindError> {
+    m.prepare_symmetry(
+        cfg,
+        dive_model::symmetry::Mode::Checked,
+        dive_model::symmetry::Limits::default(),
+    )
+}
+
+/// The reduction the engine applies: none where TLC warns that the permuted
+/// sets are too small for one.
+fn reduction(
+    m: &dive_model::Model,
+    cfg: &dive_config::ModelConfig,
+    applies: Applies,
+) -> Result<Option<Symmetry>, ExportError> {
+    let declared = declared(m, cfg).map_err(|e| rejected(format!("{e:?}")))?;
+    // A reduction can hide a violation of a property from TLC. Its operator
+    // is still evaluated, so that a wrong declaration is an error.
+    if applies.drops_symmetry(cfg) {
+        return Ok(None);
+    }
+    let Some(reduction) = declared.and_then(|p| p.reduction) else {
+        return Ok(None);
+    };
+    if !m.implied_temporals.is_empty() {
+        return Err(unsupported("temporal properties under SYMMETRY"));
+    }
+    Ok(Some(Symmetry {
+        atoms: reduction
+            .universe()
+            .iter()
+            .map(|atom| atom.as_str().to_owned())
+            .collect(),
+        maps: reduction
+            .maps()
+            .iter()
+            .map(|map| map.images().to_vec())
+            .collect(),
+    }))
+}
+
 /// Refuses a model whose binding printed anything but a
 /// [startup warning](is_startup_warning), and a subscript that leaves out a
 /// variable in a run that does not take the steps of `Next`.
@@ -1261,8 +1286,8 @@ fn check_output(m: &dive_model::Model, applies: Applies) -> Result<(), ExportErr
 }
 
 /// Whether `message` is a warning after which TLC checks the model as it
-/// would without it: of an invariant that is the constant TRUE, or of a
-/// variable that the subscript of `[][Next]_v` leaves out or may leave out,
+/// would without it: of an invariant that is the constant TRUE, of a
+/// `SYMMETRY` set too small to permute, or of a variable that the subscript of `[][Next]_v` leaves out or may leave out,
 /// since TLC takes its steps from `Next` alone. Anything else the binder
 /// prints is refused.
 fn is_startup_warning(message: &dive_model::Message) -> bool {
@@ -1270,7 +1295,8 @@ fn is_startup_warning(message: &dive_model::Message) -> bool {
         || matches!(
             message,
             dive_model::Message::Warning {
-                code: dive_model::Ec::TlcInvariantConstantLevel,
+                code: dive_model::Ec::TlcInvariantConstantLevel
+                    | dive_model::Ec::TlcSymmetrySetTooSmall,
                 ..
             }
         )
@@ -1293,8 +1319,8 @@ fn is_subscript_warning(message: &dive_model::Message) -> bool {
 /// strategies report themselves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Startup {
-    /// TLC's warnings for invariants that are the constant TRUE and for
-    /// variables the subscript of `[][Next]_v` leaves out.
+    /// TLC's warnings for invariants that are the constant TRUE, for
+    /// `SYMMETRY` sets too small to permute and for variables the subscript of `[][Next]_v` leaves out.
     Warnings(Vec<String>),
     /// A configured name is undefined or has an invalid constant value.
     /// `dive check` reports the binding error.
@@ -1361,6 +1387,13 @@ fn startup_for(
             model
                 .output
                 .iter()
+                .chain(
+                    declared(&model, &cfg)
+                        .ok()
+                        .flatten()
+                        .iter()
+                        .flat_map(|prepared| &prepared.warnings),
+                )
                 .filter(|message| is_startup_warning(message))
                 .filter_map(|message| match message {
                     dive_model::Message::Warning { message, .. } => Some(message.clone()),

@@ -63,10 +63,14 @@ pub fn inverse(permutation: &[usize]) -> Option<Vec<usize>> {
         .collect()
 }
 
+/// The most permutations a group may have: those of six model values, or of
+/// four and of three others.
+const PERMUTATIONS: usize = 720;
+
 /// Verifies the exporter's permutation set and selects generators.
 ///
-/// The identity and the declared maps must be permutations of two to six
-/// distinct model values, and every product of a generator with an element
+/// The identity and the declared maps must be permutations of two or more
+/// distinct model values, at most 720 of them, and every product of a generator with an element
 /// generated so far must be declared: the set is then closed under
 /// composition, a group.
 ///
@@ -88,19 +92,23 @@ pub fn inverse(permutation: &[usize]) -> Option<Vec<usize>> {
 ///
 /// # Errors
 ///
-/// The refusals `expected 2 to 6 distinct symmetry atoms`, `invalid finite
-/// permutation` and `configured permutations do not form a group`, in that
-/// order.
+/// The refusals `expected two or more distinct symmetry atoms`, `symmetry
+/// group exceeds 720 permutations`, `invalid finite permutation` and
+/// `configured permutations do not form a group`, in that order.
 pub fn finite_group(declaration: &Symmetry) -> Result<Group, Error> {
     let atoms = declaration.atoms.clone();
     let distinct: BTreeSet<&String> = atoms.iter().collect();
     require(
-        1 < atoms.len() && atoms.len() <= 6 && distinct.len() == atoms.len(),
-        "expected 2 to 6 distinct symmetry atoms",
+        1 < atoms.len() && distinct.len() == atoms.len(),
+        "expected two or more distinct symmetry atoms",
     )?;
     let identity: Vec<usize> = (0..atoms.len()).collect();
     let mut group: BTreeSet<Vec<usize>> = BTreeSet::from([identity.clone()]);
     group.extend(declaration.maps.iter().cloned());
+    require(
+        group.len() <= PERMUTATIONS,
+        "symmetry group exceeds 720 permutations",
+    )?;
     require(
         group.iter().all(|perm| {
             let mut sorted = perm.clone();

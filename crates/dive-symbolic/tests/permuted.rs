@@ -192,20 +192,61 @@ fn permutations(bound: &Bound) -> Outcome<&permuted::Permutations> {
         .ok_or_else(|| format!("bound as {}", bound.dialect.kind()))
 }
 
+/// Every order of `0..size`.
+fn arrangements(size: usize) -> Vec<Vec<usize>> {
+    let Some(last) = size.checked_sub(1) else {
+        return vec![Vec::new()];
+    };
+    let mut all = Vec::new();
+    for shorter in arrangements(last) {
+        for at in 0..=last {
+            let mut longer = shorter.clone();
+            longer.insert(at, last);
+            all.push(longer);
+        }
+    }
+    all
+}
+
+/// Four and three interchangeable values make 144 permutations of seven.
+#[test]
+fn a_group_is_limited_by_its_permutations() -> Outcome<()> {
+    let maps = arrangements(4)
+        .iter()
+        .flat_map(|four| {
+            arrangements(3).into_iter().map(|three| {
+                let shifted = three.into_iter().map(|at| at + 4);
+                four.iter().copied().chain(shifted).collect()
+            })
+        })
+        .collect();
+    let atoms = ["a", "b", "c", "d", "e", "f", "g"]
+        .map(str::to_owned)
+        .into();
+    let group = finite_group(&Symmetry { atoms, maps }).map_err(text)?;
+    assert_eq!(group.permutations.len(), 144);
+    Ok(())
+}
+
 #[test]
 fn finite_group_refusals_in_order() -> Outcome<()> {
     let cases: [(Symmetry, &str); 7] = [
         (
             symmetry(&["p"], &[]),
-            "expected 2 to 6 distinct symmetry atoms",
+            "expected two or more distinct symmetry atoms",
         ),
         (
-            symmetry(&["a", "b", "c", "d", "e", "f", "g"], &[]),
-            "expected 2 to 6 distinct symmetry atoms",
+            Symmetry {
+                atoms: ["a", "b", "c", "d", "e", "f", "g"]
+                    .map(str::to_owned)
+                    .into(),
+                maps: arrangements(7),
+            },
+            "symmetry group exceeds 720 permutations",
         ),
         (
             symmetry(&["p", "p"], &[&[1, 0]]),
-            "expected 2 to 6 distinct symmetry atoms",
+            "expected two or more distinct symmetry atoms",
         ),
         (
             symmetry(&["p", "q"], &[&[1, 1]]),

@@ -485,8 +485,10 @@ are reported separately. Reduced checking with `VIEW` is not supported. See
 `--strategy symbolic-path` does the same for every `PROPERTY`, temporal or not,
 in both profiles, and lists `SYMMETRY` in `not_applied`. It has no
 `--symmetry-liveness` option. Without a `PROPERTY` it still checks that the
-symmetry preserves the model. The other symbolic strategies refuse `SYMMETRY`
-with a `PROPERTY`.
+symmetry preserves the model. Under `SYMMETRY`, `symbolic` and
+`compiled` check the action properties and initial predicates that the symmetry
+preserves, with TLC's counts. They refuse one that it does not preserve, where
+TLC can miss a violation, and temporal properties.
 
 **Reproduce.** `SymLiveMissed`, `SymLiveMissedNone`, `SymLiveSymProp` and
 `SymLiveWarn` in `crates/dive-liveness/tests/fixtures/tlc-probes/`.

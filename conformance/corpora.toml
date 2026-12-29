@@ -1186,6 +1186,14 @@ path = "conformance/corpus/symbolic-single-union"
 license = "MIT"
 layout = "examples-manifest"
 
+# Step and initial predicates of a `PROPERTY` under `SYMMETRY`, and symmetry
+# sets of more than six values and of one, under the symbolic strategies.
+[[corpus]]
+id = "symbolic-symmetric-properties"
+path = "conformance/corpus/symbolic-symmetric-properties"
+license = "MIT"
+layout = "examples-manifest"
+
 # Action properties, `[][A]_v`, in the symbolic strategies (#1972).
 [[corpus]]
 id = "symbolic-step"

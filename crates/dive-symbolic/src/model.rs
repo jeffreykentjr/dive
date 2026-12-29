@@ -1134,6 +1134,29 @@ impl Model {
         )))
     }
 
+    /// The states that break each action property by one of their steps, and
+    /// the states where each initial predicate of a property holds. Where the
+    /// symmetry preserves them, one state of an orbit answers for all.
+    ///
+    /// # Errors
+    ///
+    /// A stop.
+    pub fn property_states(&self, manager: &mut Manager) -> Result<Vec<Bdd>, Error> {
+        let mut breaking: OrderedMap<usize, Bdd> = OrderedMap::new();
+        for step in &self.step_violations {
+            let states = match breaking.get(&step.property) {
+                Some(earlier) => manager.or(earlier, &step.guard)?,
+                None => step.guard.clone(),
+            };
+            breaking.insert(step.property, states);
+        }
+        Ok(breaking
+            .values()
+            .chain(self.init_properties.iter().map(|(_, holds)| holds))
+            .cloned()
+            .collect())
+    }
+
     /// The state bits in allocation order: the Python engine's `variables`.
     pub fn variables(&self) -> impl ExactSizeIterator<Item = Bit> + use<> {
         (0..self.width).map(Bit)
