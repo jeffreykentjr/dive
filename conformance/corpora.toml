@@ -1112,7 +1112,7 @@ path = "conformance/corpus/symbolic-whole-proof"
 license = "MIT"
 layout = "examples-manifest"
 
-# Safe edits of the proof models: a saved proof meets a changed transition.
+# Edits of the proof models: a saved proof meets a changed guard or assignment.
 [[corpus]]
 id = "symbolic-proof-edits"
 path = "conformance/corpus/symbolic-proof-edits"
