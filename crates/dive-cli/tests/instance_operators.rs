@@ -355,3 +355,51 @@ fn a_safety_property_of_an_instance_that_receives_an_operator() -> TestResult {
     }
     Ok(())
 }
+
+/// A step formula of the instance that takes an action of the root module as
+/// an argument, beside the operator the instance receives. `x` counts from 0
+/// to 2 and starts again.
+#[test]
+fn a_step_formula_that_takes_an_action_as_an_argument() -> TestResult {
+    const INNER: &str = "---- MODULE G ----\nEXTENDS Naturals\nCONSTANT F(_)\nVARIABLE v\n\
+                         Either(A) == [][A \\/ F(v') = F(0)]_v\n\
+                         Both(A) == [][A /\\ F(v') # 2]_v\n====\n";
+    for (name, instance, holds, violated) in [
+        (
+            "standard",
+            r"J == INSTANCE G WITH F <- Len, v <- [i \in 1..x |-> 0]",
+            "J!Either(x' = (x + 1) % 3)",
+            "J!Both(x' = x + 1)",
+        ),
+        (
+            "definition",
+            "U(a) == a + 0\nJ == INSTANCE G WITH F <- U, v <- x",
+            "J!Either(x' = x + 1)",
+            "J!Either(x < 1 /\\ x' = x + 1)",
+        ),
+        (
+            "lambda",
+            "J == INSTANCE G WITH F <- LAMBDA a : a, v <- x",
+            "J!Either(Up)",
+            "J!Either(x' = 0)",
+        ),
+        // `v'` is `x' - 1`, so `F(v') = F(0)` holds for the step to 1 alone.
+        (
+            "capture",
+            "J(k) == INSTANCE G WITH F <- LAMBDA a : a + k, v <- x - 1",
+            "J(1)!Either(x' = (x + 1) % 3)",
+            "J(1)!Either(Up)",
+        ),
+    ] {
+        for (property, exit) in [(holds, 0), (violated, 13)] {
+            let module = format!(
+                "---- MODULE M ----\nEXTENDS Integers, Sequences\nVARIABLE x\n{instance}\n\
+                 Up == x' = x + 1\nTypeOK == x \\in 0..2\nInit == x = 0\n\
+                 Next == x' = (x + 1) % 3\nProp == {property}\n====\n"
+            );
+            let name = format!("argument-{name}-{exit}");
+            check_with(&name, INNER, &module, CFG, &[CORE, TLC, AUTO], exit)?;
+        }
+    }
+    Ok(())
+}
