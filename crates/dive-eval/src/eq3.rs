@@ -20,6 +20,12 @@ use crate::error::{EvalError, Result};
 /// as Core's kernel.
 pub(crate) const ATOM_BOUND: usize = 10;
 
+/// The most values inside the compared sets whose class the foundation check
+/// looks for. Past it a reading that cannot hold may count as one that can,
+/// and a determined claim is then reported as unspecified. Both kernels use
+/// the same bound.
+const INNER_BOUND: usize = 16;
+
 /// The most comparison steps one query may take.
 const STEP_BOUND: usize = 1 << 26;
 
@@ -773,6 +779,47 @@ impl<'a> Kernel<'a> {
                 }
             }
         }
+        // A member that is no end point is in the class of an end point that
+        // the identification makes equal to it. Only a class that joins a set
+        // to another value closes a cycle that the values as written do not
+        // have.
+        let mut joined = vec![false; nodes.len()];
+        for i in 0..nodes.len() {
+            let root = find(&mut parent, i);
+            joined[root] |= root != i;
+        }
+        let inner = if joined.contains(&true) {
+            self.inner(&nodes)?
+        } else {
+            Vec::new()
+        };
+        for e in inner {
+            for j in 0..nodes.len() {
+                if !joined[find(&mut parent, j)] || Self::quick_unequal(&e, &nodes[j]) {
+                    continue;
+                }
+                let mut sub = Kernel {
+                    ctx: self.ctx,
+                    atoms: Vec::new(),
+                    steps: 0,
+                    poll: self.poll,
+                    unmet: Vec::new(),
+                };
+                let f = sub.eq(&e, &nodes[j])?;
+                if sub.atoms.len() > 63
+                    || Self::under(&f, &sub.atoms, &nodes, &ends, assign, &mut parent) != Ok(true)
+                {
+                    continue;
+                }
+                let rj = find(&mut parent, j);
+                for i in 0..nodes.len() {
+                    if self.reaches(&nodes[i], &e, 0)? {
+                        edges[find(&mut parent, i)].push(rj);
+                    }
+                }
+                break;
+            }
+        }
         let mut state = vec![0u8; nodes.len()];
         for i in 0..nodes.len() {
             if state[i] == 0 && cyclic(&edges, &mut state, i) {
@@ -822,6 +869,37 @@ impl<'a> Kernel<'a> {
             .filter(|(_, members)| members.len() > 1)
             .map(|(_, members)| members)
             .collect())
+    }
+
+    /// The sets and functions inside the sets `nodes` that are not among
+    /// `nodes`, through set memberships: [`INNER_BOUND`] of them at most.
+    fn inner(&mut self, nodes: &[Value]) -> Result<Vec<Value>> {
+        let mut found: Vec<Value> = Vec::new();
+        let mut open: Vec<Value> = nodes.to_vec();
+        while let Some(s) = open.pop() {
+            let Value::Set(set) = &s else {
+                continue;
+            };
+            if crate::tla_cmp::unbuilt_raw(set).is_none()
+                && !matches!(set.kind(), SetKind::Enum | SetKind::Raw)
+            {
+                continue;
+            }
+            for e in self.elements(&s)? {
+                self.step()?;
+                if !matches!(class(&e), Class::Set | Class::Fcn)
+                    || nodes.iter().chain(&found).any(|n| *n == e)
+                {
+                    continue;
+                }
+                if found.len() == INNER_BOUND {
+                    return Ok(found);
+                }
+                found.push(e.clone());
+                open.push(e);
+            }
+        }
+        Ok(found)
     }
 
     /// Whether `x = y` under the identification `assign` with the classes in

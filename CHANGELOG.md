@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check` decides more comparisons of nested sets whose elements are of different kinds, such as `{<<TRUE>>, [a |-> 1]} = {{<<1>>}}`, which is false: it would make a set an element of itself. It reported `unspecified-value`.
 - The symbolic strategies and `compiled` take `[A]_v` as part of an action, as in `Next == [Advance]_now /\ [Tick]_hour`. They refused it with `unsupported action guard: StepBox`.
 - The symbolic strategies and `compiled` build functions over a set held in a variable that no step changes, as PlusCal specifications keep their participants. They refused these with `symbolic function domain`.
 - The symbolic strategies and `compiled` read `p'` and `UNCHANGED p` where `p` is an operator parameter or a `LET` value: `Lose(q) == q' = Tail(q)` applied to a variable assigns that variable. They refused these with `prime of an operator argument or LET value bound outside it` or `UNCHANGED of non-variable`.

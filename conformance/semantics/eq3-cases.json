@@ -2316,6 +2316,20 @@
    "expect": "FALSE",
    "level": 2,
    "why": "2 # 1"
+  },
+  {
+   "id": "k-cycle-inner-member",
+   "expr": "{<<TRUE>>, [a |-> 1]} = {{<<1>>}}",
+   "expect": "FALSE",
+   "level": 5,
+   "why": "TRUE = 1 follows, and {<<1>>} would hold itself"
+  },
+  {
+   "id": "k-cycle-inner-member-negated",
+   "expr": "~({<<TRUE>>, [a |-> 1]} = {{<<1>>}})",
+   "expect": "TRUE",
+   "level": 5,
+   "why": "TRUE = 1 follows, and {<<1>>} would hold itself"
   }
  ]
 }
