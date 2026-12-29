@@ -1263,3 +1263,67 @@ fn a_set_is_listed_with_polls_between() {
         assert_eq!(e.kind(), crate::ErrorKind::Stop, "{allow} of {polls}");
     }
 }
+
+/// Integers are not compared with each other when a set of mixed kinds is
+/// counted, and a stop ends the count.
+#[test]
+fn a_set_of_mixed_kinds_is_counted_in_time() {
+    let mut plans = Plans::new(1);
+    let many = plans.range(300_000);
+    let one = plans.int(1);
+    let pair = plans.push(Node::Tuple(vec![one].into()));
+    let other = plans.push(Node::SetEnum(vec![pair].into()));
+    let union = plans.push(Node::SetBin(SetOp::Cup, many, other));
+    let count = plans.push(Node::Std(StdFn::Cardinality, vec![union].into()));
+    let p = plans.push(Node::Cmp(crate::plan::Cmp::Gt, count, one));
+    let mut m = machine(false, None);
+    let work = Work::new(usize::MAX);
+    m.set_work_control(Some(work.clone()));
+    assert_eq!(m.eval(&plans.code, p).unwrap(), Handle::TRUE);
+    let polls = work.polls();
+    // The pair may be one of the integers.
+    let least = plans.int(300_000);
+    let open = plans.push(Node::Cmp(crate::plan::Cmp::Gt, count, least));
+    let e = m.eval(&plans.code, open).unwrap_err();
+    assert!(crate::eq3::is_open(&e), "{e:?}");
+    for allow in [polls / 4, polls / 2, polls - 1] {
+        let mut m = machine(false, None);
+        m.set_work_control(Some(Work::new(allow)));
+        let e = m.eval(&plans.code, p).unwrap_err();
+        assert_eq!(e.kind(), crate::ErrorKind::Stop, "{allow} of {polls}");
+    }
+}
+
+/// Two such sets are compared by looking their elements up, and a stop ends
+/// the comparison.
+#[test]
+fn sets_of_mixed_kinds_are_compared_in_time() {
+    let mut plans = Plans::new(1);
+    let many = plans.range(300_000);
+    let with = |plans: &mut Plans, i| {
+        let i = plans.int(i);
+        let pair = plans.push(Node::Tuple(vec![i].into()));
+        let other = plans.push(Node::SetEnum(vec![pair].into()));
+        plans.push(Node::SetBin(SetOp::Cup, many, other))
+    };
+    let (one, two, same) = (
+        with(&mut plans, 1),
+        with(&mut plans, 2),
+        with(&mut plans, 1),
+    );
+    let equal = plans.push(Node::Eq(one, same));
+    let differ = plans.push(Node::Eq(one, two));
+    let mut m = machine(false, None);
+    let work = Work::new(usize::MAX);
+    m.set_work_control(Some(work.clone()));
+    assert_eq!(m.eval(&plans.code, equal).unwrap(), Handle::TRUE);
+    let polls = work.polls();
+    let e = m.eval(&plans.code, differ).unwrap_err();
+    assert!(crate::eq3::is_open(&e), "{e:?}");
+    for allow in [polls / 2, polls - 1] {
+        let mut m = machine(false, None);
+        m.set_work_control(Some(Work::new(allow)));
+        let e = m.eval(&plans.code, equal).unwrap_err();
+        assert_eq!(e.kind(), crate::ErrorKind::Stop, "{allow} of {polls}");
+    }
+}
