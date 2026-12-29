@@ -37,6 +37,25 @@ enum Unknown {
     Bound(DeclId, usize),
 }
 
+/// What a primed read is written out as.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Written {
+    /// A variable of the root module.
+    Root(VarId),
+    /// The expression that the instance with this number binds the
+    /// declaration to.
+    Expression(DeclId, usize),
+}
+
+/// Which unknowns a question may have.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Allowed {
+    /// Those written out as variables.
+    Variables,
+    /// Also one written out as an expression.
+    OneExpression,
+}
+
 /// An expression and the instance it is read in.
 type Place = (ExprId, usize);
 
@@ -64,6 +83,10 @@ pub(super) struct Merged {
     pub(super) asked: HashSet<ExprId>,
     /// The action each one asks about.
     pub(super) actions: HashSet<ExprId>,
+    /// Those of `actions` with two unknowns written out as one, or with more
+    /// than one written out as an expression. Not even an update of a single
+    /// field tells what such a question asks.
+    pub(super) joined: HashSet<ExprId>,
 }
 
 /// The `ENABLED`, `WF` and `SF` of the configured properties and of the
@@ -121,9 +144,13 @@ pub(super) fn merged(m: &dive_model::Model) -> Merged {
     }
     let mut merged = Merged::default();
     for (e, action, at) in asked {
-        if (endless && at != 0) || walk.merges(e, at) {
+        let endless = endless && at != 0;
+        if endless || walk.merges(e, at, Allowed::Variables) {
             merged.asked.insert(e);
             merged.actions.insert(action);
+            if endless || walk.merges(e, at, Allowed::OneExpression) {
+                merged.joined.insert(action);
+            }
         }
     }
     merged
@@ -256,37 +283,45 @@ impl Walk<'_> {
         false
     }
 
-    /// The unknown that `decl'` is in the instance `at`, and the variable it
-    /// is written out as. `None` if that is not a variable.
-    fn unknown(&self, mut decl: DeclId, mut at: usize) -> Option<(Unknown, VarId)> {
+    /// The unknown that `decl'` is in the instance `at`, and what it is
+    /// written out as. `None` if that is an operator.
+    fn unknown(&self, mut decl: DeclId, mut at: usize) -> Option<(Unknown, Written)> {
         let mut unknown = None;
         loop {
             let Some((found, value, outer)) = self.binding(decl, at) else {
                 let var = self.ir.decl(decl).var?;
-                return Some((unknown.unwrap_or(Unknown::Root(var)), var));
+                return Some((unknown.unwrap_or(Unknown::Root(var)), Written::Root(var)));
             };
             let unknown = *unknown.get_or_insert(Unknown::Bound(decl, found));
             let Arg::Expr { expr, .. } = value else {
                 return None;
             };
             match self.ir.expr(*expr) {
-                Expr::Var { var, primed: false } => return Some((unknown, *var)),
+                Expr::Var { var, primed: false } => {
+                    return Some((unknown, Written::Root(*var)));
+                }
                 Expr::SubstRef {
                     decl: next,
                     primed: false,
                 } => (decl, at) = (*next, outer),
-                _ => return None,
+                _ => return Some((unknown, Written::Expression(decl, found))),
             }
         }
     }
 
     /// Whether `asked`, an `ENABLED`, `WF` or `SF` in the instance `at`, has
-    /// two unknowns that are written out as one, or one written out as an
-    /// expression.
-    fn merges(&mut self, asked: ExprId, at: usize) -> bool {
-        let mut unknowns: HashMap<VarId, Unknown> = HashMap::new();
-        let mut one_to_one = |found: Option<(Unknown, VarId)>| {
-            found.is_some_and(|(unknown, var)| *unknowns.entry(var).or_insert(unknown) == unknown)
+    /// two unknowns that are written out as one, or more written out as an
+    /// expression than `allowed`.
+    fn merges(&mut self, asked: ExprId, at: usize, allowed: Allowed) -> bool {
+        let mut unknowns: HashMap<Written, Unknown> = HashMap::new();
+        let mut expression = None;
+        let mut one_to_one = |found: Option<(Unknown, Written)>| {
+            found.is_some_and(|(unknown, written)| {
+                let few = matches!(written, Written::Root(_))
+                    || (allowed == Allowed::OneExpression
+                        && *expression.get_or_insert(written) == written);
+                few && *unknowns.entry(written).or_insert(unknown) == unknown
+            })
         };
         let mut locals = false;
         // Whether a local name is read, and whether one is read primed.
@@ -321,7 +356,8 @@ impl Walk<'_> {
             let node = self.ir.expr(e);
             match node {
                 Expr::Var { var, primed: own }
-                    if (*own || primed) && !one_to_one(Some((Unknown::Root(*var), *var))) =>
+                    if (*own || primed)
+                        && !one_to_one(Some((Unknown::Root(*var), Written::Root(*var)))) =>
                 {
                     return true;
                 }
