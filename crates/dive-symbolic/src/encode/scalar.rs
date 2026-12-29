@@ -10,6 +10,7 @@ use crate::model::{Bits, Cx, Path};
 use crate::ops;
 use crate::ordered::OrderedMap;
 use crate::pyrepr::Key;
+use crate::symmetry::permuted::Permuted;
 use crate::value::{Atom, Value};
 
 /// The bits of the scalar field at `path`: bit `i` holds where the
@@ -132,12 +133,26 @@ pub(super) fn write_scalar(
         guard,
         "scalar assignment outside finite layout",
     )?;
+    // Where the value has no code, the first one would stand in for it. A
+    // permutation of values maps that code to another, but not the current
+    // value of one field to that of another field.
+    let keeps = guard.is_some() && cx.dialect.as_any().is::<Permuted>();
+    let gap = if keeps {
+        let covered = cx.manager.any(codes.iter().map(|(_, _, when)| *when))?;
+        Some(cx.manager.not(&covered)?).filter(|gap| !cx.manager.is_false(gap))
+    } else {
+        None
+    };
     for (position, bit) in bits.iter().enumerate() {
-        let terms: Vec<Bdd> = codes
+        let mut terms: Vec<Bdd> = codes
             .iter()
             .filter(|(code, _, _)| code >> position & 1 == 1)
             .map(|(_, _, condition)| (*condition).clone())
             .collect();
+        if let Some(gap) = &gap {
+            let current = cx.manager.current(*bit)?;
+            terms.push(cx.manager.and(gap, &current)?);
+        }
         let function = cx.manager.any(&terms)?;
         out.insert(*bit, function);
     }

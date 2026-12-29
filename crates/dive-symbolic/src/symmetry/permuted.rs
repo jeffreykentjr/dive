@@ -223,11 +223,9 @@ pub(crate) fn bind_capped(
     // that each generator preserves initial states, obligations and edges.
     let mut unlabeled = request.input.clone();
     unlabeled.symmetry = None;
-    // The generator proofs read the effects as exact: an escape refuses.
     let inner = Request {
         input: &unlabeled,
         learned: learned.as_deref(),
-        defer_escapes: false,
         ..*request
     };
     let plan = Plan {
@@ -480,13 +478,24 @@ fn back(cx: &mut Cx<'_>, reverse: &Bits, f: &Bdd) -> Result<Bdd, Error> {
 /// code: no search reaches the
 /// others, and a reading there, such as `f[x]` for a padding code of `x`,
 /// need not be symmetric. The generator must map the legal states onto
-/// themselves, so the comparison covers every state it can move.
+/// themselves, so the comparison covers every state it can move. The
+/// states a step leaves the layout from are compared as one set.
 fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(), Error> {
     let legal = branches::legal_codes(cx)?;
     require(
         back(cx, reverse, &legal)? == legal,
         "a symmetry generator that moves a padding code",
     )?;
+    // A step that leaves the layout is refused only where the search reaches
+    // its source, so one state of an orbit has to answer for all.
+    if cx.model.defer_escapes && cx.model.has_invalid(cx.manager) {
+        let sources = cx.model.invalid_union(cx.manager)?;
+        let sources = cx.manager.and(&sources, &legal)?;
+        require(
+            back(cx, reverse, &sources)? == sources,
+            "asymmetric assignment outside finite layout",
+        )?;
+    }
     let mut preserved = vec![cx.model.initial.clone(), cx.model.constraint.clone()];
     preserved.extend(
         cx.model

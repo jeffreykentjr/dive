@@ -266,10 +266,12 @@ source emits an assignment outside finite layout`, as it does with
 `--order-by-path`, `--single-partition` or `--write-predicate`. With
 `--refine-domains` the row of the inferred search has no refinement fields.
 `--prove-inductive` and `--verify-predicate` refuse the same way when the
-predicate holds such a state. The compiled, occupancy and
-property-proof routes, and any check under `SYMMETRY`, still refuse such an
-action with `scalar assignment outside finite layout`; the compiled strategy
-infers a layout instead.
+predicate holds such a state. The occupancy and property-proof routes, and a
+check whose `SYMMETRY` only permutes the indices of functions and the members
+of sets, still refuse such an action with `scalar assignment outside finite
+layout`; the compiled strategy infers a layout instead. Where `SYMMETRY`
+permutes stored values, the states the step leaves from must be symmetric too,
+or the check is refused as `asymmetric assignment outside finite layout`.
 
 When it chooses such an invariant, the row's `layout` is `invariant:NAME`; the
 invariant is still checked, so a state outside it is its violation or a named
