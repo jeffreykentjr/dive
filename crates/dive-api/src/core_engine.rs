@@ -220,7 +220,8 @@ fn split_slots(
 
 /// The state or action that a slot holds, or `None` for a constant and for
 /// what [`slot_value`] refuses. Its frame has the substitutions of `role`, or
-/// none.
+/// those of instances around it: the ones `role` adds replace declarations
+/// that such a frame cannot name.
 fn argument(
     model: &dive_model::Model,
     view: &SlotView,
@@ -242,9 +243,7 @@ fn argument(
             return argument(model, &inner, role, depth + 1);
         }
     }
-    if scope.has_substitutions() && !scope.shares_substitutions(role)
-        || node.effects.intersects(dive_ir::Effects::IMPURE)
-    {
+    if !scope.encloses_substitutions(role) || node.effects.intersects(dive_ir::Effects::IMPURE) {
         return Ok(None);
     }
     let value = written_in(model, *expr, scope, role, depth)?;
@@ -336,9 +335,11 @@ fn is_let_slot(model: &dive_model::Model, def: dive_ir::DefId, slot: Slot) -> bo
 }
 
 /// The `INSTANCE` substitutions active at a split role (splitting entered
-/// an instantiated definition). A passed operator keeps its identity, and a
-/// `LAMBDA` the bound slots of the frame it was written in. Values evaluated
-/// under substitutions of their own (nested instances) remain named refusals.
+/// an instantiated definition), outermost first. A passed operator keeps its
+/// identity, and a `LAMBDA` the bound slots of the frame it was written in. An
+/// expression is evaluated under the substitutions of the instances around its
+/// own. Nested instances of which one receives an operator, or that replace a
+/// declaration again, remain named refusals.
 fn role_substs(
     model: &dive_model::Model,
     name: &str,
@@ -347,20 +348,36 @@ fn role_substs(
     if !scope.has_substitutions() {
         return Ok(Vec::new());
     }
+    let nested = || {
+        Err(format!(
+            "the split action {name} inside nested INSTANCE substitutions (M1 core)"
+        ))
+    };
     let mut out = Vec::new();
-    for (i, d) in model.ir.decls().iter().enumerate() {
-        if !d.substituted {
-            continue;
+    let decls = scope.substituted();
+    // How many of `out` stand for the first `n` substitutions.
+    let mut before = Vec::with_capacity(decls.len());
+    let mut deepest = 0;
+    for (i, &decl) in decls.iter().enumerate() {
+        before.push(out.len());
+        if decls[..i].contains(&decl) {
+            return nested();
         }
-        #[allow(clippy::cast_possible_truncation, reason = "dense ids")]
-        let decl = dive_ir::DeclId(i as u32);
         match model.evaluator.scope_subst_slot(scope, decl) {
             SlotView::Unset => {}
             SlotView::Value(value) => out.push(RoleSubst::Value { decl, value }),
-            SlotView::Lazy(expr, s) if !s.has_substitutions() => out.push(RoleSubst::Expr {
-                decl,
-                value: written_in(model, expr, &s, &s, 0)?.bound(model)?,
-            }),
+            SlotView::Lazy(expr, s) if s.encloses_substitutions(scope) => {
+                let around = s.substituted().len();
+                let Some(&outer) = before.get(around) else {
+                    return nested();
+                };
+                deepest = deepest.max(around);
+                out.push(RoleSubst::Expr {
+                    decl,
+                    value: written_in(model, expr, &s, &s, 0)?.bound(model)?,
+                    outer,
+                });
+            }
             SlotView::Other => {
                 let Some((op, written)) = model
                     .evaluator
@@ -380,12 +397,15 @@ fn role_substs(
                 };
                 out.push(RoleSubst::Operator { decl, op, frame });
             }
-            _ => {
-                return Err(format!(
-                    "the split action {name} inside nested INSTANCE substitutions (M1 core)"
-                ));
-            }
+            _ => return nested(),
         }
+    }
+    if deepest > 0
+        && out
+            .iter()
+            .any(|entry| matches!(entry, RoleSubst::Operator { .. }))
+    {
+        return nested();
     }
     Ok(out)
 }

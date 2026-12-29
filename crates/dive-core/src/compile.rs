@@ -152,13 +152,16 @@ pub enum RoleSubst {
         /// For a `LAMBDA`, its body with the frame it was written in.
         frame: Option<RoleArg>,
     },
-    /// `decl <- value`, evaluated in the frame it was written in, outside any
-    /// substitution.
+    /// `decl <- value`, evaluated in the frame it was written in, under the
+    /// substitutions of the instances around its own.
     Expr {
         /// The substituted declaration.
         decl: dive_ir::DeclId,
         /// The expression.
         value: RoleArg,
+        /// How many of the role's substitutions, from the first, are those of
+        /// the instances around this one.
+        outer: usize,
     },
     /// `decl` bound to a value.
     Value {
@@ -3681,9 +3684,9 @@ impl Compiler<'_> {
         for &(frame, def) in &frames {
             self.bind_role_lets(frame, def);
         }
-        // Substitutions around the role: values are evaluated by name in
-        // their own frame, outside any substitution (TLC's generator binds
-        // them uncached: B5).
+        // Substitutions around the role, outermost first: values are evaluated
+        // by name in their own frame, under the substitutions outside their
+        // instance (TLC's generator binds them uncached: B5).
         self.substs.clear();
         for rs in &r.substs {
             let mut entry = match rs {
@@ -3728,7 +3731,10 @@ impl Compiler<'_> {
                         depth: 0,
                     }
                 }
-                RoleSubst::Expr { decl, value } => {
+                RoleSubst::Expr { decl, value, outer } => {
+                    if *outer > self.substs.len() {
+                        return Err(Error::internal("a role substitution before its instance"));
+                    }
                     let senv = self.substituted_env(value, &mut preset)?;
                     SubstEntry {
                         id: self.subst_id(),
@@ -3740,7 +3746,7 @@ impl Compiler<'_> {
                         }),
                         env: senv,
                         how: ArgHow::ByName,
-                        depth: 0,
+                        depth: *outer,
                     }
                 }
             };

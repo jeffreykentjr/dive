@@ -46,15 +46,47 @@ impl Scope {
         self.env.dynamic.subst.is_some()
     }
 
-    /// Whether `other` is under the same `INSTANCE` substitutions, by
-    /// identity. A negative answer does not prove that they differ.
+    /// The declarations that the `INSTANCE` substitutions in force replace,
+    /// outermost first. One that nested instances replace again is repeated.
+    ///
+    /// ```
+    /// # fn replaced(scope: &dive_eval::Scope) {
+    /// let nested = scope.substituted().len();
+    /// # let _ = nested; }
+    /// ```
     #[must_use]
-    pub fn shares_substitutions(&self, other: &Self) -> bool {
-        match (&self.env.dynamic.subst, &other.env.dynamic.subst) {
-            (None, None) => true,
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-            _ => false,
+    pub fn substituted(&self) -> Vec<dive_ir::DeclId> {
+        let mut found = Vec::new();
+        let mut link = self.env.dynamic.subst.as_deref();
+        while let Some(l) = link {
+            found.push(l.decl);
+            link = l.next.as_deref();
         }
+        found.reverse();
+        found
+    }
+
+    /// Whether every `INSTANCE` substitution of this scope is in force in
+    /// `inner` too, by identity, outside those that `inner` adds.
+    ///
+    /// ```
+    /// # fn nested(scope: &dive_eval::Scope) {
+    /// assert!(scope.encloses_substitutions(scope));
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn encloses_substitutions(&self, inner: &Self) -> bool {
+        let Some(outer) = &self.env.dynamic.subst else {
+            return true;
+        };
+        let mut link = inner.env.dynamic.subst.as_ref();
+        while let Some(l) = link {
+            if l.depth <= outer.depth {
+                return Arc::ptr_eq(l, outer);
+            }
+            link = l.next.as_ref();
+        }
+        false
     }
 
     /// Whether two scopes retain the same analysis environment owners.
