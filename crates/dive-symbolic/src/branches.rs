@@ -28,6 +28,7 @@
 //! | `UNCHANGED` | one, assigning the current values |
 //! | `x \in S` in `Init` | one per member of `S`, or per function of a function set `[D -> T]`; one for all of them where the set is large or nests functions (`unexpanded`) |
 //! | `x' \in S` in an action, `x'` not yet assigned | one per member of `S` |
+//! | either one where `S` is `{f(y) : y \in T}` and `f(y)` a set that depends on the state | one per `y` in `T` whose set no earlier `y` gives (`image`) |
 //! | `x' = e` (`x = e` in `Init`) | one, assigning `e` |
 //! | a guard: a test, or a state-level formula TLC follows along one path (`one_path`) | one, guarded by it |
 //!
@@ -42,6 +43,7 @@ mod choice;
 mod composition;
 mod forms;
 mod guard;
+mod image;
 mod junction;
 mod quantifier;
 mod unchanged;
@@ -350,6 +352,9 @@ pub fn base(cx: &mut Cx<'_>, call: &Call<'_>, emit: &mut EmitBranch<'_>) -> Resu
                 && let Some((var, false)) = variable(cx, *left, call)?
                 && !assigned.contains_key(&var)
             {
+                if image::choose(cx, call, var, *right, emit)? {
+                    return Ok(());
+                }
                 let domain = member_domain(cx, call, *right)?;
                 if unexpanded::choose(cx, call, var, &domain, emit)? {
                     return Ok(());

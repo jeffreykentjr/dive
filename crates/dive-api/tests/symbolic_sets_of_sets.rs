@@ -1,6 +1,7 @@
 //! Symbolic paths over sets whose members are sets, as in `APSpanTree`'s
-//! `Edges` and `APCigaretteSmokers`' `Offers`: every answer is Core's, and a
-//! member set that depends on the state is refused by name.
+//! `Edges` and `APCigaretteSmokers`' `Offers`: every answer is Core's. A
+//! member set that depends on the state is each set it can be, and a step may
+//! choose from a map of such sets.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -233,20 +234,112 @@ fn sets_of_sets_agree_with_core() -> Checked {
     Ok(())
 }
 
+/// `{{x}}` is one of three sets, and `Low` fails where it is `{{2}}`.
 #[test]
-fn a_member_set_that_depends_on_the_state_is_refused_by_name() -> Checked {
-    let folder = Folder::new("refused")?;
-    let module = "---- MODULE Model ----\nEXTENDS Naturals\nVARIABLE x\n\
+fn a_member_set_that_depends_on_the_state_is_each_set_it_can_be() -> Checked {
+    let folder = Folder::new("state-member")?;
+    let module = "---- MODULE Model ----\nEXTENDS Naturals, FiniteSets\nVARIABLE x\n\
                   TypeInvariant == x \\in 0..2\nInit == x = 0\nNext == x' = (x + 1) % 3\n\
-                  Wrapped == {{x}} # {}\n====\n";
-    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeInvariant Wrapped\n";
-    let (status, row) = folder.check(module, cfg, 3)?;
-    assert_eq!(status, Status::Unsupported, "{row:?}");
-    let said = text(&row, "reason");
-    assert!(
-        said.contains("set-valued element with state-dependent members"),
-        "{said}"
-    );
+                  Wrapped == {{x}} # {} /\\ Cardinality({{x}, {0}}) <= 2\n\
+                  Low == {{x}} # {{2}}\n\
+                  Paired == <<{x}, x>> \\in {<<{y}, y>> : y \\in 0..2}\n\
+                  Apart == Cardinality({<<{x, y}, y>> : y \\in 0..1}) = 2\n\
+                  Second == <<{x}, {x, 0}>> \\notin {<<{y}, {0, 1}>> : y \\in 0..2}\n====\n";
+    for invariant in ["Wrapped", "Low", "Paired", "Apart", "Second"] {
+        let cfg = format!("INIT Init\nNEXT Next\nINVARIANT TypeInvariant {invariant}\n");
+        folder.agrees_with_core(module, &cfg, 3)?;
+    }
+    Ok(())
+}
+
+/// Steps that choose from a map of sets, with the pinned TLC's counts.
+/// `Same` gives one set for several `s`; each counts once.
+const CHOSEN: &str = r"---- MODULE Model ----
+EXTENDS Naturals, FiniteSets
+VARIABLES b, k
+TypeOK == b \in SUBSET SUBSET (1..3) /\ k \in 1..3
+Init == b = {{1, 2}, {3}} /\ k = 1
+Turn == k' = (k % 3) + 1
+Same == b' \in {b \ {s} : s \in SUBSET (1..3)} /\ Turn
+Pick == CHOOSE s \in b : \A t \in b : Cardinality(t) <= Cardinality(s)
+Moves(j) == LET pair(s) == <<s, {x \in s : x # j}>>
+                moved == {pair(s) : s \in b} \cup {<<Pick, {j}>>}
+                free == {<<s, m>> \in moved : m \notin b}
+            IN {(b \ {s}) \cup {m} : <<s, m>> \in free}
+Move == b # {} /\ b' \in Moves(k) /\ Turn
+Start == k \in 1..3 /\ b \in {{s, {k}} : s \in {{1}, {2}}}
+Stay == UNCHANGED <<b, k>>
+====
+";
+
+#[test]
+fn a_step_chooses_each_set_of_a_map_once() -> Checked {
+    for (init, next, distinct, generated, depth) in [
+        ("Init", "Same", 12, 25, 5),
+        ("Init", "Move", 9, 10, 7),
+        ("Start", "Stay", 6, 12, 1),
+    ] {
+        for typed in ["TypeOK", ""] {
+            let cfg = format!(
+                "INIT {init}\nNEXT {next}\nCHECK_DEADLOCK FALSE\n{}\n",
+                if typed.is_empty() {
+                    String::new()
+                } else {
+                    format!("INVARIANT {typed}")
+                }
+            );
+            for strategy in [
+                Strategy::Symbolic,
+                Strategy::compiled(1),
+                Strategy::compiled(4),
+            ] {
+                let folder = Folder::new("chosen")?;
+                let (status, row) = folder.check_strategy(CHOSEN, &cfg, strategy)?;
+                assert_eq!(status, Status::Success, "{next} {typed}: {row:?}");
+                for (key, expected) in [
+                    ("distinct", distinct),
+                    ("generated", generated),
+                    ("depth", depth),
+                ] {
+                    assert_eq!(
+                        count(&row, key),
+                        Some(expected),
+                        "{next} {typed} {key}: {row:?}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The steps reach 18 pieces, so a board over them can be 2^18 sets, more than
+/// a member may. Pinned TLC counts.
+const WIDE: &str = r"---- MODULE Model ----
+EXTENDS Naturals, FiniteSets
+VARIABLE b
+Init == b = {{1}, {10}}
+Next == b' \in {(b \ {s}) \cup {{(x % 18) + 1 : x \in s}} : s \in b}
+Single == \A s \in b : Cardinality(s) = 1
+Far == b # {{4}, {12}}
+====
+";
+
+#[test]
+fn a_step_chooses_from_a_map_with_more_sets_than_can_be_listed() -> Checked {
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1)] {
+        let folder = Folder::new("wide")?;
+        let cfg = "INIT Init\nNEXT Next\nINVARIANT Single\n";
+        let (status, row) = folder.check_strategy(WIDE, cfg, strategy.clone())?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        for (key, expected) in [("distinct", 171), ("generated", 325), ("depth", 25)] {
+            assert_eq!(count(&row, key), Some(expected), "{key}: {row:?}");
+        }
+        let (status, row) =
+            folder.check_strategy(WIDE, &format!("{cfg}INVARIANT Far\n"), strategy)?;
+        assert_eq!(status, Status::Violation, "{row:?}");
+        assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
+    }
     Ok(())
 }
 

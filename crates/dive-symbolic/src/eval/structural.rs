@@ -102,6 +102,16 @@ pub fn scalar(cx: &mut Cx<'_>, value: &Value) -> Result<Rc<Atom>, Error> {
     }
 }
 
+/// A position's value as [`scalar`] reads it, where a set is one alternative
+/// for each set it can be.
+fn component(cx: &mut Cx<'_>, value: &Value) -> Result<Rc<Atom>, Error> {
+    if matches!(value, Value::Members(_)) && cx.model.doc.symmetry.is_none() {
+        let element = ops::element(cx, value.clone())?;
+        return scalar(cx, &element);
+    }
+    scalar(cx, value)
+}
+
 /// `value` as a structural sequence: itself, or the positions of a scalar
 /// whose live alternatives are all tuples; `None` for any other value.
 ///
@@ -266,7 +276,7 @@ pub fn to_atom(cx: &mut Cx<'_>, sequence: &Sequence) -> Result<Atom, Error> {
     for (length, guard) in lengths(cx, sequence)? {
         let mut partial: Vec<(Vec<Key>, Bdd)> = vec![(Vec::new(), guard)];
         for index in 0..length {
-            let position = scalar(cx, slot(sequence, index)?)?;
+            let position = component(cx, slot(sequence, index)?)?;
             let mut next = Vec::new();
             let mut held = Held::default();
             for (items, condition) in &partial {
