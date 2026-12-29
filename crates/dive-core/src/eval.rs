@@ -3588,7 +3588,9 @@ impl Machine {
                     return self.built_or_unbuilt(union);
                 }
                 let mut v = self.work_elements(x)?;
-                v.extend(self.work_elements(y)?);
+                for e in self.work_elements(y)? {
+                    crate::heap::push_in_room(&mut v, e)?;
+                }
                 self.sort_distinct(&mut v)?;
                 let r = self.heap.build_sorted(&v)?;
                 drop(v);
@@ -3605,10 +3607,10 @@ impl Machine {
                 let mut out = Vec::new();
                 for e in self.work_elements(a)? {
                     if self.member(e, b)? {
-                        out.push(e);
+                        crate::heap::push_in_room(&mut out, e)?;
                     }
                 }
-                Ok(self.heap.set_sorted(&out))
+                self.heap.build_sorted(&out)
             }
             SetOp::Minus => {
                 if !fx {
@@ -3620,10 +3622,10 @@ impl Machine {
                 let mut out = Vec::new();
                 for e in self.work_elements(x)? {
                     if !self.member(e, y)? {
-                        out.push(e);
+                        crate::heap::push_in_room(&mut out, e)?;
                     }
                 }
-                Ok(self.heap.set_sorted(&out))
+                self.heap.build_sorted(&out)
             }
         }
     }
@@ -3744,9 +3746,7 @@ impl Machine {
             .len()
             .checked_add(right_view.data.len())
             .ok_or_else(|| Error::unsupported("set union address space"))?;
-        let mut out = Vec::new();
-        out.try_reserve_exact(capacity)
-            .map_err(|_| Error::unsupported("set union allocation"))?;
+        let mut out = crate::heap::room_for(capacity)?;
         let (mut i, mut j) = (0, 0);
         while i < left_view.data.len() || j < right_view.data.len() {
             self.heap.work_poll()?;
@@ -3778,7 +3778,7 @@ impl Machine {
             };
             out.push(value);
         }
-        Ok(Some(self.heap.set_sorted(&out)))
+        self.heap.build_sorted(&out).map(Some)
     }
 
     /// `x \ y` for enumerated sets with `y` smaller than `x` (`S \ {e}` in
@@ -3802,14 +3802,14 @@ impl Machine {
             }
         }
         drop.sort_unstable();
-        let mut out = Vec::with_capacity(xs.len() - drop.len());
+        let mut out = crate::heap::room_for(xs.len() - drop.len())?;
         for (i, &e) in xs.iter().enumerate() {
             if drop.binary_search(&i).is_err() {
                 compare::miss(&self.heap, e, ys)?;
                 out.push(e);
             }
         }
-        Ok(Some(self.heap.set_sorted(&out)))
+        self.heap.build_sorted(&out).map(Some)
     }
 
     /// `{x \in S : P}`. An element for which `P` is open leaves the filter open,

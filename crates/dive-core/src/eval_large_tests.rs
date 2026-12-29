@@ -1328,6 +1328,48 @@ fn sets_of_mixed_kinds_are_compared_in_time() {
     }
 }
 
+/// A union, an intersection and a difference of a large set ask the memory
+/// limit for each copy they make, and end when any of them is refused.
+#[test]
+fn a_union_of_a_large_set_asks_for_its_memory() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    // The value of the operation, or its error, when `allow` requests are
+    // granted; and how many were made.
+    let run = |allow: usize, op, x, y, m: &mut Machine| {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&asked);
+        let scope = dive_value::limit_memory(Arc::new(move |_| {
+            count.fetch_add(1, Ordering::Relaxed) < allow
+        }));
+        let result = m.set_bin(op, x, y);
+        drop(scope);
+        (result, asked.load(Ordering::Relaxed))
+    };
+    let mut m = machine(false, None);
+    let int = |i| Handle::int(i).unwrap();
+    let many: Vec<Handle> = (0..1 << 20).map(int).collect();
+    let many = m.heap.set_sorted(&many);
+    let few = m.heap.set_sorted(&[int(-1), int(5)]);
+    let half = m.heap.interval(0, 1 << 19);
+    let rest = m.heap.interval(1 << 19, 4 << 20);
+    let cases = [
+        ("cup", SetOp::Cup, many, few, 2),
+        ("cap", SetOp::Cap, many, half, 7),
+        ("minus few", SetOp::Minus, many, few, 1),
+        ("minus rest", SetOp::Minus, many, rest, 8),
+    ];
+    for (name, op, x, y, least) in cases {
+        let (result, asked) = run(usize::MAX, op, x, y, &mut m);
+        println!("ASKED {name} {asked}");
+        assert!(result.is_ok(), "{name}");
+        assert!(asked >= least, "{name}: {asked} requests");
+        // A refused doubling is followed by a request for an eighth more.
+        let (refused, _) = run(0, op, x, y, &mut m);
+        let refused = refused.unwrap_err();
+        assert!(refused.is_no_room(), "{name}: {refused:?}");
+    }
+}
+
 /// A stop, or a set over the memory limit, under one reading of an open
 /// equality ends the evaluation: it is not that reading's result.
 #[test]
