@@ -1146,7 +1146,8 @@ fn structural_member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
             let same = if certain == Some(true) {
                 true
             } else if let Value::Set(d) = dom
-                && matches!(d.kind(), SetKind::Enum | SetKind::Raw)
+                && (matches!(d.kind(), SetKind::Enum | SetKind::Raw)
+                    || certain == Some(false) && may_be_domain(core, f, d))
             {
                 // The domains may be one set only under an identification
                 // TLA+ leaves open (`<<1>> \in [{"a"} -> {1}]`).
@@ -1171,6 +1172,23 @@ fn structural_member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
             Ok(true)
         }
         _ => Ok(false),
+    }
+}
+
+/// Whether the interval or product `dom`, which TLC tells apart from the
+/// domain of `f`, may still be that domain: both have one size, and an
+/// argument of `f` is of another kind than the elements of `dom`
+/// (`[a |-> 3] \in [1..1 -> {3}]` holds iff `"a" = 1`).
+fn may_be_domain(core: &Core, f: &dive_value::Fcn, dom: &dive_value::Set) -> bool {
+    let size = u64::try_from(f.len()).ok();
+    match dom.kind() {
+        SetKind::Interval => {
+            size.is_some_and(|n| dom.size(core.ctx).is_ok_and(|m| m == n))
+                && f.iter()
+                    .any(|(key, _)| !matches!(key, Value::Int(_) | Value::BigInt(_)))
+        }
+        SetKind::Product => size.is_some_and(|n| dom.size(core.ctx).is_ok_and(|m| m == n)),
+        _ => false,
     }
 }
 
