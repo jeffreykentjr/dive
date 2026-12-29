@@ -3637,6 +3637,8 @@ impl Machine {
         Ok(Some(self.heap.set_sorted(&out)))
     }
 
+    /// `{x \in S : P}`. An element for which `P` is open leaves the filter open,
+    /// once `P` has a value or is open for every other one.
     pub(crate) fn filter(
         &mut self,
         code: &Code,
@@ -3658,12 +3660,13 @@ impl Machine {
         if let Some(elems) = self.written(dom) {
             // An unbuilt domain (ADR 0172 rule 1) is filtered as written.
             let mut out = Vec::new();
+            let mut open = Open::default();
             for e in elems {
                 self.charge(1)?;
                 let before = self.heap.mark();
                 let forced = self.thunk_mark();
                 self.bind_one(bind, e)?;
-                let keep = self.eval_bool(code, pred)?;
+                let keep = self.kleene_try(&mut open, |m| m.eval_bool(code, pred))? == Some(true);
                 if self.thunks_released(forced) {
                     self.heap.rollback(before);
                 }
@@ -3671,7 +3674,7 @@ impl Machine {
                     out.push(e);
                 }
             }
-            return self.written_set(out);
+            return open.error().map_or_else(|| self.written_set(out), Err);
         }
         if self.heap.interval_exceeds(dom, MAX_ENUMERATE) {
             return Err(Error::unsupported(
@@ -3680,6 +3683,7 @@ impl Machine {
         }
         let mut cur = self.work_cursor(dom)?;
         let mut out = Vec::new();
+        let mut open = Open::default();
         loop {
             // Free a rejected candidate, and the predicate's transients, by
             // arena rollback. Only when no thunk was forced to a
@@ -3693,7 +3697,7 @@ impl Machine {
             let after = self.heap.mark();
             let forced = self.thunk_mark();
             self.bind_one(bind, e)?;
-            let keep = self.eval_bool(code, pred)?;
+            let keep = self.kleene_try(&mut open, |m| m.eval_bool(code, pred))? == Some(true);
             if self.thunks_released(forced) {
                 if keep {
                     self.heap.rollback(after);
@@ -3705,7 +3709,10 @@ impl Machine {
                 out.push(e);
             }
         }
-        Ok(self.heap.set_sorted(&out))
+        match open.error() {
+            Some(e) => Err(e),
+            None => Ok(self.heap.set_sorted(&out)),
+        }
     }
 
     /// The cursor over `SUBSET F` of a proven filter rewrite

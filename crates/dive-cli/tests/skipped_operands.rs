@@ -135,6 +135,19 @@ fn the_condition_of_a_listed_filter_is_evaluated() -> TestResult {
         ("open", r"{k \in {{1}, 2} : 1 = TRUE /\ Head(<<>>)}"),
         ("nested", r"{k \in {j \in {{1}} : 1 \in j} : 1 \div x = 1}"),
         ("let", r"(LET d == {k \in {{1}} : Head(<<>>)} IN d)"),
+        // The condition is open for one element and fails for another.
+        (
+            "open-first",
+            r"[s |-> {k \in {1, 2} : IF k = 1 THEN 1 = TRUE ELSE Head(<<>>)}].s",
+        ),
+        (
+            "open-last",
+            r"[s |-> {k \in {1, 2} : IF k = 2 THEN 1 = TRUE ELSE Head(<<>>)}].s",
+        ),
+        (
+            "open-kinds",
+            r#"[s |-> {k \in {{"a"}, <<1>>} : 1 \in k}].s"#,
+        ),
     ] {
         for test in [
             format!(r"{{2}} \in ({S} \ {filter})"),
