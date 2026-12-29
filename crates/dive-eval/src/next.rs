@@ -3186,6 +3186,33 @@ impl Evaluator {
         sub: Option<ExprId>,
         state: StateVals,
     ) -> Result<bool> {
+        self.search_step(scope, action, sub, state, false)
+    }
+
+    /// Whether a next-state relation has a step from `state`: a successor
+    /// that gives the variables of the root module their values. It is
+    /// [`Self::enabled_scoped`] except in an instance that renames variables.
+    /// There `ENABLED` takes the instance's primed variables as its own
+    /// (D-081), while in a step each one is what the instance puts for it:
+    /// with `p <- a, q <- a`, `p' = 1 /\ q' = 2` has no step.
+    ///
+    /// # Errors
+    /// As [`Self::enabled_scoped`].
+    pub fn has_step(&self, scope: &Scope, next: ExprId, state: StateVals) -> Result<bool> {
+        self.search_step(scope, next, None, state, true)
+    }
+
+    /// The search behind [`Self::enabled_scoped`] and, with `root`,
+    /// [`Self::has_step`], which keeps the substitutions around the action in
+    /// force for primed variables.
+    fn search_step(
+        &self,
+        scope: &Scope,
+        action: ExprId,
+        sub: Option<ExprId>,
+        state: StateVals,
+        root: bool,
+    ) -> Result<bool> {
         self.validate_scope(scope)?;
         self.admit_scoped_expr(scope, action)?;
         if let Some(sub) = sub {
@@ -3197,7 +3224,11 @@ impl Evaluator {
             ));
         }
         let mut env = scope.env.clone();
-        let enabled = self.core.open_enabled(&mut env.dynamic)?;
+        let enabled = if root {
+            None
+        } else {
+            self.core.open_enabled(&mut env.dynamic)?
+        };
         let acts = sub.and_then(|sub| cons(&None, Kind::Changed, sub, &env));
         let mut en = Enab {
             core: self.core.clone(),

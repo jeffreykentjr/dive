@@ -151,6 +151,8 @@ mod core_selected_function;
 mod core_self_substitution;
 #[path = "../core_sequence_replace.rs"]
 mod core_sequence_replace;
+#[path = "../core_shared_variable_deadlock.rs"]
+mod core_shared_variable_deadlock;
 #[path = "../core_simulate.rs"]
 mod core_simulate;
 #[path = "../core_split_operators.rs"]

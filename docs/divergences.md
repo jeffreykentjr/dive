@@ -2539,7 +2539,8 @@ two one value, the `ENABLED` is true either way. Otherwise it is refused by
 name. So are action composition inside such an `ENABLED` and a configuration
 that binds a name to a definition that reads variables. The rule applies only to specifications
 with an `INSTANCE` that renames a variable. The liveness checker and the trace
-validator use the same evaluator. Core's compiled invariants and the symbolic
+validator use the same evaluator. A claimed deadlock is no `ENABLED`: the
+validator looks for a step of the root module's variables. Core's compiled invariants and the symbolic
 strategies refuse `ENABLED` in a renamed instance in both profiles.
 `--compat=tlc` keeps TLC's answer, with one documented gap: the planner and the
 trace validator bind the `LET` values of a state formula under `[]<>` as they do

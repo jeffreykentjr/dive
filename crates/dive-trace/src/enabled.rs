@@ -103,6 +103,8 @@ pub fn enabled(
     enabled_query(model, action, nonstuttering, state, false)
 }
 
+/// Whether the next-state relation `action` has a step from `state`, over the
+/// variables of the root module ([`dive_eval::Evaluator::has_step`]).
 pub(crate) fn deadlock_successor(
     model: &Model,
     action: &Pred,
@@ -160,10 +162,12 @@ fn enabled_query(
         ));
     }
     let guard = ComposeGuard::with_print_guard(model, guarded_prints);
-    let result =
-        model
-            .evaluator
-            .enabled_scoped(&action.scope, action.expr, nonstuttering, state.clone());
+    let evaluator = &model.evaluator;
+    let result = if deadlock {
+        evaluator.has_step(&action.scope, action.expr, state.clone())
+    } else {
+        evaluator.enabled_scoped(&action.scope, action.expr, nonstuttering, state.clone())
+    };
     let composed = guard.composed();
     let drew = guard.drew();
     let printed = guard
