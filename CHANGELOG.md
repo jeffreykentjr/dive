@@ -6,6 +6,7 @@ are in git history.
 ## Unreleased
 
 - `dive simulate` reports the result of a trace that passes a state where another action of `Next` has an evaluation error, such as `B` steps past `x = 1` with `Next == A \/ B` and `A == x = 1 /\ x' = 1 \div 0`. `dive validate-trace` accepts the trace. The simulation ended with an internal error (exit 4).
+- `dive check` stops with the error of an operand that has no value when it tests membership in a lazy set and another operand decides, as in `{3} \in (SUBSET (1..2) \ Head(<<>>))`. In the default profile it answered from the other operand, so a check could pass where TLC stops, and a violation found that way ended with an internal error (exit 4).
 - `dive check --compat=tlc` refuses a membership test in a `UNION` of two or more sets that TLC cannot compare, as in `x \in UNION {0..2, Nat}` or `f \in UNION {[0..1 -> Int], [0..1 -> 0..3]}`. It answered, once with an internal error (exit 4).
 - `dive check --compat=tlc` stops with TLC's error when an operand of a union, intersection or difference has no value and the answer does not depend on it, as in `{1} \in SUBSET (1..2) \cup ({1 \div x} \cup SUBSET (1..2))` with `x = 0`. It reported success, or an internal error (exit 4).
 - The symbolic strategies read `AreConnectedIn` of the community modules `Graphs` and `UndirectedGraphs`, and `ConnectedComponents`, on graphs that depend on the state, and so answer `MCEWD687a`. They refused them as `IR standard operator`. See the [symbolic guide](docs/user/symbolic.md).

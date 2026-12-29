@@ -2288,6 +2288,10 @@ strong-Kleene: `TRUE \in {1, 2} \cup {TRUE}`, `"none" \in Nat \cup {"none"}`,
 `Cardinality({TRUE} \cup {1})` and `{TRUE, 1, 2} \subseteq {TRUE, 1}` stop
 with `unspecified-value`.
 
+Every operand is still evaluated. `{3} \in (SUBSET (1..2) \ Head(<<>>))` stops
+with the error of `Head(<<>>)`, as in TLC, although `{3}` is not in the first
+set.
+
 A value of another kind than every element of a set of functions, records,
 tuples or sequences, or than every element of `SUBSET S`, is in it only if it
 equals one of them, which TLA+ does not say. Such a membership is `FALSE` when
