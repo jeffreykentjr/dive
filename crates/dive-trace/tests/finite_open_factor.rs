@@ -22,6 +22,8 @@ fn replay_with(
 EXTENDS Integers, FiniteSets
 VARIABLE x
 s == {{x, TRUE}}
+U == ({{1}} \X {{1}}) \cup ({{TRUE}} \X {{1}})
+F == {{e \in {{1, 2}} \X {{1}} : e[1] # TRUE}}
 Init == x = 0
 Next == x' = 1 - x
 Inv == ({invariant}) => x = 0
@@ -71,17 +73,69 @@ fn finiteness_is_decided_and_its_negation_rejected() -> TestResult {
     Ok(())
 }
 
+/// `<<1, 1>>` and `<<3, 1>>` differ whatever `1 = TRUE` is, so this union has
+/// two elements at least under every reading, and is listed under each.
+#[test]
+fn a_union_that_every_reading_lists_is_decided() -> TestResult {
+    let union = r"((s \X {x}) \cup ({3} \X {x}))";
+    for infinite in [
+        format!(r"({union} \cap {union}) \X Nat"),
+        format!(r"[Nat -> {union}]"),
+        format!(r"[Nat -> ({union} \X {{x}})]"),
+    ] {
+        assert_eq!(
+            replay(&format!("~IsFiniteSet({infinite})"))?,
+            Validation::Valid,
+            "{infinite}"
+        );
+        let read = replay(&format!("IsFiniteSet({infinite})"))?;
+        assert!(
+            matches!(read, Validation::Invalid(_)),
+            "{infinite}: {read:?}"
+        );
+    }
+    Ok(())
+}
+
+/// The constants `U` and `F` keep a lazy set for every reading of `1 = TRUE`,
+/// and have one element more where it is FALSE. No size is confirmed.
+#[test]
+fn a_size_that_depends_on_the_reading_is_never_confirmed() -> TestResult {
+    for set in ["U", "F"] {
+        for size in 1..=2 {
+            for claim in [
+                format!("Cardinality({set}) = {size}"),
+                format!("Cardinality({set}) # {size}"),
+            ] {
+                let read = replay(&claim)?;
+                assert_ne!(read, Validation::Valid, "{claim}");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Whether these sets are empty takes a comparison of their elements. Its
 /// error says nothing about the trace.
 #[test]
 fn an_undecided_operand_is_a_refusal() -> TestResult {
     let union = r"((s \X {x}) \cup ({3} \X {x}))";
-    for claim in [
-        format!(r"~IsFiniteSet(({union} \cap {union}) \X Nat)"),
-        format!(r"IsFiniteSet([Nat -> {union}])"),
-        format!(r"~IsFiniteSet([Nat -> ({union} \X {{x}})])"),
+    for (claim, options) in [
+        (
+            r"~IsFiniteSet({e \in Nat : e > x})".to_owned(),
+            Options::dive(),
+        ),
+        (
+            format!(r"~IsFiniteSet(({union} \cap {union}) \X Nat)"),
+            Options::tlc(),
+        ),
+        (format!(r"IsFiniteSet([Nat -> {union}])"), Options::tlc()),
+        (
+            format!(r"~IsFiniteSet([Nat -> ({union} \X {{x}})])"),
+            Options::tlc(),
+        ),
     ] {
-        let read = replay_with(&claim, Options::dive())?;
+        let read = replay_with(&claim, options)?;
         assert!(
             matches!(read, Validation::Unsupported(_)),
             "{claim}: {read:?}"

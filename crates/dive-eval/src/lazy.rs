@@ -219,12 +219,21 @@ pub(crate) fn to_value_error(e: EvalError) -> ValueError {
     crate::error::stash(e)
 }
 
+/// Keeps the elements of a lazy set from outliving the reading they are
+/// listed under (ADR 0172): the next one may identify others.
+fn note_reading() {
+    if crate::eq3::reading_active() {
+        dive_value::readings::note_uncacheable();
+    }
+}
+
 impl DeferredSet for Filter {
     fn kind(&self) -> DeferredKind {
         DeferredKind::Filter
     }
 
     fn elements(&self, _ctx: Ctx) -> VResult<Vec<Value>> {
+        note_reading();
         self.core
             .filter_elements(self)
             .map_err(|error| to_value_error(error.in_lazy_elements(true)))
@@ -236,6 +245,11 @@ impl DeferredSet for Filter {
 
     fn key(&self) -> Vec<Value> {
         vec![self.in_val.clone(), Value::Int(i64::from(self.pred.0))]
+    }
+
+    // Its elements are those of a set whose identity is settled (ADR 0172).
+    fn identity_settled(&self) -> bool {
+        self.core.opts.comparisons == crate::options::Comparisons::Tla
     }
 
     fn defer_hash(&self) -> bool {
@@ -363,9 +377,16 @@ impl DeferredSet for SetOp {
     }
 
     fn elements(&self, _ctx: Ctx) -> VResult<Vec<Value>> {
+        note_reading();
         self.core
             .setop_elements(self)
             .map_err(|error| to_value_error(error.in_lazy_elements(true)))
+    }
+
+    // Its elements come from operands listed with their identity settled
+    // (ADR 0172), and a union's are identified together.
+    fn identity_settled(&self) -> bool {
+        self.core.opts.comparisons == crate::options::Comparisons::Tla
     }
 
     fn defer_hash(&self) -> bool {

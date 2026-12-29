@@ -1173,14 +1173,12 @@ pub(crate) fn all_comparable_controlled(
 // ---------------------------------------------------------------------------------
 
 /// Sorts and deduplicates set elements as TLC's `SetEnumValue.normalize` does.
-pub(crate) fn normalize_set(mut elems: Vec<Value>, ctx: Ctx) -> Result<Vec<Value>> {
+pub(crate) fn normalize_set(elems: Vec<Value>, ctx: Ctx) -> Result<Vec<Value>> {
     if elems.len() <= 1 {
         return Ok(elems);
     }
     if all_comparable(&elems) {
-        elems.sort_by(|a, b| total_cmp(a, b, ctx.order));
-        elems.dedup_by(|later, earlier| total_cmp(later, earlier, ctx.order) == Ordering::Equal);
-        return Ok(elems);
+        return Ok(sort_canonical(elems, ctx.order));
     }
     // Decide errors exactly as TLC does, in TLC's order; keep TLC's survivors.
     let mut out = tlc_insertion_sort(
@@ -1194,6 +1192,13 @@ pub(crate) fn normalize_set(mut elems: Vec<Value>, ctx: Ctx) -> Result<Vec<Value
         out.sort_by(|a, b| total_cmp(a, b, ctx.order));
     }
     Ok(out)
+}
+
+/// Sorts and deduplicates elements in the total order of all values.
+pub(crate) fn sort_canonical(mut elems: Vec<Value>, order: ValueOrder) -> Vec<Value> {
+    elems.sort_by(|a, b| total_cmp(a, b, order));
+    elems.dedup_by(|later, earlier| total_cmp(later, earlier, order) == Ordering::Equal);
+    elems
 }
 
 /// `ValueVec.sort(true)`: binary insertion with `elem.compareTo(sorted[mid])`, keeping

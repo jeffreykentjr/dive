@@ -416,10 +416,11 @@ const REPLAYS: [(&str, &str, &str, i32, i32, &str); 7] = [
         75,
         "undecided",
     ),
-    // #2572: the replay's IsFiniteSet refuses a lazily evaluated set.
+    // The replay lists the union, and TLA+ leaves open whether `TRUE` is
+    // `1` or one of the nine functions: more readings than the replay tries.
     (
         "undecided-invariant",
-        "Init == x = 0\nNext == x' = 1 - x\nInv == LET s == {x, TRUE} IN ~IsFiniteSet([Nat -> ((s \\X {x}) \\cup ({3} \\X {x}))]) => x = 0",
+        "Init == x = 0\nNext == x' = 1 - x\nInv == ([{\"a\", \"b\"} -> 1..3] \\cup {x, TRUE}) \\subseteq [{\"a\", \"b\"} -> 1..2] \\/ x = 0",
         "INVARIANT Inv",
         12,
         // Core refuses this set in the TLC profile.
