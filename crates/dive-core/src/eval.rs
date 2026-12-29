@@ -2626,8 +2626,13 @@ impl Machine {
         or: bool,
     ) -> Result<bool, Error> {
         let mut open = Open::default();
-        if self.kleene_try(&mut open, |m| a(m))? == Some(or) {
-            return Ok(or);
+        match self.kleene_try(&mut open, |m| a(m)) {
+            Err(e) if or && crate::eq3::is_typed(&e) => {
+                return if b(self)? { Ok(true) } else { Err(e) };
+            }
+            Err(e) => return Err(e),
+            Ok(Some(held)) if held == or => return Ok(or),
+            Ok(_) => {}
         }
         if self.kleene_try(&mut open, |m| b(m))? == Some(or) {
             return Ok(or);

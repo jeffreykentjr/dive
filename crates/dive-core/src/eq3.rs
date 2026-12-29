@@ -275,6 +275,14 @@ pub(crate) fn is_open(e: &Error) -> bool {
             || (e.kind() == crate::ErrorKind::Unsupported && e.message().starts_with(UNDECIDED)))
 }
 
+/// Whether `e` is the error of a typed model value beside a value it cannot
+/// be compared with. Beside a member that is the value asked about it does
+/// not count: `{1} \in SUBSET {1} \cup {A_x}` holds, as `{1} \in {{1}, A_x}`
+/// does (D-062).
+pub(crate) fn is_typed(e: &Error) -> bool {
+    e.kind() == crate::ErrorKind::Eval && e.message().contains("typed model value")
+}
+
 /// Whether `e` is an `unspecified-value` error.
 pub(crate) fn is_unspecified(e: &Error) -> bool {
     e.kind() == crate::ErrorKind::Eval && e.message().starts_with(UNSPECIFIED)
