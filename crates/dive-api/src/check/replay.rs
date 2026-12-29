@@ -558,8 +558,7 @@ mod tests {
     /// stays unvalidated, and is refuted when the validator can decide it.
     #[test]
     fn what_an_undecided_check_hides_is_refuted_or_named() {
-        const LAZY: &str =
-            "LET s == {x, TRUE} IN ~IsFiniteSet([Nat -> ((s \\X {x}) \\cup ({3} \\X {x}))])";
+        const LAZY: &str = "~IsFiniteSet({e \\in Nat : e > x})";
         let module = |next: &str, invariant: &str| {
             format!(
                 "---- MODULE M ----\nEXTENDS Integers, FiniteSets\nVARIABLE x\nInit == x = 0\nNext == {next}\nInv == {invariant}\n====\n"

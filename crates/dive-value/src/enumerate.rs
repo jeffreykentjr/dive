@@ -276,7 +276,14 @@ pub(crate) fn enumerate(s: &Set, ctx: Ctx) -> Result<Vec<Value>> {
     match s.repr() {
         SetRepr::Enum => Ok(Vec::new()),
         SetRepr::Raw(raw) => crate::order::normalize_set(raw.to_vec(), ctx),
-        SetRepr::Deferred(src) => crate::order::normalize_set(src.elements(ctx)?, ctx),
+        SetRepr::Deferred(src) => {
+            let elems = src.elements(ctx)?;
+            if src.identity_settled() {
+                Ok(crate::order::sort_canonical(elems, ctx.order))
+            } else {
+                crate::order::normalize_set(elems, ctx)
+            }
+        }
         _ => {
             let me = Value::Set(s.clone());
             match quiet_size(s) {

@@ -1082,8 +1082,7 @@ EXTENDS Integers, FiniteSets
 VARIABLE x
 Init == x = 0
 Next == x' = 1 - x
-Inv == LET s == {x, TRUE}
-       IN ~IsFiniteSet([Nat -> ((s \X {x}) \cup ({3} \X {x}))]) => x = 0
+Inv == ~IsFiniteSet({e \in Nat : e > x}) => x = 0
 Sure == x < 5
 ====
 ",

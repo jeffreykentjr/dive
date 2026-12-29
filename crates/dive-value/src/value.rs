@@ -264,6 +264,13 @@ pub trait DeferredSet: Send + Sync + fmt::Debug + std::any::Any {
     fn defer_hash(&self) -> bool {
         false
     }
+    /// Whether [`Self::elements`] has decided which of its elements are equal
+    /// to each other, so that only their order is left. The set is then put in
+    /// the canonical order, which every two values have; the default, `false`,
+    /// sorts with TLC's comparison, which fails for a function and a string.
+    fn identity_settled(&self) -> bool {
+        false
+    }
     /// An upper bound on the elements [`Self::elements`] visits, found
     /// without computing them ([`Set::enumeration_bound`]). The default,
     /// `None`, is unknown.
