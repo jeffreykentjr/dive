@@ -536,6 +536,34 @@ impl Initial<'_> {
                 }
                 _ => None,
             },
+            // A definition without parameters stands for its body, as in
+            // `Field = 0` with `Field == x`, one of an instance for the
+            // variable the instance binds (`getVar`, `getPrimedVar`).
+            Expr::Def(_) => {
+                let ev = &self.model.evaluator;
+                let (inner, def) = ev.scope_call(scope, expr)?;
+                let found = self.model.ir.def(def);
+                if ev.is_value_override(def)
+                    || ev.precomputed(def).is_some()
+                    || found.std.is_some()
+                    || !found.params.is_empty()
+                {
+                    None
+                } else {
+                    return self.variable_side(&inner, found.body, primed, depth + 1);
+                }
+            }
+            Expr::Subst { body, .. } => {
+                let inner = self.model.evaluator.scope_subst(scope, expr)?;
+                return self.variable_side(&inner, *body, primed, depth + 1);
+            }
+            Expr::Let { body, .. } => {
+                let inner = self.model.evaluator.scope_let(scope, expr)?;
+                return self.variable_side(&inner, *body, primed, depth + 1);
+            }
+            Expr::Label { body, .. } | Expr::Selected(body) => {
+                return self.variable_side(scope, *body, primed, depth + 1);
+            }
             _ => None,
         })
     }
