@@ -398,19 +398,7 @@ impl Compiler<'_> {
                     None => self.verify_item(e, env, out),
                 },
             },
-            Expr::Subst { bindings, body } => {
-                let mut inner = Vec::new();
-                let (r, _) = self.subst_scope(&bindings, env, Mode::Plain, |c| {
-                    c.unchanged_items(body, env, &mut inner)
-                })?;
-                // TLC compares any other expression of an instance as a
-                // whole (`verifyUnchanged`): it assigns nothing.
-                if inner.iter().any(|u| matches!(u, Unch::Verify(_))) {
-                    return self.verify_item(e, env, out);
-                }
-                out.extend(inner);
-                Ok(r)
-            }
+            Expr::Subst { bindings, body } => self.unchanged_instance(&bindings, body, env, out),
             // TLC looks through a `LET` for a variable (`getVar`) and
             // verifies any other.
             Expr::Let { .. } => match self.target(e, env, true)? {
@@ -435,6 +423,35 @@ impl Compiler<'_> {
             }
             _ => self.verify_item(e, env, out),
         }
+    }
+
+    /// `UNCHANGED J!V`: a tuple of the instance assigns its variables, as a
+    /// written one does. TLC compares it as a whole (D-089).
+    fn unchanged_instance(
+        &mut self,
+        bindings: &[dive_ir::SubstBinding],
+        body: ExprId,
+        env: usize,
+        out: &mut Vec<Unch>,
+    ) -> Result<(), Error> {
+        let mut inner = Vec::new();
+        let ((), reset) = self.subst_scope(bindings, env, Mode::Plain, |c| {
+            c.unchanged_items(body, env, &mut inner)
+        })?;
+        for item in inner {
+            out.push(match item {
+                // The comparison reads the substitution's slots outside its
+                // scope, so it resets them itself.
+                Unch::Verify(same) if !reset.is_empty() => {
+                    Unch::Verify(self.push(Node::Scope {
+                        reset: reset.clone().into(),
+                        body: same,
+                    })?)
+                }
+                item => item,
+            });
+        }
+        Ok(())
     }
 
     fn verify_item(&mut self, e: ExprId, env: usize, out: &mut Vec<Unch>) -> Result<(), Error> {
