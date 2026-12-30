@@ -145,6 +145,9 @@ pub enum Term {
     ///
     /// [`System::atom_order`]: crate::system::System::atom_order
     Before(TermId, TermId),
+    /// Whether both values are integers and the first is smaller. It is false
+    /// for values of any other kind, where [`Term::Compare`] is an error.
+    SmallerInteger(TermId, TermId),
     /// `Nat`, `Int`, `STRING` or `Seq(s)`; a finite backend refuses to
     /// enumerate one.
     Infinite(Infinite),
@@ -276,6 +279,20 @@ impl Terms {
         self.entries.push(term.clone());
         self.ids.insert(term, id);
         id
+    }
+
+    /// Whether TLC is known to enumerate the integers of `set` in ascending
+    /// order. It does for a written set, an interval, and what it computes
+    /// from those at once. A constant or a state variable may hold a set that
+    /// TLC enumerates in another order, such as a `UNION`.
+    #[must_use]
+    pub fn ascending(&self, set: TermId) -> bool {
+        match self.get(set) {
+            Some(Term::Enumerate(_) | Term::Interval(..)) => true,
+            Some(Term::Filter { domain, .. }) => self.ascending(*domain),
+            Some(Term::SetOp(_, a, b)) => self.ascending(*a) && self.ascending(*b),
+            _ => false,
+        }
     }
 
     /// The term of `id`, when this arena holds it.

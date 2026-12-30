@@ -334,6 +334,10 @@ impl Run<'_> {
                 };
                 int(out.ok_or(Stop::Budget)?)
             }
+            Term::SmallerInteger(a, b) => match (self.eval(a, env)?, self.eval(b, env)?) {
+                (Datum::Int(a), Datum::Int(b)) => Datum::Bool(a < b),
+                _ => Datum::Bool(false),
+            },
             Term::Compare(op, a, b) => {
                 let (a, b) = (self.integer(a, env)?, self.integer(b, env)?);
                 Datum::Bool(match op {

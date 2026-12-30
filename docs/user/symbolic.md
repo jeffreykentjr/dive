@@ -1655,6 +1655,11 @@ an invariant, or when some operator could be applied outside its domain or
 type or some values that do not compare could be compared. For example,
 when `x` is an integer, `x \notin [a : {}]` tests a non-record for membership
 in a record set. The check is inconclusive even though the set is empty.
+A quantifier over a written set or an interval of integers stops, as in TLC,
+at the smallest element that decides it, so `\E z \in {1, 2} : z = 1 \/
+1 \div 0 = x` is answered. Over other sets, and over a written set of more than
+16 elements when the operator is one such as `\div`, an error at any element
+makes the check inconclusive.
 A typed model value such as `A_1` compares only with model values of its type
 and with untyped ones.
 A counterexample

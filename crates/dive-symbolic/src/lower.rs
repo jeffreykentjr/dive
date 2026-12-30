@@ -62,6 +62,10 @@ struct Path {
     faults: Vec<Fault>,
 }
 
+/// The most elements of a set over which the faults of a quantifier are
+/// limited to those reached. Each one is asked about all smaller ones.
+const ORDERED_LIMIT: usize = 16;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Init,
@@ -76,6 +80,8 @@ struct Lower<'a> {
     chosen: u32,
     substituted: BTreeMap<TermId, TermId>,
     binds: u32,
+    /// How many quantifiers limited their faults to the elements reached.
+    limited: u32,
     depth: u32,
     replacements: BTreeSet<DefId>,
     mode: Mode,
@@ -335,31 +341,44 @@ impl Lower<'_> {
     }
 
     /// Lowers `body` with one bound variable and wraps the faults raised
-    /// inside it by `\E x \in domain`.
+    /// inside it by `\E x \in domain`. `stops` is the quantifier that `body`
+    /// decides, if TLC takes the elements of `domain` one after the other.
     fn under_bind(
         &mut self,
         domain: TermId,
         slot: u32,
+        stops: Option<QuantKind>,
         env: &Rc<Env>,
         body: impl FnOnce(&mut Self, &Rc<Env>) -> R<TermId>,
     ) -> R<(BindId, TermId)> {
         let bind = self.fresh();
         let x = self.t(Term::Bound(bind));
         let inner = Self::bind_slot(env, slot, x);
-        let mark = self.faults.len();
+        let (mark, limited) = (self.faults.len(), self.limited);
         let cond = std::mem::take(&mut self.cond);
         let out = body(self, &inner);
         self.cond = cond;
         let out = out?;
-        let raised: Vec<Fault> = self.faults.split_off(mark);
+        let mut raised: Vec<Fault> = self.faults.split_off(mark);
+        // A fault that an inner quantifier limited already is kept as it is,
+        // which bounds the size of the condition.
+        let stops = stops.filter(|_| {
+            !raised.is_empty()
+                && self.limited == limited
+                && self.terms.ascending(domain)
+                && self.most(domain).is_some_and(|most| most <= ORDERED_LIMIT)
+        });
+        if let Some(kind) = stops {
+            self.stop_at_decision(kind, bind, domain, out, &mut raised);
+        }
         for f in raised {
-            // Over-approximates left-to-right short-circuit across elements.
-            let some = self.t(Term::Quant {
-                kind: QuantKind::Exists,
-                bind,
-                domain,
-                body: f.when,
-            });
+            // Over-approximates left-to-right short-circuit across elements
+            // whose order is not known.
+            let some = if stops.is_some() {
+                f.when
+            } else {
+                self.some(bind, domain, vec![f.when])
+            };
             let mut items = self.cond.clone();
             items.push(some);
             let when = self.and(items);
@@ -381,7 +400,7 @@ impl Lower<'_> {
             return self.value(expr, env);
         };
         let mut inner = Vec::new();
-        let (bind, body) = self.under_bind(domain, slot, env, |s, env| {
+        let (bind, body) = self.under_bind(domain, slot, None, env, |s, env| {
             s.map_body(rest, expr, env, &mut inner)
         })?;
         binds.push((bind, domain));
@@ -422,7 +441,10 @@ impl Lower<'_> {
         let Some(&(slot, domain)) = bounds.first() else {
             return self.value(body, env);
         };
-        let (bind, inner) = self.under_bind(domain, slot, env, |s, e| {
+        // TLC varies the first of several variables fastest, so it does not
+        // finish the elements of the first set one after the other.
+        let stops = (bounds.len() == 1).then_some(kind);
+        let (bind, inner) = self.under_bind(domain, slot, stops, env, |s, e| {
             s.quant(kind, &bounds[1..], body, e)
         })?;
         Ok(self.t(Term::Quant {
@@ -431,6 +453,62 @@ impl Lower<'_> {
             domain,
             body: inner,
         }))
+    }
+
+    /// Limits the faults that a quantifier over the ascending set `domain`
+    /// raised to the elements TLC reaches: those without a smaller one that
+    /// decides the quantifier. The first element that fails has only elements
+    /// with a value before it, so its fault is never lost.
+    fn stop_at_decision(
+        &mut self,
+        kind: QuantKind,
+        bind: BindId,
+        domain: TermId,
+        body: TermId,
+        raised: &mut [Fault],
+    ) {
+        // `\E bind \in domain : bind < at /\ body decides`, where `at` stands
+        // for the failing element. Elements that are no integers have no
+        // order here, so none of them limits a fault.
+        let at = self.fresh();
+        let (x, last) = (self.t(Term::Bound(bind)), self.t(Term::Bound(at)));
+        let decides = match kind {
+            QuantKind::Exists => body,
+            QuantKind::Forall => self.not(body),
+        };
+        let before = self.t(Term::SmallerInteger(x, last));
+        let stopped = self.some(bind, domain, vec![before, decides]);
+        let reached = self.not(stopped);
+        let here = self.t(Term::Eq(x, last));
+        for fault in raised {
+            let failed = self.some(bind, domain, vec![here, fault.when]);
+            // The condition of a fault may have no value itself, so it is
+            // read only for an element that TLC reaches.
+            fault.when = self.some(at, domain, vec![reached, failed]);
+        }
+        self.limited += 1;
+    }
+
+    /// `\E bind \in domain : items[0] /\ ...`.
+    fn some(&mut self, bind: BindId, domain: TermId, items: Vec<TermId>) -> TermId {
+        let body = self.and(items);
+        self.t(Term::Quant {
+            kind: QuantKind::Exists,
+            bind,
+            domain,
+            body,
+        })
+    }
+
+    /// The most elements the written set `set` can have, where that is known.
+    fn most(&self, set: TermId) -> Option<usize> {
+        match self.terms.get(set)? {
+            Term::Enumerate(items) => Some(items.len()),
+            Term::Filter { domain, .. } => self.most(*domain),
+            Term::SetOp(SetOp::Union, a, b) => Some(self.most(*a)? + self.most(*b)?),
+            Term::SetOp(_, a, _) => self.most(*a),
+            _ => Some(self.members_of(set)?.0.len()),
+        }
     }
 
     fn var(&mut self, var: VarId, primed: bool) -> R<TermId> {
@@ -600,7 +678,8 @@ impl Lower<'_> {
                 };
                 let domain = self.value(d, env)?;
                 let body = *body;
-                let (bind, pred) = self.under_bind(domain, slot, env, |s, e| s.value(body, e))?;
+                let (bind, pred) =
+                    self.under_bind(domain, slot, None, env, |s, e| s.value(body, e))?;
                 let some = self.t(Term::Quant {
                     kind: QuantKind::Exists,
                     bind,
@@ -635,7 +714,8 @@ impl Lower<'_> {
                 };
                 let domain = self.value(d, env)?;
                 let pred = *pred;
-                let (bind, keep) = self.under_bind(domain, slot, env, |s, e| s.value(pred, e))?;
+                let (bind, keep) =
+                    self.under_bind(domain, slot, None, env, |s, e| s.value(pred, e))?;
                 self.t(Term::Filter { bind, domain, keep })
             }
             Expr::SetMap { expr, bounds } => {
@@ -653,7 +733,8 @@ impl Lower<'_> {
                 };
                 let domain = self.value(d, env)?;
                 let body = *body;
-                let (bind, body) = self.under_bind(domain, slot, env, |s, e| s.value(body, e))?;
+                let (bind, body) =
+                    self.under_bind(domain, slot, None, env, |s, e| s.value(body, e))?;
                 self.t(Term::Lambda { bind, domain, body })
             }
             Expr::SetEnum(items) => {
@@ -1691,6 +1772,7 @@ fn map_term(term: &Term, f: &mut impl FnMut(TermId) -> TermId) -> Term {
         T::Ite(a, b, c) => T::Ite(f(*a), f(*b), f(*c)),
         T::Eq(a, b) => T::Eq(f(*a), f(*b)),
         T::Before(a, b) => T::Before(f(*a), f(*b)),
+        T::SmallerInteger(a, b) => T::SmallerInteger(f(*a), f(*b)),
         T::Arith(o, v) => T::Arith(*o, v.iter().map(|x| f(*x)).collect()),
         T::Compare(o, a, b) => T::Compare(*o, f(*a), f(*b)),
         T::Tuple(v) => T::Tuple(v.iter().map(|x| f(*x)).collect()),
@@ -1807,6 +1889,7 @@ fn build(input: &SymbolicInput) -> R<System> {
         chosen: 0,
         substituted: BTreeMap::new(),
         binds: 0,
+        limited: 0,
         depth: 0,
         replacements: BTreeSet::new(),
         mode: Mode::State,
