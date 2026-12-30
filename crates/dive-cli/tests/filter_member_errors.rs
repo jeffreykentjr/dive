@@ -99,3 +99,33 @@ fn an_error_in_a_membership_test_has_the_exit_of_tlc() -> TestResult {
     }
     Ok(())
 }
+
+/// A limit reached in the condition is a stop, not an error of the test.
+#[test]
+fn a_time_limit_in_a_membership_test_is_a_stop() -> TestResult {
+    let folder = Folder(
+        std::env::temp_dir().join(format!("dive-filter-member-limit-{}", std::process::id())),
+    );
+    fs::create_dir_all(&folder.0)?;
+    fs::write(
+        folder.0.join("M.tla"),
+        "---- MODULE M ----\nEXTENDS Integers\nVARIABLE x\n\
+         ASSUME 0 \\in {n \\in Nat : \\E k \\in 1..1000000000 : k + n = -1}\n\
+         Init == x = 0\nNext == x' = x\n====\n",
+    )?;
+    fs::write(folder.0.join("M.cfg"), "INIT Init\nNEXT Next\n")?;
+    for compat in ["tlc", "dive"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_dive"))
+            .current_dir(&folder.0)
+            .env_remove("DIVE_COMPAT")
+            .args(["check", "M.tla", "--compat", compat, "--output", "json"])
+            .args(["--time-limit", "1s"])
+            .output()?;
+        let what = format!("{compat}: {output:?}");
+        assert_eq!(output.status.code(), Some(5), "{what}");
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        assert_eq!(report["verdict"], "stopped", "{what}");
+        assert_eq!(report["stopped"]["resource"], "time", "{what}");
+    }
+    Ok(())
+}

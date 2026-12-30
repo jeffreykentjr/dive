@@ -348,6 +348,10 @@ impl HostControl for Bounded {
             Err(Interrupted::new(0))
         }
     }
+
+    fn stopping(&self) -> Result<(), Interrupted> {
+        self.budget.check()
+    }
 }
 
 /// The reported finite counterexample as the validator's document: `None`

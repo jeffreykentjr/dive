@@ -8,23 +8,32 @@
 //! [`crate::tlc::member`]. Lazy unions of infinite sets are `dive-eval`'s concern
 //! ([`DeferredSet`](crate::DeferredSet)).
 
+use std::sync::Arc;
+
+use crate::construction::ConstructionError;
 use crate::ctx::Ctx;
 use crate::error::{ErrorKind, Result, ValueError};
-use crate::tlc::member;
+use crate::tlc::member_controlled;
 use crate::value::{Set, SetRepr, Value};
 
+type Poll<'a> = &'a mut dyn FnMut() -> bool;
+
 /// The elements of a set in TLC's current order, and whether that order is normalized.
-fn current(v: &Value, ctx: Ctx) -> Result<(Vec<Value>, bool)> {
+fn current(
+    v: &Value,
+    ctx: Ctx,
+    proceed: Poll<'_>,
+) -> Result<(Vec<Value>, bool), ConstructionError> {
     match v {
         Value::Set(s) => match s.repr() {
             SetRepr::Raw(raw) => {
                 if s.is_tlc_normalized() {
-                    Ok((crate::stream::elems_in(s, ctx, true)?.to_vec(), true))
+                    Ok((listed(s, ctx, proceed)?.to_vec(), true))
                 } else {
                     Ok((raw.to_vec(), false))
                 }
             }
-            _ => Ok((crate::stream::elems_in(s, ctx, true)?.to_vec(), true)),
+            _ => Ok((listed(s, ctx, proceed)?.to_vec(), true)),
         },
         _ => Err(ValueError::new(
             ErrorKind::Argument,
@@ -32,8 +41,15 @@ fn current(v: &Value, ctx: Ctx) -> Result<(Vec<Value>, bool)> {
                 "Attempted to apply a set operator to the non-set value\n{}",
                 crate::print::print_value(v, ctx).unwrap_or_default()
             ),
-        )),
+        )
+        .into()),
     }
+}
+
+/// The normalized elements, sorted with checkpoints.
+fn listed(s: &Set, ctx: Ctx, proceed: Poll<'_>) -> Result<Arc<[Value]>, ConstructionError> {
+    s.elements_controlled(ctx, proceed)?;
+    Ok(crate::stream::elems_in(s, ctx, true)?)
 }
 
 fn build(elems: Vec<Value>, normalized: bool, ctx: Ctx) -> Value {
@@ -50,16 +66,30 @@ fn build(elems: Vec<Value>, normalized: bool, ctx: Ctx) -> Value {
 /// # Errors
 /// Enumeration and membership errors.
 pub fn union(a: &Value, b: &Value, ctx: Ctx) -> Result<Value> {
-    let (mut out, _) = current(a, ctx)?;
+    union_controlled(a, b, ctx, &mut || true).map_err(crate::value::uncontrolled)
+}
+
+/// [`union`] with cooperative checkpoints, several in a long linear
+/// scan. `proceed` returns false to interrupt.
+///
+/// # Errors
+/// As [`union`], or the interruption.
+pub fn union_controlled(
+    a: &Value,
+    b: &Value,
+    ctx: Ctx,
+    proceed: &mut dyn FnMut() -> bool,
+) -> Result<Value, ConstructionError> {
+    let (mut out, _) = current(a, ctx, proceed)?;
     if out.is_empty() {
         return Ok(b.clone());
     }
     // TLC enumerates `b` with `elements()`, which normalizes it.
     let Value::Set(bs) = b else {
-        return current(b, ctx).map(|(_, _)| b.clone());
+        return current(b, ctx, proceed).map(|(_, _)| b.clone());
     };
-    for e in crate::stream::elems_in(bs, ctx, true)?.iter() {
-        if !member(e, a, ctx)? {
+    for e in listed(bs, ctx, proceed)?.iter() {
+        if !member_controlled(e, a, ctx, proceed)? {
             out.push(e.clone());
         }
     }
@@ -71,10 +101,24 @@ pub fn union(a: &Value, b: &Value, ctx: Ctx) -> Result<Value> {
 /// # Errors
 /// Enumeration and membership errors.
 pub fn intersect(a: &Value, b: &Value, ctx: Ctx) -> Result<Value> {
-    let (elems, norm) = current(a, ctx)?;
+    intersect_controlled(a, b, ctx, &mut || true).map_err(crate::value::uncontrolled)
+}
+
+/// [`intersect`] with cooperative checkpoints, several in a long linear
+/// scan. `proceed` returns false to interrupt.
+///
+/// # Errors
+/// As [`intersect`], or the interruption.
+pub fn intersect_controlled(
+    a: &Value,
+    b: &Value,
+    ctx: Ctx,
+    proceed: &mut dyn FnMut() -> bool,
+) -> Result<Value, ConstructionError> {
+    let (elems, norm) = current(a, ctx, proceed)?;
     let mut out = Vec::new();
     for e in elems {
-        if member(&e, b, ctx)? {
+        if member_controlled(&e, b, ctx, proceed)? {
             out.push(e);
         }
     }
@@ -86,10 +130,24 @@ pub fn intersect(a: &Value, b: &Value, ctx: Ctx) -> Result<Value> {
 /// # Errors
 /// Enumeration and membership errors.
 pub fn difference(a: &Value, b: &Value, ctx: Ctx) -> Result<Value> {
-    let (elems, norm) = current(a, ctx)?;
+    difference_controlled(a, b, ctx, &mut || true).map_err(crate::value::uncontrolled)
+}
+
+/// [`difference`] with cooperative checkpoints, several in a long linear
+/// scan. `proceed` returns false to interrupt.
+///
+/// # Errors
+/// As [`difference`], or the interruption.
+pub fn difference_controlled(
+    a: &Value,
+    b: &Value,
+    ctx: Ctx,
+    proceed: &mut dyn FnMut() -> bool,
+) -> Result<Value, ConstructionError> {
+    let (elems, norm) = current(a, ctx, proceed)?;
     let mut out = Vec::new();
     for e in elems {
-        if !member(&e, b, ctx)? {
+        if !member_controlled(&e, b, ctx, proceed)? {
             out.push(e);
         }
     }

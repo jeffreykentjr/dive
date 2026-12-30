@@ -73,13 +73,33 @@ pub(crate) fn polled<T>(
     core: &Core,
     run: impl FnOnce(&mut dyn FnMut() -> bool) -> std::result::Result<T, dive_value::ConstructionError>,
 ) -> Result<T> {
+    polled_every(1 << 14, &|| core.host.check_control(), run)
+}
+
+/// [`polled`] for a scan that checks in once for 64 comparisons, or a sort. It
+/// asks the host after `1 << 18` comparisons whether the run is to stop, which
+/// is not a step of the work that a replay may do ([`HostControl::stopping`]).
+///
+/// [`HostControl::stopping`]: crate::HostControl::stopping
+pub(crate) fn polled_scan<T>(
+    core: &Core,
+    run: impl FnOnce(&mut dyn FnMut() -> bool) -> std::result::Result<T, dive_value::ConstructionError>,
+) -> Result<T> {
+    polled_every(1 << 12, &|| core.host.check_stopping(), run)
+}
+
+fn polled_every<T>(
+    interval: u32,
+    ask: &dyn Fn() -> Result<()>,
+    run: impl FnOnce(&mut dyn FnMut() -> bool) -> std::result::Result<T, dive_value::ConstructionError>,
+) -> Result<T> {
     use dive_value::{ConstructionError, ErrorKind, ValueError};
     let quiet = dive_value::quiet_operation_active();
     let (mut work, mut stopped) = (0_u32, None);
     let result = run(&mut || {
         work = work.wrapping_add(1);
-        if !quiet && work.is_multiple_of(1 << 14) {
-            stopped = core.host.check_control().err();
+        if !quiet && work.is_multiple_of(interval) {
+            stopped = ask().err();
         }
         stopped.is_none()
     });

@@ -83,12 +83,25 @@ fn sort<T: Clone>(
     if sorted {
         return Ok(());
     }
+    merge_runs(items, 1, poll, compare)
+}
+
+/// Merges the sorted runs of `width` items that `items` consists of. Equal
+/// items keep their order.
+pub(crate) fn merge_runs<T: Clone>(
+    items: &mut [T],
+    mut width: usize,
+    poll: &mut Poll<'_>,
+    compare: &mut dyn FnMut(&T, &T, &mut Poll<'_>) -> Result<Ordering>,
+) -> Result<()> {
+    if width >= items.len() {
+        return Ok(());
+    }
     let mut scratch = Vec::new();
     crate::room::require_bytes(std::mem::size_of_val(items) as u64)?;
     scratch
         .try_reserve_exact(items.len())
         .map_err(|_| ConstructionError::Allocation)?;
-    let mut width = 1;
     while width < items.len() {
         scratch.clear();
         for start in (0..items.len()).step_by(width.saturating_mul(2)) {

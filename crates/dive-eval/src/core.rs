@@ -353,8 +353,12 @@ impl Core {
     /// normalized order unless the options say to follow the value order.
     pub(crate) fn explore(&self, set: &dive_value::Set) -> Result<Arc<[Value]>> {
         self.enum_guard(set)?;
-        let listed =
-            crate::tla_cmp::polled(self, |proceed| set.elements_controlled(self.ctx, proceed));
+        let list = |proceed: &mut dyn FnMut() -> bool| set.elements_controlled(self.ctx, proceed);
+        let listed = match set.kind() {
+            // Only sorted.
+            SetKind::Raw | SetKind::Deferred => crate::tla_cmp::polled_scan(self, list),
+            _ => crate::tla_cmp::polled(self, list),
+        };
         let elems = listed.map_err(|error| {
             // Enumerating the lazy set itself needs its elements.
             let held = error.is_in_lazy_elements() && set.kind() != SetKind::Deferred;

@@ -4665,10 +4665,14 @@ impl Core {
             }
             BuiltinOp::Cap => {
                 if is_reducible(&a) {
-                    let both = ops::intersect(&a, &b, self.ctx).map_err(EvalError::from);
+                    let both = crate::tla_cmp::polled_scan(self, |proceed| {
+                        ops::intersect_controlled(&a, &b, self.ctx, proceed)
+                    });
                     self.compared(&[&a, &b], both)?
                 } else if is_reducible(&b) {
-                    let both = ops::intersect(&b, &a, self.ctx).map_err(EvalError::from);
+                    let both = crate::tla_cmp::polled_scan(self, |proceed| {
+                        ops::intersect_controlled(&b, &a, self.ctx, proceed)
+                    });
                     self.compared(&[&a, &b], both)?
                 } else {
                     lazy(DeferredKind::Cap, a, b)
@@ -4676,7 +4680,9 @@ impl Core {
             }
             _ => {
                 if is_reducible(&a) {
-                    let rest = ops::difference(&a, &b, self.ctx).map_err(EvalError::from);
+                    let rest = crate::tla_cmp::polled_scan(self, |proceed| {
+                        ops::difference_controlled(&a, &b, self.ctx, proceed)
+                    });
                     self.compared(&[&a, &b], rest)?
                 } else {
                     lazy(DeferredKind::Diff, a, b)
@@ -4791,7 +4797,9 @@ impl Core {
             return Ok(b);
         }
         if is_reducible(&b) {
-            let union = ops::union(&a, &b, self.ctx).map_err(EvalError::from);
+            let union = crate::tla_cmp::polled_scan(self, |proceed| {
+                ops::union_controlled(&a, &b, self.ctx, proceed)
+            });
             return self.compared(&[&a, &b], union);
         }
         Ok(lazy(DeferredKind::Cup, a, b))
@@ -4838,28 +4846,37 @@ impl Core {
                     }
                     return crate::tla_cmp::literal_set(self, out);
                 }
-                let mut out: Vec<Value> = Vec::new();
-                for inner in &elems {
-                    let Value::Set(is) = inner else { continue };
-                    let ie: Vec<Value> = match is.raw_elements() {
-                        Some(r) => r.to_vec(),
-                        None => is.elements(self.ctx)?.to_vec(),
-                    };
-                    for x in ie {
-                        // `result.member(elem)` on the unnormalized result: a linear
-                        // scan with TLC's equality.
-                        let mut found = false;
-                        for y in &out {
-                            if tlc::equals(y, &x, self.ctx)? {
-                                found = true;
-                                break;
+                let ctx = self.ctx;
+                let out = crate::tla_cmp::polled_scan(self, |proceed| {
+                    let mut out: Vec<Value> = Vec::new();
+                    for inner in &elems {
+                        let Value::Set(is) = inner else { continue };
+                        let ie = match is.raw_elements() {
+                            Some(r) => r.to_vec(),
+                            None => is.elements_controlled(ctx, proceed)?.to_vec(),
+                        };
+                        for x in ie {
+                            // `result.member(elem)` on the unnormalized result: a
+                            // linear scan with TLC's equality.
+                            let mut found = false;
+                            'scan: for part in out.chunks(64) {
+                                if !proceed() {
+                                    return Err(dive_value::ConstructionError::Interrupted);
+                                }
+                                for y in part {
+                                    if tlc::equals(y, &x, ctx)? {
+                                        found = true;
+                                        break 'scan;
+                                    }
+                                }
+                            }
+                            if !found {
+                                out.push(x);
                             }
                         }
-                        if !found {
-                            out.push(x);
-                        }
                     }
-                }
+                    Ok(out)
+                })?;
                 return Ok(Value::set_raw(out, self.ctx));
             }
         }

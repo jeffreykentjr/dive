@@ -805,7 +805,7 @@ impl Set {
 }
 
 /// The error of an operation whose checkpoint never interrupts.
-fn uncontrolled(error: crate::ConstructionError) -> ValueError {
+pub(crate) fn uncontrolled(error: crate::ConstructionError) -> ValueError {
     match error {
         crate::ConstructionError::Value(error) => error,
         other => ValueError::new(ErrorKind::DiveLimit, other.to_string()),
