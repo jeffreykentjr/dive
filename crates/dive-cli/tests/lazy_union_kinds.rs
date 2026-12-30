@@ -189,3 +189,32 @@ fn the_empty_sequence_among_strings_is_one_element_with_the_empty_string() -> Te
     }
     Ok(())
 }
+
+/// An equality that TLA+ leaves open is the same one with `""` and with `<<>>`,
+/// so both sides of these equations change together, and the search and
+/// independent validation agree on them.
+#[test]
+fn an_open_equality_is_one_for_both_forms_of_the_empty_sequence() -> TestResult {
+    for (i, (a, b)) in [
+        (
+            r#"("a" \in {{1}, {"", 1}})"#,
+            r#"("a" \in {{<<>>, 1}, {1}})"#,
+        ),
+        (
+            r#"({<<>>, <<1>>} \subseteq {"", {1}, 1})"#,
+            r#"({<<1>>, ""} \subseteq {"", {1}, 1})"#,
+        ),
+        (r#"("" = 1)"#, "(<<>> = 1)"),
+        // No set is its own member, so neither form is in these sets.
+        (r#"("" \in {"B", {""}})"#, r#"("" \in {{<<>>}, "B"})"#),
+        (r#"SetToSeq({"", {""}})"#, "SetToSeq({{<<>>}, <<>>})"),
+        (r#"({"", 1} = {1})"#, "({<<>>, 1} = {1})"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        check(&format!("open-{i}"), &format!("{a} = {b}"), 0)?;
+        check(&format!("open-not-{i}"), &format!("~({a} = {b})"), 12)?;
+    }
+    Ok(())
+}
