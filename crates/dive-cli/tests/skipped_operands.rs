@@ -1,4 +1,4 @@
-//! Membership in a lazy set, in the default profile, where one operand decides
+//! Lazy sets and action tests in the default profile where one operand decides
 //! and another has no value. The run stops with that operand's error, as TLC
 //! does. An operand that is no set, or that nothing asks to evaluate, does not
 //! change the answer.
@@ -380,5 +380,65 @@ fn a_chain_of_definitions_is_evaluated_once() -> TestResult {
         )?,
         Some(0)
     );
+    Ok(())
+}
+
+/// A disjunct can decide past an unspecified Boolean, but not past a
+/// failure in a reachable arm or guard of a CASE (#2881).
+#[test]
+fn enabled_checks_the_whole_case_under_each_reading() -> TestResult {
+    let folder =
+        Folder(std::env::temp_dir().join(format!("dive-enabled-case-{}", std::process::id())));
+    fs::create_dir_all(&folder.0)?;
+    fs::write(
+        folder.0.join("M.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+    )?;
+    fs::write(
+        folder.0.join("trace.json"),
+        r#"{"format":"dive-trace","version":1,"variables":["x"],"states":[{"values":{"x":0}}],
+            "ending":{"kind":"invariant","name":"Inv"}}"#,
+    )?;
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_dive"))
+            .current_dir(&folder.0)
+            .env_remove("DIVE_COMPAT")
+            .args(args)
+            .output()
+    };
+    for test in [
+        r#"CASE 1 = "a" -> TRUE [] OTHER -> Head(<<>>) = 1"#,
+        r#"CASE 1 = "a" -> Head(<<>>) = 1 [] OTHER -> FALSE"#,
+        r#"CASE 1 = "a" -> TRUE [] Head(<<>>) = 1 -> FALSE [] OTHER -> TRUE"#,
+        r#"CASE 1 = "a" -> TRUE"#,
+        r#"CASE 1 = "a" -> TRUE [] 1 = "b" -> FALSE [] OTHER -> Head(<<>>) = 1"#,
+        r#"IF 1 = "a" THEN TRUE ELSE Head(<<>>) = 1"#,
+    ] {
+        for tail in ["", r" /\ x' = 1"] {
+            for neg in ["", "~"] {
+                let inv = format!(r"x = 0 /\ {neg}ENABLED ((({test}) \/ TRUE){tail})");
+                fs::write(
+                    folder.0.join("M.tla"),
+                    format!(
+                        "---- MODULE M ----\nEXTENDS Integers, Sequences\nVARIABLE x\n\
+                         Init == x = 0\nNext == x' = x\nInv == {inv}\n====\n"
+                    ),
+                )?;
+                let check = run(&["check", "M.tla"])?;
+                assert_eq!(check.status.code(), Some(3), "{inv}: {check:?}");
+                let replay = run(&["validate-trace", "M.tla", "--trace", "trace.json"])?;
+                assert_eq!(replay.status.code(), Some(3), "{inv}: {replay:?}");
+                let tlc = run(&["check", "M.tla", "--compat=tlc"])?;
+                assert_eq!(tlc.status.code(), Some(75), "{inv}: {tlc:?}");
+            }
+        }
+    }
+    for test in [
+        r#"CASE 1 = "a" -> TRUE [] OTHER -> FALSE"#,
+        r#"CASE 1 = "a" -> TRUE [] 1 # "a" -> TRUE [] OTHER -> Head(<<>>) = 1"#,
+    ] {
+        let inv = format!(r"x >= 0 /\ ENABLED (({test}) \/ TRUE)");
+        assert_eq!(check("case-ok", "TRUE", &inv)?, Some(0), "{inv}");
+    }
     Ok(())
 }

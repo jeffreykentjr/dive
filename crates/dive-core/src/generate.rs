@@ -631,8 +631,16 @@ impl Machine {
                     ));
                 }
                 for &(p, gi) in arms {
-                    if self.eval_bool(code, p)? {
-                        return self.holds(code, gi, sink);
+                    match self.eval_bool(code, p) {
+                        Ok(true) => return self.holds(code, gi, sink),
+                        Ok(false) => {}
+                        // A later guard or the selected arm may fail under
+                        // one reading. Settle the entire test before an
+                        // enclosing disjunction can decide past it (#2881).
+                        Err(e) if self.kleene() && crate::eq3::is_open(&e) => {
+                            return self.settle_case_test(e, |m| m.holds(code, g, sink));
+                        }
+                        Err(e) => return Err(e),
                     }
                 }
                 match other {
