@@ -341,7 +341,8 @@ impl Machine {
 
     /// The value of the unforced thunk `thunk`, kept in its slot, when `body`
     /// is a filter whose condition [`Self::check_filter`] would evaluate on
-    /// every element: each later use of the definition then reads the value.
+    /// every element, or a set image: each later use of the definition then
+    /// reads the value.
     fn kept_filter(
         &mut self,
         code: &Code,
@@ -353,18 +354,21 @@ impl Machine {
             Some(&Node::Spec(filter)) => filter,
             _ => body,
         };
-        let Some(Node::Filter { bind, pred, .. }) = code.nodes.get(filter as usize) else {
-            return Ok(None);
-        };
-        if self.heap.store().semantics().tlc_comparisons || code.lazy_filters.contains(&filter) {
+        if self.heap.store().semantics().tlc_comparisons {
             return Ok(None);
         }
-        let domain = self.built(code, bind.domain, shared)?;
-        let integers = !bind.tuple && self.integers(&domain);
-        if self.surely(code, *pred, bind, integers) == Some(Sure::Bool)
-            || !matches!(self.listing(&domain, &mut Listings::new()), Listing::Listed)
-        {
-            return Ok(None);
+        match code.nodes.get(filter as usize) {
+            Some(Node::Filter { bind, pred, .. }) if !code.lazy_filters.contains(&filter) => {
+                let domain = self.built(code, bind.domain, shared)?;
+                let integers = !bind.tuple && self.integers(&domain);
+                if self.surely(code, *pred, bind, integers) == Some(Sure::Bool)
+                    || !matches!(self.listing(&domain, &mut Listings::new()), Listing::Listed)
+                {
+                    return Ok(None);
+                }
+            }
+            Some(Node::Map { .. }) => {}
+            _ => return Ok(None),
         }
         match self.eval(code, thunk) {
             Ok(value) => Ok(Some(value)),
