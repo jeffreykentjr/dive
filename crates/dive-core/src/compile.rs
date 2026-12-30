@@ -2396,6 +2396,130 @@ impl Compiler<'_> {
         }
     }
 
+    /// `body`, the value of a thunk, with a slot of its own for each filter or
+    /// set image that the core evaluates on every element when it asks a set
+    /// TLC keeps lazy (`Machine::built`), as in
+    /// `LET s == Nat \ {k \in 1..9 : P}`. The thunk of such a set is never
+    /// forced, so each membership test would evaluate the part again. The slots are added to `reset`: they are emptied
+    /// with the slot of the thunk.
+    fn keep_filters(&mut self, body: P, reset: &mut Vec<u32>) -> Result<P, Error> {
+        if !self.lazy_set(body) {
+            return Ok(body);
+        }
+        self.keep_in(body, reset, &mut Vec::new(), &mut HashMap::new())
+    }
+
+    /// [`Self::keep_filters`] of a part of the set. `scoped` holds the slots
+    /// that a scope inside the set empties at each test, and `done` the parts
+    /// replaced so far.
+    fn keep_in(
+        &mut self,
+        p: P,
+        reset: &mut Vec<u32>,
+        scoped: &mut Vec<u32>,
+        done: &mut HashMap<P, P>,
+    ) -> Result<P, Error> {
+        if let Some(&kept) = done.get(&p) {
+            return Ok(kept);
+        }
+        let Some(node) = self.code.nodes.get(p as usize).cloned() else {
+            return Ok(p);
+        };
+        let kept = match node {
+            Node::Filter { bind, pred, subset } => {
+                let lazy = if self.tlc() {
+                    self.kept(p)
+                } else {
+                    self.code.lazy_filters.contains(&p)
+                };
+                if lazy {
+                    let domain = self.keep_in(bind.domain, reset, scoped, done)?;
+                    if domain == bind.domain {
+                        p
+                    } else {
+                        let bind = Bind { domain, ..bind };
+                        self.push(Node::Filter { bind, pred, subset })?
+                    }
+                } else if self.info[p as usize].effect {
+                    p
+                } else {
+                    let slot = self.alloc();
+                    reset.push(slot);
+                    self.push(Node::Lazy { slot, body: p })?
+                }
+            }
+            Node::Map { .. } if !self.info[p as usize].effect => {
+                let slot = self.alloc();
+                reset.push(slot);
+                self.push(Node::Lazy { slot, body: p })?
+            }
+            Node::Spec(b) => {
+                let kept = self.keep_in(b, reset, scoped, done)?;
+                match self.code.nodes.get(kept as usize) {
+                    _ if kept == b => p,
+                    Some(&Node::Lazy { slot, body }) if body == b => {
+                        self.push(Node::Lazy { slot, body: p })?
+                    }
+                    _ => self.push(Node::Spec(kept))?,
+                }
+            }
+            Node::SetBin(op, a, b) => {
+                let left = self.keep_in(a, reset, scoped, done)?;
+                let right = self.keep_in(b, reset, scoped, done)?;
+                if (left, right) == (a, b) {
+                    p
+                } else {
+                    self.push(Node::SetBin(op, left, right))?
+                }
+            }
+            Node::FcnSet(d, r) => {
+                let range = self.keep_in(r, reset, scoped, done)?;
+                if range == r {
+                    p
+                } else {
+                    self.push(Node::FcnSet(d, range))?
+                }
+            }
+            Node::If(c, a, b) => {
+                let left = self.keep_in(a, reset, scoped, done)?;
+                let right = self.keep_in(b, reset, scoped, done)?;
+                if (left, right) == (a, b) {
+                    p
+                } else {
+                    self.push(Node::If(c, left, right))?
+                }
+            }
+            Node::Scope { reset: own, body } => {
+                let outer = scoped.len();
+                scoped.extend(own.iter().copied());
+                let kept = self.keep_in(body, reset, scoped, done);
+                scoped.truncate(outer);
+                let kept = kept?;
+                if kept == body {
+                    p
+                } else {
+                    self.push(Node::Scope {
+                        reset: own,
+                        body: kept,
+                    })?
+                }
+            }
+            // A definition or an argument inside the set: a filter there gets
+            // a slot that outlives the scope.
+            Node::Lazy { slot, body } if scoped.contains(&slot) => {
+                let kept = self.keep_in(body, reset, scoped, done)?;
+                match self.code.nodes.get(kept as usize) {
+                    _ if kept == body => p,
+                    Some(&Node::Lazy { body: inner, .. }) if inner == body => kept,
+                    _ => self.push(Node::Lazy { slot, body: kept })?,
+                }
+            }
+            _ => p,
+        };
+        done.insert(p, kept);
+        Ok(kept)
+    }
+
     /// Whether a set node is one TLC certainly keeps lazy, a filter or a
     /// set operation over non-reducible sets: membership in it is decided
     /// structurally (`Node::InLazy`), as TLC decides it.
@@ -5183,12 +5307,15 @@ impl Compiler<'_> {
             // several such states: a value that depends on the state is the
             // query's own (`Self::enabled` resets it).
             let own = self.info[body as usize].vars != 0 && self.queried(owner);
+            let mut kept = Vec::new();
+            let body = self.keep_filters(body, &mut kept)?;
             if !own {
                 if let Some(Sb::LetVal { thunk, .. }) = self.envs[fe].slots.get_mut(at) {
                     *thunk = Some((slot, body));
                 }
                 if let Some(list) = self.reset_stack.get_mut(owner) {
                     list.push(slot);
+                    list.append(&mut kept);
                 }
             }
             (slot, body)
@@ -5695,7 +5822,7 @@ impl Compiler<'_> {
                         let slot = self.alloc();
                         reset.push(slot);
                         self.thunk_origins.insert((self.frame, slot), self.origin());
-                        ArgHow::Thunk(slot, cp)
+                        ArgHow::Thunk(slot, self.keep_filters(cp, &mut reset)?)
                     } else {
                         ArgHow::ByName
                     }
@@ -5907,6 +6034,7 @@ impl Compiler<'_> {
         if !info.free.is_empty() || info.effect || info.calls || self.is_trivial(body) {
             return Ok(body);
         }
+        let body = self.keep_filters(body, &mut Vec::new())?;
         let body = self.step_site(key, body)?;
         let slot = self.alloc();
         self.def_cache.insert(key, (slot, body));
@@ -6163,6 +6291,8 @@ impl Compiler<'_> {
             && !info.calls
             && !self.is_trivial(body)
         {
+            // A frame starts with every slot of a definition empty.
+            let body = self.keep_filters(body, &mut Vec::new())?;
             let slot = self.alloc();
             self.def_cache.insert(key, (slot, body));
             self.def_slots.insert(slot);
@@ -6744,7 +6874,7 @@ impl Compiler<'_> {
                 let slot = self.alloc();
                 reset.push(slot);
                 self.thunk_origins.insert((self.frame, slot), self.origin());
-                ArgHow::Thunk(slot, cp)
+                ArgHow::Thunk(slot, self.keep_filters(cp, &mut reset)?)
             } else {
                 ArgHow::ByName
             };
