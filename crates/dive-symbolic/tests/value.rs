@@ -283,6 +283,26 @@ const TYPED_LITERALS: [(&str, &str); 4] = [
     ),
 ];
 
+/// The members of a value that is one stored set, such as the field of a
+/// record that holds `{1, 2}`.
+fn stored_set(cx: &mut Cx<'_>, spec: &J) -> Outcome<Option<Value>> {
+    let Some([J::Array(alternative)]) = spec.get("atom").and_then(J::as_array).map(Vec::as_slice)
+    else {
+        return Ok(None);
+    };
+    let [stored, J::String(when)] = alternative.as_slice() else {
+        return Ok(None);
+    };
+    if when != "T" || stored.get(0).and_then(J::as_str) != Some("subset") {
+        return Ok(None);
+    }
+    ops::bound_value(cx, &key(stored)?)
+        .map(Some)
+        .map_err(|error| format!("{error:?}"))
+}
+
+type Binary<T> = fn(&mut Cx<'_>, &Value, &Value) -> Result<T, Error>;
+
 struct Table {
     json: J,
     failures: Vec<String>,
@@ -297,6 +317,20 @@ impl Table {
 
     /// Compares one outcome with entry `position` of the table of `name`.
     fn check(&mut self, name: &str, position: usize, case: &str, found: &str) -> Outcome<()> {
+        self.check_sets(name, position, case, found, None)
+    }
+
+    /// As [`Self::check`], where `members` is the answer for the same operands
+    /// with each stored set given by its members. Declared difference: a
+    /// set read from a record is that set, where Python refused it.
+    fn check_sets(
+        &mut self,
+        name: &str,
+        position: usize,
+        case: &str,
+        found: &str,
+        members: Option<&str>,
+    ) -> Outcome<()> {
         let index = self
             .rows(name)?
             .get(position)
@@ -329,6 +363,7 @@ impl Table {
                 && POWERSET_MEMBERS.iter().any(|&(op, i, j, answer)| {
                     op == name && i * values + j == position && answer == found
                 }));
+        let declared = declared || (expected.starts_with('!') && members == Some(found));
         if expected != found && !declared {
             self.failures
                 .push(format!("{name}({case}): Python {expected}, Rust {found}"));
@@ -383,19 +418,40 @@ fn the_helpers_return_and_refuse_what_the_python_engine_does() -> Outcome<()> {
             values.push(value(cx, spec)?);
         }
         let count = values.len();
+        let mut sets = Vec::new();
+        for spec in &value_specs {
+            sets.push(stored_set(cx, spec)?);
+        }
+        // The operands with their stored sets given by members, if any is one.
+        let by_members = |i: usize, j: usize| {
+            (sets[i].is_some() || sets[j].is_some()).then(|| {
+                (
+                    sets[i].as_ref().unwrap_or(&values[i]),
+                    sets[j].as_ref().unwrap_or(&values[j]),
+                )
+            })
+        };
+        let binary: [(&str, Binary<Bdd>); 3] = [
+            ("same", ops::same),
+            ("subset", ops::subset),
+            ("contains", ops::contains),
+        ];
         for (i, left) in values.iter().enumerate() {
             for (j, right) in values.iter().enumerate() {
                 let case = format!("{}, {}", value_specs[i], value_specs[j]);
                 let position = i * count + j;
-                let found = ops::same(cx, left, right);
-                let found = function(cx, found)?;
-                table.check("same", position, &case, &found)?;
-                let found = ops::subset(cx, left, right);
-                let found = function(cx, found)?;
-                table.check("subset", position, &case, &found)?;
-                let found = ops::contains(cx, left, right);
-                let found = function(cx, found)?;
-                table.check("contains", position, &case, &found)?;
+                for (name, op) in binary {
+                    let found = op(cx, left, right);
+                    let found = function(cx, found)?;
+                    let members = match by_members(i, j) {
+                        Some((left, right)) => {
+                            let found = op(cx, left, right);
+                            Some(function(cx, found)?)
+                        }
+                        None => None,
+                    };
+                    table.check_sets(name, position, &case, &found, members.as_deref())?;
+                }
             }
         }
         for (s, selector) in specs("selectors")?.iter().enumerate() {
@@ -410,7 +466,15 @@ fn the_helpers_return_and_refuse_what_the_python_engine_does() -> Outcome<()> {
                     let case = format!("{selector}, {}, {}", value_specs[i], value_specs[j]);
                     let found = ops::select(cx, &cond, left, right);
                     let found = encoded(cx, found)?;
-                    table.check("select", (s * count + i) * count + j, &case, &found)?;
+                    let members = match by_members(i, j) {
+                        Some((left, right)) => {
+                            let found = ops::select(cx, &cond, left, right);
+                            Some(encoded(cx, found)?)
+                        }
+                        None => None,
+                    };
+                    let position = (s * count + i) * count + j;
+                    table.check_sets("select", position, &case, &found, members.as_deref())?;
                 }
             }
         }
