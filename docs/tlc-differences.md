@@ -2069,6 +2069,9 @@ A tuple of variables that an instance defines is a second case. With `V ==
 <<a, b>>` in module `Two` and `J == INSTANCE Two WITH a <- x, b <- y`, TLC does
 not look for the variables in `UNCHANGED J!V` or `[A]_(J!V)`. It compares the
 tuple in both states and stops with exit 75 when `x` or `y` has no value yet.
+An argument ends this: with `P(p) == INSTANCE Two WITH a <- y, b <- p` or
+`F(p) == <<a, p>>`, dive compares `UNCHANGED P(x)!V` and `UNCHANGED J!F(y)` as
+TLC does, and stops with exit 75 when a variable in them has no value yet.
 
 | Mode | Behavior |
 |---|---|
