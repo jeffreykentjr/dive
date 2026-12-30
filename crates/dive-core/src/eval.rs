@@ -4654,6 +4654,30 @@ impl Machine {
         })
     }
 
+    /// A CASE test with an open guard can be passed over by a deciding
+    /// operand only if it gives a Boolean under every reading. Two different
+    /// Booleans alone do not prove that a third reading cannot fail.
+    pub(crate) fn settle_case_test(
+        &mut self,
+        error: Error,
+        run: impl FnMut(&mut Self) -> Result<bool, Error>,
+    ) -> Result<bool, Error> {
+        use dive_value::readings::Verdict;
+        if self.debugger.is_some() || crate::eq3::reading_active() {
+            return Err(crate::eq3::undecided_after(&error).failing());
+        }
+        let (verdict, met) =
+            self.under_readings(run, |_, b| if b { "TRUE" } else { "FALSE" }.to_owned())?;
+        match verdict {
+            Verdict::Error(Failure(e)) => Err(e),
+            Verdict::Agreed(Shown(b, _)) => Ok(b),
+            Verdict::Unspecified(..) if !met.incomplete && !met.failed && !met.refused => {
+                concluded(error, false, verdict, &met)
+            }
+            _ => Err(crate::eq3::undecided_after(&error).failing()),
+        }
+    }
+
     /// Settles `error`, an open result of the computation `run`, by running
     /// it under every consistent reading of the equalities it meets (see
     /// [`dive_value::readings`]), with nothing it computes kept: the frame's
@@ -4726,6 +4750,8 @@ impl Machine {
                 }
             };
             let finished = crate::eq3::end_reading(&self.heap);
+            met.incomplete |=
+                !finished.dead && (finished.partial || matches!(outcome, Outcome::Open));
             met.failed |= !finished.dead
                 && matches!(&outcome, Outcome::Error(Failure(e))
                     if e.kind() == crate::ErrorKind::Eval || e.0.fails);
@@ -5640,6 +5666,8 @@ impl Machine {
 /// What the runs of a computation under each reading met.
 #[derive(Default)]
 struct Met {
+    /// A reading that left some choices unexplored.
+    incomplete: bool,
     /// A refusal.
     refused: bool,
     /// A failure under a reading that can hold.

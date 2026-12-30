@@ -2272,7 +2272,10 @@ that is false however TLA+ decides the comparisons is false even then:
 conjunction, including those in invariants. A conjunction is refused by name when
 dive cannot decide an earlier conjunct, such as an `IF` that has a value under
 one reading and an error under another. `ENABLED` of an action that fails after
-an unspecified comparison is refused by name.
+an unspecified comparison is refused by name. For example,
+`ENABLED ((CASE 1 = "a" -> TRUE [] OTHER -> Head(<<>>) = 1) \/ TRUE)`
+is refused because one reading reaches the empty sequence. With `FALSE`
+in place of `Head(<<>>) = 1`, both readings give `TRUE` for the disjunction.
 
 When connectives alone do not decide, dive evaluates the expression again
 under each consistent way of deciding the equalities it meets: `TRUE = 1`
