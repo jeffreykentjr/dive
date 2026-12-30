@@ -122,6 +122,12 @@ impl Value {
         }
     }
 
+    /// The integer this value is, when it can be of no other kind.
+    pub(crate) fn integer_only(&self) -> Option<Name> {
+        let (guard, term) = self.int.as_ref()?;
+        (Script::known(guard) == Some(true)).then(|| term.clone())
+    }
+
     /// The constant this value is, when it depends on nothing.
     pub(crate) fn datum(&self, script: &Script) -> Option<Datum> {
         let decide = |name: &str| Script::known(name);

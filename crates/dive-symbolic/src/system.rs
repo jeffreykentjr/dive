@@ -53,7 +53,9 @@ pub enum Update {
 /// empty.
 ///
 /// Under a quantifier, set map or function constructor a fault holds when any
-/// element would fail, although TLC may have stopped at an earlier element. A
+/// element would fail, although TLC may have stopped at an earlier element.
+/// Over a short set of integers that TLC enumerates in ascending order, a
+/// quantifier's fault holds only where no smaller element decides it. A
 /// backend therefore reports a fault that can hold as no verdict, never as
 /// TLC's error.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

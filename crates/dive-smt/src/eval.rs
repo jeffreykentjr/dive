@@ -189,6 +189,73 @@ impl<'a> Eval<'a> {
         Ok(self.script.quantify(&variable, all, &guarded?))
     }
 
+    /// A quantifier over the members of a finite set. TLC takes them in
+    /// ascending order and stops at the first one that decides, so an error
+    /// counts only where no smaller member decides without one.
+    fn finite_quantifier(
+        &mut self,
+        bind: BindId,
+        domain: TermId,
+        body: TermId,
+        kind: QuantKind,
+    ) -> Outcome<Name> {
+        let all = kind == QuantKind::Forall;
+        let members = self.members(domain)?;
+        // `\E y, z \in S` is a quantifier directly inside another one. TLC
+        // varies the first variable fastest, so the members of the outer set
+        // are not finished one after the other.
+        let grouped = matches!(self.term(body)?, Term::Quant { kind: inner, .. } if *inner == kind);
+        let order = if !grouped && self.system.terms.ascending(domain) {
+            members.iter().map(|e| e.value.integer_only()).collect()
+        } else {
+            None::<Vec<Name>>
+        };
+        let mut out = Script::truth(all);
+        let mut read = Vec::new();
+        for elem in members {
+            let outer = std::mem::replace(&mut self.bad, Script::truth(false));
+            let holds = self.under(&elem.guard, |e| {
+                e.with(bind, elem.value.clone(), |e| e.truth(body))
+            });
+            let fault = std::mem::replace(&mut self.bad, outer);
+            let holds = holds?;
+            let absent = self.script.not(&elem.guard);
+            let (decides, joined) = if all {
+                let fails = self.script.not(&holds);
+                let here = self.script.or(&absent, &holds);
+                (fails, self.script.and(&out, &here))
+            } else {
+                let here = self.script.and(&elem.guard, &holds);
+                (holds, self.script.or(&out, &here))
+            };
+            out = joined;
+            read.push((elem.guard, decides, fault));
+        }
+        for (at, (_, _, fault)) in read.iter().enumerate() {
+            let mut reached = fault.clone();
+            if let Some(order) = &order
+                && Script::known(fault) != Some(false)
+            {
+                for (other, (guard, decides, failed)) in read.iter().enumerate() {
+                    if other == at || Script::known(&reached) == Some(false) {
+                        continue;
+                    }
+                    let before = self
+                        .script
+                        .compare(Some(CmpOp::Lt), &order[other], &order[at]);
+                    let sound = self.script.not(failed);
+                    let stops = self.script.and(guard, decides);
+                    let stops = self.script.and(&stops, &sound);
+                    let stops = self.script.and(&stops, &before);
+                    let goes_on = self.script.not(&stops);
+                    reached = self.script.and(&reached, &goes_on);
+                }
+            }
+            self.bad = self.script.or(&self.bad, &reached);
+        }
+        Ok(out)
+    }
+
     pub(crate) fn truth(&mut self, id: TermId) -> Outcome<Name> {
         let value = self.eval(id)?;
         Ok(if let Some((guard, truth)) = &value.boolean {
@@ -1121,6 +1188,18 @@ impl<'a> Eval<'a> {
                 let y = self.integer(&y);
                 Value::boolean(self.script.compare(Some(*op), &x, &y))
             }
+            Term::SmallerInteger(x, y) => {
+                let (x, y) = (self.eval(*x)?, self.eval(*y)?);
+                let smaller = match (&x.int, &y.int) {
+                    (Some((a, x)), Some((b, y))) => {
+                        let both = self.script.and(a, b);
+                        let less = self.script.compare(Some(CmpOp::Lt), x, y);
+                        self.script.and(&both, &less)
+                    }
+                    _ => Script::truth(false),
+                };
+                Value::boolean(smaller)
+            }
             Term::Tuple(items) => self.record(
                 items
                     .iter()
@@ -1307,22 +1386,7 @@ impl<'a> Eval<'a> {
                     let holds = self.integer_quantifier(*bind, *set, all, |e| e.truth(*body))?;
                     return Ok(Value::boolean(holds));
                 }
-                let mut out = Script::truth(all);
-                for elem in self.members(*domain)? {
-                    let present = elem.guard.clone();
-                    let holds = self.under(&present, |e| {
-                        e.with(*bind, elem.value.clone(), |e| e.truth(*body))
-                    })?;
-                    out = if all {
-                        let absent = self.script.not(&elem.guard);
-                        let here = self.script.or(&absent, &holds);
-                        self.script.and(&out, &here)
-                    } else {
-                        let here = self.script.and(&elem.guard, &holds);
-                        self.script.or(&out, &here)
-                    };
-                }
-                Value::boolean(out)
+                Value::boolean(self.finite_quantifier(*bind, *domain, *body, *kind)?)
             }
             Term::Choose { bind, domain, body } => self.choose(*bind, *domain, *body)?,
             Term::Before(..) => return Err("an ordering of model values".to_owned()),

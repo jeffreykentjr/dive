@@ -147,6 +147,70 @@ fn empty_products_still_check_the_kind_of_the_candidate() {
     }
 }
 
+/// TLC takes the integers of a set in ascending order and stops at the first
+/// that decides a quantifier. An error counts only at a member it reaches.
+/// TLC's exit is 0 or 12 where the second column is false, and 75 where it is
+/// true, except in the last four rows, whose order is not modeled.
+#[test]
+fn a_quantifier_stops_at_the_member_that_decides_it() {
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Low\n";
+    for (predicate, faults) in [
+        (r"\E z \in {1, 2} : z = 1 \/ 1 \div 0 = rung", false),
+        (r"\E z \in {2, 1} : z = 1 \/ 1 \div 0 = rung", false),
+        (r"\E z \in 1..3 : z = 2 \/ 1 \div (z - 3) = rung", false),
+        // The condition of this error, `1 \notin DOMAIN rung`, is one itself.
+        (r"\E z \in {1, 2} : z = 1 \/ rung[1] = 1", false),
+        (r"\E z \in {1, 2} : z = 2 \/ rung[1] = 1", true),
+        (r"\E z \in {2} \cup {1} : z = 1 \/ 1 \div 0 = rung", false),
+        (
+            r"\E z \in {k \in 0..3 : k # 1} : z < 3 \/ 1 \div 0 = rung",
+            false,
+        ),
+        (
+            r"\A z \in {1, 2} : IF z = 1 THEN rung = 0 ELSE 1 \div rung = 1",
+            true,
+        ),
+        (
+            r"\A z \in {1, 2} : IF z = 1 THEN rung # 0 ELSE 1 \div rung = 1",
+            false,
+        ),
+        (r"\E z \in {1, 2} : z = 2 \/ 1 \div 0 = rung", true),
+        (r"\E z \in 1..3 : z = 2 \/ 1 \div (z - 1) = rung", true),
+        (r"\E z \in {1, 2} : z = 3 \/ 1 \div 0 = rung", true),
+        // The member that would decide fails itself.
+        (r"\E z \in {1, 2} : 1 \div 0 = rung", true),
+        // `y` varies fastest, so (2, 1) is read before (1, 2).
+        (
+            r"\E y, z \in {1, 2} : (y = 1 /\ z = 2) \/ 1 \div (y - 2) = rung",
+            true,
+        ),
+        // No order is read for these elements, and no error is possible.
+        (
+            r#"\E z \in {"a", "b"} : rung # 0 /\ 1 \div rung = 1"#,
+            false,
+        ),
+        (r"\A z \in {{2}, {0, 1}} : rung = 0 \/ 1 \div 0 = 1", false),
+        // Answered by TLC, refused here.
+        (r"\E y, z \in {1, 2} : y = 1 \/ 1 \div 0 = rung", true),
+        (r#"\E z \in {"a", "b"} : z = "a" \/ 1 \div 0 = rung"#, true),
+        (r"\E z \in {{1}, {2}} : z = {1} \/ 1 \div 0 = rung", true),
+        (
+            r"\E z \in UNION {{1}, {2}} : z = 1 \/ 1 \div 0 = rung",
+            true,
+        ),
+    ] {
+        let source = SOURCE
+            .replace("Naturals", "Integers")
+            .replace("rung < 2", predicate);
+        let checks = obligations(&source, cfg, 0);
+        assert_eq!(
+            checks.contains(&(Question::Fault, 0)),
+            faults,
+            "{predicate}: {checks:?}"
+        );
+    }
+}
+
 #[test]
 fn guidance_requires_one_bounded_smt_question() -> Result<(), symbolic::UsageError> {
     let mut r = CheckRequest::new("M.tla".into(), "M.cfg".into(), Strategy::Symbolic);
