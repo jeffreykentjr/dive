@@ -698,6 +698,17 @@ impl MemoSite {
     }
 }
 
+/// What the value of a node is a function of.
+#[derive(Clone, Debug)]
+pub struct Reads {
+    /// The unprimed variables.
+    pub vars: Box<[u16]>,
+    /// The primed variables.
+    pub primed: Box<[u16]>,
+    /// The slots bound outside the node.
+    pub slots: Box<[u32]>,
+}
+
 /// The node arrays.
 #[derive(Clone, Debug, Default)]
 pub struct Code {
@@ -732,6 +743,9 @@ pub struct Code {
     /// The nodes that may have an effect (`TLCSet`, `PrintT`), which must not
     /// be evaluated a second time.
     pub effects: HashSet<P>,
+    /// What each filter, set image and set operation without an effect reads,
+    /// by its node (`Machine::recent`).
+    pub reads: HashMap<P, std::sync::Arc<Reads>>,
     /// The right operands of `\cap` that TLC holds as sets of listed elements.
     pub listed: HashSet<P>,
     /// The filters of large constant definitions left to their uses, by

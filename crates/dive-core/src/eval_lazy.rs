@@ -8,6 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::{Machine, Open, eval_err};
 use crate::Error;
@@ -15,7 +16,7 @@ use crate::compare::{self, Shape};
 use crate::handle::{Handle, Tag};
 use crate::heap::{ENUMERATED_FUNCTION, ENUMERATED_NO_SET, MAX_ENUMERATE};
 use crate::node::Kind;
-use crate::plan::{Arith, Bind, Code, Node, P, SetOp};
+use crate::plan::{Arith, Bind, Code, Node, P, Reads, SetOp};
 
 /// A lazy set with its operands evaluated.
 #[derive(Debug)]
@@ -61,11 +62,108 @@ enum Listing {
     Open(Error),
 }
 
+/// The last value of each node of [`Code::reads`] that a membership test asked.
+#[derive(Debug, Default)]
+pub(super) struct Recent {
+    values: HashMap<P, Last>,
+    /// The arena's reset count, and the bytes held for these values since.
+    held: (u64, usize),
+}
+
+/// A value and what it was computed from.
+#[derive(Debug)]
+struct Last {
+    reads: Arc<Reads>,
+    key: Vec<Handle>,
+    value: Handle,
+    /// The arena's reset count, when a transient is among them.
+    resets: Option<u64>,
+    used: bool,
+}
+
+/// The most bytes that the values of [`Recent`] may hold between two resets of
+/// the arena. A part that needs more is evaluated again for each test.
+const MAX_HELD: usize = 64 << 20;
+
 /// The kind of a value whose evaluation cannot fail.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sure {
     Bool,
-    Int,
+    Int(Range),
+}
+
+/// Bounds of an integer, each `None` where none is known.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Range {
+    low: Option<i64>,
+    high: Option<i64>,
+}
+
+impl Range {
+    const ANY: Self = Self {
+        low: None,
+        high: None,
+    };
+
+    const fn new(low: i64, high: i64) -> Self {
+        Self {
+            low: Some(low),
+            high: Some(high),
+        }
+    }
+
+    /// Around both ranges.
+    fn around(self, other: Self) -> Self {
+        let end = |a: Option<i64>, b: Option<i64>, of: fn(i64, i64) -> i64| Some(of(a?, b?));
+        Self {
+            low: end(self.low, other.low, i64::min),
+            high: end(self.high, other.high, i64::max),
+        }
+    }
+
+    /// The range of `op` on any two values, or `None` when it can fail. Only
+    /// `\div` and `%` can, where the divisor may be less than 1.
+    fn apply(op: Arith, a: Self, b: Self) -> Option<Self> {
+        let sum = |a: Option<i64>, b: Option<i64>| a?.checked_add(b?);
+        let less = |a: Option<i64>, b: Option<i64>| a?.checked_sub(b?);
+        let positive = b.low.is_some_and(|low| low > 0);
+        match op {
+            Arith::Add => Some(Self {
+                low: sum(a.low, b.low),
+                high: sum(a.high, b.high),
+            }),
+            Arith::Sub => Some(Self {
+                low: less(a.low, b.high),
+                high: less(a.high, b.low),
+            }),
+            Arith::Mul => {
+                let corners = || {
+                    let mut all = [0; 4];
+                    let ends = [
+                        (a.low, b.low),
+                        (a.low, b.high),
+                        (a.high, b.low),
+                        (a.high, b.high),
+                    ];
+                    for (corner, (x, y)) in all.iter_mut().zip(ends) {
+                        *corner = x?.checked_mul(y?)?;
+                    }
+                    Some(Self::new(*all.iter().min()?, *all.iter().max()?))
+                };
+                Some(corners().unwrap_or(Self::ANY))
+            }
+            // A divisor of at least 1 keeps the sign.
+            Arith::Div if positive => Some(Self {
+                low: a.low.map(|low| low.min(0)),
+                high: a.high.map(|high| high.max(0)),
+            }),
+            Arith::Mod if positive => Some(Self {
+                low: Some(0),
+                high: b.high.map(|high| high - 1),
+            }),
+            _ => None,
+        }
+    }
 }
 
 /// The largest set whose elements [`Machine::integers`] looks at.
@@ -254,8 +352,17 @@ impl Machine {
                 Built::Functions(domain, self.built(code, r, shared)?)
             }
             Some(Node::Filter { bind, pred, .. }) => {
+                let listed = !tlc && !code.lazy_filters.contains(&set);
+                if listed && let Some(value) = self.recent(set) {
+                    return Ok(Rc::new(Built::Value(value)));
+                }
                 let domain = self.built(code, bind.domain, shared)?;
-                if !tlc && !code.lazy_filters.contains(&set) {
+                if listed {
+                    if self.lists_all(code, bind, *pred, &domain)
+                        && let Some(value) = self.listed_filter(code, set)?
+                    {
+                        return Ok(Rc::new(Built::Value(value)));
+                    }
                     self.check_filter(code, bind, *pred, &domain)?;
                 }
                 Built::Filter(set, domain)
@@ -288,7 +395,7 @@ impl Machine {
                 }
                 Built::Union(members)
             }
-            _ => match self.eval(code, set) {
+            _ => match self.eval_recent(code, set) {
                 Ok(value) => Built::Value(value),
                 Err(e) if self.kleene() && crate::eq3::is_open(&e) => Built::Undecided(e),
                 Err(e)
@@ -360,10 +467,7 @@ impl Machine {
         match code.nodes.get(filter as usize) {
             Some(Node::Filter { bind, pred, .. }) if !code.lazy_filters.contains(&filter) => {
                 let domain = self.built(code, bind.domain, shared)?;
-                let integers = !bind.tuple && self.integers(&domain);
-                if self.surely(code, *pred, bind, integers) == Some(Sure::Bool)
-                    || !matches!(self.listing(&domain, &mut Listings::new()), Listing::Listed)
-                {
+                if !self.lists_all(code, bind, *pred, &domain) {
                     return Ok(None);
                 }
             }
@@ -381,6 +485,115 @@ impl Machine {
         }
     }
 
+    /// Whether [`Self::check_filter`] evaluates the condition on every element.
+    fn lists_all(&self, code: &Code, bind: &Bind, pred: P, domain: &Rc<Built>) -> bool {
+        let integers = self.integers(domain).filter(|_| !bind.tuple);
+        self.surely(code, pred, bind, integers) != Some(Sure::Bool)
+            && matches!(self.listing(domain, &mut Listings::new()), Listing::Listed)
+    }
+
+    /// The value of the filter `set`, to be read by the tests after this one,
+    /// or `None` where it has none: [`Self::check_filter`] then tells what
+    /// that means for this test.
+    fn listed_filter(&mut self, code: &Code, set: P) -> Result<Option<Handle>, Error> {
+        if !code.reads.contains_key(&set) || self.heap.speculative {
+            return Ok(None);
+        }
+        match self.eval_recent(code, set) {
+            Ok(value) => Ok(Some(value)),
+            Err(e)
+                if e.is_too_large()
+                    || matches!(
+                        e.kind(),
+                        crate::ErrorKind::Eval | crate::ErrorKind::Unsupported
+                    ) =>
+            {
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The value of `p`, which is evaluated only if something that it reads
+    /// has changed since the last time.
+    fn eval_recent(&mut self, code: &Code, p: P) -> Result<Handle, Error> {
+        if let Some(value) = self.recent(p) {
+            return Ok(value);
+        }
+        let before = self.heap.arena.footprint();
+        let value = self.eval(code, p)?;
+        self.keep_recent(code, p, value, before);
+        Ok(value)
+    }
+
+    /// The last value of `p`, if everything that `p` reads is as it was then
+    /// and the value was not freed since. The handle of a freed value never
+    /// names another one between two resets of the arena.
+    fn recent(&mut self, p: P) -> Option<Handle> {
+        let last = self.recent.values.get(&p)?;
+        let live = last
+            .resets
+            .is_none_or(|r| r == self.heap.arena.cache_revision().0)
+            && (!last.value.is_transient() || self.heap.arena.lookup(last.value).is_some())
+            && self.read_now(&last.reads).eq(last.key.iter().copied());
+        if !live {
+            return None;
+        }
+        let last = self.recent.values.get_mut(&p)?;
+        last.used = true;
+        Some(last.value)
+    }
+
+    /// Notes `value` as the last value of `p`. A transient one is freed with
+    /// the test that asked for it, until it is asked for again: then it stays,
+    /// with all that was allocated since the arena held `before` bytes, as the
+    /// value of a forced thunk does.
+    fn keep_recent(&mut self, code: &Code, p: P, value: Handle, before: usize) {
+        let Some(reads) = code.reads.get(&p) else {
+            return;
+        };
+        if self.heap.speculative || self.heap.is_lazy(value) {
+            return;
+        }
+        let resets = self.heap.arena.cache_revision().0;
+        let key: Vec<Handle> = self.read_now(reads).collect();
+        let last = self.recent.values.get(&p);
+        if value.is_transient() && last.is_some_and(|k| k.used || k.key == key) {
+            if self.recent.held.0 != resets {
+                self.recent.held = (resets, 0);
+            }
+            let held = self.recent.held.1 + self.heap.arena.footprint().saturating_sub(before);
+            if held <= MAX_HELD {
+                self.recent.held.1 = held;
+                self.transient_slots.push(self.base);
+            }
+        }
+        let transient = key.iter().chain([&value]).any(|h| h.is_transient());
+        self.recent.values.insert(
+            p,
+            Last {
+                reads: Arc::clone(reads),
+                key,
+                value,
+                resets: transient.then_some(resets),
+                used: false,
+            },
+        );
+    }
+
+    /// The values that `reads` names, now.
+    fn read_now<'a>(&'a self, reads: &'a Reads) -> impl Iterator<Item = Handle> + 'a {
+        let of = |row: &'a [Handle]| {
+            move |&v: &u16| row.get(usize::from(v)).copied().unwrap_or(Handle::EMPTY)
+        };
+        reads
+            .vars
+            .iter()
+            .map(of(&self.s0))
+            .chain(reads.primed.iter().map(of(&self.s1)))
+            .chain(reads.slots.iter().map(|&s| self.slot(s)))
+    }
+
     /// Evaluates the condition of a filter on every element of its domain, as
     /// TLC does when it can list the domain, so that a condition without a
     /// value stops the run although the element asked about decides. A
@@ -394,7 +607,7 @@ impl Machine {
         pred: P,
         domain: &Rc<Built>,
     ) -> Result<(), Error> {
-        let integers = !bind.tuple && self.integers(domain);
+        let integers = self.integers(domain).filter(|_| !bind.tuple);
         if self.surely(code, pred, bind, integers) == Some(Sure::Bool) {
             return Ok(());
         }
@@ -499,49 +712,78 @@ impl Machine {
         lists
     }
 
-    /// Whether every element of `set` is an integer, from its parts.
-    fn integers(&self, set: &Rc<Built>) -> bool {
+    /// A range around the elements of `set`, when its parts show that they are
+    /// all integers.
+    fn integers(&self, set: &Rc<Built>) -> Option<Range> {
         self.integers_in(set, &mut HashMap::new())
     }
 
-    fn integers_in(&self, set: &Rc<Built>, known: &mut HashMap<*const Built, bool>) -> bool {
-        if let Some(&held) = known.get(&Rc::as_ptr(set)) {
-            return held;
+    fn integers_in(
+        &self,
+        set: &Rc<Built>,
+        known: &mut HashMap<*const Built, Option<Range>>,
+    ) -> Option<Range> {
+        if let Some(&range) = known.get(&Rc::as_ptr(set)) {
+            return range;
         }
-        let held = match &**set {
-            Built::Value(value) | Built::Kept(_, value) => match self.heap.kind(*value) {
-                Some(Kind::Interval | Kind::Nat | Kind::Int) => true,
-                Some(Kind::Set) => {
-                    let elements = self.heap.view(*value).data;
-                    elements.len() <= SMALL_SET && elements.iter().all(|e| e.as_int().is_some())
-                }
-                _ => false,
-            },
-            Built::Op(SetOp::Cup, a, b) => self.integers_in(a, known) && self.integers_in(b, known),
-            Built::Op(SetOp::Cap, a, b) => self.integers_in(a, known) || self.integers_in(b, known),
+        let range = match &**set {
+            Built::Value(value) | Built::Kept(_, value) => self.integers_of(*value),
+            Built::Op(SetOp::Cup, a, b) => self
+                .integers_in(a, known)
+                .and_then(|a| Some(a.around(self.integers_in(b, known)?))),
+            Built::Op(SetOp::Cap, a, b) => self
+                .integers_in(a, known)
+                .or_else(|| self.integers_in(b, known)),
             Built::Op(SetOp::Minus, a, _) | Built::Filter(_, a) => self.integers_in(a, known),
-            Built::Undecided(_) | Built::NoSet(_) | Built::Functions(..) | Built::Union(_) => false,
+            Built::Undecided(_) | Built::NoSet(_) | Built::Functions(..) | Built::Union(_) => None,
         };
-        known.insert(Rc::as_ptr(set), held);
-        held
+        known.insert(Rc::as_ptr(set), range);
+        range
+    }
+
+    fn integers_of(&self, set: Handle) -> Option<Range> {
+        let kind = self.heap.kind(set)?;
+        let view = self.heap.view(set);
+        match kind {
+            Kind::Interval => Some(Range {
+                low: Some(view.lo),
+                high: view.data.first().and_then(|high| high.as_int()),
+            }),
+            Kind::Nat => Some(Range {
+                low: Some(0),
+                high: None,
+            }),
+            Kind::Int => Some(Range::ANY),
+            Kind::Set if view.data.len() <= SMALL_SET => {
+                let mut elements = view
+                    .data
+                    .iter()
+                    .map(|e| e.as_int().map(|i| Range::new(i, i)));
+                // No element is asked about in the empty set.
+                let first = elements.next().unwrap_or(Some(Range::ANY))?;
+                elements.try_fold(first, |all, e| Some(all.around(e?)))
+            }
+            _ => None,
+        }
     }
 
     /// The kind of the value of `p` for every element that `bind` binds, when
-    /// its evaluation cannot fail; `integers` when these elements are
-    /// integers.
-    fn surely(&self, code: &Code, p: P, bind: &Bind, integers: bool) -> Option<Sure> {
+    /// its evaluation cannot fail; `integers` is a range around these elements
+    /// when they are integers.
+    fn surely(&self, code: &Code, p: P, bind: &Bind, integers: Option<Range>) -> Option<Sure> {
         let sure = |p: P| self.surely(code, p, bind, integers);
-        let both = |a: P, b: P, kind: Sure| sure(a) == Some(kind) && sure(b) == Some(kind);
-        let of = |value: Handle| {
-            if value.as_int().is_some() {
-                Some(Sure::Int)
-            } else {
-                (value.tag() == Tag::Bool).then_some(Sure::Bool)
-            }
+        let bools = |a: P, b: P| sure(a) == Some(Sure::Bool) && sure(b) == Some(Sure::Bool);
+        let ints = |a: P, b: P| match (sure(a)?, sure(b)?) {
+            (Sure::Int(a), Sure::Int(b)) => Some((a, b)),
+            _ => None,
+        };
+        let of = |value: Handle| match value.as_int() {
+            Some(i) => Some(Sure::Int(Range::new(i, i))),
+            None => (value.tag() == Tag::Bool).then_some(Sure::Bool),
         };
         match code.nodes.get(p as usize)? {
             Node::Const(value) => of(*value),
-            Node::Slot(slot) if bind.slots.contains(slot) => integers.then_some(Sure::Int),
+            Node::Slot(slot) if bind.slots.contains(slot) => integers.map(Sure::Int),
             Node::Slot(slot) => of(self.slot(*slot)),
             Node::Var(i) => of(*self.s0.get(usize::from(*i))?),
             Node::Not(a) => (sure(*a) == Some(Sure::Bool)).then_some(Sure::Bool),
@@ -549,22 +791,16 @@ impl Machine {
                 .iter()
                 .all(|&part| sure(part) == Some(Sure::Bool))
                 .then_some(Sure::Bool),
-            Node::Implies(a, b) | Node::Equiv(a, b) => {
-                both(*a, *b, Sure::Bool).then_some(Sure::Bool)
-            }
-            Node::Cmp(_, a, b) => both(*a, *b, Sure::Int).then_some(Sure::Bool),
+            Node::Implies(a, b) | Node::Equiv(a, b) => bools(*a, *b).then_some(Sure::Bool),
+            Node::Cmp(_, a, b) => ints(*a, *b).map(|_| Sure::Bool),
             Node::Eq(a, b) | Node::Neq(a, b) => {
-                (both(*a, *b, Sure::Int) || both(*a, *b, Sure::Bool)).then_some(Sure::Bool)
+                (bools(*a, *b) || ints(*a, *b).is_some()).then_some(Sure::Bool)
             }
-            Node::Arith(Arith::Add | Arith::Sub | Arith::Mul, a, b) => {
-                both(*a, *b, Sure::Int).then_some(Sure::Int)
-            }
-            Node::Arith(Arith::Div | Arith::Mod, a, b) => {
-                let divisor = match code.nodes.get(*b as usize) {
-                    Some(Node::Const(value)) => value.as_int(),
-                    _ => None,
-                };
-                (sure(*a) == Some(Sure::Int) && divisor.is_some_and(|d| d > 0)).then_some(Sure::Int)
+            // Java's integers can overflow.
+            Node::Arith(..) if self.heap.int_mode() == crate::int::IntMode::Tlc => None,
+            Node::Arith(op, a, b) => {
+                let (a, b) = ints(*a, *b)?;
+                Range::apply(*op, a, b).map(Sure::Int)
             }
             _ => None,
         }

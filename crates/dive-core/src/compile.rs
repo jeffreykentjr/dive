@@ -44,7 +44,7 @@ use crate::node::Kind;
 use crate::opts::Opts;
 use crate::plan::{
     Action, Arith, Bind, Check, Cmp, Code, CompileStats, Conjunct, Fun, G, GNode, LibArg, MemoSite,
-    Node, P, Plan, Quant, SetOp, StdFn, Update,
+    Node, P, Plan, Quant, Reads, SetOp, StdFn, Update,
 };
 use crate::store::Store;
 
@@ -3230,6 +3230,27 @@ impl Compiler<'_> {
         Some(site)
     }
 
+    /// Notes what the filter, set image or set operation `n` reads, so that a
+    /// membership test can use its last value ([`Code::reads`]). The operand
+    /// of a caller, a function still being compiled and an `ENABLED` query
+    /// read what is not listed in `info`.
+    fn note_reads(&mut self, id: P, n: &Node, info: &Info) {
+        if !matches!(n, Node::Filter { .. } | Node::Map { .. } | Node::SetBin(..))
+            || info.effect
+            || info.nested_query
+            || info.vars == u64::MAX
+        {
+            return;
+        }
+        let vars = |mask: u64| (0..64u16).filter(|&v| mask & (1 << v) != 0).collect();
+        let reads = Reads {
+            vars: vars(info.vars),
+            primed: vars(info.primed),
+            slots: info.free.clone().into(),
+        };
+        self.code.reads.insert(id, Arc::new(reads));
+    }
+
     fn push(&mut self, n: Node) -> Result<P, Error> {
         if self.code.nodes.len() >= MAX_NODES {
             return Err(Error::unsupported(
@@ -3315,6 +3336,7 @@ impl Compiler<'_> {
         {
             self.code.lazy_filters.insert(id);
         }
+        self.note_reads(id, &n, &info);
         self.code.nodes.push(n);
         let closed = info.vars == 0
             && info.primed == 0

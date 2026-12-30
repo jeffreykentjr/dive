@@ -154,3 +154,148 @@ fn an_error_in_a_kept_filter_stops_the_run() -> TestResult {
     }
     Ok(())
 }
+
+/// A filter or a set image written in the test itself is listed again only
+/// when something that it reads has changed (#2904).
+#[test]
+fn a_filter_written_in_the_test_is_listed_once() -> TestResult {
+    let all = |good: &str| format!(r"\A n \in 1..60 : n \in {good} <=> n % (x + 2) # 0");
+    let image = r"{IF Div(k, x) THEN k ELSE 0 : k \in 1..60}";
+    for (name, inv) in [
+        ("inline", all(&format!(r"Nat \ {BAD}"))),
+        ("inline-image", all(&format!(r"Nat \ {image}"))),
+        ("inline-union", all(&format!(r"Nat \ ({{0}} \cup {BAD})"))),
+        (
+            "inline-domain",
+            all(&format!(r"{{m \in Nat \ {BAD} : m >= 0}}")),
+        ),
+        (
+            "inline-bound",
+            r"\A m \in x..x : \A n \in 1..60 :
+                n \in Nat \ {k \in 1..60 : Div(k, m)} <=> n % (m + 2) # 0"
+                .to_owned(),
+        ),
+    ] {
+        for compat in ["dive", "tlc"] {
+            let (code, forced) = check(name, "", "TRUE", &inv, compat)?;
+            assert_eq!(code, Some(0), "{name}, {compat}");
+            // Listed twice for each of the 5 states: the first value is freed
+            // with its test. 18,000 when each test lists the filter.
+            assert!(
+                (300..1500).contains(&forced),
+                "{name}, {compat}: {forced} values"
+            );
+            let (code, _) = check(name, "", "TRUE", &format!("~({inv})"), compat)?;
+            assert_eq!(code, Some(12), "{name}, {compat}");
+        }
+    }
+    Ok(())
+}
+
+/// The kept value is that of the bound values, the state and the successor
+/// that the test reads.
+#[test]
+fn a_filter_written_in_the_test_follows_what_it_reads() -> TestResult {
+    let test =
+        |m: &str| format!(r"n \in Nat \ {{k \in 1..12 : Div(k, {m})}} <=> n % ({m} + 2) # 0");
+    let (m, both) = (test("m"), test("(m + x)"));
+    for (name, text) in [
+        (
+            "in-outer",
+            format!(r"\A m \in 0..3 : \A n \in 1..12 : {both}"),
+        ),
+        (
+            "in-inner",
+            format!(r"\A n \in 1..12 : \A m \in 0..3 : {both}"),
+        ),
+        (
+            "in-values",
+            r"\A s \in SUBSET (1..4), n \in 1..4 :
+                n \in Nat \ {k \in 1..4 : LET r == k IN r \in s /\ r > 0} <=> n \notin s"
+                .to_owned(),
+        ),
+        (
+            "in-tuples",
+            r"\A p \in {<<i, {i, j}>> : i, j \in 1..4}, n \in 1..4 :
+                n \in Nat \ {k \in 1..4 : LET r == k IN r \in p[2] /\ r > 0} <=> n \notin p[2]"
+                .to_owned(),
+        ),
+        (
+            "in-query",
+            format!(r"\A m \in 0..2 : ENABLED (x' = m /\ \A n \in 1..12 : {both})"),
+        ),
+        (
+            "in-successor",
+            r"\A m \in 0..2 : ENABLED (x' = m /\ \A n \in 1..12 :
+                n \in Nat \ {k \in 1..12 : Div(k, x')} <=> n % (m + 2) # 0)"
+                .to_owned(),
+        ),
+        (
+            "in-calls",
+            format!(r"LET F[m \in 0..3] == (\A n \in 1..12 : {m}) /\ (m = 0 \/ F[m - 1]) IN F[3]"),
+        ),
+    ] {
+        let whole = format!(r"x >= 0 /\ {text}");
+        for (init, inv, exit) in [
+            ("TRUE", whole.clone(), 0),
+            ("TRUE", format!("~({whole})"), 12),
+            (whole.as_str(), "x < 4".to_owned(), 12),
+        ] {
+            let init = format!("({init})");
+            for compat in ["dive", "tlc"] {
+                let (code, _) = check(name, "", &init, &inv, compat)?;
+                assert_eq!(code, Some(exit), "{name}, {compat}: {init} {inv}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// An element that is not asked about still stops the run, at the first test
+/// and at a later one.
+#[test]
+fn an_error_in_a_filter_written_in_the_test_stops_the_run() -> TestResult {
+    for inv in [
+        r"\A n \in 10..12 : n \in Nat \ {k \in 1..9 : k # 5 \/ 1 \div x = 1}",
+        r"\A n \in 10..12 : n \in Nat \ {k \in 1..9 : k # 5 \/ 1 \div (12 - n) = 1}",
+    ] {
+        for compat in ["dive", "tlc"] {
+            let (code, _) = check("inline-error", "", "TRUE", inv, compat)?;
+            assert_eq!(code, Some(75), "{compat}: {inv}");
+        }
+    }
+    Ok(())
+}
+
+/// A condition on integers that cannot fail needs no listing in the default
+/// profile, whatever the bound value and the state are. One that may divide by
+/// zero is evaluated on every element.
+#[test]
+fn a_condition_that_cannot_fail_is_not_evaluated_on_every_element() -> TestResult {
+    for (inv, exit) in [
+        (
+            r"\A n \in 1..9 : n \in Nat \ {k \in 1..2000000000 : k % (x + 2) = 0} <=> n % (x + 2) # 0",
+            0,
+        ),
+        (
+            r"\A n \in 1..9 : n \in Nat \ {k \in 1..2000000000 : 24 % k = 0} <=> 24 % n # 0",
+            0,
+        ),
+        (
+            r"\A n \in 1..9, m \in 1..9 : n \in Nat \ {k \in 1..2000000000 : (k + x) % (m * m) = 0} <=> (n + x) % (m * m) # 0",
+            0,
+        ),
+        (
+            r"\A n \in 1..9, m \in 1..9 : n \in Nat \ {k \in 1..20 : (k + x) % (m * m) = 0} <=> (n + x) % m # 0",
+            12,
+        ),
+        (r"5 \in Nat \ {k \in 1..9 : 7 % (k - x) = 9}", 76),
+        (r"5 \in Nat \ {k \in 1..9 : 7 \div (x - k) = 9}", 76),
+        (r"5 \in Nat \ {k \in -3..9 : 7 % (k * k) = 9}", 76),
+    ] {
+        let inv = format!("x = 0 \\/ ({inv})");
+        let (code, _) = check("certain", "", "TRUE", &inv, "dive")?;
+        assert_eq!(code, Some(exit), "{inv}");
+    }
+    Ok(())
+}
