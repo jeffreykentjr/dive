@@ -162,6 +162,59 @@ fn the_condition_of_a_listed_filter_is_evaluated() -> TestResult {
     Ok(())
 }
 
+/// TLA+ leaves `1 = "a"` open, and it decides whether `Head(<<>>)` is
+/// evaluated. TLC stops at the comparison.
+#[test]
+fn a_part_that_fails_under_one_reading_stops_the_run() -> TestResult {
+    for (name, set, exit) in [
+        ("if", r#"{IF 1 = "a" THEN 1 ELSE Head(<<>>)}"#, 3),
+        (
+            "if-else",
+            r#"{IF 1 = "a" THEN Head(<<>>) ELSE 1 = "b"}"#,
+            75,
+        ),
+        (
+            "if-tuple",
+            r#"{IF 1 = "a" THEN <<1>> ELSE <<Head(<<>>)>>}"#,
+            75,
+        ),
+        (
+            "nested",
+            r#"{IF 1 = "a" THEN 1 ELSE (IF 1 = "b" THEN 2 ELSE Head(<<>>))}"#,
+            75,
+        ),
+        ("case", r#"{CASE 1 = "a" -> 1 [] OTHER -> Head(<<>>)}"#, 3),
+        (
+            "case-guard",
+            r#"{CASE 1 = "a" -> 1 [] Head(<<>>) -> 2 [] OTHER -> 3}"#,
+            3,
+        ),
+        (
+            "choose",
+            r#"{CHOOSE k \in {1, 2} : IF k = 1 THEN 1 = "a" ELSE Head(<<>>)}"#,
+            3,
+        ),
+        (
+            "filter",
+            r#"{k \in {1, 2} : IF 1 = "a" THEN TRUE ELSE Head(<<>>)}"#,
+            3,
+        ),
+    ] {
+        for inv in [
+            format!(r"{{3}} \in ({S} \ {set})"),
+            format!(r"{{3}} \notin ({S} \ {set})"),
+        ] {
+            let found = check(&format!("{name}-reading"), "TRUE", &inv)?;
+            assert_eq!(found, Some(exit), "{inv}");
+        }
+    }
+    // Every reading gives 1.
+    let agreed = r#"{IF 1 = "a" THEN (IF 1 # "a" THEN Head(<<>>) ELSE 1) ELSE 1}"#;
+    let inv = format!(r"{{3}} \notin ({S} \ {agreed})");
+    assert_eq!(check("agreed-reading", "TRUE", &inv)?, Some(0), "{inv}");
+    Ok(())
+}
+
 #[test]
 fn a_condition_that_nothing_evaluates_changes_no_answer() -> TestResult {
     for (name, inv) in [
