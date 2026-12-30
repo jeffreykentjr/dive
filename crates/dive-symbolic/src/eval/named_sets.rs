@@ -2,12 +2,13 @@
 //! built from others: `Msgs == Seq(Msg)` then `q \in Msgs`, the same with
 //! `LET`, `Seq(S) \cup T` and `[a : Seq(S)]`.
 
-use dive_ir::{Expr, ExprId, Field, OpRef};
+use dive_ir::{DefScope, Expr, ExprId, Field, OpRef};
 
 use crate::bdd::Bdd;
 use crate::error::Error;
 use crate::eval;
-use crate::model::{Assigned, Cx, Env};
+use crate::eval::comprehension::let_scope;
+use crate::model::{Assigned, Cx, Env, Lazy};
 use crate::ops;
 use crate::pyrepr::Key;
 use crate::value::Value;
@@ -17,8 +18,8 @@ use crate::value::Value;
 const NOT_A_RECORD: &str = "record set membership of a value that is not a record";
 
 /// The body and frame a name stands for, when membership in it is read
-/// point by point: a definition, an operator application or a `LET` value
-/// read where it is used.
+/// point by point: a definition, an operator application, a `LET` value
+/// read where it is used or the body of a `LET`.
 ///
 /// # Errors
 ///
@@ -42,6 +43,8 @@ pub fn follow(
             .frame(local.up)
             .and_then(|frame| frame.lazy(local.slot))
             .map(|lazy| (lazy.body, lazy.env.clone()))),
+        // `Entry == LET Plain == [a : Nat] IN Plain \cup [b : {1}]`.
+        Expr::Let { defs, body } => Ok(Some((*body, let_scope(cx, defs, env, assigned)?))),
         _ => Ok(None),
     }
 }
@@ -73,6 +76,22 @@ pub fn named_by_member(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bo
             Some(lazy) => eval::core::by_member(cx, lazy.body, Some(&lazy.env)),
             None => Ok(false),
         },
+        Expr::Let { defs, body } => {
+            // Only names are looked up here, so nothing is evaluated.
+            let mut scope = env.cloned().unwrap_or_default();
+            for &def in &**defs {
+                let definition = cx.ir.def(def);
+                if let DefScope::LetValue { slot, .. } = definition.scope
+                    && definition.params.is_empty()
+                    && !definition.recursive
+                {
+                    let lazy = Lazy::new(definition.body, scope.clone());
+                    scope.locals.remove(&slot);
+                    scope.bind_lazy(slot, lazy);
+                }
+            }
+            eval::core::by_member(cx, *body, Some(&scope))
+        }
         _ => Ok(false),
     }
 }

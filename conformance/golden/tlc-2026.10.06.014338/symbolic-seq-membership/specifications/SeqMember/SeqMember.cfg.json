@@ -77,7 +77,7 @@
         "version_line": "openjdk version \"17.0.20.1\" 2026-08-18"
       }
     },
-    "corpus_commit": "sha256:9b8715c562b8db366c8420a74afee60524d10eca2e8189e6e1d6a154546c7da9",
+    "corpus_commit": "sha256:b8cb1a0d1091770f8c91c47ee0743b54762a3d064516d4aff99c9ceefa653a5b",
     "command": [
       "$DIVE_CACHE_DIR/jre/0b2b640e3046b64c8ec504de0ab9d91bb5610182bda21fad454681ce54d45a62/jdk-17.0.20.1+1-jre/bin/java",
       "-XX:+UseParallelGC",
@@ -108,9 +108,9 @@
       "$TMP/states"
     ],
     "timeout_seconds": 300,
-    "reason": "add named, union and record set memberships",
+    "reason": "add memberships in sets named with LET",
     "generator": "dive-conformance 0.3.0",
-    "generated_at": "2026-12-23T20:28:25Z",
-    "elapsed_ms": 423
+    "generated_at": "2026-12-30T14:07:17Z",
+    "elapsed_ms": 450
   }
 }

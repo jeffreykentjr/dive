@@ -477,6 +477,7 @@ folded in ascending order; where its members are not integers, only `+`, `*`,
 `\cup` or `\cap` applied to the accumulator is folded, and another operator is
 refused by name. `IsInjective` is read of a function and of a sequence.
 Membership in `Seq(S)` is decided element by element.
+The set can be named, also by a `LET` inside a definition.
 Other uses of `Seq(S)` are refused by name.
 
 The `TLC` operators `:>` and `@@` support integer keys that change

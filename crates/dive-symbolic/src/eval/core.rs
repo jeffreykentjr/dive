@@ -2863,6 +2863,7 @@ fn pointwise_set(cx: &Cx<'_>, set: ExprId, env: Option<&Env>) -> Result<bool, Er
         }
         Expr::Def(_)
         | Expr::Local(_)
+        | Expr::Let { .. }
         | Expr::Apply {
             callee: OpRef::Def(_),
             ..
