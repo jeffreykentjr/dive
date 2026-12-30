@@ -155,6 +155,20 @@ pub(crate) fn class(heap: &Heap, h: Handle) -> Class {
     }
 }
 
+/// The lowest and the highest class among the sorted `elems`, which hold no
+/// model value; `None` when there are none. The order keeps each class
+/// together, except that `<<>>` stands where `""` does ([`Heap::cmp`]): it is
+/// the first element, or directly after `""`.
+fn end_classes(heap: &Heap, elems: &[Handle]) -> Option<(Class, Class)> {
+    let (&first, &last) = (elems.first()?, elems.last()?);
+    let second = elems.get(1).map(|&e| class(heap, e));
+    Some(match (class(heap, first), second) {
+        (Class::Fcn, Some(next)) => (next, Class::Fcn),
+        (Class::Str, Some(Class::Fcn)) => (Class::Str, Class::Fcn),
+        (lowest, _) => (lowest, class(heap, last)),
+    })
+}
+
 fn mismatch(a: Class, b: Class) -> Error {
     // `Assert.fail(EC.GENERAL)` in the values' `equals`/`compareTo`.
     Error::eval_class(
@@ -251,7 +265,7 @@ pub(crate) fn equals(heap: &Heap, a: Handle, b: Handle) -> Result<bool, Error> {
 /// TLC's error if it would have compared `x` with a scalar of another class.
 ///
 /// Elements are sorted by class (booleans, integers, strings, then
-/// compounds), so the first and last elements decide.
+/// compounds), so the lowest and highest class decide ([`end_classes`]).
 pub(crate) fn miss(heap: &Heap, x: Handle, elems: &[Handle]) -> Result<(), Error> {
     if !heap.store().semantics().tlc_comparisons {
         if member3(heap, x, elems)? {
@@ -548,9 +562,9 @@ fn scalar_miss(heap: &Heap, x: Handle, elems: &[Handle]) -> Option<bool> {
     if !cx.is_scalar() {
         return None;
     }
-    match (rest.first(), rest.last()) {
-        (None, _) | (_, None) => Some(false),
-        (Some(&f), Some(&l)) => (class(heap, f) == cx && class(heap, l) == cx).then_some(false),
+    match end_classes(heap, rest) {
+        None => Some(false),
+        Some(ends) => (ends == (cx, cx)).then_some(false),
     }
 }
 
@@ -600,14 +614,10 @@ pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<Option<Vec
     if !typed {
         // Untyped model values differ from everything; one scalar kind
         // settles every pair by value.
-        match (rest.first(), rest.last()) {
-            (None, _) | (_, None) => return Ok(None),
-            (Some(&f), Some(&l)) => {
-                let cf = class(heap, f);
-                if cf.is_scalar() && class(heap, l) == cf {
-                    return Ok(None);
-                }
-            }
+        match end_classes(heap, rest) {
+            None => return Ok(None),
+            Some((first, last)) if first.is_scalar() && first == last => return Ok(None),
+            Some(_) => {}
         }
         // Elements whose comparison shapes unify are compared within one
         // kind at every position, so no pair is open.
@@ -801,11 +811,10 @@ fn miss_scalars(heap: &Heap, x: Handle, elems: &[Handle]) -> Result<(), Error> {
             "a membership test in a set holding a typed model value (C1, D3)",
         ));
     }
-    let (Some(&first), Some(&last)) = (elems.first(), elems.last()) else {
+    let Some((cf, cl)) = end_classes(heap, elems) else {
         return Ok(());
     };
     let cx = class(heap, x);
-    let (cf, cl) = (class(heap, first), class(heap, last));
     let clash = if cx.is_scalar() {
         if cf == cx {
             (cl != cx).then_some(cl)
@@ -861,7 +870,7 @@ pub(crate) fn check_set(heap: &Heap, elems: &[Handle]) -> Result<(), Error> {
     if tlc {
         guard_set(heap, elems)?;
     }
-    let (cf, cl) = (class(heap, first), class(heap, last));
+    let (cf, cl) = end_classes(heap, elems).unwrap_or((Class::Set, Class::Set));
     let refuse = |a: Class, b: Class| {
         Err(Error::unsupported(format!(
             "a set mixing {} and {}: whether and how TLC fails on it depends on when it normalizes the set (C1, C2)",

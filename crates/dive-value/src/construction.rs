@@ -278,9 +278,26 @@ fn ordered_pairs<'a>(f: &'a Fcn, ctx: Ctx, poll: &mut Poll<'_>) -> Result<Pairs<
     Ok(Pairs::Sorted(out))
 }
 
+/// The order [`crate::order::total_cmp`] gives, of closed values.
 fn total(a: &Value, b: &Value, ctx: Ctx, poll: &mut Poll<'_>) -> Result<Ordering> {
+    let mut tie = Ordering::Equal;
+    Ok(total_into(a, b, ctx, poll, &mut tie)?.then(tie))
+}
+
+/// [`total`] with the two forms of the empty sequence equal
+/// ([`crate::order::empty_cmp`]).
+fn total_into(
+    a: &Value,
+    b: &Value,
+    ctx: Ctx,
+    poll: &mut Poll<'_>,
+    tie: &mut Ordering,
+) -> Result<Ordering> {
     checkpoint(poll)?;
     if let Some(comparison) = crate::order::scalar_cmp(a, b, ctx.order) {
+        return Ok(comparison);
+    }
+    if let Some(comparison) = crate::order::empty_cmp(a, b, ctx.order, tie) {
         return Ok(comparison);
     }
     let kinds = crate::order::rank(a).cmp(&crate::order::rank(b));
@@ -298,7 +315,7 @@ fn total(a: &Value, b: &Value, ctx: Ctx, poll: &mut Poll<'_>) -> Result<Ordering
                 return Ok(s.len().cmp(&t.len()));
             }
             for (a, b) in s.iter().zip(t.iter()) {
-                let comparison = total(a, b, ctx, poll)?;
+                let comparison = total_into(a, b, ctx, poll, tie)?;
                 if comparison != Ordering::Equal {
                     return Ok(comparison);
                 }
@@ -314,7 +331,7 @@ fn total(a: &Value, b: &Value, ctx: Ctx, poll: &mut Poll<'_>) -> Result<Ordering
                 for (x, y) in xs.iter().zip(ys.iter()) {
                     let comparison = match crate::order::scalar_cmp(x, y, ctx.order) {
                         Some(comparison) => comparison,
-                        None => total(x, y, ctx, poll)?,
+                        None => total_into(x, y, ctx, poll, tie)?,
                     };
                     if comparison != Ordering::Equal {
                         return Ok(comparison);
@@ -324,13 +341,13 @@ fn total(a: &Value, b: &Value, ctx: Ctx, poll: &mut Poll<'_>) -> Result<Ordering
             }
             let (first, second) = (ordered_pairs(f, ctx, poll)?, ordered_pairs(g, ctx, poll)?);
             for at in 0..f.len() {
-                let comparison = total(&first.key(at), &second.key(at), ctx, poll)?;
+                let comparison = total_into(&first.key(at), &second.key(at), ctx, poll, tie)?;
                 if comparison != Ordering::Equal {
                     return Ok(comparison);
                 }
             }
             for at in 0..f.len() {
-                let comparison = total(first.value(at), second.value(at), ctx, poll)?;
+                let comparison = total_into(first.value(at), second.value(at), ctx, poll, tie)?;
                 if comparison != Ordering::Equal {
                     return Ok(comparison);
                 }
