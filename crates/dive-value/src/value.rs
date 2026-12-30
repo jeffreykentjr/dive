@@ -225,6 +225,8 @@ pub(crate) struct SetInner {
     pub(crate) tlc_norm: AtomicBool,
     /// The cached FP64 fingerprint of this set alone (see [`crate::fp64::FpCache`]).
     pub(crate) fp: crate::fp64::FpCache,
+    /// What an evaluator found out about the stored elements ([`Set::note`]).
+    pub(crate) note: OnceLock<Box<dyn std::any::Any + Send + Sync>>,
     pub(crate) repr: SetRepr,
 }
 
@@ -353,6 +355,7 @@ impl Set {
             elems: OnceLock::new(),
             tlc_norm: AtomicBool::new(false),
             fp: crate::fp64::FpCache::new(),
+            note: OnceLock::new(),
             repr,
         }))
     }
@@ -369,6 +372,26 @@ impl Set {
         set
     }
 
+    /// What an evaluator noted about this set, when it is a `T`.
+    ///
+    /// ```
+    /// use dive_value::{Ctx, Value};
+    /// let Value::Set(set) = Value::set(vec![Value::Int(1)], Ctx::dive())? else { return Ok(()) };
+    /// assert_eq!(set.note::<u8>(), None);
+    /// set.keep_note(7_u8);
+    /// assert_eq!(set.note::<u8>(), Some(&7));
+    /// # Ok::<(), dive_value::ValueError>(())
+    /// ```
+    #[must_use]
+    pub fn note<T: std::any::Any>(&self) -> Option<&T> {
+        self.0.note.get()?.downcast_ref()
+    }
+
+    /// Keeps `note` with the set, which never changes. The first note stays.
+    pub fn keep_note<T: std::any::Any + Send + Sync>(&self, note: T) {
+        let _ = self.0.note.set(Box::new(note));
+    }
+
     /// Stored explicit elements, without normalization, enumeration or callbacks.
     #[must_use]
     pub fn stored_elements(&self) -> Option<&[Value]> {
@@ -377,6 +400,24 @@ impl Set {
             SetRepr::Raw(e) => Some(e),
             _ => None,
         }
+    }
+
+    /// Whether `x` itself is one of the stored elements of an enumerated set,
+    /// which are sorted. No equality that TLC or TLA+ leaves open is asked.
+    ///
+    /// ```
+    /// use dive_value::{Ctx, Value};
+    /// let Value::Set(set) = Value::set(vec![Value::Int(1)], Ctx::dive())? else { return Ok(()) };
+    /// assert!(set.stores(&Value::Int(1)) && !set.stores(&Value::Int(2)));
+    /// # Ok::<(), dive_value::ValueError>(())
+    /// ```
+    #[must_use]
+    pub fn stores(&self, x: &Value) -> bool {
+        let order = self.0.order;
+        matches!(self.0.repr, SetRepr::Enum)
+            && self
+                .stored_elements()
+                .is_some_and(|elems| elems.binary_search_by(|e| e.cmp_with(x, order)).is_ok())
     }
 
     /// Whether normalized element storage has already been cached.

@@ -19,7 +19,7 @@
 use dive_value::{Set, SetKind, Value, tlc};
 
 use crate::core::Core;
-use crate::eq3::{Kernel, Poll, settle, show};
+use crate::eq3::{Kernel, Poll, Shape, settle, show};
 use crate::error::Result;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -317,59 +317,25 @@ impl dive_value::DeferredSet for Unbuilt {
     }
 }
 
-/// What a value is made of, for values that compare by value alone when they
-/// are made alike.
-#[derive(PartialEq, Eq)]
-enum Make {
-    Scalar(u8),
-    Tuple(Vec<Make>),
-}
+/// The least size of a set whose [`Shape`] is worth keeping with it.
+const SHAPED: usize = 32;
 
-fn make(v: &Value) -> Option<Make> {
-    match class(v) {
-        // A model value has its own rules.
-        Class::Scalar(kind) if !matches!(v, Value::Model(_)) => Some(Make::Scalar(kind)),
-        Class::Fcn => match v {
-            Value::Fcn(f) => Some(Make::Tuple(
-                f.as_tuple()?.iter().map(make).collect::<Option<_>>()?,
-            )),
-            _ => None,
-        },
-        _ => None,
+/// `x \in s` settled by value, without reading all of `s`: for a stored set
+/// whose elements, and `x`, have one shape. `None` for any other operands.
+pub(crate) fn shaped_member(core: &Core, x: &Value, s: &Set) -> Result<Option<bool>> {
+    if s.kind() != SetKind::Enum {
+        return Ok(None);
     }
-}
-
-/// The elements of a set that are all made alike, such as integers or pairs
-/// of integers. Whether a value made as they are is one of them is settled by
-/// value.
-pub(crate) struct Alike<'a> {
-    make: Make,
-    sorted: Vec<&'a Value>,
-}
-
-impl<'a> Alike<'a> {
-    /// `None` when `elems` is empty or not made alike.
-    pub(crate) fn of(elems: &'a [Value]) -> Option<Self> {
-        let first = make(elems.first()?)?;
-        if !elems.iter().all(|e| make(e).as_ref() == Some(&first)) {
-            return None;
-        }
-        let mut sorted: Vec<&Value> = elems.iter().collect();
-        sorted.sort_by(|a, b| a.cmp_with(b, ORDER));
-        Some(Self {
-            make: first,
-            sorted,
-        })
+    let Some(elems) = s.stored_elements().filter(|elems| elems.len() >= SHAPED) else {
+        return Ok(None);
+    };
+    if s.note::<Option<Shape>>().is_none() {
+        #[cfg(test)]
+        tests::READ.with(|read| read.set(read.get() + elems.len()));
+        s.keep_note(crate::eq3::common_shape(elems, &|| core.loop_work())?);
     }
-
-    /// Whether `x` is one of them; `None` when `x` is not made as they are.
-    pub(crate) fn holds(&self, x: &Value) -> Option<bool> {
-        (make(x).as_ref() == Some(&self.make)).then(|| {
-            self.sorted
-                .binary_search_by(|e| e.cmp_with(x, ORDER))
-                .is_ok()
-        })
-    }
+    let shape = s.note::<Option<Shape>>().and_then(Option::as_ref);
+    Ok(shape.filter(|shape| shape.fits(x)).map(|_| s.stores(x)))
 }
 
 const INTEGER: Class = Class::Scalar(1);
@@ -812,6 +778,9 @@ pub(crate) fn member(core: &Core, elem: &Value, set: &Value) -> Result<bool> {
         }
         SetKind::Enum | SetKind::Raw => {
             if let Some(held) = integer_member(elem, s) {
+                return Ok(held);
+            }
+            if let Some(held) = shaped_member(core, elem, s)? {
                 return Ok(held);
             }
             let elem = kernel_operand(core, elem)?;
@@ -1542,6 +1511,87 @@ mod tests {
         pub(super) static READ: Cell<usize> = const { Cell::new(0) };
     }
 
+    /// Values of every kind, with strings beside functions, typed model
+    /// values, and equal values written in two ways.
+    fn values(ctx: dive_value::Ctx) -> dive_value::Result<Vec<Value>> {
+        let names = dive_value::Interner::default();
+        let (one, two) = (Value::Int(1), Value::Int(2));
+        let text = |s: &str| Value::string(&names, s);
+        let (d, typed) = (Value::model(&names, "d"), Value::model(&names, "A_x"));
+        let record = |fields: &[(&str, &Value)]| {
+            let fields = fields.iter().map(|&(k, v)| (names.intern(k), v.clone()));
+            Value::record(fields.collect(), ctx)
+        };
+        let set =
+            |elems: &[&Value]| Value::set_canonical(elems.iter().copied().cloned().collect(), ctx);
+        let tuple = |elems: &[&Value]| Value::tuple(elems.iter().copied().cloned().collect());
+        Ok(vec![
+            Value::TRUE,
+            one.clone(),
+            two.clone(),
+            text(""),
+            text("a"),
+            d.clone(),
+            typed.clone(),
+            tuple(&[]),
+            tuple(&[&one]),
+            tuple(&[&text("a")]),
+            tuple(&[&d]),
+            tuple(&[&one, &two]),
+            tuple(&[&one, &d]),
+            tuple(&[&typed, &two]),
+            record(&[("a", &one)])?,
+            record(&[("a", &text("a"))])?,
+            record(&[("b", &one)])?,
+            record(&[("a", &one), ("b", &d)])?,
+            Value::fcn(vec![(two.clone(), one.clone())], ctx)?,
+            set(&[])?,
+            set(&[&one])?,
+            set(&[&one, &two])?,
+            Value::interval(1.into(), 2.into(), ctx),
+            set(&[&text("a")])?,
+            set(&[&d])?,
+            set(&[&set(&[])?])?,
+            set(&[&tuple(&[&one])])?,
+        ])
+    }
+
+    /// What a shape settles, the comparison kernel settles alike.
+    #[test]
+    fn a_shape_settles_membership_as_the_kernel_does() {
+        let ctx = dive_value::Ctx::dive();
+        let values = values(ctx).expect("values");
+        let (mut held, mut absent) = (0, 0);
+        for a in &values {
+            for b in &values {
+                for c in &values {
+                    let set = Value::set_canonical(vec![a.clone(), b.clone(), c.clone()], ctx);
+                    let Value::Set(set) = set.expect("set") else {
+                        continue;
+                    };
+                    let elems = set.stored_elements().expect("stored");
+                    let shape = crate::eq3::common_shape(elems, &crate::eq3::unpolled);
+                    let Some(shape) = shape.expect("no stop") else {
+                        continue;
+                    };
+                    for x in values.iter().filter(|x| shape.fits(x)) {
+                        if elems.contains(x) {
+                            assert!(set.stores(x), "{x:?} in {elems:?}");
+                            held += 1;
+                        } else {
+                            assert!(!set.stores(x), "{x:?} in {elems:?}");
+                            let form = crate::eq3::Kernel::new(ctx).member(x, elems);
+                            let form = form.expect("decided");
+                            assert!(form == crate::eq3::Form::F, "{x:?} in {elems:?}");
+                            absent += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(held > 1000 && absent > 1000, "{held} held, {absent} absent");
+    }
+
     /// Reading the set for each of its elements would be quadratic.
     #[test]
     fn a_set_used_twice_is_not_read_for_each_element() {
@@ -1550,14 +1600,16 @@ mod tests {
              P == {<<y, \"a\">> : y \\in D}\n\
              I == Cardinality(D \\cap D) + Cardinality(D \\ D)\n\
              J == Cardinality({z \\in 0..1000 : z \\in D})\n\
-             K == Cardinality(P \\cap P) + Cardinality(P \\ P)\n====\n";
+             K == Cardinality(P \\cap P) + Cardinality(P \\ P)\n\
+             R == {[a |-> y, b |-> {y}] : y \\in D}\n\
+             L == Cardinality({z \\in R : z \\in R}) + Cardinality(R \\ R)\n====\n";
         let analysis =
             dive_sema::analyze_source("Twice.tla", source, &dive_sema::Options::default());
         let ir = Arc::new(dive_ir::lower(&analysis).expect("lower"));
         let ev = crate::Evaluator::new(crate::Model::new(ir), crate::Options::dive())
             .expect("evaluator");
         READ.with(|read| read.set(0));
-        for name in ["I", "J", "K"] {
+        for name in ["I", "J", "K", "L"] {
             let def = ev.ir().root_def(name).expect("definition");
             let value = ev.eval_in(def, ev.ir().def(def).body, &crate::St::constant());
             assert_eq!(value.expect(name), Value::Int(1000), "{name}");
