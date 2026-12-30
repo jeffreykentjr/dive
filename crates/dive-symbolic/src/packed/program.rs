@@ -240,8 +240,8 @@ pub struct Program<W = u64> {
     /// fail them.
     pub constraint: Option<(Dag, Edge)>,
     /// The rows that take an assignment outside the layout, as
-    /// [`Program::leaves`] reads them; `None` when no row does.
-    pub escape: Option<(Dag, Edge)>,
+    /// [`Program::leaves`] reads them: those where one of these holds.
+    pub escape: Vec<(Dag, Edge)>,
     /// Enabled `Init` witnesses, before duplicate elimination.
     pub initial_generated: u64,
     /// The initial rows, ascending.
@@ -279,8 +279,8 @@ impl<W: Packed> Program<W> {
     #[must_use]
     pub fn leaves(&self, row: W) -> bool {
         self.escape
-            .as_ref()
-            .is_some_and(|(dag, holds)| dag.holds(*holds, row))
+            .iter()
+            .any(|(dag, holds)| dag.holds(*holds, row))
     }
 
     /// Whether `row` satisfies every `CONSTRAINT`. A search checks the
