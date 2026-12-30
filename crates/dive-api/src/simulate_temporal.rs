@@ -26,7 +26,7 @@
 //! Nothing here reports that a property holds: a trace on which no violation
 //! was found either contributed a fair behavior (`checked`) or did not.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::sync::Arc;
 
@@ -62,6 +62,10 @@ struct Claim {
     property_atoms: Vec<usize>,
     /// `p` in negation-normal form, for finite refutation.
     positive: (Arena, usize),
+    /// The atoms TLC's simulator reads ahead of its search: those under a
+    /// `[]<>` or `<>[]` of `violation`, which include fairness. The flag says
+    /// whether one stands only under `[]<>`.
+    recurring: Vec<(Atom, bool)>,
 }
 
 /// The per-run temporal checker. Shared by every worker; a trace's check
@@ -138,6 +142,7 @@ impl Checker {
             };
             let mut arena = Arena::default();
             let root = arena.nnf(nodes, plan.formula.root(), true);
+            let recurring = arena.recurring(root);
             let violation =
                 Compiled::new(&arena, root).map_err(|detail| refused(&named.name, detail))?;
             if fair.is_none() {
@@ -163,6 +168,7 @@ impl Checker {
                 property: property_formula,
                 property_atoms,
                 positive: (positive, top),
+                recurring,
             });
         }
         let Some(fair) = fair else {
@@ -263,6 +269,7 @@ impl Checker {
             budget,
         };
         match cx.run(actions) {
+            // The word violates the property whatever is left unread.
             Ok(Some(word)) => Ok(Verdict::Violation(word)),
             Ok(None) => {
                 let fair = match cx.search(&self.fair, None, false) {
@@ -275,7 +282,14 @@ impl Checker {
                     }
                     Err(Stop::Failed(outcome)) => return Err(outcome),
                 };
-                let reason = if fair {
+                let read = match cx.read_recurring() {
+                    Ok(()) => true,
+                    Err(Stop::Budget) => false,
+                    Err(Stop::Failed(outcome)) => return Err(outcome),
+                };
+                let reason = if !read {
+                    Some(Unchecked::Budget)
+                } else if fair {
                     None
                 } else if truncated {
                     Some(Unchecked::Truncated)
@@ -434,6 +448,29 @@ impl Arena {
             _ => return None,
         };
         (!self.temporal(inner)).then_some((recur, inner))
+    }
+
+    /// The atoms under the acceptance terms that `root` combines, sorted,
+    /// each with whether all its terms are `[]<>`. A `[]<>` below another
+    /// temporal operator is part of TLC's tableau, which reads its predicates
+    /// only where they are asked for.
+    fn recurring(&self, root: usize) -> Vec<(Atom, bool)> {
+        let mut atoms = BTreeMap::new();
+        // Each node with the kind of the acceptance term it is inside.
+        let mut stack = vec![(root, None)];
+        while let Some((f, term)) = stack.pop() {
+            match (&self.nodes[f], term) {
+                (F::Lit(atom, _), Some(recur)) => {
+                    *atoms.entry(*atom).or_insert(true) &= recur;
+                }
+                (F::And(cs) | F::Or(cs), _) => stack.extend(cs.iter().map(|&c| (c, term))),
+                _ => stack.extend(
+                    self.acceptance_term(f)
+                        .map(|(recur, body)| (body, Some(recur))),
+                ),
+            }
+        }
+        atoms.into_iter().collect()
     }
 }
 
@@ -729,6 +766,39 @@ impl Cx<'_> {
             }
         }
         Ok(None)
+    }
+
+    /// Reads the recurring atoms on the trace's states and steps, as TLC
+    /// does, so that one without a value ends the run also where the search
+    /// did not ask for it. TLC reads a state predicate under `[]<>` only on
+    /// the first state and where a step reaches a new state. The reading may
+    /// spend as much as the search.
+    fn read_recurring(&mut self) -> Result<(), Stop> {
+        self.work = 0;
+        let (checker, graph) = (self.checker, self.graph);
+        let mut leads = vec![false; graph.states.len()];
+        leads[graph.path[0]] = true;
+        let mut reached = leads.clone();
+        for step in graph.path.windows(2) {
+            leads[step[0]] |= !std::mem::replace(&mut reached[step[1]], true);
+        }
+        for (index, claim) in checker.claims.iter().enumerate() {
+            for &(atom, recur) in &claim.recurring {
+                if index > 0 && atom.index < checker.shared_atoms {
+                    continue;
+                }
+                for (node, &leads) in leads.iter().enumerate() {
+                    if atom.kind == AtomKind::Action {
+                        for &edge in &graph.out[node] {
+                            self.atom(Some(index), atom, edge, true)?;
+                        }
+                    } else if leads || !recur {
+                        self.atom(Some(index), atom, self.self_loop(node), true)?;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The owner of `atom` in claim `claim`'s plan (`None`: the fairness

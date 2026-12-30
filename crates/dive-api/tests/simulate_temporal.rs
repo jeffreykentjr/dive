@@ -601,3 +601,149 @@ fn a_drawing_redirect_admits_fairness_over_pure_substitutions() -> Result {
     }
     Ok(())
 }
+
+/// Runs `Spec == Init /\ [][Next]_vars /\ fair` against `Live == property`.
+fn sample(
+    init: &str,
+    next: &str,
+    fair: &str,
+    property: &str,
+    compat_tlc: bool,
+    budget: Option<u64>,
+) -> Result<Value> {
+    let (_scratch, file) = fixture("Cycle", "")?;
+    let file = file.with_file_name("Parts.tla");
+    std::fs::write(
+        &file,
+        format!(
+            "---- MODULE Parts ----\nEXTENDS Integers, Sequences\nVARIABLES q, n\n\
+             Init == {init}\nNext == {next}\n\
+             Spec == Init /\\ [][Next]_<<q, n>>{fair}\nLive == {property}\n====\n"
+        ),
+    )?;
+    std::fs::write(
+        file.with_extension("cfg"),
+        "SPECIFICATION Spec\nPROPERTY Live\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let mut request = SimulateRequest::default();
+    request.file = file;
+    request.compat_tlc = compat_tlc;
+    request.seed = Some(1);
+    request.traces = 3;
+    request.depth = Some(60);
+    request.liveness_budget = budget;
+    run(&request)
+}
+
+/// A formula under `[]<>`, `<>[]`, `WF` or `SF` that has no value on the
+/// trace ends the run, also where the rest decides the property (#2794).
+/// TLC's `-simulate` stops with exit 255 on the first six and accepts the
+/// last two.
+#[test]
+fn a_recurring_formula_without_a_value_refuses() -> Result {
+    for (property, defined) in [
+        ("[]<>(q = <<>>) \\/ []<>(Head(q) = 1)", false),
+        ("[]<>(Head(q) = 1) \\/ []<>(q = <<>>)", false),
+        ("[]<>(q # <<>>) => []<>(Head(q) = 1)", false),
+        ("[]<>(q = <<>>) \\/ <>[][Head(q') = 1]_n", false),
+        ("[]<>(q = <<>>) \\/ []<>(ENABLED (n' = Head(q)))", false),
+        ("[]<>(q = <<>>) \\/ WF_n(n' = Head(q))", false),
+        ("[]<>(q = <<>> \\/ Head(q) = 1)", true),
+        ("[]<>(q = <<>>) \\/ []<>(q # <<>> /\\ Head(q) = 1)", true),
+    ] {
+        for compat_tlc in [false, true] {
+            let (init, next) = ("q = <<>> /\\ n = 0", "q' = q /\\ n' = 1 - n");
+            let report = sample(init, next, "", property, compat_tlc, None)?;
+            if defined {
+                assert_eq!(report["result"], "sampled", "{property}: {report}");
+            } else {
+                assert_eq!(report["result"], "unsupported", "{property}: {report}");
+                let message = report["message"].as_str().unwrap_or_default();
+                assert!(message.contains("Head"), "{property}: {message}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A formula under a plain `<>`, `[]` or `~>` is read only where the search
+/// asks for it, as in TLC, whose `-simulate` gives these results.
+#[test]
+fn a_formula_that_does_not_recur_is_read_where_it_is_asked_for() -> Result {
+    let queue = ("q = <<>> /\\ n = 0", "q' = q /\\ n' = 1 - n");
+    for property in [
+        "(q # <<>>) ~> (Head(q) = 1)",
+        "[]((q # <<>>) => <>(Head(q) = 1))",
+    ] {
+        let report = sample(queue.0, queue.1, "", property, true, None)?;
+        assert_eq!(report["result"], "sampled", "{property}: {report}");
+    }
+    for compat_tlc in [false, true] {
+        let report = sample(
+            "q = <<>> /\\ n = 0",
+            "n < 2 /\\ n' = n + 1 /\\ q' = q",
+            "",
+            "<>(1 \\div (2 - n) = 1)",
+            compat_tlc,
+            None,
+        )?;
+        assert_eq!(report["result"], "violation", "{report}");
+    }
+    Ok(())
+}
+
+/// TLC reads a predicate under a property's `<>[]` on the first state and
+/// where a step reaches a new state, so not on 1, which leads back to 0. The
+/// other forms are read there too. TLC's `-simulate` gives 0 and 255.
+#[test]
+fn a_predicate_that_closes_the_loop_is_read_as_tlc_does() -> Result {
+    for (property, result) in [
+        ("<>[](1 \\div (n - 1) < 7)", "sampled"),
+        ("<>[](1 \\div n < 7)", "unsupported"),
+        ("[]<>(1 \\div (n - 1) < 7)", "unsupported"),
+        ("<>[][1 \\div (n - 1) < 7]_n", "unsupported"),
+    ] {
+        let report = sample(
+            "q = <<>> /\\ n = 0",
+            "n' = 1 - n /\\ q' = q",
+            "",
+            &format!("[]<>(n >= 0) \\/ ({property})"),
+            true,
+            None,
+        )?;
+        assert_eq!(report["result"], result, "{property}: {report}");
+    }
+    Ok(())
+}
+
+/// Reading the recurring formulas stops at the budget and leaves the trace
+/// unchecked. A violation the search found is reported without it.
+#[test]
+fn reading_the_recurring_formulas_keeps_the_budget() -> Result {
+    let model = |property, budget| {
+        sample(
+            "q = <<>> /\\ n = 0",
+            "n' = (n + 1) % 50 /\\ q' = q",
+            " /\\ WF_n(n' = (n + 1) % 50)",
+            property,
+            true,
+            budget,
+        )
+    };
+    // 50 states with an ENABLED each cost 800 units to read.
+    let report = model("<>(n = 99)", Some(600))?;
+    assert_eq!(report["result"], "violation", "{report}");
+    for (budget, unchecked) in [(Some(600), 3), (None, 0)] {
+        let report = model("<>(n = 1)", budget)?;
+        assert_eq!(report["result"], "sampled", "{report}");
+        let property = &report["statistics"]["properties"][0];
+        assert_eq!(
+            property["unchecked_reasons"]["budget"]
+                .as_u64()
+                .unwrap_or(0),
+            unchecked,
+            "{report}"
+        );
+    }
+    Ok(())
+}
