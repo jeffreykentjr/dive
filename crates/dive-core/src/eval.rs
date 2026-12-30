@@ -2254,14 +2254,19 @@ impl Machine {
 
     /// Evaluates a memo site's body through its table.
     fn memo_eval(&mut self, code: &Code, site: u32, body: P) -> Result<Handle, Error> {
+        let Some(s) = code.sites.get(site as usize) else {
+            return self.eval(code, body);
+        };
+        // A site that is off or bypassed evaluates its body at each use, and
+        // a chain of such values multiplies the uses: the limits still hold.
+        if s.candidate {
+            self.charge(1)?;
+        }
         // Step sites intern primed keys even when opts.memo is false. Candidate
         // spill owns transient values instead, so bypass before any promotion.
         if self.heap.speculative {
             return self.eval(code, body);
         }
-        let Some(s) = code.sites.get(site as usize) else {
-            return self.eval(code, body);
-        };
         if !(self.opts.memo || s.step) || !self.memo.active(site) {
             return self.eval(code, body);
         }
@@ -2310,8 +2315,16 @@ impl Machine {
             n += 1;
         }
         for &sl in &s.slots {
-            let h = self.slot(sl);
+            let mut h = self.slot(sl);
+            if s.candidate && h.is_transient() {
+                // A bound value computed for this state, as in
+                // `\E m \in {<<y, 1>>} : ..`, is keyed as a primed one is.
+                h = self.heap.intern_exact(h).unwrap_or(h);
+            }
             if h.is_transient() || h.is_empty() || n >= MAX_KEY {
+                if s.candidate {
+                    self.charge_kept(site, added);
+                }
                 self.memo.bypass(site);
                 return self.eval(code, body);
             }
