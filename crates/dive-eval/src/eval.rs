@@ -3033,12 +3033,14 @@ impl Core {
         } else {
             self.bind_one(&mut env, &f.slots, false, elem, f.node)?;
         }
-        match self.eval(&mut env, &f.st, f.pred)? {
-            Ev::V(Value::Bool(b)) => Ok(b),
-            _ => Err(EvalError::general(format!(
+        match self.eval(&mut env, &f.st, f.pred) {
+            Ok(Ev::V(Value::Bool(b))) => Ok(b),
+            Ok(_) => Err(EvalError::general(format!(
                 "The evaluation of predicate {} yielded non-Boolean value.",
                 self.loc(f.pred)
             ))),
+            Err(e) if e.is_eval() && e.is_eval_exception() => Err(e.in_membership()),
+            Err(e) => Err(e),
         }
     }
 
