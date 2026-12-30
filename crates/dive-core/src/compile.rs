@@ -384,6 +384,9 @@ enum Sb {
         /// The body, once found to read the successor being built
         /// (`Compiler::let_by_name`).
         by_name: Option<P>,
+        /// The same for the uses in an initial predicate outside an `ENABLED`
+        /// query, which reads the state being built differently.
+        initial: Option<P>,
         owner: usize,
         origin: ThunkOrigin,
     },
@@ -1119,6 +1122,7 @@ fn compile_once(
         lazies: Vec::new(),
         compositions: Vec::new(),
         def_slots: std::collections::HashSet::new(),
+        query_lets: HashMap::new(),
         lifts: Vec::new(),
         substs: Vec::new(),
         contexts: contexts::Contexts::default(),
@@ -1415,6 +1419,10 @@ struct Compiler<'a> {
     compositions: Vec<(u32, composition::Site)>,
     /// The thunk slots of `def_cache`.
     def_slots: std::collections::HashSet<u32>,
+    /// The thunks of the `LET` values that the `ENABLED` query being compiled
+    /// in an initial predicate evaluates for itself, by frame, environment and
+    /// slot ([`Compiler::let_value`]).
+    query_lets: HashMap<(u32, usize, usize), (u32, P)>,
     /// The nested functions being compiled, innermost last.
     lifts: Vec<Lift>,
     /// The active `INSTANCE` substitutions, innermost last.
@@ -3593,6 +3601,7 @@ impl Compiler<'_> {
         let decides = self.m.heap.store().semantics().free_primes;
         let held = std::mem::replace(&mut self.held, decides);
         let cache = std::mem::take(&mut self.def_cache);
+        let lets = std::mem::take(&mut self.query_lets);
         let outer = self.init_query;
         if init {
             self.init_query = Some((self.frame, self.reset_stack.len()));
@@ -3616,6 +3625,7 @@ impl Compiler<'_> {
         self.step = step;
         self.held = held;
         self.def_cache = cache;
+        self.query_lets = lets;
         self.init_query = outer;
         let g = g?;
         let mut free = Vec::new();
@@ -3934,6 +3944,7 @@ impl Compiler<'_> {
                     env,
                     thunk: None,
                     by_name: None,
+                    initial: None,
                     owner,
                     origin,
                 };
@@ -5163,6 +5174,7 @@ impl Compiler<'_> {
                     env: target,
                     thunk: None,
                     by_name: None,
+                    initial: None,
                     owner,
                     origin,
                 };
@@ -5270,6 +5282,7 @@ impl Compiler<'_> {
             env: lenv,
             thunk,
             by_name,
+            initial,
             owner,
             origin,
         } = sb
@@ -5283,20 +5296,35 @@ impl Compiler<'_> {
         // A step predicate reads a finished pair; anything else
         // may still be building the successor.
         let fixed = |c: &Self, body: P| c.step || c.info[body as usize].primed == 0;
+        let own = (self.frame, fe, at);
         let (slot, body) = if let Some(t) = thunk.filter(|t| fixed(self, t.1)) {
             t
+        } else if let Some(&t) = self.query_lets.get(&own) {
+            t
         } else {
-            if let Some(body) = by_name.filter(|_| !self.step && !self.init_mode) {
+            let compiled = if self.init_mode { initial } else { by_name };
+            if let Some(body) = compiled.filter(|_| !self.step) {
                 return self.let_by_name(def, body, false);
             }
             let body = self.p(d.body, lenv, Mode::Plain)?;
             if !fixed(self, body) {
                 let body = self.let_by_name(def, body, true)?;
-                if !self.init_mode
-                    && !self.queried(owner)
-                    && let Some(Sb::LetVal { by_name, .. }) = self.envs[fe].slots.get_mut(at)
+                let init = self.init_mode;
+                let shared = if init {
+                    // Without a memo site each use would evaluate the body
+                    // again: a chain of such values is compiled at each use
+                    // and refused by its size, not evaluated without end.
+                    !self.info[body as usize].effect
+                        && (self.is_trivial(body) || self.assembles(body))
+                } else {
+                    !self.queried(owner)
+                };
+                if shared
+                    && let Some(Sb::LetVal {
+                        by_name, initial, ..
+                    }) = self.envs[fe].slots.get_mut(at)
                 {
-                    *by_name = Some(body);
+                    *(if init { initial } else { by_name }) = Some(body);
                 }
                 return Ok(body);
             }
@@ -5306,10 +5334,12 @@ impl Compiler<'_> {
             // it read the state being built differently, and the scope meets
             // several such states: a value that depends on the state is the
             // query's own (`Self::enabled` resets it).
-            let own = self.info[body as usize].vars != 0 && self.queried(owner);
+            let queried = self.info[body as usize].vars != 0 && self.queried(owner);
             let mut kept = Vec::new();
             let body = self.keep_filters(body, &mut kept)?;
-            if !own {
+            if queried {
+                self.query_lets.insert(own, (slot, body));
+            } else {
                 if let Some(Sb::LetVal { thunk, .. }) = self.envs[fe].slots.get_mut(at) {
                     *thunk = Some((slot, body));
                 }
@@ -5342,10 +5372,14 @@ impl Compiler<'_> {
             return Ok(body);
         }
         self.stats.by_name += 1;
-        if self.init_mode {
-            return Ok(body);
-        }
-        self.primed_site(def, Mode::Plain, body)
+        // An initial predicate can bind values around the `LET`, as in
+        // `\E m \in S : LET v == x + m IN ..`: they are part of the key.
+        let slots = if self.init_mode {
+            self.info[body as usize].free.clone()
+        } else {
+            Vec::new()
+        };
+        self.primed_site(def, Mode::Plain, body, slots)
     }
 
     /// Whether the definition `d`, compiled now, can evaluate `ENABLED`
@@ -6300,7 +6334,7 @@ impl Compiler<'_> {
             return self.push(Node::Lazy { slot, body });
         }
         if def.scope == DefScope::TopLevel && !self.init_mode {
-            return self.primed_site(d, mode, body);
+            return self.primed_site(d, mode, body, Vec::new());
         }
         Ok(body)
     }
@@ -6311,13 +6345,13 @@ impl Compiler<'_> {
     /// (`Opts::primed_memo`).
     ///
     /// The body is pure (no effect), makes no call and reads no bound
-    /// variable, so its value is a function of the key alone. At run time
+    /// variable outside `slots`, so its value is a function of the key alone. At run time
     /// the site is used only once every primed variable of its key is
     /// assigned (`Machine::memo_eval` bypasses an unassigned one, and the
     /// body then raises the error it raises), so a body that does not read
     /// the variable an enumeration `x' \in S` assigns is evaluated once
     /// per distinct key, not once per candidate. Errors are never cached.
-    fn primed_site(&mut self, d: DefId, mode: Mode, body: P) -> Result<P, Error> {
+    fn primed_site(&mut self, d: DefId, mode: Mode, body: P, slots: Vec<u32>) -> Result<P, Error> {
         if !self.opts.primed_memo
             || self.assembles(body)
             || self.is_trivial(body)
@@ -6326,15 +6360,25 @@ impl Compiler<'_> {
             return Ok(body);
         }
         let def_name = &self.ir.def(d).name;
-        self.primed_value_site(body, || format!("{def_name} ({mode:?}, action)"))
+        self.primed_value_site(body, slots, || format!("{def_name} ({mode:?}, action)"))
     }
 
     /// A computed generator assignment demands the complete component value.
     /// It can memoize a function constructor even where applying the same
-    /// syntax as an operator would have demanded only one cell.
-    fn primed_value_site(&mut self, body: P, name: impl FnOnce() -> String) -> Result<P, Error> {
+    /// syntax as an operator would have demanded only one cell. `slots` are
+    /// the free slots the key holds; a body that reads another has no site.
+    fn primed_value_site(
+        &mut self,
+        body: P,
+        slots: Vec<u32>,
+        name: impl FnOnce() -> String,
+    ) -> Result<P, Error> {
         let info = &self.info[body as usize];
-        if info.primed == 0 || !info.free.is_empty() || info.effect || info.calls {
+        if info.primed == 0
+            || info.free.iter().any(|slot| !slots.contains(slot))
+            || info.effect
+            || info.calls
+        {
             return Ok(body);
         }
         let bits = |m: u64| -> Vec<u16> {
@@ -6342,7 +6386,7 @@ impl Compiler<'_> {
             (0..64u16).filter(|&v| m & (1u64 << v) != 0).collect()
         };
         let (vars, primed) = (bits(info.vars), bits(info.primed));
-        if vars.len() + primed.len() > MAX_KEY {
+        if vars.len() + primed.len() + slots.len() > MAX_KEY {
             return Ok(body);
         }
         let name = name();
@@ -6352,7 +6396,7 @@ impl Compiler<'_> {
             row_input: false,
             name: name.clone(),
             vars: vars.into(),
-            slots: Box::new([]),
+            slots: slots.into(),
             primed: primed.into(),
             step: true,
             candidate: true,
@@ -8094,7 +8138,9 @@ impl Compiler<'_> {
                         && !self.info[rhs as usize].nested_query
                         && !matches!(self.code.nodes[rhs as usize], Node::Memo { .. })
                     {
-                        self.primed_value_site(rhs, || format!("successor component {var}"))?
+                        self.primed_value_site(rhs, Vec::new(), || {
+                            format!("successor component {var}")
+                        })?
                     } else {
                         rhs
                     };

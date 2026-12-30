@@ -98,7 +98,9 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use dive_ir::actions::{ActionName, ActionTree, Split, label};
-use dive_ir::{Arg, BuiltinOp, DefId, DefScope, Expr, ExprId, JunctionKind, OpRef, QuantKind};
+use dive_ir::{
+    Arg, BuiltinOp, DefId, DefScope, Effects, Expr, ExprId, JunctionKind, OpRef, QuantKind,
+};
 use dive_value::Value;
 
 use crate::core::{Core, is_enumerable};
@@ -1305,7 +1307,7 @@ impl Gen<'_, '_, '_> {
                 }
             }
             Expr::Let { defs, body } => {
-                let env1 = core.bind_let_uncached(env, defs);
+                let env1 = core.bind_let_kept(env, defs);
                 self.test(*body, &env1)
             }
             Expr::Label { body, .. } | Expr::Selected(body) => self.test(*body, env),
@@ -1770,8 +1772,9 @@ impl Gen<'_, '_, '_> {
             }
             Expr::Let { defs, body } => {
                 // LetInKind: the definitions are not bound; a use finds the
-                // definition and evaluates its body afresh each time.
-                let env1 = core.bind_let_uncached(env, defs);
+                // definition and evaluates its body afresh each time. A pure
+                // value is kept for the states that agree with it.
+                let env1 = core.bind_let_kept(env, defs);
                 self.step(*body, acts, &env1)
             }
             Expr::Subst { bindings, body } => {
@@ -2567,12 +2570,37 @@ impl Core {
         self.bind_let(env, defs, false)
     }
 
+    /// [`Self::bind_let_uncached`], but a value without side effects is kept
+    /// for the uses under states that agree with the one it was computed in
+    /// (`Thunk::cached`). Each of a chain of definitions that use the one
+    /// before twice is then evaluated once, where TLC's time doubles.
+    fn bind_let_kept(self: &Arc<Self>, env: &Env, defs: &[DefId]) -> Env {
+        // The effects do not show what the configuration replaces.
+        let known = self.open_ok || self.redirects.is_empty();
+        self.bind_let_where(env, defs, |def| {
+            known
+                && !def
+                    .effects
+                    .intersects(Effects::IMPURE | Effects::LIVE_TLCGET | Effects::READS_LEVEL)
+                && (self.open_ok || !def.effects.intersects(Effects::OPEN))
+        })
+    }
+
     fn bind_let(self: &Arc<Self>, env: &Env, defs: &[DefId], cachable: bool) -> Env {
+        self.bind_let_where(env, defs, |_| cachable)
+    }
+
+    fn bind_let_where(
+        self: &Arc<Self>,
+        env: &Env,
+        defs: &[DefId],
+        cachable: impl Fn(&dive_ir::Def) -> bool,
+    ) -> Env {
         let mut env1 = env.clone();
         for &d in defs {
             let def = self.ir.def(d);
             if let DefScope::LetValue { slot, .. } = def.scope {
-                let t = Thunk::new(def.body, env1.clone(), cachable);
+                let t = Thunk::new(def.body, env1.clone(), cachable(def));
                 env1.bind(slot.index(), Sv::Thunk(t));
             }
         }

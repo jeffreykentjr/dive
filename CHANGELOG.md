@@ -7,6 +7,7 @@ are in git history.
 
 - `dive check` stops when a `CASE` guard inside `ENABLED` leaves it unspecified whether an arm fails. A later `TRUE` in the disjunction could hide the failure and lead to a false success or a false violation.
 
+- `dive check` accepts an `Init` with a long chain of `LET` values, each using the one before twice, as in `LET v0 == x + 1 v1 == (v0 + v0) % 7 v2 == (v1 + v1) % 7 ... IN v19 < 9`. It refused 20 values with `a plan larger than the M0 core's inlining limit`.
 - `dive check` evaluates a filter or a set image inside a lazy set once for each value of its `LET`, definition or argument, as in `LET Good == Nat \ {k \in 1..3000 : k % (x + 2) = 0} IN \A n \in 1..3000 : n \in Good`. It evaluated them again for each membership test, which took minutes on large sets.
 - When the symbolic strategies and `compiled` can use neither the layout a type invariant declares nor the one inferred from `Init`, the refusal gives both reasons when they differ, the declared layout's first. It gave one of them, often a set such as `Nat` in the type invariant, where another expression stopped the check too.
 - `--compat=tlc` refuses a set that TLC keeps lazy when it has an effect outside a filter's condition and is used other than in a single membership test, as in `LET s == IF TLCSet(1, TLCGet(1) + 1) THEN Nat \cup {-1} ELSE Nat IN x \in s /\ x + 1 \in s` or `0..2 \subseteq (IF PrintT(x) THEN Nat \cup {-1} ELSE Nat)`. dive performed the effect at each membership test and TLC performs it once, so a check could report success for a violated invariant.
