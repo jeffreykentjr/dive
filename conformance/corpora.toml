@@ -1629,3 +1629,10 @@ id = "symbolic-inferred-symmetry"
 path = "conformance/corpus/symbolic-inferred-symmetry"
 license = "MIT"
 layout = "examples-manifest"
+
+# Many small sets of states that step outside the inferred layout.
+[[corpus]]
+id = "symbolic-escape-terms"
+path = "conformance/corpus/symbolic-escape-terms"
+license = "MIT"
+layout = "examples-manifest"

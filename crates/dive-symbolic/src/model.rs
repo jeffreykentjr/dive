@@ -1040,6 +1040,16 @@ impl Model {
         Ok(union)
     }
 
+    /// The terms of [`Model::invalid_union`] that hold in some state. Joined,
+    /// they can need far more nodes than apart.
+    pub(crate) fn invalid_terms(&self, manager: &Manager) -> Vec<Bdd> {
+        std::iter::once(&self.invalid_sources)
+            .chain(&self.escaped_sources)
+            .filter(|sources| !manager.is_false(sources))
+            .cloned()
+            .collect()
+    }
+
     /// Whether `other` records the same invalid sources.
     #[must_use]
     pub fn same_invalid(&self, other: &Self) -> bool {

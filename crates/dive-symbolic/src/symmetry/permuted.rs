@@ -619,6 +619,41 @@ fn back(cx: &mut Cx<'_>, reverse: &Bits, f: &Bdd) -> Result<Bdd, Error> {
     cx.manager.compose(f, &substitution)
 }
 
+/// Whether the renaming keeps the set of `legal` states a step leaves the
+/// layout from. The set is a union of terms, and so is its renaming, of the
+/// renamed terms: the two are equal when each term of one lies within the
+/// other. Mostly a renamed term is another term.
+fn same_escapes(cx: &mut Cx<'_>, reverse: &Bits, legal: &Bdd) -> Result<bool, Error> {
+    let mut terms = Vec::new();
+    let mut renamed = Vec::new();
+    for term in cx.model.invalid_terms(cx.manager) {
+        let term = cx.manager.and(&term, legal)?;
+        renamed.push(back(cx, reverse, &term)?);
+        terms.push(term);
+    }
+    Ok(within(cx, &renamed, &terms)? && within(cx, &terms, &renamed)?)
+}
+
+/// Whether each of `parts` lies within the union of `whole`, which is not
+/// built.
+fn within(cx: &mut Cx<'_>, parts: &[Bdd], whole: &[Bdd]) -> Result<bool, Error> {
+    let known: HashSet<&Bdd> = whole.iter().collect();
+    for part in parts.iter().filter(|part| !known.contains(part)) {
+        let mut rest = part.clone();
+        for term in whole {
+            if cx.manager.is_false(&rest) {
+                break;
+            }
+            let outside = cx.manager.not(term)?;
+            rest = cx.manager.and(&rest, &outside)?;
+        }
+        if !cx.manager.is_false(&rest) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// The states of `legal` on which no recorded operator fails. The relation
 /// has no meaning on the others, and a search ends at the first of them it
 /// reaches, so each operator must fail on whole orbits.
@@ -667,10 +702,8 @@ fn verify_generator(cx: &mut Cx<'_>, forward: &Bits, reverse: &Bits) -> Result<(
     // A step that leaves the layout is refused only where the search reaches
     // its source, so one state of an orbit has to answer for all.
     if (inferred || cx.model.defer_escapes) && cx.model.has_invalid(cx.manager) {
-        let sources = cx.model.invalid_union(cx.manager)?;
-        let sources = cx.manager.and(&sources, &legal)?;
         require(
-            back(cx, reverse, &sources)? == sources,
+            same_escapes(cx, reverse, &legal)?,
             "asymmetric assignment outside finite layout",
         )?;
     }

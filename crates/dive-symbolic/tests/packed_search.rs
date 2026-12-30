@@ -598,7 +598,7 @@ fn a_search_shares_its_depth_and_admitted_states() -> Outcome<()> {
         lane: 0,
         check_deadlock: false,
         constraint: None,
-        escape: None,
+        escape: Vec::new(),
         initial_generated: 2,
         initials: vec![0, 1],
         actions: Vec::new(),

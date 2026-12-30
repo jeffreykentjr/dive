@@ -28,7 +28,7 @@ use crate::error::Error;
 ///     fixed: 1,
 ///     roles: 2,
 ///     lane: 2,
-///     check_deadlock: true, constraint: None, escape: None,
+///     check_deadlock: true, constraint: None, escape: Vec::new(),
 ///     initial_generated: 1,
 ///     initials: vec![0],
 ///     actions: Vec::new(),

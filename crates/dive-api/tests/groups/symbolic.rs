@@ -78,6 +78,8 @@ mod symbolic_empty_products;
 mod symbolic_enabled_arguments;
 #[path = "../symbolic_enabled_init.rs"]
 mod symbolic_enabled_init;
+#[path = "../symbolic_escape_terms.rs"]
+mod symbolic_escape_terms;
 #[path = "../symbolic_exact_integers.rs"]
 mod symbolic_exact_integers;
 #[path = "../symbolic_except.rs"]

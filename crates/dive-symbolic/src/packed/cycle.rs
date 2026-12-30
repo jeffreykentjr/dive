@@ -1263,7 +1263,7 @@ mod tests {
             lane: 0,
             check_deadlock: false,
             constraint: None,
-            escape: None,
+            escape: Vec::new(),
             initial_generated: 1,
             initials: case.initial.clone(),
             actions: Vec::new(),

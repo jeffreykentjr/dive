@@ -148,10 +148,29 @@ pub fn may_leave(cx: &mut Cx<'_>) -> Result<bool, Error> {
     if !cx.model.has_invalid(cx.manager) {
         return Ok(false);
     }
-    let sources = cx.model.invalid_union(cx.manager)?;
     let legal = crate::branches::legal_codes(cx)?;
-    let possible = cx.manager.and(&sources, &legal)?;
-    Ok(!cx.manager.is_false(&possible))
+    cx.model.leaves_layout(cx.manager, &legal)
+}
+
+/// The nodes up to which [`joined`] puts terms into one diagram.
+const JOINED_NODES: usize = 1024;
+
+/// Diagrams that hold together where one of `terms` holds. Neighbors share
+/// one while it stays small, so that a row reads few of them. One diagram
+/// for all can need exponentially more nodes than the terms.
+fn joined(manager: &mut Manager, terms: Vec<Bdd>) -> Result<Vec<Bdd>, Error> {
+    let mut groups: Vec<Bdd> = Vec::new();
+    for term in terms {
+        if let Some(last) = groups.last_mut() {
+            let union = manager.or(last, &term)?;
+            if manager.dag_size(&union)? <= JOINED_NODES {
+                *last = union;
+                continue;
+            }
+        }
+        groups.push(term);
+    }
+    Ok(groups)
 }
 
 /// The packed positions of a model and the running node count: the state
@@ -652,12 +671,11 @@ pub(super) fn lower_program<W: Packed>(
     } else {
         Some(lowering.predicate(manager, &model.constraint)?)
     };
-    let escape = if model.has_invalid(manager) {
-        let sources = model.invalid_union(manager)?;
-        Some(lowering.predicate(manager, &sources)?)
-    } else {
-        None
-    };
+    let mut escape = Vec::new();
+    let terms = model.invalid_terms(manager);
+    for sources in joined(manager, terms)? {
+        escape.push(lowering.predicate(manager, &sources)?);
+    }
     let lane = model
         .roles
         .first()
