@@ -446,3 +446,77 @@ fn fairness_over_variables_bound_to_constants_and_passed() -> TestResult {
     }
     Ok(())
 }
+
+const CELL: &str = "---- MODULE G ----\nEXTENDS Integers\nVARIABLE a\nA == a\nB == A\n\
+                    L == LET t == a IN t\nMore == a + 1\n====\n";
+
+/// [`module`] with `head`, which names the variable, after its declaration.
+fn over(head: &str, init: &str, next: &str, property: &str) -> String {
+    module("", init, next, property).replacen("VARIABLE x\n", &format!("VARIABLE x\n{head}\n"), 1)
+}
+
+/// A definition of an instance names the variable the instance binds, so an
+/// equality or a membership with it assigns that variable, and tests it once
+/// it has a value. Each action moves `x` through 0, 1 and 2; the twin bounds
+/// it by 1.
+#[test]
+fn an_action_assigns_a_variable_through_a_definition_of_an_instance() -> TestResult {
+    let head = "J == INSTANCE G WITH a <- x\nF == x\nK == INSTANCE G WITH a <- F\n\
+                Put(q, e) == q' = e";
+    for (case, next) in [
+        ("equality", "J!A' = (x + 1) % 3"),
+        ("chain", "J!B' = (x + 1) % 3"),
+        ("let", "J!L' = (x + 1) % 3"),
+        ("through-definition", "K!A' = (x + 1) % 3"),
+        ("membership", "J!A' \\in {(x + 1) % 3}"),
+        ("operator", "Put(J!A, (x + 1) % 3)"),
+        ("let-value", "LET t == J!A IN t' = (x + 1) % 3"),
+        ("test", "x' \\in 0..2 /\\ J!A' = (x + 1) % 3"),
+        ("enabled", "ENABLED (J!A' = 7) /\\ x' = (x + 1) % 3"),
+        ("unchanged", "x' = (x + 1) % 3 /\\ ~UNCHANGED J!More"),
+    ] {
+        for (init, start) in [("x = 0", "x"), ("J!A = 0", "definition")] {
+            let name = format!("assign-{case}-{start}");
+            let good = over(head, init, next, "[](x < 3)");
+            let bad = over(head, init, next, "[](x < 2)");
+            check_with(&name, CELL, &good, CFG, &[CORE, TLC], 0)?;
+            check_with(&name, CELL, &bad, CFG, &[CORE, TLC], 12)?;
+        }
+    }
+    Ok(())
+}
+
+/// A definition of an instance that names an expression or a constant is
+/// tested: false leaves no step, and an unassigned variable is an error. So
+/// is a definition of an instance with a parameter, whatever it is given.
+#[test]
+fn an_action_tests_an_expression_of_an_instance() -> TestResult {
+    let head = "J == INSTANCE G WITH a <- 1 - x\nC == INSTANCE G WITH a <- 0\n\
+                H == INSTANCE G WITH a <- x\nL == LET t == x IN t\n\
+                N(p) == INSTANCE G WITH a <- p";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT TypeOK\n";
+    for (case, next, exit) in [
+        ("holds", "x' = 1 - x /\\ J!A' = x", 0),
+        ("fails", "x' = 1 - x /\\ J!A' = 1 - x", 11),
+        ("unassigned", "J!A' = x /\\ x' = 1 - x", 75),
+        ("constant-holds", "C!A' = 0 /\\ x' = 1 - x", 0),
+        ("constant-fails", "C!A' = 1 /\\ x' = 1 - x", 11),
+        ("parameter-holds", "x' = 1 - x /\\ N(x)!A' = 1 - x", 0),
+        ("parameter-unassigned", "N(x)!A' = 1 - x", 75),
+        ("unchanged-holds", "x' = x /\\ UNCHANGED H!More", 0),
+        ("unchanged-fails", "x' = 1 - x /\\ UNCHANGED H!More", 11),
+        ("unchanged-unassigned", "UNCHANGED H!More /\\ x' = x", 75),
+        ("unchanged-let", "UNCHANGED L", 0),
+    ] {
+        let model = over(head, "x = 0", next, "TRUE");
+        check_with(
+            &format!("test-{case}"),
+            CELL,
+            &model,
+            cfg,
+            &[CORE, TLC],
+            exit,
+        )?;
+    }
+    Ok(())
+}

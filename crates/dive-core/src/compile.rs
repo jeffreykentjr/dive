@@ -8328,6 +8328,21 @@ impl Compiler<'_> {
                 self.target(args[0], env, true)
             }
             Expr::Label { body: a, .. } | Expr::Selected(a) => self.target(*a, env, under_prime),
+            // A definition of an instance, as `J!A` with `A == a`: its body
+            // names what the instance binds `a` to. The name is all that is
+            // read here, so no slot of the scope needs a reset.
+            Expr::Subst { bindings, body } => {
+                let (bindings, body) = (bindings.clone(), *body);
+                let (var, _) = self.subst_scope(&bindings, env, Mode::Plain, |c| {
+                    c.target(body, env, under_prime)
+                })?;
+                Ok(var)
+            }
+            Expr::Let { defs, body } => {
+                let (defs, body) = (defs.clone(), *body);
+                let (var, _) = self.let_scope(&defs, env, |c| c.target(body, env, under_prime))?;
+                Ok(var)
+            }
             // `x'` with `x` substituted is the substitution's variable
             // (`getPrimedVar`); unsubstituted, the root variable.
             Expr::SubstRef { decl, primed } => {

@@ -403,16 +403,23 @@ impl Compiler<'_> {
                 let (r, _) = self.subst_scope(&bindings, env, Mode::Plain, |c| {
                     c.unchanged_items(body, env, &mut inner)
                 })?;
-                // A verified item would read the substitution's slots after
-                // its scope ends.
+                // TLC compares any other expression of an instance as a
+                // whole (`verifyUnchanged`): it assigns nothing.
                 if inner.iter().any(|u| matches!(u, Unch::Verify(_))) {
-                    return Err(Error::unsupported(
-                        "UNCHANGED of a non-variable expression under an INSTANCE substitution (core)",
-                    ));
+                    return self.verify_item(e, env, out);
                 }
                 out.extend(inner);
                 Ok(r)
             }
+            // TLC looks through a `LET` for a variable (`getVar`) and
+            // verifies any other.
+            Expr::Let { .. } => match self.target(e, env, true)? {
+                Some(var) => {
+                    out.push(Unch::Var { var, at: e.0 });
+                    Ok(())
+                }
+                None => self.verify_item(e, env, out),
+            },
             Expr::Local(r) => {
                 let fe = self.frame_env(env, r.up)?;
                 match self.envs[fe].slots.get(r.slot.index()).cloned() {
