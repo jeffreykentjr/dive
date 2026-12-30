@@ -222,6 +222,16 @@ under TLC exit codes, 10 under native ones).
 `VIEW` and `SYMMETRY` do not change this: a loop closes only on equal states
 ([D-037](../tlc-differences.md#d-037-simulation-closes-loops-only-on-equal-states)).
 
+If a trace gives no counterexample, the formulas under `[]<>`, `<>[]`, `WF` and
+`SF` are read on its other states and steps too, except where the operator is
+itself under `~>` or another temporal operator. If one has no value there, as
+`Head(q)` with an empty `q`, the run refuses with the evaluation error, even if
+the rest decides the property. TLC stops there too. A formula under a plain
+`[]`, `<>` or `~>` is read only where the search asks for it, so
+`(q # <<>>) ~> (Head(q) = 1)` can be checked with `--compat=tlc`. As in TLC, a
+predicate under a property's `<>[]` is not read ahead on a state from which the
+trace reaches no new state.
+
 Within a trace, invariants, action properties, deadlock and errors decide at
 the step where they occur; the temporal check runs when the trace ends. Each
 trace ends in one class, counted in `statistics.trace_classes`: `closed` (a
@@ -253,7 +263,8 @@ this does not ask whether the prefix extends to a fair behavior.
 
 The check of one trace spends at most `--liveness-budget N` work units
 (default: a million, or 256 per state for longer traces). A trace that runs
-out counts as unchecked with reason `budget`; it is never a verdict.
+out counts as unchecked with reason `budget`; it is never a verdict. Reading
+ahead the formulas under `[]<>`, `<>[]`, `WF` and `SF` may spend as much again.
 
 A temporal counterexample whose trace drew members from an unbounded set
 (see [unbounded sets](#unbounded-sets)) refuses by name, because its loop does
