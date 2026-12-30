@@ -2540,8 +2540,10 @@ search takes them as unrelated unknowns. If it finds no step, there is none
 when two of them are one variable either. If it finds a step that gives such
 two one value, the `ENABLED` is true either way. Otherwise it is refused by
 name. So are action composition inside such an `ENABLED` and a configuration
-that binds a name to a definition that reads variables. The rule applies only to specifications
-with an `INSTANCE` that renames a variable. The liveness checker and the trace
+that binds a name to a definition that reads variables. The rule applies to every
+specification with an `INSTANCE` that binds a variable to anything but the
+variable of the same name: another variable, a constant or an expression
+(#2845). The liveness checker and the trace
 validator use the same evaluator. A claimed deadlock is no `ENABLED`: the
 validator looks for a step of the root module's variables. Core's compiled invariants and the symbolic
 strategies refuse `ENABLED` in a renamed instance in both profiles.

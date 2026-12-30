@@ -1676,6 +1676,72 @@ impl Evaluator {
         }
     }
 
+    /// Whether the argument `expr`, written in `scope`, has to stay unevaluated
+    /// even if it is constant, because the operator it is passed to could ask
+    /// `ENABLED` about it. An instance binds the variable `v` to 0. Then `v`
+    /// is 0, but `v'` under the instance's own `ENABLED` is an unknown, and
+    /// the value 0 no longer tells which. Only the default profile keeps the
+    /// two apart (`crate::enabled_scope`).
+    ///
+    /// Unsure cases are "yes": an unevaluated argument has the same value.
+    #[must_use]
+    pub fn scope_keeps_argument(&self, scope: &Scope, expr: ExprId) -> bool {
+        const WORK: usize = 4096;
+        if !self.core.isolates_enabled || self.validate_scope(scope).is_err() {
+            return false;
+        }
+        let ir = &self.core.ir;
+        // A tree, its scope, and whether the scope holds the names it reads.
+        // It does not inside a definition the tree uses, whose arguments are
+        // in the tree too.
+        let mut todo = vec![(expr, scope.clone(), true)];
+        let mut defs = std::collections::HashSet::new();
+        for _ in 0..WORK {
+            let Some((expr, scope, names)) = todo.pop() else {
+                return false;
+            };
+            let Some(node) = ir.nodes().get(expr.index()) else {
+                return true;
+            };
+            match &node.expr {
+                Expr::SubstRef { decl, .. } if ir.decl(*decl).variable => return true,
+                // A constant of the instance stands for its value.
+                Expr::SubstRef { decl, .. } => {
+                    if let SlotView::Lazy(value, written) = self.scope_subst_slot(&scope, *decl) {
+                        todo.push((value, written, true));
+                    }
+                }
+                Expr::Local(local) if names => {
+                    if let SlotView::Lazy(value, written) = self.scope_slot(&scope, *local) {
+                        todo.push((value, written, true));
+                    }
+                }
+                Expr::Subst { .. } => return true,
+                Expr::Def(def) if defs.insert(*def) => {
+                    todo.push((ir.def(*def).body, scope.clone(), false));
+                }
+                Expr::Let { defs: local, .. } => {
+                    todo.extend(
+                        local
+                            .iter()
+                            .map(|def| (ir.def(*def).body, scope.clone(), names)),
+                    );
+                }
+                _ => {}
+            }
+            for op in node.expr.op_refs() {
+                if let OpRef::Def(def) = op
+                    && defs.insert(*def)
+                {
+                    todo.push((ir.def(*def).body, scope.clone(), false));
+                }
+            }
+            node.expr
+                .for_each_child(|child| todo.push((child, scope.clone(), names)));
+        }
+        true
+    }
+
     /// The bindings of a bounded `\E` (an [`Expr::Quant`]) in `scope`, in
     /// TLC's enumeration order (`ContextEnumerator`, first variable fastest):
     /// one scope per binding, each with the variables bound. The domains are
