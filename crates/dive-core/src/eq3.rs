@@ -416,7 +416,7 @@ impl<'h> Kernel<'h> {
             self.atoms.as_slice()
         };
         let found = known.iter().position(|&(x, y)| {
-            (heap.eq(x, a) && heap.eq(y, b)) || (heap.eq(x, b) && heap.eq(y, a))
+            (heap.same(x, a) && heap.same(y, b)) || (heap.same(x, b) && heap.same(y, a))
         });
         let i = found.unwrap_or_else(|| {
             self.atoms.push((a, b));
@@ -439,7 +439,7 @@ impl<'h> Kernel<'h> {
         match v.kind {
             Kind::Set | Kind::SetEnum => {
                 for &e in v.data {
-                    if self.heap.eq(e, x) || self.reaches(e, x, depth + 1)? {
+                    if self.heap.same(e, x) || self.reaches(e, x, depth + 1)? {
                         return Ok(true);
                     }
                 }
@@ -882,7 +882,7 @@ impl<'h> Kernel<'h> {
         let index = |h: Handle, nodes: &mut Vec<Handle>| {
             nodes
                 .iter()
-                .position(|&n| heap.eq(n, h))
+                .position(|&n| heap.same(n, h))
                 .unwrap_or_else(|| {
                     nodes.push(h);
                     nodes.len() - 1
@@ -1061,7 +1061,7 @@ impl<'h> Kernel<'h> {
             for &e in self.heap.view(s).data {
                 self.step()?;
                 if class(self.heap, e) != Class::Set && class(self.heap, e) != Class::Fcn
-                    || nodes.iter().chain(&found).any(|&n| self.heap.eq(n, e))
+                    || nodes.iter().chain(&found).any(|&n| self.heap.same(n, e))
                 {
                     continue;
                 }
@@ -1088,7 +1088,7 @@ impl<'h> Kernel<'h> {
         parent: &mut [usize],
     ) -> Option<bool> {
         let class_of = |v: Handle, parent: &mut [usize]| {
-            let at = nodes.iter().position(|&n| self.heap.eq(n, v))?;
+            let at = nodes.iter().position(|&n| self.heap.same(n, v))?;
             let root = find(parent, at);
             Some(
                 (0..nodes.len())
@@ -1159,7 +1159,7 @@ impl<'h> Kernel<'h> {
         parent: &mut [usize],
     ) -> Result<bool, Error> {
         let heap = self.heap;
-        let outside = |v: &Handle| v.is_compound() && !nodes.iter().any(|&n| heap.eq(n, *v));
+        let outside = |v: &Handle| v.is_compound() && !nodes.iter().any(|&n| heap.same(n, *v));
         let mut unknown = false;
         loop {
             let mut merged = false;
@@ -1489,11 +1489,9 @@ fn decide_in(heap: &Heap, st: &mut Reading, a: Handle, b: Handle) -> Result<bool
     if st.dead {
         return Err(undecided("an inconsistent reading"));
     }
-    if let Some(i) = st
-        .atoms
-        .iter()
-        .position(|&(x, y)| (heap.eq(x, a) && heap.eq(y, b)) || (heap.eq(x, b) && heap.eq(y, a)))
-    {
+    if let Some(i) = st.atoms.iter().position(|&(x, y)| {
+        (heap.same(x, a) && heap.same(y, b)) || (heap.same(x, b) && heap.same(y, a))
+    }) {
         return Ok(st.decisions[i].0);
     }
     if st.atoms.len() == dive_value::readings::ATOM_BOUND {
@@ -1627,8 +1625,8 @@ pub(crate) fn substitute(
     if depth == 32 {
         return None;
     }
-    let h = match map.iter().find(|&&(m, _)| heap.eq(m, h)) {
-        Some(&(_, rep)) if !heap.eq(rep, h) => return substitute(heap, rep, map, depth + 1),
+    let h = match map.iter().find(|&&(m, _)| heap.same(m, h)) {
+        Some(&(_, rep)) if !heap.same(rep, h) => return substitute(heap, rep, map, depth + 1),
         _ => h,
     };
     if !h.is_compound() {
@@ -1715,7 +1713,7 @@ pub(crate) fn substitute(
 /// Whether `h` is one of `nodes` or holds one at some depth; true past the
 /// depth bound and for an infinite set that may hold one.
 fn holds_any(heap: &Heap, h: Handle, nodes: &[Handle], depth: u8) -> bool {
-    if nodes.iter().any(|&n| heap.eq(n, h)) {
+    if nodes.iter().any(|&n| heap.same(n, h)) {
         return true;
     }
     if !h.is_compound() {

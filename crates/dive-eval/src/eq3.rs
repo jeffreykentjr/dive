@@ -201,6 +201,18 @@ fn outside_type(a: &Value, b: &Value) -> bool {
     }
 }
 
+/// Whether `a` and `b` are one value as written, where `""` and `<<>>` are two
+/// forms of one: an equality with either decides the same equality with the
+/// other.
+fn same(a: &Value, b: &Value) -> bool {
+    let empty = |v: &Value| match v {
+        Value::Str(text) => text.as_str().is_empty(),
+        Value::Fcn(f) => f.is_empty(),
+        _ => false,
+    };
+    a == b || (empty(a) && empty(b))
+}
+
 const fn scalar(c: Class) -> bool {
     matches!(c, Class::Bool | Class::Int | Class::Str)
 }
@@ -465,7 +477,7 @@ impl<'a> Kernel<'a> {
         };
         let found = known
             .iter()
-            .position(|(x, y)| (x == a && y == b) || (x == b && y == a));
+            .position(|(x, y)| (same(x, a) && same(y, b)) || (same(x, b) && same(y, a)));
         let i = found.unwrap_or_else(|| {
             self.atoms.push((a.clone(), b.clone()));
             self.atoms.len() - 1
@@ -500,7 +512,7 @@ impl<'a> Kernel<'a> {
         }
         if let Some(elems) = crate::tla_cmp::unbuilt_raw(set) {
             for e in elems {
-                if e == x || self.reaches(e, x, depth + 1)? {
+                if same(e, x) || self.reaches(e, x, depth + 1)? {
                     return Ok(true);
                 }
             }
@@ -509,7 +521,7 @@ impl<'a> Kernel<'a> {
         match set.kind() {
             SetKind::Enum | SetKind::Raw => {
                 for e in set.elements(self.ctx)?.iter() {
-                    if e == x || self.reaches(e, x, depth + 1)? {
+                    if same(e, x) || self.reaches(e, x, depth + 1)? {
                         return Ok(true);
                     }
                 }
@@ -842,7 +854,7 @@ impl<'a> Kernel<'a> {
         self.unmet.clear();
         let mut nodes: Vec<Value> = Vec::new();
         let index = |v: &Value, nodes: &mut Vec<Value>| {
-            nodes.iter().position(|n| n == v).unwrap_or_else(|| {
+            nodes.iter().position(|n| same(n, v)).unwrap_or_else(|| {
                 nodes.push(v.clone());
                 nodes.len() - 1
             })
@@ -967,13 +979,13 @@ impl<'a> Kernel<'a> {
         let mut nodes: Vec<Value> = Vec::new();
         for (a, b) in &self.atoms {
             for v in [a, b] {
-                if !nodes.contains(v) {
+                if !nodes.iter().any(|n| same(n, v)) {
                     nodes.push(v.clone());
                 }
             }
         }
         let mut parent: Vec<usize> = (0..nodes.len()).collect();
-        let at = |v: &Value| nodes.iter().position(|n| n == v).unwrap_or(0);
+        let at = |v: &Value| nodes.iter().position(|n| same(n, v)).unwrap_or(0);
         let ends: Vec<(usize, usize)> = self.atoms.iter().map(|(a, b)| (at(a), at(b))).collect();
         for (i, &(a, b)) in ends.iter().enumerate() {
             if (assign >> i) & 1 == 1 {
@@ -1014,7 +1026,7 @@ impl<'a> Kernel<'a> {
             for e in self.elements(&s)? {
                 self.step()?;
                 if !matches!(class(&e), Class::Set | Class::Fcn)
-                    || nodes.iter().chain(&found).any(|n| *n == e)
+                    || nodes.iter().chain(&found).any(|n| same(n, &e))
                 {
                     continue;
                 }
@@ -1040,7 +1052,7 @@ impl<'a> Kernel<'a> {
         parent: &mut [usize],
     ) -> Option<bool> {
         let class_of = |v: &Value, parent: &mut [usize]| {
-            let at = nodes.iter().position(|n| n == v)?;
+            let at = nodes.iter().position(|n| same(n, v))?;
             let root = find(parent, at);
             Some(
                 (0..nodes.len())
@@ -1113,7 +1125,7 @@ impl<'a> Kernel<'a> {
         parent: &mut [usize],
     ) -> Result<bool> {
         let compound = |v: &Value| matches!(v, Value::Set(_) | Value::Fcn(_));
-        let outside = |v: &Value| compound(v) && !nodes.contains(v);
+        let outside = |v: &Value| compound(v) && !nodes.iter().any(|n| same(n, v));
         let mut unknown = false;
         loop {
             let mut merged = false;
@@ -1455,7 +1467,7 @@ fn decide_in(ctx: Ctx, st: &mut Reading, a: &Value, b: &Value) -> Result<bool> {
     if let Some(i) = st
         .atoms
         .iter()
-        .position(|(x, y)| (x == a && y == b) || (x == b && y == a))
+        .position(|(x, y)| (same(x, a) && same(y, b)) || (same(x, b) && same(y, a)))
     {
         return Ok(st.decisions[i].0);
     }
@@ -1593,8 +1605,8 @@ pub(crate) fn substitute(v: &Value, map: &[(Value, Value)], ctx: Ctx, depth: u8)
     if depth == 32 {
         return None;
     }
-    if let Some((_, rep)) = map.iter().find(|(m, _)| m == v)
-        && rep != v
+    if let Some((_, rep)) = map.iter().find(|(m, _)| same(m, v))
+        && !same(rep, v)
     {
         return substitute(rep, map, ctx, depth + 1);
     }
@@ -1652,7 +1664,7 @@ pub(crate) fn substitute(v: &Value, map: &[(Value, Value)], ctx: Ctx, depth: u8)
 /// Whether `v` is one of `nodes` or holds one at some depth; true past the
 /// depth bound and for a set whose elements are not at hand.
 fn holds_any(v: &Value, nodes: &[Value], depth: u8) -> bool {
-    if nodes.iter().any(|n| n == v) {
+    if nodes.iter().any(|n| same(n, v)) {
         return true;
     }
     if depth == 32 {

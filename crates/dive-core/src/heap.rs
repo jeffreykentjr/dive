@@ -655,6 +655,21 @@ impl Heap {
         va.data.iter().zip(vb.data).all(|(&x, &y)| self.eq(x, y))
     }
 
+    /// Whether `a` and `b` are one value as written, where `""` and `<<>>` are
+    /// two forms of one.
+    pub(crate) fn same(&self, a: Handle, b: Handle) -> bool {
+        let empty = |h: Handle| match h.as_str_id() {
+            Some(id) => self.store.strings().lookup("") == Some(id),
+            None => {
+                h.is_compound() && {
+                    let v = self.view(h);
+                    v.kind.is_fcn() && v.is_empty()
+                }
+            }
+        };
+        self.eq(a, b) || (empty(a) && empty(b))
+    }
+
     /// The rank of a handle's class in the canonical order: model
     /// values, booleans, integers, strings, then compounds.
     fn scalar_rank(h: Handle) -> u8 {
