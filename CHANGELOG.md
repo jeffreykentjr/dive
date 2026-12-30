@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- Every row of a symbolic strategy whose answer or error Core found has `witness_strategy: "core"`, and text output prints `Found by: core`. Only some rows of `--strategy compiled` had it. While Core confirms such an error, only the `--time-limit` and `--max-memory` of the run apply: Core stopped at half of the physical memory although `--max-memory` allowed more.
 - `dive check` stops when a `CASE` guard inside `ENABLED` leaves it unspecified whether an arm fails. A later `TRUE` in the disjunction could hide the failure and lead to a false success or a false violation.
 
 - `dive check` accepts an `Init` with a long chain of `LET` values, each using the one before twice, as in `LET v0 == x + 1 v1 == (v0 + v0) % 7 v2 == (v1 + v1) % 7 ... IN v19 < 9`. It refused 20 values with `a plan larger than the M0 core's inlining limit`.

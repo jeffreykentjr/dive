@@ -15,7 +15,7 @@ use dive_symbolic::{Json, Mode, Row, formats};
 use super::budget::Output;
 use super::request::{CheckRequest, Outcome, Revision, Status, Strategy};
 use super::strategy::symbolic::printed;
-use crate::ExitConvention;
+use crate::{BudgetSetting, ExitConvention};
 
 /// TLC's `EC.ExitStatus.VIOLATION_ASSUMPTION`.
 const TLC_ASSUMPTION: u8 = 10;
@@ -56,6 +56,10 @@ pub(super) fn run(request: &CheckRequest, out: Output<'_>) -> Option<Outcome> {
         config: Some(revision.config.clone()),
         predicates: revision.predicates.clone(),
         compat_tlc: request.compat_tlc,
+        // The run's supervisor watches its limits and stops this check.
+        cancel: request.budget.cancel.clone(),
+        time_limit: BudgetSetting::Unlimited,
+        max_memory: BudgetSetting::Unlimited,
         ..crate::CheckRequest::default()
     };
     // An unreadable input is reported by the strategy, as for any model.
@@ -64,6 +68,7 @@ pub(super) fn run(request: &CheckRequest, out: Output<'_>) -> Option<Outcome> {
     };
     let document = report.to_json();
     let mut row = Row::new();
+    super::core_search::mark(&mut row);
     // TLC ends a false assumption and one that fails to evaluate alike.
     let failed_assumption = report.exit_code_for(ExitConvention::Tlc) == TLC_ASSUMPTION;
     let status = match report.verdict() {

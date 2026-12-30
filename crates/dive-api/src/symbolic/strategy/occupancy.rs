@@ -24,7 +24,7 @@ use dive_symbolic::{
 
 use super::super::budget::{self, Output};
 use super::super::request::{CheckRequest, Outcome, Replay, Revision, Strategy};
-use super::super::{Applies, ExportError, files, finite, read_and_bind, validate};
+use super::super::{Applies, ExportError, core_search, files, finite, read_and_bind, validate};
 use super::symbolic::{os_error, python_path};
 
 /// The prefix of an exporter refusal, as `occupancy.py` labels its
@@ -114,6 +114,7 @@ fn check(request: &CheckRequest, watch: &budget::Watch) -> Result<(Row, Status),
                 .map_err(|error| Error::refusal(format!("{EXPORTER}{}", error.message())))?;
         if let Some(reason) = failed {
             let mut row = Row::new();
+            core_search::mark(&mut row);
             row.insert("verdict", "assumption-failure")
                 .insert("reason", reason);
             return Ok((row, Status::Violation));

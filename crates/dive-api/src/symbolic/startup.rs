@@ -16,7 +16,7 @@ use dive_symbolic::{Error, Json};
 use super::budget::Watch;
 use super::request::{CheckRequest, Replay, Revision};
 use super::strategy::Diagnostic;
-use super::{BoundInput, ExportError, Row, validate};
+use super::{BoundInput, ExportError, Row, core_search, validate};
 use crate::trace::{Ending, TraceDoc};
 
 /// The error that ends the check of `m` before its first `ASSUME`.
@@ -80,6 +80,7 @@ pub(super) fn row(error: &ExportError) -> Option<Row> {
         "model-error"
     };
     let mut row = Row::new();
+    core_search::mark(&mut row);
     row.insert("verdict", verdict)
         .insert("reason", message.as_str())
         .insert("tlc_code", u64::from(*code))
@@ -144,6 +145,7 @@ pub(super) fn before_finding(
         code
     };
     let mut row = Row::new();
+    core_search::mark(&mut row);
     row.insert("verdict", "evaluation-error")
         .insert(
             "reason",

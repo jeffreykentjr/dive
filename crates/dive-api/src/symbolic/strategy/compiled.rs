@@ -215,10 +215,7 @@ fn diagnosed(
     super::Diagnostic { mut row, trace }: super::Diagnostic,
 ) -> Result<(Row, Status, Option<files::TraceStage>), Error> {
     let staged = match trace {
-        Some(trace) => {
-            row.insert("witness_strategy", "core");
-            stage_trace(request, &mut row, trace)?
-        }
+        Some(trace) => stage_trace(request, &mut row, trace)?,
         None => None,
     };
     Ok((row, Status::Violation, staged))

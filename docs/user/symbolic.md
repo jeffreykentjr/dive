@@ -907,6 +907,11 @@ is independently replayed, including a successor rejected by a failing
 is unconfirmed or replay fails, the check keeps the operator's named
 refusal. `auto` hands such a model to Core.
 
+The confirmation counts against `--time-limit` and `--max-memory` like the
+rest of the run. If it reaches one of them, the run ends as `stopped` with
+the limit as its reason, and reports no error. A row with a confirmed error
+has `witness_strategy: "core"`.
+
 An action constraint is read only on a step that `Next` emits, after the
 successor passes the state constraints and the step passes every earlier
 action constraint. A division by zero on a step skipped here does not
@@ -1369,7 +1374,8 @@ The configuration names `INIT` and `NEXT`, or a `SPECIFICATION`, of which the
 safety part is checked. A false `ASSUME` ends the check with
 `assumption-failure`. `SYMMETRY`, `VIEW`, `ACTION_CONSTRAINT` and properties
 are refused. A reachable deadlock or invariant violation is found by an exact
-Core search and reported with its validated trace.
+Core search and reported with its validated trace and
+`witness_strategy: "core"`.
 
 The row has format `dive-finite-induction-report-v1` and reports
 `transition_obligations`, `reused_obligations`, `action_inventory` and
@@ -1814,6 +1820,7 @@ module and configuration paths where defined by the strategy. A refusal, error o
 | `invariants` | The configured invariants a search checked |
 | `not_applied` | Lists unused options. The checker ignores `ALIAS` to show the original states and `VIEW` to keep all states distinct ([D-067](../tlc-differences.md#d-067-symbolic-checks-do-not-apply-view)). Property proofs also list `SYMMETRY` when they keep every labeling ([D-075](../tlc-differences.md#d-075-property-proofs-check-unreduced-states)), and so do `symbolic-path` when it checks a `PROPERTY` and the other strategies when they check a temporal property ([D-005](../tlc-differences.md#d-005-symmetry-with-liveness-uses-the-full-state-space)). |
 | `ending`, `trace` or `trace_file`, `trace_validated` | The counterexample, always validated |
+| `witness_strategy` | `core` when Core or its evaluator found the answer or error in the row, and not the strategy that ran: an evaluation error it confirmed, the first of several failures, or an assumption or initial state without a value. `compiled` when the compiled search found the counterexample. Absent when any other strategy answered by itself. Text output prints it as `Found by` |
 | `strategy` | The route that ran. `auto` reports its selected finite strategy |
 | `reused`, `reused_layer_images` | Reuse across `--recheck` revisions |
 | `reused_obligations`, `transition_obligations` | Obligations reused under the proof key, and checked in all |
@@ -1842,7 +1849,7 @@ there is kept.
 A configuration that names no `INIT`, `NEXT`, `SPECIFICATION`, invariant or
 property asks only for the `ASSUME`s. `symbolic`, `symbolic-path`, `compiled` and `auto`
 evaluate them as `dive check` does and report `success` with zero states, or
-`assumption-failure`. What the assumptions print is in the row's `output`.
+`assumption-failure`, with `witness_strategy: "core"`. What the assumptions print is in the row's `output`.
 To replay the evaluation in Core, pass the reported `seed` to `dive check` with
 `--seed` and, if present, `java_time` with `--java-time`.
 

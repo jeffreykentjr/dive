@@ -68,6 +68,8 @@ mod symbolic_compiled_nodes;
 mod symbolic_const_init;
 #[path = "../symbolic_constants.rs"]
 mod symbolic_constants;
+#[path = "../symbolic_core_answers.rs"]
+mod symbolic_core_answers;
 #[path = "../symbolic_dependent_layout.rs"]
 mod symbolic_dependent_layout;
 #[path = "../symbolic_domain.rs"]

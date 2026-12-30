@@ -675,6 +675,7 @@ fn an_unproved_invariant_that_fails_first_wins_over_the_deadlock() -> Checked {
         let (ended, row) = proof(&dir.0, "Safe")?;
         assert_eq!(ended, Status::Violation, "{name}: {row:?}");
         assert_eq!(text(&row, "verdict"), Some(verdict), "{name}: {row:?}");
+        assert_eq!(text(&row, "witness_strategy"), Some("core"), "{name}");
         assert_eq!(
             row.get("depth"),
             Some(&Json::from(depth)),
@@ -734,5 +735,6 @@ fn a_time_stop_in_the_core_search_keeps_the_validated_violation() -> Checked {
         "{row:?}"
     );
     assert!(row.get("core_search_stopped").is_some(), "{row:?}");
+    assert!(row.get("witness_strategy").is_none(), "{row:?}");
     Ok(())
 }
