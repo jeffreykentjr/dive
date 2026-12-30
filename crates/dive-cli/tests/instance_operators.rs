@@ -552,3 +552,42 @@ fn a_step_leaves_a_tuple_of_an_instance_unchanged() -> TestResult {
     }
     Ok(())
 }
+
+/// With an argument of the instance or of the operator, the step compares the
+/// tuple, as TLC does, and assigns nothing (D-089). A tuple whose
+/// variables have values is compared in both.
+#[test]
+fn a_step_compares_a_tuple_of_an_instance_with_an_argument() -> TestResult {
+    const PAIR_OF: &str = "---- MODULE G ----\nVARIABLES a, b\nV == <<a, b>>\n\
+                           F(p) == <<a, p>>\n====\n";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    for (case, next, exit) in [
+        ("instance", "n' = 1 - n /\\ UNCHANGED P(x)!V", 75),
+        ("operator", "n' = 1 - n /\\ UNCHANGED J!F(y)", 75),
+        ("subscript", "n' = 1 - n /\\ [FALSE]_(P(x)!V)", 75),
+        (
+            "instance-after",
+            "n' = 1 - n /\\ x' = x /\\ y' = y /\\ UNCHANGED P(x)!V",
+            12,
+        ),
+        (
+            "operator-after",
+            "n' = 1 - n /\\ x' = x /\\ y' = y /\\ UNCHANGED J!F(y)",
+            12,
+        ),
+        (
+            "instance-changed",
+            "n' = 1 - n /\\ x' = 1 - x /\\ y' = y /\\ UNCHANGED P(x)!V",
+            0,
+        ),
+    ] {
+        let model = format!(
+            "---- MODULE M ----\nEXTENDS Integers\nVARIABLES x, y, n\n\
+             J == INSTANCE G WITH a <- x, b <- y\nP(p) == INSTANCE G WITH a <- y, b <- p\n\
+             Init == x = 0 /\\ y = 0 /\\ n = 0\nNext == {next}\nInv == n = 0\n====\n"
+        );
+        let name = format!("argument-{case}");
+        check_with(&name, PAIR_OF, &model, cfg, &[CORE, TLC, AUTO], exit)?;
+    }
+    Ok(())
+}

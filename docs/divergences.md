@@ -1675,7 +1675,8 @@ code of its own. `selected-variable` therefore holds the three forms where TLC
 and dive agree, and `crates/dive-api/tests/selected_variable.rs` covers the
 others. `crates/dive-cli/tests/instance_operators.rs` covers a tuple that an
 instance defines, as in `UNCHANGED J!V`: TLC does not look for variables in it
-and compares it in both states. See [the user explanation](tlc-differences.md#d-089-a-variable-named-through-a-selector).
+and compares it in both states. dive compares `UNCHANGED P(x)!V` and
+`UNCHANGED J!F(y)`, which have an argument, as TLC does. See [the user explanation](tlc-differences.md#d-089-a-variable-named-through-a-selector).
 
 ## D-071: A constant that is both substituted and a target
 
