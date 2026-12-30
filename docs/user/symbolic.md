@@ -384,7 +384,8 @@ can also hold functions and sets, as in `[slots : [0..3 -> V], readers :
 the messages containing all votes observed so far. Quantifiers can range
 over the same record set. A message set or a sequence can hold records such as
 `[src |-> v, votes |-> q]`. When votes change between steps, a sent
-message keeps the exact set at the time of sending. For example,
+message keeps the exact set at the time of sending. A step can store that set
+again, as in `held' = [held EXCEPT ![m.from] = m.votes]`. For example,
 `msgs \subseteq [src : Voters, votes : SUBSET Voters]` allows any subset
 of voters. Each set field can have up to 4,096 choices and the full set
 can have up to 16,384 candidate records, or more within the memory budget

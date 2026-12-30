@@ -1,0 +1,29 @@
+{
+  "sources": [],
+  "authors": [
+    "dive"
+  ],
+  "tags": [
+    "probe"
+  ],
+  "modules": [
+    {
+      "path": "specifications/Slot/Slot.tla",
+      "features": [],
+      "models": [
+        {
+          "path": "specifications/Slot/Slot.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        },
+        {
+          "path": "specifications/Slot/SlotFrozen.cfg",
+          "runtime": "00:00:01",
+          "mode": "exhaustive search",
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}

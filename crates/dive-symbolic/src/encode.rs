@@ -37,7 +37,7 @@ use scalar::require_total;
 use scalar::scalar_field;
 use scalar::write_scalar;
 use sequence::sequence_field;
-use set::set_field;
+use set::{assigned_members, set_field};
 
 use dive_ir::VarId;
 
@@ -147,10 +147,8 @@ fn visit(
             Ok(())
         }
         Value::Members(layout) => {
-            let Value::Members(members) = value else {
-                return Err(Error::refusal("expected a finite set"));
-            };
-            set_field(cx, layout, members, path, guard, out)
+            let members = assigned_members(cx, value, path, guard)?;
+            set_field(cx, layout, &members, path, guard, out)
         }
         Value::Sequence(layout) => {
             let value = crate::eval::records::tuple_of(cx, value.clone())?;

@@ -37,6 +37,7 @@ use std::collections::HashMap;
 use crate::bdd::{Bdd, Bit};
 use crate::dialect;
 use crate::error::{Error, require};
+use crate::eval::families::sets::set_operand;
 use crate::eval::{records, sparse, structural};
 use crate::input::Profile;
 use crate::limits::ALTERNATIVES;
@@ -977,9 +978,10 @@ fn same_functions(cx: &mut Cx<'_>, a: &Function, b: &Function) -> Result<Bdd, Er
 }
 
 /// Whether `scalar`, whose alternatives are whole sets and untyped
-/// model values, equals `set`. A variable can hold such a placeholder before
-/// its first set. An untyped model value equals no set. `None` when `scalar`
-/// lacks one of the two or has another alternative.
+/// model values, equals `set`. A record field read as a value holds whole
+/// sets, and a variable can hold a placeholder before its first set. An
+/// untyped model value equals no set. `None` when `scalar` has no set or
+/// has another alternative.
 fn chosen_set(
     cx: &mut Cx<'_>,
     scalar: &Atom,
@@ -990,11 +992,7 @@ fn chosen_set(
         Key::Subset(_) | Key::Padding(_) => true,
         _ => false,
     };
-    let has = |wanted: fn(&Key) -> bool| scalar.0.keys().any(wanted);
-    if !scalar.0.keys().all(known)
-        || !has(|key| matches!(key, Key::Model(_)))
-        || !has(|key| matches!(key, Key::Subset(_)))
-    {
+    if !scalar.0.keys().all(known) || !scalar.0.keys().any(|key| matches!(key, Key::Subset(_))) {
         return Ok(None);
     }
     let mut equal = cx.manager.constant(false);
@@ -1500,6 +1498,42 @@ fn weight(value: &Value) -> usize {
     }
 }
 
+/// `value` as a scalar over whole sets and untyped model values, for a choice
+/// between a set and a scalar that holds both. A set has one alternative for
+/// each of its subsets, under the condition that it equals that subset.
+///
+/// # Errors
+///
+/// The refusal `mixed-type IF` of any other value, and of a scalar without a
+/// set; the refusals of [`subset_choices`]; a stop.
+fn whole_sets(cx: &mut Cx<'_>, value: Value) -> Result<Value, Error> {
+    let untyped = |key: &Key| matches!(key, Key::Model(name) if model_type(name).is_none());
+    match &value {
+        Value::Atom(atom)
+            if atom.0.keys().any(|key| matches!(key, Key::Subset(_)))
+                && atom
+                    .0
+                    .keys()
+                    .all(|key| untyped(key) || matches!(key, Key::Subset(_) | Key::Padding(_))) =>
+        {
+            Ok(value)
+        }
+        Value::Members(_) => {
+            let Value::Members(choices) = subset_choices(cx, &value)? else {
+                return Err(Error::Bug("a powerset without choices".to_owned()));
+            };
+            let mut alternatives = Atom::default();
+            for key in choices.items.keys() {
+                let set = atom(cx, key)?;
+                let equal = dialect::same(cx, &value, &set)?;
+                alternatives.0.insert(key.clone(), equal);
+            }
+            Ok(alternatives.into())
+        }
+        _ => Err(Error::refusal("mixed-type IF")),
+    }
+}
+
 /// `IF cond THEN then ELSE other` on values of one kind. A Boolean
 /// expression against a scalar is first lifted into the scalar, which tags
 /// each alternative's kind by its key. A chosen set is a new set: its
@@ -1531,6 +1565,28 @@ pub fn select(cx: &mut Cx<'_>, cond: &Bdd, then: &Value, other: &Value) -> Resul
     if let (Value::Bool(function), Value::Atom(_)) = (then, other) {
         let lifted = boolean_atom(cx, function)?;
         return select(cx, cond, &lifted, other);
+    }
+    // A set read from a record is a scalar over whole sets. Beside a set
+    // variable it is the set of its members.
+    if let (Value::Atom(_), Value::Members(_)) | (Value::Members(_), Value::Atom(_)) = (then, other)
+    {
+        let mut then = set_operand(cx, then.clone())?;
+        let mut other = set_operand(cx, other.clone())?;
+        // Another message can hold a model value in the same field. The
+        // choice is then a scalar too, and a step that stores it in a set
+        // variable is refused where the model value can be the one stored.
+        if !then.same_kind(&other) {
+            // The scalar comes first: only one that holds sets gives the
+            // subsets of the other side a use.
+            if matches!(then, Value::Atom(_)) {
+                then = whole_sets(cx, then)?;
+                other = whole_sets(cx, other)?;
+            } else {
+                other = whole_sets(cx, other)?;
+                then = whole_sets(cx, then)?;
+            }
+        }
+        return select(cx, cond, &then, &other);
     }
     require(then.same_kind(other), "mixed-type IF")?;
     match (then, other) {
