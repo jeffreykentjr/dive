@@ -725,6 +725,20 @@ impl EvalError {
         self.0.eval_exception
     }
 
+    /// This error of the condition of a filter TLC keeps lazy, in a test
+    /// whether a value is an element: `SetPredValue.member` raises a general
+    /// error in place of an `EvalException`. The text keeps the cause.
+    pub(crate) fn in_membership(&self) -> Self {
+        let error = Self::general(format!(
+            "Cannot decide if a value is an element of a set {{x \\in S : P}}, because P fails for it:\n{}",
+            self.0.message
+        ));
+        match self.0.origin {
+            Some(origin) => error.at(origin),
+            None => error,
+        }
+    }
+
     /// Whether a Java override would pass the error through unchanged
     /// (TLC's `EvalException`), rather than wrapping it in
     /// `TLC_MODULE_VALUE_JAVA_METHOD_OVERRIDE`.
