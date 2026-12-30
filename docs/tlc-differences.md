@@ -2310,6 +2310,11 @@ set. The condition of a filter over a set that TLC lists counts too, for every
 element: `{2} \in (SUBSET (1..2) \ {k \in {{1}} : Head(<<>>)})` stops with the
 same error.
 
+An expression that has a value under one way of deciding an equality and fails
+under another also stops the check wherever it is evaluated, with
+`unspecified-value` or the refusal:
+`{3} \in (SUBSET (1..2) \ {IF 1 = "a" THEN 1 ELSE Head(<<>>)})`.
+
 A value of another kind than every element of a set of functions, records,
 tuples or sequences, or than every element of `SUBSET S`, is in it only if it
 equals one of them, which TLA+ does not say. Such a membership is `FALSE` when

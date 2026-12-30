@@ -1770,7 +1770,10 @@ reading's, when every reading stops in one class (the same error kind and
 TLC error class) though the messages differ, as when each prints its own
 representative; anything else,
 values mixed with errors, a reading that cannot decide or a bound reached,
-is `unsupported: undecided-unspecified-dependence`.
+is `unsupported: undecided-unspecified-dependence`. An expression that fails
+under one of its readings, such as `IF 1 = "a" THEN 1 ELSE Head(<<>>)`, stops
+the check wherever TLC evaluates it: a set, a connective or a quantifier around
+it does not decide past it.
 
 - *Consistency.* A reading is pruned only when it is provably inconsistent:
   union-find over its equalities, closed under extensionality (`TRUE = 1`

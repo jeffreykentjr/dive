@@ -315,20 +315,6 @@ pub(crate) fn state_identity(e: &Error) -> Error {
     ))
 }
 
-/// The text of [`not_comparable`].
-const NOT_COMPARABLE: &str = "a compound result under an assumed reading";
-
-/// The signal that a run under a reading gave a compound value, which
-/// readings cannot compare once their heap is gone.
-pub(crate) fn not_comparable() -> Error {
-    Error::internal(NOT_COMPARABLE)
-}
-
-/// Whether `e` is [`not_comparable`].
-pub(crate) fn is_not_comparable(e: &Error) -> bool {
-    e.kind() == crate::ErrorKind::Internal && e.message() == NOT_COMPARABLE
-}
-
 /// The prefix of the undecided refusal's message.
 const UNDECIDED: &str = "undecided-unspecified-dependence: ";
 

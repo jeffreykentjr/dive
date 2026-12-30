@@ -165,6 +165,15 @@ impl ContextColumn {
     }
 }
 
+/// What the runs of a computation under each reading met.
+#[derive(Default)]
+struct Met {
+    /// A refusal.
+    refused: bool,
+    /// A failure under a reading that can hold.
+    failed: bool,
+}
+
 impl Core {
     // -----------------------------------------------------------------------------
     // Entry points
@@ -210,8 +219,10 @@ impl Core {
 
     /// A node whose value depends on an equality TLA+ leaves open, settled
     /// under each reading ([`Self::settle_jointly`]). Only a scalar value is
-    /// compared across readings; a compound one keeps the error. Core
-    /// settles the same nodes.
+    /// compared across readings; a compound one keeps the error. Where the
+    /// node fails under a reading, as `IF 1 = "a" THEN 1 ELSE Head(<<>>)`
+    /// does, the error stands for that failure, and nothing around the node
+    /// decides past it. Core settles the same nodes.
     fn settle_node(
         self: &Arc<Self>,
         env: &Env,
@@ -219,16 +230,35 @@ impl Core {
         e: ExprId,
         error: EvalError,
     ) -> Result<Value> {
-        self.settle_jointly(error, || {
-            match self.eval_inner(&mut env.clone(), st, e)? {
-                Ev::V(
-                    v @ (Value::Bool(_)
-                    | Value::Int(_)
-                    | Value::BigInt(_)
-                    | Value::Str(_)
-                    | Value::Model(_)),
-                ) => Ok(v),
-                _ => Err(EvalError::bug(NOT_COMPARABLE)),
+        if crate::eq3::reading_active() {
+            return Err(error);
+        }
+        let mut compound = false;
+        let (verdict, met) = self.under_readings(|| {
+            let value = self.eval_inner(&mut env.clone(), st, e)?;
+            if let Ev::V(
+                v @ (Value::Bool(_)
+                | Value::Int(_)
+                | Value::BigInt(_)
+                | Value::Str(_)
+                | Value::Model(_)),
+            ) = value
+            {
+                return Ok(v);
+            }
+            compound = true;
+            Ok(Value::Bool(false))
+        })?;
+        let settled = match verdict {
+            dive_value::readings::Verdict::Error(Failure(e)) => Err(e),
+            _ if compound => Err(error),
+            verdict => self.concluded(error, false, verdict, &met),
+        };
+        settled.map_err(|e| {
+            if met.failed && crate::eq3::is_open(&e) {
+                e.failing()
+            } else {
+                e
             }
         })
     }
@@ -258,14 +288,22 @@ impl Core {
         &self,
         error: EvalError,
         failed: bool,
-        mut run: impl FnMut() -> Result<Value>,
+        run: impl FnMut() -> Result<Value>,
     ) -> Result<Value> {
-        use dive_value::readings::{Leaf, Outcome, Verdict};
         if crate::eq3::reading_active() {
             return Err(error);
         }
-        let mut aborted = false;
-        let mut refused = false;
+        let (verdict, met) = self.under_readings(run)?;
+        self.concluded(error, failed, verdict, &met)
+    }
+
+    /// Runs `run` under every consistent reading of the equalities it meets.
+    fn under_readings(
+        &self,
+        mut run: impl FnMut() -> Result<Value>,
+    ) -> Result<(dive_value::readings::Verdict<Value, Failure>, Met)> {
+        use dive_value::readings::{Leaf, Outcome};
+        let mut met = Met::default();
         let mut stopped = None;
         let mut readings = 0_usize;
         let verdict = dive_value::readings::explore(|prefix| {
@@ -280,21 +318,19 @@ impl Core {
             };
             let outcome = match go.and_then(|()| run()) {
                 Ok(v) => Outcome::Value(v),
-                Err(e) if e.message() == NOT_COMPARABLE => {
-                    aborted = true;
-                    Outcome::Abort
-                }
                 Err(e) if e.interruption().is_some() => {
                     stopped = Some(e);
                     Outcome::Abort
                 }
                 Err(e) if crate::eq3::is_open(&e) => Outcome::Open,
                 Err(e) => {
-                    refused |= !e.is_eval();
+                    met.refused |= !e.is_eval();
                     Outcome::Error(Failure(e))
                 }
             };
             let (decisions, realizable, dead, partial, reading) = crate::eq3::end_reading(self.ctx);
+            met.failed |= !dead
+                && matches!(&outcome, Outcome::Error(Failure(e)) if e.is_eval() || e.is_failing());
             Leaf {
                 outcome,
                 decisions,
@@ -308,6 +344,20 @@ impl Core {
         if let Some(stop) = stopped {
             return Err(stop);
         }
+        Ok((verdict, met))
+    }
+
+    /// The result of an open computation whose first error was `error`, from
+    /// its runs under each reading. `failed` is as for
+    /// [`Self::settle_readings`].
+    fn concluded(
+        &self,
+        error: EvalError,
+        failed: bool,
+        verdict: dive_value::readings::Verdict<Value, Failure>,
+        met: &Met,
+    ) -> Result<Value> {
+        use dive_value::readings::Verdict;
         match verdict {
             Verdict::Agreed(v) => Ok(v),
             Verdict::Error(Failure(e)) => Err(e),
@@ -320,10 +370,9 @@ impl Core {
                 crate::eq3::show(&va, self.ctx),
                 crate::eq3::show(&vb, self.ctx)
             ))),
-            Verdict::Mixed if failed && !refused && crate::eq3::is_unspecified(&error) => {
+            Verdict::Mixed if failed && !met.refused && crate::eq3::is_unspecified(&error) => {
                 Err(error)
             }
-            Verdict::Mixed | Verdict::Undecided if aborted => Err(error),
             Verdict::Mixed | Verdict::Undecided => Err(crate::eq3::undecided_after(&error)),
         }
     }
@@ -5031,10 +5080,6 @@ pub(crate) fn odometer(columns: &[Arc<[Value]>]) -> Vec<Vec<Value>> {
         }
     }
 }
-
-/// The signal that a run under a reading gave a compound value, which
-/// readings do not compare.
-const NOT_COMPARABLE: &str = "a compound result under an assumed reading";
 
 /// An error of a run under one reading; runs compare by text.
 #[derive(Clone)]

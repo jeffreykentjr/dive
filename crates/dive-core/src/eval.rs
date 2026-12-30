@@ -4616,18 +4616,42 @@ impl Machine {
     /// A node whose value depends on an equality TLA+ leaves open, settled
     /// under each reading ([`Self::settle_jointly`]). Only a scalar value
     /// can be compared across readings; a compound one keeps the error.
+    /// Where the node fails under a reading, as `IF 1 = "a" THEN 1 ELSE
+    /// Head(<<>>)` does, the error stands for that failure, and nothing
+    /// around the node decides past it.
     fn settle_node(&mut self, code: &Code, p: P, error: Error) -> Result<Handle, Error> {
-        self.settle_jointly(
-            error,
+        if self.debugger.is_some() || crate::eq3::reading_active() {
+            return Err(error);
+        }
+        let mut compound = false;
+        let (verdict, met) = self.under_readings(
             |m| {
                 let h = m.eval_inner(code, p)?;
                 if h.is_compound() {
-                    return Err(crate::eq3::not_comparable());
+                    compound = true;
+                    return Ok(Handle::EMPTY);
                 }
                 Ok(h)
             },
-            |m, h| crate::eq3::show(&m.heap, h),
-        )
+            |m, h| {
+                if h.is_empty() {
+                    return String::new();
+                }
+                crate::eq3::show(&m.heap, h)
+            },
+        )?;
+        let settled = match verdict {
+            dive_value::readings::Verdict::Error(Failure(e)) => Err(e),
+            _ if compound => Err(error),
+            verdict => concluded(error, false, verdict, &met),
+        };
+        settled.map_err(|e| {
+            if met.failed && crate::eq3::is_open(&e) {
+                e.failing()
+            } else {
+                e
+            }
+        })
     }
 
     /// Settles `error`, an open result of the computation `run`, by running
@@ -4657,19 +4681,31 @@ impl Machine {
         &mut self,
         error: Error,
         failed: bool,
-        mut run: impl FnMut(&mut Self) -> Result<T, Error>,
+        run: impl FnMut(&mut Self) -> Result<T, Error>,
         show: impl Fn(&Self, T) -> String,
     ) -> Result<T, Error> {
-        use dive_value::readings::{Leaf, Outcome, Verdict};
         if self.debugger.is_some() || crate::eq3::reading_active() {
             return Err(error);
         }
+        let (verdict, met) = self.under_readings(run, show)?;
+        concluded(error, failed, verdict, &met)
+    }
+
+    /// Runs `run` under every consistent reading of the equalities it meets.
+    ///
+    /// # Errors
+    /// The stop of the run or the end of its memory, met under a reading.
+    fn under_readings<T: Copy + PartialEq>(
+        &mut self,
+        mut run: impl FnMut(&mut Self) -> Result<T, Error>,
+        show: impl Fn(&Self, T) -> String,
+    ) -> Result<(dive_value::readings::Verdict<Shown<T>, Failure>, Met), Error> {
+        use dive_value::readings::{Leaf, Outcome};
         let frame = self.frame.clone();
         let slots = self.transient_slots.len();
         let mark = self.heap.mark();
         let speculative = self.heap.set_speculative(true);
-        let mut aborted = false;
-        let mut refused = false;
+        let mut met = Met::default();
         let mut stopped = None;
         let verdict = dive_value::readings::explore(|prefix| {
             crate::eq3::begin_reading(prefix);
@@ -4683,17 +4719,16 @@ impl Machine {
                     stopped = Some(e);
                     Outcome::Abort
                 }
-                Err(e) if crate::eq3::is_not_comparable(&e) => {
-                    aborted = true;
-                    Outcome::Abort
-                }
                 Err(e) if crate::eq3::is_open(&e) => Outcome::Open,
                 Err(e) => {
-                    refused |= e.kind() != crate::ErrorKind::Eval;
+                    met.refused |= e.kind() != crate::ErrorKind::Eval;
                     Outcome::Error(Failure(e))
                 }
             };
             let finished = crate::eq3::end_reading(&self.heap);
+            met.failed |= !finished.dead
+                && matches!(&outcome, Outcome::Error(Failure(e))
+                    if e.kind() == crate::ErrorKind::Eval || e.0.fails);
             self.heap.defer_reclamation = defer;
             self.frame.clone_from(&frame);
             self.transient_slots.truncate(slots);
@@ -4712,26 +4747,7 @@ impl Machine {
         if let Some(stop) = stopped {
             return Err(stop);
         }
-        match verdict {
-            Verdict::Agreed(Shown(v, _)) => Ok(v),
-            Verdict::Error(Failure(e)) => Err(e),
-            // The readings show the result depends; the comparison's own
-            // `unspecified-value` names the cause and both of its outcomes.
-            Verdict::Unspecified(..) if crate::eq3::is_unspecified(&error) => Err(error),
-            Verdict::Unspecified((Shown(_, va), ra), (Shown(_, vb), rb)) => {
-                Err(crate::eq3::unspecified(
-                    error.tlc().unwrap_or(crate::TlcClass::GENERAL),
-                    &format!(
-                        "the result is {va} if {ra} and {vb} if {rb}; TLA+ does not say which"
-                    ),
-                ))
-            }
-            Verdict::Mixed if failed && !refused && crate::eq3::is_unspecified(&error) => {
-                Err(error)
-            }
-            Verdict::Mixed | Verdict::Undecided if aborted => Err(error),
-            Verdict::Mixed | Verdict::Undecided => Err(crate::eq3::undecided_after(&error)),
-        }
+        Ok((verdict, met))
     }
 
     /// The result of a conjunction whose conjunct failed with `e` after the
@@ -5621,6 +5637,15 @@ impl Machine {
     }
 }
 
+/// What the runs of a computation under each reading met.
+#[derive(Default)]
+struct Met {
+    /// A refusal.
+    refused: bool,
+    /// A failure under a reading that can hold.
+    failed: bool,
+}
+
 /// The open operands of a strong-Kleene connective or quantifier
 /// (ADR 0172): the first one's error, and whether there were several. One
 /// open operand beside determined ones decides the result as it does, so
@@ -5664,6 +5689,35 @@ impl Open {
             return Some(first);
         }
         Some(crate::eq3::undecided("a result that combines several comparisons").opened_by(first))
+    }
+}
+
+/// The result of an open computation whose first error was `error`, from its
+/// runs under each reading ([`Machine::settle_jointly`]). `failed` is as for
+/// [`Machine::settle_readings`].
+fn concluded<T>(
+    error: Error,
+    failed: bool,
+    verdict: dive_value::readings::Verdict<Shown<T>, Failure>,
+    met: &Met,
+) -> Result<T, Error> {
+    use dive_value::readings::Verdict;
+    match verdict {
+        Verdict::Agreed(Shown(v, _)) => Ok(v),
+        Verdict::Error(Failure(e)) => Err(e),
+        // The readings show the result depends; the comparison's own
+        // `unspecified-value` names the cause and both of its outcomes.
+        Verdict::Unspecified(..) if crate::eq3::is_unspecified(&error) => Err(error),
+        Verdict::Unspecified((Shown(_, va), ra), (Shown(_, vb), rb)) => {
+            Err(crate::eq3::unspecified(
+                error.tlc().unwrap_or(crate::TlcClass::GENERAL),
+                &format!("the result is {va} if {ra} and {vb} if {rb}; TLA+ does not say which"),
+            ))
+        }
+        Verdict::Mixed if failed && !met.refused && crate::eq3::is_unspecified(&error) => {
+            Err(error)
+        }
+        Verdict::Mixed | Verdict::Undecided => Err(crate::eq3::undecided_after(&error)),
     }
 }
 
