@@ -13,7 +13,7 @@ use super::{Machine, Open, eval_err};
 use crate::Error;
 use crate::compare::{self, Shape};
 use crate::handle::{Handle, Tag};
-use crate::heap::MAX_ENUMERATE;
+use crate::heap::{ENUMERATED_FUNCTION, ENUMERATED_NO_SET, MAX_ENUMERATE};
 use crate::node::Kind;
 use crate::plan::{Arith, Bind, Code, Node, P, SetOp};
 
@@ -26,6 +26,9 @@ pub(super) enum Built {
     /// profile): TLA+ leaves its identity open, or it is a `UNION` that the
     /// core does not build.
     Undecided(Error),
+    /// [`Built::Undecided`] with a member that is no set, so that TLC fails
+    /// where it asks the `UNION`.
+    NoSet(Error),
     /// The value of a node that was evaluated before or is memoized, and the
     /// node that writes it ([`Machine::member_kept`]).
     Kept(P, Handle),
@@ -81,7 +84,7 @@ fn filters(set: &Rc<Built>, known: &mut HashMap<*const Built, bool>) -> bool {
         return found;
     }
     let found = match &**set {
-        Built::Value(_) | Built::Undecided(_) | Built::Kept(..) => false,
+        Built::Value(_) | Built::Undecided(_) | Built::NoSet(_) | Built::Kept(..) => false,
         Built::Op(_, a, b) => filters(a, known) || filters(b, known),
         Built::Filter(..) => true,
         Built::Functions(_, range) => filters(range, known),
@@ -94,11 +97,106 @@ fn filters(set: &Rc<Built>, known: &mut HashMap<*const Built, bool>) -> bool {
 impl Machine {
     /// Membership of `x` in the lazy set `set`.
     pub(super) fn member_built(&mut self, code: &Code, x: Handle, set: P) -> Result<bool, Error> {
-        let built = self.build_lazy(code, set);
+        let built = match self.minus_of_no_set(code, set) {
+            Ok(None) => self.build_lazy(code, set),
+            Ok(Some(built)) => Ok(built),
+            Err(e) => Err(e),
+        };
         match built.and_then(|built| self.member_of(code, x, &built)) {
             Err(e) if e.is_too_large() => self.member_large(code, x, set, e),
             r => r,
         }
+    }
+
+    /// `A \ UNION B`, the whole set of a membership test, with its operands
+    /// evaluated. When `B` has a member that is no set, TLC meets that only if
+    /// it asks the `UNION`: where it lists `A` it asks for every element, and
+    /// where it keeps `A` lazy only for an element of `A`. So the `UNION` is
+    /// undecided for such an `A`, when every member of `B` has a value. In any
+    /// other place its error stands. `None` for any other set.
+    fn minus_of_no_set(&mut self, code: &Code, set: P) -> Result<Option<Rc<Built>>, Error> {
+        if !self.kleene() {
+            return Ok(None);
+        }
+        let unwrapped = |p: P| match code.nodes.get(p as usize) {
+            Some(&Node::Spec(body)) => code.nodes.get(body as usize),
+            node => node,
+        };
+        let Some(&Node::SetBin(SetOp::Minus, a, b)) = unwrapped(set) else {
+            return Ok(None);
+        };
+        let Some(&Node::BigUnion(sets)) = unwrapped(b) else {
+            return Ok(None);
+        };
+        let mut shared = Shared::new();
+        let left = self.built(code, a, &mut shared)?;
+        let right = match self.built(code, b, &mut shared) {
+            Ok(right) => right,
+            Err(e)
+                if e.kind() == crate::ErrorKind::Eval
+                    && [ENUMERATED_NO_SET, ENUMERATED_FUNCTION].contains(&e.message())
+                    && matches!(self.listing(&left, &mut Listings::new()), Listing::Lazy)
+                    && self.members_known(code, sets)? =>
+            {
+                Rc::new(Built::NoSet(e))
+            }
+            Err(e) => return Err(e),
+        };
+        self.no_set_asked(SetOp::Minus, &left, &right)?;
+        Ok(Some(Rc::new(Built::Op(SetOp::Minus, left, right))))
+    }
+
+    /// The error of `left op right` where TLC lists one side and asks the other,
+    /// a `UNION` with a member that is no set, for its elements.
+    fn no_set_asked(&self, op: SetOp, left: &Rc<Built>, right: &Rc<Built>) -> Result<(), Error> {
+        let asks = |side: &Rc<Built>| {
+            !matches!(&**side, Built::Value(v) if self.heap.view_is_empty_set(*v))
+                && matches!(self.listing(side, &mut Listings::new()), Listing::Listed)
+        };
+        match (op, &**left, &**right) {
+            (SetOp::Minus | SetOp::Cap, _, Built::NoSet(e)) if asks(left) => Err(e.clone()),
+            (SetOp::Cap, Built::NoSet(e), _) if asks(right) => Err(e.clone()),
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether each of the written `sets` is a set, as far as the core builds
+    /// it. One without a value stops the run.
+    fn members_are_sets(
+        &mut self,
+        code: &Code,
+        sets: &[P],
+        shared: &mut Shared,
+    ) -> Result<bool, Error> {
+        let mut all = true;
+        for &set in sets {
+            if let Built::Value(value) = &*self.built(code, set, shared)? {
+                all &= compare::class(&self.heap, *value) == compare::Class::Set;
+            }
+        }
+        Ok(all)
+    }
+
+    /// Whether every member of `sets`, the operand of a `UNION`, has a value
+    /// that nothing in it is left to evaluate for. An error that is no
+    /// evaluation error, such as a stop of the run, is returned.
+    fn members_known(&mut self, code: &Code, sets: P) -> Result<bool, Error> {
+        let whole = [sets];
+        for &part in Self::written_sets(code, sets).unwrap_or(&whole) {
+            match self.eval(code, part) {
+                Ok(value) if !self.heap.is_lazy(value) => {}
+                Err(e)
+                    if !matches!(
+                        e.kind(),
+                        crate::ErrorKind::Eval | crate::ErrorKind::Unsupported
+                    ) =>
+                {
+                    return Err(e);
+                }
+                _ => return Ok(false),
+            }
+        }
+        Ok(true)
     }
 
     /// The lazy set `set` with its operands evaluated.
@@ -143,6 +241,7 @@ impl Machine {
             Some(&Node::SetBin(op, a, b)) => {
                 let left = self.built(code, a, shared)?;
                 let right = self.built(code, b, shared)?;
+                self.no_set_asked(op, &left, &right)?;
                 // TLC's `\cup` puts the operand it holds as a set first.
                 if op == SetOp::Cup && code.kept.contains(&a) && !code.kept.contains(&b) {
                     Built::Op(op, right, left)
@@ -200,10 +299,11 @@ impl Machine {
                 {
                     // The answer may not need it, but a set in it that has no
                     // value stops the run.
-                    for &s in sets {
-                        self.built(code, s, shared)?;
+                    if self.members_are_sets(code, sets, shared)? {
+                        Built::Undecided(e)
+                    } else {
+                        Built::NoSet(e)
                     }
-                    Built::Undecided(e)
                 }
                 Err(e) => return Err(e),
             },
@@ -355,7 +455,7 @@ impl Machine {
                 Some(Kind::Set | Kind::SetEnum | Kind::Interval) => Listing::Listed,
                 _ => Listing::Lazy,
             },
-            Built::Undecided(e) => Listing::Open(e.clone()),
+            Built::Undecided(e) | Built::NoSet(e) => Listing::Open(e.clone()),
             Built::Op(SetOp::Cup, a, b) => match (self.listing(a, known), self.listing(b, known)) {
                 (Listing::Listed, other) | (other, Listing::Listed) => other,
                 (Listing::Lazy, _) | (_, Listing::Lazy) => Listing::Lazy,
@@ -389,7 +489,7 @@ impl Machine {
                     open.push(if listed { a } else { b });
                 }
                 Built::Op(SetOp::Minus, a, _) | Built::Filter(_, a) => open.push(a),
-                Built::Undecided(_) | Built::Functions(..) | Built::Union(_) => {}
+                Built::Undecided(_) | Built::NoSet(_) | Built::Functions(..) | Built::Union(_) => {}
             }
         }
         lists
@@ -416,7 +516,7 @@ impl Machine {
             Built::Op(SetOp::Cup, a, b) => self.integers_in(a, known) && self.integers_in(b, known),
             Built::Op(SetOp::Cap, a, b) => self.integers_in(a, known) || self.integers_in(b, known),
             Built::Op(SetOp::Minus, a, _) | Built::Filter(_, a) => self.integers_in(a, known),
-            Built::Undecided(_) | Built::Functions(..) | Built::Union(_) => false,
+            Built::Undecided(_) | Built::NoSet(_) | Built::Functions(..) | Built::Union(_) => false,
         };
         known.insert(Rc::as_ptr(set), held);
         held
@@ -496,7 +596,7 @@ impl Machine {
         }
         let shape = match &**set {
             Built::Value(value) | Built::Kept(_, value) => compare::set_shape(&self.heap, *value),
-            Built::Undecided(_) => None,
+            Built::Undecided(_) | Built::NoSet(_) => None,
             Built::Op(_, a, b) => self
                 .built_shape(code, a, known)
                 .and_then(|a| a.unify(self.built_shape(code, b, known)?)),
@@ -526,7 +626,7 @@ impl Machine {
         }
         let value = match &**set {
             Built::Value(value) | Built::Kept(_, value) => *value,
-            Built::Undecided(e) => return Err(e.clone()),
+            Built::Undecided(e) | Built::NoSet(e) => return Err(e.clone()),
             Built::Op(op, a, b) => {
                 let a = self.listed(code, a, known)?;
                 let b = self.listed(code, b, known)?;
@@ -594,7 +694,7 @@ impl Machine {
         let tlc = self.heap.store().semantics().tlc_comparisons;
         let held = match &**set {
             Built::Value(value) => self.member(x, *value)?,
-            Built::Undecided(e) => return Err(e.clone()),
+            Built::Undecided(e) | Built::NoSet(e) => return Err(e.clone()),
             Built::Kept(node, value) => match code.nodes.get(*node as usize) {
                 Some(Node::Lazy { .. }) => self.member_lazy(code, x, *node)?,
                 _ => self.member_kept(code, x, *node, *value)?,

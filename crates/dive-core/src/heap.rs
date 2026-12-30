@@ -11,6 +11,11 @@ use crate::handle::{Handle, K_FCN, K_SET, K_SYM, Tag, fin, int_hash, mix2, mix64
 use crate::node::{Kind, View, flags};
 use crate::store::Store;
 
+/// The error of enumerating a function.
+pub(crate) const ENUMERATED_FUNCTION: &str = "attempted to enumerate a function as a set";
+/// The error of enumerating any other value that is not a set.
+pub(crate) const ENUMERATED_NO_SET: &str = "attempted to enumerate a value that is not a set";
+
 /// The largest set the core materializes.
 pub const MAX_MATERIALIZE: usize = 1 << 24;
 
@@ -1365,7 +1370,7 @@ impl Heap {
         known(h) || (v.kind == Kind::FcnSet && known(v.data[0]))
     }
 
-    fn view_is_empty_set(&self, h: Handle) -> bool {
+    pub(crate) fn view_is_empty_set(&self, h: Handle) -> bool {
         h.is_compound() && {
             let v = self.view(h);
             v.kind == Kind::Set && v.data.is_empty()
@@ -1777,9 +1782,7 @@ impl Heap {
     /// The value is not an enumerable set.
     pub fn cursor(&mut self, h: Handle) -> Result<Cursor, Error> {
         if !h.is_compound() {
-            return Err(Error::eval(
-                "attempted to enumerate a value that is not a set",
-            ));
+            return Err(Error::eval(ENUMERATED_NO_SET));
         }
         let v = self.view(h);
         let (kind, lo, data) = (v.kind, v.lo, v.data.to_vec());
@@ -1854,12 +1857,10 @@ impl Heap {
             }
             Kind::Minus => return Err(minus_enumerated()),
             Kind::IntFcn | Kind::Fcn | Kind::Lambda => {
-                return Err(Error::eval("attempted to enumerate a function as a set"));
+                return Err(Error::eval(ENUMERATED_FUNCTION));
             }
             Kind::BigInt => {
-                return Err(Error::eval(
-                    "attempted to enumerate a value that is not a set",
-                ));
+                return Err(Error::eval(ENUMERATED_NO_SET));
             }
             Kind::SetPred => {
                 return Err(Error::internal(
