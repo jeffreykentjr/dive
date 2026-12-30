@@ -3340,6 +3340,8 @@ NotPassed == []<>(~I!Passed)
 
 **What TLC does.** TLC reports that `Passed` holds and `NotPassed` is violated. It reads the `v'` in the argument as `x'`, and the `v'` in `Can` as another variable, so nothing contradicts `v' = 0`. Without the renaming (`VARIABLE v` in the root and `INSTANCE Inner`), or with the action written inside the `ENABLED`, TLC gives the opposite answers. It makes the same mistake when the module passes its variable and the operator primes it, as in `Both(v)` with `Both(p) == ENABLED (p' = 0 /\ v' = 1)`. If `Can(A)` is `WF_v(A)`, TLC finds no value for `v'` and stops with exit 255.
 
+The instance need not bind `v` to a variable. With `WITH v <- 0`, `v` is 0 in every state, but `ENABLED (v' = 1)` in the module still asks for a next value of `v`, and dive says there is one, also for `Can(v)` with `Can(p) == ENABLED (p' = 1)`. TLC reads the argument as 0 there.
+
 **What dive does.** No step makes `v'` both 0 and 1, so `Passed` is violated and `NotPassed` holds, with or without the renaming. The same applies to a `LET` value, a `LAMBDA` or an operator passed as an argument. If the argument comes from outside the instance and has all the primed variables of the `ENABLED`, as with `Can(A) == ENABLED A`, dive and TLC give the same answer. If the `ENABLED` also uses a primed variable of the instance, as in `I!Can(x' = 1)` in the root module, `v'` and `x'` may be one variable or two. dive answers when both give the same result, as for `I!Can(x' = 0)`, and otherwise refuses by name.
 
 Core's invariants and the symbolic strategies refuse `ENABLED` inside a renamed instance by name, in both profiles.

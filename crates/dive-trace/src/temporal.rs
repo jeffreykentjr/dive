@@ -1148,7 +1148,7 @@ impl Word<'_> {
             } else {
                 self.check_scoped_context(*expr, scope, depth + 1, steps)?;
             }
-            constant &= level == Level::Constant;
+            constant &= level == Level::Constant && !ev.scope_keeps_argument(scope, *expr);
         }
         if constant {
             let mut values = Vec::with_capacity(args.len());

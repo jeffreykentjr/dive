@@ -612,7 +612,7 @@ impl Lower<'_> {
             } else {
                 self.pure_scoped(*arg, scope, depth + 1)?;
             }
-            constant &= level == Level::Constant;
+            constant &= level == Level::Constant && !ev.scope_keeps_argument(scope, *arg);
         }
         if constant {
             let mut values = Vec::with_capacity(args.len());

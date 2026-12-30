@@ -403,3 +403,46 @@ fn a_step_formula_that_takes_an_action_as_an_argument() -> TestResult {
     }
     Ok(())
 }
+
+/// An instance binds the variables of an action to constants, and an operator
+/// primes them by its parameters. `p'` is then the instance's own unknown, as
+/// `v'` is in the formula written out: the action is enabled unless its one
+/// target is the current state, and no step takes it (D-081).
+#[test]
+fn fairness_over_variables_bound_to_constants_and_passed() -> TestResult {
+    for (bound, moves) in [
+        ("v <- 0, w <- 0", true),
+        ("v <- K, w <- K", true),
+        ("v <- 0, w <- 1", false),
+        ("v <- x, w <- 0", true),
+    ] {
+        for (claim, idle) in [
+            ("WF_s(v' = 0 /\\ w' = 1)", false),
+            ("Weak(v, w)", false),
+            ("Strong(v, w)", false),
+            ("Twice(v, w)", false),
+            ("Weak(V, w)", false),
+            ("LET u == v IN Weak(u, w)", false),
+            ("LET F(p, q) == WF_s(p' = 0 /\\ q' = 1) IN F(v, w)", false),
+            ("[]<>Can(v, w)", true),
+            ("<>[]~Can(v, w)", false),
+        ] {
+            let inner = format!(
+                "---- MODULE G ----\nEXTENDS Integers\nVARIABLES v, w\ns == <<v, w>>\nV == v\n\
+                 Weak(p, q) == WF_s(p' = 0 /\\ q' = 1)\n\
+                 Strong(p, q) == SF_s(p' = 0 /\\ q' = 1)\nTwice(p, q) == Weak(p, q)\n\
+                 Can(p, q) == ENABLED <<p' = 0 /\\ q' = 1>>_s\nP == {claim}\n====\n"
+            );
+            let module = format!(
+                "---- MODULE M ----\nEXTENDS Integers\nCONSTANT K\nVARIABLE x\n\
+                 I == INSTANCE G WITH {bound}\nInit == x = 0\nNext == x' = x\n\
+                 Spec == Init /\\ [][Next]_x\nProp == I!P\n====\n"
+            );
+            let cfg = "SPECIFICATION Spec\nPROPERTY Prop\nCONSTANT K = 0\nCHECK_DEADLOCK FALSE\n";
+            let exit = if moves == idle { 0 } else { 13 };
+            check_with("constants", &inner, &module, cfg, &[CORE], exit)
+                .map_err(|error| format!("{bound} {claim}: {error}"))?;
+        }
+    }
+    Ok(())
+}
