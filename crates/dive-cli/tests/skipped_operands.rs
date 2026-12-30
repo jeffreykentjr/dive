@@ -114,8 +114,76 @@ fn an_operand_that_cannot_change_the_answer_is_passed_over() -> TestResult {
             "union",
             format!(r"{{3}} \notin ({S} \ UNION {{{S}, {S} \cup Nat}})"),
         ),
+        ("union-no-set", format!(r"{{3}} \notin ({S} \ UNION {{x}})")),
+        (
+            "union-part-no-set",
+            format!(r"{{3}} \notin ({S} \ UNION {{{{}}, <<1>>, TRUE}})"),
+        ),
+        (
+            "union-map-no-set",
+            format!(r"{{3}} \notin ({S} \ UNION {{y + x : y \in 1..2}})"),
+        ),
+        (
+            "union-functions",
+            r"[i \in 1..20 |-> 10] \notin ([1..20 -> 0..9] \ UNION {1})".to_owned(),
+        ),
     ] {
         assert_eq!(check(name, "TRUE", &inv)?, Some(0), "{inv}");
+    }
+    // The violation is confirmed as well, and a union that is asked, or that
+    // has a member without a value, still stops the run.
+    for (name, inv, exit) in [
+        (
+            "union-violated",
+            format!(r"{{3}} \in ({S} \ UNION {{x}})"),
+            12,
+        ),
+        ("union-asked", format!(r"{{1}} \in ({S} \ UNION {{x}})"), 75),
+        (
+            "union-no-value",
+            format!(r"{{3}} \notin ({S} \ UNION {{x, Head(<<>>)}})"),
+            75,
+        ),
+        (
+            "union-filter-no-value",
+            format!(r"{{3}} \notin ({S} \ UNION {{x, {{k \in {{x}} : Head(<<>>)}}}})"),
+            75,
+        ),
+        // TLC lists the left side of the inner or outer difference, so it asks
+        // the union.
+        (
+            "union-listed-inside",
+            format!(r"{{3}} \notin ({S} \ ({{1}} \ UNION {{1}}))"),
+            75,
+        ),
+        (
+            "union-listed-left",
+            r"{3} \in (({{1}, {2}} \ UNION {{1}}) \ UNION {1})".to_owned(),
+            3,
+        ),
+        (
+            "union-listed-symbolic",
+            format!(r"{{3}} \in ({S} \ ({{{{3}}}} \cap UNION {{Nat, 1}}))"),
+            3,
+        ),
+        (
+            "union-lazy-symbolic",
+            r"{9} \in (SUBSET (1..x + 2) \ UNION {Nat, 1})".to_owned(),
+            12,
+        ),
+        (
+            "union-member-no-value",
+            r"<<0, 2>> \in ([1..2 -> 0..1] \ UNION {{TRUE} \ UNION {q + x : q \in 1..2}})"
+                .to_owned(),
+            75,
+        ),
+        (
+            "union-map-no-value",
+            format!(r"{{3}} \notin ({S} \ UNION {{1 \div (y - 2) : y \in 1..2}})"),
+            75,
+        ),
+    ] {
+        assert_eq!(check(name, "TRUE", &inv)?, Some(exit), "{inv}");
     }
     Ok(())
 }
