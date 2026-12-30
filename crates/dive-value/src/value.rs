@@ -227,6 +227,8 @@ pub(crate) struct SetInner {
     pub(crate) fp: crate::fp64::FpCache,
     /// What an evaluator found out about the stored elements ([`Set::note`]).
     pub(crate) note: OnceLock<Box<dyn std::any::Any + Send + Sync>>,
+    /// See [`Set::known_order`].
+    pub(crate) known_order: OnceLock<crate::sortable::Known>,
     pub(crate) repr: SetRepr,
 }
 
@@ -356,6 +358,7 @@ impl Set {
             tlc_norm: AtomicBool::new(false),
             fp: crate::fp64::FpCache::new(),
             note: OnceLock::new(),
+            known_order: OnceLock::new(),
             repr,
         }))
     }
@@ -390,6 +393,26 @@ impl Set {
     /// Keeps `note` with the set, which never changes. The first note stays.
     pub fn keep_note<T: std::any::Any + Send + Sync>(&self, note: T) {
         let _ = self.0.note.set(Box::new(note));
+    }
+
+    /// What an evaluator found out about the order of the elements.
+    ///
+    /// ```
+    /// use dive_value::{Ctx, Value, sortable::Known};
+    /// let Value::Set(set) = Value::set(vec![Value::Int(1)], Ctx::dive())? else { return Ok(()) };
+    /// assert_eq!(set.known_order(), None);
+    /// set.keep_known_order(Known::Canonical);
+    /// assert_eq!(set.known_order(), Some(Known::Canonical));
+    /// # Ok::<(), dive_value::ValueError>(())
+    /// ```
+    #[must_use]
+    pub fn known_order(&self) -> Option<crate::sortable::Known> {
+        self.0.known_order.get().copied()
+    }
+
+    /// Keeps what is known about the order with the set, which never changes.
+    pub fn keep_known_order(&self, known: crate::sortable::Known) {
+        let _ = self.0.known_order.set(known);
     }
 
     /// Stored explicit elements, without normalization, enumeration or callbacks.

@@ -30,6 +30,7 @@ use crate::heap::{Cursor, MAX_ENUMERATE, MAX_SUBSET_BASE};
 use crate::kept::{Claim, Kept};
 use crate::node::Kind;
 use crate::plan::{Bind, Code, Node, P, SetOp};
+use dive_value::sortable::SortOrder;
 
 /// The most elements visited, for one that decides, of a set of more than
 /// [`MAX_ENUMERATE`] elements.
@@ -1017,10 +1018,22 @@ impl Machine {
         body: P,
     ) -> Result<Option<Handle>, Error> {
         self.note_large(bind.domain);
+        let leaf = match self.visited(code, bind.domain) {
+            Some(leaf) => self.part(code, leaf)?,
+            None => None,
+        };
+        let ordered = self.heap.store().semantics().tlc_comparisons
+            || match leaf {
+                Some(set) => crate::mixed::of_set(&self.heap, set)? == SortOrder::Exists,
+                None => false,
+            };
         let mut found = None;
         self.each_element(code, bind.domain, Need::Ordered, &mut |m, e| {
             m.bind_one(bind, e)?;
             if m.eval_bool(code, body)? {
+                if !ordered {
+                    return Err(crate::mixed::no_order_large());
+                }
                 found = Some(e);
                 return Ok(Visit::Stop);
             }

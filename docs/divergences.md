@@ -1802,6 +1802,24 @@ it does not decide past it.
   different kinds apart, such as `1` and `"a"` under `"a" # 1`, the trace
   validator builds `AntiFunction`'s result and a graph's node set in dive's
   canonical order, which TLC's comparison cannot sort.
+- *Order.* `CHOOSE`, `SetToSeq`, `FoldSet`, `FoldFunctionOnSet`,
+  `FoldFunction`, `FoldSeq`, `FoldBag`, `AntiFunction` and `ToString` stop with an
+  evaluation error, and `ToJson` is refused, where sorting the set or the
+  function's domain needs a comparison of
+  values of different kinds at any depth, as in `{<<1, 3>>, <<"a", 2>>}` or
+  `{{1, "a"}, {3}}`; TLC stops there too. `CHOOSE` asks only for the elements
+  that satisfy the predicate, so it answers when there is one, and
+  `AntiFunction` only for the arguments that the function maps to one value.
+  A model value with a type, such as `A_1`, is of another kind than any value
+  TLC does not compare it with. TLC compares strings and record fields in the
+  order of their first use in the module, and dive in the order of their
+  characters. Where dive's order needs the comparison and another order of the
+  names does not, as for `{[a |-> 1, b |-> 2], [a |-> "x", b |-> 1]}` with `b`
+  before `a`, dive refuses the set by name: TLC may give the first element of
+  that other order, and dive's own order would put `1` before `"x"`. It must be
+  one order for the whole set, however deep the names are. A set for which the
+  search for one takes too long is refused by name too. `e = e` does not hold where `e` stops
+  this way: `Ch(Q) = Ch(Q)` is an error, as in TLC.
 - *VIEW certificates.* The certificate that a `VIEW` keeps an invariant's
   value treats two functions whose keys differ as unequal only when each key
   of one is provably unequal to every key of the other: `[a |-> k] = <<k>>`

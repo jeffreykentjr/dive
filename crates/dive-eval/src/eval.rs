@@ -2809,15 +2809,50 @@ impl Core {
         } else {
             s.elements(self.ctx)?
         };
-        for x in cursor.into_iter().flatten().chain(elems.iter().cloned()) {
-            if satisfies(&x)? {
-                return Ok(Ev::V(x));
-            }
+        let walk = cursor.into_iter().flatten().chain(elems.iter().cloned());
+        if let Some(first) = self.first_in_order(s, walk, satisfies)? {
+            return Ok(Ev::V(first));
         }
         Err(EvalError::general(format!(
             "Attempted to compute the value of an expression of form\nCHOOSE x \\in S: P, but no element of S satisfied P.\n{}",
             self.loc(e)
         )))
+    }
+
+    /// The first of `elems`, the sorted elements of `set`, that `satisfies`.
+    /// Where the set's order compares two kinds, the elements that satisfy it
+    /// must have an order that does not.
+    fn first_in_order(
+        &self,
+        set: &Set,
+        elems: impl Iterator<Item = Value>,
+        mut satisfies: impl FnMut(&Value) -> Result<bool>,
+    ) -> Result<Option<Value>> {
+        use dive_value::sortable::SortOrder;
+        let mut found: Vec<Value> = Vec::new();
+        for x in elems {
+            if !satisfies(&x)? {
+                continue;
+            }
+            match found.last() {
+                None if self.opts.comparisons != Comparisons::Tla
+                    || crate::mixed::of_set(set, self.ctx)? == SortOrder::Exists =>
+                {
+                    return Ok(Some(x));
+                }
+                None => found.push(x),
+                Some(last) => {
+                    let pair = [last.clone(), x];
+                    if crate::mixed::of_elements(&pair, self.ctx)? == SortOrder::Missing {
+                        return Err(crate::mixed::no_order());
+                    }
+                    let [_, x] = pair;
+                    found.push(x);
+                }
+            }
+        }
+        crate::mixed::require(crate::mixed::of_elements(&found, self.ctx)?)?;
+        Ok(found.into_iter().next())
     }
 
     /// In normalized powerset order the elements after the empty set are

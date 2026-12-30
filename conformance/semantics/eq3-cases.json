@@ -1321,7 +1321,9 @@
    "id": "d-choose-member",
    "expr": "(CHOOSE x \\in [e |-> {TRUE, 1}].e : TRUE) \\in {TRUE, 1}",
    "expect": "TRUE",
-   "level": 3
+   "level": 3,
+   "now": "unsupported",
+   "due": "the claim holds for either choice, but a choice whose order compares two kinds has no result, as in TLC"
   },
   {
    "id": "d-choose-unique",

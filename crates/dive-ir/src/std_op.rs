@@ -92,6 +92,26 @@ impl StdSupport {
     }
 }
 
+/// What an operator's result takes from the order of a set's elements
+/// ([`StdOp::order_read`]). The number is that of the argument, from 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrderRead {
+    /// Nothing: every order gives the same result.
+    Free,
+    /// The elements of a set, one after another.
+    Elements(usize),
+    /// The arguments of a function, one after another.
+    Domain(usize),
+    /// Of the arguments a function maps to one value, the first.
+    Preimages(usize),
+    /// A text or number made from every set and function inside a value.
+    Text(usize),
+    /// An element that any other could replace: it is drawn at random.
+    AnyElement,
+    /// No order: it has an effect, or reads files or the checker's state.
+    Outside,
+}
+
 macro_rules! std_ops {
     ($($variant:ident = ($module:literal, $name:literal, $arity:literal, $kind:ident, $phase:ident, $support:ident, $impure:literal, $java:literal);)*) => {
         /// An operator that TLC overrides in Java: one `(module, definition)`
@@ -366,6 +386,185 @@ impl StdOp {
                 | Self::SequencesExtIsPrefix
                 | Self::FunctionsIsInjective
         )
+    }
+
+    /// What the result takes from the order of a set's elements.
+    ///
+    /// The order of `{1, "a"}` means nothing in TLA+, and TLC stops when it
+    /// sorts such a set, so both evaluators ask this before they give a result
+    /// (ADR 0172). The match names every operator: a new one does not compile
+    /// until it says what it reads.
+    ///
+    /// ```
+    /// use dive_ir::{OrderRead, StdOp};
+    /// assert_eq!(StdOp::SequencesExtSetToSeq.order_read(), OrderRead::Elements(0));
+    /// assert_eq!(StdOp::FiniteSetsCardinality.order_read(), OrderRead::Free);
+    /// ```
+    #[must_use]
+    #[allow(clippy::too_many_lines, reason = "one line for each operator")]
+    pub fn order_read(self) -> OrderRead {
+        match self {
+            Self::SvgNodesOfDirectedMultiGraph | Self::SequencesExtSetToSeq => {
+                OrderRead::Elements(0)
+            }
+            Self::FiniteSetsExtFoldSet => OrderRead::Elements(2),
+            Self::FunctionsFoldFunctionOnSet => OrderRead::Elements(3),
+            Self::BagsExtFoldBag | Self::FunctionsFoldFunction | Self::SequencesExtFoldSeq => {
+                OrderRead::Domain(2)
+            }
+            Self::JsonToJson
+            | Self::JsonToJsonArray
+            | Self::JsonToJsonObject
+            | Self::TlcToString
+            | Self::TlcExtTLCFP
+            | Self::GraphVizDotDiGraph
+            | Self::SvgSVGElemToString => OrderRead::Text(0),
+            Self::FunctionsAntiFunction => OrderRead::Preimages(0),
+            Self::RandomizationRandomSubset
+            | Self::RandomizationRandomSetOfSubsets
+            | Self::RandomizationRandomSubsetSet
+            | Self::TlcRandomElement => OrderRead::AnyElement,
+            Self::JsonNdJsonDeserialize
+            | Self::JsonJsonDeserialize
+            | Self::JsonNdJsonSerialize
+            | Self::IoUtilsSerialize
+            | Self::JsonJsonSerialize
+            | Self::TlcExtPickSuccessor
+            | Self::TlcExtToTrace
+            | Self::TlcExtCounterExample
+            | Self::TlcExtTrace
+            | Self::TlcExtTLCDefer
+            | Self::JsonTraceTLCState
+            | Self::PossibleCounts
+            | Self::TlcTraceTLCTraceSerialize
+            | Self::TlcTraceTLCTraceDeserialize
+            | Self::TlcTraceTLCState
+            | Self::CsvCSVWriteRecord
+            | Self::CsvCSVWrite
+            | Self::CsvCSVRead
+            | Self::CsvCSVRecords
+            | Self::IoUtilsIODeserialize
+            | Self::IoUtilsIOSerialize
+            | Self::IoUtilsDeserialize
+            | Self::IoUtilsIOEnv
+            | Self::IoUtilsIOExec
+            | Self::IoUtilsIOEnvExec
+            | Self::IoUtilsIOExecTemplate
+            | Self::IoUtilsIOEnvExecTemplate => OrderRead::Outside,
+            Self::AnySetANY
+            | Self::BagsEmptyBag
+            | Self::BagsIsABag
+            | Self::BagsBagCardinality
+            | Self::BagsBagIn
+            | Self::BagsCopiesIn
+            | Self::BagsBagCup
+            | Self::BagsBagDiff
+            | Self::BagsBagUnion
+            | Self::BagsSqSubseteq
+            | Self::BagsBagOfAll
+            | Self::BagsBagToSet
+            | Self::BagsSetToBag
+            | Self::FiniteSetsIsFiniteSet
+            | Self::FiniteSetsCardinality
+            | Self::IntegersInt
+            | Self::IntegersNat
+            | Self::IntegersPlus
+            | Self::IntegersMinus
+            | Self::IntegersTimes
+            | Self::IntegersLt
+            | Self::IntegersLeq
+            | Self::IntegersGt
+            | Self::IntegersGeq
+            | Self::IntegersDotDot
+            | Self::IntegersNeg
+            | Self::IntegersDiv
+            | Self::IntegersMod
+            | Self::IntegersExpt
+            | Self::NaturalsNat
+            | Self::NaturalsPlus
+            | Self::NaturalsMinus
+            | Self::NaturalsTimes
+            | Self::NaturalsLt
+            | Self::NaturalsLeq
+            | Self::NaturalsGt
+            | Self::NaturalsGeq
+            | Self::NaturalsDotDot
+            | Self::NaturalsDiv
+            | Self::NaturalsMod
+            | Self::NaturalsExpt
+            | Self::SequencesSeq
+            | Self::SequencesLen
+            | Self::SequencesHead
+            | Self::SequencesTail
+            | Self::SequencesCons
+            | Self::SequencesAppend
+            | Self::SequencesConcat
+            | Self::SequencesSelectInSeq
+            | Self::SequencesSubSeq
+            | Self::SequencesSelectSeq
+            | Self::SequencesInsert
+            | Self::StringsSTRING
+            | Self::TlcPrint
+            | Self::TlcPrintT
+            | Self::TlcAssert
+            | Self::TlcJavaTime
+            | Self::TlcMakeFcn
+            | Self::TlcCombineFcn
+            | Self::TlcSortSeq
+            | Self::TlcPermutations
+            | Self::TlcAny
+            | Self::TlcTLCEval
+            | Self::TlcExtAssertError
+            | Self::TlcExtTLCNoOp
+            | Self::TlcExtTLCModelValue
+            | Self::TlcExtTLCCache
+            | Self::TlcExtTLCEvalDefinition
+            | Self::TlcExtTLCGetOrDefault
+            | Self::TlcTLCGet
+            | Self::TlcTLCSet
+            | Self::TransitiveClosureWarshall
+            | Self::BitsAnd
+            | Self::BitwiseAnd
+            | Self::BitwiseOr
+            | Self::BitwiseXor
+            | Self::BitwiseNot
+            | Self::BitwiseShiftR
+            | Self::CombinatoricsFactorial
+            | Self::CombinatoricsChoose
+            | Self::DyadicRationalsReduce
+            | Self::FiniteSetsExtQuantify
+            | Self::FiniteSetsExtKSubset
+            | Self::FunctionsIsInjective
+            | Self::GraphsSimplePath
+            | Self::GraphsAreConnectedIn
+            | Self::GraphsIsStronglyConnected
+            | Self::IoUtilsAtoi
+            | Self::SvgNodeOfRingNetwork
+            | Self::SvgPointOnLine
+            | Self::SequencesExtSetToSeqs
+            | Self::SequencesExtContains
+            | Self::SequencesExtLongestCommonPrefix
+            | Self::SequencesExtFoldLeft
+            | Self::SequencesExtFoldRight
+            | Self::SequencesExtFoldLeftDomain
+            | Self::SequencesExtFoldRightDomain
+            | Self::SequencesExtReplaceFirstSubSeq
+            | Self::SequencesExtReplaceAllSubSeqs
+            | Self::SequencesExtIsPrefix
+            | Self::SequencesExtSelectInSeq
+            | Self::SequencesExtSelectInSubSeq
+            | Self::SequencesExtSelectLastInSeq
+            | Self::SequencesExtSelectLastInSubSeq
+            | Self::SequencesExtRemoveFirst
+            | Self::SequencesExtRemoveFirstMatch
+            | Self::SequencesExtSuffixes
+            | Self::SequencesExtAllSubSeqs
+            | Self::StatisticsChiSquare
+            | Self::UndirectedGraphsSimplePath
+            | Self::UndirectedGraphsAreConnectedIn
+            | Self::UndirectedGraphsConnectedComponents
+            | Self::VectorClocksCausalOrder => OrderRead::Free,
+        }
     }
 
     /// Whether the operator, applied to arguments that a permutation of model

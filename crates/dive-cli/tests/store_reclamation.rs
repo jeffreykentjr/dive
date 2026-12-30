@@ -97,3 +97,60 @@ fn command_and_fresh_process_recovery_reclaim_values() -> Result<(), Box<dyn std
     }
     Ok(())
 }
+
+/// The set of state 20 has no order (#2853), also after its values moved to
+/// another store. The error is refused by name, because the validator does not
+/// confirm one in a state that holds such a set.
+#[test]
+fn a_set_without_an_order_is_found_after_reclamation_and_recovery()
+-> Result<(), Box<dyn std::error::Error>> {
+    let folder = std::env::temp_dir().join(format!("dive-cli-order-{}", std::process::id()));
+    std::fs::create_dir_all(&folder)?;
+    for (last, expected) in [(19, 0), (30, 3)] {
+        let file = folder.join("Sets.tla");
+        std::fs::write(
+            &file,
+            format!(
+                "---- MODULE Sets ----\nEXTENDS Integers\nVARIABLES x, s\n\
+                 At(i) == IF i = 20 THEN {{<<1, 2>>, <<\"a\", 3>>}} ELSE {{<<i, 2>>, <<i, 3>>}}\n\
+                 Init == x = 0 /\\ s = At(0)\n\
+                 Next == x < {last} /\\ x' = x + 1 /\\ s' = At(x + 1)\n\
+                 Inv == (CHOOSE e \\in s : TRUE)[2] = 2\n====\n"
+            ),
+        )?;
+        std::fs::write(
+            folder.join("Sets.cfg"),
+            "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+        )?;
+        let archive = folder.join(format!("{last}.cp"));
+        let archive = archive.to_str().ok_or("archive path")?;
+        let reclaim = [
+            "--store-compact-bytes",
+            "0",
+            "--frontier-memory-bytes",
+            "0",
+            "--predecessor-memory-bytes",
+            "0",
+        ];
+        let (exit, whole) = check(&file, &reclaim, false)?;
+        assert_eq!(exit, expected, "{whole}");
+        let kept = ["--store", "exact", "--checkpoint-counters", "retain"];
+        let first = ["--checkpoint", archive, "--checkpoint-after-levels", "8"];
+        let (_, paused) = check(&file, &[&kept[..], &first[..]].concat(), false)?;
+        assert_eq!(
+            paused["checkpoint"]["status"], "paused-incomplete",
+            "{paused}"
+        );
+        let rest = [&kept[..], &["--recover", archive][..], &reclaim[..]].concat();
+        let (exit, rest) = check(&file, &rest, false)?;
+        assert_eq!(exit, expected, "{rest}");
+        for report in [&whole, &rest] {
+            let refused = report
+                .to_string()
+                .contains("the validator confirms this error");
+            assert_eq!(refused, expected == 3, "{report}");
+        }
+    }
+    std::fs::remove_dir_all(folder)?;
+    Ok(())
+}

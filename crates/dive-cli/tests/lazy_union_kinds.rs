@@ -2,14 +2,15 @@
 //! element of another kind. In the default profile Core finds the violation and
 //! the independent validator lists the same union, although TLC's comparison
 //! cannot order a function and a string. A claim that holds has exit 0.
-//! `SetToSeq` and `CHOOSE` read a set in one order in both engines, also when
-//! its members hold sets of open size, such as `{"a", TRUE}` (#2749).
-//! `FoldFunction` reads a domain of several kinds in that order too. `""` and
-//! `<<>>` are one value, so a set has one order whichever of them it holds.
+//! What reads a set in order, such as `SetToSeq` or `CHOOSE`, gives no result
+//! where the order compares values of different kinds: the check stops with
+//! an evaluation error, as in TLC (#2853).
+//! `""` and `<<>>` are one value, so a set has one order whichever of them it
+//! holds.
 
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Output};
 
 struct Folder(PathBuf);
 
@@ -23,6 +24,20 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 /// Checks `Inv == x = 1 => claim`, with `x` going from 0 to 2.
 fn check(name: &str, claim: &str, exit: i32) -> TestResult {
+    let output = run(name, claim, &[])?;
+    assert_eq!(output.status.code(), Some(exit), "{name}: {output:?}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    let confirmed = report["counterexample"]["validation"].as_str();
+    assert_eq!(
+        confirmed,
+        (![0, 3].contains(&exit)).then_some("valid"),
+        "{name}: {report}"
+    );
+    Ok(())
+}
+
+/// The run of [`check`], with more arguments.
+fn run(name: &str, claim: &str, args: &[&str]) -> Result<Output, Box<dyn std::error::Error>> {
     let folder = Folder(std::env::temp_dir().join(format!(
         "dive-lazy-union-kinds-{name}-{}",
         std::process::id()
@@ -31,12 +46,15 @@ fn check(name: &str, claim: &str, exit: i32) -> TestResult {
     fs::write(
         folder.0.join("M.tla"),
         format!(
-            "---- MODULE M ----\nEXTENDS Integers, FiniteSets, SequencesExt, Functions\nCONSTANT C\nVARIABLE x\n\
+            "---- MODULE M ----\nEXTENDS Integers, FiniteSets, SequencesExt, FiniteSetsExt, Functions, Bags, BagsExt, TLC, Json\nCONSTANT C\nVARIABLE x\n\
              S == [{{\"a\", \"b\"}} -> 1..3]\nT == [{{\"a\", \"b\"}} -> 1..2]\n\
              R == [a : 1..3, b : 1..3]\n\
              O == {{<<{{\"b\", 10}}, 2>>, <<{{\"a\", TRUE}}, 9>>, <<{{}}, 1>>}}\n\
              P == {{<<<<{{\"a\", TRUE}}>>, 9>>, <<{{1}}, 2>>}}\n\
              Q == {{<<1, 2>>, <<\"a\", 3>>}}\n\
+             Ch(s) == CHOOSE e \\in s : TRUE\n\
+             A == {{[p |-> 1, q |-> 1, r |-> \"a\"], [p |-> \"a\", q |-> 2, r |-> 1]}}\n\
+             B == A \\cup {{[p |-> 2, q |-> \"a\", r |-> 2]}}\n\
              F == FoldFunction(LAMBDA e, acc : acc * 10 + e, 0, [e \\in Q |-> e[2]])\n\
              Init == x = 0\nNext == x < 2 /\\ x' = x + 1\n\
              Inv == x = 1 => ({claim})\n====\n"
@@ -46,20 +64,12 @@ fn check(name: &str, claim: &str, exit: i32) -> TestResult {
         folder.0.join("M.cfg"),
         "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\nCONSTANT C = C\n",
     )?;
-    let output = Command::new(env!("CARGO_BIN_EXE_dive"))
+    Ok(Command::new(env!("CARGO_BIN_EXE_dive"))
         .current_dir(&folder.0)
         .env_remove("DIVE_COMPAT")
         .args(["check", "M.tla", "--config", "M.cfg", "--output", "json"])
-        .output()?;
-    assert_eq!(output.status.code(), Some(exit), "{name}: {output:?}");
-    let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
-    let confirmed = report["counterexample"]["validation"].as_str();
-    assert_eq!(
-        confirmed,
-        (exit != 0).then_some("valid"),
-        "{name}: {report}"
-    );
-    Ok(())
+        .args(args)
+        .output()?)
 }
 
 #[test]
@@ -98,30 +108,257 @@ fn the_claims_that_hold_pass() -> TestResult {
     Ok(())
 }
 
+/// Neither a claim nor its negation passes or is violated.
 #[test]
-fn members_of_open_size_have_one_order() -> TestResult {
+fn members_of_open_size_have_no_order() -> TestResult {
     for (name, claim, exit) in [
-        ("second", r#"SetToSeq(O)[2] = <<{"a", TRUE}, 9>>"#, 0),
-        ("not-second", r#"SetToSeq(O)[2] # <<{"a", TRUE}, 9>>"#, 12),
-        ("function-beside-set", r"SetToSeq(P)[1][2] = 9", 12),
-        ("function-beside-set-length", r"Len(SetToSeq(P)) = 3", 12),
-        ("choice", r"(CHOOSE e \in P : TRUE)[2] = 9", 12),
-        ("no-choice", r"(CHOOSE e \in P : TRUE)[2] # 9", 0),
-        ("fold", "F = 23", 0),
-        ("no-fold", "F # 23", 12),
+        ("second", r#"SetToSeq(O)[2] = <<{"a", TRUE}, 9>>"#, 76),
+        ("not-second", r#"SetToSeq(O)[2] # <<{"a", TRUE}, 9>>"#, 76),
+        ("function-beside-set", r"SetToSeq(P)[1][2] = 9", 76),
+        ("function-beside-set-length", r"Len(SetToSeq(P)) = 3", 76),
+        ("choice", r"(CHOOSE e \in P : TRUE)[2] = 9", 76),
+        ("no-choice", r"(CHOOSE e \in P : TRUE)[2] # 9", 76),
+        ("fold", "F = 23", 76),
+        ("no-fold", "F # 23", 76),
         ("domain", r"DOMAIN [e \in Q |-> e[2]] # Q", 12),
         (
             "without-a-model-value",
             r"(CHOOSE e \in P \ {<<C, 4>>} : TRUE)[2] # 9",
-            0,
+            76,
         ),
         (
             "without-a-model-value-violated",
             r"(CHOOSE e \in P \ {<<C, 4>>} : TRUE)[2] = 9",
-            12,
+            76,
         ),
     ] {
         check(name, claim, exit)?;
+    }
+    Ok(())
+}
+
+/// If `"a" = 1`, `{1, "a"}` is `{1}` and `{<<1, 3>>, <<"a", 2>>}` is
+/// `{<<1, 3>>, <<1, 2>>}`, so an order that puts `1` before `"a"` contradicts
+/// the order of the integers. TLC stops at each of these claims.
+#[test]
+fn an_order_that_compares_two_kinds_gives_no_result() -> TestResult {
+    for (i, claim) in [
+        r#"Ch({{1, "a"}, {3}}) = {3} /\ Ch({{1}, {3}}) = {1}"#,
+        r#"Ch({<<1, 3>>, <<"a", 2>>}) = <<1, 3>> /\ Ch({<<1, 3>>, <<1, 2>>}) = <<1, 2>>"#,
+        r#"SetToSeq({{1, "a"}, {3}})[1] = {3}"#,
+        "SetToSeq(Q)[1] = <<1, 2>>",
+        "FoldSet(LAMBDA e, acc : acc * 10 + e[2], 0, Q) = 23",
+        r"FoldFunctionOnSet(LAMBDA e, acc : acc * 10 + e, 0, [e \in Q \cup {<<7, 7>>} |-> e[2]], Q) = 23",
+        r"FoldBag(LAMBDA acc, e : acc * 10 + e[2], 0, [e \in Q |-> 1]) = 23",
+        r#"Ch({[a |-> 1, b |-> 2], [a |-> "x", b |-> 2]}).a = 1"#,
+        r#"Ch({{<<1, 5>>, <<2, 6>>}, {<<1, "a">>, <<2, 7>>}}) = {<<1, 5>>, <<2, 6>>}"#,
+        r"(CHOOSE s \in SUBSET Q : s # {}) = {<<1, 2>>}",
+        r"(CHOOSE s \in Q \X {1, 2} : TRUE)[1] = <<1, 2>>",
+        r"(CHOOSE s \in [{1} -> Q] : TRUE)[1] = <<1, 2>>",
+        r"(CHOOSE s \in [a : Q] : TRUE).a = <<1, 2>>",
+        // TLC sorts a set before it compares sizes.
+        r"Ch({Q, {}}) = {}",
+        // No order of the field names avoids `1` beside `"a"` for the first
+        // record and the last.
+        r#"SetToSeq({[p |-> <<1, 2>>, q |-> 1], [p |-> <<1, 2>>, q |-> 2], [p |-> <<"a", 3>>, q |-> 1]})[3].q = 1"#,
+        r#"ToString(Q) = "{<<1, 2>>, <<\"a\", 3>>}""#,
+        r#"ToString(<<Q>>) = "<<{<<1, 2>>, <<\"a\", 3>>}>>""#,
+    ]
+    .iter()
+    .enumerate()
+    {
+        check(&format!("kinds-{i}"), claim, 76)?;
+        check(&format!("kinds-not-{i}"), &format!("~({claim})"), 76)?;
+        let output = run(&format!("kinds-tlc-{i}"), claim, &["--compat=tlc"])?;
+        assert!(
+            ![Some(0), Some(4), Some(12)].contains(&output.status.code()),
+            "{claim}: {output:?}"
+        );
+    }
+    // Refused by name.
+    for (name, claim) in [
+        ("json", r#"ToJson(Q) = "[[1,2],[\"a\",3]]""#),
+        ("large", r"(CHOOSE s \in [1..30 -> Q] : TRUE)[1] = <<1, 2>>"),
+    ] {
+        check(&format!("kinds-{name}"), claim, 3)?;
+        check(&format!("kinds-not-{name}"), &format!("~({claim})"), 3)?;
+    }
+    Ok(())
+}
+
+/// An error stands inside `e = e`, and a text that `Assert` prints is no
+/// evidence of where an error comes from. TLC stops at each claim.
+#[test]
+fn an_error_of_order_stands_beside_itself() -> TestResult {
+    for (i, claim) in [
+        "Ch(Q) = Ch(Q)",
+        "Ch(Q)[9] = Ch(Q)[9]",
+        r"<<Ch(Q), 1 \div 0>> = <<Ch(Q), 1 \div 0>>",
+        "<<Ch(Q), Head(<<>>)>> = <<Ch(Q), Head(<<>>)>>",
+        "SetToSeq(Q) = SetToSeq(Q)",
+        "ToString(Q) = ToString(Q)",
+        r#"LET E == Assert(FALSE, "the order of a set needs a comparison of values of different kinds, which TLA+ does not give") IN E = E"#,
+    ]
+    .iter()
+    .enumerate()
+    {
+        check(&format!("itself-{i}"), claim, 76)?;
+        check(&format!("itself-not-{i}"), &format!("~({claim})"), 76)?;
+    }
+    Ok(())
+}
+
+/// One order of the names must serve the whole set. Each two records of `B`
+/// have a field that avoids `1` beside `"a"`, and no field does for all three.
+/// TLC stops at each claim.
+#[test]
+fn one_order_of_the_names_serves_the_whole_set() -> TestResult {
+    for (i, claim) in [
+        "SetToSeq(B)[1].p = 1",
+        "Ch(B).p = 1",
+        r#"ToString(<<A, B>>) # """#,
+        // `A` needs `q` first, and the other set `p` or `r`.
+        r#"Ch({A, {[p |-> 1, q |-> "a", r |-> 1], [p |-> 2, q |-> 1, r |-> 2]}}) = A"#,
+        "Ch({<<B>>, <<{1}>>}) = <<B>>",
+        "Ch({[e \\in B |-> 0], [e \\in B |-> 1]})[Ch(A)] = 0",
+    ]
+    .iter()
+    .enumerate()
+    {
+        check(&format!("whole-{i}"), claim, 76)?;
+        check(&format!("whole-not-{i}"), &format!("~({claim})"), 76)?;
+    }
+    Ok(())
+}
+
+/// `AntiFunction` gives the first of the arguments that a function maps to one
+/// value, so those need an order, and others do not.
+#[test]
+fn the_first_of_several_arguments_needs_an_order() -> TestResult {
+    for (i, (claim, exit)) in [
+        (r"AntiFunction([e \in Q |-> 0])[0] = <<1, 2>>", 76),
+        (r"AntiFunction([e \in Q |-> 0])[0] # <<1, 2>>", 76),
+        (r"AntiFunction([e \in Q |-> e[2]])[2] = <<1, 2>>", 0),
+        (r"AntiFunction([e \in Q |-> e[2]])[2] # <<1, 2>>", 12),
+    ]
+    .iter()
+    .enumerate()
+    {
+        check(&format!("preimage-{i}"), claim, *exit)?;
+    }
+    Ok(())
+}
+
+/// The order needs no comparison of two kinds: a value of one kind, a size or
+/// a model value decides, or one element satisfies the predicate.
+#[test]
+fn an_order_within_one_kind_gives_a_result() -> TestResult {
+    for (i, claim) in [
+        r#"Ch({<<1, "a">>, <<2, 3>>}) = <<1, "a">>"#,
+        r#"Ch({<<1>>, <<"a", 2>>}) = <<1>>"#,
+        r#"Ch({{1, 2}, {"a"}}) = {"a"}"#,
+        // The size of a set decides, whatever its element is.
+        r#"Ch({{{1, "a"}}, {}}) = {}"#,
+        r#"SetToSeq({{{1, "a"}}, {}})[1] = {}"#,
+        r#"SetToSeq({1, "a"} \X {}) = <<>>"#,
+        r"Ch({C, 1}) = C",
+        r#"Ch({<<"a">>, <<C>>}) = <<C>>"#,
+        r"Ch({<<C, 1>>, <<C, 2>>}) = <<C, 1>>",
+        r#"Ch({"a", ""}) = """#,
+        "Ch({<<1>>, <<>>}) = <<>>",
+        r#"(CHOOSE e \in {{1, "a"}, {3}} : 3 \in e /\ Cardinality(e) = 1) = {3}"#,
+        r"(CHOOSE e \in Q \cup {<<1, 1>>} : e[2] < 3) = <<1, 1>>",
+        r"(CHOOSE e \in Q : e[2] = 3)[2] = 3",
+        r"(CHOOSE s \in Q \X {1, 2} : s[1][2] = 3)[2] = 1",
+        r#"FoldSet(LAMBDA e, acc : acc * 10 + e[1], 0, {<<2, 3>>, <<1, "a">>}) = 12"#,
+        r#"SetToSeq({<<2, 3>>, <<1, "a">>})[1] = <<1, "a">>"#,
+    ]
+    .iter()
+    .enumerate()
+    {
+        check(&format!("kind-{i}"), claim, 0)?;
+        check(&format!("kind-not-{i}"), &format!("~({claim})"), 12)?;
+    }
+    Ok(())
+}
+
+/// Only an order that reads `zq` before `ap` sorts these records, and dive's
+/// order of the names reads `ap` first and puts `1` before `"a"`. TLC takes
+/// `zq` first, as the module does, and gives the record with `zq = 1`, so an
+/// answer in dive's order would be the opposite. Each claim that TLC passes
+/// comes first; it is refused by name, and so is its negation.
+#[test]
+fn an_order_that_only_other_names_give_is_refused() -> TestResult {
+    let two = r#"[zq |-> 2, ap |-> 1], [zq |-> 1, ap |-> "a"]"#;
+    for (i, claim) in [
+        "Ch({TWO}).zq = 1",
+        "Ch({TWO}).zq # 2",
+        r"(CHOOSE e \in {TWO, [zq |-> 3, ap |-> 2]} : e.zq < 3).zq = 1",
+        "SetToSeq({TWO})[1].zq = 1",
+        "FoldSet(LAMBDA e, acc : acc * 10 + e.zq, 0, {TWO}) = 12",
+        r"FoldFunction(LAMBDA e, acc : acc * 10 + e, 0, [e \in {TWO} |-> e.zq]) = 12",
+        r"FoldFunctionOnSet(LAMBDA e, acc : acc * 10 + e, 0, [e \in {TWO} |-> e.zq], {TWO}) = 12",
+        r"FoldBag(LAMBDA acc, e : acc * 10 + e.zq, 0, [e \in {TWO} |-> 1]) = 12",
+        r"AntiFunction([e \in {TWO} |-> 0])[0].zq = 1",
+        r#"ToString({TWO}) # """#,
+        r#"ToJson({TWO}) # """#,
+        r"Ch({<<e, e.zq + 4>> : e \in {TWO}})[2] = 5",
+        "Ch({{TWO}, {}}) = {}",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let claim = claim.replace("TWO", two);
+        check(&format!("names-{i}"), &claim, 3)?;
+        check(&format!("names-not-{i}"), &format!("~({claim})"), 3)?;
+    }
+    // One element satisfies the predicate, or a function's argument is alone.
+    for (i, claim) in [
+        r"(CHOOSE e \in {TWO} : e.zq = 2).ap = 1",
+        r"AntiFunction([e \in {TWO} |-> e.zq])[2].ap = 1",
+        r"\A e \in {TWO} : e.zq < 3",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let claim = claim.replace("TWO", two);
+        check(&format!("names-one-{i}"), &claim, 0)?;
+        check(&format!("names-one-not-{i}"), &format!("~({claim})"), 12)?;
+    }
+    Ok(())
+}
+
+/// `Q \cup P` has no order, but the elements that satisfy the predicate, the
+/// model values, have one. A `SYMMETRY` of them would hide the state where the
+/// claim fails, so the check runs without it.
+#[test]
+fn a_choice_among_permuted_values_in_a_mixed_set_ends_the_reduction() -> TestResult {
+    for (i, claim) in ["y # Pick", "y = Pick"].iter().enumerate() {
+        let folder = Folder(std::env::temp_dir().join(format!(
+            "dive-lazy-union-kinds-permuted-{i}-{}",
+            std::process::id()
+        )));
+        fs::create_dir_all(&folder.0)?;
+        fs::write(
+            folder.0.join("M.tla"),
+            format!(
+                "---- MODULE M ----\nEXTENDS Integers, TLC\nCONSTANT P\nVARIABLE y\n\
+                 Q == {{<<1, 2>>, <<\"a\", 3>>}}\n\
+                 Pick == CHOOSE e \\in Q \\cup P : e \\in P\n\
+                 Sym == Permutations(P)\n\
+                 Init == y \\in P\nNext == UNCHANGED y\nInv == {claim}\n====\n"
+            ),
+        )?;
+        fs::write(
+            folder.0.join("M.cfg"),
+            "INIT Init\nNEXT Next\nINVARIANT Inv\nSYMMETRY Sym\nCONSTANT P = {m1, m2}\n",
+        )?;
+        let output = Command::new(env!("CARGO_BIN_EXE_dive"))
+            .current_dir(&folder.0)
+            .env_remove("DIVE_COMPAT")
+            .args(["check", "M.tla", "--config", "M.cfg", "--output", "json"])
+            .output()?;
+        assert_eq!(output.status.code(), Some(12), "{claim}: {output:?}");
     }
     Ok(())
 }
@@ -207,7 +444,6 @@ fn an_open_equality_is_one_for_both_forms_of_the_empty_sequence() -> TestResult 
         (r#"("" = 1)"#, "(<<>> = 1)"),
         // No set is its own member, so neither form is in these sets.
         (r#"("" \in {"B", {""}})"#, r#"("" \in {{<<>>}, "B"})"#),
-        (r#"SetToSeq({"", {""}})"#, "SetToSeq({{<<>>}, <<>>})"),
         (r#"({"", 1} = {1})"#, "({<<>>, 1} = {1})"),
     ]
     .iter()
@@ -216,5 +452,8 @@ fn an_open_equality_is_one_for_both_forms_of_the_empty_sequence() -> TestResult 
         check(&format!("open-{i}"), &format!("{a} = {b}"), 0)?;
         check(&format!("open-not-{i}"), &format!("~({a} = {b})"), 12)?;
     }
-    Ok(())
+    // A string and a set have no order.
+    let claim = r#"SetToSeq({"", {""}}) = SetToSeq({{<<>>}, <<>>})"#;
+    check("open-order", claim, 76)?;
+    check("open-order-not", &format!("~({claim})"), 76)
 }

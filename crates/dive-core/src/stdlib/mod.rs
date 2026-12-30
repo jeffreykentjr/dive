@@ -11,7 +11,8 @@
 //! Every operator here is pure except `Print` and `PrintT` ([`effectful`]),
 //! whose calls the compiler never folds, memoizes or skips.
 
-use dive_ir::StdOp;
+use dive_ir::{OrderRead, StdOp};
+use dive_value::sortable::SortOrder;
 
 use crate::eval::Machine;
 use crate::node::Kind;
@@ -172,7 +173,11 @@ pub fn call_ho(m: &mut Machine, op: StdOp, args: &[Ho<'_>]) -> Result<Handle, Er
         .collect();
     m.permuted_call(op, &values)?;
     reading_guard(m, op, &values)?;
-    higher::call(m, op, args)
+    let value = |i: usize| match args.get(i) {
+        Some(Ho::Value(h)) => Some(*h),
+        _ => None,
+    };
+    in_order(m, op, value, |m| higher::call(m, op, args))
 }
 
 /// Under an assumed reading ([`crate::eq3::reading_active`]), the refusal
@@ -311,6 +316,10 @@ fn per_representative(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Han
 
 /// [`call`] past its guards.
 fn native(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error> {
+    in_order(m, op, |i| args.get(i).copied(), |m| dispatch(m, op, args))
+}
+
+fn dispatch(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error> {
     if bags::implements(op) {
         return bags::call(m, op, args);
     }
@@ -361,6 +370,54 @@ fn enumerable(m: &mut Machine, op: StdOp, s: Handle) -> Result<Option<Vec<Handle
     m.work_elements(s).map(Some)
 }
 
+/// Runs `call`, the operator `op` whose argument `i` is the value `value(i)`,
+/// where the order of the elements it reads compares only values of one kind
+/// (ADR 0172). [`StdOp::order_read`] says what it reads, for every operator.
+fn in_order(
+    m: &mut Machine,
+    op: StdOp,
+    value: impl Fn(usize) -> Option<Handle>,
+    call: impl FnOnce(&mut Machine) -> Result<Handle, Error>,
+) -> Result<Handle, Error> {
+    let read = op.order_read();
+    let (OrderRead::Elements(i)
+    | OrderRead::Domain(i)
+    | OrderRead::Preimages(i)
+    | OrderRead::Text(i)) = read
+    else {
+        return call(m);
+    };
+    if m.heap.store().semantics().tlc_comparisons {
+        return call(m);
+    }
+    let arg = value(i);
+    if !matches!(read, OrderRead::Text(_)) {
+        let listed = match arg {
+            // The operator lists it, and that error comes first.
+            Some(set)
+                if matches!(read, OrderRead::Elements(_))
+                    && m.heap.kind(set).is_some_and(|kind| kind != Kind::Set) =>
+            {
+                enumerable(m, op, set)?
+            }
+            _ => None,
+        };
+        crate::mixed::require(match listed {
+            Some(elems) => crate::mixed::of_elements(&m.heap, &elems)?,
+            None => crate::mixed::of_argument(&m.heap, read, arg)?,
+        })?;
+        return call(m);
+    }
+    let text = call(m)?;
+    let order = crate::mixed::of_argument(&m.heap, read, arg)?;
+    // Under a reading the text is open, so that `e = e` still holds for it.
+    if order != SortOrder::Exists && crate::eq3::reading_active() {
+        return Err(crate::eq3::undecided("the text of a set without an order"));
+    }
+    crate::mixed::require(order)?;
+    Ok(text)
+}
+
 /// Argument `i`.
 fn arg(args: &[Handle], i: usize) -> Result<Handle, Error> {
     args.get(i)
@@ -392,4 +449,27 @@ fn arg_error(which: &str, op: &str, what: &str) -> Error {
 /// A case of `op` the core refuses, as `dive-eval` does.
 fn refuse(op: StdOp, why: &str) -> Error {
     Error::unsupported(format!("{} ({why})", op.qualified_name()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// [`in_order`] sees the argument whose order an operator reads: it is a
+    /// value and no operator.
+    #[test]
+    fn an_order_is_read_from_a_value() {
+        let mut readers = 0;
+        for &op in StdOp::ALL {
+            if let OrderRead::Elements(i)
+            | OrderRead::Domain(i)
+            | OrderRead::Preimages(i)
+            | OrderRead::Text(i) = op.order_read()
+            {
+                readers += usize::from(implements(op) || higher_order(op));
+                assert_eq!(op_arity(op, i), None, "{op:?} takes an operator there");
+            }
+        }
+        assert!(readers >= 9, "{readers}");
+    }
 }

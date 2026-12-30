@@ -150,6 +150,8 @@ pub struct Heap {
     /// (`symmetry.rs`), keyed by map index and value, with the reduction
     /// they belong to.
     pub(crate) sym_images: crate::symmetry::ImageCache,
+    /// Which of this heap's sets have an order (`mixed.rs`).
+    pub(crate) known: crate::mixed::Known,
     work_control: Option<Arc<dyn crate::eval::WorkControl>>,
     work_steps: std::cell::Cell<u32>,
     work_interrupted: std::cell::Cell<bool>,
@@ -272,6 +274,7 @@ impl Heap {
             materialized: std::collections::HashMap::new(),
             constant_domains: std::collections::HashMap::new(),
             sym_images: crate::symmetry::ImageCache::default(),
+            known: crate::mixed::Known::default(),
             work_control: None,
             work_steps: std::cell::Cell::new(0),
             work_interrupted: std::cell::Cell::new(false),
