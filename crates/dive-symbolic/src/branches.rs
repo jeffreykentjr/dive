@@ -125,7 +125,8 @@ fn variable(
 }
 
 /// The state variable that `expr` names, itself or through the operator
-/// arguments and `LET` values bound to it, when it names one.
+/// arguments, `LET` values and definitions without parameters that stand for
+/// it, when it names one. TLC looks through each of these.
 pub(crate) fn named_variable(
     cx: &Cx<'_>,
     mut expr: ExprId,
@@ -146,9 +147,35 @@ pub(crate) fn named_variable(
                 expr = lazy.body;
                 through = Some(lazy);
             }
+            Expr::Def(def) if !cx.model.overrides.contains_key(def) => {
+                return Ok(defined_variable(cx, *def));
+            }
             _ => return Ok(None),
         }
     }
+}
+
+/// The state variable that the definition `def` stands for, directly or
+/// through further definitions. A replaced one stands for its value.
+fn defined_variable(cx: &Cx<'_>, mut def: dive_ir::DefId) -> Option<dive_ir::VarId> {
+    // A definition cannot name itself without RECURSIVE, so the count only
+    // bounds a chain that a configured replacement closes.
+    for _ in 0..64 {
+        let found = cx.ir.defs().get(def.index())?;
+        if cx.model.overrides.contains_key(&def)
+            || found.std.is_some()
+            || found.recursive
+            || !found.params.is_empty()
+        {
+            return None;
+        }
+        match &cx.ir.nodes().get(found.body.index())?.expr {
+            Expr::Var { var, primed: false } => return Some(*var),
+            Expr::Def(next) => def = *next,
+            _ => return None,
+        }
+    }
+    None
 }
 
 /// The name of state variable `var`.
