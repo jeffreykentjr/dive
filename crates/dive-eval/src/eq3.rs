@@ -1696,7 +1696,7 @@ fn holds_any(v: &Value, nodes: &[Value], depth: u8) -> bool {
 /// they share holds scalars of one kind, and positions they do not share
 /// make their domains differ in size or in determined keys.
 #[derive(Clone, PartialEq, Eq)]
-enum Shape {
+pub(crate) enum Shape {
     /// No constraint: an untyped model value, or an element of `{}`.
     Hole,
     Bool,
@@ -1787,20 +1787,37 @@ fn unify(left: Shape, right: Shape) -> Option<Shape> {
     })
 }
 
-/// Whether all of `elems` fit one [`Shape`], so no pair among them is open.
-fn uniform_shape(elems: &[&Value], poll: &dyn Fn() -> Result<()>) -> Result<bool> {
+/// The [`Shape`] all of `elems` fit, if there is one: no pair among them is
+/// open.
+pub(crate) fn common_shape<'a>(
+    elems: impl IntoIterator<Item = &'a Value>,
+    poll: Poll<'_>,
+) -> Result<Option<Shape>> {
     let mut acc = Shape::Hole;
     for e in elems {
         poll()?;
         let Some(s) = shape(e) else {
-            return Ok(false);
+            return Ok(None);
         };
         let Some(u) = unify(acc, s) else {
-            return Ok(false);
+            return Ok(None);
         };
         acc = u;
     }
-    Ok(true)
+    Ok(Some(acc))
+}
+
+impl Shape {
+    /// Whether `x` fits this shape of other values: then it equals one of
+    /// them only if the two are the same value.
+    pub(crate) fn fits(&self, x: &Value) -> bool {
+        shape(x).is_some_and(|x| unify(self.clone(), x).is_some())
+    }
+}
+
+/// Whether all of `elems` fit one [`Shape`].
+fn uniform_shape(elems: &[&Value], poll: Poll<'_>) -> Result<bool> {
+    Ok(common_shape(elems.iter().copied(), poll)?.is_some())
 }
 
 /// Whether `elems` are records and tuples that fall into groups by domain

@@ -4735,18 +4735,10 @@ impl Core {
         let Value::Set(set) = a else {
             return Err(EvalError::bug("reducible non-set operand"));
         };
-        let other = match b {
-            Value::Set(s) => s.stored_elements().and_then(crate::tla_cmp::Alike::of),
-            _ => None,
-        };
         let mut out = Vec::new();
         let mut test = |e: Value| -> Result<()> {
             self.loop_work()?;
-            let held = match other.as_ref().and_then(|other| other.holds(&e)) {
-                Some(held) => held,
-                None => self.member(&e, b)?,
-            };
-            if held == keep {
+            if self.member(&e, b)? == keep {
                 out.push(e);
             }
             Ok(())
