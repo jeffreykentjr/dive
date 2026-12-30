@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use dive_symbolic::{Error, Profile, StopReason};
+use dive_symbolic::{Error, Profile, Row, StopReason};
 
 use super::request::{Replay, Revision};
 use super::validate;
@@ -58,18 +58,13 @@ pub(super) struct SearchLimits {
     pub(super) observer: Option<Arc<dyn dive_core::debug::Observer>>,
 }
 
-/// Core's own time and memory limits in a search.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CoreBudget {
-    /// No Core limits: the compiled strategy's supervisor owns the budget,
-    /// as `compiled.py` lifts Core's limits.
-    Lifted,
-    /// Core's default limits: finite induction's reachable failure.
-    Core,
+/// Marks `row` as an answer or error that Core or its evaluator found, and
+/// not the engine of the strategy that ran.
+pub(super) fn mark(row: &mut Row) {
+    row.insert("witness_strategy", "core");
 }
 
-/// Runs Core's exact search of `revision` in `profile`, with Core's limits
-/// lifted.
+/// Runs Core's exact search of `revision` in `profile`.
 ///
 /// # Errors
 ///
@@ -80,27 +75,20 @@ pub(super) fn search(revision: &Revision, profile: Profile) -> Result<CoreReport
     search_within(
         revision,
         profile,
-        CoreBudget::Lifted,
         FileMode::Ordinary,
         SearchLimits::default(),
     )
 }
 
-/// Runs the exact Core check in `profile` with `budget` under its caller's
-/// time and cancellation limits. The budget does not follow the profile.
+/// Runs the exact Core check in `profile` under its caller's limits. Core has
+/// none of its own: the supervisor of the symbolic check watches the time and
+/// memory limits of the whole run, and stops Core with the cancellation flag.
 fn search_within(
     revision: &Revision,
     profile: Profile,
-    budget: CoreBudget,
     mode: FileMode,
     limits: SearchLimits,
 ) -> Result<CoreReport, Error> {
-    fn core_limit<T>(budget: CoreBudget) -> BudgetSetting<T> {
-        match budget {
-            CoreBudget::Lifted => BudgetSetting::Unlimited,
-            CoreBudget::Core => BudgetSetting::Default,
-        }
-    }
     let request = CheckRequest {
         file: revision.module.clone(),
         config: Some(revision.config.clone()),
@@ -119,8 +107,8 @@ fn search_within(
         debugger: limits.observer,
         time_limit: limits
             .time
-            .map_or_else(|| core_limit(budget), BudgetSetting::Explicit),
-        max_memory: core_limit(budget),
+            .map_or(BudgetSetting::Unlimited, BudgetSetting::Explicit),
+        max_memory: BudgetSetting::Unlimited,
         ..CheckRequest::default()
     };
     let report = check_file_in(
@@ -160,7 +148,6 @@ pub(super) fn reached_error(
     let checked = search_within(
         revision,
         profile,
-        CoreBudget::Core,
         if print_only {
             FileMode::SilentAssertion
         } else {
@@ -182,7 +169,7 @@ pub(super) fn reached_error(
         return Ok(None);
     }
     if matches!(verdict, "stopped" | "resource-limit") {
-        return Err(Error::Stopped(StopReason::Budget(verdict.to_owned())));
+        return Err(stopped(&checked.report, verdict));
     }
     internal_error(&checked.report)?;
     let tlc = &checked.report["tlc"];
@@ -211,6 +198,15 @@ pub(super) fn reached_error(
         _ => return Ok(None),
     }
     Ok(Some(checked.report))
+}
+
+/// The stop Core reports, in its words, or as its `verdict` without any.
+fn stopped(report: &Value, verdict: &str) -> Error {
+    let message = report["message"]
+        .as_str()
+        .filter(|message| !message.is_empty())
+        .unwrap_or(verdict);
+    Error::Stopped(StopReason::Budget(message.to_owned()))
 }
 
 /// The bug in dive that Core reports, which is not a refusal of the finding.
@@ -257,7 +253,6 @@ pub(super) fn core_witness(
     let checked = search_within(
         revision,
         profile,
-        CoreBudget::Lifted,
         FileMode::Ordinary,
         SearchLimits {
             cancel,
@@ -266,13 +261,7 @@ pub(super) fn core_witness(
     )?;
     let (verdict, trace) = counterexample(&checked.report);
     if matches!(verdict, "stopped" | "resource-limit") {
-        let message = checked
-            .report
-            .get("message")
-            .and_then(Value::as_str)
-            .filter(|message| !message.is_empty())
-            .unwrap_or(verdict);
-        return Err(Error::Stopped(StopReason::Budget(message.to_owned())));
+        return Err(stopped(&checked.report, verdict));
     }
     // Core not reading the specification is its limit, not a disagreement
     // with the compiled search.
@@ -327,7 +316,6 @@ pub(super) fn first_failure(
     let checked = search_within(
         revision,
         profile,
-        CoreBudget::Lifted,
         FileMode::PropertyProof,
         SearchLimits {
             cancel,
@@ -336,7 +324,7 @@ pub(super) fn first_failure(
     )?;
     let (verdict, trace) = counterexample(&checked.report);
     if matches!(verdict, "stopped" | "resource-limit") {
-        return Err(Error::Stopped(StopReason::Budget(verdict.to_owned())));
+        return Err(stopped(&checked.report, verdict));
     }
     internal_error(&checked.report)?;
     let status = checked
@@ -376,13 +364,7 @@ pub(super) fn reachable_failure(
 ) -> Result<Finding, Error> {
     // Finite induction refuses the TLC profile, so its failure is always
     // searched and replayed in the default one.
-    let checked = search_within(
-        revision,
-        Profile::Default,
-        CoreBudget::Core,
-        FileMode::Ordinary,
-        limits,
-    );
+    let checked = search_within(revision, Profile::Default, FileMode::Ordinary, limits);
     checkpoint()?;
     let checked = checked?;
     let (verdict, trace) = counterexample(&checked.report);

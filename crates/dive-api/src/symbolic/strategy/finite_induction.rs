@@ -549,6 +549,7 @@ impl<'a> Job<'a> {
             .and_then(Value::as_array)
             .map_or(0, Vec::len);
         let mut row = self.row();
+        core_search::mark(&mut row);
         row.insert("verdict", found.verdict.as_str())
             .insert("ending", trace.get("ending").cloned().unwrap_or(Json::Null))
             .insert("depth", depth)
@@ -993,6 +994,7 @@ mod tests {
         assert_eq!(row["verdict"], "invariant-violation");
         assert_eq!(row["trace_validated"], true);
         assert_eq!(row["depth"], 2);
+        assert_eq!(row["witness_strategy"], "core");
         assert_eq!(row["ending"]["name"], "Small");
         let mut expected = dive_symbolic::pyjson::pack(&json(&row["trace"]))?;
         expected.push(b'\n');

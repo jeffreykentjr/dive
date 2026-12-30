@@ -42,6 +42,7 @@ pub fn render_human(row: &Row) -> String {
         let _ = writeln!(out, "{reason}");
     }
     for (key, label) in [
+        ("witness_strategy", "Found by"),
         ("candidate", "Candidate"),
         ("property", "Property"),
         ("constants", "Constants"),

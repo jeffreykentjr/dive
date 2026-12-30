@@ -14,7 +14,8 @@ pub(super) mod symbolic;
 /// A refusal may be a failed premise. Check the source assumptions in order
 /// with Core before reporting it. Only a false premise or an actual evaluation
 /// error decides the check. A limit or missing feature cannot turn a refusal
-/// into a violation.
+/// into a violation. The engine found a false premise itself, so only an
+/// evaluation error is Core's.
 fn assumption(
     bound: &super::BoundInput,
     error: &dive_symbolic::Error,
@@ -28,6 +29,7 @@ fn assumption(
     if bound.effectful {
         return None;
     }
+    let mut row = dive_symbolic::Row::new();
     let (class, message) = match model.check_assumptions() {
         AssumptionOutcome::False { message, def, .. } => {
             // Core can report false where TLC rejects a comparison, such
@@ -42,11 +44,11 @@ fn assumption(
             ("TLC_ASSUMPTION_FALSE", message)
         }
         AssumptionOutcome::Error { error, message, .. } if error.class() == ErrorClass::Eval => {
+            super::core_search::mark(&mut row);
             ("TLC_ASSUMPTION_EVALUATION_ERROR", message)
         }
         _ => return None,
     };
-    let mut row = dive_symbolic::Row::new();
     row.insert("verdict", "assumption-failure")
         .insert("error_class", class)
         .insert("reason", message);
@@ -54,7 +56,8 @@ fn assumption(
 }
 
 /// A confirmed error with any independently validated word. The
-/// strategy controls publication because compiled traces are staged.
+/// strategy controls publication because compiled traces are staged. The row
+/// carries [`mark`](super::core_search::mark).
 pub(super) struct Diagnostic {
     pub(super) row: dive_symbolic::Row,
     pub(super) trace: Option<dive_symbolic::Json>,
@@ -139,6 +142,7 @@ fn confirmation(
     };
     watch.limits().check()?;
     let mut row = Row::new();
+    super::core_search::mark(&mut row);
     row.insert("verdict", super::validate::from_value(&report["verdict"]))
         .insert("reason", reason.as_str())
         .insert("message", super::validate::from_value(&report["message"]))

@@ -203,6 +203,7 @@ fn reachable(request: &CheckRequest, revision: &Revision, row: &mut Row) -> Resu
     ) {
         row.insert("tlc_exit_status", status);
     }
+    core_search::mark(row);
     row.insert("verdict", found.verdict)
         .insert("ending", trace.get("ending").cloned().unwrap_or(Json::Null))
         .insert("depth", depth);
