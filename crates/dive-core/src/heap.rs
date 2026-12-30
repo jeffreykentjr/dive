@@ -672,12 +672,24 @@ impl Heap {
     }
 
     /// The canonical total order (the default profile's value order): model values by name, booleans,
-    /// integers, strings by text, finite sets by size then elements,
+    /// integers, strings by text, with `<<>>`, which is `""` written another
+    /// way, directly after `""`, finite sets by size then elements,
     /// functions by size, domain then values, then symbolic sets
     /// structurally. Consistent with
     /// [`Heap::eq`] on normalized handles.
     #[must_use]
     pub fn cmp(&self, a: Handle, b: Handle) -> Ordering {
+        if a == b {
+            return Ordering::Equal;
+        }
+        let mut tie = Ordering::Equal;
+        self.cmp_into(a, b, &mut tie).then(tie)
+    }
+
+    /// [`Self::cmp`] with `""` and `<<>>` equal, so that equal sets have one
+    /// order whichever form they hold. `tie` keeps which form came first, for
+    /// values that differ in nothing else.
+    fn cmp_into(&self, a: Handle, b: Handle, tie: &mut Ordering) -> Ordering {
         if a == b {
             return Ordering::Equal;
         }
@@ -689,6 +701,15 @@ impl Heap {
             }
             if b.is_compound() && self.view(b).kind == Kind::BigInt {
                 rb = 3;
+            }
+            if self.is_empty_sequence(a) {
+                return self.cmp_empty(b, tie);
+            }
+            if self.is_empty_sequence(b) {
+                let mut reversed = Ordering::Equal;
+                let c = self.cmp_empty(a, &mut reversed);
+                *tie = tie.then(reversed.reverse());
+                return c.reverse();
             }
             if ra != rb {
                 return ra.cmp(&rb);
@@ -707,12 +728,36 @@ impl Heap {
                 (Some(x), Some(y)) => self.str_cmp(x, y),
                 _ => Ordering::Equal,
             },
-            Tag::Persistent | Tag::Transient => self.cmp_compound(a, b),
+            Tag::Persistent | Tag::Transient => self.cmp_compound(a, b, tie),
             Tag::Empty => Ordering::Equal,
         }
     }
 
-    fn cmp_compound(&self, a: Handle, b: Handle) -> Ordering {
+    /// Whether `h` is `<<>>` and is ordered beside `""`. The order of TLC's
+    /// intern tokens has no place for it there.
+    fn is_empty_sequence(&self, h: Handle) -> bool {
+        h.is_compound() && {
+            let v = self.view(h);
+            v.kind.is_fcn()
+                && v.is_empty()
+                && self.store.strings().order() != crate::strings::StringOrder::Token
+        }
+    }
+
+    /// [`Self::cmp_into`] of `<<>>` and `other`, which is no function.
+    fn cmp_empty(&self, other: Handle, tie: &mut Ordering) -> Ordering {
+        match other.as_str_id() {
+            Some(id) if self.store.strings().lookup("") == Some(id) => {
+                *tie = tie.then(Ordering::Greater);
+                Ordering::Equal
+            }
+            Some(_) => Ordering::Less,
+            None if other.is_compound() && self.view(other).kind != Kind::BigInt => Ordering::Less,
+            None => Ordering::Greater,
+        }
+    }
+
+    fn cmp_compound(&self, a: Handle, b: Handle, tie: &mut Ordering) -> Ordering {
         let (va, vb) = (self.view(a), self.view(b));
         if va.is_lazy() || vb.is_lazy() {
             self.lazy_misuse();
@@ -727,12 +772,18 @@ impl Heap {
         }
         let (ra, rb) = (Self::kind_rank(va.kind), Self::kind_rank(vb.kind));
         if ra != rb {
-            return ra.cmp(&rb);
+            return if self.is_empty_sequence(a) {
+                Ordering::Less
+            } else if self.is_empty_sequence(b) {
+                Ordering::Greater
+            } else {
+                ra.cmp(&rb)
+            };
         }
         match (va.kind, vb.kind) {
             (Kind::Set, Kind::Set) => va.data.len().cmp(&vb.data.len()).then_with(|| {
                 for (&x, &y) in va.data.iter().zip(vb.data) {
-                    let c = self.cmp(x, y);
+                    let c = self.cmp_into(x, y, tie);
                     if c != Ordering::Equal {
                         return c;
                     }
@@ -743,7 +794,7 @@ impl Heap {
             // the domains are equal, so only the values decide.
             (Kind::IntFcn, Kind::IntFcn) if va.lo == vb.lo && va.data.len() == vb.data.len() => {
                 for (&x, &y) in va.data.iter().zip(vb.data) {
-                    let c = self.cmp(x, y);
+                    let c = self.cmp_into(x, y, tie);
                     if c != Ordering::Equal {
                         return c;
                     }
@@ -754,13 +805,13 @@ impl Heap {
                 let n = va.len();
                 n.cmp(&vb.len()).then_with(|| {
                     for i in 0..n {
-                        let c = self.cmp(fcn_key(&va, i), fcn_key(&vb, i));
+                        let c = self.cmp_into(fcn_key(&va, i), fcn_key(&vb, i), tie);
                         if c != Ordering::Equal {
                             return c;
                         }
                     }
                     for (&x, &y) in va.values().iter().zip(vb.values()) {
-                        let c = self.cmp(x, y);
+                        let c = self.cmp_into(x, y, tie);
                         if c != Ordering::Equal {
                             return c;
                         }
@@ -774,7 +825,7 @@ impl Heap {
                 .then(va.data.len().cmp(&vb.data.len()))
                 .then_with(|| {
                     for (&x, &y) in va.data.iter().zip(vb.data) {
-                        let c = self.cmp(x, y);
+                        let c = self.cmp_into(x, y, tie);
                         if c != Ordering::Equal {
                             return c;
                         }

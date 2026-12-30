@@ -4,7 +4,8 @@
 //! cannot order a function and a string. A claim that holds has exit 0.
 //! `SetToSeq` and `CHOOSE` read a set in one order in both engines, also when
 //! its members hold sets of open size, such as `{"a", TRUE}` (#2749).
-//! `FoldFunction` reads a domain of several kinds in that order too.
+//! `FoldFunction` reads a domain of several kinds in that order too. `""` and
+//! `<<>>` are one value, so a set has one order whichever of them it holds.
 
 use std::fs;
 use std::path::PathBuf;
@@ -121,6 +122,70 @@ fn members_of_open_size_have_one_order() -> TestResult {
         ),
     ] {
         check(name, claim, exit)?;
+    }
+    Ok(())
+}
+
+/// `{"", "a"} = {<<>>, "a"}`, so what reads their elements in order gives one
+/// value. A violated negation shows that independent validation agrees.
+#[test]
+fn a_set_has_one_order_whichever_form_of_the_empty_sequence_it_holds() -> TestResult {
+    let pairs = [
+        (r#"{"", "a"}"#, r#"{<<>>, "a"}"#),
+        (r#"{"", "b", "a"}"#, r#"{"b", "a", <<>>}"#),
+        (r#"{<<"", 1>>, <<"a", 0>>}"#, r#"{<<"a", 0>>, <<<<>>, 1>>}"#),
+        (r#"{<<"", 2>>, <<<<>>, 1>>}"#, r#"{<<<<>>, 2>>, <<"", 1>>}"#),
+        (r#"{{"", "b"}, {"a", "b"}}"#, r#"{{"a", "b"}, {<<>>, "b"}}"#),
+    ];
+    for (i, (a, b)) in pairs.iter().enumerate() {
+        for (reads, equal) in [
+            (
+                "choose",
+                format!(r"(CHOOSE e \in {a} : TRUE) = (CHOOSE e \in {b} : TRUE)"),
+            ),
+            ("sequence", format!("SetToSeq({a}) = SetToSeq({b})")),
+            (
+                "subset",
+                format!("SetToSeq(SUBSET {a}) = SetToSeq(SUBSET {b})"),
+            ),
+            (
+                "fold",
+                format!(
+                    r"LET G(s) == FoldFunction(LAMBDA e, acc : <<e, acc>>, 0, [k \in s |-> k]) IN G({a}) = G({b})"
+                ),
+            ),
+        ] {
+            check(&format!("empty-{reads}-{i}"), &equal, 0)?;
+            check(
+                &format!("empty-not-{reads}-{i}"),
+                &format!("~({equal})"),
+                12,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// `<<>>` stands among the strings of a set, and is still told from them:
+/// `{"", <<>>, "a"}` has two elements.
+#[test]
+fn the_empty_sequence_among_strings_is_one_element_with_the_empty_string() -> TestResult {
+    for (i, (claim, exit)) in [
+        (r#"Cardinality({<<>>, "a", ""}) = 2"#, 0),
+        (r#"Cardinality({<<>>, "a", ""}) # 2"#, 12),
+        (r#"{"", "a", <<>>} = {<<>>, "a"}"#, 0),
+        (r#"{"", "a", <<>>} # {"", "a"}"#, 12),
+        (r#""" \in {<<>>, "a", "b"}"#, 0),
+        (r#"<<>> \notin {"", "a", "b"}"#, 12),
+        (r#""c" \in {"", <<>>, "a"}"#, 12),
+        (r#"Cardinality({"", "a"} \cup {<<>>, "b"}) = 3"#, 0),
+        (r#"{<<>>, "a"} \cap {"", "b"} # {""}"#, 12),
+        (r#"{<<>>, "a"} \subseteq {"", "a"}"#, 0),
+    ]
+    .iter()
+    .enumerate()
+    {
+        check(&format!("among-{i}"), claim, *exit)?;
     }
     Ok(())
 }

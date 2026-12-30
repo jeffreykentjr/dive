@@ -1816,7 +1816,9 @@ it does not decide past it.
   verdict, exit status, counts, depth and any trace follow the resulting
   model. The checker still needs a sequence on each side. This does not
   introduce character values. `Print`, `PrintT`, traces and files
-  written keep the value as written.
+  written keep the value as written. In the value order `<<>>` is where `""`
+  is, before every other string, so `CHOOSE`, `SetToSeq` and `FoldFunction`
+  give one result for `{"", "a"}` and `{<<>>, "a"}`.
 - *Functions over an open domain.* `=` refuses when an operand is a set of
   functions over an unbuilt domain such as `{TRUE, 1}`, and `\in` refuses
   for a function over that domain in such a set: the trace validator cannot

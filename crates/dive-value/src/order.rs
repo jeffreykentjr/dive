@@ -163,10 +163,10 @@ fn structural_rank(r: &SetRepr) -> u8 {
     }
 }
 
-fn seq_cmp(a: &[Value], b: &[Value], order: ValueOrder) -> Ordering {
+fn seq_cmp(a: &[Value], b: &[Value], order: ValueOrder, tie: &mut Ordering) -> Ordering {
     a.len().cmp(&b.len()).then_with(|| {
         for (x, y) in a.iter().zip(b) {
-            let c = total_cmp(x, y, order);
+            let c = cmp_into(x, y, order, tie);
             if c != Ordering::Equal {
                 return c;
             }
@@ -176,23 +176,23 @@ fn seq_cmp(a: &[Value], b: &[Value], order: ValueOrder) -> Ordering {
 }
 
 /// The order of two structural sets, by definition.
-fn structural_cmp(a: &Set, b: &Set, order: ValueOrder) -> Ordering {
+fn structural_cmp(a: &Set, b: &Set, order: ValueOrder, tie: &mut Ordering) -> Ordering {
     let (ra, rb) = (structural_rank(a.repr()), structural_rank(b.repr()));
     if ra != rb {
         return ra.cmp(&rb);
     }
     match (a.repr(), b.repr()) {
         (SetRepr::Seq(x), SetRepr::Seq(y)) | (SetRepr::Subset(x), SetRepr::Subset(y)) => {
-            total_cmp(x, y, order)
+            cmp_into(x, y, order, tie)
         }
         (SetRepr::FcnSet(d1, r1), SetRepr::FcnSet(d2, r2)) => {
-            total_cmp(d1, d2, order).then_with(|| total_cmp(r1, r2, order))
+            cmp_into(d1, d2, order, tie).then_with(|| cmp_into(r1, r2, order, tie))
         }
         (SetRepr::RcdSet(f1), SetRepr::RcdSet(f2)) => f1.len().cmp(&f2.len()).then_with(|| {
             for ((n1, s1), (n2, s2)) in f1.iter().zip(f2.iter()) {
                 let c = n1
                     .cmp_with(n2, order)
-                    .then_with(|| total_cmp(s1, s2, order));
+                    .then_with(|| cmp_into(s1, s2, order, tie));
                 if c != Ordering::Equal {
                     return c;
                 }
@@ -200,14 +200,14 @@ fn structural_cmp(a: &Set, b: &Set, order: ValueOrder) -> Ordering {
             Ordering::Equal
         }),
         (SetRepr::Product(f1), SetRepr::Product(f2)) | (SetRepr::Raw(f1), SetRepr::Raw(f2)) => {
-            seq_cmp(f1, f2, order)
+            seq_cmp(f1, f2, order, tie)
         }
         (SetRepr::Interval(l1, h1), SetRepr::Interval(l2, h2)) => {
             l1.cmp(l2).then_with(|| h1.cmp(h2))
         }
         (SetRepr::Deferred(p), SetRepr::Deferred(q)) => (p.kind() as u8)
             .cmp(&(q.kind() as u8))
-            .then_with(|| seq_cmp(&p.key(), &q.key(), order)),
+            .then_with(|| seq_cmp(&p.key(), &q.key(), order, tie)),
         _ => Ordering::Equal,
     }
 }
@@ -380,7 +380,8 @@ impl Value {
     /// 1. model values (by name),
     /// 2. booleans (`FALSE < TRUE`),
     /// 3. integers (numerically),
-    /// 4. strings (by name),
+    /// 4. strings (by name), and in [`ValueOrder::Canonical`] the empty function, which
+    ///    is `""` written another way, directly after `""`,
     /// 5. finite sets (by cardinality, then element by element in normalized order),
     /// 6. functions, including tuples and records (by domain size, then domain
     ///    element by element, then values element by element),
@@ -454,19 +455,20 @@ fn cmp_distinct_set(elems: &[&Value], other: &Value, order: ValueOrder) -> Optio
     }
     let mut theirs = quiet_stream(t, order)?;
     let mut exhausted = false;
+    let mut tie = Ordering::Equal;
     let decided = for_each_sorted(elems, order, |x| {
         let Some(y) = theirs.next() else {
             exhausted = true;
             return Ok(Some(Ordering::Equal));
         };
-        let c = total_cmp(x, &y, order);
+        let c = cmp_into(x, &y, order, &mut tie);
         Ok((c != Ordering::Equal).then_some(c))
     })
     .ok()?;
     if exhausted {
         return None;
     }
-    Some(decided.unwrap_or(Ordering::Equal))
+    Some(decided.unwrap_or(tie))
 }
 
 impl Value {
@@ -537,7 +539,47 @@ pub(crate) fn scalar_cmp(a: &Value, b: &Value, order: ValueOrder) -> Option<Orde
     }
 }
 
+/// The place of the empty function beside a value that is no function.
+///
+/// `""` and `<<>>` are one value written two ways, so in the canonical order
+/// `<<>>` is where `""` is, before every other string: sets that are equal
+/// then have one order whichever form they hold. The two forms compare equal
+/// here, and `tie` keeps which came first, for values that differ in nothing
+/// else. `None` when neither value, or both, are the empty function.
+pub(crate) fn empty_cmp(
+    a: &Value,
+    b: &Value,
+    order: ValueOrder,
+    tie: &mut Ordering,
+) -> Option<Ordering> {
+    let empty = |v: &Value| matches!(v, Value::Fcn(f) if f.is_empty());
+    let mut beside = |other: &Value, before: Ordering| match other {
+        Value::Fcn(_) => None,
+        Value::Str(text) if text.as_str().is_empty() => {
+            *tie = tie.then(before.reverse());
+            Some(Ordering::Equal)
+        }
+        Value::Str(_) | Value::Set(_) => Some(before),
+        _ => Some(before.reverse()),
+    };
+    if order != ValueOrder::Canonical {
+        return None;
+    }
+    match (empty(a), empty(b)) {
+        (true, false) => beside(b, Ordering::Less),
+        (false, true) => beside(a, Ordering::Greater),
+        _ => None,
+    }
+}
+
 pub(crate) fn total_cmp(a: &Value, b: &Value, order: ValueOrder) -> Ordering {
+    let mut tie = Ordering::Equal;
+    cmp_into(a, b, order, &mut tie).then(tie)
+}
+
+/// [`total_cmp`] with the two forms of the empty sequence equal
+/// ([`empty_cmp`]).
+fn cmp_into(a: &Value, b: &Value, order: ValueOrder, tie: &mut Ordering) -> Ordering {
     if let Some(c) = scalar_cmp(a, b, order) {
         return c;
     }
@@ -548,7 +590,7 @@ pub(crate) fn total_cmp(a: &Value, b: &Value, order: ValueOrder) -> Ordering {
     }
     let mut work: Vec<(&Value, &Value)> = vec![(a, b)];
     while let Some((x, y)) = work.pop() {
-        let c = cmp_step(x, y, order, &mut work);
+        let c = cmp_step(x, y, order, &mut work, tie);
         if c != Ordering::Equal {
             return c;
         }
@@ -598,8 +640,12 @@ fn cmp_step<'a>(
     y: &'a Value,
     order: ValueOrder,
     work: &mut Vec<(&'a Value, &'a Value)>,
+    tie: &mut Ordering,
 ) -> Ordering {
     if let Some(c) = scalar_cmp(x, y, order) {
+        return c;
+    }
+    if let Some(c) = empty_cmp(x, y, order, tie) {
         return c;
     }
     let (ra, rb) = (rank(x), rank(y));
@@ -607,8 +653,8 @@ fn cmp_step<'a>(
         return ra.cmp(&rb);
     }
     match (x, y) {
-        (Value::Fcn(f), Value::Fcn(g)) => fcn_cmp_step(f, g, order, work),
-        (Value::Set(s), Value::Set(t)) => set_cmp_step(s, t, ra, order, work),
+        (Value::Fcn(f), Value::Fcn(g)) => fcn_cmp_step(f, g, order, work, tie),
+        (Value::Set(s), Value::Set(t)) => set_cmp_step(s, t, ra, order, work, tie),
         _ => Ordering::Equal,
     }
 }
@@ -618,6 +664,7 @@ fn fcn_cmp_step<'a>(
     g: &'a Fcn,
     order: ValueOrder,
     work: &mut Vec<(&'a Value, &'a Value)>,
+    tie: &mut Ordering,
 ) -> Ordering {
     if f.ptr_eq(g) {
         return Ordering::Equal;
@@ -652,13 +699,13 @@ fn fcn_cmp_step<'a>(
         _ => {
             let (p, q) = (pairs_in(f, order), pairs_in(g, order));
             for ((d1, _), (d2, _)) in p.iter().zip(q.iter()) {
-                let c = total_cmp(&d1, &d2, order);
+                let c = cmp_into(&d1, &d2, order, tie);
                 if c != Ordering::Equal {
                     return c;
                 }
             }
             for ((_, v1), (_, v2)) in p.iter().zip(q.iter()) {
-                let c = total_cmp(v1, v2, order);
+                let c = cmp_into(v1, v2, order, tie);
                 if c != Ordering::Equal {
                     return c;
                 }
@@ -674,12 +721,13 @@ fn set_cmp_step<'a>(
     rank: u8,
     order: ValueOrder,
     work: &mut Vec<(&'a Value, &'a Value)>,
+    tie: &mut Ordering,
 ) -> Ordering {
     if s.ptr_eq(t) {
         return Ordering::Equal;
     }
     if rank == 6 {
-        return structural_cmp(s, t, order);
+        return structural_cmp(s, t, order, tie);
     }
     let c = quiet_size(s).cmp(&quiet_size(t));
     if c != Ordering::Equal {
@@ -701,14 +749,14 @@ fn set_cmp_step<'a>(
     match (quiet_stream(s, order), quiet_stream(t, order)) {
         (Some(a), Some(b)) => {
             for (x, y) in a.zip(b) {
-                let c = total_cmp(&x, &y, order);
+                let c = cmp_into(&x, &y, order, tie);
                 if c != Ordering::Equal {
                     return c;
                 }
             }
             Ordering::Equal
         }
-        _ => structural_cmp(s, t, order),
+        _ => structural_cmp(s, t, order, tie),
     }
 }
 

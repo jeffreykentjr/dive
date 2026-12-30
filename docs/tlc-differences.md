@@ -1734,7 +1734,8 @@ Because `""` and `<<>>` are one value, `ToString` and `ToJson` give one text
 for both: `ToString("")` is `"<<>>"` and `ToJson("")` is `"[]"`, also inside
 other values, where TLC gives the text of the string. `--compat=tlc` keeps
 TLC's text. Likewise `IsFiniteSet("")` is `TRUE`, as for `<<>>`, where TLC
-reports an error.
+reports an error. `CHOOSE`, `SetToSeq` and `FoldFunction` read `{"", "a"}` and
+`{<<>>, "a"}` in one order.
 
 The same rule gives `Append("", 1) = <<1>>`, `DOMAIN "" = {}` and
 `<<>> \in STRING`. Concatenating a tuple and a string in either order works

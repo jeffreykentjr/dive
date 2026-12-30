@@ -247,3 +247,61 @@ fn sets_of_tuples_are_sorted_and_distinct_in_any_input_order()
     }
     Ok(())
 }
+
+/// `""` and `<<>>` are one value written two ways: they take one place among
+/// other values, and which form it is decides only between values that differ
+/// in nothing else.
+#[test]
+fn both_forms_of_the_empty_sequence_have_one_place_in_the_order()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::cmp::Ordering;
+    let ctx = Ctx::dive();
+    let names = Interner::new();
+    let string = |text: &str| Value::string(&names, text);
+    let forms = [string(""), Value::tuple(vec![])];
+    let others = [
+        Value::Bool(true),
+        Value::Int(1),
+        string("a"),
+        Value::empty_set(ctx),
+        Value::set(vec![Value::Int(1)], ctx)?,
+        Value::tuple(vec![Value::Int(1)]),
+        Value::nat(ctx),
+    ];
+    for other in &others {
+        let places = [0, 1].map(|i| forms[i].cmp_with(other, ctx.order));
+        assert_eq!(places[0], places[1], "{other:?}");
+    }
+    let mut values = Vec::new();
+    for a in forms.iter().chain(&others[1..5]) {
+        values.push(a.clone());
+        values.push(Value::set_canonical(vec![a.clone(), string("b")], ctx)?);
+        for b in [&forms[0], &forms[1], &others[1], &others[2]] {
+            values.push(Value::tuple(vec![a.clone(), b.clone()]));
+        }
+    }
+    // `<<"", 2>>` follows `<<<<>>, 1>>`, as `<<"", 1>>` does not.
+    let pair = |form: usize, n: i64| Value::tuple(vec![forms[form].clone(), Value::Int(n)]);
+    assert_eq!(
+        pair(0, 2).cmp_with(&pair(1, 1), ctx.order),
+        Ordering::Greater
+    );
+    assert_eq!(pair(0, 1).cmp_with(&pair(1, 1), ctx.order), Ordering::Less);
+    for a in &values {
+        for b in &values {
+            let c = a.cmp_with(b, ctx.order);
+            assert_eq!(c, b.cmp_with(a, ctx.order).reverse(), "{a:?} {b:?}");
+            assert_eq!(c == Ordering::Equal, a == b, "{a:?} {b:?}");
+            for d in &values {
+                if c == Ordering::Less && b.cmp_with(d, ctx.order) == Ordering::Less {
+                    assert_eq!(
+                        a.cmp_with(d, ctx.order),
+                        Ordering::Less,
+                        "{a:?} {b:?} {d:?}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
