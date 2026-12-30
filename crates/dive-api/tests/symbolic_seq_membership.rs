@@ -7,7 +7,12 @@ use dive_symbolic::Json;
 use symbolic_golden::Checked;
 
 const CORPUS: &str = "symbolic-seq-membership";
-const MODELS: &[&str] = &["SeqMember", "SeqMemberViolation"];
+const MODELS: &[&str] = &[
+    "SeqMember",
+    "SeqMemberViolation",
+    "LetMember",
+    "LetMember/LetMemberPuts",
+];
 
 #[test]
 fn exhaustive_search_matches_tlc() -> Checked {
@@ -87,5 +92,27 @@ Inv == PROP
     let (_, status, row) = symbolic_golden::inline("seq-power-invalid", &invalid, cfg)?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(row.get("reason"), Some(&Json::from("subset of non-set")));
+    Ok(())
+}
+
+/// TLC evaluates a part that `LET` names where it is used, and stops there.
+#[test]
+fn a_failing_part_named_with_let_is_not_success() -> Checked {
+    let module = |set: &str| {
+        format!(
+            "---- MODULE Model ----\nEXTENDS Integers, Sequences\nVARIABLE x\n\
+             TypeOK == x \\in 0..1\nInit == x = 0\nNext == x' = 1 - x\n\
+             Set == {set}\nInv == <<>> \\in Set\n====\n"
+        )
+    };
+    let config = "INIT Init\nNEXT Next\nINVARIANT TypeOK\nINVARIANT Inv\n";
+    let used = module(r"LET Bad == {1 \div 0} IN Seq(Seq(Bad))");
+    let (core, status, row) = symbolic_golden::inline("let-used", &used, config)?;
+    assert_ne!(core["verdict"], "success", "{core}");
+    assert_ne!(status, Status::Success, "{row:?}");
+    let unused = module(r"LET Bad == Seq({1 \div 0}) Good == Seq(Nat) IN Good");
+    let (core, status, row) = symbolic_golden::inline("let-unused", &unused, config)?;
+    assert_eq!(core["verdict"], "success", "{core}");
+    assert_eq!(status, Status::Success, "{row:?}");
     Ok(())
 }
