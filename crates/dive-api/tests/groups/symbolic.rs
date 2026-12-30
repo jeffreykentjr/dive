@@ -266,6 +266,8 @@ mod symbolic_selectors;
 mod symbolic_seq_membership;
 #[path = "../symbolic_sequence_domain.rs"]
 mod symbolic_sequence_domain;
+#[path = "../symbolic_sequence_slices.rs"]
+mod symbolic_sequence_slices;
 #[path = "../symbolic_sequences.rs"]
 mod symbolic_sequences;
 #[path = "../symbolic_set_map.rs"]

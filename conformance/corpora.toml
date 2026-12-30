@@ -1636,3 +1636,10 @@ id = "symbolic-escape-terms"
 path = "conformance/corpus/symbolic-escape-terms"
 license = "MIT"
 layout = "examples-manifest"
+
+# Slices of a sequence with many values.
+[[corpus]]
+id = "symbolic-sequence-slices"
+path = "conformance/corpus/symbolic-sequence-slices"
+license = "MIT"
+layout = "examples-manifest"
