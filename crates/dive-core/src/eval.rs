@@ -153,6 +153,9 @@ pub struct Machine {
     /// in forcing order ([`Machine::thunk_mark`]). A position at or past
     /// the frame's length names a slot that has left the frame.
     transient_slots: Vec<usize>,
+    /// The last value of the parts of lazy sets, by their nodes
+    /// ([`Machine::recent`]).
+    recent: lazy::Recent,
     /// Branches of an `IF` whose condition TLA+ leaves open being
     /// evaluated ([`Self::open_if`]): an operator with an effect refuses
     /// there before it runs.
@@ -657,6 +660,7 @@ impl Machine {
             saved: Vec::new(),
             scratch: Vec::new(),
             transient_slots: Vec::new(),
+            recent: lazy::Recent::default(),
             open_branches: 0,
             depth: 0,
             gen_depth: 0,
