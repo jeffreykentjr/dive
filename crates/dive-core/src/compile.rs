@@ -698,6 +698,22 @@ fn minus(a: &mut Vec<u32>, b: &[u32]) {
     a.retain(|x| !b.contains(x));
 }
 
+/// Declares the model values that the reduction permutes, before anything is
+/// evaluated on the store. TLC's comparisons keep TLC's reduction, which
+/// tests nothing.
+fn declare_permuted(h: &Handoff<'_>, store: &Store) -> Result<(), Error> {
+    if h.symmetry.is_empty() || store.semantics().tlc_comparisons {
+        return Ok(());
+    }
+    let mut ids = std::collections::HashSet::new();
+    for (from, to) in h.symmetry.iter().flatten() {
+        ids.insert(store.strings().intern(from)?);
+        ids.insert(store.strings().intern(to)?);
+    }
+    store.set_permuted(ids);
+    Ok(())
+}
+
 /// The plan's `SYMMETRY`: the maps over the store's string ids, and under
 /// TLC's order TLC's canonicalization.
 fn symmetry(h: &Handoff<'_>, m: &Machine) -> Result<Option<crate::symmetry::Symmetry>, Error> {
@@ -1058,6 +1074,7 @@ fn compile_once(
     if nvars > 64 {
         return Err(Error::unsupported("more than 64 state variables (M0 core)"));
     }
+    declare_permuted(h, store)?;
     let mut c = Compiler {
         h,
         filter,
@@ -3516,10 +3533,14 @@ impl Compiler<'_> {
             return Startup::Large;
         }
         self.m.set_fuel(u64::MAX);
+        // The binder judges a start-up value by what it is
+        // (`Model::symmetry_dependence`), not by how it was chosen.
+        self.m.test_permuted = false;
         self.m.calls = Some(crate::eval::CallCache::default());
         self.m.set_transient_bound(STARTUP_TRANSIENT_BYTES);
         let old = self.m.enter(frame + 1);
         let r = self.m.eval(&self.code, p);
+        self.m.test_permuted = true;
         self.m.leave(old);
         self.m.set_transient_bound(usize::MAX);
         if let Some(calls) = self.m.calls.take() {

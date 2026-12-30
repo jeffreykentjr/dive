@@ -1397,3 +1397,53 @@ fn a_stop_under_one_reading_ends_the_evaluation() {
         assert_eq!((e.kind(), e.is_no_room()), (end.kind(), end.is_no_room()));
     }
 }
+
+/// Under a `SYMMETRY` reduction the first element of a set too large to list
+/// may be another one after a permutation, unless it is a number.
+#[test]
+fn a_choice_from_a_large_set_is_refused_under_a_reduction() {
+    let mut plans = Plans::new(0);
+    let numbers = plans.range(9);
+    let pairs = plans.pairs(3, 3);
+    for (domain, refused) in [(numbers, false), (pairs, true)] {
+        let yes = plans.push(Node::Const(Handle::TRUE));
+        let (bind, _) = plans.bind(domain);
+        let filter = plans.push(Node::Filter {
+            bind,
+            pred: yes,
+            subset: None,
+        });
+        let (bind, _) = plans.bind(filter);
+        let choice = plans.push(Node::Quant {
+            kind: Quant::Choose,
+            binds: vec![bind].into(),
+            body: yes,
+        });
+        for (reduced, limited) in [(false, true), (true, false), (true, true)] {
+            let limit = SetLimit {
+                streamed: 3,
+                listed: 3,
+                kept: 3,
+                scalars: 3,
+                ..SetLimit::DEFAULT
+            };
+            let mut m = machine(false, limited.then_some(limit));
+            if reduced {
+                m.heap
+                    .store()
+                    .set_permuted(std::collections::HashSet::from([u32::MAX]));
+            }
+            let answered = answer(&mut m, &plans.code, choice);
+            if reduced && limited && refused {
+                let e = answered.unwrap_err();
+                assert!(e.to_string().contains(PERMUTED_ORDER), "{e}");
+            } else {
+                answered.unwrap();
+            }
+            assert_eq!(
+                m.heap.store().order_of_permuted_used(),
+                reduced && limited && refused
+            );
+        }
+    }
+}

@@ -10,6 +10,7 @@
 //! and memory limits are checked on a model too large to finish.
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
 use crate::agreed;
+use crate::unreduced;
 const AGREED: &str = include_str!("fixtures/agreed/core_budgets.json");
 
 use std::path::{Path, PathBuf};
@@ -140,6 +141,20 @@ fn admission_limits_stop_as_the_reference_engine_does() {
                 // graph is that of `EnabConstInstance`, recorded below.
                 let twin = run(&spec.with_file_name("EnabConstInstance.tla"), limits);
                 assert_eq!(observed(&core), observed(&twin));
+                stopped += usize::from(core["verdict"] == "stopped");
+                continue;
+            }
+            if matches!(name, "SymOutside" | "SymView") {
+                // The model names or chooses a permuted value, so the default
+                // profile searches it without the reduction (D-016). The
+                // agreed record holds the reduced result.
+                agreed::skip("admission_limits_stop_as_the_reference_engine_does/0");
+                let plain = unreduced::configuration(spec);
+                let full = run(spec, |r| {
+                    limits(r);
+                    r.config = Some(plain.path().to_path_buf());
+                });
+                assert_eq!(observed(&core), observed(&full), "{name}");
                 stopped += usize::from(core["verdict"] == "stopped");
                 continue;
             }

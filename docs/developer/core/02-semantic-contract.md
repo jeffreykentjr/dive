@@ -667,7 +667,8 @@ each one's TLC counterpart applies.
 | D-011 | Logical worker count 1 | G4 |
 | D-012 | Independent counterexample validation | every trace replays in `dive-trace` |
 | D-013, D-014 | Short deterministic lasso, periodic schedule | liveness interfaces (`07-engine.md` §7) |
-| D-015, D-016 | Symmetry must be a permutation; audit (planned) | refuse non-bijections before search |
+| D-015 | Symmetry must be a permutation | refuse non-bijections before search |
+| D-016 | Symmetry applies only to a model it preserves | `Model::symmetry_dependence` before the search, `eval_permuted.rs` during it |
 | D-017 | Host access needs explicit grants | grants also under tlc |
 | D-018, D-019 | DFID depth-bounded zero exit; truncated cross-root witness | DFID only |
 | D-020, D-021 | PlusCal checksums | not core |

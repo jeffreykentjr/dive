@@ -326,6 +326,24 @@ std_ops! {
     VectorClocksCausalOrder = ("VectorClocks", "CausalOrder", 4, Value, Annotated, Extension, false, "tlc2.overrides.VectorClocks.causalOrder");
 }
 
+/// How an operator's result follows a renaming of the model values in its
+/// arguments ([`StdOp::renaming`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Renaming {
+    /// Renamed arguments give the renamed result.
+    Commutes,
+    /// As [`Renaming::Commutes`] while no argument holds a renamed value; the
+    /// result may otherwise depend on the values' names or order.
+    UnlessMoved,
+    /// The operator folds its first argument over a set, function or bag in
+    /// the order of the values: the result is renamed when the order of the
+    /// steps does not matter.
+    CommutingStep,
+    /// Not known: a random draw, checker state, input or output, or an
+    /// operator dive refuses.
+    Unknown,
+}
+
 impl StdOp {
     /// Whether a native implementation may observe how a value is
     /// represented rather than which value it is: its order among values,
@@ -348,6 +366,137 @@ impl StdOp {
                 | Self::SequencesExtIsPrefix
                 | Self::FunctionsIsInjective
         )
+    }
+
+    /// Whether the operator, applied to arguments that a permutation of model
+    /// values renames, gives the renamed result: what a `SYMMETRY` reduction
+    /// needs of every operator a model uses. An operator not known to do so is
+    /// [`Renaming::Unknown`].
+    ///
+    /// ```
+    /// use dive_ir::{StdOp, std_op::Renaming};
+    /// assert_eq!(StdOp::SequencesLen.renaming(), Renaming::Commutes);
+    /// assert_eq!(StdOp::TlcToString.renaming(), Renaming::UnlessMoved);
+    /// assert_eq!(StdOp::TlcRandomElement.renaming(), Renaming::Unknown);
+    /// ```
+    #[must_use]
+    #[allow(clippy::too_many_lines, reason = "one line per operator")]
+    pub fn renaming(self) -> Renaming {
+        match self {
+            Self::FiniteSetsExtFoldSet
+            | Self::FunctionsFoldFunction
+            | Self::FunctionsFoldFunctionOnSet
+            | Self::BagsExtFoldBag => Renaming::CommutingStep,
+            Self::TlcToString
+            | Self::JsonToJson
+            | Self::JsonToJsonArray
+            | Self::JsonToJsonObject
+            | Self::TlcExtTLCFP
+            | Self::SvgPointOnLine
+            | Self::SequencesExtSetToSeq
+            | Self::SequencesExtFoldSeq
+            | Self::SequencesExtReplaceFirstSubSeq
+            | Self::SequencesExtReplaceAllSubSeqs
+            | Self::FunctionsAntiFunction => Renaming::UnlessMoved,
+            Self::TlcPrint
+            | Self::TlcPrintT
+            | Self::TlcAssert
+            | Self::TlcJavaTime
+            | Self::TlcMakeFcn
+            | Self::TlcCombineFcn
+            | Self::TlcSortSeq
+            | Self::TlcPermutations
+            | Self::TlcAny
+            | Self::TlcTLCEval
+            | Self::TlcExtTLCNoOp
+            | Self::TlcExtTLCCache
+            | Self::FiniteSetsExtQuantify
+            | Self::FunctionsIsInjective
+            | Self::IoUtilsAtoi
+            | Self::SequencesExtSetToSeqs
+            | Self::SequencesExtContains
+            | Self::SequencesExtLongestCommonPrefix
+            | Self::SequencesExtFoldLeft
+            | Self::SequencesExtFoldRight
+            | Self::SequencesExtFoldLeftDomain
+            | Self::SequencesExtFoldRightDomain
+            | Self::SequencesExtIsPrefix
+            | Self::SequencesExtSelectInSeq
+            | Self::SequencesExtSelectInSubSeq
+            | Self::SequencesExtSelectLastInSeq
+            | Self::SequencesExtSelectLastInSubSeq
+            | Self::SequencesExtRemoveFirst
+            | Self::SequencesExtRemoveFirstMatch
+            | Self::SequencesExtSuffixes
+            | Self::SequencesExtAllSubSeqs
+            | Self::BagsEmptyBag
+            | Self::BagsIsABag
+            | Self::BagsBagCardinality
+            | Self::BagsBagIn
+            | Self::BagsCopiesIn
+            | Self::BagsBagCup
+            | Self::BagsBagDiff
+            | Self::BagsBagUnion
+            | Self::BagsSqSubseteq
+            | Self::BagsBagOfAll
+            | Self::BagsBagToSet
+            | Self::BagsSetToBag
+            | Self::FiniteSetsIsFiniteSet
+            | Self::FiniteSetsCardinality
+            | Self::IntegersInt
+            | Self::IntegersNat
+            | Self::IntegersPlus
+            | Self::IntegersMinus
+            | Self::IntegersTimes
+            | Self::IntegersLt
+            | Self::IntegersLeq
+            | Self::IntegersGt
+            | Self::IntegersGeq
+            | Self::IntegersDotDot
+            | Self::IntegersNeg
+            | Self::IntegersDiv
+            | Self::IntegersMod
+            | Self::IntegersExpt
+            | Self::NaturalsNat
+            | Self::NaturalsPlus
+            | Self::NaturalsMinus
+            | Self::NaturalsTimes
+            | Self::NaturalsLt
+            | Self::NaturalsLeq
+            | Self::NaturalsGt
+            | Self::NaturalsGeq
+            | Self::NaturalsDotDot
+            | Self::NaturalsDiv
+            | Self::NaturalsMod
+            | Self::NaturalsExpt
+            | Self::SequencesSeq
+            | Self::SequencesLen
+            | Self::SequencesHead
+            | Self::SequencesTail
+            | Self::SequencesCons
+            | Self::SequencesAppend
+            | Self::SequencesConcat
+            | Self::SequencesSelectInSeq
+            | Self::SequencesSubSeq
+            | Self::SequencesSelectSeq
+            | Self::SequencesInsert
+            | Self::StringsSTRING
+            | Self::BitsAnd
+            | Self::BitwiseAnd
+            | Self::BitwiseOr
+            | Self::BitwiseXor
+            | Self::BitwiseNot
+            | Self::BitwiseShiftR
+            | Self::DyadicRationalsReduce
+            | Self::GraphsSimplePath
+            | Self::GraphsAreConnectedIn
+            | Self::GraphsIsStronglyConnected
+            | Self::UndirectedGraphsSimplePath
+            | Self::UndirectedGraphsAreConnectedIn
+            | Self::UndirectedGraphsConnectedComponents => Renaming::Commutes,
+            // Whatever is not listed above, also a new operator.
+            _ => Renaming::Unknown,
+        }
     }
 
     /// Whether the native implementation can intern string values or record

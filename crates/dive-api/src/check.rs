@@ -963,7 +963,7 @@ fn check_file_on_stack(
     };
     // A result from the concrete graph is certified without the VIEW, as
     // it was found (D-058).
-    let model = if report.view_liveness.is_some() {
+    let mut model = if report.view_liveness.is_some() {
         let mut concrete = model.clone();
         concrete.view = None;
         concrete
@@ -1067,6 +1067,13 @@ fn check_file_on_stack(
     {
         report.view_error_endpoint =
             dive_trace::ViewSourceEndpoint::from_error(&ir, cause, *reported, *code);
+    }
+    // A `SYMMETRY` that the search did not apply says nothing about its trace.
+    if let Phase::Checked(result) = &report.phase
+        && let Some(used) = &result.symmetry_use
+        && used.unreduced.is_some()
+    {
+        model.symmetry = None;
     }
     candidate_error::certify(&mut report, &ir, &model, &armed);
     candidate_error::certify_view(&mut report, &ir, &model, &armed);
@@ -2084,6 +2091,15 @@ impl CheckReport {
         });
         if let Some(inputs) = &self.opts.inputs {
             doc["external_inputs"] = crate::host_inputs::inputs_json(&inputs.recorded());
+        }
+        if let Phase::Checked(result) = &self.phase
+            && let Some(symmetry) = &result.symmetry_use
+        {
+            doc["symmetry_use"] = json!({
+                "declared": symmetry.declared,
+                "effective": if symmetry.unreduced.is_some() { "unreduced" } else { "reduced" },
+                "reason": symmetry.unreduced,
+            });
         }
         if let Some(reason) = &self.view_liveness {
             doc["view_liveness"] = json!({"effective": "concrete", "uncertified": reason});

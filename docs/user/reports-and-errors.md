@@ -443,6 +443,11 @@ from their absence. The requested mode is one of `unreduced`, `refuse` and
 `tlc`; unknown or contradictory values fail closed. The summary names the
 declared symmetry and whether it applies to the bound temporal properties. It describes the configuration, not what ran.
 
+A safety check with a `SYMMETRY` that permutes something adds `symmetry_use`:
+the `declared` name, `effective` (`reduced`, or `unreduced` when every state
+was searched) and `reason`, which is `null` for `reduced`
+([D-016](../tlc-differences.md#d-016-symmetry-applies-only-to-a-model-it-preserves)).
+
 Simulation and DFID reports include `engine`, `engine_requested` and a nullable
 `engine_fallback`. dive is the only engine, so `engine_fallback` is always
 `null`. Check reports do not carry `engine_requested` or `engine_fallback`.

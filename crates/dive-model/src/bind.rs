@@ -104,6 +104,8 @@ pub(crate) struct Binder<'a> {
     /// after.
     pub(crate) next_def: Option<DefId>,
     pub(crate) invariants: Vec<Named>,
+    /// How many of [`Self::invariants`] are `INVARIANT`s.
+    pub(crate) configured_invariants: usize,
     pub(crate) implied_inits: Vec<Named>,
     pub(crate) implied_actions: Vec<Named>,
     pub(crate) temporals: Vec<Named>,
@@ -176,6 +178,7 @@ impl<'a> Binder<'a> {
             next: None,
             next_def: None,
             invariants: Vec::new(),
+            configured_invariants: 0,
             implied_inits: Vec::new(),
             implied_actions: Vec::new(),
             temporals: Vec::new(),

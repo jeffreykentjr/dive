@@ -482,6 +482,9 @@ fn view_key(
             "a VIEW over a state holding an infinite or lazily represented set (core)",
         ));
     }
+    if let Some(symmetry) = &plan.symmetry {
+        m.settle_view(&plan.code, view, symmetry)?;
+    }
     // Under SYMMETRY, TLC evaluates the VIEW on the canonical image
     // (`TLCStateMut.fingerPrint`).
     let image = match &plan.symmetry {

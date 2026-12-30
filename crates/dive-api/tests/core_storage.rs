@@ -1,6 +1,7 @@
 //! Exact membership and predecessor spill through the actual native safety route.
 #![allow(clippy::expect_used, reason = "storage regression assertions")]
 use crate::agreed;
+use crate::unreduced;
 const AGREED: &str = include_str!("fixtures/agreed/core_storage.json");
 
 use std::path::PathBuf;
@@ -155,6 +156,24 @@ fn exact_keys_preserve_view_symmetry_and_diagnostic_replay_membership() {
                 req.store = Store::Exact;
                 req.predecessor_memory_bytes = Some(0);
                 let actual = check_file(&req).expect("exact native");
+                if relative.ends_with("SymView.tla") && !compat_tlc {
+                    // The VIEW chooses a permuted value, so the default
+                    // profile searches without the reduction (D-016). The
+                    // agreed records hold the reduced result.
+                    agreed::skip(
+                        "exact_keys_preserve_view_symmetry_and_diagnostic_replay_membership/0",
+                    );
+                    agreed::skip(
+                        "exact_keys_preserve_view_symmetry_and_diagnostic_replay_membership/1",
+                    );
+                    let plain = unreduced::configuration(&req.file);
+                    req.config = Some(plain.path().to_path_buf());
+                    let full = check_file(&req).expect("exact native");
+                    let actual = observable(&actual.to_json());
+                    assert_eq!(actual, observable(&reference.to_json()));
+                    assert_eq!(actual, observable(&full.to_json()));
+                    continue;
+                }
                 agreed::check_eq(
                     AGREED,
                     "exact_keys_preserve_view_symmetry_and_diagnostic_replay_membership/0",

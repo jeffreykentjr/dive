@@ -170,6 +170,7 @@ pub fn call_ho(m: &mut Machine, op: StdOp, args: &[Ho<'_>]) -> Result<Handle, Er
             Ho::Op(_) => None,
         })
         .collect();
+    m.permuted_call(op, &values)?;
     reading_guard(m, op, &values)?;
     higher::call(m, op, args)
 }
@@ -222,6 +223,7 @@ pub fn call(m: &mut Machine, op: StdOp, args: &[Handle]) -> Result<Handle, Error
             op.qualified_name()
         )));
     }
+    m.permuted_call(op, args)?;
     if crate::eq3::reading_active() && !op.impure() && op.reads_representation() {
         let identified = |m: &Machine| {
             args.iter()

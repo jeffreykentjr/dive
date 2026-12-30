@@ -592,6 +592,18 @@ pub struct Store {
     hashcons: bool,
     semantics: Semantics,
     poisoned: AtomicBool,
+    /// What the run knows and has met ([`RunFacts`]).
+    run: Arc<RunFacts>,
+}
+
+/// What a run knows about its model, and what its evaluations have met so
+/// far. The run owns these facts, not one store: a store that replaces another
+/// after a collection or a recovery ([`Store::replacement`]) shares them, so
+/// none can be left behind. A new fact of the run belongs here. A string id in
+/// them stays right because a replacement keeps every name's id.
+#[derive(Default)]
+struct RunFacts {
+    /// Whether an `EXCEPT` missed a key ([`Store::saw_missing_update`]).
     missing_update: AtomicBool,
     /// The model's names, for printing ([`Store::set_printer`]).
     printer: OnceLock<crate::print::Printer>,
@@ -599,12 +611,17 @@ pub struct Store {
     /// ([`Store::lazy_sets`]).
     lazy_sets: AtomicBool,
     /// The run's random streams ([`Store::set_draws`]).
-    draws: OnceLock<std::sync::Arc<dyn crate::random::Draws>>,
+    draws: OnceLock<Arc<dyn crate::random::Draws>>,
     /// The run's registers ([`Store::set_registers`]).
-    registers: OnceLock<std::sync::Arc<dyn crate::random::Registers>>,
+    registers: OnceLock<Arc<dyn crate::random::Registers>>,
     /// Whether a register was read outside `Init`
     /// ([`Store::register_read_after_init`]).
     register_read_after_init: AtomicBool,
+    /// The names a `SYMMETRY` reduction permutes ([`Store::set_permuted`]).
+    permuted: OnceLock<std::collections::HashSet<u32>>,
+    /// Whether an evaluation depended on them
+    /// ([`Store::order_of_permuted_used`]).
+    permuted_order: AtomicBool,
 }
 
 /// The value semantics of a run, fixed for the store's life: the default
@@ -711,6 +728,17 @@ impl Store {
     /// folding, the search and trace replay all compute alike.
     #[must_use]
     pub fn with_semantics(hashcons: bool, semantics: Semantics) -> Self {
+        Self::with_run(hashcons, semantics, Arc::default())
+    }
+
+    /// An empty store that takes this one's place in the same run: with its
+    /// semantics and all its [`RunFacts`]. The caller gives it the same names
+    /// in the same order.
+    fn replacement(&self) -> Self {
+        Self::with_run(self.hashcons, self.semantics, Arc::clone(&self.run))
+    }
+
+    fn with_run(hashcons: bool, semantics: Semantics, run: Arc<RunFacts>) -> Self {
         Self {
             dynamic_bound: AtomicUsize::new(0),
             cols: (0..SHARDS).map(|_| Columns::new()).collect(),
@@ -725,12 +753,7 @@ impl Store {
             hashcons,
             semantics,
             poisoned: AtomicBool::new(false),
-            missing_update: AtomicBool::new(false),
-            printer: OnceLock::new(),
-            lazy_sets: AtomicBool::new(false),
-            draws: OnceLock::new(),
-            registers: OnceLock::new(),
-            register_read_after_init: AtomicBool::new(false),
+            run,
         }
     }
 
@@ -738,11 +761,37 @@ impl Store {
     /// (`ToString`, `Print`) converts values with (`print.rs`). The first
     /// call wins.
     pub fn set_printer(&self, printer: crate::print::Printer) {
-        let _ = self.printer.set(printer);
+        let _ = self.run.printer.set(printer);
+    }
+
+    /// Declares the model values, by string id, that the run's reduction
+    /// permutes. Every machine on the store then refuses an evaluation whose
+    /// result depends on their order or their names, since the states the
+    /// reduction leaves out may evaluate differently. The first call wins.
+    pub(crate) fn set_permuted(&self, ids: std::collections::HashSet<u32>) {
+        let _ = self.run.permuted.set(ids);
+    }
+
+    /// The permuted model values, when a reduction is tested against them.
+    pub(crate) fn permuted(&self) -> Option<&std::collections::HashSet<u32>> {
+        self.run.permuted.get()
+    }
+
+    pub(crate) fn note_permuted_order(&self) {
+        self.run.permuted_order.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether an evaluation on this store depended on the order or the
+    /// names of the model values its `SYMMETRY` permutes. The reduction may
+    /// then hide a violation, even where the refusal
+    /// ([`crate::PERMUTED_ORDER`]) did not end the search.
+    #[must_use]
+    pub fn order_of_permuted_used(&self) -> bool {
+        self.run.permuted_order.load(Ordering::Relaxed)
     }
 
     pub(crate) fn note_missing_update(&self) {
-        self.missing_update.store(true, Ordering::Relaxed);
+        self.run.missing_update.store(true, Ordering::Relaxed);
     }
 
     /// Whether a machine sharing this store has ever observed an EXCEPT key miss.
@@ -750,7 +799,7 @@ impl Store {
     /// that populate memo entries. This is a diagnostic veto only.
     #[must_use]
     pub fn saw_missing_update(&self) -> bool {
-        self.missing_update.load(Ordering::Relaxed)
+        self.run.missing_update.load(Ordering::Relaxed)
     }
 
     /// Records that the plan may build a value TLC keeps as an interval or
@@ -759,41 +808,43 @@ impl Store {
     /// enumerated sets TLC could print otherwise (`print.rs`). Set while
     /// compiling, before any search.
     pub fn note_lazy_sets(&self) {
-        self.lazy_sets.store(true, Ordering::Relaxed);
+        self.run.lazy_sets.store(true, Ordering::Relaxed);
     }
 
     /// Whether [`Store::note_lazy_sets`] was called.
     #[must_use]
     pub fn lazy_sets(&self) -> bool {
-        self.lazy_sets.load(Ordering::Relaxed)
+        self.run.lazy_sets.load(Ordering::Relaxed)
     }
 
     /// Sets the run's random streams (`RandomElement`). The first call
     /// wins.
     pub fn set_draws(&self, draws: std::sync::Arc<dyn crate::random::Draws>) {
-        let _ = self.draws.set(draws);
+        let _ = self.run.draws.set(draws);
     }
 
     /// The run's random streams, once set.
     #[must_use]
     pub fn draws(&self) -> Option<&std::sync::Arc<dyn crate::random::Draws>> {
-        self.draws.get()
+        self.run.draws.get()
     }
 
     /// Sets the run's `TLCSet`/`TLCGet` registers. The first call wins.
     pub fn set_registers(&self, registers: std::sync::Arc<dyn crate::random::Registers>) {
-        let _ = self.registers.set(registers);
+        let _ = self.run.registers.set(registers);
     }
 
     /// The run's registers, once set.
     #[must_use]
     pub fn registers(&self) -> Option<&std::sync::Arc<dyn crate::random::Registers>> {
-        self.registers.get()
+        self.run.registers.get()
     }
 
     /// Records that `TLCGet` read a register outside `Init`.
     pub fn note_register_read_after_init(&self) {
-        self.register_read_after_init.store(true, Ordering::Relaxed);
+        self.run
+            .register_read_after_init
+            .store(true, Ordering::Relaxed);
     }
 
     /// Whether `TLCGet` read a register outside `Init` (at a level other
@@ -802,13 +853,13 @@ impl Store {
     /// be validated.
     #[must_use]
     pub fn register_read_after_init(&self) -> bool {
-        self.register_read_after_init.load(Ordering::Relaxed)
+        self.run.register_read_after_init.load(Ordering::Relaxed)
     }
 
     /// The printer, once set.
     #[must_use]
     pub fn printer(&self) -> Option<&crate::print::Printer> {
-        self.printer.get()
+        self.run.printer.get()
     }
 
     /// Whether values are hash-consed.
@@ -1042,9 +1093,9 @@ impl Store {
         let mut out = StoreMemory {
             fixed_bytes: self.fixed_bytes(),
             strings: self.strings.memory_usage(),
-            has_printer: self.printer.get().is_some(),
-            has_draws: self.draws.get().is_some(),
-            has_registers: self.registers.get().is_some(),
+            has_printer: self.run.printer.get().is_some(),
+            has_draws: self.run.draws.get().is_some(),
+            has_registers: self.run.registers.get().is_some(),
             ..StoreMemory::default()
         };
         for (cols, shard) in self.cols.iter().zip(&self.shards) {
@@ -1060,6 +1111,7 @@ impl Store {
 
     fn fixed_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
+            + std::mem::size_of::<RunFacts>()
             + std::mem::size_of_val(self.cols.as_ref())
             + std::mem::size_of_val(self.shards.as_ref())
             + std::mem::size_of_val(self.generations.as_ref())

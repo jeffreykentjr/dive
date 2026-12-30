@@ -47,8 +47,8 @@ pub use options::CheckOptions;
 pub use render::{format_trace_state, render_human};
 pub use result::{
     CheckResult, Collision, Counterexample, DiagnosticWitness, ErrorSite, PartialState,
-    PredecessorUsage, Stats, TlcClass, TraceState, Verdict, ViolatedInitially, Workers,
-    tlc_exit_status,
+    PredecessorUsage, Stats, SymmetryUse, TlcClass, TraceState, Verdict, ViolatedInitially,
+    Workers, tlc_exit_status,
 };
 pub use usage::{FrontierUsage, SeenFailure, SeenOptions, SeenPhase, SeenReplay, SeenUsage};
 
@@ -139,6 +139,7 @@ pub fn bare(verdict: Verdict, opts: &CheckOptions, ir: &Ir) -> CheckResult {
         _ => (Vec::new(), Vec::new()),
     };
     CheckResult {
+        symmetry_use: None,
         symmetry_liveness: None,
         frontier: crate::FrontierUsage {
             memory_bytes_per_queue: opts.frontier_memory_bytes,

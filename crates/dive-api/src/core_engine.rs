@@ -81,6 +81,7 @@ pub(crate) fn distributed_model_refusal(
 
 pub(crate) fn result(verdict: Verdict, opts: &CheckOptions, ir: &Ir) -> CheckResult {
     CheckResult {
+        symmetry_use: None,
         symmetry_liveness: None,
         seen: None,
         frontier: dive_runtime::FrontierUsage::default(),
@@ -875,13 +876,30 @@ fn false_constant_invariant(
 }
 
 /// `SYMMETRY`, prepared by `dive-model`'s binder: its maps by
-/// model-value name, its start-up warnings and the default profile's
-/// canonical-order note.
+/// model-value name (none when it is not applied), its start-up warnings and
+/// what the report says of it.
 #[derive(Clone, Default)]
 struct Symmetry {
     maps: Vec<Vec<(String, String)>>,
     warnings: Vec<(u32, String)>,
-    note: Option<String>,
+    used: Option<dive_runtime::SymmetryUse>,
+}
+
+impl Symmetry {
+    /// Moves the warnings and the outcome into a report.
+    fn report(&mut self, r: &mut CheckResult) {
+        r.warnings.append(&mut self.warnings);
+        r.symmetry_use = self.used.take();
+        if let Some(dive_runtime::SymmetryUse {
+            declared,
+            unreduced: Some(reason),
+        }) = &r.symmetry_use
+        {
+            r.notes.push(format!(
+                "SYMMETRY {declared} is not applied: {reason}. Every state is searched and counted without it, so that no violation is lost (D-016)."
+            ));
+        }
+    }
 }
 
 /// Why `symmetry` ended the run before the search.
@@ -903,8 +921,6 @@ impl SymmetryEnd {
     }
 }
 
-const SYMMETRY_NOTE: &str = "The default profile canonicalizes symmetry keys in canonical value order. A non-invariant VIEW or asymmetric specification may differ under --compat=tlc; order relevance is not yet detected.";
-
 /// The symmetry group's bounds for a run with `memory` bytes, or the
 /// machine's memory when the run has no memory budget.
 pub(crate) fn symmetry_limits(memory: Option<u64>) -> dive_model::symmetry::Limits {
@@ -916,6 +932,7 @@ fn symmetry(
     config: &dive_config::ModelConfig,
     profile_tlc: bool,
     memory: Option<u64>,
+    unreduced: Option<&str>,
 ) -> Result<Symmetry, SymmetryEnd> {
     let prepared = model
         .prepare_symmetry(
@@ -940,7 +957,28 @@ fn symmetry(
             }
         }
     }
-    if let Some(reduction) = &prepared.reduction {
+    let declared = model.symmetry.clone().unwrap_or_default();
+    let feature = format!("SYMMETRY {declared}");
+    model.unsupported.retain(|u| u.feature != feature);
+    if let Some(reduction) = &prepared.reduction
+        && !reduction.maps().is_empty()
+    {
+        // The default profile applies a reduction only to a model shown to
+        // stay the same under its permutations (D-016). `--compat=tlc`
+        // applies it to any model, as TLC does.
+        let reason = match unreduced {
+            Some(reason) => Some(reason.to_owned()),
+            None if profile_tlc => None,
+            None => model.symmetry_dependence(reduction),
+        };
+        let applied = reason.is_none();
+        out.used = Some(dive_runtime::SymmetryUse {
+            declared,
+            unreduced: reason,
+        });
+        if !applied {
+            return Ok(out);
+        }
         let universe = reduction.universe();
         for map in reduction.maps() {
             let mut pairs = Vec::new();
@@ -956,13 +994,6 @@ fn symmetry(
             }
             out.maps.push(pairs);
         }
-    }
-    let symmetry = format!("SYMMETRY {}", model.symmetry.as_deref().unwrap_or_default());
-    model.unsupported.retain(|u| u.feature != symmetry);
-    // The default profile's canonical keys may differ from TLC's;
-    // under `--compat=tlc` the keys are TLC's.
-    if !profile_tlc {
-        out.note = Some(SYMMETRY_NOTE.into());
     }
     Ok(out)
 }
@@ -1039,16 +1070,25 @@ pub(crate) fn prepare(
     core_opts: dive_core::Opts,
     temporal: bool,
 ) -> Result<Prepared, Box<CheckResult>> {
-    let prepared = prepare_observed(ir, config, options, profile_tlc, core_opts, temporal, None)
-        .map_err(|early| match early {
-            Early::Result(r) => r,
-            Early::Stopped(stop) => Box::new(stop.into_result(options, ir)),
-            Early::StartupTautology { .. } => Box::new(result(
-                unsupported(crate::core_temporal::STARTUP_TAUTOLOGY),
-                options,
-                ir,
-            )),
-        })?;
+    let prepared = prepare_observed(
+        ir,
+        config,
+        options,
+        profile_tlc,
+        core_opts,
+        temporal,
+        None,
+        None,
+    )
+    .map_err(|early| match early {
+        Early::Result(r) => r,
+        Early::Stopped(stop) => Box::new(stop.into_result(options, ir)),
+        Early::StartupTautology { .. } => Box::new(result(
+            unsupported(crate::core_temporal::STARTUP_TAUTOLOGY),
+            options,
+            ir,
+        )),
+    })?;
     if prepared.assumption_interrupted
         && let Some(verdict) = startup_stop(options)
     {
@@ -1158,6 +1198,7 @@ fn early(r: CheckResult) -> Early {
 
 #[allow(
     clippy::too_many_lines,
+    clippy::too_many_arguments,
     reason = "existing ordered startup and compilation with explicit producer-only observation"
 )]
 fn prepare_observed(
@@ -1168,6 +1209,7 @@ fn prepare_observed(
     core_opts: dive_core::Opts,
     temporal: bool,
     debugger: Option<Arc<dyn dive_core::debug::Observer>>,
+    unreduced: Option<&str>,
 ) -> Result<Prepared, Early> {
     // The binder's refusal of random streams under VIEW or SYMMETRY,
     // before binding runs start-up draws.
@@ -1265,7 +1307,19 @@ fn prepare_observed(
     }
     let mut sym = Symmetry::default();
     if model.symmetry.is_some() && model.implied_temporals.is_empty() {
-        match symmetry(&mut model, config, profile_tlc, options.budget.memory) {
+        // Showing that the model stays the same may evaluate constants.
+        let controlled = control
+            .enter(&model.evaluator)
+            .map_err(|error| early(control_failure(error, options, ir)))?;
+        let prepared = symmetry(
+            &mut model,
+            config,
+            profile_tlc,
+            options.budget.memory,
+            unreduced,
+        );
+        drop(controlled);
+        match prepared {
             Ok(s) => sym = s,
             Err(r) => return Err(early(r.into_result(options, ir))),
         }
@@ -1577,7 +1631,7 @@ pub(crate) struct Search<'a> {
     pub(crate) explore_started: Instant,
 }
 
-/// What the start-up adds to a report: `SYMMETRY`'s warnings and note, and
+/// What the start-up adds to a report: `SYMMETRY`'s warnings and use, and
 /// the binder's output and warnings.
 #[derive(Clone)]
 pub(crate) struct Startup {
@@ -2123,6 +2177,11 @@ fn ended_result(
         verdict = unsupported("TLC initial-predecessor random counterexample replay is not proved");
         trace = None;
     }
+    if verdict == Verdict::Success
+        && let Some(refused) = discarded_dependence(store)
+    {
+        verdict = refused;
+    }
     let prints = !in_init || matches!(verdict, Verdict::EvaluationError { .. });
     let mut r = searched_result(verdict);
     crate::core_ending::identify(model, &mut r, out.violated, out.failure.as_ref());
@@ -2162,8 +2221,7 @@ fn ended_result(
     }
     r.notes.extend(draw_note);
     r.warnings.append(&mut warnings);
-    r.warnings.append(&mut sym.warnings);
-    r.notes.extend(sym.note.take());
+    sym.report(&mut r);
     r.output = startup;
     r.output.extend(out.printed.iter().cloned());
     for (var, at) in &out.warnings {
@@ -2238,9 +2296,35 @@ fn ended_result(
     r
 }
 
-/// Runs the core engine.
+/// The refusal of a search in which an evaluation depended on the order of
+/// the values the reduction permutes. Such an evaluation normally ends the
+/// search itself; one that did not was discarded by what it stands in.
+pub(crate) fn discarded_dependence(store: &dive_core::Store) -> Option<Verdict> {
+    store.order_of_permuted_used().then(|| {
+        unsupported(format!(
+            "{}an expression whose value was discarded",
+            dive_core::PERMUTED_ORDER
+        ))
+    })
+}
+
+/// What the model depends on, when a search with the `SYMMETRY` reduction
+/// ended because an evaluation needed the order of the permuted values.
+fn permuted_dependence(outcome: &CoreOutcome) -> Option<String> {
+    let CoreOutcome::Checked(result) = outcome else {
+        return None;
+    };
+    let Verdict::Unsupported { feature } = &result.verdict else {
+        return None;
+    };
+    let (_, what) = feature.split_once(dive_core::PERMUTED_ORDER)?;
+    Some(format!("the model depends on {what}"))
+}
+
+/// Runs the core engine. A search with the `SYMMETRY` reduction that meets a
+/// choice among the permuted values is run again without the reduction,
+/// within the same budget (D-016).
 #[allow(
-    clippy::too_many_lines,
     clippy::too_many_arguments,
     reason = "the shared backend stages include explicit identity-bound distributed policy"
 )]
@@ -2255,6 +2339,57 @@ pub(crate) fn check(
     route: Option<crate::core_temporal::Route>,
     distributed: Option<(&crate::DistributedOptions, &str)>,
     debugger: Option<&Arc<dyn dive_core::debug::Observer>>,
+) -> (CoreOutcome, CoreRun) {
+    let started = Instant::now();
+    let run = |unreduced: Option<&str>| {
+        check_once(
+            ir,
+            config,
+            options,
+            profile_tlc,
+            switches,
+            sample,
+            silent_assertion,
+            route,
+            distributed,
+            debugger,
+            unreduced,
+        )
+    };
+    let first = run(None);
+    // A debugger has already observed the first search.
+    if debugger.is_some() {
+        return first;
+    }
+    let Some(reason) = permuted_dependence(&first.0) else {
+        return first;
+    };
+    drop(first);
+    let (mut outcome, run) = run(Some(&reason));
+    if let CoreOutcome::Checked(result) = &mut outcome {
+        result.elapsed = started.elapsed();
+    }
+    (outcome, run)
+}
+
+/// One search of [`check`]; `unreduced` says why it is without `SYMMETRY`.
+#[allow(
+    clippy::too_many_lines,
+    clippy::too_many_arguments,
+    reason = "the shared backend stages include explicit identity-bound distributed policy"
+)]
+fn check_once(
+    ir: &Arc<Ir>,
+    config: &dive_config::ModelConfig,
+    options: &CheckOptions,
+    profile_tlc: bool,
+    switches: Option<&str>,
+    sample: Option<usize>,
+    silent_assertion: bool,
+    route: Option<crate::core_temporal::Route>,
+    distributed: Option<(&crate::DistributedOptions, &str)>,
+    debugger: Option<&Arc<dyn dive_core::debug::Observer>>,
+    unreduced: Option<&str>,
 ) -> (CoreOutcome, CoreRun) {
     let started = Instant::now();
     let text = switches
@@ -2302,6 +2437,7 @@ pub(crate) fn check(
         core_opts,
         route.is_some(),
         debugger.cloned(),
+        unreduced,
     ) {
         Ok(p) => p,
         Err(early) => {
@@ -2492,8 +2628,7 @@ pub(crate) fn check(
         } = start;
         let mut stopped = result(verdict, options, ir);
         stopped.warnings.append(&mut warnings);
-        stopped.warnings.append(&mut sym.warnings);
-        stopped.notes.extend(sym.note.take());
+        sym.report(&mut stopped);
         stopped.output = startup;
         return (finish(stopped), run);
     }

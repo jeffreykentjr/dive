@@ -90,6 +90,9 @@ fn failure(message: impl Into<String>) -> Verdict {
         message: format!("DIVE-S0400: {}", message.into()),
     }
 }
+/// What the user can do about a refusal that names `SYMMETRY`.
+const WITHOUT_SYMMETRY: &str =
+    ". Remove SYMMETRY from the configuration, or run without --checkpoint and --recover";
 fn core_error(error: &dive_core::Error) -> Verdict {
     if error.message().contains("deferred provider") {
         Verdict::Unsupported {
@@ -337,6 +340,11 @@ pub(crate) fn check(
         };
         if paused {
             let saved = (|| -> Result<Receipt, Verdict> {
+                // The archive has no place for this fact, and a run recovered
+                // with it could not end in success either.
+                if let Some(refused) = core_engine::discarded_dependence(&store) {
+                    return Err(refused);
+                }
                 let snapshot = session
                     .paused()
                     .ok_or_else(|| failure("missing completed-level snapshot"))?;
@@ -389,6 +397,12 @@ pub(crate) fn check(
         check.elapsed = started.elapsed();
         Ok(checkpoint::Result { check, receipt })
     };
-    let result = attempt().unwrap_or_else(|verdict| refused(ir, options, verdict));
+    let mut result = attempt().unwrap_or_else(|verdict| refused(ir, options, verdict));
+    // Only a search without a checkpoint starts again without the reduction.
+    if let Verdict::Unsupported { feature } = &mut result.check.verdict
+        && feature.contains(dive_core::PERMUTED_ORDER)
+    {
+        feature.push_str(WITHOUT_SYMMETRY);
+    }
     (result, run)
 }

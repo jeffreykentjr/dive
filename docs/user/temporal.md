@@ -1000,7 +1000,9 @@ violations and that the check uses the full state space.
 The warning follows any constant-invariant warnings, including when a false
 or failing `ASSUME` prevents the search from starting.
 A `PROPERTY` that binds to initial, invariant or implied-action roles
-does not trigger this, nor does fairness alone.
+does not trigger this, nor does fairness alone; there `SYMMETRY` applies when
+it preserves the model
+([D-016](../tlc-differences.md#d-016-symmetry-applies-only-to-a-model-it-preserves)).
 
 ```sh
 dive check conformance/corpus/probes/specifications/P4SymLive/P4SymLive.tla --workers 1 --seed 0 --fp 0 --output json

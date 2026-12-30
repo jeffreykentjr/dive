@@ -80,8 +80,8 @@
             "random_streams": false,
             "registers": false
           },
-          "fixed_bytes": 862496,
-          "known_retained_bytes_lower_bound": 862496,
+          "fixed_bytes": 862568,
+          "known_retained_bytes_lower_bound": 862568,
           "largest_individual_rehash_scratch_bytes": 0,
           "rehash_scratch_bytes_cumulative": 0,
           "retired_table_bytes": 0,

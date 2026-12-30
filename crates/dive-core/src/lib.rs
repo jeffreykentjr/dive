@@ -81,6 +81,7 @@ pub mod symmetry;
 pub mod unbounded;
 
 pub use compile::{Handoff, Role, compile};
+pub use eval::PERMUTED_ORDER;
 pub use eval::{Machine, SimulationAccess};
 pub use generate::Sink;
 pub use generate::{WORKER_STACK, declare_stack, spawn_worker};

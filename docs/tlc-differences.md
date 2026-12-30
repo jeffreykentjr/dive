@@ -474,7 +474,7 @@ Measured on the pinned TLC, it goes wrong in both directions:
 **What dive does.** When a run has temporal properties and `SYMMETRY`, dive
 ignores `SYMMETRY` for the entire run, including its safety checks, reports the
 unreduced counts, and says that reduction was disabled. Safety-only runs keep
-symmetry reduction. `--symmetry-liveness=refuse` refuses the combination
+symmetry reduction where it is sound ([D-016](#d-016-symmetry-applies-only-to-a-model-it-preserves)). `--symmetry-liveness=refuse` refuses the combination
 instead. `--compat=tlc` checks unreduced too, a [compat gap](#compat-gaps),
 and reports `options.symmetry_liveness` as `unreduced`; compare its counts
 with TLC run without symmetry. An explicit `--symmetry-liveness=tlc` refuses
@@ -1022,15 +1022,86 @@ properties, symmetry follows [D-005](#d-005-symmetry-with-liveness-uses-the-full
 
 ---
 
-## D-016: The declared symmetry can be audited
+## D-016: SYMMETRY applies only to a model it preserves
 
-**Status:** not implemented; it would be opt-in. The `SymAsym` and `SymAsymLate`
-probes declare symmetry that the transition relation does not respect. TLC
-trusts the declaration, so the reduced search can hide behaviors. A
-`--check-symmetry` option would check initial states, successors, invariants,
-constraints and `VIEW` under the declared generators and report the first
-counterexample to the declaration. Ordinary runs, including `--compat=tlc`,
-would not run this audit.
+| | |
+|---|---|
+| **Kind** | Different answer (finds violations that TLC misses) |
+| **Default** | The reduction applies when the permutations are shown to leave the model unchanged; otherwise every state is searched |
+| **TLC behavior** | `--compat=tlc` always applies the reduction |
+| **Status** | implemented |
+
+**What TLC does.** `SYMMETRY` tells TLC that permuting some model values does
+not change the model, and TLC does not check that claim. When it is false, TLC
+can report success on a violated property:
+
+```tla
+CONSTANTS P, p2
+VARIABLE s
+Init == s = {}
+Next == \E p \in P \ s : s' = s \cup {p}
+Inv == s # {p2}
+Sym == Permutations(P)
+```
+
+With `P = {p1, p2, p3}`, `Inv` is false after one step. With `SYMMETRY Sym`,
+TLC treats `{p1}`, `{p2}` and `{p3}` as one state, tests `Inv` on `{p1}` only
+and reports no error.
+
+**What dive does.** Before it searches, dive looks through `Init`, `Next`, the
+constraints, `VIEW`, the invariants and the properties, with the definitions,
+`LET`s, overrides and instances they use. If they are the same for every
+permutation, it searches one state of each group, as TLC does. Otherwise, or
+when it cannot tell, it searches every state, so the verdict and the counts are those of the model without `SYMMETRY`.
+Here it reports that `Inv` is violated. The report's `notes` give the reason:
+`SYMMETRY Sym is not applied: invariant Inv depends on p2, whose value a
+permutation changes`. In JSON, `symmetry_use` holds the declared name,
+`effective` (`reduced` or `unreduced`) and the `reason`.
+
+A model loses the reduction when it
+
+- names a permuted value, or a set that holds only some of them. A set of all
+  of them, such as `{p1, p2, p3}` here, keeps it when a definition or a
+  constant gives it;
+- uses `CHOOSE` where several of the values that satisfy the condition could
+  be taken and a permutation exchanges them, as in `CHOOSE p \in P : TRUE`. A
+  `CHOOSE` with one such value, or among numbers and strings, keeps it. So does
+  `(CHOOSE r \in S : A(r)).f` when all such `r` have the same `f`;
+- turns a permuted value into a string or a sequence, as in `ToString(p)` or
+  `SetToSeq(P)`, or folds over the permuted values with an operator whose
+  result could depend on their order;
+- uses an operator that dive does not know to follow a permutation, such as
+  `RandomElement` or `TLCGet` (except `TLCGet("level")`).
+
+dive meets some of these choices only while it searches: at each `CHOOSE` it
+looks for a second value that satisfies the condition, and an error during that
+look counts as a second value. It then starts again without the reduction,
+within the same time and memory limits. The report holds the counts, the
+`Print` output and the reason of the second search only.
+
+A search with `--checkpoint` or `--recover` does not start again. It is refused
+with the reason instead (exit 3), and no checkpoint is written once such a
+choice was met. Remove `SYMMETRY`, or run without these options.
+
+The declared permutations count together with all that they generate, so a set
+that is not closed under composition is safe too.
+
+As in TLC, the reduction can still hide an evaluation error that only a state
+left out has. An evaluation often stops at the first element that settles its
+value, and a permutation changes which element comes first. For example,
+`\E p \in P : IF p \in s THEN TRUE ELSE 1 \div 0 = 1` is true at `s = {p1}` and
+fails at `s = {p2}`. Besides quantifiers, membership in a set of functions and
+folds with `/\` or `\/` can do this. A failed `Assert` can be hidden in the same
+way. The formula has the value dive found, so no state and no violation of a
+property is lost behind such an error.
+
+An error of the `VIEW` is not hidden. dive evaluates a `VIEW` that could fail in
+every permuted state, and searches without the reduction when one fails.
+
+To keep the reduction, write the model without the named value: quantify over
+the set, or permute only the values the model never names. With temporal
+properties, dive never applies `SYMMETRY`
+([D-005](#d-005-symmetry-with-liveness-uses-the-full-state-space)).
 
 ---
 

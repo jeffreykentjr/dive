@@ -196,6 +196,20 @@ pub enum SlotView {
     Other,
 }
 
+/// Something a scope binds, directly or through what it binds
+/// ([`Evaluator::scope_captures`]).
+#[derive(Clone, Debug)]
+pub enum Captured {
+    /// A value.
+    Value(Value),
+    /// The expression of a lazy argument, whose own scope is included too.
+    Expr(ExprId),
+    /// An operator argument.
+    Operator(dive_ir::OpRef),
+    /// A lazy function or another binding with no further description.
+    Other,
+}
+
 /// Whether a built-in operator is a function of its operands' values: neither
 /// an action nor a temporal operator.
 fn on_values(op: dive_ir::BuiltinOp) -> bool {
@@ -1640,6 +1654,25 @@ impl Evaluator {
             ),
             Some(_) => SlotView::Other,
         }
+    }
+
+    /// Everything `scope` binds: its slots, those of the frames around it and
+    /// the instance substitutions, with what those bind in turn. Nothing is
+    /// evaluated.
+    ///
+    /// ```
+    /// # fn example(ev: &dive_eval::Evaluator, scope: &dive_eval::Scope) {
+    /// if ev.scope_captures(scope).is_empty() {
+    ///     // Only definitions and constants supply values here.
+    /// }
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn scope_captures(&self, scope: &Scope) -> Vec<Captured> {
+        if self.validate_scope(scope).is_err() {
+            return vec![Captured::Other];
+        }
+        crate::env::captures(&scope.env)
     }
 
     /// What a local reference in `scope` holds.
