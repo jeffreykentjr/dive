@@ -106,6 +106,7 @@ fn plan(table_order: Option<TableOrder>, order_by_path: bool, state_bit_limit: u
         order_by_path,
         table_order,
         state_bit_limit,
+        conjuncts: false,
     }
 }
 

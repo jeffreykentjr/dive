@@ -69,6 +69,7 @@ pub const fn plan() -> Plan {
         order_by_path: false,
         table_order: Some(TableOrder::Inner),
         state_bit_limit: STATE_BIT_LIMIT,
+        conjuncts: false,
     }
 }
 
@@ -128,6 +129,7 @@ fn bind_program(
     };
     let plan = Plan {
         state_bit_limit,
+        conjuncts: checked,
         ..plan()
     };
     match bind::source_model(manager, &request, Box::new(Base), &plan, limits) {
@@ -383,7 +385,12 @@ impl Lowering {
         model: &[(String, Bdd)],
     ) -> Result<Vec<Property>, Error> {
         let mut properties = Vec::new();
-        for (index, (_, root)) in model.iter().enumerate() {
+        for (index, (name, root)) in model.iter().enumerate() {
+            // The entries of one invariant count as one finding.
+            let index = model
+                .iter()
+                .position(|(first, _)| first == name)
+                .unwrap_or(index);
             let (dag, holds) = self.predicate(manager, root)?;
             if holds != Edge::Const(true) {
                 properties.push(Property { index, dag, holds });

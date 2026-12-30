@@ -197,6 +197,7 @@ fn read(capacity: usize, elements: &[Key]) -> Outcome<Read> {
         order_by_path: true,
         table_order: None,
         state_bit_limit: 64,
+        conjuncts: false,
     };
     allocate::allocate(&mut cx, &types, &[], &plan).map_err(text)?;
     let width = cx.model.width;
@@ -433,6 +434,7 @@ fn a_guarded_value_without_an_alternative_is_a_bug() -> Outcome<()> {
         order_by_path: true,
         table_order: None,
         state_bit_limit: 64,
+        conjuncts: false,
     };
     allocate::allocate(&mut cx, &types, &[], &plan).map_err(text)?;
     let value: Value = Sequence {

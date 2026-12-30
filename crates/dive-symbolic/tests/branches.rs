@@ -672,6 +672,7 @@ Next == UNCHANGED x
         order_by_path: false,
         table_order: Some(TableOrder::Inner),
         state_bit_limit: bind::SEARCH_BIT_LIMIT,
+        conjuncts: false,
     };
     match bind::source_model(&mut manager, &request, Box::new(dialect), &plan, &limits) {
         Err(Error::Refusal(reason)) => Ok(reason),

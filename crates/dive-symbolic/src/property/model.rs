@@ -967,6 +967,7 @@ fn trial(
         order_by_path: false,
         table_order: Some(TableOrder::Inner),
         state_bit_limit: bind::SEARCH_BIT_LIMIT,
+        conjuncts: false,
     };
     bind::build_model(manager, &request, dialect, plan, limits)
 }

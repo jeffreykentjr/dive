@@ -28,6 +28,7 @@ use std::collections::BTreeSet;
 use crate::allocate::{self, Plan, TableOrder};
 use crate::bdd::{Bdd, Manager};
 use crate::branches;
+use crate::conjuncts;
 use crate::dialect::{self, Base, Dialect};
 use crate::error::{Coord, Error, require, require_index_permutation};
 use crate::eval;
@@ -196,7 +197,7 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
 
     // A refusal while the formulas are read names a recorded partial
     // operator that Init already meets instead: Core's evaluation error.
-    let updates = match formulas(cx, doc, &env, &unassigned) {
+    let updates = match formulas(cx, doc, plan.conjuncts, &env, &unassigned) {
         Err(Error::Refusal(reason)) => {
             let initial = cx.model.initial.clone();
             let admitted = cx.manager.and(&initial, &cx.model.constraint)?;
@@ -222,6 +223,7 @@ fn construct(cx: &mut Cx<'_>, request: &Request<'_>, plan: Plan) -> Result<(), E
 fn formulas(
     cx: &mut Cx<'_>,
     doc: &SymbolicInput,
+    apart: bool,
     env: &Env,
     unassigned: &Assigned,
 ) -> Result<Vec<Update>, Error> {
@@ -244,22 +246,7 @@ fn formulas(
     }
     cx.model.constraint = remaining;
     cx.model.constraint_partials = cx.model.invariant_partials.clone();
-    for invariant in &doc.invariants {
-        let view = invariant.name == VIEW_OBLIGATION;
-        if view {
-            cx.model.unviewed_partials = Some(cx.model.invariant_partials.clone());
-        }
-        let value = eval::eval(cx, invariant.expr, env, unassigned)?;
-        let mut predicate = dialect::boolean(cx, &value)?;
-        if view {
-            // A state a constraint excludes has no view to fail.
-            let excluded = cx.manager.not(&cx.model.constraint)?;
-            predicate = cx.manager.or(&predicate, &excluded)?;
-        }
-        cx.model
-            .properties
-            .push((invariant.name.clone(), predicate));
-    }
+    invariants(cx, doc, apart, env, unassigned)?;
     for property in &doc.init_properties {
         let value = eval::eval(cx, property.expr, env, unassigned)?;
         let predicate = dialect::boolean(cx, &value)?;
@@ -329,6 +316,43 @@ fn formulas(
         })
         .collect();
     Ok(updates)
+}
+
+/// Reads the invariants into [`Model::properties`]: the large ones as groups
+/// of their conjuncts when `apart` allows it ([`Plan::conjuncts`]).
+fn invariants(
+    cx: &mut Cx<'_>,
+    doc: &SymbolicInput,
+    apart: bool,
+    env: &Env,
+    unassigned: &Assigned,
+) -> Result<(), Error> {
+    for invariant in &doc.invariants {
+        let view = invariant.name == VIEW_OBLIGATION;
+        if view {
+            cx.model.unviewed_partials = Some(cx.model.invariant_partials.clone());
+        } else if apart
+            && doc.symmetry.is_none()
+            && let Some(conjuncts) = conjuncts::read(cx, invariant.expr, env, unassigned)?
+        {
+            let named = conjuncts
+                .into_iter()
+                .map(|holds| (invariant.name.clone(), holds));
+            cx.model.properties.extend(named);
+            continue;
+        }
+        let value = eval::eval(cx, invariant.expr, env, unassigned)?;
+        let mut predicate = dialect::boolean(cx, &value)?;
+        if view {
+            // A state a constraint excludes has no view to fail.
+            let excluded = cx.manager.not(&cx.model.constraint)?;
+            predicate = cx.manager.or(&predicate, &excluded)?;
+        }
+        cx.model
+            .properties
+            .push((invariant.name.clone(), predicate));
+    }
+    Ok(())
 }
 
 /// Splits the steps of `guard` into those every `ACTION_CONSTRAINT`
@@ -433,6 +457,7 @@ pub fn step(manager: &mut Manager, request: &Request<'_>, limits: &Limits) -> Re
         } else {
             SEARCH_BIT_LIMIT
         },
+        conjuncts: false,
     };
     let result = source_model(manager, request, Box::new(Base), &plan, limits);
     match result {
