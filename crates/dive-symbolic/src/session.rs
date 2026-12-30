@@ -362,7 +362,7 @@ impl Session {
 
     /// A search over a layout inferred from `Init`, for a plain search whose
     /// configured layout `refusal` says is unusable. When the inferred layout
-    /// does not answer either, [`Unanswered::after`] picks the reason. The
+    /// does not answer either, [`Unanswered::after`] gives both reasons. The
     /// refusal stands when the options need the declared layout or name no
     /// configured invariant.
     pub(crate) fn inferred(

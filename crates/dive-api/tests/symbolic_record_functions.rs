@@ -389,11 +389,12 @@ TypeOK == /\ f \in {bound} /\ tick \in 0..2
                     } else {
                         "reachable source emits an assignment outside finite layout"
                     };
-                    assert_eq!(
-                        field(&row, "reason")?,
-                        &Json::from(reason),
-                        "{module} {row:?}"
-                    );
+                    // The reason for the inferred layout can follow.
+                    let found = field(&row, "reason")?.as_str().ok_or("a reason")?;
+                    let declared = found
+                        .split_once(" (the layout inferred from Init was refused too: ")
+                        .map_or(found, |(declared, _)| declared);
+                    assert_eq!(declared, reason, "{module} {row:?}");
                 }
             }
         }
@@ -626,7 +627,11 @@ Next == x' = {update} \/ UNCHANGED x
                 assert_eq!(status, Status::Unsupported, "{row:?}");
                 assert_eq!(
                     field(&row, "reason")?,
-                    &Json::from("reachable source emits an assignment outside finite layout")
+                    &Json::from(
+                        "reachable source emits an assignment outside finite layout (the layout \
+                         inferred from Init was refused too: cannot certify inferred finite \
+                         layout: enabled assignment leaves bounds for x)"
+                    )
                 );
             }
         }

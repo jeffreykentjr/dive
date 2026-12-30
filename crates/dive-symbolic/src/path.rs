@@ -44,6 +44,7 @@ use crate::count;
 use crate::dialect::{self, Dialect};
 use crate::error::{Error, LayoutExit, require};
 use crate::formats;
+use crate::inferred::Unanswered;
 use crate::input::SymbolicInput;
 use crate::layout;
 use crate::limits::{ALTERNATIVES, Limits};
@@ -58,6 +59,7 @@ use crate::report::{Count, Ending, Row};
 use crate::schedule;
 use crate::seal;
 use crate::search;
+use crate::session::DEFAULT_TYPE_INVARIANT;
 use crate::step_box;
 use crate::symmetry::permuted::{Permuted, Renamings};
 use crate::witness::Trace;
@@ -1570,8 +1572,11 @@ fn execute(
                         .any(|inv| inv.name == type_invariant) =>
             {
                 fresh(manager, &mut 1, limits)?;
-                return match inferred(manager, input, query, limits, clock, mode) {
-                    Err(error) if error.is_unsupported() => Err(refusal),
+                let refused = Rc::default();
+                return match inferred(manager, input, query, limits, clock, mode, &refused) {
+                    Err(error) if error.is_unsupported() => {
+                        Err(both(input, refusal, error, &refused))
+                    }
                     done => done.map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned())),
                 };
             }
@@ -1583,7 +1588,7 @@ fn execute(
             Err(TrialError::Other(Error::LeavesLayout(_))) if input.symmetry.is_none() => {
                 drop(bound);
                 fresh(manager, &mut 1, limits)?;
-                return inferred(manager, input, query, limits, clock, mode)
+                return inferred(manager, input, query, limits, clock, mode, &Rc::default())
                     .map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned()));
             }
             done => {
@@ -1598,7 +1603,7 @@ fn execute(
     // bind is passed over. Every layout after the first is bound in a
     // manager of its own.
     let mut binds = 0;
-    let mut refusal = None;
+    let (mut refusal, mut declared) = (None, None);
     for invariant in &input.invariants {
         fresh(manager, &mut binds, limits)?;
         let started = clock();
@@ -1614,7 +1619,12 @@ fn execute(
             Ok(bound) => bound,
             Err(error) if error.is_unsupported() => {
                 // A later safety predicate may fail as a layout itself.
-                // Preserve the reason that the first candidate failed.
+                // Preserve the reason that the first candidate failed. Only
+                // the invariant with the default name is a declaration
+                // whatever it says.
+                if invariant.name == DEFAULT_TYPE_INVARIANT {
+                    declared.get_or_insert(error.clone());
+                }
                 refusal.get_or_insert(error);
                 continue;
             }
@@ -1640,8 +1650,33 @@ fn execute(
         return Err(refusal.unwrap_or_else(|| Error::refusal(SYMMETRY)));
     }
     fresh(manager, &mut binds, limits)?;
-    inferred(manager, input, query, limits, clock, mode)
-        .map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned()))
+    let refused = Rc::default();
+    match inferred(manager, input, query, limits, clock, mode, &refused) {
+        // The caller can confirm a failure in a reached state in the source
+        // model, so that one stands alone.
+        Err(error) if error.is_unsupported() && !matches!(error, Error::ReachedPartial { .. }) => {
+            Err(match declared {
+                Some(declared) => both(input, declared, error, &refused),
+                None => error,
+            })
+        }
+        done => done.map(|answer| answer.laid_out(INFERRED_LAYOUT.to_owned())),
+    }
+}
+
+/// The refusal of a query whose configured layout failed with `declared` and
+/// whose inferred layout failed with `error`, where `refused` says.
+fn both(
+    input: &SymbolicInput,
+    declared: Error,
+    error: Error,
+    refused: &RefCell<Option<Refused>>,
+) -> Error {
+    let location = refused
+        .borrow()
+        .as_ref()
+        .and_then(|refused| refused.location(&input.ir, &error));
+    Unanswered { error, location }.after(declared)
 }
 
 /// Replaces `manager` with a new one unless no layout was bound in it yet,
@@ -1673,6 +1708,7 @@ fn inferred(
     limits: &Limits,
     clock: &mut dyn FnMut() -> f64,
     mode: Mode<'_>,
+    refused: &Rc<RefCell<Option<Refused>>>,
 ) -> Result<Answer, Error> {
     let mut layout = None;
     let mut escaped = infer::Escapes::new();
@@ -1701,7 +1737,7 @@ fn inferred(
                 reached_only: query.k_induction.is_none(),
                 state_bits: SEARCH_BIT_LIMIT,
             },
-            &Rc::default(),
+            refused,
             limits,
         )?;
         match answer(manager, &mut bound, query, limits, clock, started, mode) {
