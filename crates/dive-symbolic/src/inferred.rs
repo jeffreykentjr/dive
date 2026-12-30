@@ -109,7 +109,11 @@ impl Unanswered {
     /// The refusal of a check whose configured layout failed with `declared`
     /// and whose inferred layout failed with this. When no invariant declares
     /// a layout, the inference is what the user has to know about. Otherwise
-    /// the declared layout's refusal stands.
+    /// the declared layout's refusal comes first and this one after it: a
+    /// repaired declaration helps only when the rest of the model can be
+    /// represented. The same reason is given once. A false assumption and an
+    /// operator that failed in a reached state do not depend on the layout
+    /// and stand alone.
     ///
     /// ```
     /// use dive_symbolic::{Error, Unanswered};
@@ -123,22 +127,39 @@ impl Unanswered {
     ///     "operator arity at line 3, col 9 to line 3, col 12 of module M \
     ///      (no configured invariant declares a finite layout, so one was inferred from Init)"
     /// );
-    /// let declared = Error::refusal("duplicate type declaration y");
-    /// assert_eq!(inferred.after(declared.clone()), declared);
+    /// assert_eq!(
+    ///     inferred.after(Error::refusal("duplicate type declaration y")).to_string(),
+    ///     "duplicate type declaration y (the layout inferred from Init was refused too: \
+    ///      operator arity at line 3, col 9 to line 3, col 12 of module M)"
+    /// );
+    /// let same = Error::refusal("operator arity");
+    /// assert_eq!(inferred.after(same.clone()), same);
     /// ```
     #[must_use]
     pub fn after(&self, declared: Error) -> Error {
-        if !matches!(declared, Error::NoLayout(_)) {
+        if matches!(
+            declared,
+            Error::FalseAssumption { .. } | Error::ReachedPartial { .. }
+        ) || !matches!(declared, Error::NoLayout(_))
+            && declared.to_string() == self.error.to_string()
+        {
             return declared;
         }
         let at = self
             .location
             .as_ref()
             .map_or_else(String::new, |location| format!(" at {location}"));
-        Error::refusal(format!(
-            "{}{at} (no configured invariant declares a finite layout, so one was inferred from Init)",
-            self.error
-        ))
+        Error::refusal(if matches!(declared, Error::NoLayout(_)) {
+            format!(
+                "{}{at} (no configured invariant declares a finite layout, so one was inferred from Init)",
+                self.error
+            )
+        } else {
+            format!(
+                "{declared} (the layout inferred from Init was refused too: {}{at})",
+                self.error
+            )
+        })
     }
 }
 

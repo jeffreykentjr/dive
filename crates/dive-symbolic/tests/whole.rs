@@ -155,6 +155,63 @@ const INFERRED: [(&str, u64, u64); 8] = [
     ("reserved-name", 4, 8),
 ];
 
+/// Cases refused over the declared layout and over the inferred one, with the
+/// second reason. Python inferred no layout.
+const BOTH: [(&str, &str); 13] = [
+    (
+        "init-incomplete",
+        "choice without assignment in action guard at line 4, col 52 to line 4, col 59 of module Whole",
+    ),
+    (
+        "layout-bits",
+        "finite layout exceeds 512 state bits at v511 (513 bits so far)",
+    ),
+    (
+        "layout-dynamic-subset",
+        "unbound state read in Init or layout: x at line 3, col 40 to line 3, col 40 of module Whole",
+    ),
+    (
+        "layout-empty-quantifier",
+        "no initial values for inferred layout",
+    ),
+    (
+        "layout-field-domain",
+        "record fields must have finite scalar values at line 3, col 24 to line 3, col 30 of module Whole",
+    ),
+    (
+        "layout-forall",
+        "unbound state read in Init or layout: x at line 3, col 55 to line 3, col 55 of module Whole",
+    ),
+    (
+        "layout-non-set",
+        "Init choice over a non-atomic set at line 3, col 40 to line 3, col 46 of module Whole",
+    ),
+    (
+        "layout-not-variable",
+        "incomplete inferred Init layout at line 3, col 40 to line 3, col 51 of module Whole",
+    ),
+    (
+        "layout-outside-init",
+        "unbound state read in Init or layout: x at line 4, col 25 to line 4, col 25 of module Whole",
+    ),
+    (
+        "layout-powerset",
+        "unbound state read in Init or layout: x at line 3, col 40 to line 3, col 40 of module Whole",
+    ),
+    (
+        "layout-unbound",
+        "incomplete inferred Init layout at line 3, col 18 to line 3, col 35 of module Whole",
+    ),
+    (
+        "layout-unknown",
+        "unbound state read in Init or layout: x at line 3, col 40 to line 3, col 40 of module Whole",
+    ),
+    (
+        "layout-variable-domain",
+        "unbound state read in Init or layout: x at line 3, col 50 to line 3, col 50 of module Whole",
+    ),
+];
+
 #[test]
 fn fresh_checks_agree_with_python() {
     on_stack(|| {
@@ -196,6 +253,12 @@ fn fresh_checks_agree_with_python() {
                     "{id}"
                 );
             } else if let Some(reason) = outcome["refusal"].as_str() {
+                let reason = match BOTH.iter().find(|(name, _)| *name == id) {
+                    Some((_, inferred)) => format!(
+                        "{reason} (the layout inferred from Init was refused too: {inferred})"
+                    ),
+                    None => reason.to_owned(),
+                };
                 match step {
                     Err(Error::Refusal(text)) => assert_eq!(text, reason, "{id}"),
                     other => panic!("{id}: expected the refusal {reason:?}, got {other:?}"),

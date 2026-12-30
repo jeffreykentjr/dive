@@ -247,25 +247,53 @@ fn check_source(
                 limits.check()?;
                 return Ok((row, Status::Violation, None));
             }
-            return inferred(request, revision, workers, watch, source, refusal);
+            if !names_an_invariant(request, source) {
+                return Err(refusal);
+            }
+            return inferred(request, revision, workers, watch, source).map_err(|unanswered| {
+                match unanswered.error {
+                    // The layout bound successfully. Keep the reached layer for
+                    // independent confirmation of this failure in the source model.
+                    error @ Error::ReachedPartial { .. } => error,
+                    ref error if error.is_unsupported() => unanswered.after(refusal),
+                    error => error,
+                }
+            });
         }
         bound => bound?,
     };
     let ir = Arc::clone(&bound.model.doc.ir);
     let mut cx = Cx::new(&ir, &mut manager, &mut bound.model, &*bound.dialect, limits);
+    let mut unanswered = None;
     if lower::may_leave(&mut cx)? {
         // An inferred layout can expose a violation of the declared one.
         // If the destination cannot be represented, the packed search can
         // still prove no reached row ever emits it. A reached source stops
         // that search before its incomplete successors can affect a result.
-        let refusal = Error::refusal("an assignment may leave the declared layout");
-        match inferred(request, revision, workers, watch, source, refusal) {
-            Err(error) if error.is_unsupported() => {}
-            result => return result,
+        match inferred(request, revision, workers, watch, source) {
+            Err(refused) if refused.error.is_unsupported() => unanswered = Some(refused),
+            result => return result.map_err(|unanswered| unanswered.error),
         }
     }
     let by = (CHECKED_NODE_LIMIT, &Cell::new(false));
-    lowered(request, revision, source, workers, watch, &mut cx, by)
+    lowered(request, revision, source, workers, watch, &mut cx, by).map_err(|refusal| {
+        match unanswered {
+            Some(unanswered) if refusal.is_unsupported() => unanswered.after(refusal),
+            _ => refusal,
+        }
+    })
+}
+
+/// Whether the layout the request names, if any, is a configured invariant.
+/// Another name is an input error, which no inferred layout may hide.
+fn names_an_invariant(request: &CheckRequest, source: &BoundInput) -> bool {
+    request.type_invariant.as_ref().is_none_or(|name| {
+        source
+            .input
+            .invariants
+            .iter()
+            .any(|invariant| invariant.name == *name)
+    })
 }
 
 /// Lowers the bound model to the narrowest word that holds its layout and
@@ -301,31 +329,14 @@ fn lowered(
 }
 
 /// The search over a layout inferred from `Init`, for a model whose
-/// configured layout `refusal` says is unusable, as `--strategy symbolic`
-/// does. When the inferred layout does not answer either,
-/// [`Unanswered::after`] picks the reason. The refusal stands when the
-/// request names an invariant that is not configured.
+/// configured layout is unusable, as `--strategy symbolic` does.
 fn inferred(
     request: &CheckRequest,
     revision: &Revision,
     workers: u8,
     watch: &Watch,
     source: &BoundInput,
-    refusal: Error,
-) -> Result<(Row, Status, Option<files::TraceStage>), Error> {
-    let named = request.type_invariant.as_ref().is_none_or(|name| {
-        source
-            .input
-            .invariants
-            .iter()
-            .any(|invariant| invariant.name == *name)
-    });
-    if !named {
-        return Err(refusal);
-    }
-    // Once an inferred layout binds, keep a refusal from the reached
-    // rows, including the name of an operator that failed there.
-    let mut search_refused = false;
+) -> Result<(Row, Status, Option<files::TraceStage>), Unanswered> {
     // The layouts a reached state left, whether the last search refused for
     // another reason, and the decision nodes a program may have.
     let (left, refused_state) = (Cell::new(0), Cell::new(false));
@@ -335,7 +346,7 @@ fn inferred(
         let searching = Cell::new(false);
         let by = (nodes.get(), &searching);
         let result = lowered(request, revision, source, workers, watch, cx, by);
-        search_refused = searching.get() && result.as_ref().is_err_and(Error::is_unsupported);
+        let search_refused = searching.get() && result.as_ref().is_err_and(Error::is_unsupported);
         let leaves = matches!(result, Err(Error::LeavesLayout(_)));
         left.set(left.get() + usize::from(leaves));
         refused_state.set(search_refused && !leaves);
@@ -356,28 +367,10 @@ fn inferred(
         left.set(0);
         answered = over_reached_packed_layouts(&source.input, watch.limits(), &mut attempt);
     }
-    match answered {
-        // The layout bound successfully. Keep the reached layer for
-        // independent confirmation of this failure in the source model.
-        Err(Unanswered {
-            error: error @ Error::ReachedPartial { .. },
-            ..
-        }) => Err(error),
-        // A refusal of the search or of a temporal property is newer than
-        // the one of a declared layout, and stands.
-        Err(unanswered)
-            if unanswered.error.is_unsupported()
-                && (!search_refused || matches!(refusal, Error::NoLayout(_))) =>
-        {
-            Err(unanswered.after(refusal))
-        }
-        done => done
-            .map_err(|unanswered| unanswered.error)
-            .map(|(mut row, status, trace)| {
-                row.insert("layout", INFERRED_LAYOUT);
-                (row, status, trace)
-            }),
-    }
+    answered.map(|(mut row, status, trace)| {
+        row.insert("layout", INFERRED_LAYOUT);
+        (row, status, trace)
+    })
 }
 
 /// Searches an already lowered program with its bound source for witness

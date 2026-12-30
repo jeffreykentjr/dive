@@ -477,7 +477,8 @@ fn compiled_replays_an_orbit_witness_and_refuses_asymmetric_inputs() -> Checked 
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(
         text(&row, "reason"),
-        "asymmetric Init, constraint or invariant",
+        "asymmetric Init, constraint or invariant (the layout inferred from Init was refused \
+         too: asymmetric finite index domain or scalar alphabet)",
         "{row:?}"
     );
     Ok(())

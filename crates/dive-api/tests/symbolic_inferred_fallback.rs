@@ -3,7 +3,9 @@
 //! layout grows with the path bound (#2027). The expected verdicts and
 //! counts are those of the pinned TLC.
 
-use dive_api::symbolic::{self, CheckRequest, Outcome, ProofKey, Row, Status, Strategy};
+use dive_api::symbolic::{
+    self, CheckRequest, Outcome, PathReceipt, ProofKey, Row, Status, Strategy,
+};
 use dive_symbolic::Json;
 
 type Checked = Result<(), Box<dyn std::error::Error>>;
@@ -394,15 +396,21 @@ fn a_property_over_an_inferred_layout_is_refused_with_its_location() -> Checked 
     Ok(())
 }
 
-/// The reason a declared layout fails for stands: it is about the user's own
-/// declaration. So does a name that is not configured.
+/// The reason a declared layout fails for comes first: it is about the user's
+/// own declaration. The one of the inferred layout follows, since repairing
+/// the declaration does not help there. A name that is not configured stands
+/// alone.
 #[test]
 fn a_declared_layouts_own_refusal_stands() -> Checked {
     let body = "VARIABLE x\nInit == x = 0\nNext == x' = IF ToString(x) = \"0\" THEN 1 ELSE 0\n\
                 TypeInvariant == x \\in Nat";
     let modules = "Naturals, TLC";
     for (named, reason) in [
-        (None, "IR standard operator NaturalsNat"),
+        (
+            None,
+            "IR standard operator NaturalsNat (the layout inferred from Init was refused too: IR \
+             standard operator TlcToString at line 5, col 17 to line 5, col 27 of module M)",
+        ),
         (
             Some("Missing"),
             "expected a configured finite layout invariant named Missing",
@@ -413,6 +421,35 @@ fn a_declared_layouts_own_refusal_stands() -> Checked {
         })?;
         assert_eq!(status, Status::Unsupported, "{row:?}");
         assert_eq!(text(&row, "reason"), Some(reason), "{row:?}");
+    }
+    Ok(())
+}
+
+/// The other strategies that infer a layout give both reasons too.
+#[test]
+fn every_strategy_gives_both_reasons() -> Checked {
+    let next = "Next == x' = IF ToString(x) = \"0\" THEN 1 ELSE 0\nTypeInvariant == x \\in Nat";
+    let path = Strategy::symbolic_path(vec![3], None, PathReceipt::default());
+    for strategy in [Strategy::Symbolic, Strategy::compiled(1), path] {
+        for named in [None, Some("TypeInvariant")] {
+            let body = format!("VARIABLE x\nInit == x = 0\n{next}");
+            let (status, row) =
+                run_with("both", "Naturals, TLC", &body, "TypeInvariant", |request| {
+                    request.strategy = strategy.clone();
+                    request.type_invariant = named.map(str::to_owned);
+                })?;
+            assert_eq!(status, Status::Unsupported, "{row:?}");
+            assert_eq!(
+                text(&row, "reason"),
+                Some(
+                    "IR standard operator NaturalsNat (the layout inferred from Init was refused \
+                     too: IR standard operator TlcToString at line 5, col 17 to line 5, col 27 of \
+                     module M)"
+                ),
+                "{}",
+                strategy.name()
+            );
+        }
     }
     Ok(())
 }

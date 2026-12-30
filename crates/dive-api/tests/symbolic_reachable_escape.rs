@@ -292,7 +292,10 @@ Next == x' = IF x = 2 THEN FALSE ELSE 1 - x
     assert_eq!(row.get("trace_validated"), Some(&Json::Bool(true)));
     bad.replay()?;
     let live = Folder::new("packed-included", module, &cfg)?;
-    refused(live.check(Strategy::compiled(1))?, REACHED);
+    let both = format!(
+        "{REACHED} (the layout inferred from Init was refused too: incomparable finite values)"
+    );
+    refused(live.check(Strategy::compiled(1))?, &both);
     Ok(())
 }
 
