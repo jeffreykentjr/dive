@@ -33,6 +33,7 @@ pub mod allocate;
 pub mod bdd;
 pub mod bind;
 pub mod branches;
+mod conjuncts;
 pub mod count;
 pub mod datum;
 pub mod dialect;

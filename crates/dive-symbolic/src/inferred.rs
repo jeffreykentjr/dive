@@ -174,7 +174,7 @@ pub fn search(
     image_threads: usize,
     limits: &Limits,
 ) -> Result<(Row, Option<(Trace, bool)>), Unanswered> {
-    located(input, SEARCH_BIT_LIMIT, limits, true, |cx| {
+    located(input, (SEARCH_BIT_LIMIT, false), limits, true, |cx| {
         cx.image_threads = image_threads;
         let (mut row, trace) = temporal::search(cx, &input.temporal)?;
         let found = temporal::finish(cx, &input.temporal, &mut row, trace)?;
@@ -208,7 +208,8 @@ pub fn over_layouts<T>(
     limits: &Limits,
     attempt: impl FnMut(&mut Cx<'_>) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    located(input, SEARCH_BIT_LIMIT, limits, false, attempt).map_err(|unanswered| unanswered.error)
+    located(input, (SEARCH_BIT_LIMIT, false), limits, false, attempt)
+        .map_err(|unanswered| unanswered.error)
 }
 
 /// [`over_layouts`] for a packed program. A layout of more than
@@ -236,18 +237,20 @@ pub fn over_packed_layouts<T>(
     limits: &Limits,
     attempt: impl FnMut(&mut Cx<'_>) -> Result<T, Error>,
 ) -> Result<T, Unanswered> {
-    located(input, STATE_BIT_LIMIT, limits, false, attempt)
+    located(input, (STATE_BIT_LIMIT, true), limits, false, attempt)
 }
 
+/// `layout` is the most state bits, and whether a large invariant may be bound
+/// as its conjuncts ([`Plan::conjuncts`](crate::allocate::Plan::conjuncts)).
 fn located<T>(
     input: &SymbolicInput,
-    state_bits: u32,
+    layout: (u32, bool),
     limits: &Limits,
     reached_only: bool,
     attempt: impl FnMut(&mut Cx<'_>) -> Result<T, Error>,
 ) -> Result<T, Unanswered> {
     let refused = Rc::default();
-    trials(input, state_bits, limits, reached_only, &refused, attempt).map_err(|error| {
+    trials(input, layout, limits, reached_only, &refused, attempt).map_err(|error| {
         let location = refused
             .borrow()
             .as_ref()
@@ -290,12 +293,12 @@ pub fn over_reached_packed_layouts<T>(
     // A failed attempt with other layouts does not count.
     limits.discard_bounds();
     limits.reset_large_values();
-    located(input, CHECKED_BIT_LIMIT, limits, true, attempt)
+    located(input, (CHECKED_BIT_LIMIT, true), limits, true, attempt)
 }
 
 fn trials<T>(
     input: &SymbolicInput,
-    state_bits: u32,
+    (state_bits, conjuncts): (u32, bool),
     limits: &Limits,
     reached_only: bool,
     refused: &Rc<RefCell<Option<Refused>>>,
@@ -325,6 +328,7 @@ fn trials<T>(
                 layout: layout.take(),
                 reached_only,
                 state_bits,
+                conjuncts,
             },
             refused,
             limits,

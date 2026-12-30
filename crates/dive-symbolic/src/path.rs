@@ -1556,7 +1556,7 @@ fn execute(
             input,
             Some(type_invariant),
             dialect,
-            SEARCH_BIT_LIMIT,
+            (SEARCH_BIT_LIMIT, false),
             limits,
         ) {
             Ok(bound) => bound,
@@ -1613,7 +1613,7 @@ fn execute(
             input,
             Some(&invariant.name),
             dialect,
-            SEARCH_BIT_LIMIT,
+            (SEARCH_BIT_LIMIT, false),
             limits,
         ) {
             Ok(bound) => bound,
@@ -1736,6 +1736,7 @@ fn inferred(
                 layout: layout.take(),
                 reached_only: query.k_induction.is_none(),
                 state_bits: SEARCH_BIT_LIMIT,
+                conjuncts: false,
             },
             refused,
             limits,
@@ -1777,6 +1778,8 @@ pub(crate) struct Trial<'a> {
     pub(crate) reached_only: bool,
     /// The most state bits the layout may use.
     pub(crate) state_bits: u32,
+    /// [`Plan::conjuncts`].
+    pub(crate) conjuncts: bool,
 }
 
 /// Keep the fixed function layout first. A sequence introduces variable
@@ -1795,7 +1798,10 @@ pub(crate) fn bind_inferred(
         layout,
         reached_only,
         state_bits,
+        conjuncts,
     } = trial;
+    // A proof about a renaming compares whole invariants.
+    let plan = (state_bits, conjuncts && renamings.is_none());
     let sequences = Rc::new(RefCell::new(BTreeSet::new()));
     let layout = layout.map(Rc::new);
     let sparse = Rc::new(RefCell::new(BTreeSet::new()));
@@ -1818,7 +1824,7 @@ pub(crate) fn bind_inferred(
         );
         *refused.borrow_mut() = None;
         let before = count();
-        let result = bind_path(manager, document, None, Box::new(trial), state_bits, limits);
+        let result = bind_path(manager, document, None, Box::new(trial), plan, limits);
         if !matches!(result, Err(Error::Refusal(_))) || count() == before {
             let mut bound = result?;
             if let Some(renamings) = renamings {
@@ -1830,13 +1836,13 @@ pub(crate) fn bind_inferred(
 }
 
 /// Binds `input` with `dialect` for a path query, over a layout of at most
-/// `state_bits` bits.
+/// `state_bits` bits. `conjuncts` is [`Plan::conjuncts`].
 pub(crate) fn bind_path(
     manager: &mut Manager,
     input: &SymbolicInput,
     type_invariant: Option<&str>,
     dialect: Box<dyn Dialect>,
-    state_bits: u32,
+    (state_bits, conjuncts): (u32, bool),
     limits: &Limits,
 ) -> Result<Bound, Error> {
     let request = bind::Request {
@@ -1859,6 +1865,7 @@ pub(crate) fn bind_path(
         order_by_path: false,
         table_order: Some(TableOrder::Inner),
         state_bit_limit: state_bits,
+        conjuncts,
     };
     bind::source_model(manager, &request, dialect, &plan, limits)
 }

@@ -811,7 +811,9 @@ pub struct Model {
     pub initial_generated: BigUint,
     /// The conjunction of the `CONSTRAINT`s.
     pub constraint: Bdd,
-    /// The invariants, by configured name.
+    /// The invariants, by configured name. Under
+    /// [`Plan::conjuncts`](crate::allocate::Plan::conjuncts) a large one has
+    /// an entry for each group of its conjuncts.
     pub properties: Vec<(String, Bdd)>,
     /// One entry per merged action witness: its guard and effect.
     pub action_effects: Vec<(Bdd, Effect)>,

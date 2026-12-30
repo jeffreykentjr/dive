@@ -38,6 +38,10 @@ pub struct Plan {
     pub table_order: Option<TableOrder>,
     /// The most state bits the layout may use.
     pub state_bit_limit: u32,
+    /// Whether an invariant whose diagram is large may be bound as several
+    /// entries of [`Model::properties`](crate::model::Model::properties) with
+    /// its name. Only for a search that reads each of them on every row.
+    pub conjuncts: bool,
 }
 
 /// One field found by the walk: the variable's position among the state

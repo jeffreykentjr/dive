@@ -314,6 +314,7 @@ pub(crate) fn bind_capped(
         order_by_path: request.order_by_path,
         table_order: None,
         state_bit_limit,
+        conjuncts: false,
     };
     let mut bound = bind::source_model(
         manager,

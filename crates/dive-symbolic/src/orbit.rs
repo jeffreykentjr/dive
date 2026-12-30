@@ -278,6 +278,7 @@ fn prove_roles(
         order_by_path: false,
         table_order: None,
         state_bit_limit: SEARCH_BIT_LIMIT,
+        conjuncts: false,
     };
     let mut bound = bind::source_model(manager, &request, Box::<Orbit>::default(), &plan, limits)?;
     let permutations = permuted::prove(manager, &mut bound, &group, &mappings, limits)?;
