@@ -347,6 +347,9 @@ enum ArgHow {
     ByName,
 }
 
+/// The refusal of a [`Compiler::kept_effect`] that may repeat.
+const KEPT_EFFECT: &str = "a set that TLC keeps lazy, with an effect (Print, PrintT, TLCSet, TLCGet, RandomElement) that TLC performs once, used other than in a single membership test (--compat=tlc)";
+
 /// Where a thunk was bound (`Compiler::effect_thunk_use`): the generator
 /// expression and the binder epoch at the binding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1126,6 +1129,9 @@ fn compile_once(
         effect_thunks: HashMap::new(),
         thunk_origins: HashMap::new(),
         effect_uses: HashMap::new(),
+        kept_uses: HashMap::new(),
+        kept_unread: std::collections::HashSet::new(),
+        level_keys: std::collections::HashSet::new(),
         leaf: 0,
         epoch: 0,
         loops: 0,
@@ -1189,6 +1195,9 @@ fn compile_once(
         return Err(Error::unsupported(
             "recursive Boolean action predicates in a compiled plan with effects or unproved calls",
         ));
+    }
+    if !c.kept_unread.is_empty() {
+        return Err(Error::unsupported(KEPT_EFFECT));
     }
     if c.late_calls && c.effects.any {
         return Err(Error::unsupported(
@@ -1385,6 +1394,14 @@ struct Compiler<'a> {
     /// A lazy capture calls a compiled function or runs a query: it can be
     /// evaluated more than once, so the plan must have no effect.
     late_calls: bool,
+    /// The uses of each thunk, by frame and slot, that [`Compiler::kept_effect`]
+    /// found an effect in.
+    kept_uses: HashMap<(u32, u32), u32>,
+    /// Those of them no membership test has read yet
+    /// ([`Compiler::kept_read`]).
+    kept_unread: std::collections::HashSet<(u32, u32)>,
+    /// The literal of each `TLCGet("level")`.
+    level_keys: std::collections::HashSet<P>,
     /// Whether source-changing composition is present or being compiled.
     composition: composition::State,
     /// The runtime frame being compiled: a role's frame, a compiled
@@ -2265,6 +2282,120 @@ impl Compiler<'_> {
         self.m.heap.kind(h) == Some(Kind::Set) && self.m.heap.view(h).data.is_empty()
     }
 
+    /// Whether an effect stands in a part of `body` that TLC evaluates once,
+    /// with the definition or argument whose value it is, and the core again at
+    /// each membership test, as TLC keeps `body` as a lazy set
+    /// (`Machine::member_built`). The condition of a filter is evaluated at
+    /// each test in TLC too, and a set that is not kept lazy is evaluated once
+    /// in both. The source of `body` has an effect: a call may reach it.
+    fn kept_effect(&self, body: P) -> bool {
+        if !self.lazy_set(body) {
+            return false;
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut todo = vec![body];
+        while let Some(p) = todo.pop() {
+            if !seen.insert(p) {
+                continue;
+            }
+            let Some(node) = self.code.nodes.get(p as usize) else {
+                continue;
+            };
+            // Evaluated as a whole, and asked for their own parts.
+            let (mut whole, mut parts) = (Vec::new(), Vec::new());
+            match node {
+                Node::Lazy { .. } if !self.code.lazy_sets.contains(&p) => {}
+                _ if !self.code.lazy_sets.contains(&p) => whole.push(p),
+                Node::Lazy { body, .. }
+                | Node::Spec(body)
+                | Node::Scope { body, .. }
+                | Node::Memo { body, .. } => parts.push(*body),
+                Node::SetBin(_, a, b) => parts.extend([*a, *b]),
+                Node::Filter { bind, .. } => parts.push(bind.domain),
+                Node::FcnSet(domain, range) if self.lazy_range(*range) => {
+                    whole.push(*domain);
+                    parts.push(*range);
+                }
+                Node::If(condition, a, b) => {
+                    whole.push(*condition);
+                    parts.extend([*a, *b]);
+                }
+                Node::Case(arms, other) => {
+                    whole.extend(arms.iter().map(|&(guard, _)| guard));
+                    parts.extend(arms.iter().map(|&(_, value)| value).chain(*other));
+                }
+                Node::BigUnion(sets) => match self.code.nodes.get(*sets as usize) {
+                    Some(Node::SetEnum(sets)) => parts.extend(sets.iter().copied()),
+                    _ => whole.push(p),
+                },
+                _ => whole.push(p),
+            }
+            if whole.into_iter().any(|p| self.acts(p)) {
+                return true;
+            }
+            todo.extend(parts);
+        }
+        false
+    }
+
+    /// Whether evaluating `p` may do or read what another evaluation of it
+    /// changes. `TLCGet("level")` is one value in a state.
+    fn acts(&self, p: P) -> bool {
+        let info = &self.info[p as usize];
+        let node = self.code.nodes.get(p as usize);
+        if info.calls {
+            return true;
+        }
+        if !info.effect {
+            return false;
+        }
+        let mut operands = Vec::new();
+        match node {
+            Some(Node::Lib { op, args, .. }) if crate::stdlib::effectful(*op) => {
+                return *op != StdOp::TlcTLCGet
+                    || !args.iter().all(|key| self.level_keys.contains(key));
+            }
+            Some(node) => push_operands(node, &mut operands),
+            None => return true,
+        }
+        let mut acting = operands
+            .into_iter()
+            .filter(|&p| self.info[p as usize].effect)
+            .peekable();
+        acting.peek().is_none() || acting.any(|p| self.acts(p))
+    }
+
+    /// Refuses an effect in a lazy set among the operands `sets`, written as
+    /// `sources`, of an operator that tests several elements: the core
+    /// evaluates its parts at each (`Machine::member_kept`), and TLC once.
+    fn kept_tests(&self, sources: &[ExprId], sets: &[P]) -> Result<(), Error> {
+        let impure = |e: &ExprId| {
+            let effects = self.ir.node(*e).effects;
+            effects.intersects(dive_ir::Effects::IMPURE)
+        };
+        if self.tlc() && sources.iter().any(impure) && sets.iter().any(|&set| self.kept_effect(set))
+        {
+            return Err(Error::unsupported(KEPT_EFFECT));
+        }
+        Ok(())
+    }
+
+    /// Notes that a membership test reads the thunks `set` stands for. It
+    /// evaluates the parts of a lazy set once (`Machine::member_built`), so
+    /// a thunk no other use reads performs its effects as often as in TLC.
+    fn kept_read(&mut self, mut set: P) {
+        loop {
+            match self.code.nodes.get(set as usize) {
+                Some(&Node::Lazy { slot, body }) => {
+                    self.kept_unread.remove(&(self.frame, slot));
+                    set = body;
+                }
+                Some(Node::Spec(body) | Node::Scope { body, .. }) => set = *body,
+                _ => return,
+            }
+        }
+    }
+
     /// Whether a set node is one TLC certainly keeps lazy, a filter or a
     /// set operation over non-reducible sets: membership in it is decided
     /// structurally (`Node::InLazy`), as TLC decides it.
@@ -2763,6 +2894,18 @@ impl Compiler<'_> {
                 .intersects(dive_ir::Effects::IMPURE);
         if !effect && !impure {
             return Ok(());
+        }
+        if self.tlc() && self.twin == 0 && self.kept_effect(body) {
+            let key = (self.frame, slot);
+            let uses = self.kept_uses.entry(key).or_insert(0);
+            *uses += 1;
+            let repeated =
+                *uses > 1 || (self.thunk_origins.get(&key)).is_none_or(|o| o.loops != self.loops);
+            if repeated {
+                return Err(Error::unsupported(KEPT_EFFECT));
+            }
+            // Any other reader than `kept_read`'s may ask the parts again.
+            self.kept_unread.insert(key);
         }
         let leaf = self.leaf;
         if *self.effect_thunks.entry(slot).or_insert(leaf) != leaf {
@@ -7405,6 +7548,9 @@ impl Compiler<'_> {
                 self.effects.registers |= register;
                 self.effects.register_changes |= changes;
                 self.effects.level |= !register;
+                if !register {
+                    self.level_keys.extend(ps.iter().copied());
+                }
                 if let Some([Arg::Expr { expr, .. }]) = args
                     && matches!(&self.ir.node(*expr).expr, Expr::Str(k) if k.as_ref() == "duration")
                 {
@@ -7584,6 +7730,7 @@ impl Compiler<'_> {
         };
         let n = match op {
             B::Cup | B::Cap | B::SetMinus => {
+                self.kept_tests(args, &ps)?;
                 let o = match op {
                     B::Cup => SetOp::Cup,
                     B::Cap => SetOp::Cap,
@@ -7595,6 +7742,7 @@ impl Compiler<'_> {
                 let (x, set) = (a(0)?, a(1)?);
                 let set = self.projected_lazy_set(set).unwrap_or(set);
                 if self.lazy_set(set) {
+                    self.kept_read(set);
                     return self.push(Node::InLazy {
                         elem: x,
                         set,
@@ -7622,7 +7770,10 @@ impl Compiler<'_> {
             }
             B::Eq => Node::Eq(a(0)?, a(1)?),
             B::Neq => Node::Neq(a(0)?, a(1)?),
-            B::Subseteq => Node::Subseteq(a(0)?, a(1)?),
+            B::Subseteq => {
+                self.kept_tests(args, &ps)?;
+                Node::Subseteq(a(0)?, a(1)?)
+            }
             B::PowerSet => Node::Powerset(a(0)?),
             B::BigUnion if self.init_mode => {
                 let p = self.push(Node::BigUnion(a(0)?))?;
