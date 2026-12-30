@@ -1242,6 +1242,52 @@ pub(crate) fn normalize_set(elems: Vec<Value>, ctx: Ctx) -> Result<Vec<Value>> {
     Ok(out)
 }
 
+/// [`normalize_set`] with a cooperative checkpoint: a large set is compared
+/// and sorted in parts, with the same result.
+pub(crate) fn normalize_set_controlled(
+    mut elems: Vec<Value>,
+    ctx: Ctx,
+    poll: &mut dyn FnMut() -> bool,
+) -> std::result::Result<Vec<Value>, crate::ConstructionError> {
+    use crate::construction::checkpoint;
+    const PART: usize = 1 << 12;
+    if elems.len() <= PART {
+        return Ok(normalize_set(elems, ctx)?);
+    }
+    let mut stopped = false;
+    let shape = join_all(elems.iter().map_while(|v| {
+        stopped = !poll();
+        (!stopped).then_some(v)
+    }));
+    if stopped {
+        return Err(crate::ConstructionError::Interrupted);
+    }
+    if shape == Shape::Conflict {
+        let tlc = Ctx {
+            order: ValueOrder::Tlc,
+            ..ctx
+        };
+        elems = tlc_insertion_sort_controlled(elems, tlc, poll)?;
+        if ctx.order == ValueOrder::Tlc {
+            return Ok(elems);
+        }
+    }
+    for part in elems.chunks_mut(PART) {
+        // One checkpoint for each element, as the caller counts them.
+        for _ in 0..part.len() {
+            checkpoint(poll)?;
+        }
+        part.sort_by(|a, b| total_cmp(a, b, ctx.order));
+    }
+    crate::construction::merge_runs(&mut elems, PART, poll, &mut |a, b, _| {
+        Ok(total_cmp(a, b, ctx.order))
+    })?;
+    if shape != Shape::Conflict {
+        elems.dedup_by(|later, earlier| total_cmp(later, earlier, ctx.order) == Ordering::Equal);
+    }
+    Ok(elems)
+}
+
 /// Sorts and deduplicates elements in the total order of all values.
 pub(crate) fn sort_canonical(mut elems: Vec<Value>, order: ValueOrder) -> Vec<Value> {
     elems.sort_by(|a, b| total_cmp(a, b, order));
@@ -1252,6 +1298,15 @@ pub(crate) fn sort_canonical(mut elems: Vec<Value>, order: ValueOrder) -> Vec<Va
 /// `ValueVec.sort(true)`: binary insertion with `elem.compareTo(sorted[mid])`, keeping
 /// the first of equal elements.
 fn tlc_insertion_sort(elems: Vec<Value>, ctx: Ctx) -> Result<Vec<Value>> {
+    tlc_insertion_sort_controlled(elems, ctx, &mut || true).map_err(crate::value::uncontrolled)
+}
+
+/// [`tlc_insertion_sort`] with cooperative checkpoints.
+fn tlc_insertion_sort_controlled(
+    elems: Vec<Value>,
+    ctx: Ctx,
+    poll: &mut dyn FnMut() -> bool,
+) -> std::result::Result<Vec<Value>, crate::ConstructionError> {
     let mut iter = elems.into_iter();
     let mut out: Vec<Value> = Vec::new();
     if let Some(first) = iter.next() {
@@ -1272,6 +1327,10 @@ fn tlc_insertion_sort(elems: Vec<Value>, ctx: Ctx) -> Result<Vec<Value>> {
         }
         if cmp != Ordering::Equal {
             let at = if cmp == Ordering::Less { idx } else { idx + 1 };
+            // Moving the later elements takes time too.
+            for _ in 0..=(out.len() - at) / 1024 {
+                crate::construction::checkpoint(poll)?;
+            }
             out.insert(at, elem);
         }
     }
@@ -1545,5 +1604,85 @@ pub(crate) fn stable_key(value: &Value) -> bool {
             FcnRepr::Record(fields) => fields.iter().all(|(_, v)| stable_key(v)),
             FcnRepr::General(pairs) => pairs.iter().all(|(d, v)| stable_key(d) && stable_key(v)),
         },
+    }
+}
+
+#[cfg(test)]
+mod controlled_tests {
+    use super::*;
+    use crate::{ConstructionError, Interner, ops};
+
+    /// Counts the checkpoints of `run`, then ends it at several of them.
+    fn stops<T: std::fmt::Debug>(
+        least: usize,
+        mut run: impl FnMut(&mut dyn FnMut() -> bool) -> std::result::Result<T, ConstructionError>,
+    ) {
+        let mut polls = 0_usize;
+        let _ = run(&mut || {
+            polls += 1;
+            true
+        });
+        assert!(polls >= least, "{polls} checkpoints");
+        for allow in [0, polls / 3, polls / 2, polls - 1] {
+            let mut left = allow;
+            let result = run(&mut || {
+                left = left.saturating_sub(1);
+                left > 0
+            });
+            let stopped = matches!(result, Err(ConstructionError::Interrupted));
+            assert!(stopped, "{allow} of {polls}");
+        }
+    }
+
+    /// A large set is sorted in parts, with the result of one sort, whether
+    /// its elements are comparable, partly comparable or not at all.
+    #[test]
+    fn a_large_set_is_normalized_in_parts() {
+        let names = Interner::new();
+        for ctx in [Ctx::dive(), Ctx::tlc()] {
+            let pair = |i: i64| Value::set_raw(vec![Value::Int(i), Value::Int(-i)], ctx);
+            let text = |i: i64| Value::string(&names, &format!("s{i}"));
+            let model = |i: i64| Value::model(&names, &format!("m{i}"));
+            let mixed = |i: i64| if i % 5 == 0 { model(i % 50) } else { pair(i) };
+            let bad = |i: i64| if i == 7000 { text(1) } else { Value::Int(i) };
+            let makes: [&dyn Fn(i64) -> Value; 5] = [&Value::Int, &pair, &text, &mixed, &bad];
+            for (kind, make) in makes.iter().enumerate() {
+                for n in [4096, 4097, 9000] {
+                    // Every value about twice, in no order.
+                    let elems = || (0..n).map(|i| make(i * 7919 % (n / 2 + 1) * 2)).collect();
+                    let whole = normalize_set(elems(), ctx);
+                    let parts = normalize_set_controlled(elems(), ctx, &mut || true);
+                    let what = format!("kind {kind}, {n} elements");
+                    match (whole, parts) {
+                        (Ok(whole), Ok(parts)) => assert!(whole == parts, "{what}"),
+                        (Err(whole), Err(ConstructionError::Value(parts))) => {
+                            assert_eq!(whole, parts, "{what}");
+                        }
+                        (whole, parts) => {
+                            assert_eq!(whole.is_ok(), parts.is_ok(), "{what}");
+                            assert!(whole.is_ok(), "{what}: not a value error");
+                        }
+                    }
+                }
+            }
+            stops(9000, |poll| {
+                normalize_set_controlled((0..9000).map(|i| pair(9000 - i)).collect(), ctx, poll)
+            });
+        }
+    }
+
+    /// The linear scans of raw sets have checkpoints between comparisons.
+    #[test]
+    fn set_operations_on_raw_sets_can_be_interrupted() {
+        let ctx = Ctx::tlc();
+        let raw = |k: i64| Value::set_raw((1..=100).map(|i| Value::Int(i * k)).collect(), ctx);
+        let (two, three) = (raw(2), raw(3));
+        stops(200, |poll| {
+            ops::intersect_controlled(&two, &three, ctx, poll)
+        });
+        stops(200, |poll| {
+            ops::difference_controlled(&two, &three, ctx, poll)
+        });
+        stops(200, |poll| ops::union_controlled(&two, &three, ctx, poll));
     }
 }

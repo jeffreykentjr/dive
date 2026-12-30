@@ -826,11 +826,46 @@ pub(crate) fn some_field_empty<'a>(
 /// # Errors
 /// The error TLC raises, such as
 /// `Attempted to check if the value:\n"a"\nis in the integer interval 1..3`.
+pub fn member(elem: &Value, set: &Value, ctx: Ctx) -> Result<bool> {
+    member_controlled(elem, set, ctx, &mut || true).map_err(crate::value::uncontrolled)
+}
+
+/// How many elements a linear scan compares between two checkpoints.
+const SCAN_PART: usize = 64;
+
+/// [`member`] with a cooperative checkpoint for each [`SCAN_PART`] elements
+/// that a linear scan compares.
+pub(crate) fn member_controlled(
+    elem: &Value,
+    set: &Value,
+    ctx: Ctx,
+    proceed: &mut dyn FnMut() -> bool,
+) -> std::result::Result<bool, crate::ConstructionError> {
+    crate::construction::checkpoint(proceed)?;
+    if let Value::Set(s) = set
+        && let SetRepr::Raw(raw) = s.repr()
+        && !s.is_tlc_normalized()
+    {
+        let _guard = Guard::enter()?;
+        for part in raw.chunks(SCAN_PART) {
+            crate::construction::checkpoint(proceed)?;
+            for x in part {
+                if equals(x, elem, ctx)? {
+                    return Ok(true);
+                }
+            }
+        }
+        return Ok(false);
+    }
+    Ok(member_settled(elem, set, ctx)?)
+}
+
+/// [`member`] in a set that is not a raw enumeration.
 #[allow(
     clippy::too_many_lines,
     reason = "one arm per TLC member() method, kept together for comparison"
 )]
-pub fn member(elem: &Value, set: &Value, ctx: Ctx) -> Result<bool> {
+fn member_settled(elem: &Value, set: &Value, ctx: Ctx) -> Result<bool> {
     let _guard = Guard::enter()?;
     let s = match set {
         Value::Set(s) => s,
@@ -871,18 +906,7 @@ pub fn member(elem: &Value, set: &Value, ctx: Ctx) -> Result<bool> {
             Some(e) => binary_search(elem, e, own(s, ctx)),
             None => binary_search(elem, &s.elements(ctx)?, own(s, ctx)),
         },
-        SetRepr::Raw(raw) => {
-            if s.is_tlc_normalized() {
-                binary_search(elem, &s.elements(ctx)?, own(s, ctx))
-            } else {
-                for x in raw {
-                    if equals(x, elem, ctx)? {
-                        return Ok(true);
-                    }
-                }
-                Ok(false)
-            }
-        }
+        SetRepr::Raw(_) => binary_search(elem, &s.elements(ctx)?, own(s, ctx)),
         SetRepr::Interval(lo, hi) => {
             if let Some(x) = elem.as_int() {
                 return Ok(&x >= lo && &x <= hi);

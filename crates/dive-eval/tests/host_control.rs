@@ -523,3 +523,67 @@ fn lazy_field_force_keeps_startup_availability_without_leaking_it_to_runtime() {
         );
     }
 }
+
+/// Counts the checks of work and the questions about a stop.
+#[derive(Debug, Default)]
+struct Asked {
+    work: AtomicUsize,
+    stop: AtomicUsize,
+}
+impl HostControl for Asked {
+    fn check(&self) -> Result<(), Interrupted> {
+        self.work.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+    fn stopping(&self) -> Result<(), Interrupted> {
+        self.stop.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+}
+
+/// The scans and sorts of TLC's sets ask whether the run is to stop. They are
+/// not checks of work, of which the replay of a counterexample may do a
+/// limited number: only the loops that build the operands are (#2844).
+#[test]
+fn a_scan_of_a_large_set_is_not_counted_as_work() {
+    let source = r"---- MODULE Scans ----
+EXTENDS Naturals, FiniteSets
+Two == {i * 2 : i \in 1..6000}
+Three == {i * 3 : i \in 1..6000}
+Pairs == {{<<i, 6000 - i>>} : i \in 1..6000}
+Built == Two # {} /\ Three # {}
+Cap == Cardinality(Two \cap Three) = 2000
+Less == Cardinality(Two \ Three) = 4000
+Cup == Cardinality(Two \cup Three) = 10000
+Union == Cardinality(UNION {Two, Three}) = 10000
+Listed == \E p \in Pairs : p = {<<6000, 0>>}
+====
+";
+    let analysis = dive_sema::analyze_source("Scans.tla", source, &dive_sema::Options::default());
+    assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
+    let ir = Arc::new(dive_ir::lower(&analysis).expect("lower"));
+    let asked = |name: &str| {
+        let ev = Evaluator::new(Model::new(ir.clone()), Options::tlc()).expect("evaluator");
+        let control = Arc::new(Asked::default());
+        let scope = ev.host_control(Some(control.clone())).expect("owner");
+        assert_eq!(run(&ev, name).expect("value"), Value::TRUE, "{name}");
+        drop(scope);
+        let count = |n: &AtomicUsize| n.load(Ordering::Relaxed);
+        (count(&control.work), count(&control.stop))
+    };
+    let (built, _) = asked("Built");
+    for (name, stops) in [
+        ("Cap", 50),
+        ("Less", 50),
+        ("Cup", 50),
+        ("Union", 50),
+        ("Listed", 1),
+    ] {
+        let (work, stop) = asked(name);
+        assert!(stop >= stops, "{name}: asked {stop} times");
+        assert!(
+            work <= built + 12,
+            "{name}: {work} checks, {built} to build"
+        );
+    }
+}

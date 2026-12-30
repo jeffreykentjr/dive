@@ -630,6 +630,14 @@ impl Core {
                     let n = hi.sub(lo, IntMode::Big)?.add(&Int::ONE, IntMode::Big)?;
                     return Ok(Value::int(n));
                 }
+                if set.kind() == SetKind::Raw {
+                    // Counting sorts a raw enumeration, with checks here.
+                    let ctx = self.ctx;
+                    let sorted = crate::tla_cmp::polled_scan(self, |proceed| {
+                        set.elements_controlled(ctx, proceed).map(drop)
+                    });
+                    self.compared(&[s], sorted)?;
+                }
                 let n = self.compared(&[s], set.size(self.ctx).map_err(EvalError::from))?;
                 Ok(Value::int(Int::from(n)))
             }

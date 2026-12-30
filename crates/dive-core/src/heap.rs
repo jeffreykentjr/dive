@@ -2305,6 +2305,15 @@ impl Heap {
         Ok(())
     }
 
+    /// [`Self::poll_now`] before a scan of `n` elements, if they are many.
+    pub(crate) fn scan_poll(&self, n: usize) -> Result<(), Error> {
+        if n >= 1 << 10 {
+            self.poll_now()
+        } else {
+            Ok(())
+        }
+    }
+
     /// Ends the evaluation when its caller asks for a stop.
     fn poll_now(&self) -> Result<(), Error> {
         if self.work_control.as_ref().is_some_and(|c| !c.proceed()) {

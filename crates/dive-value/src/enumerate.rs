@@ -301,13 +301,13 @@ pub(crate) fn enumerate(
     };
     match s.repr() {
         SetRepr::Enum => Ok(Vec::new()),
-        SetRepr::Raw(raw) => Ok(crate::order::normalize_set(raw.to_vec(), ctx)?),
+        SetRepr::Raw(raw) => crate::order::normalize_set_controlled(raw.to_vec(), ctx, proceed),
         SetRepr::Deferred(src) => {
             let elems = src.elements(ctx)?;
             if src.identity_settled() {
                 Ok(crate::order::sort_canonical(elems, ctx.order))
             } else {
-                Ok(crate::order::normalize_set(elems, ctx)?)
+                crate::order::normalize_set_controlled(elems, ctx, proceed)
             }
         }
         _ => {

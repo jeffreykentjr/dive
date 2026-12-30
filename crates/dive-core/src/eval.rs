@@ -3259,6 +3259,7 @@ impl Machine {
                 if !self.heap.store().semantics().tlc_comparisons {
                     return compare::member3_cached(&self.heap, &mut self.memo, x, set, v.data);
                 }
+                self.heap.scan_poll(v.data.len())?;
                 compare::miss_cached(&self.heap, &mut self.memo, x, set, v.data)?;
                 Ok(false)
             }
@@ -3818,6 +3819,7 @@ impl Machine {
         let mut out = crate::heap::room_for(xs.len() - drop.len())?;
         for (i, &e) in xs.iter().enumerate() {
             if drop.binary_search(&i).is_err() {
+                self.heap.scan_poll(ys.len())?;
                 compare::miss(&self.heap, e, ys)?;
                 out.push(e);
             }

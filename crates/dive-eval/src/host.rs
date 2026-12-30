@@ -179,6 +179,16 @@ pub trait HostControl: Send + Sync + std::fmt::Debug {
     /// # Errors
     /// [`Interrupted`] when the driver has requested interruption.
     fn check(&self) -> Result<(), Interrupted>;
+
+    /// Asks only whether the run is to stop. A driver that bounds the work by
+    /// the number of [`Self::check`] calls does not count this one: it comes
+    /// from inside one operation on values, whose work was never counted.
+    ///
+    /// # Errors
+    /// [`Interrupted`] when the driver has requested interruption.
+    fn stopping(&self) -> Result<(), Interrupted> {
+        self.check()
+    }
 }
 
 /// Restores the evaluator's previous host control when dropped.
@@ -802,6 +812,18 @@ impl HostSlot {
     }
 
     pub(crate) fn check_control(&self) -> crate::Result<()> {
+        self.ask_control(|control| control.check())
+    }
+
+    /// [`HostControl::stopping`] of the installed control.
+    pub(crate) fn check_stopping(&self) -> crate::Result<()> {
+        self.ask_control(|control| control.stopping())
+    }
+
+    fn ask_control(
+        &self,
+        ask: impl FnOnce(&dyn HostControl) -> Result<(), Interrupted>,
+    ) -> crate::Result<()> {
         let controls = self.control.lock().unwrap_or_else(PoisonError::into_inner);
         let control = match controls.frames.last() {
             Some(frame) if frame.control.is_some() => frame.control.clone(),
@@ -814,7 +836,7 @@ impl HostSlot {
         };
         drop(controls);
         match control {
-            Some(control) => control.check().map_err(EvalError::interrupted),
+            Some(control) => ask(&*control).map_err(EvalError::interrupted),
             None => Ok(()),
         }
     }
