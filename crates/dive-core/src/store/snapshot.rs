@@ -760,23 +760,28 @@ pub fn restore(
     install(startup, &after, proceed)
 }
 
+/// The store of `after` in the run of `startup`, whose facts it shares.
 pub(super) fn install(
     startup: &Store,
     after: &Image,
     proceed: &(dyn Fn() -> bool + Sync),
 ) -> Result<Arc<Store>, Error> {
-    let store = Arc::new(Store::with_semantics(startup.hashcons, startup.semantics));
+    let store = Arc::new(startup.replacement());
     store
         .strings
         .preload(after.names.iter().map(String::as_str))?;
+    // The run's facts name model values by string id.
+    if store.permuted().is_some_and(|ids| {
+        ids.iter()
+            .any(|&id| store.strings.text(id) != startup.strings.text(id))
+    }) {
+        return Err(invalid("permuted name token"));
+    }
     if after.sealed {
         store.strings.seal();
     }
     if after.semantics[5] != 0 {
         store.note_lazy_sets();
-    }
-    if let Some(printer) = startup.printer.get() {
-        store.set_printer(printer.clone());
     }
     for (ordinal, node) in after.nodes.iter().enumerate() {
         if ordinal.is_multiple_of(128) && !proceed() {
@@ -970,6 +975,32 @@ mod tests {
         );
         let new_bytes = new_codec.encode(&[identity], &[raw]).expect("new frontier");
         assert!(new_codec.decode(&new_bytes).is_ok());
+    }
+    #[test]
+    fn a_replacement_belongs_to_the_run_of_its_source() {
+        let startup = owner();
+        let id = startup.strings.intern("p1").expect("name");
+        startup.set_permuted(HashSet::from([id]));
+        startup.note_missing_update();
+        let image = parse(
+            &capture(&startup, 1 << 20, &|| true).expect("image"),
+            &|| true,
+        )
+        .expect("parsed");
+        let store = install(&startup, &image, &|| true).expect("replacement");
+        assert!(Arc::ptr_eq(&store.run, &startup.run));
+        assert_eq!(store.permuted(), Some(&HashSet::from([id])));
+        assert!(store.saw_missing_update());
+        assert!(!store.order_of_permuted_used());
+        store.note_permuted_order();
+        assert!(startup.order_of_permuted_used());
+        // The same id must stand for the same name.
+        for names in [vec![], vec!["p2".to_owned()]] {
+            let mut other = image.duplicate(&|| true).expect("copy");
+            other.names = names;
+            let error = install(&startup, &other, &|| true).expect_err("another name");
+            assert!(error.message().contains("permuted name token"));
+        }
     }
     #[test]
     fn legacy_construction_history_is_refused_by_name() {

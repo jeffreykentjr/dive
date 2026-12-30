@@ -49,6 +49,7 @@ impl Binder<'_> {
             self.check_refused(&n.text)?;
         }
         self.process_invariants()?;
+        self.configured_invariants = self.invariants.len();
         let spec = self.cfg.specification.as_ref().map(|n| n.text.clone());
         match spec {
             None => self.process_init_next()?,

@@ -869,6 +869,7 @@ fn run(
         init_actions,
         actions,
         invariants: std::mem::take(&mut b.invariants),
+        configured_invariants: b.configured_invariants,
         implied_inits: std::mem::take(&mut b.implied_inits),
         implied_actions: std::mem::take(&mut b.implied_actions),
         temporals: std::mem::take(&mut b.temporals),

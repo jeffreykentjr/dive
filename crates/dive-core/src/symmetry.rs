@@ -225,6 +225,21 @@ impl Symmetry {
         state: &[Handle],
         row: &mut Vec<Handle>,
     ) -> Result<(), Error> {
+        self.permuted_row(heap, index, state, row)?;
+        for value in row {
+            *value = heap.intern(*value)?;
+        }
+        Ok(())
+    }
+
+    /// [`Symmetry::image_row`] with values that live on `heap` only.
+    pub(crate) fn permuted_row(
+        &self,
+        heap: &mut Heap,
+        index: usize,
+        state: &[Handle],
+        row: &mut Vec<Handle>,
+    ) -> Result<(), Error> {
         let map = self
             .maps
             .get(index)
@@ -233,8 +248,7 @@ impl Symmetry {
         self.prepare(heap);
         row.clear();
         for &value in state {
-            let image = permute(self, heap, map, index, value)?;
-            row.push(heap.intern(image)?);
+            row.push(permute(self, heap, map, index, value)?);
         }
         Ok(())
     }

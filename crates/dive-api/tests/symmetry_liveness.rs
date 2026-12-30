@@ -242,7 +242,14 @@ const CONFIG: &str = "CONSTANTS a=a b=b\nSPECIFICATION Spec\nSYMMETRY Sym\nPROPE
 
 #[test]
 fn safety_roles_and_fairness_alone_keep_existing_reduction_and_declared_metadata() {
-    for cfg in [CONFIG.to_owned(), CONFIG.replace("PROPERTY P\n", "")] {
+    // The declared symmetry is applied to a model it preserves (D-016).
+    let source = SOURCE
+        .replace("CONSTANTS a,b", "CONSTANTS a,b,S")
+        .replace("Init==x=a", "Init==x \\in S")
+        .replace("Next==x'=IF x=a THEN b ELSE a", "Next==x' \\in S \\ {x}")
+        .replace("P==[](x \\in {a,b})", "P==[](x \\in S)");
+    let config = CONFIG.replace("a=a b=b", "a=a b=b S={a,b}");
+    for cfg in [config.clone(), config.replace("PROPERTY P\n", "")] {
         for mode in [
             SymmetryLiveness::Unreduced,
             SymmetryLiveness::Refuse,
@@ -250,13 +257,13 @@ fn safety_roles_and_fairness_alone_keep_existing_reduction_and_declared_metadata
         ] {
             let mut opts = CheckOptions::dive(0);
             opts.symmetry_liveness = mode;
-            let run = core_final::check(SOURCE, &cfg, &opts).expect("safety run");
+            let run = core_final::check(&source, &cfg, &opts).expect("safety run");
             let core_final::Outcome::Safety(safety) = run.outcome() else {
                 panic!("safety roles must not become liveness: {:?}", run.outcome())
             };
             assert!(matches!(safety.verdict, dive_runtime::Verdict::Success));
             let stats = safety.stats.expect("actual safety search");
-            assert_eq!((stats.distinct, stats.generated, stats.depth), (1, 2, 1));
+            assert_eq!((stats.distinct, stats.generated, stats.depth), (1, 3, 1));
             // Core reports no symmetry-liveness resolution when no genuine
             // temporal property is checked; the reduced counts above show
             // the declared symmetry was applied (#791, #910).

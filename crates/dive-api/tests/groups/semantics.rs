@@ -132,6 +132,8 @@ mod std_definition_override;
 mod svg_point;
 #[path = "../symmetry_budget.rs"]
 mod symmetry_budget;
+#[path = "../symmetry_default.rs"]
+mod symmetry_default;
 #[path = "../symmetry_orbit_census.rs"]
 mod symmetry_orbit_census;
 #[path = "../symmetry_startup.rs"]

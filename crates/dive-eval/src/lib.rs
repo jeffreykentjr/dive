@@ -110,7 +110,7 @@ pub use crate::options::{
     ActionComposition, Comparisons, DEFAULT_MAX_DEPTH, ExplorationOrder, FreePrimes, Options,
     Profile, RECOMMENDED_STACK,
 };
-pub use crate::scope::{Scope, SlotView, SubstitutedCall};
+pub use crate::scope::{Captured, Scope, SlotView, SubstitutedCall};
 pub use crate::stability::ProducerStability;
 pub use crate::tuple_names::TupleConcatSources;
 

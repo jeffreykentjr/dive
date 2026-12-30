@@ -614,8 +614,12 @@ check succeeds.
 
 **Done (M2, `core/engine-symmetry`).** `SYMMETRY` in the default profile.
 - `core_engine.rs` prepares the declaration as the reference engine does:
-  `Model::prepare_symmetry` in `Mode::Checked`, with its warnings and the
-  D-010 symmetry note. Then it hands the closure's nonidentity maps to the
+  `Model::prepare_symmetry` in `Mode::Checked`, with its warnings.
+  `Model::symmetry_dependence` then walks the roles of the model; a reason
+  there means a search without the reduction (D-016). During the search,
+  `dive-core/src/eval_permuted.rs` tests each `CHOOSE` and library call that
+  could depend on the order of the permuted values, and a hit
+  (`PERMUTED_ORDER`) restarts the check without the reduction. Then it hands the closure's nonidentity maps to the
   plan, by model-value name. `dive-model`'s `Reduction` gained two
   accessors for this, `universe` and `maps`.
 - `dive_core::symmetry::Symmetry::canonical` computes a state's canonical

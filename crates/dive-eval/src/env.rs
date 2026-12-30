@@ -746,6 +746,68 @@ pub(crate) fn scope_has_effects(
     )
 }
 
+/// Everything `env` binds, through its frames and its dynamic context.
+pub(crate) fn captures(env: &Env) -> Vec<crate::Captured> {
+    use crate::Captured;
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut frames: Vec<&Arc<Frame>> = vec![&env.frame];
+    let mut svs: Vec<&Sv> = Vec::new();
+    let mut dyns: Vec<&Dyn> = vec![&env.dynamic];
+    loop {
+        if let Some(f) = frames.pop() {
+            if seen.insert(Arc::as_ptr(f) as usize) {
+                svs.extend(f.slots.iter());
+                frames.extend(&f.parent);
+            }
+        } else if let Some(d) = dyns.pop() {
+            out.extend(d.at.clone().map(Captured::Value));
+            if d.change_slot.is_some() {
+                out.push(Captured::Other);
+            }
+            let mut cur = d.subst.as_deref();
+            while let Some(link) = cur {
+                if !seen.insert(std::ptr::from_ref(link) as usize) {
+                    break;
+                }
+                svs.push(&link.val);
+                cur = link.next.as_deref();
+            }
+        } else if let Some(sv) = svs.pop() {
+            match sv {
+                Sv::Unset => {}
+                Sv::Val(v) => out.push(Captured::Value(v.clone())),
+                Sv::Thunk(t) => {
+                    if seen.insert(Arc::as_ptr(t) as usize) {
+                        out.push(Captured::Expr(t.expr));
+                        svs.extend(t.within_enabled.as_deref());
+                        frames.push(&t.env.frame);
+                        dyns.push(&t.env.dynamic);
+                    }
+                }
+                Sv::Op(op) => match &**op {
+                    OpVal::Def {
+                        def,
+                        parent,
+                        dynamic,
+                    } => {
+                        out.push(Captured::Operator(dive_ir::OpRef::Def(*def)));
+                        frames.extend(parent);
+                        dyns.extend(dynamic);
+                    }
+                    OpVal::Std(op) => out.push(Captured::Operator(dive_ir::OpRef::Std(*op))),
+                    OpVal::Const(id) => out.push(Captured::Operator(dive_ir::OpRef::Const(*id))),
+                    OpVal::Builtin(_) => {}
+                    OpVal::Unbound(_) => out.push(Captured::Other),
+                },
+                Sv::Fcn(_) | Sv::AnalysisBound | Sv::AnalysisConstant => out.push(Captured::Other),
+            }
+        } else {
+            return out;
+        }
+    }
+}
+
 fn captures_with_effects(
     ir: &dive_ir::Ir,
     env: &Env,

@@ -257,7 +257,11 @@ earlier warnings such as a constant invariant that evaluates to `TRUE`.
   safety parts of a `PROPERTY`: `[]P`, its initial predicates and its actions
   `[][A]_v`. A refinement `PROPERTY` of another specification is of this kind.
   `-deadlock` disables deadlock checking, with TLC's spelling and meaning.
-- **Symmetry and views.** `SYMMETRY` under `--compat=tlc` uses TLC's
+- **Symmetry and views.** `SYMMETRY` reduces the search when the permutations
+  leave the model unchanged. When the model names one of the permuted values,
+  or chooses among them, the search visits every state and the report says why
+  ([D-016](../tlc-differences.md#d-016-symmetry-applies-only-to-a-model-it-preserves)).
+  `--compat=tlc` always reduces, with TLC's
   comparison, and a comparison TLC could fail on refuses. `VIEW` works, also
   with `SYMMETRY`, and is evaluated on the canonical state as TLC does. `ALIAS`
   is accepted but not applied, with a note. `POSTCONDITION` refuses by name.
@@ -1020,7 +1024,9 @@ maps each orbit size to the number of retained representatives of that size.
 Multiplying each size by its frequency and summing gives `labeled_orbit_union`.
 For a model whose initial states, transition relation and constraints are preserved by
 the declared permutations, this is the exact number of reachable labeled states.
-The checker counts the orbits. The model author establishes the symmetry assumption.
+The checker counts the orbits. The default profile reduces only a model that the
+permutations preserve
+([D-016](../tlc-differences.md#d-016-symmetry-applies-only-to-a-model-it-preserves)).
 
 `weighted_generated` adds the actual initial occurrences to the successor occurrences
 of each expanded representative multiplied by its orbit size. It recovers ordinary

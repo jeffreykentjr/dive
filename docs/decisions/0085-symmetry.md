@@ -28,8 +28,8 @@ keys. No storage route may introduce its own canonicalization.
 
 **Declarations.** A non-bijective symmetry function is rejected by default, with
 a diagnostic that names it (D-015). `--compat=tlc` accepts it, as TLC does.
-`--check-symmetry` is an opt-in audit of whether the declared symmetry really is
-a symmetry of the spec (D-016, planned).
+The default profile applies a declared symmetry only when it is shown to be a
+symmetry of the spec, and otherwise searches every state (D-016).
 
 **Liveness.** The default is `--symmetry-liveness=unreduced`: disable
 reduction for the whole liveness run and say so (D-005). `refuse` and TLC's

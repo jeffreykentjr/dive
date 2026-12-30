@@ -136,6 +136,8 @@ pub struct Model {
     /// Invariants: `INVARIANT`s, then the state predicates `[]P` of
     /// `PROPERTY`s.
     pub invariants: Vec<Named>,
+    /// How many of [`Self::invariants`] are `INVARIANT`s: they come first.
+    pub(crate) configured_invariants: usize,
     /// Implied initial predicates: state-level parts of `PROPERTY`s.
     pub implied_inits: Vec<Named>,
     /// Implied actions: the `[A]_v` of `[][A]_v` in `PROPERTY`s.

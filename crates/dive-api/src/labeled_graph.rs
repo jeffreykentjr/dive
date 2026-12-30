@@ -82,7 +82,10 @@ pub fn export(
     };
     let symmetry = prepared.plan.symmetry.take();
     if cfg.symmetry.is_some() && symmetry.is_none() {
-        return Err("configured symmetry failed admission".into());
+        return Err(
+            "SYMMETRY gives no classes: it permutes nothing, or the model is not shown to stay the same under it (D-016)"
+                .into(),
+        );
     }
     let actions = action_labels(&prepared.model)?;
     std::fs::create_dir(output).map_err(|e| e.to_string())?;

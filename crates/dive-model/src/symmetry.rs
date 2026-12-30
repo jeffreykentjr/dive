@@ -8,6 +8,7 @@
 
 mod liveness;
 mod prepare;
+mod preserved;
 pub use liveness::{SymmetryLiveness, SymmetryLivenessResolution};
 
 pub use prepare::{Prepared, Reduction};

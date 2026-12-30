@@ -469,9 +469,24 @@ pub struct PredecessorUsage {
     pub cleanup_completed: bool,
 }
 
+/// Whether a safety check applied the configured `SYMMETRY` (D-016).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SymmetryUse {
+    /// The configured name.
+    pub declared: String,
+    /// Why the states were searched without the reduction: what the model
+    /// was not shown to treat alike under the declared permutations. `None`
+    /// when the reduction was applied.
+    pub unreduced: Option<String>,
+}
+
 /// The result of a check.
 #[derive(Clone, Debug)]
 pub struct CheckResult {
+    /// What became of a configured `SYMMETRY` in a safety check. `None`
+    /// without one, for one that permutes nothing, and for a run that ended
+    /// before its reduction was prepared.
+    pub symmetry_use: Option<SymmetryUse>,
     /// Original declared symmetry and effective temporal policy after binding.
     /// `None` means no model was successfully bound.
     pub symmetry_liveness: Option<dive_model::SymmetryLivenessResolution>,

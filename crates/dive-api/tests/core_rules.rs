@@ -17,6 +17,7 @@
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
 use crate::agreed;
 use crate::tlc_runs;
+use crate::unreduced;
 const AGREED: &str = include_str!("fixtures/agreed/core_rules.json");
 
 use std::path::{Path, PathBuf};
@@ -76,10 +77,14 @@ fn specs(dir: &str) -> Vec<(String, PathBuf, PathBuf)> {
 }
 
 fn run(spec: &Path) -> Value {
+    run_with(spec, &spec.with_extension("cfg"))
+}
+
+fn run_with(spec: &Path, config: &Path) -> Value {
     // The CommunityModules `dive-eval`'s fixtures use.
     let community = repo().join("crates/dive-eval/tests/fixtures/community-modules");
     let report = check_file(&CheckRequest {
-        config: Some(spec.with_extension("cfg")),
+        config: Some(config.to_path_buf()),
         file: spec.to_path_buf(),
         library_paths: vec![community],
         workers: Some(1),
@@ -106,6 +111,20 @@ fn observed(v: &Value) -> Value {
         "notes": v["notes"],
         "trace": v["counterexample"]["length"],
     })
+}
+
+/// [`observed`], with the note every reduced run carried when the records were
+/// agreed. The reduction now applies only to a model it preserves (D-016), so
+/// the note is gone.
+fn observed_with_former_note(v: &Value) -> Value {
+    const NOTE: &str = "The default profile canonicalizes symmetry keys in canonical value order. A non-invariant VIEW or asymmetric specification may differ under --compat=tlc; order relevance is not yet detected.";
+    let mut out = observed(v);
+    if v["symmetry_use"]["effective"] == "reduced"
+        && let Some(notes) = out["notes"].as_array_mut()
+    {
+        notes.insert(0, Value::from(NOTE));
+    }
+    out
 }
 
 /// TLC's final counts: generated, distinct, left on queue.
@@ -455,11 +474,24 @@ fn m1_generator_fixtures_match_the_reference() {
             }
             continue;
         }
+        if matches!(name.as_str(), "SymOutside" | "SymView") {
+            // The model names or chooses a permuted value, so the default
+            // profile searches it without the reduction (D-016). The agreed
+            // record holds the reduced result.
+            agreed::skip("m1_generator_fixtures_match_the_reference/1");
+            assert_eq!(core["symmetry_use"]["effective"], "unreduced");
+            let counts = |v: &Value| {
+                ["verdict", "property", "exit", "statistics"].map(|field| v[field].clone())
+            };
+            let plain = unreduced::configuration(&spec);
+            assert_eq!(counts(&core), counts(&run_with(&spec, plain.path())));
+            continue;
+        }
         agreed::check_eq(
             AGREED,
             "m1_generator_fixtures_match_the_reference/1",
-            &(observed(&core)),
-            &(observed(&reference)),
+            &(observed_with_former_note(&core)),
+            &(observed_with_former_note(&reference)),
         );
     }
 }

@@ -462,6 +462,98 @@ impl Reduction {
         self.group.maps()
     }
 
+    /// Whether every map of the closure sends each model value to one of the
+    /// same TLC type.
+    pub(super) fn keeps_types(&self) -> bool {
+        self.typed.iter().all(|&typed| typed)
+    }
+
+    /// Maps that generate the closure: its exchanges of two values when they
+    /// alone do, as for a union of `Permutations(S)`, otherwise all of it.
+    pub(super) fn generators(&self) -> Vec<&Permutation> {
+        let maps = self.group.maps();
+        let mut class: Vec<usize> = (0..self.universe.len()).collect();
+        let mut swaps = Vec::new();
+        for map in maps {
+            let moved: Vec<usize> = map
+                .images()
+                .iter()
+                .enumerate()
+                .filter(|(from, to)| from != *to)
+                .map(|(from, _)| from)
+                .collect();
+            if let [a, b] = moved[..] {
+                swaps.push(map);
+                let (from, to) = (class[a], class[b]);
+                for c in &mut class {
+                    if *c == from {
+                        *c = to;
+                    }
+                }
+            }
+        }
+        // The exchanges generate every permutation inside each class.
+        let mut sizes: HashMap<usize, usize> = HashMap::new();
+        for c in class {
+            *sizes.entry(c).or_default() += 1;
+        }
+        let order = sizes
+            .values()
+            .flat_map(|&n| 1..=n)
+            .try_fold(1usize, usize::checked_mul);
+        if order == Some(maps.len() + 1) {
+            swaps
+        } else {
+            maps.iter().collect()
+        }
+    }
+
+    /// Whether every map in `maps` is shown to leave `value` as it is.
+    pub(super) fn fixes(&self, value: &Value, maps: &[&Permutation], ctx: Ctx) -> bool {
+        if !self.mentions(value, maps, 0) {
+            return true;
+        }
+        if let Value::Set(set) = value
+            && !matches!(set.kind(), SetKind::Enum | SetKind::Raw | SetKind::Deferred)
+        {
+            return set
+                .components()
+                .iter()
+                .all(|(_, part)| self.fixes(part, maps, ctx));
+        }
+        let mut work = 0;
+        maps.iter().all(|map| {
+            self.permute(value, map, ctx, 0, &mut work)
+                .and_then(|image| compare_values(&image, value, ctx))
+                .is_ok_and(Ordering::is_eq)
+        })
+    }
+
+    /// Whether `value` may hold a model value that one of `maps` moves.
+    fn mentions(&self, value: &Value, maps: &[&Permutation], depth: usize) -> bool {
+        if depth > 256 {
+            return true;
+        }
+        let part = |value: &Value| self.mentions(value, maps, depth + 1);
+        match value {
+            Value::Model(atom) => self
+                .indices
+                .get(atom)
+                .is_some_and(|&i| maps.iter().any(|map| map.image(i) != Some(i))),
+            Value::Fcn(function) => function.iter().any(|(k, v)| part(&k) || part(v)),
+            Value::Set(set) => match set.kind() {
+                SetKind::Interval | SetKind::Nat | SetKind::Int | SetKind::Strings => false,
+                SetKind::Deferred => true,
+                SetKind::Enum | SetKind::Raw => set
+                    .raw_elements()
+                    .or_else(|| set.stored_elements())
+                    .is_none_or(|elements| elements.iter().any(part)),
+                _ => set.components().iter().any(|(_, v)| part(v)),
+            },
+            _ => false,
+        }
+    }
+
     /// Canonical values in the supplied variable order. The original values
     /// remain the explored state. TLC mode compares each candidate in TLC's
     /// argument order; canonical mode uses its approved total value order.

@@ -24,6 +24,9 @@ const OPEN_DOMAIN_FUNCTIONS: &str =
 mod large;
 #[path = "eval_lazy.rs"]
 mod lazy;
+#[path = "eval_permuted.rs"]
+mod permuted;
+pub use permuted::PERMUTED_ORDER;
 #[path = "eval_product.rs"]
 mod product;
 use product::Extent;
@@ -191,6 +194,10 @@ pub struct Machine {
     /// Results of calls, kept only while the compiler evaluates start-up
     /// constant definitions (see [`CallCache`]).
     pub(crate) calls: Option<CallCache>,
+    /// Refuse an evaluation that depends on the order or the names of the
+    /// values the run's `SYMMETRY` permutes (`eval_permuted.rs`). Off only while
+    /// the compiler evaluates start-up constant definitions.
+    pub(crate) test_permuted: bool,
     /// Summaries of the stored sets this machine has unioned
     /// ([`compare::union_settled`]).
     union_memo: compare::UnionMemo,
@@ -667,6 +674,7 @@ impl Machine {
             few: false,
             debugger: None,
             calls: None,
+            test_permuted: true,
             union_memo: compare::UnionMemo::default(),
             transient_bound: usize::MAX,
         }
@@ -1664,6 +1672,11 @@ impl Machine {
                 self.apply(fv, av)
             }
             Node::Select(r, field) => {
+                if self.tests_permuted()
+                    && let Some(value) = self.chosen_field(code, *r, *field)?
+                {
+                    return Ok(value);
+                }
                 if self.opts.actor_rows
                     && self.fuel == u64::MAX
                     && self.debugger.is_none()
@@ -4292,54 +4305,7 @@ impl Machine {
                 m.kleene_bool(code, body, kleene, &mut open)
                     .map(|b| b.unwrap_or(true))
             })?,
-            Quant::Choose => {
-                if binds.len() != 1 || (!binds[0].tuple && binds[0].slots.len() != 1) {
-                    return Err(Error::unsupported("CHOOSE with several bound variables"));
-                }
-                let d = match self.eval(code, binds[0].domain) {
-                    Err(e) if e.is_too_large() && !crate::eq3::reading_active() => {
-                        return self
-                            .choose_large(code, &binds[0], body)?
-                            .ok_or_else(no_choice);
-                    }
-                    d => d?,
-                };
-                if crate::eq3::reading_active() && crate::eq3::identified_inside(&self.heap, d) {
-                    return self.choose_unique(code, &binds[0], d, body);
-                }
-                // An interval beyond dive's enumeration limit, or the
-                // powerset of one (the empty set first, then singletons), is
-                // searched in order for at most that many candidates.
-                let base = if self.heap.kind(d) == Some(Kind::Subset) {
-                    self.heap.view(d).data[0]
-                } else {
-                    d
-                };
-                let mut cap = CandidateCap::new(
-                    self.heap.interval_exceeds(base, MAX_ENUMERATE),
-                    MAX_ENUMERATE,
-                );
-                let mut cur = self.choice_cursor(d)?;
-                loop {
-                    cap.take()?;
-                    // Free a rejected candidate, and the predicate's
-                    // transients, by arena rollback, as `filter` does.
-                    let before = self.heap.mark();
-                    let Some(e) = self.next_choice(&mut cur)? else {
-                        break;
-                    };
-                    self.charge(1)?;
-                    let forced = self.thunk_mark();
-                    self.bind_one(&binds[0], e)?;
-                    if self.eval_bool(code, body)? {
-                        return Ok(e);
-                    }
-                    if self.thunks_released(forced) {
-                        self.heap.rollback(before);
-                    }
-                }
-                return Err(no_choice());
-            }
+            Quant::Choose => return self.choose(code, binds, body, None),
         };
         // FALSE decides `\A` and TRUE decides `\E` whatever the open
         // bindings mean; otherwise an open binding leaves the result open.
@@ -4351,6 +4317,69 @@ impl Machine {
             Some(e) if !decided => Err(e),
             _ => Ok(Handle::bool(answer)),
         }
+    }
+
+    /// `CHOOSE x \in S : body`: the first element that satisfies `body` in
+    /// canonical order, or with `field` that element's field.
+    pub(crate) fn choose(
+        &mut self,
+        code: &Code,
+        binds: &[Bind],
+        body: P,
+        field: Option<Handle>,
+    ) -> Result<Handle, Error> {
+        if binds.len() != 1 || (!binds[0].tuple && binds[0].slots.len() != 1) {
+            return Err(Error::unsupported("CHOOSE with several bound variables"));
+        }
+        let d = match self.eval(code, binds[0].domain) {
+            Err(e) if e.is_too_large() && !crate::eq3::reading_active() => {
+                let chosen = self
+                    .choose_large(code, &binds[0], body)?
+                    .ok_or_else(no_choice)?;
+                self.settled_large_choice(chosen)?;
+                return field.map_or(Ok(chosen), |f| self.select(chosen, f));
+            }
+            d => d?,
+        };
+        if crate::eq3::reading_active() && crate::eq3::identified_inside(&self.heap, d) {
+            let chosen = self.choose_unique(code, &binds[0], d, body)?;
+            return field.map_or(Ok(chosen), |f| self.select(chosen, f));
+        }
+        // An interval beyond dive's enumeration limit, or the
+        // powerset of one (the empty set first, then singletons), is
+        // searched in order for at most that many candidates.
+        let base = if self.heap.kind(d) == Some(Kind::Subset) {
+            self.heap.view(d).data[0]
+        } else {
+            d
+        };
+        let mut cap = CandidateCap::new(
+            self.heap.interval_exceeds(base, MAX_ENUMERATE),
+            MAX_ENUMERATE,
+        );
+        let mut cur = self.choice_cursor(d)?;
+        loop {
+            cap.take()?;
+            // Free a rejected candidate, and the predicate's
+            // transients, by arena rollback, as `filter` does.
+            let before = self.heap.mark();
+            let Some(e) = self.next_choice(&mut cur)? else {
+                break;
+            };
+            self.charge(1)?;
+            let forced = self.thunk_mark();
+            self.bind_one(&binds[0], e)?;
+            if self.eval_bool(code, body)? {
+                if self.tests_permuted() {
+                    return self.settled_choice(code, (&binds[0], body), (d, e), &mut cur, field);
+                }
+                return field.map_or(Ok(e), |f| self.select(e, f));
+            }
+            if self.thunks_released(forced) {
+                self.heap.rollback(before);
+            }
+        }
+        Err(no_choice())
     }
 
     /// `CHOOSE x \in d : body` under an assumed reading that identifies
