@@ -608,6 +608,10 @@ impl Initial<'_> {
                 let (inner, def) = ev.scope_call(scope, expr)?;
                 self.unchanged(&inner, self.model.ir.def(def).body, depth + 1)
             }
+            Expr::Subst { body, .. } => {
+                let inner = ev.scope_subst(scope, expr)?;
+                self.unchanged(&inner, *body, depth + 1)
+            }
             Expr::Label { body, .. } | Expr::Selected(body) => {
                 self.unchanged(scope, *body, depth + 1)
             }

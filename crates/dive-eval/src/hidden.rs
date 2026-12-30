@@ -3249,6 +3249,12 @@ impl Session {
                 }
                 self.en_unchanged(first, &acts1, env, s0, s1)
             }
+            // Followed as in a step (D-089).
+            Expr::Subst { bindings, body } => {
+                let st = ASt::new(None, None, control::CLEAR);
+                let env1 = Self::bind_subst(env, &st, bindings, e)?;
+                self.en_unchanged(*body, acts, &env1, s0, s1)
+            }
             Expr::Def(_)
             | Expr::Local(_)
             | Expr::Const(_)

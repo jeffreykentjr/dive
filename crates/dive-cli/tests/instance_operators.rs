@@ -520,3 +520,35 @@ fn an_action_tests_an_expression_of_an_instance() -> TestResult {
     }
     Ok(())
 }
+
+/// A tuple of variables that an instance defines keeps them unchanged, as a
+/// written one does. TLC stops with exit 75 at each of these steps (D-089).
+/// The twin's violation has a trace the validator accepts.
+#[test]
+fn a_step_leaves_a_tuple_of_an_instance_unchanged() -> TestResult {
+    const PAIR_OF: &str = "---- MODULE G ----\nEXTENDS Integers\nVARIABLES a, b\n\
+                           V == <<a, b>>\nW == <<b, <<V>>>>\nPart == <<a, b, a + 1>>\n====\n";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n";
+    for (case, next) in [
+        ("tuple", "n' = 1 - n /\\ UNCHANGED J!V"),
+        ("nested", "n' = 1 - n /\\ UNCHANGED J!W"),
+        ("among-others", "UNCHANGED <<J!V, y>> /\\ n' = 1 - n"),
+        ("with-expression", "UNCHANGED J!Part /\\ n' = 1 - n"),
+        ("subscript", "n' = 1 - n /\\ [FALSE]_(J!V)"),
+        (
+            "enabled",
+            "ENABLED (UNCHANGED J!V /\\ n' = 5) /\\ n' = 1 - n /\\ UNCHANGED <<x, y>>",
+        ),
+    ] {
+        for (bound, exit) in [(2, 0), (1, 12)] {
+            let model = format!(
+                "---- MODULE M ----\nEXTENDS Integers\nVARIABLES x, y, n\n\
+                 J == INSTANCE G WITH a <- x, b <- y\nInit == x = 0 /\\ y = 0 /\\ n = 0\n\
+                 Next == {next}\nInv == n < {bound} /\\ x = 0 /\\ y = 0\n====\n"
+            );
+            let name = format!("unchanged-{case}-{bound}");
+            check_with(&name, PAIR_OF, &model, cfg, &[CORE, TLC, AUTO], exit)?;
+        }
+    }
+    Ok(())
+}

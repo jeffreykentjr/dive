@@ -2065,12 +2065,18 @@ assigned it and stops with exit 75. The same happens for `UNCHANGED <<P!1>>`,
 a selector, as in `UNCHANGED P!it` with `P == <<it :: x, 1>>`. `Init` behaves
 the same way: with `Init == P!1 = 0`, TLC stops before the first state.
 
+A tuple of variables that an instance defines is a second case. With `V ==
+<<a, b>>` in module `Two` and `J == INSTANCE Two WITH a <- x, b <- y`, TLC does
+not look for the variables in `UNCHANGED J!V` or `[A]_(J!V)`. It compares the
+tuple in both states and stops with exit 75 when `x` or `y` has no value yet.
+
 | Mode | Behavior |
 |---|---|
-| **Default** and `--compat=tlc` | The step assigns `x`, and the check continues. `--strategy auto` does the same. The symbolic strategies may report `unsupported`. |
+| **Default** and `--compat=tlc` | The step assigns the variables, and the check continues. `--strategy auto` does the same. The symbolic strategies may report `unsupported`. |
 
 To check such a model with TLC too, write the variable itself, or assign it
-first, as in `x' = x /\ UNCHANGED P!1`. A label on the whole operand, as in
+first, as in `x' = x /\ UNCHANGED P!1`. For `J!V`, write the variables of
+the root module, `UNCHANGED <<x, y>>`. A label on the whole operand, as in
 `UNCHANGED (it :: x)`, works in both.
 
 ## D-071: A constant that is both substituted and a target

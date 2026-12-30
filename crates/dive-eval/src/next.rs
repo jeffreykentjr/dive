@@ -19,7 +19,7 @@
 //! | `x' = e` | binds `x'` if unassigned, otherwise checks equality (`:1353-1378`) |
 //! | `x' \in S` | binds each element of `S` in TLC's `elements()` order if unassigned, otherwise checks membership (`:1422-1468`; probes `InSetOrder`, `FilterSetOrder`, `MapSetOrder`); for lazily represented sets TLC's unnormalized `elements()` order, refused where it depends on history (`tlc_enum.rs`) |
 //! | `x' \subseteq S` | the same over `SUBSET S` (`:1379-1421`) |
-//! | `UNCHANGED e` | a variable, a tuple (items consed), a zero-arity definition or argument (followed), anything else compared (`processUnchanged`, `:1551-1661`) |
+//! | `UNCHANGED e` | a variable, a tuple (items consed), a zero-arity definition or argument (followed), a definition of an instance (followed, where TLC compares it: D-089), anything else compared (`processUnchanged`, `:1551-1661`) |
 //! | `[A]_e` | `A`, then the `UNCHANGED e` successor (`:1284-1295`; probe `StutterInNext`) |
 //! | `<A>_e` | `A` with a `CHANGED e` check consed (`:1279-1283`) |
 //! | `IF`, `CASE`, `=>` | guard evaluated, then the chosen branch (`:1296-1352`, `:1469-1482`) |
@@ -2061,6 +2061,12 @@ impl Gen<'_, '_, '_> {
                 }
                 self.unchanged(first, &acts1, env)
             }
+            // The body of a definition of an instance is followed, so that a
+            // tuple there assigns its variables. TLC compares it (D-089).
+            Expr::Subst { bindings, body } => {
+                let env1 = core.bind_subst(env, &St::default(), bindings, false)?;
+                self.unchanged(*body, acts, &env1)
+            }
             _ => match core.zero_arity_target(env, e)? {
                 Target::Body(env1, body) => self.unchanged(body, acts, &env1),
                 Target::Value => self.verify_unchanged(e, acts, env),
@@ -4071,6 +4077,11 @@ impl Enab {
                     acts1 = cons(&acts1, Kind::Unchanged, i, env);
                 }
                 self.unchanged(first, &acts1, env, s1)
+            }
+            // Followed as in a step (D-089).
+            Expr::Subst { bindings, body } => {
+                let env1 = core.bind_subst(env, &St::default(), bindings, false)?;
+                self.unchanged(*body, acts, &self.captured(&env1), s1)
             }
             Expr::Def(_)
             | Expr::Local(_)
