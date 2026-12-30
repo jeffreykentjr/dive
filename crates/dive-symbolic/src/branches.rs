@@ -93,7 +93,8 @@ pub struct Call<'a> {
 /// The state variable `expr` reads and whether it is primed, when it is one.
 /// TLC also looks through an argument or `LET` value read where it is used,
 /// so that `p = 1` assigns `x` where `p` is `x'`, and `q' = 1` where `q` is
-/// `x`. In `Init`, `q = 1` assigns `x` there.
+/// `x`. In `Init`, `q = 1` assigns `x` there. A definition without parameters
+/// stands for its body in the same way.
 fn variable(
     cx: &Cx<'_>,
     mut expr: ExprId,
@@ -119,6 +120,7 @@ fn variable(
             Expr::Prime(operand) => {
                 return Ok(named_variable(cx, *operand, scope)?.map(|var| (var, true)));
             }
+            Expr::Def(def) => return Ok(defined_variable(cx, *def)),
             _ => return Ok(None),
         }
     }
@@ -147,8 +149,11 @@ pub(crate) fn named_variable(
                 expr = lazy.body;
                 through = Some(lazy);
             }
-            Expr::Def(def) if !cx.model.overrides.contains_key(def) => {
-                return Ok(defined_variable(cx, *def));
+            Expr::Def(def) => {
+                return Ok(match defined_variable(cx, *def) {
+                    Some((var, false)) => Some(var),
+                    _ => None,
+                });
             }
             _ => return Ok(None),
         }
@@ -156,8 +161,14 @@ pub(crate) fn named_variable(
 }
 
 /// The state variable that the definition `def` stands for, directly or
-/// through further definitions. A replaced one stands for its value.
-fn defined_variable(cx: &Cx<'_>, mut def: dive_ir::DefId) -> Option<dive_ir::VarId> {
+/// through further definitions, and whether it is primed: `x` for `Field ==
+/// x`, `x'` for `Later == x'` and `Later == Field'`. A replaced definition
+/// stands for its value.
+pub(crate) fn defined_variable(
+    cx: &Cx<'_>,
+    mut def: dive_ir::DefId,
+) -> Option<(dive_ir::VarId, bool)> {
+    let mut primed = false;
     // A definition cannot name itself without RECURSIVE, so the count only
     // bounds a chain that a configured replacement closes.
     for _ in 0..64 {
@@ -169,8 +180,16 @@ fn defined_variable(cx: &Cx<'_>, mut def: dive_ir::DefId) -> Option<dive_ir::Var
         {
             return None;
         }
-        match &cx.ir.nodes().get(found.body.index())?.expr {
-            Expr::Var { var, primed: false } => return Some(*var),
+        let mut body = &cx.ir.nodes().get(found.body.index())?.expr;
+        if let Expr::Prime(operand) = body
+            && !primed
+        {
+            primed = true;
+            body = &cx.ir.nodes().get(operand.index())?.expr;
+        }
+        match body {
+            Expr::Var { var, primed: false } => return Some((*var, primed)),
+            Expr::Var { var, primed: true } if !primed => return Some((*var, true)),
             Expr::Def(next) => def = *next,
             _ => return None,
         }

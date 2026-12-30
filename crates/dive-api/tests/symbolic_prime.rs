@@ -600,3 +600,53 @@ Below == x + y < 5
     }
     Ok(())
 }
+
+/// In `Init`, `Field = e` assigns the variable that `Field` names, and in an
+/// action `Later = e` the one whose prime `Later` is. A second one tests what
+/// the first assigned.
+#[test]
+fn a_definition_assigns_in_init_and_for_a_primed_variable() -> Checked {
+    let folder = Folder::new("defined")?;
+    let module = |init: &str, next: &str| {
+        format!(
+            r"---- MODULE Model ----
+EXTENDS Naturals
+VARIABLES x, y
+Field == x
+Again == Field
+Later == x'
+After == Again'
+Last == Later
+Is(q, e) == q = e
+TypeOK == x \in 0..3 /\ y \in 0..3
+Init == {init}
+Next == {next}
+Below == x + y < 5
+====
+"
+        )
+    };
+    let plain = r"x' = (x + 1) % 4 /\ y' \in {y, x}";
+    let start = r"x = 0 /\ y = 0";
+    for (init, next) in [
+        (r"Field = 0 /\ y = 0", plain),
+        (r"Again \in {0, 2} /\ y = Field", plain),
+        (r"x \in 0..3 /\ Field = 1 /\ y = 0", plain),
+        (r"Field = 1 /\ x = 1 /\ y = 0", plain),
+        (r"Is(Again, 0) /\ y = 0", plain),
+        (r"(LET f == Field IN f = 0) /\ y = 0", plain),
+        (r"(Field = 0 \/ Again = 3) /\ y = 0", plain),
+        (start, r"Later = (x + 1) % 4 /\ y' = Later"),
+        (start, r"After = (x + 1) % 4 /\ y' \in {y, x}"),
+        (start, r"Last \in 0..3 /\ y' = x"),
+        (start, r"x' \in 0..3 /\ Later = 3 - x /\ y' = x"),
+        (start, r"Is(Last, (x + 1) % 4) /\ y' \in {y, x}"),
+        (start, r"(Later = 3 /\ y' = y) \/ (After = 0 /\ y' = 2)"),
+    ] {
+        for invariants in ["TypeOK", "TypeOK Below"] {
+            let cfg = format!("INIT Init\nNEXT Next\nINVARIANTS {invariants}\n");
+            folder.agrees_with_core(&module(init, next), &cfg, "TypeOK", 5)?;
+        }
+    }
+    Ok(())
+}

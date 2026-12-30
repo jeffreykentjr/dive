@@ -102,8 +102,12 @@ pub fn read_or_defer(
     if cx.action_formula
         && !cx.model.reading_init
         && !cx.model.priming
-        && let Expr::Var { var, primed: true } = cx.ir.expr(body)
-        && !assigned.contains_key(var)
+        && let Some((var, true)) = match cx.ir.expr(body) {
+            Expr::Var { var, primed } => Some((*var, *primed)),
+            Expr::Def(def) => crate::branches::defined_variable(cx, *def),
+            _ => None,
+        }
+        && !assigned.contains_key(&var)
     {
         return Ok(None);
     }
