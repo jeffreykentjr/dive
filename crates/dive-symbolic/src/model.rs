@@ -671,6 +671,8 @@ pub struct Model {
     /// The sets such definitions denote, once read; the flag is whether the
     /// reading was one that works out how a set operation enumerates.
     pub(crate) constant_sets: HashMap<(DefId, bool), Value>,
+    /// The slices last read of large sequences.
+    pub(crate) slices: crate::eval::sequences::Slices,
     /// The state variables' names, by [`VarId`].
     pub names: Vec<String>,
     /// The current-state value of each variable over the layout.
@@ -871,6 +873,7 @@ impl Model {
             overrides: OrderedMap::new(),
             constant_defs: HashMap::new(),
             constant_sets: HashMap::new(),
+            slices: crate::eval::sequences::Slices::default(),
             names,
             state: OrderedMap::new(),
             reading_init: true,

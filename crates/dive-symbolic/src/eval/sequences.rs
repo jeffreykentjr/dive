@@ -13,6 +13,9 @@
 //! Ported in step with `scripts/symbolic/engine.py` (`sequence` and the
 //! `SelectSeq` arm of `eval`).
 
+use std::collections::VecDeque;
+use std::rc::Rc;
+
 use dive_ir::{Arg, OpRef, StdOp};
 use num_bigint::BigInt;
 
@@ -372,6 +375,123 @@ fn sequence_args(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Vec<Value
     Ok(read)
 }
 
+/// The alternatives from which the slices of a sequence are kept.
+const KEPT_SLICES_FROM: usize = 64;
+
+/// The slices last read of sequences with many alternatives. `SubSeq` tries
+/// every alternative with every length, and a quantifier reads the same
+/// slices again in each step of `Next`, as those of
+/// `Drop(s, i) == SubSeq(s, 1, i - 1) \o SubSeq(s, i + 1, Len(s))`.
+#[derive(Clone, Debug, Default)]
+pub struct Slices(VecDeque<(Vec<Value>, Slice)>);
+
+/// A slice as it was read.
+#[derive(Clone, Debug)]
+struct Slice {
+    value: Value,
+    /// The states where an index is outside the sequence. Whether one of them
+    /// is reached depends on the context, so each reading tests them.
+    outside: Rc<[Bdd]>,
+    /// The alternatives of the sequence and of the bounds, which count toward
+    /// the limits at each reading.
+    combinations: (usize, usize),
+}
+
+const OUTSIDE: &str = "SubSeq index outside the sequence";
+
+impl Slices {
+    /// The most slices kept.
+    const MOST: usize = 32;
+
+    /// The slice of the operands `args`, if it is kept.
+    fn find(&self, args: &[Value]) -> Option<Slice> {
+        // The bounds are small and differ more often than the sequence.
+        self.0
+            .iter()
+            .find(|(kept, _)| kept.iter().rev().eq(args.iter().rev()))
+            .map(|(_, slice)| slice.clone())
+    }
+
+    fn keep(&mut self, args: &[Value], slice: Slice) {
+        if self.0.len() == Self::MOST {
+            self.0.pop_front();
+        }
+        self.0.push_back((args.to_vec(), slice));
+    }
+}
+
+/// `SubSeq(s, lower, upper)`, or the slice kept from an earlier reading.
+fn sub_seq(cx: &mut Cx<'_>, name: &str, args: &[Value]) -> Result<Value, Error> {
+    if let Some(kept) = cx.model.slices.find(args) {
+        let (left, right) = kept.combinations;
+        cx.limits.combinations(left, right, structural::SIZE)?;
+        for sources in &*kept.outside {
+            ops::partial(cx, sources, OUTSIDE)?;
+        }
+        return Ok(kept.value);
+    }
+    let read = sequence_args(cx, StdOp::SequencesSubSeq, args)?
+        .iter()
+        .map(|arg| structural::whole(cx, arg))
+        .collect::<Result<Vec<_>, _>>()?;
+    let [s, lower, upper] = read.as_slice() else {
+        return Err(Error::Bug("SubSeq lost an operand".to_owned()));
+    };
+    let (from, to) = (scalars(cx, lower, name)?, scalars(cx, upper, name)?);
+    let wholes = sequences(cx, s, name)?;
+    let combinations = (wholes.len(), from.len().saturating_mul(to.len()));
+    cx.limits
+        .combinations(combinations.0, combinations.1, structural::SIZE)?;
+    let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
+    let mut held = Held::default();
+    let mut outside = Vec::new();
+    for (items, guard) in wholes {
+        for (first, from_guard) in &from {
+            for (last, to_guard) in &to {
+                let both = cx.manager.and(guard, from_guard)?;
+                let both = cx.manager.and(&both, to_guard)?;
+                if cx.manager.is_false(&both) {
+                    continue;
+                }
+                let (Key::Int(first), Key::Int(last)) = (first, last) else {
+                    return Err(Error::refusal(format!("integer operands for {name}")));
+                };
+                let slice = if first > last {
+                    Vec::new()
+                } else {
+                    let within = usize::try_from(*first)
+                        .ok()
+                        .filter(|&index| index >= 1)
+                        .zip(
+                            usize::try_from(*last)
+                                .ok()
+                                .filter(|&index| index <= items.len()),
+                        );
+                    let Some((start, end)) = within else {
+                        ops::partial(cx, &both, OUTSIDE)?;
+                        outside.push(both);
+                        continue;
+                    };
+                    items[start - 1..end].to_vec()
+                };
+                join(cx, &mut out, &mut held, Key::Tuple(slice), &both)?;
+            }
+        }
+    }
+    let slice = Value::from(Atom(out));
+    if combinations.0 >= KEPT_SLICES_FROM {
+        cx.model.slices.keep(
+            args,
+            Slice {
+                value: slice.clone(),
+                outside: outside.into(),
+                combinations,
+            },
+        );
+    }
+    Ok(slice)
+}
+
 /// `Len`, `Head`, `Tail`, `Append`, `\o` and `SubSeq` on evaluated
 /// operands, a function on `1..n` read as its tuples
 /// ([`records::tuple_of`](super::records::tuple_of)).
@@ -382,6 +502,9 @@ fn sequence_args(cx: &mut Cx<'_>, op: StdOp, args: &[Value]) -> Result<Vec<Value
 /// empty sequence, of `SubSeq` outside a live sequence, and of more
 /// alternatives than the check has memory for; a stop.
 pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<Value, Error> {
+    if let (StdOp::SequencesSubSeq, [_, _, _]) = (op, args) {
+        return sub_seq(cx, name, args);
+    }
     let read = sequence_args(cx, op, args)?;
     let args = read.as_slice();
     if args.iter().any(|arg| matches!(arg, Value::Sequence(_))) {
@@ -413,45 +536,6 @@ pub fn apply(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<V
         }
         (StdOp::SequencesAppend, [s, e]) => return append(cx, s, e, name),
         (StdOp::SequencesConcat, [s, t]) => return concat(cx, s, t, name),
-        (StdOp::SequencesSubSeq, [s, lower, upper]) => {
-            let (from, to) = (scalars(cx, lower, name)?, scalars(cx, upper, name)?);
-            let wholes = sequences(cx, s, name)?;
-            let bounds = from.len().saturating_mul(to.len());
-            cx.limits
-                .combinations(wholes.len(), bounds, structural::SIZE)?;
-            for (items, guard) in wholes {
-                for (first, from_guard) in &from {
-                    for (last, to_guard) in &to {
-                        let both = cx.manager.and(guard, from_guard)?;
-                        let both = cx.manager.and(&both, to_guard)?;
-                        if cx.manager.is_false(&both) {
-                            continue;
-                        }
-                        let (Key::Int(first), Key::Int(last)) = (first, last) else {
-                            return Err(Error::refusal(format!("integer operands for {name}")));
-                        };
-                        let slice = if first > last {
-                            Vec::new()
-                        } else {
-                            let within = usize::try_from(*first)
-                                .ok()
-                                .filter(|&index| index >= 1)
-                                .zip(
-                                    usize::try_from(*last)
-                                        .ok()
-                                        .filter(|&index| index <= items.len()),
-                                );
-                            let Some((start, end)) = within else {
-                                ops::partial(cx, &both, "SubSeq index outside the sequence")?;
-                                continue;
-                            };
-                            items[start - 1..end].to_vec()
-                        };
-                        join(cx, &mut out, &mut held, Key::Tuple(slice), &both)?;
-                    }
-                }
-            }
-        }
         _ => {
             return Err(Error::refusal(format!("standard operator arity: {name}")));
         }
