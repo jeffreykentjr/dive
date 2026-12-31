@@ -551,3 +551,87 @@ fn an_open_equality_is_one_for_both_forms_of_the_empty_sequence() -> TestResult 
     check("open-order", claim, 76)?;
     check("open-order-not", &format!("~({claim})"), 76)
 }
+
+/// The exit code for `x = <<>>` and a step to `<<S>>` for each `S` in
+/// `domain`, with `rest` as another disjunct of `Next`, and whether the
+/// counterexample is confirmed.
+fn step(
+    name: &str,
+    domain: &str,
+    rest: &str,
+    inv: &str,
+) -> Result<(Option<i32>, bool), Box<dyn std::error::Error>> {
+    let folder = Folder(std::env::temp_dir().join(format!(
+        "dive-lazy-union-kinds-{name}-{}",
+        std::process::id()
+    )));
+    fs::create_dir_all(&folder.0)?;
+    fs::write(
+        folder.0.join("M.tla"),
+        format!(
+            "---- MODULE M ----\nEXTENDS Integers, Sequences\nVARIABLE x\nInit == x = <<>>\n\
+             Next == (\\E S \\in {domain} : x = <<>> /\\ x' = <<S>>) \\/ ({rest})\nInv == {inv}\n====\n"
+        ),
+    )?;
+    fs::write(
+        folder.0.join("M.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+    )?;
+    let output = Command::new(env!("CARGO_BIN_EXE_dive"))
+        .current_dir(&folder.0)
+        .env_remove("DIVE_COMPAT")
+        .args(["check", "M.tla", "--output", "json"])
+        .output()?;
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    let valid = report["counterexample"]["validation"] == "valid";
+    Ok((output.status.code(), valid))
+}
+
+/// `Next` draws from a powerset and a value of another kind, and fails in a
+/// later state. The validator lists the domain as Core does (#2916).
+#[test]
+fn an_error_after_a_step_from_a_mixed_domain_is_confirmed() -> TestResult {
+    for (name, domain, value) in [
+        ("number", r"(SUBSET {1}) \cup {0}", "0"),
+        ("number-first", r"{0} \cup SUBSET {1}", "0"),
+        ("tuple", r"(SUBSET {1}) \cup {<<>>}", "<<>>"),
+        ("minus-left", r"((SUBSET {1}) \ {{}}) \cup {<<>>}", "<<>>"),
+        ("nested", r"((SUBSET {1}) \cup {0}) \cup {<<5>>}", "0"),
+        ("union", r"UNION {SUBSET {1}, {0}}", "0"),
+        (
+            "union-of-union",
+            r"UNION {(SUBSET {1}) \cup {0}, {<<5>>}}",
+            "0",
+        ),
+        (
+            "union-of-powersets",
+            r"UNION {(SUBSET {<<>>}) \cup (SUBSET {1}), SUBSET {2}}",
+            "0",
+        ),
+        ("union-of-one", r"UNION {(SUBSET {1}) \cup {0}}", "0"),
+        ("filter", r"{s \in (SUBSET {1}) \cup {0} : TRUE}", "0"),
+    ] {
+        let rest = format!(r"x # <<>> /\ Head(x) # {value} /\ x' = <<>>");
+        let found = step(name, domain, &rest, "TRUE")?;
+        assert_eq!(found, (Some(75), true), "{domain}");
+        // Without the comparison, every step is one in each reading.
+        let rest = r"x # <<>> /\ x' = <<>>";
+        let inv = format!("Len(x) < 2 /\\ {domain} # {{}}");
+        assert_eq!(
+            step(name, domain, rest, &inv)?,
+            (Some(0), false),
+            "{domain}"
+        );
+        let found = step(name, domain, rest, "x = <<>>")?;
+        assert_eq!(found, (Some(12), true), "{domain}");
+    }
+    // Whether 0 is an element depends on `0 = {1}`.
+    let domain = r"((SUBSET {1}) \cup {0}) \ {{1}}";
+    let found = step("open", domain, r"x # <<>> /\ x' = <<>>", "TRUE")?;
+    assert!(matches!(found, (Some(3 | 75), _)), "{found:?}");
+    // The initial state violates the invariant before any step.
+    let domain = r#"({"a", {1}} \cap UNION {{1} \X {2, 3}, {"a", 1}})"#;
+    let found = step("open-later", domain, "FALSE", "x # <<>>")?;
+    assert_eq!(found, (Some(12), true), "{domain}");
+    Ok(())
+}
