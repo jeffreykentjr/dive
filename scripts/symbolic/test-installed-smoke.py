@@ -34,18 +34,27 @@ PROOF = {"proof": "inductive-safety"}
 def canned() -> dict[str, tuple[int, object]]:
     """A report per run that satisfies every check, with the status each run must exit with."""
     violation = {"trace_validated": True}
+    path = {"verdict": "inductive-safety", "model_proved": True,
+            "induction": {"bound": 2, "base": "unsat", "step": "unsat"}}
     return {
         "fresh": (0, dict(OK, distinct=8, generated=21, depth=4)),
         "parallel": (0, dict(OK, distinct=8, generated=21, depth=4)),
         "compiled": (0, dict(OK, distinct=8, generated=21, depth=4)),
         "bounded": (0, {"verdict": "bounded-safe", "model_proved": False, "completed_bounds": [{"admitted_states": 7}]}),
         "proof": (0, PROOF),
+        "tlc-profile": (0, dict(OK, profile="tlc", distinct=8, generated=21, depth=4)),
+        "direct": (0, PROOF),
+        "path-proof": (0, path),
+        "path-recheck": (0, dict(path, receipt_rechecked=True)),
+        "path-wrong-k": (3, {"verdict": "unsupported", "reason": "path receipt does not match the bound query"}),
         "edit-session": (12, [{"distinct": 8}, {"reused": True, "generated": 21},
                              {"trace_validated": True, "ending": {"name": "Empty"}, "reused": False}]),
         "saved-traces": (12, [{"trace_file": "Keep.json"}, {"trace": {"ending": {"name": "Empty"}}}]),
         "trace-onto-input": (2, "error: --trace would overwrite an input"),
         "false-row": (12, dict(violation, depth=2, ending={"name": "Empty"})),
         "false-row-native": (10, dict(violation, ending={"name": "Empty"})),
+        "whole": (0, dict(OK, encoding="whole-values", distinct=2, generated=2, depth=2)),
+        "whole-recheck": (0, dict(PROOF, encoding="whole-values", authorized_closure=False)),
         "population": (0, dict(OK, distinct=4, generated=9, depth=3, occupancies=3)),
         "verified-support": (0, PROOF),
         "unproved-support": (3, {"proof": "inconclusive", "failed_obligation": "AllOff"}),
@@ -138,6 +147,16 @@ class Passing(unittest.TestCase):
             else:
                 self.assertEqual(key, "", name)
 
+    def test_proof_inputs(self) -> None:
+        argv = {name: args for name, args, _ in self.fake.calls}
+        self.assertIn("--compat=tlc", argv["tlc-profile"])
+        self.assertIn("--prove-inductive", argv["direct"])
+        self.assertEqual(argv["path-proof"][-4:], ["--k-induction", "2", "--write-path-receipt", "path.json"])
+        self.assertEqual(argv["path-recheck"][-4:], ["--k-induction", "2", "--verify-path-receipt", "path.json"])
+        self.assertEqual(argv["path-wrong-k"], [*argv["path-recheck"][:-3], "1", "--verify-path-receipt", "path.json"])
+        self.assertEqual(argv["whole"][-2:], ["--write-predicate", "whole.json"])
+        self.assertEqual(argv["whole-recheck"][-2:], ["--verify-predicate", "whole.json"])
+
     def test_file_edits_between_runs(self) -> None:
         files = self.fake.files
         self.assertNotIn("INVARIANT Empty", files["trace-onto-input"]["Receipts.cfg"])
@@ -181,6 +200,15 @@ class Strict(unittest.TestCase):
         self.assertIn("expected 3", self.fails("auto-limit", 5, {"verdict": "resource-limit"}))
         _, failure = run(dict(canned(), **{"auto-limit": (3, {"verdict": "resource-limit"})}))
         self.assertIsNone(failure)
+
+    def test_false_proofs_and_wrong_modes(self) -> None:
+        self.fails("path-proof", 0, {"verdict": "bounded-safe", "model_proved": False})
+        self.fails("path-recheck", 0, canned()["path-proof"][1])
+        self.fails("path-wrong-k", 3, {"verdict": "unsupported", "reason": "unknown option"})
+        self.fails("whole-recheck", 0, dict(PROOF, encoding="whole-values", authorized_closure=True))
+        self.fails("whole", 0, dict(OK, distinct=2, generated=2, depth=2))
+        self.fails("tlc-profile", 0, dict(OK, profile="dive", distinct=8, generated=21, depth=4))
+        self.fails("direct", 0, OK)
 
     def test_a_missing_field_is_named(self) -> None:
         message = self.fails("population", 0, dict(OK, distinct=4, generated=9, depth=3))

@@ -37,6 +37,35 @@ report: check its verdict, refusal, completion and validation before you
 treat the model as checked. API errors also distinguish rejected inputs, I/O, named unsupported
 requests and internal failures.
 
+## Run a symbolic search
+
+Use `dive_api::symbolic::CheckRequest` for a [symbolic check](symbolic.md).
+It takes both file names and an explicit strategy. The callback receives
+each report as the check runs, including a refusal or a stop.
+
+```rust
+use dive_api::symbolic::{self, CheckRequest, Outcome, Strategy, UsageError};
+
+fn search() -> Result<Outcome, UsageError> {
+    let request = CheckRequest::new(
+        "Spec.tla".into(),
+        "Spec.cfg".into(),
+        Strategy::Symbolic,
+    );
+    symbolic::check(&request, &mut |row| {
+        if let Some(reason) = row.get("reason") {
+            eprintln!("{reason:?}");
+        }
+    })
+}
+```
+
+A usage error returns `Err`. For `Ok(Outcome::Done(status))`, inspect
+`status` and the reports to distinguish a successful search, violation,
+refusal or stop. With `Strategy::auto(1)`, the library can also return
+`Outcome::UseCore { .. }` without delivering a report. In that case the
+caller runs `check_file` with the same model and options.
+
 ## Recheck edited safety invariants
 
 The source-checkout API in `dive_api::safety_reuse` lets a long-lived caller
