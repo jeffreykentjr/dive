@@ -133,6 +133,167 @@ fn a_chain_of_let_values_in_init_is_checked() -> TestResult {
     Ok(())
 }
 
+/// A chain of `n` functions with the domain `domain`, where the elements of
+/// each one are `element` with `@` for the function before it.
+fn functions(
+    domain: &str,
+    first: &str,
+    element: &str,
+    n: usize,
+) -> Result<String, std::fmt::Error> {
+    let mut text = format!("LET v0 == [{domain} |-> {first}]\n");
+    for i in 1..n {
+        let element = element.replace('@', &format!("v{}", i - 1));
+        writeln!(text, "      v{i} == [{domain} |-> {element}]")?;
+    }
+    Ok(text)
+}
+
+/// The values can be functions: each element that is asked for is evaluated
+/// once for each candidate (#2905).
+#[test]
+fn a_chain_of_functions_in_init_is_checked() -> TestResult {
+    for n in [2, 20, 60] {
+        let (v, end) = (n - 1, last(2, n));
+        let one = functions(r"k \in 1..2", "x + k", "(@[k] + @[k]) % 7", n)?;
+        let ring = functions(r"i \in 0..3", "x + i", "(@[i] + @[(i + 1) % 4]) % 5", n)?;
+        let ends = (1..n).fold([1_u32, 2, 3, 4], |f, _| {
+            std::array::from_fn(|i| (f[i] + f[(i + 1) % 4]) % 5)
+        });
+        let (first, second) = (ends[0], ends[1]);
+        let two = functions(
+            r"a \in 1..2, b \in {x}",
+            "a + b",
+            "(@[a, b] + @[a, b]) % 7",
+            n,
+        )?;
+        let nested = functions(
+            r"a \in 1..2",
+            r"[b \in 1..2 |-> x + a]",
+            r"[b \in 1..2 |-> (@[a][b] + @[a][b]) % 7]",
+            n,
+        )?;
+        for (name, init) in [
+            (
+                "function",
+                format!(r"y = 0 /\ {one} IN x \in 0..2 /\ v{v}[1] = {end}"),
+            ),
+            (
+                "function-after",
+                format!(r"x \in 0..2 /\ y = 0 /\ {one} IN v{v}[1] = {end}"),
+            ),
+            (
+                "function-bound",
+                format!(
+                    r"y = 0 /\ \E m \in 1..1 : {} IN x \in 0..2 /\ v{v}[m] = {end}",
+                    one.replace("x + k", "x + m")
+                ),
+            ),
+            (
+                "function-ring",
+                format!(
+                    r"y = 0 /\ {ring} IN x \in {{1}} /\ v{v}[0] = {first} /\ v{v}[1] = {second}"
+                ),
+            ),
+            (
+                "function-two",
+                format!(r"y = 0 /\ {two} IN x \in 0..2 /\ v{v}[1, x] = {end}"),
+            ),
+            (
+                "function-nested",
+                format!(r"y = 0 /\ {nested} IN x \in 0..2 /\ v{v}[1][2] = {end}"),
+            ),
+        ] {
+            for (inv, exit) in [("x = 1", 0), ("x # 1", 12)] {
+                let name = format!("{name}-{n}-{exit}");
+                let (code, text) = check(&name, &init, inv)?;
+                assert_eq!(code, Some(exit), "{name}: {text}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The same chains in a state invariant, which the replay evaluates too, with
+/// elements of each kind.
+#[test]
+fn a_chain_of_functions_in_an_invariant_is_checked() -> TestResult {
+    for (first, element, end) in [
+        ("x + k", "(@[k] + @[k]) % 7", "[1] < 7"),
+        (
+            "<<x, k>>",
+            "<<(@[k][1] + @[k][2]) % 7, @[k][1]>>",
+            "[1][1] < 7",
+        ),
+        (
+            "[a |-> x, b |-> k]",
+            "[a |-> (@[k].a + @[k].b) % 7, b |-> @[k].a]",
+            "[1].a < 7",
+        ),
+        (
+            "{x, k}",
+            r"(@[k] \cup {k}) \cap (@[k] \cup {9})",
+            r"[1] # {}",
+        ),
+        (
+            r"[j \in 1..2 |-> x + k + j]",
+            r"[j \in 1..2 |-> (@[k][j] + @[k][3 - j]) % 7]",
+            "[1][2] < 7",
+        ),
+    ] {
+        let chain = functions(r"k \in 1..2", first, element, 60)?;
+        for (inv, exit) in [
+            (format!("{chain} IN v59{end}"), 0),
+            (format!("~({chain} IN v59{end})"), 12),
+        ] {
+            let (code, text) = check(&format!("inv-{exit}"), r"x \in 0..2 /\ y = 0", &inv)?;
+            assert_eq!(code, Some(exit), "{inv}: {text}");
+            assert!(!text.contains("not independently"), "{text}");
+        }
+    }
+    Ok(())
+}
+
+/// Many functions, each applied twice, take time in proportion to their
+/// number.
+#[test]
+fn many_functions_in_an_invariant_are_checked() -> TestResult {
+    let inv =
+        r"~(\A i \in 1..20000 : LET f == [k \in Nat |-> k + i + x] IN f[1] = f[1] /\ f[2] > i)";
+    let (code, text) = check("many", r"x \in 0..2 /\ y = 0", inv)?;
+    assert_eq!(code, Some(12), "{text}");
+    Ok(())
+}
+
+/// An element without a value is an error only where something asks for it.
+#[test]
+fn an_element_that_nothing_asks_for_is_not_evaluated() -> TestResult {
+    let first = r"IF k = 2 THEN 1 \div 0 ELSE x + k";
+    for n in [1, 2, 20] {
+        let chain = functions(r"k \in 1..2", first, "(@[k] + @[k]) % 7", n)?;
+        for (k, exit) in [(1, 0), (2, 75)] {
+            let init = format!(r"y = 0 /\ {chain} IN x \in 0..2 /\ v{}[{k}] < 9", n - 1);
+            let (code, text) = check(&format!("unread-{n}-{k}"), &init, "x < 9")?;
+            assert_eq!(code, Some(exit), "{n} values, element {k}: {text}");
+        }
+    }
+    Ok(())
+}
+
+/// An argument outside the domain is TLC's error, also at the end of a long
+/// chain, where the message shows the function.
+#[test]
+fn an_argument_outside_the_domain_of_a_chain_is_an_error() -> TestResult {
+    for n in [2, 20, 60] {
+        let chain = functions(r"k \in 1..2", "x + k", "(@[k] + @[k]) % 7", n)?;
+        let init = format!(r"y = 0 /\ {chain} IN x \in 0..2 /\ v{}[3] < 9", n - 1);
+        let (code, text) = check(&format!("outside-{n}"), &init, "x < 9")?;
+        assert_eq!(code, Some(75), "{n} values: {text}");
+        assert!(text.contains("which is not in its domain"), "{text}");
+    }
+    Ok(())
+}
+
 /// The time limit also ends the compilation of a plan that grows without end.
 #[test]
 fn a_time_limit_stops_a_plan_that_grows() -> TestResult {

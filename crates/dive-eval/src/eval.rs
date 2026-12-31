@@ -3528,6 +3528,7 @@ impl Core {
             defined: None,
             excepts: Vec::new(),
             materialized: crate::lazy::Materialized::default(),
+            applied: crate::lazy::Applied::default(),
         });
         if reducible && !st.is(control::KEEP_LAZY) {
             return self.materialize(&f).map(Ev::V);
@@ -3570,9 +3571,19 @@ impl Core {
                 rest.push(ex.advanced());
             }
         }
+        let domain = self.expression_cache();
+        let kept = if result.is_none() {
+            f.applied.kept(f, arg)
+        } else {
+            None
+        };
+        if let Some(kept) = kept {
+            result = kept.get(domain, arg, control);
+        }
         let res = if let Some(r) = result {
             r
         } else {
+            self.application_stop()?;
             if f.rec_slot.is_some() {
                 self.loop_work()?;
             }
@@ -3653,7 +3664,11 @@ impl Core {
                 }
                 let st = f.st.with_control(control);
                 let _g = self.enter(f.node)?;
-                self.eval(&mut env, &st, f.body)?
+                let element = self.eval(&mut env, &st, f.body)?;
+                if let Some(kept) = kept {
+                    kept.set(domain, arg, control, &element);
+                }
+                element
             }
         };
         if rest.is_empty() {

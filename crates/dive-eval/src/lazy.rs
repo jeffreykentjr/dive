@@ -7,10 +7,12 @@
 //! applied, have a domain and take `EXCEPT`s without being computed, exactly
 //! as TLC's `FcnLambdaValue` (`tlc2/value/impl/FcnLambdaValue.java`).
 
+use std::collections::HashMap;
 use std::fmt;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use dive_ir::ExprId;
+use dive_ir::{Expr, ExprId, OpRef};
 use dive_value::{Ctx, DeferredKind, DeferredSet, Result as VResult, Value, ValueError, tlc};
 
 use crate::core::Core;
@@ -74,6 +76,184 @@ pub struct LazyFcn {
     pub(crate) excepts: Vec<Except>,
     /// `fcnRcd`: the computed function, once materialized.
     pub(crate) materialized: Materialized,
+    /// The elements applications have evaluated.
+    pub(crate) applied: Applied,
+}
+
+/// The most elements all functions keep together ([`Applied`]).
+const MAX_KEPT: usize = 1 << 16;
+
+/// The most components an element that is kept has ([`small`]).
+const MAX_COMPONENTS: usize = 8;
+
+/// How many elements all functions keep.
+static KEPT: AtomicUsize = AtomicUsize::new(0);
+
+/// Elements of an unbuilt function that applications evaluated, kept from the
+/// second application on where the element applies a captured function
+/// ([`Core::applies_captured`]). TLC evaluates an element at each application,
+/// so a chain `v1 == [k \in S |-> v0[k] + v0[k]]`, `v2 == ..` takes time
+/// exponential in its length there. An element without effects has one value
+/// in the state and environment the function captured.
+#[derive(Debug, Default)]
+pub(crate) struct Applied {
+    asked: AtomicBool,
+    /// The elements, where they can be kept: decided at the second
+    /// application.
+    kept: OnceLock<Option<Box<Kept>>>,
+}
+
+/// The kept elements of one function.
+#[derive(Debug, Default)]
+pub(crate) struct Kept(Mutex<Elements>);
+
+#[derive(Debug, Default)]
+struct Elements {
+    /// The cache domain they were evaluated in.
+    domain: u64,
+    /// Each by its argument, a scalar or a tuple of scalars, and the control
+    /// it was evaluated with.
+    values: HashMap<(Value, u8), Ev>,
+}
+
+impl Drop for Elements {
+    fn drop(&mut self) {
+        KEPT.fetch_sub(self.values.len(), Ordering::Relaxed);
+    }
+}
+
+/// Whether `v` is a scalar, or a set, tuple or record of a few scalars.
+fn small(v: &Value) -> bool {
+    let scalar = |v: &Value| !matches!(v, Value::Set(_) | Value::Fcn(_));
+    match v {
+        Value::Set(s) => {
+            s.kind() == dive_value::SetKind::Enum
+                && s.stored_elements()
+                    .is_some_and(|e| e.len() <= MAX_COMPONENTS && e.iter().all(scalar))
+        }
+        Value::Fcn(f) => {
+            f.len() <= MAX_COMPONENTS
+                && (f.as_tuple().is_some_and(|t| t.iter().all(scalar))
+                    || f.as_record()
+                        .is_some_and(|r| r.iter().all(|(_, v)| scalar(v))))
+        }
+        _ => true,
+    }
+}
+
+impl Applied {
+    /// The kept elements, when the application of `f` to `arg` may use them.
+    pub(crate) fn kept(&self, f: &LazyFcn, arg: &Value) -> Option<&Kept> {
+        if !self.asked.swap(true, Ordering::Relaxed)
+            || f.rec_slot.is_some()
+            || crate::eq3::reading_active()
+        {
+            return None;
+        }
+        let keeps = || {
+            f.st.enabled.is_none() && f.core.applies_captured(f.body) && f.core.without_effects()
+        };
+        self.kept
+            .get_or_init(|| keeps().then(Box::default))
+            .as_deref()
+            .filter(|_| !matches!(arg, Value::Set(_)) && small(arg))
+    }
+}
+
+impl Kept {
+    /// The element kept in cache `domain`, if any.
+    pub(crate) fn get(&self, domain: u64, arg: &Value, control: u8) -> Option<Ev> {
+        let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        (kept.domain == domain)
+            .then(|| kept.values.get(&(arg.clone(), control)).cloned())
+            .flatten()
+    }
+
+    /// Keeps an element evaluated in cache `domain`, if it is small and there
+    /// is room.
+    pub(crate) fn set(&self, domain: u64, arg: &Value, control: u8, element: &Ev) {
+        if matches!(element, Ev::V(v) if !small(v)) {
+            return;
+        }
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if kept.domain != domain {
+            *kept = Elements {
+                domain,
+                values: HashMap::new(),
+            };
+        }
+        if KEPT.fetch_add(1, Ordering::Relaxed) >= MAX_KEPT
+            || kept
+                .values
+                .insert((arg.clone(), control), element.clone())
+                .is_some()
+        {
+            KEPT.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+}
+
+impl Core {
+    /// Whether the element `body` of a function applies a function it
+    /// captured, or passes something it captured to a defined operator: only such
+    /// elements form chains whose cost grows with each use. Worked out once
+    /// for each place in the specification.
+    fn applies_captured(&self, body: ExprId) -> bool {
+        let captured = |mut e: ExprId| {
+            loop {
+                match self.ir.expr(e) {
+                    Expr::FcnApply { fcn, .. } => e = *fcn,
+                    Expr::RecordSelect { record, .. } => e = *record,
+                    Expr::Local(_) | Expr::SubstRef { .. } => return true,
+                    _ => return false,
+                }
+            }
+        };
+        *self.applies_captured[body.index()].get_or_init(|| {
+            let mut left = vec![body];
+            while let Some(e) = left.pop() {
+                let expr = self.ir.expr(e);
+                match expr {
+                    Expr::FcnApply { .. } if captured(e) => return true,
+                    // `k + i` applies nothing it captured.
+                    Expr::Apply {
+                        callee: OpRef::Std(_) | OpRef::Builtin(_),
+                        ..
+                    } => {}
+                    Expr::Apply { args, .. } => {
+                        if args.iter().any(
+                            |a| matches!(a, dive_ir::Arg::Expr { expr, .. } if captured(*expr)),
+                        ) {
+                            return true;
+                        }
+                    }
+                    Expr::Let { defs, .. } => {
+                        left.extend(defs.iter().map(|d| self.ir.def(*d).body));
+                    }
+                    _ => {}
+                }
+                expr.for_each_child(|child| left.push(child));
+            }
+            false
+        })
+    }
+
+    /// Whether nothing in the specification acts on the run or reads what
+    /// differs between two evaluations in one state. A function can capture
+    /// expressions from anywhere, so one answer serves them all.
+    fn without_effects(&self) -> bool {
+        *self.without_effects.get_or_init(|| {
+            let effects = dive_ir::Effects::IMPURE
+                .union(dive_ir::Effects::LIVE_TLCGET)
+                .union(dive_ir::Effects::READS_LEVEL);
+            !self.impure_redirect()
+                && !self
+                    .ir
+                    .nodes()
+                    .iter()
+                    .any(|n| n.effects.intersects(effects))
+        })
+    }
 }
 
 /// `fcnRcd`, kept per cache domain ([`crate::Host::expression_cache_domain`]):
@@ -165,6 +345,7 @@ impl LazyFcn {
                 .map(|_| self.defined.as_ref().unwrap_or(self).clone()),
             excepts,
             materialized: Materialized::default(),
+            applied: Applied::default(),
         })
     }
 
@@ -194,6 +375,7 @@ impl LazyFcn {
             defined: self.defined.as_ref().map(Self::diagnostic_copy),
             excepts: self.excepts.clone(),
             materialized: self.materialized.clone(),
+            applied: Applied::default(),
         })
     }
 }
