@@ -874,7 +874,7 @@ impl Core {
                         free_after_stop(vals, &error);
                         return Err(error);
                     }
-                    return Ok(Ev::V(crate::tla_cmp::literal_set(self, vals)?));
+                    return Ok(Ev::V(self.literal(vals)?));
                 }
                 if let Err(error) = self.for_each_context(env, st, bounds, e, &mut push) {
                     free_after_stop(vals, &error);
@@ -893,7 +893,7 @@ impl Core {
                     vals.push(self.eval_embed(env, st, i)?);
                 }
                 let value = if self.opts.comparisons == Comparisons::Tla {
-                    crate::tla_cmp::literal_set(self, vals)?
+                    self.literal(vals)?
                 } else {
                     Value::set_raw(vals, self.ctx)
                 };
@@ -2630,10 +2630,11 @@ impl Core {
             let column = if s.as_interval().is_some() {
                 ContextColumn::interval(s, self.ctx)?
             } else {
-                ContextColumn::Stored {
-                    values: self.explore(s)?,
-                    index: 0,
-                }
+                let values = match self.explore(s) {
+                    Err(error) if unbuilt => self.listed_as_written(s, error)?,
+                    listed => listed?,
+                };
+                ContextColumn::Stored { values, index: 0 }
             };
             push_binders(b, column, &mut binders, &mut columns);
         }
@@ -4485,7 +4486,7 @@ impl Core {
                     for &i in items {
                         vals.push(self.eval_embed(env, st, i)?);
                     }
-                    let set = crate::tla_cmp::literal_set(self, vals)?;
+                    let set = self.literal(vals)?;
                     let m = self.member(&a, &set)?;
                     return Ok(Ev::V(Value::Bool(if op == BuiltinOp::In { m } else { !m })));
                 }
@@ -5229,6 +5230,127 @@ impl Core {
                 Err(EvalError::bug("set operator of the wrong kind"))
             }
         }
+    }
+
+    /// The elements of the lazy `set` as Core lists them for a quantifier or
+    /// `x' \in S` (ADR 0172 rule 1), after listing it failed with `error`: in
+    /// `SUBSET {1} \cup {0}` TLA+ leaves open whether `0 = {}`, and both are
+    /// tried. Any other error stands.
+    pub(crate) fn listed_as_written(
+        self: &Arc<Self>,
+        set: &dive_value::Set,
+        error: EvalError,
+    ) -> Result<Arc<[Value]>> {
+        if self.opts.comparisons != Comparisons::Tla
+            || crate::eq3::reading_active()
+            || !crate::eq3::is_open(&error)
+        {
+            return Err(error);
+        }
+        let part = |v: &Value| -> Result<Arc<[Value]>> {
+            if let Some(elements) = crate::tla_cmp::written_elements(v) {
+                return Ok(elements.into());
+            }
+            let Value::Set(s) = v else {
+                return Err(EvalError::bug("enumerating a non-set"));
+            };
+            self.explore_unsized(s)
+                .or_else(|error| self.listed_as_written(s, error))
+        };
+        let mut out = Vec::new();
+        let mut room = dive_value::SetRoom::default();
+        if let Some(filter) = deferred_as::<Filter>(set) {
+            let mut env = filter.env.clone();
+            for x in part(&filter.in_val)?.iter() {
+                if self.filter_keeps(filter, &mut env, x)? {
+                    room.push(&mut out, x.clone())?;
+                }
+            }
+        } else if let Some(op) = deferred_as::<SetOp>(set) {
+            let (from, other, keep) = match op.kind {
+                DeferredKind::Cup => {
+                    for x in part(&op.a)?.iter().chain(part(&op.b)?.iter()) {
+                        room.push(&mut out, x.clone())?;
+                    }
+                    return self.written_list(out);
+                }
+                DeferredKind::Union => {
+                    for member in part(&op.a)?.iter() {
+                        for x in part(member)?.iter() {
+                            room.push(&mut out, x.clone())?;
+                        }
+                    }
+                    return self.written_list(out);
+                }
+                DeferredKind::Cap if has_infinite_part(&op.a) => (&op.b, &op.a, true),
+                DeferredKind::Cap => (&op.a, &op.b, true),
+                DeferredKind::Diff => (&op.a, &op.b, false),
+                DeferredKind::Filter | DeferredKind::Map => return Err(error),
+            };
+            for x in part(from)?.iter() {
+                self.loop_work()?;
+                if self.member(x, other)? == keep {
+                    room.push(&mut out, x.clone())?;
+                }
+            }
+        } else {
+            return Err(error);
+        }
+        self.written_list(out)
+    }
+
+    /// The set literal of `values`. A lazy set among them is listed as written
+    /// where comparing it with the others leaves open which of its elements are
+    /// equal, as Core holds it: `{SUBSET {1} \cup {0}, {2}}`.
+    fn literal(self: &Arc<Self>, values: Vec<Value>) -> Result<Value> {
+        let lazy = |v: &Value| matches!(v, Value::Set(s) if s.as_deferred().is_some());
+        if crate::eq3::reading_active()
+            || !values
+                .iter()
+                .any(|v| lazy(v) && !crate::tla_cmp::is_unbuilt(v))
+        {
+            return crate::tla_cmp::literal_set(self, values);
+        }
+        let error = match crate::tla_cmp::literal_set(self, values.clone()) {
+            Err(error) if crate::eq3::is_open(&error) => error,
+            result => return result,
+        };
+        let mut listed = Vec::with_capacity(values.len());
+        for value in values {
+            listed.push(match &value {
+                Value::Set(s)
+                    if lazy(&value)
+                        && !crate::tla_cmp::is_unbuilt(&value)
+                        && is_enumerable(&value)
+                        && !has_infinite_part(&value) =>
+                {
+                    match self.explore_unsized(s) {
+                        Err(open) if crate::eq3::is_open(&open) => {
+                            let elements = self.listed_as_written(s, open)?;
+                            crate::tla_cmp::note_holds_unbuilt();
+                            crate::tla_cmp::literal_set(self, elements.to_vec())?
+                        }
+                        Err(other) => return Err(other),
+                        Ok(_) => value,
+                    }
+                }
+                _ => value,
+            });
+        }
+        if listed.iter().any(crate::tla_cmp::is_unbuilt) {
+            crate::tla_cmp::literal_set(self, listed)
+        } else {
+            Err(error)
+        }
+    }
+
+    /// `elements` in the order and number of a set written with them.
+    fn written_list(&self, elements: Vec<Value>) -> Result<Arc<[Value]>> {
+        dive_value::SetRoom::finish(&elements)?;
+        let set = crate::tla_cmp::literal_set(self, elements)?;
+        crate::tla_cmp::written_elements(&set)
+            .map(Into::into)
+            .ok_or_else(|| EvalError::bug("a set literal without elements"))
     }
 
     /// The elements of a union, whose identity under TLA+ comparisons

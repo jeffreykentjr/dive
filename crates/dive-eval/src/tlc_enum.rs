@@ -266,6 +266,7 @@ impl Core {
             return Ok(elems.into());
         }
         self.tlc_elements(set, "x' \\in S")
+            .or_else(|error| self.listed_as_written(set, error))
     }
 
     /// TLC's `Enumerable.elements()` order and multiplicity for `set`, walked
