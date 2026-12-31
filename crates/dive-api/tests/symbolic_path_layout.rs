@@ -479,15 +479,54 @@ Short == Len(s) < 4
 "#;
     let cfg = "INIT Init\nNEXT Next\nINVARIANT Short\n";
     agrees_on_violation(&folder, module, cfg, 6)?;
-    // A sequence that keeps growing is refused by name.
+    // A sequence that keeps growing has one state at each length, up to the
+    // longest one a path lays out.
     let endless = module.replace("Len(s) < 4 /\\ ", "");
     let cfg = "INIT Init\nNEXT Next\nINVARIANT Huge\n";
     let endless = endless.replace("Short == Len(s) < 4", "Huge == Len(s) < 100");
-    let (status, row) = folder.check(&endless, cfg, 20)?;
+    for bound in [20, 32] {
+        let (status, row) = folder.check(&endless, cfg, bound)?;
+        assert_eq!(status, Status::Success, "{row:?}");
+        assert_eq!(text(&row, "verdict"), "bounded-safe", "{row:?}");
+        assert_eq!(admitted(&row), vec![1], "{row:?}");
+    }
+    let (status, row) = folder.check(&endless, cfg, 33)?;
     assert_eq!(status, Status::Unsupported, "{row:?}");
     assert_eq!(
         text(&row, "reason"),
-        "inferred sequence layout exceeds 16 elements"
+        "inferred sequence layout exceeds 32 elements"
+    );
+    // A shorter counterexample is found before that.
+    agrees_on_violation(&folder, &endless.replace("< 100", "< 20"), cfg, 33)?;
+    Ok(())
+}
+
+#[test]
+fn a_search_still_lays_out_sixteen_elements() -> Checked {
+    let folder = Folder::new("search-sequence")?;
+    let module = r"---- MODULE Model ----
+EXTENDS Naturals, Sequences
+VARIABLE s
+Init == s = <<>>
+Next == Len(s) < 16 /\ s' = Append(s, 1)
+Fine == Len(s) <= 17
+====
+";
+    let cfg = "INIT Init\nNEXT Next\nINVARIANT Fine\nCHECK_DEADLOCK FALSE\n";
+    std::fs::write(folder.file("Model.cfg"), cfg)?;
+    let check = |module: &str| -> Result<_, Box<dyn std::error::Error>> {
+        std::fs::write(folder.file("Model.tla"), module)?;
+        let (model, config) = (folder.file("Model.tla"), folder.file("Model.cfg"));
+        folder.run(CheckRequest::new(model, config, Strategy::Symbolic))
+    };
+    let (status, row) = check(module)?;
+    assert_eq!(status, Status::Success, "{row:?}");
+    let (status, row) = check(&module.replace("< 16", "< 17"))?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    let reason = text(&row, "reason");
+    assert!(
+        reason.starts_with("inferred sequence layout exceeds 16 elements"),
+        "{reason}"
     );
     Ok(())
 }

@@ -352,6 +352,21 @@ fn long_queues_are_sliced_and_filtered_by_position() -> Checked {
 }
 
 #[test]
+fn a_path_follows_a_queue_of_thirty_two_elements() -> Checked {
+    let sliced = [("NotPrefix", "Prefix"), ("NotSliced", "Sliced")];
+    numbers_agree(20, &sliced)?;
+    numbers_agree(32, &sliced)?;
+    // One past the longest queue a path lays out.
+    let (status, row) = Folder::new("numbers-33", &numbers(33), "Sliced")?.path(32)?;
+    assert_eq!(status, Status::Unsupported, "{row:?}");
+    assert_eq!(
+        text(&row, "reason"),
+        "inferred sequence layout exceeds 32 elements"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_filter_keeps_equal_elements_and_reads_only_those_in_the_queue() -> Checked {
     let module = r"---- MODULE Model ----
 EXTENDS Naturals, Sequences

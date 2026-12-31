@@ -1699,7 +1699,7 @@ fn fresh(manager: &mut Manager, binds: &mut usize, limits: &Limits) -> Result<()
 /// admitted source state takes an action that leaves the layout
 /// ([`OUTSIDE_LAYOUT`]): the layers before that source are exact, since
 /// every action of a source is recorded on its exact guard. The next trial
-/// grows the layout by the recorded escapes ([`infer::grow_layout`]), up to
+/// grows the layout by the recorded escapes ([`infer::grow_path_layout`]), up to
 /// [`infer::TRIALS`] trials, or one for each step of the longest path.
 fn inferred(
     manager: &mut Manager,
@@ -1759,7 +1759,7 @@ fn inferred(
         let Bound { model, dialect } = &mut bound;
         let ir = Arc::clone(&model.doc.ir);
         let mut cx = Cx::new(&ir, manager, model, &**dialect, limits);
-        layout = Some(infer::grow_layout(&mut cx, &escaped)?);
+        layout = Some(infer::grow_path_layout(&mut cx, &escaped)?);
     }
     // The last trial stopped at a source outside its layout, in its layers
     // or its induction step; the give-up is reported at that stage, as
