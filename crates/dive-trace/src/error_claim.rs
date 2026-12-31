@@ -5,87 +5,260 @@
 //! history and has no limit on states, variables or values. Ordinary
 //! validation decides the path; this module decides the error on a fresh
 //! runtime. An error of another kind or at another place refutes the claim.
+//!
+//! A check that the search does not reach is not a place of the error: a
+//! constraint after one that excludes the state, or the `VIEW` of a state
+//! outside the model.
 
 use dive_eval::next::Flow;
-use dive_eval::{ErrorClass, EvalError, HostControl};
-use dive_model::Model;
+use dive_eval::{Ec, ErrorClass, EvalError, HostControl, St};
+use dive_model::{Model, Named};
+use dive_value::Value;
 
+use crate::validate::TraceHost;
 use crate::{Check, ErrorEndpoint, ErrorPlace, Failure, State, Validation};
 
-/// Evaluates `endpoint`'s place in `state`, state `index` of a valid path.
+/// Evaluates `endpoint`'s place in the last of `states`, a valid path.
 ///
 /// # Errors
 /// An interruption, a resource failure or a bug, never an evaluation error of
 /// the specification.
 pub(crate) fn confirm(
     model: &Model,
-    state: &State,
-    index: usize,
+    states: &[State],
     ec: &str,
     endpoint: &ErrorEndpoint,
-    host: &crate::validate::TraceHost,
+    host: &TraceHost,
     control: Option<&dyn HostControl>,
 ) -> Result<Validation, EvalError> {
-    match endpoint.place() {
-        ErrorPlace::Next => next(model, state, index, ec, endpoint, host, control),
+    let Some((state, before)) = states.split_last() else {
+        return Ok(Validation::Unsupported("the trace has no states".into()));
+    };
+    let mut claim = Claim {
+        model,
+        ec,
+        endpoint,
+        host,
+        control,
+        open: None,
+    };
+    if let Some(refusal) = claim.preflight()? {
+        return Ok(refusal);
+    }
+    let found = match (endpoint.place(), before.last()) {
+        (ErrorPlace::Next, _) => claim.next(state)?,
+        (ErrorPlace::View, _) => claim.view(state, states.len())?,
+        (ErrorPlace::ActionProperty, Some(source)) => claim.any(
+            &model.implied_actions,
+            &St::action(source.clone(), state.clone()),
+            before.len(),
+        )?,
+        (ErrorPlace::Constraint, _) => {
+            let here = St::state(state.clone());
+            claim.first(&model.constraints, &here, states.len())? == Reached::Claimed
+        }
+        (ErrorPlace::ActionConstraint, Some(source)) => {
+            let here = St::state(state.clone());
+            let step = St::action(source.clone(), state.clone());
+            claim.first(&model.constraints, &here, states.len())? == Reached::All
+                && claim.first(&model.action_constraints, &step, before.len())? == Reached::Claimed
+        }
+        (ErrorPlace::ActionProperty | ErrorPlace::ActionConstraint, None) => false,
+    };
+    poll(control)?;
+    Ok(match claim.open {
+        _ if found => Validation::Valid,
+        Some(reason) => Validation::Unsupported(reason),
+        None => Validation::Invalid(Failure {
+            state: before.len(),
+            check: Check::Ending,
+            detail: format!(
+                "evaluating {} does not raise the claimed error",
+                endpoint.place().text()
+            ),
+        }),
+    })
+}
+
+/// How far a list of checks that stops at the first false one gets.
+#[derive(PartialEq, Eq)]
+enum Reached {
+    /// Every check is true.
+    All,
+    /// One raises the claimed error.
+    Claimed,
+    /// One is false or raises another error, so no later one is evaluated.
+    Stopped,
+}
+
+struct Claim<'a> {
+    model: &'a Model,
+    ec: &'a str,
+    endpoint: &'a ErrorEndpoint,
+    host: &'a TraceHost,
+    control: Option<&'a dyn HostControl>,
+    /// Why a place that did not raise the error leaves the claim open: its
+    /// value is not specified (D-062), or the validator cannot evaluate it.
+    open: Option<String>,
+}
+
+impl Claim<'_> {
+    /// Refuses unsupported features, and side effects of the actions this
+    /// claim runs again.
+    fn preflight(&self) -> Result<Option<Validation>, EvalError> {
+        if self.endpoint.place().checks_last_state() {
+            return Ok(crate::next_error::feature_preflight(self.model));
+        }
+        crate::next_error::effects_preflight(self.model, false, self.control, Some(self.host))
+    }
+
+    /// Whether `error` is the claimed one.
+    fn claims(&mut self, error: EvalError) -> Result<bool, EvalError> {
+        match error.class() {
+            ErrorClass::Eval => {
+                Ok(error.ec().name() == self.ec && self.endpoint.matches(&self.model.ir, &error))
+            }
+            ErrorClass::Unsupported => {
+                self.open.get_or_insert_with(|| error.to_string());
+                Ok(false)
+            }
+            _ => Err(error),
+        }
+    }
+
+    /// Evaluates `check` at `st`, whose level is `level`.
+    fn check(&mut self, check: &Named, st: &St, level: usize) -> Result<Reached, EvalError> {
+        poll(self.control)?;
+        self.host.set_replay_level(level);
+        let error = match self.model.eval(&check.pred, st) {
+            Ok(Value::Bool(true)) => return Ok(Reached::All),
+            Ok(Value::Bool(false)) => return Ok(Reached::Stopped),
+            Ok(_) => EvalError::coded(Ec::ExpectedValue, String::new()).at(check.pred.location),
+            Err(error) => error,
+        };
+        Ok(if self.claims(error)? {
+            Reached::Claimed
+        } else {
+            Reached::Stopped
+        })
+    }
+
+    /// The constraints in order, as the search evaluates them.
+    fn first(&mut self, checks: &[Named], st: &St, level: usize) -> Result<Reached, EvalError> {
+        for check in checks {
+            match self.check(check, st, level)? {
+                Reached::All => {}
+                stopped => return Ok(stopped),
+            }
+        }
+        Ok(Reached::All)
+    }
+
+    /// Whether one of `checks` raises the claimed error.
+    fn any(&mut self, checks: &[Named], st: &St, level: usize) -> Result<bool, EvalError> {
+        for check in checks {
+            if self.check(check, st, level)? == Reached::Claimed {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// `Next` from `state`. Each action stops at its first error, whatever
+    /// successors it generates before it.
+    fn next(&mut self, state: &State) -> Result<bool, EvalError> {
+        for action in &self.model.actions {
+            let error = self.generate(action, state, |_, _| Ok(false))?;
+            if let Generated::Error(error) = error
+                && self.claims(error)?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The `VIEW` of the states that `Next` generates from `source`, the
+    /// state at level `level`, and that the constraints admit.
+    fn view(&mut self, source: &State, level: usize) -> Result<bool, EvalError> {
+        let model = self.model;
+        let Some(view) = &model.view else {
+            return Ok(false);
+        };
+        for action in &model.actions {
+            self.host.set_replay_level(level);
+            let found = self.generate(action, source, |claim, state| {
+                let state = State::from(state);
+                let here = St::state(state.clone());
+                let step = St::action(source.clone(), state);
+                let admitted = claim.first(&model.constraints, &here, level + 1)? == Reached::All
+                    && claim.first(&model.action_constraints, &step, level)? == Reached::All;
+                claim.host.set_replay_level(level + 1);
+                let found = admitted
+                    && match model.eval(&view.pred, &here) {
+                        Ok(_) => false,
+                        Err(error) => claim.claims(error)?,
+                    };
+                claim.host.set_replay_level(level);
+                Ok(found)
+            })?;
+            match found {
+                Generated::Found => return Ok(true),
+                Generated::Error(error) if error.class() == ErrorClass::Unsupported => {
+                    self.open.get_or_insert_with(|| error.to_string());
+                }
+                Generated::Error(_) | Generated::End => {}
+            }
+        }
+        Ok(false)
+    }
+
+    /// Runs `action` from `source` and stops at the first complete successor
+    /// that `visit` accepts.
+    fn generate(
+        &mut self,
+        action: &dive_eval::next::Action,
+        source: &State,
+        mut visit: impl FnMut(&mut Self, &[Option<Value>]) -> Result<bool, EvalError>,
+    ) -> Result<Generated, EvalError> {
+        poll(self.control)?;
+        let model = self.model;
+        let mut stopped = None;
+        let outcome = model.evaluator.next_states(action, source, 0, &mut |next| {
+            let accepted = poll(self.control).and_then(|()| {
+                if next.state.iter().any(Option::is_none) {
+                    return Ok(false);
+                }
+                visit(self, next.state)
+            });
+            match accepted {
+                Ok(false) => Flow::Continue,
+                decided => {
+                    stopped = Some(decided);
+                    Flow::Stop
+                }
+            }
+        });
+        match (stopped, outcome) {
+            (Some(Err(error)), _) => Err(error),
+            (Some(Ok(_)), _) => Ok(Generated::Found),
+            (None, Err(failure)) => match failure.error.class() {
+                ErrorClass::Eval | ErrorClass::Unsupported => Ok(Generated::Error(failure.error)),
+                _ => Err(failure.error),
+            },
+            (None, Ok(_)) => Ok(Generated::End),
+        }
     }
 }
 
-/// `Next` from the last state. Each action stops at its first error, whatever
-/// successors it generates before it; the claim holds when one of them stops
-/// at the claimed error.
-fn next(
-    model: &Model,
-    state: &State,
-    index: usize,
-    ec: &str,
-    endpoint: &ErrorEndpoint,
-    host: &crate::validate::TraceHost,
-    control: Option<&dyn HostControl>,
-) -> Result<Validation, EvalError> {
-    if let Some(refusal) = crate::next_error::effects_preflight(model, false, control, Some(host))?
-    {
-        return Ok(refusal);
-    }
-    let mut open = None;
-    for action in &model.actions {
-        poll(control)?;
-        let mut stopped = None;
-        let outcome = model.evaluator.next_states(action, state, 0, &mut |_| {
-            if let Err(error) = poll(control) {
-                stopped = Some(error);
-                return Flow::Stop;
-            }
-            Flow::Continue
-        });
-        if let Some(error) = stopped {
-            return Err(error);
-        }
-        let Err(failure) = outcome else { continue };
-        let error = failure.error;
-        match error.class() {
-            ErrorClass::Eval if error.ec().name() == ec && endpoint.matches(&model.ir, &error) => {
-                poll(control)?;
-                return Ok(Validation::Valid);
-            }
-            ErrorClass::Eval => {}
-            ErrorClass::Unsupported => {
-                open.get_or_insert_with(|| error.to_string());
-            }
-            _ => return Err(error),
-        }
-    }
-    poll(control)?;
-    Ok(open.map_or_else(
-        || {
-            Validation::Invalid(Failure {
-                state: index,
-                check: Check::Ending,
-                detail: "evaluating Next in the last state does not raise the claimed error".into(),
-            })
-        },
-        Validation::Unsupported,
-    ))
+/// How the run of an action ends.
+enum Generated {
+    /// At a successor the caller accepts.
+    Found,
+    /// At an error of the action.
+    Error(EvalError),
+    /// After its last successor.
+    End,
 }
 
 pub(crate) fn poll(control: Option<&dyn HostControl>) -> Result<(), EvalError> {

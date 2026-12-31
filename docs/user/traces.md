@@ -427,8 +427,11 @@ stage and source:
   assertion 2132 also needs this.
 - `evaluation-error` (version 11): the plain claim, with a `place`. It holds
   when every step of the trace is valid and evaluating that place in the last
-  state raises the claimed code at the claimed source. The place `next` is a
-  step of Next from that state. The claim says nothing about which error a
+  state raises the claimed code at the claimed source. The places are `next` (a
+  step of Next from that state), `constraint`, `action-constraint` and
+  `action-property` (on the step into it), and `view` (the
+  `VIEW` of a state that Next generates from it and the constraints admit). A
+  constraint counts only if the ones before it are true. The claim says nothing about which error a
   search meets first, so it needs no replay of the search and has no limit on
   states, variables or values; `VIEW`, `SYMMETRY` and temporal properties take
   no part in it. An error with another code or source invalidates it. An

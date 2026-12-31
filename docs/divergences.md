@@ -1579,7 +1579,12 @@ The claim does not depend on the search's order. TLC's class does, because TLC
 runs the step again before it reports. `Session::invariant_error_class`
 replays that pass over at most 64 states with simple values. Where it proves
 the class, `tlc.verified` is true; elsewhere it is false, in both profiles,
-and the harness refuses the class as above.
+and the harness refuses the class as above. An error of a constraint, an action
+constraint, an action property or a `VIEW` follows the same rule, with the
+plain claim of `dive_trace::ErrorPlace`: that check raises the error in the
+last state, or for a `VIEW` on a state that `Next` generates from it.
+`--compat=tlc` keeps its named refusal where the ordered replay of such an
+error fails.
 
 See [the user explanation](tlc-differences.md#d-061-general-class-at-an-initial-invariant-error).
 

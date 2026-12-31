@@ -1153,7 +1153,7 @@ fn check_file_on_stack(
     {
         result.notes.push("Init partial error witness remains unconfirmed: its observed source/bindings were unavailable, its compound assignment encoding is unsupported, or the controlling budget stopped evidence capture.".into());
     }
-    replay::confirm_next(&mut report, &ir, &model, &armed, !reduced);
+    replay::confirm_error(&mut report, &ir, &model, &armed, !reduced);
     if initial_states != InitialStates::All {
         certify_cold_safety_word(&mut report, &ir, &model, &armed, &|reason| {
             format!("independent cold fair safety replay: {reason}")

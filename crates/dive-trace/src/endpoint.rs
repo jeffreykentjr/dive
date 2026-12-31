@@ -241,17 +241,54 @@ impl TableauSuccessorEndpoint {
 pub enum ErrorPlace {
     /// A step of `Next` from the last state.
     Next,
+    /// A `CONSTRAINT` in the last state.
+    Constraint,
+    /// An `ACTION_CONSTRAINT` on the step into the last state.
+    ActionConstraint,
+    /// An action property on the step into the last state.
+    ActionProperty,
+    /// The `VIEW` of a state that `Next` generates from the last state.
+    View,
 }
 
 impl ErrorPlace {
     const fn name(self) -> &'static str {
         match self {
             Self::Next => "next",
+            Self::Constraint => "constraint",
+            Self::ActionConstraint => "action-constraint",
+            Self::ActionProperty => "action-property",
+            Self::View => "view",
         }
     }
 
+    /// The place, as the subject of a sentence.
+    pub(crate) const fn text(self) -> &'static str {
+        match self {
+            Self::Next => "Next from the last state",
+            Self::Constraint => "the constraints in the last state",
+            Self::ActionConstraint => "the action constraints on the last step",
+            Self::ActionProperty => "the action properties on the last step",
+            Self::View => "the VIEW of the last state's successors",
+        }
+    }
+
+    /// Whether the search evaluates the place while it generates or checks
+    /// the last state, before it expands it.
+    pub(crate) const fn checks_last_state(self) -> bool {
+        !matches!(self, Self::Next | Self::View)
+    }
+
     fn parse(name: &str) -> Option<Self> {
-        [Self::Next].into_iter().find(|place| place.name() == name)
+        [
+            Self::Next,
+            Self::Constraint,
+            Self::ActionConstraint,
+            Self::ActionProperty,
+            Self::View,
+        ]
+        .into_iter()
+        .find(|place| place.name() == name)
     }
 }
 

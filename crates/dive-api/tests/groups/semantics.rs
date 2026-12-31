@@ -30,6 +30,8 @@ mod budget;
 mod callback_enabled;
 #[path = "../candidate_diagnostic_mismatch.rs"]
 mod candidate_diagnostic_mismatch;
+#[path = "../check_error_claim.rs"]
+mod check_error_claim;
 #[path = "../config_name_order.rs"]
 mod config_name_order;
 #[path = "../config_wide_json.rs"]

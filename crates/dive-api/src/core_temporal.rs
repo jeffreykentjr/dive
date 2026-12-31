@@ -1576,10 +1576,8 @@ fn classify_roots(
 }
 
 /// The default profile's report of an error that TLC's temporal work may
-/// precede (D-053): an error of `Next`, or an error on an initial state's
-/// step, is kept with a note, and the check then confirms its word. An error
-/// of a constraint or step property whose class no replay certifies is
-/// refused.
+/// precede (D-053): it is kept, with a note where it is on an initial state's
+/// step, and the check then confirms its word.
 fn note_error_beside_temporal(model: &dive_model::Model, result: &mut CheckResult) {
     use dive_runtime::ErrorSite;
     let next = matches!(
@@ -1592,18 +1590,23 @@ fn note_error_beside_temporal(model: &dive_model::Model, result: &mut CheckResul
     let behind =
         dive_runtime::capture::next_error_behind_initial_tableau_error(model, result).is_some();
     let mut unproved = behind;
-    if next {
-        if let Verdict::EvaluationError { cause, .. } = &result.verdict {
-            unproved |= !model.implied_temporals.is_empty() && !cause.is_eval_exception();
-        }
-    } else if dive_runtime::capture::refuse_unproved_temporal_next_error(model, result) {
-        return;
+    if let Verdict::EvaluationError {
+        site,
+        cause,
+        verified,
+        ..
+    } = &result.verdict
+    {
+        let step = next
+            || *site == ErrorSite::ActionConstraint
+            || (*site == ErrorSite::ImpliedAction && !verified);
+        unproved |= step && !model.implied_temporals.is_empty() && !cause.is_eval_exception();
     }
     if !unproved {
         return;
     }
     // TLC may give this error another class, or report another one.
-    if next && let Verdict::EvaluationError { verified, .. } = &mut result.verdict {
+    if let Verdict::EvaluationError { verified, .. } = &mut result.verdict {
         *verified = false;
     }
     if behind {
@@ -1642,9 +1645,9 @@ fn refuse_next_error_behind_later_tableau(
         Verdict::EvaluationError {
             site: ErrorSite::Constraint | ErrorSite::ActionConstraint | ErrorSite::ImpliedAction,
             cause,
-            verified: true,
+            verified,
             ..
-        } => (Some(cause.tool_text()), true),
+        } if *verified || !model.evaluator.options().is_tlc() => (Some(cause.tool_text()), true),
         Verdict::NotCompletelySpecified { initial: false, .. } => (None, true),
         _ => return,
     };
