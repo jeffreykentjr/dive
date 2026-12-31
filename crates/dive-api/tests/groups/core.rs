@@ -68,6 +68,8 @@ mod core_engine;
 mod core_except_model_key;
 #[path = "../core_except_record_tuple_key.rs"]
 mod core_except_record_tuple_key;
+#[path = "../core_except_recursive_function.rs"]
+mod core_except_recursive_function;
 #[path = "../core_forced_formal.rs"]
 mod core_forced_formal;
 #[path = "../core_framed_choices.rs"]

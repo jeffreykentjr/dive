@@ -3525,6 +3525,7 @@ impl Core {
             env: env.clone(),
             st: st.clone().with_control(control),
             rec_slot,
+            defined: None,
             excepts: Vec::new(),
             materialized: crate::lazy::Materialized::default(),
         });

@@ -68,6 +68,9 @@ pub struct LazyFcn {
     /// The slot that names the function inside its own body (recursive
     /// functions).
     pub(crate) rec_slot: Option<usize>,
+    /// The recursive function as it was defined, when this one is an update
+    /// of it: what the name in the body means.
+    pub(crate) defined: Option<Arc<LazyFcn>>,
     pub(crate) excepts: Vec<Except>,
     /// `fcnRcd`: the computed function, once materialized.
     pub(crate) materialized: Materialized,
@@ -157,17 +160,22 @@ impl LazyFcn {
             env: self.env.clone(),
             st: self.st.clone(),
             rec_slot: self.rec_slot,
+            defined: self
+                .rec_slot
+                .map(|_| self.defined.as_ref().unwrap_or(self).clone()),
             excepts,
             materialized: Materialized::default(),
         })
     }
 
     /// The environment for evaluating the body: the captured one, with the
-    /// recursive name bound to the function itself.
+    /// recursive name bound to the function as it was defined. An `EXCEPT`
+    /// changes entries of the function, not what its definition says.
     pub(crate) fn body_env(self: &Arc<Self>) -> Env {
         let mut env = self.env.clone();
         if let Some(slot) = self.rec_slot {
-            env.bind(slot, Sv::Fcn(self.clone()));
+            let defined = self.defined.as_ref().unwrap_or(self);
+            env.bind(slot, Sv::Fcn(defined.clone()));
         }
         env
     }
@@ -183,6 +191,7 @@ impl LazyFcn {
             env: self.env.clone(),
             st: self.st.diagnostic(),
             rec_slot: self.rec_slot,
+            defined: self.defined.as_ref().map(Self::diagnostic_copy),
             excepts: self.excepts.clone(),
             materialized: self.materialized.clone(),
         })
