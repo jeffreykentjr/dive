@@ -610,6 +610,8 @@ struct RunFacts {
     /// Whether the plan may build an interval or a lazy set
     /// ([`Store::lazy_sets`]).
     lazy_sets: AtomicBool,
+    /// Whether the plan prints ([`Store::prints`]).
+    prints: AtomicBool,
     /// The run's random streams ([`Store::set_draws`]).
     draws: OnceLock<Arc<dyn crate::random::Draws>>,
     /// The run's registers ([`Store::set_registers`]).
@@ -622,6 +624,9 @@ struct RunFacts {
     /// Whether an evaluation depended on them
     /// ([`Store::order_of_permuted_used`]).
     permuted_order: AtomicBool,
+    /// Whether the model has a typed model value, as `A_x`
+    /// ([`Store::has_typed_models`]).
+    typed_models: AtomicBool,
 }
 
 /// The value semantics of a run, fixed for the store's life: the default
@@ -790,6 +795,16 @@ impl Store {
         self.run.permuted_order.load(Ordering::Relaxed)
     }
 
+    pub(crate) fn note_typed_model(&self) {
+        self.run.typed_models.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether the model has a typed model value, whose comparison with a
+    /// value outside its type fails.
+    pub(crate) fn has_typed_models(&self) -> bool {
+        self.run.typed_models.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn note_missing_update(&self) {
         self.run.missing_update.store(true, Ordering::Relaxed);
     }
@@ -815,6 +830,17 @@ impl Store {
     #[must_use]
     pub fn lazy_sets(&self) -> bool {
         self.run.lazy_sets.load(Ordering::Relaxed)
+    }
+
+    /// Records that the plan calls `Print` or `PrintT`. Set while compiling,
+    /// before any search.
+    pub(crate) fn note_prints(&self) {
+        self.run.prints.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether the plan prints.
+    pub(crate) fn prints(&self) -> bool {
+        self.run.prints.load(Ordering::Relaxed)
     }
 
     /// Sets the run's random streams (`RandomElement`). The first call

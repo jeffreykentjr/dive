@@ -9,7 +9,7 @@
 //! always runs with the bindings it was created under.
 
 use crate::Error;
-use crate::eval::{Machine, Open};
+use crate::eval::{Decided, Machine, Open};
 use crate::handle::Handle;
 use crate::plan::{Bind, Code, G, GNode, Node, P, Raw, Unch};
 
@@ -74,8 +74,8 @@ pub(crate) enum Item {
     /// `GNode::StepBox`), from index `from`.
     Unch { g: G, from: u32 },
     /// An `\A` body under one later binding, whose slot values start at
-    /// `vals` in `Machine::cvals`.
-    Under { g: G, vals: u32 },
+    /// `vals` in `Machine::cvals`, and whether a branch has reached it.
+    Under { g: G, vals: u32, reached: bool },
     /// `<<A>>_v`'s `CHANGED v`: `v = v'`, which must be false, and the
     /// `GNode::StepAngle` it comes from.
     Changed(P, G),
@@ -132,6 +132,40 @@ pub trait Sink {
     }
 }
 
+/// Drops what is generated, for a test that is only run for its errors.
+struct Nowhere;
+
+impl Sink for Nowhere {
+    fn emit(&mut self, _: &mut Machine, _: &Code) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+/// Whether generator node `g` sets no variable: guards under connectives,
+/// quantifiers and scopes. Unlike a [`Machine::plain`] node it may continue
+/// more than once.
+fn tests_only(code: &Code, g: G) -> bool {
+    match code.gnodes.get(g as usize) {
+        Some(GNode::Guard(_) | GNode::LabelGuard(..)) => true,
+        Some(GNode::Conj(items) | GNode::LabelArm(items, _)) => {
+            items.iter().all(|&(g, _)| tests_only(code, g))
+        }
+        Some(GNode::Disj(items)) => items.iter().all(|&g| tests_only(code, g)),
+        Some(
+            GNode::Exists { body, .. }
+            | GNode::Forall { body, .. }
+            | GNode::Scope { body, .. }
+            | GNode::Implies { rhs: body, .. },
+        ) => tests_only(code, *body),
+        Some(GNode::If { then, other, .. }) => tests_only(code, *then) && tests_only(code, *other),
+        Some(GNode::Case { arms, other }) => {
+            arms.iter().all(|&(_, g)| tests_only(code, g))
+                && other.is_none_or(|g| tests_only(code, g))
+        }
+        _ => false,
+    }
+}
+
 impl Machine {
     fn push_cont(&mut self, item: Item, next: u32) -> u32 {
         #[allow(
@@ -141,6 +175,17 @@ impl Machine {
         let at = self.conts.len() as u32;
         self.conts.push(ContNode { item, next });
         at
+    }
+
+    /// Notes that a branch evaluates the `\A` body of the item at `at`.
+    fn reach(&mut self, at: u32) {
+        if let Some(ContNode {
+            item: Item::Under { reached, .. },
+            ..
+        }) = self.conts.get_mut(at as usize)
+        {
+            *reached = true;
+        }
     }
 
     /// Continues with `next` in the frame at `base`, at the call depth
@@ -276,17 +321,20 @@ impl Machine {
     /// `ENABLED A` in the current state `s0`, or in the `initial` state being
     /// built in `s1` (TLC's `Tool.enabled`): runs
     /// `A` with a fresh successor buffer and stops at the first successor,
-    /// complete or not. The buffer and the continuation stack of an
-    /// enclosing generation are saved and restored around it. The initial
-    /// state has level 1, though `TLCGet("level")` is 0 around the query.
+    /// complete or not. The stop passes through the loops that chose it; one
+    /// whose elements a permutation can move first tries the others
+    /// ([`Self::chosen`]), as one that fails may come first. The buffer and
+    /// the continuation stack of an enclosing generation are saved and restored
+    /// around it. The initial state has level 1, though `TLCGet("level")` is 0
+    /// around the query.
     ///
     /// # Errors
     /// Evaluation errors and refusals inside `A`.
     pub(crate) fn enabled(&mut self, code: &Code, g: G, initial: bool) -> Result<Handle, Error> {
-        struct First(bool);
+        struct First;
         impl Sink for First {
-            fn emit(&mut self, _: &mut Machine, _: &Code) -> Result<(), Error> {
-                self.0 = true;
+            fn emit(&mut self, m: &mut Machine, _: &Code) -> Result<(), Error> {
+                m.found = true;
                 Err(Error::stop())
             }
         }
@@ -300,10 +348,12 @@ impl Machine {
         if initial {
             self.level = 1;
         }
-        let mut first = First(false);
+        let outer = std::mem::take(&mut self.found);
         self.in_enabled += 1;
-        let r = self.run_action(code, g, &mut first);
+        let r = self.run_action(code, g, &mut First);
         self.in_enabled -= 1;
+        let found = self.take_found(&r);
+        self.found = outer;
         self.level = level;
         if initial {
             std::mem::swap(&mut self.s0, &mut saved);
@@ -311,9 +361,65 @@ impl Machine {
         self.s1 = saved;
         self.assigned = assigned;
         match r {
-            Ok(()) => Ok(Handle::bool(first.0)),
-            Err(e) if first.0 && e.kind() == crate::ErrorKind::Stop => Ok(Handle::TRUE),
+            Err(_) if found => Ok(Handle::TRUE),
             Err(e) => Err(e),
+            Ok(()) => Ok(Handle::FALSE),
+        }
+    }
+
+    /// Whether a loop over the elements of an action goes on after one that
+    /// ended with `r`: not when an `ENABLED` has its successor.
+    fn goes_on(&mut self, r: Result<(), Error>) -> Result<bool, Error> {
+        if self.take_found(&r) {
+            Ok(false)
+        } else {
+            r.map(|()| true)
+        }
+    }
+
+    /// The end of a loop over the elements of an action, which gives an
+    /// `ENABLED` that has its successor (`all` is `false`) its stop back.
+    fn chosen(&mut self, all: Result<bool, Error>) -> Result<(), Error> {
+        if all? {
+            return Ok(());
+        }
+        self.found = true;
+        Err(Error::stop())
+    }
+
+    /// Runs `step`, which binds an element and continues the action, for each
+    /// element of `c`, a cursor over `set`. An element and the continuation's
+    /// transients are freed once it returns: an `Init` over a large set would
+    /// otherwise hold every candidate state until the level ends. Only when no
+    /// thunk was forced to a transient meanwhile, whose slot may hold a value
+    /// built after the mark; the cursor's own state predates the mark.
+    fn each_choice(
+        &mut self,
+        c: &mut crate::heap::Cursor,
+        set: Handle,
+        mut step: impl FnMut(&mut Self, Handle) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let mut decided: Option<Decided> = None;
+        loop {
+            let before = self.heap.mark();
+            let Some(e) = self.work_next(c)? else {
+                return self.chosen(Ok(decided.is_none()));
+            };
+            let forced = self.thunk_mark();
+            if let Some(decided) = &mut decided {
+                self.attempt(decided, |m| step(m, e))?;
+            } else {
+                let r = step(self, e);
+                if !self.goes_on(r)? {
+                    if !self.order_moves(&[set]) {
+                        return self.chosen(Ok(false));
+                    }
+                    decided = Some(self.decided());
+                }
+            }
+            if self.thunks_released(forced) {
+                self.heap.rollback(before);
+            }
         }
     }
 
@@ -360,7 +466,8 @@ impl Machine {
                     self.switch_frame(old.0, old.1);
                     return r;
                 }
-                Item::Under { g, vals } => {
+                Item::Under { g, vals, .. } => {
+                    self.reach(acts);
                     let binds = forall_binds(code, g)?;
                     let slots: Vec<u32> =
                         binds.iter().flat_map(|b| b.slots.iter().copied()).collect();
@@ -684,18 +791,29 @@ impl Machine {
                     let order = contexts.iter().take(1).chain(contexts.iter().skip(1).rev());
                     let kleene = self.kleene();
                     let mut open = Open::default();
+                    let mut decided: Option<Decided> = None;
                     for ctx in order {
                         for (&s, &v) in slots.iter().zip(ctx) {
                             self.set_slot(s, v);
                         }
-                        let held = if kleene {
-                            self.kleene_try(&mut open, |m| m.holds(code, *body, sink))?
-                        } else {
-                            Some(self.holds(code, *body, sink)?)
+                        let mut test = |m: &mut Self| {
+                            if kleene {
+                                m.kleene_try(&mut open, |m| m.holds(code, *body, sink))
+                            } else {
+                                m.holds(code, *body, sink).map(Some)
+                            }
                         };
-                        if held == Some(false) {
-                            return Ok(false);
+                        if let Some(decided) = &mut decided {
+                            self.attempt(decided, test)?;
+                        } else if test(self)? == Some(false) {
+                            if !contexts.iter().any(|ctx| self.order_moves(ctx)) {
+                                return Ok(false);
+                            }
+                            decided = Some(self.decided());
                         }
+                    }
+                    if decided.is_some() {
+                        return Ok(false);
                     }
                     open.error().map_or(Ok(true), Err)
                 })();
@@ -738,7 +856,8 @@ impl Machine {
                         return Ok(());
                     }
                 }
-                Item::Under { g, vals } => {
+                Item::Under { g, vals, .. } => {
+                    self.reach(cur);
                     let (binds, body_p) = match code.gnodes.get(g as usize) {
                         Some(GNode::Forall { binds, body_p, .. }) => (binds, *body_p),
                         _ => return Err(Error::internal("continuation of a non-\\A node")),
@@ -999,20 +1118,20 @@ impl Machine {
                     let path = self.path_mark();
                     let r = self.sampled_units(code, binds).and_then(|units| {
                         self.each_unit_binding(binds, &units, &mut |machine| {
-                            machine.gen_node(code, *body, acts, sink)?;
-                            Ok(true)
+                            let r = machine.gen_node(code, *body, acts, sink);
+                            machine.goes_on(r)
                         })
                     });
                     self.path_reset(path);
-                    r.map(|_| ())
+                    self.chosen(r)
                 } else if self.kleene() && self.plain(code, *body) {
                     self.kleene_exists(code, binds, *body, acts, sink)
                 } else {
-                    self.existential_bindings(code, binds, &mut |machine| {
-                        machine.gen_node(code, *body, acts, sink)?;
-                        Ok(true)
-                    })
-                    .map(|_| ())
+                    let r = self.existential_bindings(code, binds, &mut |machine| {
+                        let r = machine.gen_node(code, *body, acts, sink);
+                        machine.goes_on(r)
+                    });
+                    self.chosen(r)
                 };
                 self.restore(mark, slots.iter().copied());
                 r
@@ -1031,8 +1150,18 @@ impl Machine {
                     if contexts.is_empty() {
                         return self.cont(code, acts, sink);
                     }
+                    // A binding that fails its test ends the branch before
+                    // the later ones. Where the body sets variables, what a
+                    // binding does depends on the earlier ones, so it cannot
+                    // be tried alone.
+                    let moves =
+                        contexts.len() > 1 && contexts.iter().any(|ctx| self.order_moves(ctx));
+                    if moves && !tests_only(code, *body) {
+                        return Err(self.permuted_order("a \\A that sets variables"));
+                    }
                     let cmark = self.conts.len();
                     let vmark = self.cvals.len();
+                    let mut later = Vec::new();
                     let result = (|| {
                         let mut head = acts;
                         for ctx in contexts.iter().skip(1) {
@@ -1043,16 +1172,48 @@ impl Machine {
                             )]
                             let at = self.cvals.len() as u32;
                             self.cvals.extend_from_slice(ctx);
-                            head = self.push_cont(Item::Under { g, vals: at }, head);
+                            head = self.push_cont(
+                                Item::Under {
+                                    g,
+                                    vals: at,
+                                    reached: false,
+                                },
+                                head,
+                            );
+                            if moves {
+                                later.push((head, ctx));
+                            }
                         }
                         for (&s, &v) in slots.iter().zip(&contexts[0]) {
                             self.set_slot(s, v);
                         }
                         self.gen_node(code, *body, head, sink)
                     })();
+                    // A binding that some branch reached has been evaluated.
+                    later.retain(|&(at, _)| {
+                        !matches!(
+                            self.conts.get(at as usize),
+                            Some(ContNode {
+                                item: Item::Under { reached: true, .. },
+                                ..
+                            })
+                        )
+                    });
                     self.conts.truncate(cmark);
                     self.cvals.truncate(vmark);
-                    result
+                    result?;
+                    if !later.is_empty() {
+                        let mut decided = self.decided();
+                        for (_, ctx) in later {
+                            self.attempt(&mut decided, |m| {
+                                for (&s, &v) in slots.iter().zip(ctx) {
+                                    m.set_slot(s, v);
+                                }
+                                m.gen_node(code, *body, NONE, &mut Nowhere)
+                            })?;
+                        }
+                    }
+                    Ok(())
                 })();
                 self.restore(mark, slots.iter().copied());
                 r
@@ -1208,13 +1369,15 @@ impl Machine {
     ) -> Result<(), Error> {
         let mut open = Open::default();
         let mut held = false;
-        self.existential_bindings(code, binds, &mut |machine| {
-            if machine.kleene_try(&mut open, |m| m.holds(code, body, &*sink))? == Some(true) {
-                held = true;
-                machine.cont(code, acts, sink)?;
+        let all = self.existential_bindings(code, binds, &mut |machine| {
+            if machine.kleene_try(&mut open, |m| m.holds(code, body, &*sink))? != Some(true) {
+                return Ok(true);
             }
-            Ok(true)
-        })?;
+            held = true;
+            let r = machine.cont(code, acts, sink);
+            machine.goes_on(r)
+        });
+        self.chosen(all)?;
         match open.error() {
             Some(e) if !held && crate::eq3::is_open(&e) && !crate::eq3::reading_active() => {
                 // No binding holds as dive evaluates. When one holds under
@@ -1226,7 +1389,7 @@ impl Machine {
                         let mut any = false;
                         let mut inner = Open::default();
                         m.existential_bindings(code, binds, &mut |machine| {
-                            any = machine
+                            any |= machine
                                 .kleene_try(&mut inner, |m| m.holds(code, body, &*sink))?
                                 == Some(true);
                             Ok(!any)
@@ -1375,22 +1538,8 @@ impl Machine {
         {
             // A proven `SUBSET F` rewrite streams the subsets of `F`: they
             // are the filter's elements, in its order.
-            if let Some(mut c) = self.subset_cursor(code, *subset)? {
-                loop {
-                    let before = self.heap.mark();
-                    let Some(e) = self.work_next(&mut c)? else {
-                        break;
-                    };
-                    let forced = self.thunk_mark();
-                    self.bind_var(var, e);
-                    let r = self.cont(code, acts, sink);
-                    self.unbind_var(var);
-                    r?;
-                    if self.thunks_released(forced) {
-                        self.heap.rollback(before);
-                    }
-                }
-                return Ok(());
+            if let Some((mut c, base)) = self.subset_cursor(code, *subset)? {
+                return self.each_in(&mut c, base, code, var, acts, sink);
             }
             // Enumerated without normalizing, so that a symbolic domain's
             // candidates are built one at a time.
@@ -1405,29 +1554,17 @@ impl Machine {
             let path = self.path_mark();
             let mut c = self.bound_cursor(dom)?;
             let mark = self.save(bind.slots.iter().copied());
-            let r = (|| {
-                loop {
-                    let before = self.heap.mark();
-                    let Some(e) = self.work_next(&mut c)? else {
-                        break;
-                    };
-                    let forced = self.thunk_mark();
-                    self.bind_one(bind, e)?;
-                    if self.eval_bool(code, *pred)? {
-                        self.bind_var(var, e);
-                        let r = self.cont(code, acts, sink);
-                        self.unbind_var(var);
-                        r?;
-                    }
-                    // A rejected candidate is freed (as in
-                    // `Machine::filter`), and so is an accepted one once its
-                    // continuation has emitted its states.
-                    if self.thunks_released(forced) {
-                        self.heap.rollback(before);
-                    }
+            // A rejected candidate is freed too, as in `Machine::filter`.
+            let r = self.each_choice(&mut c, dom, |m, e| {
+                m.bind_one(bind, e)?;
+                if !m.eval_bool(code, *pred)? {
+                    return Ok(());
                 }
-                Ok(())
-            })();
+                m.bind_var(var, e);
+                let r = m.cont(code, acts, sink);
+                m.unbind_var(var);
+                r
+            });
             self.restore(mark, bind.slots.iter().copied());
             self.path_reset(path);
             return r;
@@ -1465,7 +1602,7 @@ impl Machine {
         {
             self.restrict_function_choices(code, var, acts, &mut c)?;
         }
-        self.each_in(&mut c, code, var, acts, sink)
+        self.each_in(&mut c, s, code, var, acts, sink)
     }
 
     /// `x' \in S` over an infinite `S`: one drawn member under a sampler,
@@ -1499,45 +1636,33 @@ impl Machine {
         acts: u32,
         sink: &mut dyn Sink,
     ) -> Result<(), Error> {
-        let mut c = match self.written(s) {
+        let (mut c, set) = match self.written(s) {
             Some(elems) => {
                 let set = self.heap.set_sorted(&elems);
-                self.heap.cursor(set)?
+                (self.heap.cursor(set)?, set)
             }
-            None => self.work_cursor(s)?,
+            None => (self.work_cursor(s)?, s),
         };
-        self.each_in(&mut c, code, var, acts, sink)
+        self.each_in(&mut c, set, code, var, acts, sink)
     }
 
-    /// Binds `var` to each element of `c` in turn and runs the
-    /// continuation. An element and the continuation's transients are freed
-    /// once it returns: an `Init` over a large set would
-    /// otherwise hold every candidate state until the level ends. Only when
-    /// no thunk was forced to a transient meanwhile, whose slot may hold a
-    /// value built after the mark; the
-    /// cursor's own state predates the mark.
+    /// Binds `var` to each element of `c`, a cursor over `set`, in turn and
+    /// runs the continuation.
     fn each_in(
         &mut self,
         c: &mut crate::heap::Cursor,
+        set: Handle,
         code: &Code,
         var: u16,
         acts: u32,
         sink: &mut dyn Sink,
     ) -> Result<(), Error> {
-        loop {
-            let before = self.heap.mark();
-            let Some(e) = self.work_next(c)? else {
-                return Ok(());
-            };
-            let forced = self.thunk_mark();
-            self.bind_var(var, e);
-            let r = self.cont(code, acts, sink);
-            self.unbind_var(var);
-            r?;
-            if self.thunks_released(forced) {
-                self.heap.rollback(before);
-            }
-        }
+        self.each_choice(c, set, |m, e| {
+            m.bind_var(var, e);
+            let r = m.cont(code, acts, sink);
+            m.unbind_var(var);
+            r
+        })
     }
 
     /// `x' \in S` over a set whose TLC `elements()` may repeat elements
@@ -1585,7 +1710,7 @@ impl Machine {
             Err(error) => return Err(error),
         }
         let mut c = self.work_cursor(s)?;
-        self.each_in(&mut c, code, var, acts, sink)
+        self.each_in(&mut c, s, code, var, acts, sink)
     }
 
     fn finite_elems(&mut self, h: Handle) -> Result<Vec<Handle>, Error> {

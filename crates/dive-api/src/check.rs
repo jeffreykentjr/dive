@@ -947,7 +947,7 @@ fn check_file_on_stack(
             let (fallback, fallback_run) = core(&concrete, &capped);
             if decided(&fallback) || internal_error(&fallback) {
                 (result, run) = (fallback, fallback_run);
-                report.view_liveness = Some(reason);
+                report.view_liveness = Some(view_reason(reason, &result));
             } else if let crate::core_engine::CoreOutcome::Checked(refused) = &mut result
                 && let Verdict::Unsupported { feature } = &mut refused.verdict
             {
@@ -1330,6 +1330,24 @@ fn uncertified_view(
         .strip_prefix(crate::core_temporal::VIEW_UNCERTIFIED)
         .and_then(|reason| reason.strip_suffix(" (core)"))
         .map(str::to_owned)
+}
+
+/// The `reason` of [`uncertified_view`] for the report of `outcome`, the check
+/// without the `VIEW`. One that did not apply the model's `SYMMETRY` does not
+/// say that the reduction stood in the way.
+fn view_reason(reason: String, outcome: &crate::core_engine::CoreOutcome) -> String {
+    match outcome {
+        crate::core_engine::CoreOutcome::Checked(result)
+            if reason == crate::core_engine::VIEW_WITH_SYMMETRY
+                && result
+                    .symmetry_use
+                    .as_ref()
+                    .is_some_and(|used| used.unreduced.is_some()) =>
+        {
+            "the VIEW certificate is not tried for a model that declares SYMMETRY".to_owned()
+        }
+        _ => reason,
+    }
 }
 
 /// Whether a core run reached a verdict, not a refusal, a stop or an error.

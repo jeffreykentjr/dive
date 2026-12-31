@@ -22,7 +22,7 @@
 use std::rc::Rc;
 
 use super::lazy::Built;
-use super::{Machine, Open, Unit};
+use super::{Decided, Machine, Open, Unit};
 use crate::Error;
 use crate::compare::{self, Shape};
 use crate::handle::Handle;
@@ -51,6 +51,8 @@ pub(crate) enum Visit {
     Keep,
     /// No more elements.
     Stop,
+    /// As [`Visit::Stop`], by a visitor that cannot fail on another element.
+    Settled,
 }
 
 /// What a visit of a set's elements must guarantee.
@@ -76,6 +78,8 @@ struct Rest {
     answered: bool,
     seen: usize,
     most: usize,
+    /// How many more elements the evaluations of those may try, once one has.
+    left: Option<usize>,
 }
 
 impl Rest {
@@ -84,6 +88,7 @@ impl Rest {
             answered: false,
             seen: 0,
             most,
+            left: None,
         }
     }
 
@@ -91,12 +96,19 @@ impl Rest {
     fn element(&mut self, m: &mut Machine, e: Handle, visit: Visitor<'_>) -> Result<Visit, Error> {
         self.seen += 1;
         let next = if self.answered {
+            if m.among_permuted {
+                let mut decided = m.decided();
+                decided.left = self.left.unwrap_or(decided.left);
+                m.attempt(&mut decided, |m| visit(m, e))?;
+                self.left = Some(decided.left);
+            }
             Visit::Next
         } else {
             visit(m, e)?
         };
-        // The answer may be the element.
-        let next = if next == Visit::Stop {
+        // The answer may be the element. The elements left may still fail the
+        // predicate of a filter.
+        let next = if matches!(next, Visit::Stop | Visit::Settled) {
             self.answered = true;
             Visit::Keep
         } else {
@@ -122,7 +134,7 @@ enum Tested {
 /// The visitor of a set whose question is answered already.
 #[allow(clippy::unnecessary_wraps, reason = "a `Visitor`")]
 fn answered(_: &mut Machine, _: Handle) -> Result<Visit, Error> {
-    Ok(Visit::Stop)
+    Ok(Visit::Settled)
 }
 
 /// The elements of one bound group, or its domain's expression when the
@@ -262,9 +274,9 @@ impl Machine {
                 .map_err(super::speculative),
             Some(Node::Memo { body, .. }) => self.each_element_at(code, *body, need, depth, visit),
             Some(Node::Filter { bind, pred, subset }) => {
-                if let Some(cursor) = self.subset_cursor(code, *subset)? {
+                if let Some((cursor, base)) = self.subset_cursor(code, *subset)? {
                     let limit = "enumerating a set of more than 2^31 - 1 elements";
-                    return self.each_of(cursor, u64::MAX, limit, visit);
+                    return self.each_of(cursor, base, u64::MAX, limit, visit);
                 }
                 if let Some(set) = self.kept(code, p)? {
                     return self.each_member(set, need, visit);
@@ -334,7 +346,7 @@ impl Machine {
             &mut rest,
             &mut |m, e| {
                 if out.len() == most {
-                    return Ok(Visit::Stop);
+                    return Ok(Visit::Settled);
                 }
                 m.heap.keep(&room, &mut out, e)?;
                 Ok(Visit::Keep)
@@ -368,30 +380,62 @@ impl Machine {
         } else {
             self.work_cursor(set)?
         };
-        self.each_of(cursor, left, limit, visit)
+        self.each_of(cursor, set, left, limit, visit)
     }
 
-    /// Visits what `cursor` lists, at most `left` elements.
+    /// Visits what `cursor` lists, at most `left` elements. `set` holds the
+    /// values that they hold.
     fn each_of(
         &mut self,
+        cursor: Cursor,
+        set: Handle,
+        left: u64,
+        limit: &str,
+        visit: Visitor<'_>,
+    ) -> Result<bool, Error> {
+        let outer = std::mem::replace(&mut self.among_permuted, false);
+        let moves = self.order_moves(&[set]);
+        let result = self.each_listed(cursor, moves, left, limit, visit);
+        self.among_permuted = outer;
+        result
+    }
+
+    /// [`Self::each_of`]. Where the order of the elements `moves`, the visitor
+    /// also gets those after the one it stopped at ([`Self::attempt`]). There
+    /// may be more than can be tried in each state; past the number that is
+    /// listed at once, the reduction is refused instead.
+    fn each_listed(
+        &mut self,
         mut cursor: Cursor,
+        moves: bool,
         mut left: u64,
         limit: &str,
         visit: Visitor<'_>,
     ) -> Result<bool, Error> {
+        let mut decided: Option<Decided> = None;
         loop {
             let before = self.heap.mark();
             let forced = self.thunk_mark();
             let Some(e) = self.work_next(&mut cursor)? else {
-                return Ok(true);
+                return Ok(decided.is_none());
             };
-            if left == 0 {
+            if decided.is_none() && left == 0 {
                 return Err(Error::too_large(limit));
             }
-            left -= 1;
+            left = left.saturating_sub(1);
             self.charge(1)?;
+            // An evaluation in the visitor visits sets of its own.
+            self.among_permuted = moves;
+            if let Some(decided) = &mut decided {
+                self.attempt(decided, |m| visit(m, e))?;
+                if self.thunks_released(forced) {
+                    self.heap.rollback(before);
+                }
+                continue;
+            }
             match visit(self, e)? {
-                Visit::Stop => return Ok(false),
+                Visit::Stop if moves => decided = Some(self.decided()),
+                Visit::Stop | Visit::Settled => return Ok(false),
                 Visit::Keep => {}
                 Visit::Next => {
                     if self.thunks_released(forced) {
@@ -478,7 +522,10 @@ impl Machine {
             }
             return Ok(true);
         }
-        Ok(self.each_unit(code, binds, &units, visit)? != Visit::Stop)
+        Ok(!matches!(
+            self.each_unit(code, binds, &units, visit)?,
+            Visit::Stop | Visit::Settled
+        ))
     }
 
     fn each_unit(
@@ -503,8 +550,11 @@ impl Machine {
         };
         match source {
             Source::Listed(elems) => {
-                for &e in elems {
+                for (i, &e) in elems.iter().enumerate() {
                     if one(self, e)? == Visit::Stop {
+                        if self.order_moves(elems) {
+                            self.try_rest(&elems[i + 1..], one)?;
+                        }
                         return Ok(Visit::Stop);
                     }
                 }
@@ -568,7 +618,7 @@ impl Machine {
                 },
                 &mut |m, e| {
                     if found == elems.len() || !m.member(e, other)? {
-                        return Ok(Visit::Stop);
+                        return Ok(Visit::Settled);
                     }
                     found += 1;
                     Ok(Visit::Next)
@@ -864,8 +914,14 @@ impl Machine {
             if compare::class(&self.heap, x) != compare::Class::Set || !self.heap.is_finite(x) {
                 return Err(refused);
             }
-            for e in self.work_elements(x)? {
+            let elems = self.work_elements(x)?;
+            for (i, &e) in elems.iter().enumerate() {
                 if !self.member_large(code, e, *base, refused.clone())? {
+                    if self.order_moves(&elems) {
+                        self.try_rest(&elems[i + 1..], |m, e| {
+                            m.member_large(code, e, *base, refused.clone())
+                        })?;
+                    }
                     return Ok(false);
                 }
             }
@@ -1034,8 +1090,11 @@ impl Machine {
                 if !ordered {
                     return Err(crate::mixed::no_order_large());
                 }
+                // Refused unless it is first under every permutation, and
+                // then no other element can come before it.
+                m.settled_large_choice(e)?;
                 found = Some(e);
-                return Ok(Visit::Stop);
+                return Ok(Visit::Settled);
             }
             Ok(Visit::Next)
         })?;

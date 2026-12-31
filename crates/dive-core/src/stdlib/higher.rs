@@ -348,7 +348,7 @@ fn fold_bag(
         ));
     }
     let mut acc = base;
-    for (d, x) in keys.into_iter().zip(vals) {
+    for (&d, x) in keys.iter().zip(vals) {
         if !bags::positive(m, x) {
             return Err(exc(
                 2176,
@@ -362,6 +362,8 @@ fn fold_bag(
             acc = f.apply(m, &[acc, d])?;
         }
     }
+    let moves = m.values_move(b);
+    try_steps(m, (base, acc), moves, &keys, |m, d| f.apply(m, &[base, d]))?;
     Ok(acc)
 }
 
@@ -377,6 +379,23 @@ fn quantify(m: &mut Machine, op: StdOp, s: Handle, test: OpFn<'_>) -> Result<Han
         }
     }
     int(n)
+}
+
+/// Tries the steps that a fold with `/\` or `\/` skipped once its result left
+/// `base`, where a permutation `moves` the order of the steps. The binder lets
+/// a reduction pass only folds whose steps commute, and of those only these two
+/// can skip an operand, which does not read the result so far.
+fn try_steps(
+    m: &mut Machine,
+    (base, acc): (Handle, Handle),
+    moves: bool,
+    items: &[Handle],
+    step: impl Fn(&mut Machine, Handle) -> Result<Handle, Error>,
+) -> Result<(), Error> {
+    if !moves || base == acc || base.tag() != crate::handle::Tag::Bool {
+        return Ok(());
+    }
+    m.try_rest(items, step)
 }
 
 /// `FoldSet(op, base, S)`: `op(x, acc)` for each `x` of `S`, in `S`'s
@@ -396,9 +415,11 @@ fn fold_set(
         ));
     };
     let mut acc = base;
-    for x in elems {
+    for &x in &elems {
         acc = f.apply(m, &[x, acc])?;
     }
+    let moves = m.order_moves(&elems);
+    try_steps(m, (base, acc), moves, &elems, |m, x| f.apply(m, &[x, base]))?;
     Ok(acc)
 }
 
@@ -421,10 +442,15 @@ fn fold_function_on_set(m: &mut Machine, op: StdOp, args: &[Ho<'_>]) -> Result<H
         return Err(arg_error("fourth", "FoldFunctionOnSet", "set"));
     };
     let mut acc = base;
-    for x in elems {
+    for &x in &elems {
         let y = m.apply(fun, x)?;
         acc = f.apply(m, &[y, acc])?;
     }
+    let moves = m.order_moves(&elems);
+    try_steps(m, (base, acc), moves, &elems, |m, x| {
+        let y = m.apply(fun, x)?;
+        f.apply(m, &[y, base])
+    })?;
     Ok(acc)
 }
 
@@ -441,9 +467,11 @@ fn fold_function(
         return Err(arg_error("third", "FoldFunction", "function"));
     };
     let mut acc = base;
-    for y in vals {
+    for &y in &vals {
         acc = f.apply(m, &[y, acc])?;
     }
+    let moves = m.values_move(fun);
+    try_steps(m, (base, acc), moves, &vals, |m, y| f.apply(m, &[y, base]))?;
     Ok(acc)
 }
 

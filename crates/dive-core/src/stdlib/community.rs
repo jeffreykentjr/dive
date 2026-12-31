@@ -11,7 +11,7 @@ use dive_ir::StdOp;
 
 use super::{arg, arg_error, enumerable, exc, refuse};
 use crate::compare;
-use crate::eval::Machine;
+use crate::eval::{Decided, Machine};
 use crate::node::Kind;
 use crate::{Error, Handle};
 
@@ -340,7 +340,30 @@ fn longest_common_prefix(m: &mut Machine, op: StdOp, s: Handle) -> Result<Handle
             break;
         }
     }
+    if m.order_moves(&elems) {
+        // Which comparisons take place depends on which element is first.
+        let mut decided = m.decided();
+        for (i, &x) in elems.iter().enumerate() {
+            for &y in &elems[i + 1..] {
+                m.attempt(&mut decided, |m| compared(m, op, x, y))?;
+            }
+        }
+    }
     Ok(m.heap.tuple(&prefix[..upper]))
+}
+
+/// Compares the sequences `x` and `y` up to the first place they differ.
+fn compared(m: &mut Machine, op: StdOp, x: Handle, y: Handle) -> Result<(), Error> {
+    let (Some(x), Some(y)) = (tuple(m, op, x)?, tuple(m, op, y)?) else {
+        return Err(one_arg_error("LongestCommonPrefix", "sequence"));
+    };
+    for (&x, &y) in x.iter().zip(&y) {
+        m.charge(1)?;
+        if !compare::equals(&m.heap, x, y)? {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// `ReplaceFirstSubSeq(r, s, t)` and `ReplaceAllSubSeqs(r, s, t)` on
@@ -632,10 +655,19 @@ fn is_injective(m: &mut Machine, op: StdOp, f: Handle) -> Result<Handle, Error> 
     // whatever else is open.
     let tla = !m.heap.store().semantics().tlc_comparisons;
     let mut open = crate::eval::Open::default();
+    let mut equal: Option<Decided> = None;
     for (i, &x) in values.iter().enumerate() {
         for &y in &values[i + 1..] {
+            if let Some(decided) = &mut equal {
+                m.attempt(decided, |m| match compare::equals(&m.heap, x, y) {
+                    Err(e) if tla && crate::eq3::is_open(&e) => Ok(true),
+                    answer => answer,
+                })?;
+                continue;
+            }
             match compare::equals(&m.heap, x, y) {
-                Ok(true) => return Ok(Handle::FALSE),
+                Ok(true) if !m.values_move(f) => return Ok(Handle::FALSE),
+                Ok(true) => equal = Some(m.decided()),
                 Ok(false) => {}
                 Err(e) if tla && crate::eq3::is_open(&e) => open.note(e),
                 Err(_) => {
@@ -646,6 +678,9 @@ fn is_injective(m: &mut Machine, op: StdOp, f: Handle) -> Result<Handle, Error> 
                 }
             }
         }
+    }
+    if equal.is_some() {
+        return Ok(Handle::FALSE);
     }
     open.error().map_or(Ok(Handle::TRUE), Err)
 }

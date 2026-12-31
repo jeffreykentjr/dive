@@ -405,6 +405,45 @@ impl<'h> Kernel<'h> {
         self.heap.work_poll()
     }
 
+    /// Whether a comparison that is decided must look at the pairs it skips:
+    /// `order`, whose order they follow, may be moved by the run's reduction,
+    /// and a typed model value among them may fail.
+    fn looks_behind(&self, order: impl IntoIterator<Item = Handle>) -> bool {
+        let store = self.heap.store();
+        !self.typed_atoms
+            && store.permuted().is_some()
+            && store.has_typed_models()
+            && order
+                .into_iter()
+                .any(|h| crate::eval::holds_permuted(self.heap, h))
+    }
+
+    /// Compares each of `rest`, the skipped pairs or a value with the skipped
+    /// elements, in a query of its own.
+    fn try_rest<T>(
+        &self,
+        rest: impl IntoIterator<Item = T>,
+        mut compare: impl FnMut(&mut Self, T) -> Result<Form, Error>,
+    ) -> Result<(), Error> {
+        for (tried, pair) in rest.into_iter().enumerate() {
+            self.heap.work_poll()?;
+            if tried == self.heap.set_limit.streamed {
+                return Err(crate::eval::refusal(
+                    self.heap,
+                    crate::eval::TOO_MANY_BEHIND,
+                ));
+            }
+            match compare(&mut Kernel::new(self.heap), pair) {
+                Err(e) if crate::eval::ends_anyway(&e) => return Err(e),
+                Err(e) if is_typed(&e) => {
+                    return Err(crate::eval::refusal(self.heap, crate::eval::FAILS_BEHIND));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     /// The index of the atom `a = b`, added if new.
     fn atom(&mut self, a: Handle, b: Handle) -> Form {
         let heap = self.heap;
@@ -575,7 +614,7 @@ impl<'h> Kernel<'h> {
             .is_compound()
             .then(|| heap.view(x))
             .filter(|view| view.kind == Kind::IntFcn && view.lo == 1 && !view.is_lazy());
-        for &e in elems {
+        for (i, &e) in elems.iter().enumerate() {
             heap.work_poll()?;
             if e.is_compound()
                 && tuple.as_ref().is_some_and(|query| {
@@ -590,7 +629,12 @@ impl<'h> Kernel<'h> {
                 continue;
             }
             match self.eq(x, e)? {
-                Form::T => return Ok(Form::T),
+                Form::T => {
+                    if self.looks_behind(elems.iter().copied()) {
+                        self.try_rest(&elems[i + 1..], |kernel, &e| kernel.eq(x, e))?;
+                    }
+                    return Ok(Form::T);
+                }
                 Form::F => {}
                 open => parts.push(open),
             }
@@ -621,7 +665,7 @@ impl<'h> Kernel<'h> {
         let (ordered_a, ordered_b) = (!ua || ordered(&xs), !ub || ordered(&ys));
         let mut parts = Vec::new();
         for ((from, into), sorted) in [((&xs, &ys), ordered_b), ((&ys, &xs), ordered_a)] {
-            for &x in from {
+            for (i, &x) in from.iter().enumerate() {
                 self.heap.work_poll()?;
                 let found = if sorted {
                     into.binary_search_by(|&e| self.heap.cmp(e, x)).is_ok()
@@ -633,12 +677,23 @@ impl<'h> Kernel<'h> {
                 }
                 let f = self.member(x, into)?;
                 if f == Form::F {
+                    if self.looks_behind(from.iter().copied()) {
+                        self.try_rest(&from[i + 1..], |kernel, &x| kernel.among(x, into))?;
+                    }
                     return Ok(Form::F);
                 }
                 parts.push(f);
             }
         }
         Ok(Form::and(parts))
+    }
+
+    /// [`Self::member`], after the search for `x` itself.
+    fn among(&mut self, x: Handle, elems: &[Handle]) -> Result<Form, Error> {
+        if elems.iter().any(|&e| self.heap.eq(e, x)) {
+            return Ok(Form::T);
+        }
+        self.member(x, elems)
     }
 
     /// Whether `s` is a set literal left unbuilt (ADR 0172 rule 1).
@@ -739,7 +794,7 @@ impl<'h> Kernel<'h> {
             if a.data.len() != b.data.len() || (!a.data.is_empty() && a.lo != b.lo) {
                 return Ok(Form::F);
             }
-            return self.pointwise(a.data.iter().copied().zip(b.data.iter().copied()));
+            return self.pointwise(a.data.iter().copied().zip(b.data.iter().copied()), &[]);
         }
         let (fa, fb) = (Self::entries(&a), Self::entries(&b));
         if fa.len() != fb.len() {
@@ -747,7 +802,8 @@ impl<'h> Kernel<'h> {
         }
         let same_keys = fa.iter().zip(&fb).all(|(&(x, _), &(y, _))| heap.eq(x, y));
         if same_keys {
-            return self.pointwise(fa.iter().zip(&fb).map(|(&(_, x), &(_, y))| (x, y)));
+            let values = fa.iter().zip(&fb).map(|(&(_, x), &(_, y))| (x, y));
+            return self.pointwise(values, a.keys());
         }
         // Keys that may be equal: the domains' equality, then agreement at
         // every pair of keys that may be one point.
@@ -783,6 +839,15 @@ impl<'h> Kernel<'h> {
                 let v = self.eq(x, y)?;
                 let f = Form::or(vec![k.not(), v]);
                 if f == Form::F {
+                    if self.looks_behind(fa.iter().chain(&fb).map(|&(key, _)| key)) {
+                        let rest = keys.iter().zip(&fa).flat_map(|(row, &(_, x))| {
+                            row.iter()
+                                .zip(&fb)
+                                .filter(|(k, _)| **k != Form::F)
+                                .map(move |(_, &(_, y))| (x, y))
+                        });
+                        self.try_rest(rest, |kernel, (x, y)| kernel.eq(x, y))?;
+                    }
                     return Ok(Form::F);
                 }
                 parts.push(f);
@@ -791,12 +856,22 @@ impl<'h> Kernel<'h> {
         Ok(Form::and(parts))
     }
 
-    /// Compares values at matching domain points in domain order.
-    fn pointwise(&mut self, values: impl Iterator<Item = (Handle, Handle)>) -> Result<Form, Error> {
+    /// Compares values at matching domain points in domain order, the order of
+    /// `keys` where a permutation can move them.
+    fn pointwise(
+        &mut self,
+        mut values: impl Iterator<Item = (Handle, Handle)>,
+        keys: &[Handle],
+    ) -> Result<Form, Error> {
         let mut parts = Vec::new();
-        for (left, right) in values {
+        while let Some((left, right)) = values.next() {
             match self.eq(left, right)? {
-                Form::F => return Ok(Form::F),
+                Form::F => {
+                    if self.looks_behind(keys.iter().copied()) {
+                        self.try_rest(values, |kernel, (left, right)| kernel.eq(left, right))?;
+                    }
+                    return Ok(Form::F);
+                }
                 Form::T => {}
                 open => parts.push(open),
             }
@@ -1302,6 +1377,21 @@ thread_local! {
 /// Whether a judgment is being evaluated under an assumed reading.
 pub(crate) fn reading_active() -> bool {
     READING.with(|r| r.borrow().is_some())
+}
+
+/// How far the current run's reading has gone: its decisions and what it
+/// assumed, and whether it is known to be consistent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ReadingMark(Option<(usize, usize, bool, bool)>);
+
+/// Where the current run's reading stands. An evaluation that leaves the mark
+/// as it was has not changed the reading.
+pub(crate) fn reading_mark() -> ReadingMark {
+    ReadingMark(READING.with(|r| {
+        r.borrow()
+            .as_ref()
+            .map(|st| (st.decisions.len(), st.assumed.len(), st.unknown, st.dead))
+    }))
 }
 
 /// Starts a run under the reading that `prefix` begins.
