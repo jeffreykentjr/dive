@@ -1798,10 +1798,15 @@ it does not decide past it.
   and decides only when every run gives the same value
   under the reading, or every run stops in one error class, which is then
   its result; operators with effects refuse; function application and
-  `EXCEPT` look keys up by class. Under a reading that keeps values of
-  different kinds apart, such as `1` and `"a"` under `"a" # 1`, the trace
-  validator builds `AntiFunction`'s result and a graph's node set in dive's
-  canonical order, which TLC's comparison cannot sort.
+  `EXCEPT` look keys up by class.
+- *Results.* A set or function that a library operator builds from values of
+  different kinds, such as `SetToBag({<<1, 2>>, <<"a", 3>>})` or the sets of
+  `ConnectedComponents`, is stored in dive's canonical order once its elements
+  or arguments are certainly different, in the check and in trace validation
+  alike. The order does not show in the result. TLC's comparison cannot sort
+  them, and it stops. The same holds for such a value in a state and in a trace
+  that is read. A liveness property of a model with such a state is refused, and
+  so are `@@` and `AntiFunction` where their result has such arguments.
 - *Order.* `CHOOSE`, `SetToSeq`, `FoldSet`, `FoldFunctionOnSet`,
   `FoldFunction`, `FoldSeq`, `FoldBag`, `AntiFunction` and `ToString` stop with an
   evaluation error, and `ToJson` is refused, where sorting the set or the

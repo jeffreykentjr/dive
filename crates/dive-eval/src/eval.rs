@@ -600,7 +600,7 @@ impl Core {
     /// The function with these pairs. TLC cannot order keys of different kinds;
     /// under TLA+ comparisons keys that are certainly distinct need no such
     /// order, as in Core.
-    fn fcn_of(&self, pairs: Vec<(Value, Value)>) -> Result<Value> {
+    pub(crate) fn fcn_of(&self, pairs: Vec<(Value, Value)>) -> Result<Value> {
         if self.opts.comparisons == Comparisons::Tla {
             let keys: Vec<Value> = pairs.iter().map(|(k, _)| k.clone()).collect();
             if !Value::elements_comparable(&keys) && self.keys_differ(&keys)? {
@@ -4170,7 +4170,7 @@ impl Core {
                 let mut found = None;
                 for i in 0..f.len() {
                     if let Some((domain, _)) = f.entry_cow(i)
-                        && tlc::equals(&domain, first, self.ctx)?
+                        && self.equals(&domain, first)?
                     {
                         found = Some(i);
                         break;
@@ -4203,7 +4203,7 @@ impl Core {
                         )
                     })
                     .collect();
-                Ok(Value::fcn(pairs, self.ctx)?)
+                self.fcn_of(pairs)
             }
         }
     }

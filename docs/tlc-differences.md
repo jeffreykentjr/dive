@@ -1820,7 +1820,9 @@ dive's avoids the comparison, as for `{[a |-> 1, b |-> 2], [a |-> "x", b |-> 1]}
 with `b` first, dive refuses the set by name, and TLC may give a result. A
 `CHOOSE` that one element satisfies still
 gives that element, where TLC stops. `Cardinality`, `\in`, `\E` and `\A` do not
-read the order.
+read the order. An operator that builds a bag or a set of components from
+such values, as `SetToBag` or `ConnectedComponents`, gives its result, where
+TLC stops.
 
 The same rule gives `Append("", 1) = <<1>>`, `DOMAIN "" = {}` and
 `<<>> \in STRING`. Concatenating a tuple and a string in either order works
