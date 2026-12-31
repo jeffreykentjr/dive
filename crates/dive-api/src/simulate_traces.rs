@@ -280,7 +280,8 @@ pub(crate) fn deciding_ending(outcome: &Outcome, trace: &dive_sim::Trace) -> Cla
 
 /// Independently validates `source`'s trace, whose document is `header`:
 /// a sample or a finite violation (`sample`) as simulation found it, a prefix
-/// whose next step has an evaluation error with that error, or another
+/// whose next step has an evaluation error with that error, a word that claims
+/// an error in its last state with that claim, or another
 /// diagnostic error prefix as an ordinary finite word. A lasso or stuttering
 /// word is checked whole on a fresh session: every step including the
 /// closing one, fairness, and the complete false-property set.
@@ -303,6 +304,15 @@ pub(crate) fn validate(
         return Ok(source
             .document(header)
             .map(|document| model.validate(&document)));
+    }
+    if matches!(
+        header.ending,
+        Some(Ending::InvariantError { .. } | Ending::EvaluationError { .. })
+    ) {
+        return match source.document(header) {
+            Ok(document) => model.validate_error_claim(&document, control).map(Ok),
+            Err(feature) => Ok(Err(feature)),
+        };
     }
     if source.step_error() {
         model

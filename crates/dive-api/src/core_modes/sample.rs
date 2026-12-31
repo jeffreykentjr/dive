@@ -807,7 +807,7 @@ fn enumerate_init(
             report.outcome = if limited {
                 Outcome::Limit("simulation initial-state bound".into())
             } else {
-                classify_init(&error)
+                classify_enumerated_init(&error)
             };
             return None;
         }
@@ -844,6 +844,9 @@ fn enumerate_init(
                 return None;
             }
             report.outcome = outcome;
+            if let Outcome::Evaluation { trace, .. } = &mut report.outcome {
+                *trace = Some(report.traces.len());
+            }
             match values(machine, model, &state) {
                 // Init is checked before any trace, so its violation is the
                 // first trace of the run.
@@ -866,7 +869,7 @@ fn enumerate_init(
             Ok(true) => eligible.push((state, action)),
             Ok(false) => {}
             Err(error) => {
-                report.outcome = classify_init(&error);
+                report.outcome = classify_enumerated_init(&error);
                 return None;
             }
         }
@@ -1127,8 +1130,14 @@ impl Commit {
                     }
                     return self.end(Outcome::Limit("simulation retained-state bound".into()));
                 }
-                if let Outcome::Violation { trace, .. } = &mut outcome {
-                    *trace = self.rows.len();
+                match &mut outcome {
+                    Outcome::Violation { trace, .. } => *trace = self.rows.len(),
+                    Outcome::Evaluation {
+                        place: dive_sim::Place::Check { .. },
+                        trace,
+                        ..
+                    } if length > 0 => *trace = Some(self.rows.len()),
+                    _ => {}
                 }
                 // An error before the trace had a state (constructive Init)
                 // leaves nothing to keep.
@@ -1167,6 +1176,22 @@ fn classify_step(error: &Error, wrapper: Option<u32>) -> Outcome {
 
 fn classify_init(error: &Error) -> Outcome {
     classify_step(error, Some(1000))
+}
+
+/// [`classify_init`] of an error met while all of Init was enumerated without
+/// a draw: enumerating it again can confirm one that has no TLC class.
+fn classify_enumerated_init(error: &Error) -> Outcome {
+    if error.kind() == ErrorKind::Eval && error.tlc().is_none() && !not_enumerable(error) {
+        Outcome::Evaluation {
+            place: dive_sim::Place::Init,
+            code: 1000,
+            message: error.to_string(),
+            classed: false,
+            trace: None,
+        }
+    } else {
+        classify_init(error)
+    }
 }
 
 /// Samples trace `id`. Reads only the shared plan, the initial states and

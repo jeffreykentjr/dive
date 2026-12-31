@@ -93,7 +93,10 @@ fn error_limit_and_unsupported_cleanup_release_ownership_for_the_next_call() {
             for _ in 0..2 {
                 let report = simulate(&base, &options(RandomMode::Tlc, true, 0));
                 match expected {
-                    "error" => assert!(matches!(report.outcome, Outcome::Error { .. })),
+                    "error" => assert!(matches!(
+                        report.outcome,
+                        Outcome::Error { .. } | Outcome::Evaluation { .. }
+                    )),
                     "sampled" => assert!(matches!(report.outcome, Outcome::Sampled)),
                     _ => assert!(matches!(report.outcome, Outcome::Limit(_))),
                 }

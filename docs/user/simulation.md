@@ -122,6 +122,15 @@ cannot confirm the error, or when the step drew random values. When a step
 violates an invariant or a step property and a constraint has no value there,
 the violation is reported.
 
+An error in an invariant, or in an `[]P` or `[][A]_v` part of a `PROPERTY`,
+ends the run with the same exit code. The message names the check and the
+state, as in `invariant Inv has no value in state 3: expected an integer`. The
+trace ends in that state and claims the error, and validation evaluates the
+check there again. An error in `Init`, in a constraint on an initial state or in
+an initial predicate is confirmed by evaluating it a second time. dive refuses
+an error that it cannot confirm, and one that a liveness property or a fairness
+condition meets.
+
 `SYMMETRY` and `VIEW` do not affect simulation, which never merges equal or
 equivalent states: the traces, counts and verdicts are the ones you get
 without them, and the report's `notes` say so. The `SYMMETRY` declaration is

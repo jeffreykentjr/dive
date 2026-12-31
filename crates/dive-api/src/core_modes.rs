@@ -285,10 +285,40 @@ fn roles(
                     trace: 0,
                 });
             }
+            Err(error) if error.kind() == ErrorKind::Eval => {
+                return Some(Outcome::Evaluation {
+                    place: dive_sim::Place::Check {
+                        kind,
+                        name: check.name.clone(),
+                        occurrence: occurrence(checks, index),
+                    },
+                    code: error_code,
+                    message: error.to_string(),
+                    classed: error.tlc().is_some(),
+                    trace: None,
+                });
+            }
             Err(error) => return Some(classify(&error, Some(error_code))),
         }
     }
     None
+}
+
+/// `outcome` for a caller that confirms no evaluation error: one without a
+/// TLC class is refused.
+pub(crate) fn unconfirmed(outcome: Outcome) -> Outcome {
+    match outcome {
+        Outcome::Evaluation {
+            code,
+            message,
+            classed: true,
+            ..
+        } => Outcome::Error { code, message },
+        Outcome::Evaluation { message, .. } => Outcome::Unsupported(format!(
+            "unverified native finite evaluation-error context: {message}"
+        )),
+        outcome => outcome,
+    }
 }
 
 fn retain(machine: &mut Machine) -> Result<Vec<Handle>, Error> {
