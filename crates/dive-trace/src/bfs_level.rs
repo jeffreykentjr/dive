@@ -262,6 +262,7 @@ fn actions(model: &Model) -> Result<Result<(Vec<Action>, Action), &'static str>,
             .node(pred.expr)
             .effects
             .intersects(dive_ir::Effects::IMPURE.union(dive_ir::Effects::LIVE_TLCGET))
+            && !crate::silent::only_silent(&model.ir, pred.expr)
             || model.evaluator.scope_has_effects(&pred.scope)
     };
     let Some(next) = &model.next else {
@@ -320,42 +321,7 @@ fn actions(model: &Model) -> Result<Result<(Vec<Action>, Action), &'static str>,
 /// uses, is `TLCGet`: a read that changes nothing, so generating Init again
 /// gives the same states.
 fn only_reads(ir: &dive_ir::Ir, root: dive_ir::ExprId) -> bool {
-    use dive_ir::{Expr, OpRef, StdOp};
-    let mut seen = vec![false; ir.nodes().len()];
-    let mut pending = vec![root];
-    while let Some(at) = pending.pop() {
-        let Some(slot) = seen.get_mut(at.index()) else {
-            return false;
-        };
-        if std::mem::replace(slot, true) {
-            continue;
-        }
-        let node = ir.node(at);
-        if !node.effects.intersects(dive_ir::Effects::IMPURE) {
-            continue;
-        }
-        match &node.expr {
-            Expr::Def(def) => pending.push(ir.def(*def).body),
-            Expr::Let { defs, .. } => pending.extend(defs.iter().map(|d| ir.def(*d).body)),
-            _ => {}
-        }
-        for op in node.expr.op_refs() {
-            let std = match op {
-                OpRef::Std(op) => Some(*op),
-                OpRef::Def(def) => {
-                    pending.push(ir.def(*def).body);
-                    ir.def(*def).std
-                }
-                OpRef::Builtin(_) | OpRef::Unbound(_) => None,
-                OpRef::Param(_) | OpRef::Const(_) | OpRef::Subst(_) => return false,
-            };
-            if std.is_some_and(|op| op.impure() && op != StdOp::TlcTLCGet) {
-                return false;
-            }
-        }
-        node.expr.for_each_child(|child| pending.push(child));
-    }
-    true
+    crate::silent::only(ir, root, |op| op == dive_ir::StdOp::TlcTLCGet)
 }
 
 enum Admit {

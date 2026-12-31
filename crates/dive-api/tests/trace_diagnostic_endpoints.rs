@@ -135,7 +135,7 @@ fn partial_replay_checks_the_actual_bindings_before_a_dormant_print() -> TestRes
 }
 
 #[test]
-fn deadlock_rejects_a_successor_and_refuses_reached_or_dynamic_effects() -> TestResult {
+fn deadlock_rejects_a_successor_also_after_a_print_and_refuses_dynamic_effects() -> TestResult {
     let next = r"IF x=0 THEN FALSE ELSE IF x=1 THEN x'=x ELSE PrintT(x) /\ x'=x";
     let source = source("x", r"x \in 0..2", next);
     for compat_tlc in [false, true] {
@@ -148,8 +148,17 @@ fn deadlock_rejects_a_successor_and_refuses_reached_or_dynamic_effects() -> Test
             };
         assert_eq!(validate(&source, CFG, 0)?, Validation::Valid);
         assert!(matches!(validate(&source, CFG, 1)?, Validation::Invalid(_)));
+        assert!(matches!(validate(&source, CFG, 2)?, Validation::Invalid(_)));
+        let stuck = source.replace(
+            r"PrintT(x) /\ x'=x",
+            r"PrintT(x) /\ TLCSet(0,x) /\ x'=x /\ x'=0",
+        );
+        assert_ne!(stuck, source);
+        assert_eq!(validate(&stuck, CFG, 2)?, Validation::Valid);
+        // What the register holds is not known, so a read is refused.
+        let read = source.replace(r"PrintT(x) /\ x'=x", r"TLCSet(0,x) /\ TLCGet(0)=x /\ x'=x");
         assert!(matches!(
-            validate(&source, CFG, 2)?,
+            validate(&read, CFG, 2)?,
             Validation::Unsupported(_)
         ));
         let dynamic = source

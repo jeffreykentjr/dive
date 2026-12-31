@@ -10,7 +10,7 @@
 //! TLC's counts and printed lines. The `Tm*` fixtures in `tests/fixtures/checker` give
 //! the agreed result or a named refusal.
 #![allow(clippy::expect_used, clippy::panic, reason = "test fixtures")]
-use crate::agreed;
+use crate::{agreed, tlc_runs};
 const AGREED: &str = include_str!("fixtures/agreed/core_registers.json");
 
 use std::path::{Path, PathBuf};
@@ -24,10 +24,6 @@ const ORACLE: &str = "tlc-2026.10.06.014338";
 const REFUSED: &[(&str, &str)] = &[
     ("TmExit", "TLCSet(\"exit\")"),
     ("TmExitInit", "TLCSet(\"exit\")"),
-    (
-        "TmLevel",
-        "Print or PrintT in a run that does not end in success",
-    ),
     ("TmRandom", "ASSUMEs drew"),
     (
         "TmRegisters",
@@ -93,7 +89,7 @@ fn observed(v: &Value) -> Value {
 /// TLC's printed lines: the transcript's lines outside its tool-mode
 /// messages, after SANY's output.
 fn tlc_printed(transcript: &Path) -> Vec<String> {
-    let text = std::fs::read_to_string(transcript).expect("transcript");
+    let text = tlc_runs::read_to_string(transcript).expect("transcript");
     let mut out = Vec::new();
     let mut in_message = false;
     let mut started = false;
@@ -175,6 +171,9 @@ fn registers_match_the_reference_engine_and_tlc() {
 #[test]
 fn tlc_module_fixtures_match_or_are_refused() {
     for (name, spec) in specs("crates/dive-api/tests/fixtures/checker/tlc-module", "Tm") {
+        if name == PRINTED_ONCE {
+            continue;
+        }
         for compat in [false, true] {
             let at = format!("{name} compat={compat}");
             let core = run(&spec, compat, 1);
@@ -193,6 +192,28 @@ fn tlc_module_fixtures_match_or_are_refused() {
                 &(observed(&core)),
                 &(observed(&reference)),
             );
+        }
+    }
+}
+
+/// A deadlock that TLC and Core report. TLC prints the lines of the trace
+/// again while it rebuilds it, and Core does not (D-090).
+const PRINTED_ONCE: &str = "TmLevel";
+
+#[test]
+fn a_deadlock_prints_each_line_once_with_the_level_of_the_search() {
+    let dir = "crates/dive-api/tests/fixtures/checker/tlc-module";
+    let spec = repo().join(format!("{dir}/specs/{PRINTED_ONCE}/{PRINTED_ONCE}.tla"));
+    let transcript = repo().join(format!("{dir}/{ORACLE}/{PRINTED_ONCE}.stdout"));
+    let printed = tlc_printed(&transcript);
+    for compat in [false, true] {
+        for workers in [1, 4] {
+            let core = run(&spec, compat, workers);
+            assert_eq!(core["verdict"], "deadlock", "{core:#}");
+            assert_eq!(core["counterexample"]["length"], 4, "{core:#}");
+            let lines = core["output"].as_array().expect("output");
+            assert!(lines.len() > 12 && lines.len() < printed.len(), "{core:#}");
+            assert_eq!(*lines, printed[..lines.len()], "{core:#}");
         }
     }
 }

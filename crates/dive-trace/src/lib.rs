@@ -30,11 +30,12 @@
 //!   draw is refused by name ([`RANDOM_UNSUPPORTED`]), and so is a string
 //!   created at run time when strings follow encounter order
 //!   ([`RUNTIME_NAMES_UNSUPPORTED`]).
-//!   TLC register reads and writes are refused ([`REGISTERS_UNSUPPORTED`])
-//!   because their contents can depend on evaluations outside the trace.
+//!   TLC register reads are refused ([`REGISTERS_UNSUPPORTED`]) because their
+//!   contents can depend on evaluations outside the trace; an integer
+//!   `TLCSet` is evaluated and writes nothing.
 //!   [`Session`] reconstructs immutable source/config inputs privately and
 //!   supports startup registers through a single-candidate Init operation;
-//!   every later register access retains that refusal.
+//!   every later register read retains that refusal.
 //! - [`tlc`]: reading TLC's lossy JSON by interpretation.
 //! - [`stream`]: documents whose states are produced one at a time, written
 //!   and validated without holding the whole document.
@@ -104,6 +105,7 @@ mod ordered_prefix;
 mod partial;
 mod row_demand;
 mod session;
+mod silent;
 mod source_row;
 pub mod stream;
 pub mod tableau;

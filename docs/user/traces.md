@@ -80,10 +80,10 @@ their loop step stays unchecked.
 Every state must assign every variable; missing values are never guessed.
 Whether a state has a successor (inside a predicate, for a deadlock ending,
 and for `WF` and `SF` on a lasso) is decided by the same `ENABLED` search the
-checker and TLC use. For a deadlock ending, a direct `Print` or `PrintT` in
-a branch of Next can remain untaken. Replay checks the same successor search
-on the last state. If it reaches output or cannot decide the search, the
-deadlock claim is `unsupported`.
+checker and TLC use. For a deadlock ending, Next can use `Print`, `PrintT` and
+`TLCSet` of an integer register: replay evaluates their arguments and discards
+the effect. If it cannot decide the search, the deadlock claim is
+`unsupported`.
 
 Replay evaluates `TLCGet("level")` at each state's position: level 1 for an
 initial state, level `n` for state `n`. TLC's level is the level at which
@@ -110,7 +110,7 @@ another level makes the trace `invalid`.
 The claim is `unsupported`, naming the reason, when the search exceeds 100,000
 states, fails, or cannot be repeated from the states alone: under `VIEW` or
 `SYMMETRY`, with a `<-` substitution, or when `Init`, `Next` or a constraint
-prints, draws or uses registers. `Init` may read registers that `ASSUME`s set
+draws or reads registers. `Init` may read registers that `ASSUME`s set
 at start-up.
 A word that simulation wrote carries `"search": "simulation"` and needs no
 search: in TLC's simulator, `TLCGet("level")` is the state's position in the
@@ -164,7 +164,7 @@ document's recorded `draws` do not settle and that has too many results to
 try each, a random draw under an `ENABLED` claim, a step of a drawing Next
 that uses `CASE`, an `\E` below its top-level disjuncts or a membership test
 that binds no variable (a one-state deadlock has no step and is still checked),
-register access after Init, missing finite deadlock or `ENABLED` covers,
+a register read after Init, missing finite deadlock or `ENABLED` covers,
 effects, and unknown closing evidence. Decoding a document is separate from
 validating it, and the trace format has known representation gaps: a checker
 can emit a JSON set holding a sequence before a record that the decoder then
@@ -598,9 +598,10 @@ Init reads registers, the validator builds a single candidate in source order
 from conjunctions, definitions and `INSTANCE` expansion, variable equalities on
 constants or already set variables, and Boolean filters, then compares it with
 the first state. Disjunctions, quantified or membership assignments and
-unresolved reads refuse. Any register access after Init refuses, including in
+unresolved reads refuse. A register read after Init refuses, including in
 initial invariants and constraints, because other states may have changed the
-registers. Validation never reads or writes the caller's registers.
+registers. `TLCSet` of an integer register is evaluated there and writes
+nothing; a named register refuses. Validation never reads or writes the caller's registers.
 
 ```tla
 ASSUME TLCSet(1,42)
@@ -673,7 +674,7 @@ counterexample or an exhaustive proof.
 - `dive_trace::validate(&model, &trace)` and
   `validate_doc(&model, &document, &model_values)` take no random replay
   token, and raw bound-model validation refuses every executed draw and
-  register access.
+  register read.
 - `dive_trace::validate_controlled` takes a `dive_eval::HostControl` and returns
   `Result<Report, ValidationRunError>`. An interrupted check returns a typed
   interruption with its progress, never a result. The scope restores the

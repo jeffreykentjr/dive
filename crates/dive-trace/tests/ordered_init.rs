@@ -126,13 +126,13 @@ fn source_errors_partial_candidates_and_effects_never_prove_membership() -> Test
                 json!({"x":1,"y":0}),
             ),
             (
-                "Init == (x=0 /\\ TLCSet(0,42)) \\/ (x=1)\nNext == UNCHANGED x",
+                "Init == (x=0 /\\ TLCGet(0)=42) \\/ (x=1)\nNext == UNCHANGED x",
                 "x",
                 "",
                 json!({"x":0}),
             ),
             (
-                "Leaf(v) == TRUE\nEffect(v) == TLCSet(0,v)\nInit == (x=0 /\\ Leaf(42)) \\/ (x=1)\nNext == UNCHANGED x",
+                "Leaf(v) == TRUE\nEffect(v) == TLCGet(0)=v\nInit == (x=0 /\\ Leaf(42)) \\/ (x=1)\nNext == UNCHANGED x",
                 "x",
                 "CONSTANT Leaf <- Effect",
                 json!({"x":0}),

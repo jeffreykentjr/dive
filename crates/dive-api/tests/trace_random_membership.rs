@@ -321,7 +321,7 @@ fn direct_operation_cannot_consume_the_callers_stream_or_cache() {
 fn actual_domain_evaluation_cannot_use_the_witness_or_host() {
     for tlc in [false, true] {
         for lossy in [false, true] {
-            for domain in ["{x}", "IF TLCSet(1,42) THEN {7} ELSE {8}"] {
+            for domain in ["{x}", "IF TLCGet(1)=42 THEN {7} ELSE {8}"] {
                 let m = model(
                     &format!("x=RandomElement({domain})"),
                     "UNCHANGED x",

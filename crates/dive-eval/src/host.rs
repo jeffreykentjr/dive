@@ -363,6 +363,17 @@ pub trait Host: Send + Sync + std::fmt::Debug {
         Ok(())
     }
 
+    /// Checks an integer-register `TLCSet`, after its arguments have been
+    /// evaluated. `true` stores the value; `false` discards it and keeps the
+    /// operator's result, for a replay that never reads the register. The
+    /// default is [`Self::check_register_access`] and stores the value.
+    ///
+    /// # Errors
+    /// As [`Self::check_register_access`].
+    fn check_register_write(&self) -> Result<bool, HostError> {
+        self.check_register_access().map(|()| true)
+    }
+
     /// Checks whether expression evaluation or successor generation may search
     /// intermediate states to decide unrestricted action composition. Independent
     /// replay refuses this; its explicit bounded capability is checked separately.
@@ -874,6 +885,13 @@ impl Core {
         }
     }
 
+    fn check_register_write(&self) -> Result<bool> {
+        match self.host.get() {
+            Some(host) => host.check_register_write().map_err(host_error),
+            None => Ok(true),
+        }
+    }
+
     pub(crate) fn check_action_composition(&self) -> Result<()> {
         match self.host.get() {
             Some(host) => host.check_action_composition().map_err(host_error),
@@ -1248,13 +1266,14 @@ impl Core {
             Value::Int(_) | Value::BigInt(_) => {
                 let idx = self.register_index(vidx)?;
                 if idx >= 0 {
-                    self.check_register_access()?;
-                    self.host
-                        .registers
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .ints
-                        .insert(idx, val.clone());
+                    if self.check_register_write()? {
+                        self.host
+                            .registers
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .ints
+                            .insert(idx, val.clone());
+                    }
                     return Ok(Value::TRUE);
                 }
             }

@@ -344,7 +344,7 @@ fn recorded_inputs_do_not_authorize_unproved_next_register_prefixes() {
         let fixture = Fixture::new();
         let input = fixture.file("input.txt");
         std::fs::write(&input, "hello\n").expect("input");
-        let file=fixture.source(&format!("Payload==Deserialize({},[format|->\"TXT\",charset|->\"UTF-8\"])\nInit==x=0 /\\ Payload.stdout=\"hello\\n\"\nNext==x'=x+1 /\\ TLCSet(1,x')\nInv==x<1",json!(input.display().to_string())));
+        let file=fixture.source(&format!("Payload==Deserialize({},[format|->\"TXT\",charset|->\"UTF-8\"])\nInit==x=0 /\\ Payload.stdout=\"hello\\n\"\nNext==x'=x+1 /\\ TLCGet(1)=x'\nInv==x<1",json!(input.display().to_string())));
         let request = CheckRequest {
             file: file.clone(),
             compat_tlc: tlc,

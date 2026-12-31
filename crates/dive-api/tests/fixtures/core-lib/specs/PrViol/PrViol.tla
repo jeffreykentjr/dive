@@ -1,6 +1,6 @@
 ---- MODULE PrViol ----
 \* Print with an invariant violation: TLC prints again while it rebuilds
-\* the trace, which the core does not reproduce yet: it refuses.
+\* the trace, and the core prints each line once (D-090).
 EXTENDS Naturals, TLC
 VARIABLE x
 Init == x = 0

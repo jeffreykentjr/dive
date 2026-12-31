@@ -42,9 +42,7 @@ const REFUSED: &[(&str, &str)] = &[
     ("TsStored", "consecutive integers"),
     ("TsDomain", "consecutive integers"),
     ("PrAmbig", "consecutive integers"),
-    // TLC prints again while it rebuilds the trace (`PrViol`), and may
-    // evaluate a function constructor's body lazily (`PrLazy`).
-    ("PrViol", "does not end in success"),
+    // TLC may evaluate a function constructor's body lazily.
     ("PrLazy", "function constructor"),
     // `BagUnion({<<1>>, 2})` is the bag `<<1>>` if `2 = <<1>>`, and an error
     // for a non-bag otherwise: an answer under one reading and an error
@@ -175,6 +173,10 @@ const REFERENCE_ONLY: &[&str] = &[
     "ErPrintTypeErr",
 ];
 
+/// TLC prints again while it rebuilds the trace of this violation, and Core
+/// does not (D-090).
+const PRINTED_ONCE: &str = "PrViol";
+
 fn check_dir(dir: &str) -> usize {
     let mut agreed = 0;
     for (name, spec, transcript) in specs(dir) {
@@ -199,6 +201,19 @@ fn check_dir(dir: &str) -> usize {
             assert_eq!(core["statistics"]["distinct"], 3);
             assert_eq!(core["statistics"]["depth"], 2);
             assert_eq!(core["statistics"]["left_on_queue"], 0);
+            continue;
+        }
+        if name == PRINTED_ONCE {
+            assert_eq!(core["verdict"], "invariant-violation", "{core:#}");
+            assert_eq!(core["property"], "Inv", "{core:#}");
+            assert_eq!(core["statistics"]["generated"], 3, "{core:#}");
+            assert_eq!(core["statistics"]["distinct"], 3, "{core:#}");
+            assert_eq!(core["counterexample"]["length"], 3, "{core:#}");
+            // TLC goes on to print the same lines twice more.
+            let printed = tlc_printed(&transcript);
+            assert_eq!(printed.len(), 6, "{printed:?}");
+            assert_eq!(core["output"], serde_json::json!(printed[..2]), "{core:#}");
+            agreed += 1;
             continue;
         }
         if let Some((_, word)) = REFUSED.iter().find(|(n, _)| *n == name) {
@@ -309,8 +324,8 @@ fn library_fixtures_match_the_reference_and_tlc() {
     let agreed = check_dir("crates/dive-api/tests/fixtures/core-lib");
     // Bags: BagOps and four error endings (ErBagUnionNonBag is refused);
     // TLC: TlcOps, TsOps, TsLazy, PrOps, PrRange, Perm, PermViol and five
-    // error endings (TsStored, TsDomain, PrAmbig, PrViol and PrLazy are
-    // refused);
+    // error endings (TsStored, TsDomain, PrAmbig and PrLazy are
+    // refused), and PrViol against TLC alone;
     // CommunityModules: CmOps, CmSeqsViol, CmSubSeqs, CmSubSeqsViol and six
     // error endings;
     // operator arguments: HoOps, FoldOps and six error endings;
@@ -347,7 +362,10 @@ fn tlc_printed(transcript: &Path) -> Vec<String> {
 fn print_fixtures_print_as_tlc() {
     let mut checked = 0;
     for (name, spec, transcript) in specs("crates/dive-api/tests/fixtures/core-lib") {
-        if !name.starts_with("Pr") || REFUSED.iter().any(|(n, _)| *n == name) {
+        if !name.starts_with("Pr")
+            || name == PRINTED_ONCE
+            || REFUSED.iter().any(|(n, _)| *n == name)
+        {
             continue;
         }
         let core = run(&spec);

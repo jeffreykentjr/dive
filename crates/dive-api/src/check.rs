@@ -1266,18 +1266,34 @@ fn independent_check(
 
 /// A Core run with TLC registers that does not end in success reports its
 /// counterexample only once the independent validator accepts it, which it
-/// does for registers that `ASSUME`s wrote and a single-candidate `Init`
-/// read. Anything else keeps the named refusal.
+/// does for registers that are only written after start-up, and for those that
+/// `ASSUME`s wrote and a single-candidate `Init` read. Anything else keeps the
+/// named refusal.
 fn certify_register_word(
     report: &mut CheckReport,
     ir: &Arc<dive_ir::Ir>,
     config: &dive_config::ModelConfig,
     options: &CheckOptions,
 ) {
-    if !report.core.as_ref().is_some_and(|run| run.registers) {
+    let Some(run) = report.core.as_ref().filter(|run| run.registers) else {
         return;
-    }
-    let Some(Err(reason)) = independent_check(report, ir, config, options) else {
+    };
+    let changes = run.register_changes;
+    let checked = independent_check(report, ir, config, options).unwrap_or_else(|| {
+        let claims = matches!(&report.phase, Phase::Checked(result) if matches!(
+            result.verdict,
+            Verdict::InvariantViolated { .. }
+                | Verdict::PropertyViolatedInitially { .. }
+                | Verdict::ActionPropertyViolated { .. }
+                | Verdict::Deadlock
+        ));
+        if changes && claims {
+            Err("the run has no counterexample".to_owned())
+        } else {
+            Ok(())
+        }
+    });
+    let Err(reason) = checked else {
         return;
     };
     let Phase::Checked(result) = &mut report.phase else {
