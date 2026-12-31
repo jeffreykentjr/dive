@@ -245,6 +245,12 @@ pub(crate) fn surely_reached(op: dive_ir::StdOp) -> Result<()> {
     Ok(())
 }
 
+/// Whether an [open](is_open) `error` is the refusal of an answer dive cannot
+/// settle, and not of one that TLA+ leaves unspecified.
+pub(crate) fn is_undecided(error: &EvalError) -> bool {
+    error.message().starts_with(UNDECIDED)
+}
+
 /// The open operands of a strong-Kleene connective or quantifier: the
 /// first one's error, and whether there were several. One open operand
 /// beside determined ones decides the result as it does, so its proof of

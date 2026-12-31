@@ -395,6 +395,15 @@ impl Model {
         self.evaluator.eval_scoped(&pred.scope, pred.expr, st)
     }
 
+    /// The Boolean values a role's predicate may still have where
+    /// [`Self::eval`] failed ([`dive_eval::Evaluator::possible_scoped`]).
+    ///
+    /// # Errors
+    /// A bug in dive. A part that meets a limit adds no value.
+    pub fn possible(&self, pred: &Pred, st: &St) -> dive_eval::Result<dive_eval::Possible> {
+        self.evaluator.possible_scoped(&pred.scope, pred.expr, st)
+    }
+
     /// Evaluates a configured Boolean role with TLC's `Tool.isValid` boundary.
     /// A returned non-Boolean value raises the tool's source-qualified 2215;
     /// an error inside the expression retains its original constructor/source.

@@ -854,8 +854,16 @@ impl HostSlot {
         &self,
         ask: impl FnOnce(&dyn HostControl) -> Result<(), Interrupted>,
     ) -> crate::Result<()> {
+        match self.control() {
+            Some(control) => ask(&*control).map_err(EvalError::interrupted),
+            None => Ok(()),
+        }
+    }
+
+    /// The control that evaluation on this thread asks.
+    pub(crate) fn control(&self) -> Option<Arc<dyn HostControl>> {
         let controls = self.control.lock().unwrap_or_else(PoisonError::into_inner);
-        let control = match controls.frames.last() {
+        match controls.frames.last() {
             Some(frame) if frame.control.is_some() => frame.control.clone(),
             Some(frame) if frame.owner != std::thread::current().id() => controls
                 .frames
@@ -863,11 +871,6 @@ impl HostSlot {
                 .rev()
                 .find_map(|frame| frame.control.clone()),
             _ => None,
-        };
-        drop(controls);
-        match control {
-            Some(control) => ask(&*control).map_err(EvalError::interrupted),
-            None => Ok(()),
         }
     }
 

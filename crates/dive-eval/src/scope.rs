@@ -1991,6 +1991,22 @@ impl Evaluator {
         self.core.force_fcn(ev)
     }
 
+    /// The Boolean values that `expr` may still have in `scope`, where
+    /// [`Self::eval_scoped`] failed: an operand before the failure may be one
+    /// dive cannot decide, and decide the whole. None for an expression with
+    /// an effect.
+    ///
+    /// # Errors
+    /// A bug in dive. A part that meets a limit adds no value.
+    pub fn possible_scoped(&self, scope: &Scope, expr: ExprId, st: &St) -> Result<crate::Possible> {
+        self.admit_scoped_expr(scope, expr)?;
+        self.validate_scope(scope)?;
+        self.validate_state_context(st)?;
+        let mut env = scope.env.clone();
+        env.dynamic.change_slot = crate::concrete_update::concrete_slot(st);
+        self.core.possible(&env, st, expr)
+    }
+
     /// Evaluates an argument of an operator application in `scope`, as TLC's
     /// `getActionsAppl` does before it inlines the operator
     /// (`this.eval(args[i], con, TLCState.Empty)`).

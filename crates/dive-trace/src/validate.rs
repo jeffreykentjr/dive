@@ -498,6 +498,9 @@ pub(crate) struct Run<'a> {
     pub(crate) fault: Option<Fault>,
     /// The last check that failed without deciding its predicate, and why.
     undecided: Option<(Failure, Fault)>,
+    /// The last failed check whose predicate may still have the value the
+    /// trace needs: dive cannot decide an operand before the failure.
+    unsettled: Option<Failure>,
 }
 
 impl<'a> Run<'a> {
@@ -548,6 +551,7 @@ impl<'a> Run<'a> {
             raised: None,
             fault: None,
             undecided: None,
+            unsettled: None,
         }
     }
 
@@ -576,6 +580,7 @@ impl<'a> Run<'a> {
             raised: None,
             fault: None,
             undecided: None,
+            unsettled: None,
         }
     }
 
@@ -644,6 +649,13 @@ impl<'a> Run<'a> {
                 let reason = format!("{LAZY_ELEMENTS_UNSUPPORTED}: {}", failure.detail);
                 self.fault = Some(Fault::LazyElements(reason.clone()));
                 return Ok(Validation::Unsupported(reason));
+            }
+            // The search may have decided the operand before the error.
+            _ if self.unsettled.as_ref() == Some(&failure) => {
+                return Ok(Validation::Unsupported(format!(
+                    "a comparison before the error is one the validator cannot decide: {}",
+                    failure.detail
+                )));
             }
             _ => return Err(Stop::Invalid(failure)),
         };
@@ -1100,7 +1112,7 @@ impl<'a> Run<'a> {
                     // The VIEW value may have been recorded off the trace,
                     // which the validator cannot regenerate (see `bfs_level`).
                     for inv in &m.invariants {
-                        if !self.holds(&inv.pred, &here, k, Check::Invariant)? {
+                        if !self.holds(&inv.pred, &here, k, Check::Invariant, None)? {
                             return Err(Stop::Unsupported(format!(
                                 "invariant {} is false on the last state, whose VIEW value no earlier state of the trace has; whether the search recorded it before is not decided",
                                 inv.name
@@ -1137,7 +1149,7 @@ impl<'a> Run<'a> {
                         if let Some(watch) = watch {
                             watch.reset();
                         }
-                        let holds = self.holds(&inv.pred, &here, k, Check::Invariant);
+                        let holds = self.holds(&inv.pred, &here, k, Check::Invariant, Some(true));
                         let read = watch.is_some_and(LevelWatch::read);
                         if let Some(watch) = watch.filter(|_| before) {
                             watch.mark();
@@ -2092,7 +2104,7 @@ impl<'a> Run<'a> {
             return Ok(i);
         }
         for (j, p) in list.iter().enumerate().skip(i) {
-            if p.name == list[i].name && !self.holds(&p.pred, st, k, check)? {
+            if p.name == list[i].name && !self.holds(&p.pred, st, k, check, Some(false))? {
                 return Ok(j);
             }
         }
@@ -2140,7 +2152,7 @@ impl<'a> Run<'a> {
             })?;
         }
         let p = &list[i];
-        if self.holds(&p.pred, st, k, check)? {
+        if self.holds(&p.pred, st, k, check, Some(false))? {
             return Err(invalid(
                 k,
                 Check::Ending,
@@ -2162,7 +2174,7 @@ impl<'a> Run<'a> {
         check: Check,
         detail: impl FnOnce() -> String,
     ) -> Result<(), Stop> {
-        if self.holds(pred, st, k, check)? {
+        if self.holds(pred, st, k, check, Some(true))? {
             self.passed += 1;
             Ok(())
         } else {
@@ -2179,7 +2191,7 @@ impl<'a> Run<'a> {
         let invariants = m.invariants.iter().map(|inv| (inv, Check::Invariant));
         let properties = m.implied_inits.iter().map(|p| (p, Check::ImpliedInit));
         for (named, check) in invariants.chain(properties) {
-            if !self.holds(&named.pred, here, 0, check)? {
+            if !self.holds(&named.pred, here, 0, check, None)? {
                 break;
             }
             self.passed += 1;
@@ -2250,8 +2262,9 @@ impl<'a> Run<'a> {
         state: usize,
         allow_excluded: bool,
     ) -> Result<bool, Stop> {
+        let needs = (!allow_excluded).then_some(true);
         for constraint in &self.model.constraints {
-            if !self.holds(&constraint.pred, here, state, Check::Constraint)? {
+            if !self.holds(&constraint.pred, here, state, Check::Constraint, needs)? {
                 return if allow_excluded {
                     Ok(false)
                 } else {
@@ -2268,7 +2281,13 @@ impl<'a> Run<'a> {
         }
         if let Some(step) = step {
             for constraint in &self.model.action_constraints {
-                if !self.holds(&constraint.pred, step, state, Check::ActionConstraint)? {
+                if !self.holds(
+                    &constraint.pred,
+                    step,
+                    state,
+                    Check::ActionConstraint,
+                    needs,
+                )? {
                     return if allow_excluded {
                         Ok(false)
                     } else {
@@ -2762,7 +2781,16 @@ impl<'a> Run<'a> {
             .then(|| format!("the trace claims to be trace {number} of a run of {traces} traces"))
     }
 
-    fn holds(&mut self, pred: &Pred, st: &St, k: usize, check: Check) -> Result<bool, Stop> {
+    /// The value of a check. `needs` is the one the trace needs, `None` when it
+    /// may be either.
+    fn holds(
+        &mut self,
+        pred: &Pred,
+        st: &St,
+        k: usize,
+        check: Check,
+        needs: Option<bool>,
+    ) -> Result<bool, Stop> {
         let m = self.model;
         // TLC's level of `s0`: state k (numbered from 0) is at level k + 1;
         // a step into state k is evaluated with the state before it as s0.
@@ -2808,7 +2836,17 @@ impl<'a> Run<'a> {
             Err(e) => match e.class() {
                 ErrorClass::Eval => {
                     let detail = format!("evaluating {} fails: {}", m.location(pred), e.message());
-                    Err(self.undecided(k, check, detail, without_value(&e)))
+                    let before = self.host.stops.diameter.swap(diameter, Ordering::Relaxed);
+                    let possible = m.possible(pred, st);
+                    self.host.stops.diameter.store(before, Ordering::Relaxed);
+                    let possible =
+                        possible.map_err(|e| self.evaluation_refusal(&e, Some(k), check))?;
+                    let stop = self.undecided(k, check, detail, without_value(&e));
+                    if needs.map_or(possible.any(), |value| possible.has(value)) {
+                        self.unsettled =
+                            self.undecided.as_ref().map(|(failure, _)| failure.clone());
+                    }
+                    Err(stop)
                 }
                 _ => Err(self.evaluation_refusal(&e, Some(k), check)),
             },
