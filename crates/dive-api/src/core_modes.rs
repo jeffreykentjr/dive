@@ -128,13 +128,14 @@ impl Native {
         let mut handoff = crate::core_engine::handoff(model, &model.ir, Vec::new())
             .map_err(SetupError::Unsupported)?;
         handoff.startup_control = Some(crate::core_engine::search_work_control(budget));
-        let plan = dive_core::compile(&handoff, store.clone(), opts).map_err(|error| {
-            if error.kind() == ErrorKind::Internal {
-                SetupError::Internal(error.to_string())
-            } else {
-                SetupError::Unsupported(error.to_string())
-            }
-        })?;
+        let plan =
+            dive_core::compile(&handoff, store.clone(), opts).map_err(|error| {
+                match error.kind() {
+                    ErrorKind::Internal => SetupError::Internal(error.to_string()),
+                    ErrorKind::Stop => SetupError::Stopped,
+                    _ => SetupError::Unsupported(error.to_string()),
+                }
+            })?;
         if budget.poll() != Ok(None) {
             return Err(SetupError::Stopped);
         }

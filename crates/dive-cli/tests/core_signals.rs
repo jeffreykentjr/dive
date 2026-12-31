@@ -12,6 +12,21 @@ const ENDLESS: &str = "---- MODULE Endless ----\nEXTENDS Naturals\nVARIABLE x\nI
 /// A constant invariant no test finishes: Core evaluates it at start-up.
 const CONSTANT: &str = "---- MODULE Constant ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\nNext == x < 2 /\\ x' = x + 1\nInv == \\A a \\in 1..60000 : \\A b \\in 1..60000 : a + b > 0\n====\n";
 
+/// An `Init` whose plan grows until the compiler refuses it (#2914).
+fn growing() -> String {
+    use std::fmt::Write as _;
+    let mut chain = "LET v0 == {x}\n".to_owned();
+    for i in 1..40 {
+        let j = i - 1;
+        let _ = writeln!(chain, r"      v{i} == v{j} \X v{j}");
+    }
+    format!(
+        "---- MODULE Growing ----\nEXTENDS Naturals\nVARIABLES x, y\n\
+         Init == y = 0 /\\ {chain} IN x \\in 0..2 /\\ v39 # {{}}\n\
+         Next == UNCHANGED <<x, y>>\n====\n"
+    )
+}
+
 /// Whether process `pid` catches `signal`, from its `SigCgt` mask.
 fn catches(pid: u32, signal: i32) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/status"))
@@ -34,12 +49,16 @@ fn a_signal_stops_core_with_a_report() -> Result<(), Box<dyn std::error::Error>>
         folder.join("Constant.cfg"),
         "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
     )?;
+    std::fs::write(folder.join("Growing.tla"), growing())?;
+    std::fs::write(folder.join("Growing.cfg"), "INIT Init\nNEXT Next\n")?;
     for (signal, output, file, delay) in [
         (signal_hook::consts::SIGINT, "json", "Endless.tla", 0),
         (signal_hook::consts::SIGTERM, "json", "Endless.tla", 0),
         (signal_hook::consts::SIGHUP, "human", "Endless.tla", 0),
         // Late enough that start-up is evaluating the invariant (#2598).
         (signal_hook::consts::SIGINT, "json", "Constant.tla", 1000),
+        // While the plan is compiled.
+        (signal_hook::consts::SIGINT, "json", "Growing.tla", 200),
     ] {
         let mut child = Command::new(env!("CARGO_BIN_EXE_dive"))
             .current_dir(&folder)

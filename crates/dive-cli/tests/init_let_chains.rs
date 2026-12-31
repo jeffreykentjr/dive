@@ -23,6 +23,16 @@ fn check(
     init: &str,
     inv: &str,
 ) -> Result<(Option<i32>, String), Box<dyn std::error::Error>> {
+    check_within("60s", name, init, inv)
+}
+
+/// [`check`] with a time limit.
+fn check_within(
+    limit: &str,
+    name: &str,
+    init: &str,
+    inv: &str,
+) -> Result<(Option<i32>, String), Box<dyn std::error::Error>> {
     let folder =
         Folder(std::env::temp_dir().join(format!("dive-init-let-{name}-{}", std::process::id())));
     fs::create_dir_all(&folder.0)?;
@@ -40,7 +50,7 @@ fn check(
     let output = Command::new(env!("CARGO_BIN_EXE_dive"))
         .current_dir(&folder.0)
         .env_remove("DIVE_COMPAT")
-        .args(["check", "M.tla", "--workers", "1", "--time-limit", "60s"])
+        .args(["check", "M.tla", "--workers", "1", "--time-limit", limit])
         .output()?;
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&output.stderr));
@@ -120,5 +130,24 @@ fn a_chain_of_let_values_in_init_is_checked() -> TestResult {
             }
         }
     }
+    Ok(())
+}
+
+/// The time limit also ends the compilation of a plan that grows without end.
+#[test]
+fn a_time_limit_stops_a_plan_that_grows() -> TestResult {
+    let mut chain = "LET v0 == {x}\n".to_owned();
+    for i in 1..40 {
+        let j = i - 1;
+        writeln!(chain, r"      v{i} == v{j} \X v{j}")?;
+    }
+    let init = format!(r"y = 0 /\ {chain} IN x \in 0..2 /\ v39 # {{}}");
+    let start = std::time::Instant::now();
+    let (code, text) = check_within("50ms", "grows", &init, "x < 9")?;
+    assert_eq!(code, Some(5), "{text}");
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(20),
+        "{text}"
+    );
     Ok(())
 }

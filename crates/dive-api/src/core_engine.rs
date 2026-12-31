@@ -1621,6 +1621,11 @@ fn compile_plan(
         Ok(plan) => Ok((store, plan, compile_started.elapsed())),
         Err(e) => {
             let v = match e.into_parts() {
+                (dive_core::ErrorKind::Stop, _) => {
+                    startup_stop(options).unwrap_or_else(|| Verdict::InternalError {
+                        message: "the compiler stopped within the run's limits".to_owned(),
+                    })
+                }
                 (dive_core::ErrorKind::Internal, message) => Verdict::InternalError { message },
                 (_, message) => unsupported(message),
             };
