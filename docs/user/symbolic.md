@@ -1555,7 +1555,7 @@ instead of one alternative per whole sequence. `SubSeq`, `SelectSeq`, `\o` and
 sequence from a lookup that returns a marker such as `Nil` on other branches.
 The guard must exclude every non-sequence result on all legal states of
 the layout. Each trial can add one to the
-longest length; past 16 positions, or when trials run out, the check is
+longest length; past 32 positions, or when trials run out, the check is
 refused by name. `Head`, `Tail`, `s[i]` and other partial operators are
 refused only when a reached state takes the bad branch. In an action, the
 state is checked first, so its own invariant violation is still reported.
@@ -1926,6 +1926,7 @@ the search up to that depth to rebuild the trace.
 | Enumerated record, tuple or sequence values | 16,384 alternatives each; larger ones share the budget below |
 | Set-domain refinement | 512 learned members across all refined fields |
 | Inferred layout growth | 256 alternatives per field; more share the budget below |
+| Inferred sequence length | 32 elements for paths, 16 for searches and property proofs |
 | Inferred layout trials | 8 for property proofs, 256 for inferred search (compiled can start a second series), and the longest path or induction bound plus 2 (minimum 8, maximum 16,384) for paths |
 | Finite induction API | 100,000 distinct candidate states, 100,000 distinct boundary states and 5,000,000 generated states including initial states |
 | Compiled layouts | 512 state bits, or 63 when `SYMMETRY` sorts the fields of its members |
