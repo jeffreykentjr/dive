@@ -158,7 +158,7 @@ impl Dir {
     fn write(&self, name: &str, defs: &str, init: &str) -> PathBuf {
         let file = self.0.join(format!("{name}.tla"));
         let module = format!(
-            "---- MODULE {name} ----\nEXTENDS Integers\nVARIABLES x, y\n{defs}\nInit == {init}\nNext == UNCHANGED <<x, y>>\nInv == x = 1\n====\n"
+            "---- MODULE {name} ----\nEXTENDS Integers, TLC\nVARIABLES x, y\n{defs}\nInit == {init}\nNext == UNCHANGED <<x, y>>\nInv == x = 1\n====\n"
         );
         std::fs::write(&file, module).expect("module");
         std::fs::write(
@@ -240,6 +240,195 @@ fn a_query_in_init_reads_the_state_being_built() {
                     "{at}: a forged initial state was accepted"
                 );
             }
+        }
+    }
+}
+
+/// Definitions and a predicate that holds where `TLCGet("level")` is `{K}`
+/// in the query. `{L}` stands for the read.
+const LEVELS: &[(&str, &str, &str)] = &[
+    ("Read", "", r"ENABLED (x' = 0 /\ {L} = {K})"),
+    ("Defined", "Lv == {L}", r"ENABLED (x' = 0 /\ Lv = {K})"),
+    ("Passed", "Id(a) == a", r"ENABLED (x' = 0 /\ Id({L}) = {K})"),
+    (
+        "PassedOperator",
+        "Lv(a) == {L} + a\nAp(F(_)) == F(0)",
+        r"ENABLED (x' = 0 /\ Ap(Lv) = {K})",
+    ),
+    ("Let", "", r"ENABLED (x' = 0 /\ LET v == {L} IN v = {K})"),
+    ("Assigned", "", r"ENABLED (x' = {L} /\ x' = {K})"),
+    ("Subscript", "", r"ENABLED <<x' = x + 1 /\ {L} = {K}>>_x"),
+    (
+        "Nested",
+        "",
+        r"ENABLED (x' = 0 /\ ENABLED (x' = 1 /\ {L} = {K}))",
+    ),
+    (
+        "Around",
+        "",
+        r"{L} = 0 /\ ENABLED (x' = 0 /\ {L} = {K}) /\ {L} = 0",
+    ),
+    // A value bound outside the query is 0 there and 1 in the query.
+    (
+        "LetAround",
+        "",
+        r"LET v == {L} IN IF v = 0 THEN ENABLED (x' = 0 /\ v = {K}) ELSE FALSE",
+    ),
+    (
+        "LetQueryFirst",
+        "",
+        r"LET v == {L} IN IF ENABLED (x' = 0 /\ v = {K}) THEN v = 0 ELSE FALSE",
+    ),
+    (
+        "LetOfState",
+        "",
+        r"LET v == {L} + x - x IN v = 0 /\ ENABLED (x' = 0 /\ v = {K} /\ v < 3)",
+    ),
+    (
+        "ArgumentAround",
+        r"Q(p) == IF p = 0 THEN ENABLED (x' = 0 /\ p = {K}) ELSE FALSE",
+        "Q({L})",
+    ),
+];
+
+const LEVEL: &str = "---- MODULE EnabledLevel ----\nEXTENDS Integers\nCONSTANT c\nVARIABLES x, y\nQ(k) == IF c = 0 THEN ENABLED (x' = 0 /\\ c = k) ELSE FALSE\n====\n";
+
+/// The state being built has level 1 in the query, though the level is 0 in
+/// the predicate around it (issue #2909). On the pinned TLC, every predicate
+/// below gives exit 12 with `{K}` = 1, violated by `x = 0`, and exit 0 without
+/// a state with 0 or 2.
+#[test]
+fn a_query_in_init_reads_level_one() {
+    let dir = Dir::new("level");
+    for (name, defs, predicate) in LEVELS {
+        let [zero, one, two] = [0, 1, 2].map(|k| {
+            let read = |text: &str| {
+                text.replace("{L}", "TLCGet(\"level\")")
+                    .replace("{K}", &k.to_string())
+            };
+            let init = LAST.replace("{P}", &format!("({})", read(predicate)));
+            dir.write(&format!("{name}{k}"), &read(defs), &init)
+        });
+        for compat_tlc in [false, true] {
+            for workers in [1, 4] {
+                let at = format!("{name} compat={compat_tlc} {workers}");
+                for file in [&zero, &two] {
+                    let good = check(file, compat_tlc, workers, "");
+                    assert_eq!(good["exit"], 0, "{at}: {good:#}");
+                    assert_eq!(good["statistics"]["distinct"], 0, "{at}");
+                }
+                let bad = check(&one, compat_tlc, workers, "");
+                assert_eq!(bad["exit"], 12, "{at}: {bad:#}");
+                let trace = &bad["counterexample"]["trace"];
+                assert_eq!(
+                    validation(&one, compat_tlc, trace),
+                    Validation::Valid,
+                    "{at}"
+                );
+                assert!(
+                    matches!(validation(&zero, compat_tlc, trace), Validation::Invalid(_)),
+                    "{at}: a forged initial state was accepted"
+                );
+            }
+        }
+    }
+}
+
+/// Predicates whose recursive operator asks `ENABLED` about an argument that
+/// reads the level behind a call. TLC evaluates the argument in the query.
+const HIDDEN: &[(&str, &str)] = &[
+    ("Visible", "Q(1, {L}, {K})"),
+    ("Operator", "Q(1, L(1), {K})"),
+    ("AtOnce", "Q(0, L(1), {K})"),
+    ("Function", "Q(1, F[1], {K})"),
+    ("Tuple", "Q(0, <<L(1)>>, <<{K}>>)"),
+    ("LetValue", "(LET v == L(1) IN Q(0, v, {K}))"),
+    ("LetPart", "(LET v == <<L(1), 2>> IN Q(0, v[1], {K}))"),
+    ("Passed", "Pass(L(1), {K})"),
+    ("PassedOperator", "Apply(L, {K})"),
+    ("Instance", "Q(1, I!Id(L(1)), {K})"),
+    ("Configured", "Q(1, C(1), {K})"),
+    ("Outer", "Outer(1, L(1), {K})"),
+];
+
+const HIDDEN_DEFS: &str = r"RECURSIVE L(_)
+L(n) == IF n = 0 THEN {L} ELSE L(n - 1)
+F[n \in 0..1] == IF n = 0 THEN {L} ELSE F[n - 1]
+RECURSIVE Q(_, _, _)
+Q(n, a, k) == IF n = 0 THEN ENABLED (x' = 0 /\ a = k) ELSE Q(n - 1, a, k)
+RECURSIVE Outer(_, _, _)
+Outer(n, a, k) == IF n = 0 THEN Q(0, a, k) ELSE Outer(n - 1, a, k)
+Pass(b, k) == Q(1, b, k)
+Apply(G(_), k) == Q(1, G(1), k)
+CONSTANT C(_)
+I == INSTANCE EnabledIdentity";
+
+/// On the pinned TLC each predicate gives exit 12 with `{K}` = 1 and exit 0
+/// with 0, and `~` before it exchanges the two. Core evaluates the argument
+/// at the call, where the level is 0, so it refuses all four. It answers
+/// a call inside the query and a call of an operator that asks no `ENABLED`.
+#[test]
+fn a_level_read_behind_a_call_is_refused() {
+    let dir = Dir::new("level-hidden");
+    std::fs::write(
+        dir.0.join("EnabledIdentity.tla"),
+        "---- MODULE EnabledIdentity ----\nId(a) == a\n====\n",
+    )
+    .expect("module");
+    let run = |name: &str, predicate: &str, k: i64, not: bool, compat: bool| {
+        let read = |text: &str| {
+            text.replace("{L}", "TLCGet(\"level\")")
+                .replace("{K}", &k.to_string())
+        };
+        let predicate = format!("{}({})", if not { "~" } else { "" }, read(predicate));
+        let name = format!("{name}{k}{not}");
+        let file = dir.write(&name, &read(HIDDEN_DEFS), &LAST.replace("{P}", &predicate));
+        let config = file.with_extension("cfg");
+        let text = std::fs::read_to_string(&config).expect("cfg");
+        std::fs::write(&config, format!("{text}CONSTANT C <- L\n")).expect("cfg");
+        check(&file, compat, 1, "")
+    };
+    for compat in [false, true] {
+        for (k, not) in [(0, false), (0, true), (1, false), (1, true)] {
+            for (name, predicate) in HIDDEN {
+                let doc = run(name, predicate, k, not, compat);
+                assert_eq!(doc["exit"], 3, "{name} {k} {not} {compat}: {doc:#}");
+            }
+            let holds = if (k == 1) == not { 0 } else { 12 };
+            for (name, predicate) in [
+                ("Inside", r"ENABLED (x' = 0 /\ Q(1, L(1), {K}))"),
+                ("NoQuery", r"ENABLED (x' = 0 /\ {K} = 1) /\ L(L(1)) = 0"),
+            ] {
+                let doc = run(name, predicate, k, not, compat);
+                assert_eq!(doc["exit"], holds, "{name} {k} {not} {compat}: {doc:#}");
+            }
+        }
+    }
+}
+
+/// A value bound outside the query that reads the level and prints would
+/// print again in the query. Core refuses `ENABLED` in an instance beside an
+/// effect, and so an instance given the level.
+#[test]
+fn a_query_in_init_refuses_a_level_it_cannot_read_again() {
+    let dir = Dir::new("level-refused");
+    std::fs::write(dir.0.join("EnabledLevel.tla"), LEVEL).expect("module");
+    for (name, defs, predicate) in [
+        (
+            "Printed",
+            "",
+            r#"(LET v == IF PrintT("p") THEN TLCGet("level") ELSE 5 IN IF v = 0 THEN ENABLED (x' = 0 /\ v = 1) ELSE FALSE)"#,
+        ),
+        (
+            "Instance",
+            r#"I == INSTANCE EnabledLevel WITH c <- TLCGet("level")"#,
+            "I!Q(1)",
+        ),
+    ] {
+        let file = dir.write(name, defs, &LAST.replace("{P}", predicate));
+        for compat_tlc in [false, true] {
+            let doc = check(&file, compat_tlc, 1, "");
+            assert_eq!(doc["exit"], 3, "{name} compat={compat_tlc}: {doc:#}");
         }
     }
 }

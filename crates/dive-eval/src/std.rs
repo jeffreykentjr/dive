@@ -1069,7 +1069,8 @@ impl Core {
                         // their creation state/context. OpLambdaValue restores
                         // ENABLED from that context after EvalControl.Clear;
                         // its primed lookup must keep the INSTANCE cutoff.
-                        control: st.control & crate::env::control::ENABLED,
+                        control: st.control
+                            & (crate::env::control::ENABLED | crate::env::control::INITIAL_QUERY),
                         ..st.clone()
                     },
                     d.body,

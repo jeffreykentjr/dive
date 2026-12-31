@@ -350,6 +350,32 @@ enum ArgHow {
 /// The refusal of a [`Compiler::kept_effect`] that may repeat.
 const KEPT_EFFECT: &str = "a set that TLC keeps lazy, with an effect (Print, PrintT, TLCSet, TLCGet, RandomElement) that TLC performs once, used other than in a single membership test (--compat=tlc)";
 
+/// The refusal of a value bound outside an `ENABLED` of an initial predicate
+/// that would have to be evaluated again in it.
+const LEVEL_IN_QUERY: &str = "a LET-bound definition or operator argument that reads TLCGet(\"level\") and has another effect or calls a recursive operator, used in an ENABLED of an initial predicate (M1 core)";
+
+/// What an expression can do ([`Compiler::reaches`]).
+#[derive(Clone, Copy, Debug, Default)]
+struct Reached {
+    /// Read `TLCGet("level")`.
+    level: bool,
+    /// Have another effect.
+    other: bool,
+    /// Ask `ENABLED` or a composition query.
+    query: bool,
+}
+
+/// The outermost `ENABLED` query of an initial predicate being compiled.
+#[derive(Clone, Copy)]
+struct InitQuery {
+    /// The runtime frame it is in.
+    frame: u32,
+    /// The number of open `LET` scopes around it.
+    scopes: usize,
+    /// The first slot allocated inside it.
+    first_slot: u32,
+}
+
 /// Where a thunk was bound (`Compiler::effect_thunk_use`): the generator
 /// expression and the binder epoch at the binding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1119,6 +1145,7 @@ fn compile_once(
         init_mode: false,
         held: false,
         init_query: None,
+        query_values: HashMap::new(),
         exit_read: None,
         funs: HashMap::new(),
         recfuns: HashMap::new(),
@@ -1366,10 +1393,12 @@ struct Compiler<'a> {
     init_mode: bool,
     /// In an `ENABLED` query that finds the action a value holds (D-088).
     held: bool,
-    /// The frame and the number of open `LET` scopes around the outermost
-    /// `ENABLED` query of an initial predicate whose action is being
-    /// compiled.
-    init_query: Option<(u32, usize)>,
+    /// The outermost `ENABLED` query of an initial predicate whose action is
+    /// being compiled.
+    init_query: Option<InitQuery>,
+    /// The arguments and `LET` values, by environment and slot, that query
+    /// took its own copy of ([`Self::query_value`]).
+    query_values: HashMap<(usize, usize), (u32, P)>,
     /// The `"duration"` literal of the `TLCGet` that the `TLCSet("exit",
     /// ...)` being compiled compares (`exit_condition_read`): the one
     /// `TLCGet("duration")` read whose value can only choose when to stop.
@@ -3646,8 +3675,13 @@ impl Compiler<'_> {
         let cache = std::mem::take(&mut self.def_cache);
         let lets = std::mem::take(&mut self.query_lets);
         let outer = self.init_query;
+        let values = init.then(|| std::mem::take(&mut self.query_values));
         if init {
-            self.init_query = Some((self.frame, self.reset_stack.len()));
+            self.init_query = Some(InitQuery {
+                frame: self.frame,
+                scopes: self.reset_stack.len(),
+                first_slot,
+            });
         }
         let g = (|| {
             self.enabled_substs(a)?;
@@ -3670,6 +3704,9 @@ impl Compiler<'_> {
         self.def_cache = cache;
         self.query_lets = lets;
         self.init_query = outer;
+        if let Some(values) = values {
+            self.query_values = values;
+        }
         let g = g?;
         let mut free = Vec::new();
         self.instance_query_calls |= self.g_free(g, &mut free, 0, instance)?;
@@ -3706,7 +3743,159 @@ impl Compiler<'_> {
     /// initial predicate that is being compiled.
     fn queried(&self, owner: usize) -> bool {
         self.init_query
-            .is_some_and(|(frame, scopes)| frame == self.frame && owner < scopes)
+            .is_some_and(|q| q.frame == self.frame && owner < q.scopes)
+    }
+
+    /// Whether `body`, the value of `source` bound outside an `ENABLED` query
+    /// of an initial predicate, has another value in the query because it
+    /// reads `TLCGet("level")`: 0 in the predicate, 1 in the query. TLC
+    /// evaluates a lazy value again in the query.
+    ///
+    /// # Errors
+    /// Refuses a value that reads the level and has another effect, which
+    /// the query would repeat.
+    fn level_differs(&self, body: P, source: ExprId) -> Result<bool, Error> {
+        let effects = self.ir.node(source).effects;
+        // A call can hide the read, and an effect beside it.
+        let calls = self.info[body as usize].calls;
+        let called = self.reaches(body);
+        let hidden = calls
+            && (called.level
+                || effects.intersects(dive_ir::Effects::READS_LEVEL.union(dive_ir::Effects::OPEN)));
+        let (level, other) = self.level_effects(body);
+        if !hidden && !level {
+            return Ok(false);
+        }
+        let other = other || called.other || effects.intersects(dive_ir::Effects::IMPURE);
+        if other || calls && level {
+            return Err(Error::unsupported(LEVEL_IN_QUERY));
+        }
+        Ok(true)
+    }
+
+    /// What evaluating `p` can do, by the compiled plan: the bodies of the
+    /// functions it calls are searched, those of its `ENABLED` queries are
+    /// not. A function still being compiled can do what its definition can.
+    fn reaches(&self, p: P) -> Reached {
+        use dive_ir::Effects;
+        let mut reached = Reached::default();
+        let mut seen = std::collections::HashSet::new();
+        let mut todo = vec![p];
+        while let Some(p) = todo.pop() {
+            let info = &self.info[p as usize];
+            if !(info.effect || info.calls) || !seen.insert(p) {
+                continue;
+            }
+            match self.code.nodes.get(p as usize) {
+                Some(Node::Lib { op, args, .. }) if crate::stdlib::effectful(*op) => {
+                    let read = *op == StdOp::TlcTLCGet
+                        && args.iter().all(|key| self.level_keys.contains(key));
+                    reached.level |= read;
+                    reached.other |= !read;
+                }
+                Some(Node::Call { fun, .. }) if self.open_funs.contains(fun) => {
+                    let effects = self
+                        .lifts
+                        .iter()
+                        .find(|l| l.fun == *fun)
+                        .map_or(Effects::OPEN.union(Effects::IMPURE), |l| {
+                            self.ir.def(l.def).effects
+                        });
+                    reached.level |= effects.intersects(Effects::READS_LEVEL.union(Effects::OPEN));
+                    reached.other |= effects.intersects(Effects::IMPURE);
+                    reached.query |= effects.intersects(Effects::USES_ENABLED.union(Effects::OPEN));
+                }
+                Some(Node::Call { fun, .. }) => {
+                    todo.extend(self.code.funs.get(*fun as usize).map(|f| f.body));
+                }
+                Some(Node::Enabled { .. } | Node::Composition { .. }) => reached.query = true,
+                _ => {}
+            }
+            if let Some(node) = self.code.nodes.get(p as usize) {
+                push_operands(node, &mut todo);
+            }
+        }
+        reached
+    }
+
+    /// Refuses the recursive call `call` in an initial predicate when one of
+    /// its first `params` arguments reads `TLCGet("level")` and the function
+    /// can ask `ENABLED`. The core evaluates an argument at the call, where
+    /// the level is 0. TLC evaluates it in the query, where it is 1.
+    fn level_argument(&self, call: P, params: usize) -> Result<(), Error> {
+        if !self.init_mode || !self.effects.level {
+            return Ok(());
+        }
+        let Some(Node::Call { args, .. }) = self.code.nodes.get(call as usize) else {
+            return Ok(());
+        };
+        if args.iter().take(params).any(|&a| self.reaches(a).level) && self.reaches(call).query {
+            return Err(Error::unsupported(LEVEL_IN_QUERY));
+        }
+        Ok(())
+    }
+
+    /// Whether `TLCGet("level")` stands in `p`, and whether another effect
+    /// does, a nested query with one among them. The bodies of the functions
+    /// `p` calls are not searched.
+    fn level_effects(&self, p: P) -> (bool, bool) {
+        let (mut level, mut other) = (false, false);
+        let mut seen = std::collections::HashSet::new();
+        let mut todo = vec![p];
+        while let Some(p) = todo.pop() {
+            if !self.info[p as usize].effect || !seen.insert(p) {
+                continue;
+            }
+            match self.code.nodes.get(p as usize) {
+                Some(Node::Lib { op, args, .. }) if crate::stdlib::effectful(*op) => {
+                    let read = *op == StdOp::TlcTLCGet
+                        && args.iter().all(|key| self.level_keys.contains(key));
+                    level |= read;
+                    other |= !read;
+                }
+                Some(node) => {
+                    let from = todo.len();
+                    push_operands(node, &mut todo);
+                    other |= !todo[from..].iter().any(|&p| self.info[p as usize].effect);
+                }
+                None => other = true,
+            }
+        }
+        (level, other)
+    }
+
+    /// The copy an `ENABLED` query of an initial predicate takes of `outer`,
+    /// an argument bound to the thunk `slot` of `body`:
+    /// `None` outside such a query, for a value bound inside it, and where
+    /// the query reads the same value ([`Self::level_differs`]).
+    fn query_value(
+        &mut self,
+        outer: (usize, usize),
+        (slot, body): (u32, P),
+        source: ExprId,
+        compile: impl FnOnce(&mut Self) -> Result<P, Error>,
+    ) -> Result<Option<P>, Error> {
+        if self.init_mode
+            || !self
+                .init_query
+                .is_some_and(|q| q.frame == self.frame && slot < q.first_slot)
+        {
+            return Ok(None);
+        }
+        let (slot, body) = if let Some(&copy) = self.query_values.get(&outer) {
+            copy
+        } else {
+            if !self.level_differs(body, source)? {
+                return Ok(None);
+            }
+            let body = compile(self)?;
+            let slot = self.alloc();
+            // `Self::enabled` resets the query's slots.
+            let body = self.keep_filters(body, &mut Vec::new())?;
+            self.query_values.insert(outer, (slot, body));
+            (slot, body)
+        };
+        self.push(Node::Lazy { slot, body }).map(Some)
     }
 
     /// Whether `p`, bound outside an `ENABLED` query of an initial predicate
@@ -5291,6 +5480,12 @@ impl Compiler<'_> {
                     }
                 },
                 (ArgHow::Thunk(slot, body), Mode::Plain) => {
+                    let outer = (fe, r.slot.index());
+                    if let Some(p) = self
+                        .query_value(outer, (slot, body), expr, |c| c.p(expr, aenv, Mode::Plain))?
+                    {
+                        return Ok(p);
+                    }
                     self.effect_thunk_use(slot, body, true, expr)?;
                     self.push(Node::Lazy { slot, body })
                 }
@@ -5340,7 +5535,12 @@ impl Compiler<'_> {
         // may still be building the successor.
         let fixed = |c: &Self, body: P| c.step || c.info[body as usize].primed == 0;
         let own = (self.frame, fe, at);
-        let (slot, body) = if let Some(t) = thunk.filter(|t| fixed(self, t.1)) {
+        let queried = self.queried(owner);
+        let shared = match thunk.filter(|t| fixed(self, t.1)) {
+            Some(t) if queried && self.level_differs(t.1, d.body)? => None,
+            shared => shared,
+        };
+        let (slot, body) = if let Some(t) = shared {
             t
         } else if let Some(&t) = self.query_lets.get(&own) {
             t
@@ -5375,12 +5575,13 @@ impl Compiler<'_> {
             self.thunk_origins.insert((self.frame, slot), origin);
             // An `ENABLED` query of an initial predicate and the scope around
             // it read the state being built differently, and the scope meets
-            // several such states: a value that depends on the state is the
-            // query's own (`Self::enabled` resets it).
-            let queried = self.info[body as usize].vars != 0 && self.queried(owner);
+            // several such states: a value that depends on the state or its
+            // level is the query's own (`Self::enabled` resets it).
+            let private = queried
+                && (self.level_differs(body, d.body)? || self.info[body as usize].vars != 0);
             let mut kept = Vec::new();
             let body = self.keep_filters(body, &mut kept)?;
-            if queried {
+            if private {
                 self.query_lets.insert(own, (slot, body));
             } else {
                 if let Some(Sb::LetVal { thunk, .. }) = self.envs[fe].slots.get_mut(at) {
@@ -5396,7 +5597,14 @@ impl Compiler<'_> {
         if self.is_trivial(body) {
             return Ok(body);
         }
-        self.effect_thunk_use(slot, body, false, self.ir.def(def).body)?;
+        // The query can read its own copy again when all that the value does
+        // beside computing is to read the level.
+        let again = self.query_lets.get(&own).is_some_and(|t| t.0 == slot)
+            && !self.info[body as usize].calls
+            && !self.level_effects(body).1;
+        if !again {
+            self.effect_thunk_use(slot, body, false, self.ir.def(def).body)?;
+        }
         self.push(Node::Lazy { slot, body })
     }
 
@@ -7050,7 +7258,9 @@ impl Compiler<'_> {
                 self.late_generator(fun, i, ps[i as usize], |c| c.g(*expr, env))?;
             }
         }
-        self.fun_call(d, fun, ps, env)
+        let call = self.fun_call(d, fun, ps, env)?;
+        self.level_argument(call, args.len())?;
+        Ok(call)
     }
 
     /// The function being compiled, when it is of the nested definition `d`
