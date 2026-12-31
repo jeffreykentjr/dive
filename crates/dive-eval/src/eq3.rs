@@ -633,6 +633,7 @@ impl<'a> Kernel<'a> {
 
     /// `x \in elems`, each element compared through the kernel.
     pub(crate) fn member(&mut self, x: &Value, elems: &[Value]) -> Result<Form> {
+        crate::tla_cmp::note_read(elems.len());
         let mut parts = Vec::new();
         for (i, e) in elems.iter().enumerate() {
             self.poll_at(i)?;
@@ -644,6 +645,44 @@ impl<'a> Kernel<'a> {
                 return Ok(Form::T);
             }
             parts.push(f);
+        }
+        Ok(Form::or(parts))
+    }
+
+    /// [`Self::member`] for the sorted elements `elems` of a set, none of
+    /// which is `x` itself. The order keeps the values of a scalar kind
+    /// together. Those of `x`'s own kind differ from it. Each
+    /// scalar of another kind is one open equality, so more of them than a
+    /// query may have ([`ATOM_BOUND`], or 63 under a reading) leave it
+    /// undecided whatever the rest of them are.
+    pub(crate) fn member_sorted(&mut self, x: &Value, elems: &[Value]) -> Result<Form> {
+        const DECIDING: usize = 64;
+        let kind = class(x);
+        if !scalar(kind) {
+            return self.member(x, elems);
+        }
+        let mut parts = Vec::new();
+        let mut rest = elems;
+        while let Some(first) = rest.first() {
+            let of = class(first);
+            let run = if scalar(of) {
+                rest.partition_point(|e| class(e) == of)
+            } else {
+                rest.iter().take_while(|e| !scalar(class(e))).count()
+            };
+            let (values, after) = rest.split_at(run.max(1));
+            rest = after;
+            let read = if of == kind {
+                0
+            } else if scalar(of) {
+                values.len().min(DECIDING)
+            } else {
+                values.len()
+            };
+            match self.member(x, &values[..read])? {
+                Form::T => return Ok(Form::T),
+                form => parts.push(form),
+            }
         }
         Ok(Form::or(parts))
     }
@@ -1566,6 +1605,22 @@ pub(crate) fn identified_inside(v: &Value) -> bool {
 
 /// The most ways [`representatives`] lists; Core's bound too.
 const CHOICE_BOUND: usize = 16;
+
+/// The other values that the current reading makes equal to `v`.
+pub(crate) fn reading_equals(v: &Value) -> Vec<Value> {
+    // Not borrowed while comparing, as in [`identified_inside`].
+    let classes = READING.with(|r| {
+        r.borrow()
+            .as_ref()
+            .map_or_else(Vec::new, |st| st.classes.clone())
+    });
+    classes
+        .into_iter()
+        .filter(|class| class.iter().any(|x| same(x, v)))
+        .flatten()
+        .filter(|x| !same(x, v))
+        .collect()
+}
 
 /// Under the current reading, every way of choosing one member of each
 /// class of more than one member: for each way, every member paired with

@@ -283,6 +283,299 @@ fn a_part_that_fails_under_one_reading_stops_the_run() -> TestResult {
     Ok(())
 }
 
+/// An open comparison rules out the reading in which the part after it fails,
+/// so the formula is true whatever TLA+ leaves open. A violation of its
+/// negation passes the replay.
+#[test]
+fn a_failure_that_no_reading_reaches_stops_nothing() -> TestResult {
+    let fails = "Head(<<>>) = 1";
+    for (name, inv) in [
+        (
+            "or",
+            format!(r#"1 # "a" \/ (IF 2 = "a" THEN {fails} ELSE TRUE)"#),
+        ),
+        (
+            "or-list",
+            format!(r#"\/ x > 5 \/ x + 1 # "a" \/ (IF x + 2 = "a" THEN {fails} ELSE TRUE)"#),
+        ),
+        (
+            "implies",
+            format!(r#"x + 1 = "a" => (CASE x + 2 = "a" -> {fails} [] OTHER -> TRUE)"#),
+        ),
+        (
+            "same",
+            format!(r#"x = "b" => (IF x = "a" THEN {fails} ELSE x = "b")"#),
+        ),
+        (
+            "and",
+            format!(r#"x = "b" => (x # "a" /\ (IF x = "a" THEN {fails} ELSE TRUE))"#),
+        ),
+        (
+            "exists",
+            format!(
+                r#"\E k \in 1..2 : IF k = 1 THEN x # "a" ELSE (IF x + 1 = "a" THEN {fails} ELSE TRUE)"#
+            ),
+        ),
+    ] {
+        // Make even a constant expression a state invariant. TLC treats
+        // a constant FALSE as a configuration error.
+        let inv = format!(r"x >= 0 /\ ({inv})");
+        assert_eq!(check(name, "TRUE", &inv)?, Some(0), "{inv}");
+        let inv = format!("~({inv})");
+        assert_eq!(check(name, "TRUE", &inv)?, Some(12), "{inv}");
+    }
+    // The failure is reached if `x = "a"`.
+    for inv in [
+        format!(r#"x = "b" \/ (IF x = "a" THEN {fails} ELSE TRUE)"#),
+        format!(r#"x # "a" => (IF x = "b" THEN {fails} ELSE TRUE)"#),
+    ] {
+        for inv in [inv.clone(), format!("~({inv})")] {
+            let exit = check("reached", "TRUE", &inv)?;
+            assert!(matches!(exit, Some(3 | 75)), "{inv}: {exit:?}");
+        }
+    }
+    Ok(())
+}
+
+/// Check the invariant, replay a claimed violation at x = 0, then check
+/// again with TLC comparisons. A refusal must never validate the claim.
+fn initial_replay(name: &str, declared: &str, inv: &str) -> std::io::Result<[Option<i32>; 3]> {
+    let folder = Folder(
+        std::env::temp_dir().join(format!("dive-initial-replay-{name}-{}", std::process::id())),
+    );
+    fs::create_dir_all(&folder.0)?;
+    fs::write(
+        folder.0.join("M.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+    )?;
+    fs::write(
+        folder.0.join("trace.json"),
+        r#"{"format":"dive-trace","version":1,"variables":["x"],"states":[{"values":{"x":0}}],
+            "ending":{"kind":"invariant","name":"Inv"}}"#,
+    )?;
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_dive"))
+            .current_dir(&folder.0)
+            .env_remove("DIVE_COMPAT")
+            .args(args)
+            .output()
+    };
+    fs::write(
+        folder.0.join("M.tla"),
+        format!(
+            "---- MODULE M ----\nEXTENDS Integers, Sequences, FiniteSets, TLC\nVARIABLE x\n{declared}\n\
+             Init == x = 0\nNext == x' = x\nInv == {inv}\n====\n"
+        ),
+    )?;
+    let check = run(&["check", "M.tla"])?;
+    let replay = run(&["validate-trace", "M.tla", "--trace", "trace.json"])?;
+    let tlc = run(&["check", "M.tla", "--compat=tlc"])?;
+    Ok([check.status.code(), replay.status.code(), tlc.status.code()])
+}
+
+/// The inner disjunction can be TRUE or FALSE but never reaches Head.
+/// A third, failing reading would prevent the outer TRUE from deciding.
+#[test]
+fn an_open_boolean_may_still_leave_the_whole_formula_decided() -> TestResult {
+    let test = r#"((1 # "a" \/ 2 = "a") \/ (IF 1 # "a" THEN Head(<<>>) = 2 ELSE 1 # "a"))"#;
+    for (neg, expected) in [("", [Some(0), Some(1)]), ("~", [Some(12), Some(0)])] {
+        let inv = format!(r"x = 0 /\ {neg}({test} \/ TRUE)");
+        let exits = initial_replay("open-bool", "", &inv)?;
+        assert_eq!(exits[..2], expected, "{inv}");
+        assert_eq!(exits[2], Some(75), "{inv}");
+    }
+    // TRUE if 1 = "a", a failure if 2 = "a", FALSE otherwise.
+    let test = r#"(1 = "a" \/ (IF 2 = "a" THEN Head(<<>>) = 2 ELSE FALSE))"#;
+    for neg in ["", "~"] {
+        let inv = format!(r"x = 0 /\ {neg}({test} \/ TRUE)");
+        let exits = initial_replay("mixed-bool", "", &inv)?;
+        assert!(
+            matches!(exits, [Some(3 | 75), Some(1 | 3), Some(75)]),
+            "{inv}: {exits:?}"
+        );
+    }
+    Ok(())
+}
+
+/// The element `"a"` may be in the filter's set, and the condition fails for
+/// it. A constant definition is computed before the search.
+#[test]
+fn the_condition_is_evaluated_for_an_element_that_may_be_there() -> TestResult {
+    for (name, filter) in [
+        ("minus", r#"{k \in ({"a", 2} \ {1, 2}) : Head(<<>>) = 1}"#),
+        ("cap", r#"{k \in ({"a", 2} \cap {1, 3}) : Head(<<>>) = 1}"#),
+        (
+            "filter",
+            r#"{k \in {j \in {"a", 2} : j = 1} : Head(<<>>) = 1}"#,
+        ),
+        (
+            "part",
+            r#"{k \in ({"a", 2} \ {1, 2}) : IF k = 2 THEN TRUE ELSE Head(<<>>) = 1}"#,
+        ),
+    ] {
+        for (kind, declared, inv) in [
+            ("constant", format!(r"F == 2 \in {filter}"), "F".to_owned()),
+            ("inline", String::new(), format!(r"2 \in {filter}")),
+        ] {
+            for inv in [inv.clone(), format!("~({inv})")] {
+                let inv = format!(r"x = 0 /\ {inv}");
+                let exits = initial_replay(name, &declared, &inv)?;
+                assert!(
+                    matches!(exits, [Some(3 | 75), Some(1 | 3), Some(3 | 75)]),
+                    "{kind} {filter} {inv}: {exits:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `"a"` is in these domains only if it equals an integer that is in them
+/// anyway, so the condition holds or fails there as it does for that integer.
+#[test]
+fn a_value_that_can_only_equal_another_element_is_no_failure() -> TestResult {
+    for (name, set) in [
+        (
+            "filter",
+            r#"{k \in {j \in {3, "a"} : j = x + 3} : k % 2 = 0}"#,
+        ),
+        ("cap", r#"{k \in ({"a", 1} \cap {"b", 1}) : k + 1 > 2}"#),
+        (
+            "minus",
+            r#"{k \in ({j \in {3, "a"} : j = x + 3} \ {"b", 4}) : k % 2 = 0}"#,
+        ),
+    ] {
+        for (neg, expected) in [("", [Some(12), Some(0)]), ("~", [Some(0), Some(1)])] {
+            for (kind, declared, claim) in [
+                ("inline", String::new(), format!(r"5 \in {set}")),
+                ("named", format!(r"F == 5 \in {set}"), "F".to_owned()),
+            ] {
+                let inv = format!(r"x = 0 /\ {neg}({claim})");
+                let exits = initial_replay(&format!("same-{name}"), &declared, &inv)?;
+                assert_eq!(exits[..2], expected, "{kind} {set} {inv}");
+            }
+        }
+    }
+    // `"a"` is an element of its own unless it equals 2, and `"a" + 1` fails.
+    let set = r#"{k \in ({"a", 1} \ {2}) : k + 1 > 2}"#;
+    for neg in ["", "~"] {
+        let inv = format!(r"x = 0 /\ {neg}(5 \in {set})");
+        let exits = initial_replay("same-not", "", &inv)?;
+        assert!(
+            matches!(exits, [Some(3 | 75), Some(1 | 3), Some(3 | 75)]),
+            "{inv}: {exits:?}"
+        );
+    }
+    // The value asked is no element of these whatever `"a"` and 2 equal, so
+    // only the condition on the possible element can stop the run. It has a
+    // value where that element is one in the first two, and none in the others.
+    for (name, set, has_value) in [
+        (
+            "powerset",
+            r"{k \in ((SUBSET {1, 2}) \cap {2}) : Cardinality(k) = 1}",
+            true,
+        ),
+        (
+            "powerset-set",
+            r"{k \in ((SUBSET {1, 2}) \cap {2}) : Cardinality(k) = 1}",
+            true,
+        ),
+        // 9 may equal more subsets than one reading can decide.
+        (
+            "powerset-large",
+            r"{k \in ((SUBSET (1..5)) \cap {9}) : k # {}}",
+            true,
+        ),
+        ("cap", r#"{k \in ({"a"} \cap {2}) : k + 1 > 2}"#, false),
+        ("minus", r#"{k \in ({"a"} \ {2}) : k + 1 > 2}"#, false),
+        (
+            "beside",
+            r#"(SUBSET (1..2) \ {k \in ({"a"} \ {2}) : k + x > 2})"#,
+            false,
+        ),
+        (
+            "powerset-minus",
+            r"{k \in ({2} \ SUBSET {1, 2}) : Cardinality(k) = 1}",
+            false,
+        ),
+    ] {
+        let asked = match name {
+            "beside" | "powerset-set" => "{3}",
+            "cap" | "minus" => r#""b""#,
+            _ => "-1",
+        };
+        for (neg, expected) in [("", [Some(12), Some(0)]), ("~", [Some(0), Some(1)])] {
+            for (declared, claim) in [
+                (String::new(), format!(r"{asked} \in {set}")),
+                (format!("S == {set}"), format!(r"{asked} \in S")),
+            ] {
+                let inv = format!(r"x = 0 /\ {neg}({claim})");
+                let exits = initial_replay(&format!("only-{name}"), &declared, &inv)?;
+                if has_value {
+                    assert_eq!(exits[..2], expected, "{set} {inv}");
+                } else {
+                    assert!(
+                        matches!(exits, [Some(75), Some(1), Some(3 | 75)]),
+                        "{set} {inv}: {exits:?}"
+                    );
+                }
+            }
+        }
+    }
+    // `"a"` can only be an element as 1, where the condition has a value.
+    let declared = r#"S == {k \in ({1} \ {"b"}) : k % 2 = 0}"#;
+    for (neg, expected) in [("", [Some(0), Some(1)]), ("~", [Some(12), Some(0)])] {
+        let inv = format!(r#"x = 0 /\ {neg}("a" \in S \/ TRUE)"#);
+        let exits = initial_replay("as-listed", declared, &inv)?;
+        assert_eq!(exits[..2], expected, "{inv}");
+    }
+    Ok(())
+}
+
+/// The condition fails on `TRUE`, which is in none of these sets, but too many
+/// readings are open to show it. Replay may then refuse the violation, not
+/// reject it.
+#[test]
+fn an_undecided_failure_of_a_filter_rejects_no_violation() -> TestResult {
+    for set in [
+        r#"{k \in ({j \in ({1, "a", "b", TRUE} \ (1..3)) : j = x + 2} \cap {40}) : k + 1 > 2}"#,
+        r"{k \in (({<<i>> : i \in 1..40} \cap Nat) \cap (Int \ {TRUE, 3})) : k % 2 = 0}",
+    ] {
+        let exits = initial_replay("undecided", "", &format!(r"x = 0 /\ 3 \in {set}"))?;
+        assert!(
+            matches!(exits, [Some(3 | 12), Some(3), _]),
+            "{set}: {exits:?}"
+        );
+        let exits = initial_replay("undecided", "", &format!(r"x = 0 /\ ~(3 \in {set})"))?;
+        assert!(
+            matches!(exits, [Some(0 | 3), Some(1 | 3), _]),
+            "~ {set}: {exits:?}"
+        );
+    }
+    Ok(())
+}
+
+/// Checking possible elements must not run a filter's effects speculatively.
+#[test]
+fn replay_refuses_a_possible_effect_in_a_filter() -> TestResult {
+    let inv = r#"x = 0 /\ 2 \in {k \in ({"a", 2} \ {1, 2}) : PrintT(k)}"#;
+    let exits = initial_replay("effect", "", inv)?;
+    assert_eq!(exits[1], Some(3), "{inv}: {exits:?}");
+    // The condition is an operator given as an argument.
+    let filter = r#"Fl(Q(_), a) == a \in {k \in ({"a", 2} \ {1, 2}) : Q(k)}"#;
+    let declared = format!("P(j) == PrintT(j)\n{filter}");
+    let exits = initial_replay("effect-argument", &declared, r"x = 0 /\ Fl(P, 2)")?;
+    assert_eq!(exits[1], Some(3), "{exits:?}");
+    let filter = r#"Fl(Q(_), a) == a \in {k \in ({1, 2} \ {"a"}) : Q(k)}"#;
+    let declared = format!("P(j) == j > 0\n{filter}");
+    for (neg, expected) in [("", [Some(12), Some(0)]), ("~", [Some(0), Some(1)])] {
+        let inv = format!(r"x = 0 /\ {neg}Fl(P, 7)");
+        let exits = initial_replay("pure-argument", &declared, &inv)?;
+        assert_eq!(exits[..2], expected, "{inv}");
+    }
+    Ok(())
+}
+
 #[test]
 fn a_condition_that_nothing_evaluates_changes_no_answer() -> TestResult {
     for (name, inv) in [
@@ -387,25 +680,6 @@ fn a_chain_of_definitions_is_evaluated_once() -> TestResult {
 /// failure in a reachable arm or guard of a CASE (#2881).
 #[test]
 fn enabled_checks_the_whole_case_under_each_reading() -> TestResult {
-    let folder =
-        Folder(std::env::temp_dir().join(format!("dive-enabled-case-{}", std::process::id())));
-    fs::create_dir_all(&folder.0)?;
-    fs::write(
-        folder.0.join("M.cfg"),
-        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
-    )?;
-    fs::write(
-        folder.0.join("trace.json"),
-        r#"{"format":"dive-trace","version":1,"variables":["x"],"states":[{"values":{"x":0}}],
-            "ending":{"kind":"invariant","name":"Inv"}}"#,
-    )?;
-    let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_dive"))
-            .current_dir(&folder.0)
-            .env_remove("DIVE_COMPAT")
-            .args(args)
-            .output()
-    };
     for test in [
         r#"CASE 1 = "a" -> TRUE [] OTHER -> Head(<<>>) = 1"#,
         r#"CASE 1 = "a" -> Head(<<>>) = 1 [] OTHER -> FALSE"#,
@@ -417,19 +691,8 @@ fn enabled_checks_the_whole_case_under_each_reading() -> TestResult {
         for tail in ["", r" /\ x' = 1"] {
             for neg in ["", "~"] {
                 let inv = format!(r"x = 0 /\ {neg}ENABLED ((({test}) \/ TRUE){tail})");
-                fs::write(
-                    folder.0.join("M.tla"),
-                    format!(
-                        "---- MODULE M ----\nEXTENDS Integers, Sequences\nVARIABLE x\n\
-                         Init == x = 0\nNext == x' = x\nInv == {inv}\n====\n"
-                    ),
-                )?;
-                let check = run(&["check", "M.tla"])?;
-                assert_eq!(check.status.code(), Some(3), "{inv}: {check:?}");
-                let replay = run(&["validate-trace", "M.tla", "--trace", "trace.json"])?;
-                assert_eq!(replay.status.code(), Some(3), "{inv}: {replay:?}");
-                let tlc = run(&["check", "M.tla", "--compat=tlc"])?;
-                assert_eq!(tlc.status.code(), Some(75), "{inv}: {tlc:?}");
+                let exits = initial_replay("case", "", &inv)?;
+                assert_eq!(exits, [Some(3), Some(3), Some(75)], "{inv}");
             }
         }
     }

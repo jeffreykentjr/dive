@@ -1363,11 +1363,17 @@ impl Machine {
                     Some(false) => Ok(Handle::TRUE),
                     Some(true) => Ok(Handle::bool(self.eval_bool(code, *b)?)),
                     // `U => TRUE` is TRUE.
-                    None => match self.kleene_bool(code, *b, kleene, &mut open)? {
-                        Some(true) => Ok(Handle::TRUE),
-                        _ => Err(open.error().unwrap_or_else(|| {
+                    None => match self.kleene_bool(code, *b, kleene, &mut open) {
+                        Ok(Some(true)) => Ok(Handle::TRUE),
+                        Ok(_) => Err(open.error().unwrap_or_else(|| {
                             Error::internal("an open implication without an error")
                         })),
+                        Err(e) => self.settle_past(
+                            &mut open,
+                            e,
+                            |m| m.eval_inner(code, p),
+                            |m, h| crate::eq3::show(&m.heap, h),
+                        ),
                     },
                 }
             }
@@ -4283,23 +4289,44 @@ impl Machine {
         binds: &[Bind],
         body: P,
     ) -> Result<Handle, Error> {
+        let mut open = Open::default();
+        self.quant_over(code, kind, binds, body, &mut open)
+            .or_else(|e| {
+                self.settle_past(
+                    &mut open,
+                    e,
+                    |m| m.quant_over(code, kind, binds, body, &mut Open::default()),
+                    |m, h| crate::eq3::show(&m.heap, h),
+                )
+            })
+    }
+
+    /// [`Self::quant`]. After a failure `open` holds the open bindings
+    /// before it.
+    fn quant_over(
+        &mut self,
+        code: &Code,
+        kind: Quant,
+        binds: &[Bind],
+        body: P,
+        open: &mut Open,
+    ) -> Result<Handle, Error> {
         // In the default profile a body that depends on an equality TLA+
         // leaves open is U, and the quantifier is the strong-Kleene OR or
         // AND over its bindings (ADR 0172): a later determining binding
         // decides it, otherwise the first open one's error stands.
         let kleene = !self.heap.store().semantics().tlc_comparisons;
-        let mut open = Open::default();
         let answer = match kind {
             Quant::Forall if self.fuel == u64::MAX => {
                 self.each_freed_binding(code, binds, &mut |m: &mut Self| {
-                    m.kleene_bool(code, body, kleene, &mut open)
+                    m.kleene_bool(code, body, kleene, open)
                         .map(|b| b.unwrap_or(true))
                 })?
             }
             Quant::Exists => {
                 let mut found = false;
                 self.existential_bindings(code, binds, &mut |m: &mut Self| {
-                    if m.kleene_bool(code, body, kleene, &mut open)? == Some(true) {
+                    if m.kleene_bool(code, body, kleene, open)? == Some(true) {
                         found = true;
                         return Ok(false);
                     }
@@ -4308,7 +4335,7 @@ impl Machine {
                 found
             }
             Quant::Forall => self.for_each_binding(code, binds, &mut |m: &mut Self| {
-                m.kleene_bool(code, body, kleene, &mut open)
+                m.kleene_bool(code, body, kleene, open)
                     .map(|b| b.unwrap_or(true))
             })?,
             Quant::Choose => return self.choose(code, binds, body, None),
@@ -4319,7 +4346,7 @@ impl Machine {
             Quant::Exists => answer,
             _ => !answer,
         };
-        match open.error() {
+        match std::mem::take(open).error() {
             Some(e) if !decided => Err(e),
             _ => Ok(Handle::bool(answer)),
         }
@@ -4886,6 +4913,39 @@ impl Machine {
             .map_err(Error::failing)
     }
 
+    /// The result of a disjunction, an implication or a quantifier in which
+    /// an operand failed with `e` after the operands in `open`. `run`
+    /// evaluates the whole. The open ones may rule the failure out, as in
+    /// `1 # "a" \/ (IF 2 = "a" THEN Head(<<>>) = 1 ELSE TRUE)`: a value it has
+    /// under every reading is the result. If all readings give values but
+    /// disagree, the result stays open. Otherwise `e` stands.
+    ///
+    /// # Errors
+    /// `e`, or the stop of a run under a reading.
+    fn settle_past<T: Copy + PartialEq>(
+        &mut self,
+        open: &mut Open,
+        e: Error,
+        run: impl FnMut(&mut Self) -> Result<T, Error>,
+        show: impl Fn(&Self, T) -> String,
+    ) -> Result<T, Error> {
+        use dive_value::readings::Verdict;
+        let Some(first) = open.before_failure(&e) else {
+            return Err(e);
+        };
+        if self.debugger.is_some() || crate::eq3::reading_active() {
+            return Err(e);
+        }
+        let (verdict, met) = self.under_readings(run, show)?;
+        match verdict {
+            Verdict::Agreed(Shown(value, _)) => Ok(value),
+            Verdict::Unspecified(..) if !met.incomplete && !met.failed && !met.refused => {
+                concluded(first, false, verdict, &met)
+            }
+            _ => Err(e),
+        }
+    }
+
     /// Runs `f`, which decides a boolean: an error that depends on an
     /// equality TLA+ leaves open is kept in `open` and gives `None`, its
     /// transients discarded. Folding does not tell such an error from one
@@ -4929,7 +4989,14 @@ impl Machine {
                         |m, h| crate::eq3::show(&m.heap, h),
                     );
                 }
-                Err(e) => return Err(e),
+                Err(e) => {
+                    return self.settle_past(
+                        &mut open,
+                        e,
+                        |m| m.junction(code, items, conj),
+                        |m, h| crate::eq3::show(&m.heap, h),
+                    );
+                }
             }
         }
         match open.error() {

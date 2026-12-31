@@ -1782,7 +1782,9 @@ values mixed with errors, a reading that cannot decide or a bound reached,
 is `unsupported: undecided-unspecified-dependence`. An expression that fails
 under one of its readings, such as `IF 1 = "a" THEN 1 ELSE Head(<<>>)`, stops
 the check wherever TLC evaluates it: a set, a connective or a quantifier around
-it does not decide past it.
+it does not decide past it. Where a comparison around it rules that reading
+out, as in `1 # "a" \/ (IF 2 = "a" THEN Head(<<>>) = 1 ELSE TRUE)`, nothing
+fails and the value stands.
 
 - *Consistency.* A reading is pruned only when it is provably inconsistent:
   union-find over its equalities, closed under extensionality (`TRUE = 1`

@@ -46,8 +46,26 @@ pub(super) enum Built {
 /// The thunks met while a set is built, by slot: TLC builds each once.
 type Shared = Vec<(u32, Rc<Built>)>;
 
-/// The answers for the parts of a set that stand in it more than once.
-type Asked = HashMap<(*const Built, Handle), Result<bool, Error>>;
+/// What is known about a value that a set is asked for.
+#[derive(Default)]
+struct Asked {
+    /// The answers for the parts of the set that stand in it more than once.
+    parts: HashMap<(*const Built, Handle), Result<bool, Error>>,
+    /// The part of the set that the value was read from.
+    drawn: Option<Drawn>,
+}
+
+/// A list whose elements are asked for one after the other.
+#[derive(Clone, Copy)]
+struct Drawn {
+    list: Handle,
+    /// The element asked for.
+    element: Handle,
+    /// Whether a search of the list has found one of its elements. The list is
+    /// then comparable in all its parts and need not be searched for the
+    /// others.
+    searched: bool,
+}
 
 type Listings = HashMap<*const Built, Listing>;
 
@@ -309,7 +327,7 @@ impl Machine {
         x: Handle,
         set: &Rc<Built>,
     ) -> Result<bool, Error> {
-        self.member_of_built(code, x, set, &mut Asked::new())
+        self.member_of_built(code, x, set, &mut Asked::default())
     }
 
     fn built(&mut self, code: &Code, set: P, shared: &mut Shared) -> Result<Rc<Built>, Error> {
@@ -363,7 +381,7 @@ impl Machine {
                     {
                         return Ok(Rc::new(Built::Value(value)));
                     }
-                    self.check_filter(code, bind, *pred, &domain)?;
+                    self.check_elements(code, (set, bind, *pred), &domain)?;
                 }
                 Built::Filter(set, domain)
             }
@@ -594,18 +612,35 @@ impl Machine {
             .chain(reads.slots.iter().map(|&s| self.slot(s)))
     }
 
+    /// [`Self::check_filter`] of the filter `set`, where a failure on a value
+    /// that may be missing from the domain counts only if the filter can fail.
+    fn check_elements(
+        &mut self,
+        code: &Code,
+        (set, bind, pred): (P, &Bind, P),
+        domain: &Rc<Built>,
+    ) -> Result<(), Error> {
+        let mut open = false;
+        match self.check_filter(code, bind, pred, domain, &mut open) {
+            Err(e) if !open || !self.never_fails(code, set, &e)? => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     /// Evaluates the condition of a filter on every element of its domain, as
     /// TLC does when it can list the domain, so that a condition without a
     /// value stops the run although the element asked about decides. A
     /// condition that is surely a Boolean needs no evaluation, which keeps a
     /// large interval cheap. An open comparison stops nothing here: the
-    /// membership test meets it where the answer depends on it.
+    /// membership test meets it where the answer depends on it. After a failure
+    /// `possible` says whether the element may be missing from the domain.
     fn check_filter(
         &mut self,
         code: &Code,
         bind: &Bind,
         pred: P,
         domain: &Rc<Built>,
+        possible: &mut bool,
     ) -> Result<(), Error> {
         let integers = self.integers(domain).filter(|_| !bind.tuple);
         if self.surely(code, pred, bind, integers) == Some(Sure::Bool) {
@@ -629,6 +664,7 @@ impl Machine {
                     "filtering an interval larger than dive's enumeration limit of 2147483647 elements",
                 ));
             }
+            let mut searched = false;
             let mut written = self.written(list).map(Vec::into_iter);
             let mut cursor = match &written {
                 Some(_) => None,
@@ -648,9 +684,25 @@ impl Machine {
                 self.charge(1)?;
                 let mut open = Open::default();
                 // A set operation in the domain may drop the element.
-                let drawn = whole
-                    || self.kleene_try(&mut open, |m| m.member_of(code, e, domain))? != Some(false);
-                if drawn {
+                let mut asked = Asked {
+                    drawn: Some(Drawn {
+                        list,
+                        element: e,
+                        searched,
+                    }),
+                    ..Asked::default()
+                };
+                *possible = false;
+                let drawn = if whole {
+                    Some(true)
+                } else {
+                    self.kleene_try(&mut open, |m| {
+                        m.member_of_built(code, e, domain, &mut asked)
+                    })?
+                };
+                searched = asked.drawn.is_some_and(|drawn| drawn.searched);
+                if drawn != Some(false) {
+                    *possible = drawn.is_none();
                     self.kleene_try(&mut open, |m| m.filter_pred(code, bind, pred, e))?;
                 }
                 if self.thunks_released(forced) {
@@ -659,6 +711,27 @@ impl Machine {
             }
         }
         Ok(())
+    }
+
+    /// Whether the filter `set` has a value under every reading, although its
+    /// condition fails with `e` on a value that may be missing from the domain.
+    /// That is so where the value can be an element only by being equal to
+    /// another one that the domain is listed from, as `"a"` in
+    /// `{k \in ({"a", 1} \cap {"b", 1}) : k > 0}`, which then holds 1 alone. In
+    /// `{"a", 1} \cap {2, 1}` it may equal 2, which is not in the first list.
+    fn never_fails(&mut self, code: &Code, set: P, e: &Error) -> Result<bool, Error> {
+        if self.debugger.is_some()
+            || crate::eq3::reading_active()
+            || e.kind() == crate::ErrorKind::Stop
+            || e.is_no_room()
+        {
+            return Ok(false);
+        }
+        let (verdict, _) = self.under_readings(
+            |m| m.eval_inner(code, set).map(|_| true),
+            |_, _| String::new(),
+        )?;
+        Ok(matches!(verdict, dive_value::readings::Verdict::Agreed(_)))
     }
 
     /// Whether TLC lists `set` when it filters it: a set enumeration, an
@@ -913,14 +986,29 @@ impl Machine {
     ) -> Result<bool, Error> {
         let key = (Rc::as_ptr(set), x);
         let shared = Rc::strong_count(set) > 1;
-        if shared && let Some(held) = asked.get(&key) {
+        if shared && let Some(held) = asked.parts.get(&key) {
             return held.clone();
         }
         let held = self.ask(code, x, set, asked);
         if shared {
-            asked.insert(key, held.clone());
+            asked.parts.insert(key, held.clone());
         }
         held
+    }
+
+    /// `x \in list`, without a search where `x` is known to be drawn from it.
+    fn ask_list(&mut self, x: Handle, list: Handle, asked: &mut Asked) -> Result<bool, Error> {
+        match &mut asked.drawn {
+            Some(drawn) if (drawn.list, drawn.element) == (list, x) => {
+                if !drawn.searched {
+                    #[cfg(test)]
+                    tests::SEARCHES.with(|count| count.set(count.get() + 1));
+                    drawn.searched = self.member(x, list)?;
+                }
+                Ok(drawn.searched)
+            }
+            _ => self.member(x, list),
+        }
     }
 
     /// [`Self::member_of_built`] of a part that was not asked before.
@@ -933,7 +1021,7 @@ impl Machine {
     ) -> Result<bool, Error> {
         let tlc = self.heap.store().semantics().tlc_comparisons;
         let held = match &**set {
-            Built::Value(value) => self.member(x, *value)?,
+            Built::Value(value) => self.ask_list(x, *value, asked)?,
             Built::Undecided(e) | Built::NoSet(e) => return Err(e.clone()),
             Built::Kept(node, value) => match code.nodes.get(*node as usize) {
                 Some(Node::Lazy { .. }) => self.member_lazy(code, x, *node)?,
@@ -1027,3 +1115,7 @@ impl Machine {
         Ok(held)
     }
 }
+
+#[cfg(test)]
+#[path = "eval_lazy_tests.rs"]
+mod tests;
