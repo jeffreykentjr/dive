@@ -136,3 +136,49 @@ fn comparisons_across_kinds_are_never_answered_wrongly() {
         "only {errors} cases end in an evaluation error"
     );
 }
+
+/// The search decides a comparison that is too large for the replay. An
+/// operand after it that fails does not refute the violation then: the
+/// comparison settles the claim before the failure.
+#[test]
+fn a_failure_after_an_undecided_comparison_does_not_refute_a_violation() {
+    let dir = std::env::temp_dir().join(format!("dive-core-literal-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let many = r#"{<<1>>, {1}, 2, TRUE, {TRUE, "s"}}"#;
+    let two = r"{2 : k \in ({<<TRUE, TRUE>>} \ {5, 2})}";
+    let fails = "(Head(<<>>) = 1)";
+    for (i, claim) in [
+        format!("({many} # {two}) \\/ {fails}"),
+        format!("\\/ {many} # {two}\n  \\/ {fails}"),
+        format!("({many} = {two}) => {fails}"),
+        format!("\\E i \\in 1..2 : IF i = 1 THEN {many} # {two} ELSE {fails}"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        for (kind, not, verdict) in [
+            ("Holds", "", "success"),
+            ("Fails", "~", "invariant-violation"),
+        ] {
+            let name = format!("{kind}{i}");
+            let spec = dir.join(format!("{name}.tla"));
+            std::fs::write(
+                &spec,
+                format!(
+                    "---- MODULE {name} ----\nEXTENDS Integers, Sequences\nVARIABLE x\n\
+                     Init == x = 0\nNext == x < 1 /\\ x' = x + 1\n\
+                     Claim ==\n  {claim}\nInv == x > 0 => {not}Claim\n====\n"
+                ),
+            )
+            .expect("spec");
+            std::fs::write(
+                spec.with_extension("cfg"),
+                "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\n",
+            )
+            .expect("cfg");
+            let report = run(&spec);
+            assert_eq!(report["verdict"], verdict, "{not}{claim}: {report:#}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

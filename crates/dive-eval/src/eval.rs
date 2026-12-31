@@ -1024,37 +1024,13 @@ impl Core {
             Expr::Let { defs, body } => {
                 // Tool.evalImplLetInKind: each zero-arity definition becomes a
                 // fresh LazyValue over the context that includes the previous ones.
-                for &d in defs {
-                    let def = ir.def(d);
-                    if let DefScope::LetValue { slot, pass, .. } = def.scope {
-                        let sv = match pass {
-                            Pass::Strict => Sv::from(self.eval(env, st, def.body)?),
-                            Pass::Lazy | Pass::Direct => {
-                                Sv::Thunk(Thunk::new(def.body, env.clone(), true))
-                            }
-                        };
-                        env.bind(slot.index(), sv);
-                    }
-                }
+                self.bind_values(env, st, defs)?;
                 self.eval(env, st, *body)
             }
             Expr::Subst { bindings, body } => {
                 // Tool.evalImplSubstInKind: every substitution is a LazyValue over
                 // the outer context.
-                let outer = env.clone();
-                let mut dynamic = env.dynamic.clone();
-                for b in bindings {
-                    let val = match &b.value {
-                        Arg::Expr { expr, pass } => match pass {
-                            Pass::Strict => Sv::from(self.eval(&mut outer.clone(), st, *expr)?),
-                            Pass::Lazy | Pass::Direct => {
-                                Sv::Thunk(Thunk::new(*expr, outer.clone(), true))
-                            }
-                        },
-                        Arg::Op { op: o, .. } => Sv::op(self.op_argument(&outer, o)?),
-                    };
-                    dynamic.push(b.decl, val);
-                }
+                let dynamic = self.substituted(env, st, bindings)?;
                 let saved = std::mem::replace(&mut env.dynamic, dynamic);
                 let r = self.eval(env, st, *body);
                 env.dynamic = saved;
@@ -1110,27 +1086,7 @@ impl Core {
                 if !angle && a {
                     return Ok(Ev::V(Value::TRUE));
                 }
-                let v0 = self.eval_v(
-                    env,
-                    &St {
-                        s0: st.s0.clone(),
-                        s1: StateRef::Empty,
-                        control: st.control,
-                        enabled: st.enabled.clone(),
-                    },
-                    *sub,
-                )?;
-                let v1 = self.eval_v(
-                    env,
-                    &St {
-                        s0: st.s1.clone(),
-                        s1: StateRef::Null,
-                        control: St::primed_if_enabled(st.control),
-                        enabled: st.enabled.clone(),
-                    },
-                    *sub,
-                )?;
-                let same = self.same_state(&v0, &v1)?;
+                let same = self.same_step(env, st, *sub)?;
                 Ok(Ev::V(Value::Bool(if angle { !same } else { same })))
             }
             Expr::Enabled(a) => self.eval_enabled_native(env, st, *a, e),
@@ -2304,6 +2260,77 @@ impl Core {
     // Logic
     // -----------------------------------------------------------------------------
 
+    /// Binds the zero-arity definitions of a `LET`, each over the context that
+    /// includes the ones before it.
+    #[inline]
+    pub(crate) fn bind_values(
+        self: &Arc<Self>,
+        env: &mut Env,
+        st: &St,
+        defs: &[dive_ir::DefId],
+    ) -> Result<()> {
+        for &d in defs {
+            let def = self.ir.def(d);
+            if let DefScope::LetValue { slot, pass, .. } = def.scope {
+                let sv = match pass {
+                    Pass::Strict => Sv::from(self.eval(env, st, def.body)?),
+                    Pass::Lazy | Pass::Direct => Sv::Thunk(Thunk::new(def.body, env.clone(), true)),
+                };
+                env.bind(slot.index(), sv);
+            }
+        }
+        Ok(())
+    }
+
+    /// The dynamic context of the body of an instance with `bindings`.
+    #[inline]
+    pub(crate) fn substituted(
+        self: &Arc<Self>,
+        env: &Env,
+        st: &St,
+        bindings: &[dive_ir::SubstBinding],
+    ) -> Result<Dyn> {
+        let outer = env.clone();
+        let mut dynamic = env.dynamic.clone();
+        for b in bindings {
+            let val = match &b.value {
+                Arg::Expr { expr, pass } => match pass {
+                    Pass::Strict => Sv::from(self.eval(&mut outer.clone(), st, *expr)?),
+                    Pass::Lazy | Pass::Direct => Sv::Thunk(Thunk::new(*expr, outer.clone(), true)),
+                },
+                Arg::Op { op: o, .. } => Sv::op(self.op_argument(&outer, o)?),
+            };
+            dynamic.push(b.decl, val);
+        }
+        Ok(dynamic)
+    }
+
+    /// Whether `sub` has the same value in both states of the step `st`.
+    #[inline]
+    pub(crate) fn same_step(self: &Arc<Self>, env: &mut Env, st: &St, sub: ExprId) -> Result<bool> {
+        let v0 = self.eval_v(
+            env,
+            &St {
+                s0: st.s0.clone(),
+                s1: StateRef::Empty,
+                control: st.control,
+                enabled: st.enabled.clone(),
+            },
+            sub,
+        )?;
+        let v1 = self.eval_v(
+            env,
+            &St {
+                s0: st.s1.clone(),
+                s1: StateRef::Null,
+                control: St::primed_if_enabled(st.control),
+                enabled: st.enabled.clone(),
+            },
+            sub,
+        )?;
+        self.same_state(&v0, &v1)
+    }
+
     fn eval_junction(
         self: &Arc<Self>,
         env: &mut Env,
@@ -2583,7 +2610,7 @@ impl Core {
         clippy::too_many_arguments,
         reason = "one entry for every bounded construct's contexts"
     )]
-    fn for_each_hinted_context(
+    pub(crate) fn for_each_hinted_context(
         self: &Arc<Self>,
         env: &mut Env,
         st: &St,
