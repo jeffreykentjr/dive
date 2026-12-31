@@ -44,6 +44,8 @@ Drawn == RandomElement({{2}})
 Printed == IF PrintT("once") THEN 2 ELSE 0
 Given == TLCGet("level")
 Again == 7
+CONSTANT Named
+Kept == TLCGet("level")
 Each == RandomElement({{2}})
 Twice1(p) == [](p < 8)
 Twice2(p) == Twice1(p + p)
@@ -66,7 +68,7 @@ Prop == {property}
     let config = file.with_extension("cfg");
     std::fs::write(
         &config,
-        "SPECIFICATION Spec\nPROPERTY Prop\nCHECK_DEADLOCK FALSE\nCONSTANT Chosen = 2\nCONSTANT Given = 2\nCONSTANT Again <- Each\n",
+        "SPECIFICATION Spec\nPROPERTY Prop\nCHECK_DEADLOCK FALSE\nCONSTANT Chosen = 2\nCONSTANT Given = 2\nCONSTANT Again <- Each\nCONSTANT Named <- Kept\n",
     )
     .expect("cfg");
     let request = CheckRequest {
@@ -145,6 +147,22 @@ fn an_argument_fixed_at_startup_keeps_its_value() {
                 let doc = check(&tag, &property, compat, workers);
                 assert_eq!(doc["exit"], exit, "{property}: {doc}");
             }
+        }
+    }
+}
+
+/// The configuration has `CONSTANT Named <- Kept`. TLC then keeps level 1 for
+/// `Kept`, so it gives exit 0 for the first two and exit 12 for the last. Core
+/// reads the level of each state in all of them (D-086).
+#[test]
+fn a_level_definition_named_in_the_configuration_is_read_in_each_state() {
+    for (i, property) in ["Below(Kept, 2)", "[](Kept < 2)", "Below(Named, 2)"]
+        .iter()
+        .enumerate()
+    {
+        for compat in [false, true] {
+            let doc = check(&format!("named{i}-{compat}"), property, compat, 1);
+            assert_eq!(doc["exit"], 12, "{property}: {doc}");
         }
     }
 }

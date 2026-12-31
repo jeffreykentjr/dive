@@ -406,6 +406,60 @@ fn a_level_read_behind_a_call_is_refused() {
     }
 }
 
+/// Values around a query that name `N`. Each holds for `{K}` = 2 only when
+/// `N` is 2.
+const FIXED: &[(&str, &str)] = &[
+    (
+        "LetCall",
+        r"(LET v == N + R(C) IN ENABLED (x' = 0 /\ v = {K}))",
+    ),
+    (
+        "LetLevel",
+        r"(LET v == N + {L} IN ENABLED (x' = 0 /\ v = {K} + 1))",
+    ),
+    ("ArgumentCall", "Q(N + R(C), {K})"),
+    ("ArgumentLevel", "Q(N + {L}, {K} + 1)"),
+];
+
+const FIXED_DEFS: &str = r"RECURSIVE R(_)
+R(n) == IF n = 0 THEN 0 ELSE R(n - 1)
+Q(p, k) == ENABLED (x' = 0 /\ p = k)
+CONSTANT C";
+
+/// A definition whose value start-up fixed has no effect in the query,
+/// whatever its body does. On the pinned TLC each predicate gives exit 12
+/// with `{K}` = 2 and exit 0 with 1.
+#[test]
+fn a_value_fixed_at_startup_is_read_in_a_query() {
+    let dir = Dir::new("level-fixed");
+    for (kind, body, line) in [
+        ("Configured", "RandomElement(1..3)", "CONSTANT N = 2\n"),
+        ("Register", "TLCGet(7)", "CONSTANT N = 2\n"),
+        ("Level", "{L}", "CONSTANT N = 2\n"),
+        ("Drawn", "RandomElement({2})", ""),
+        ("Printed", r#"IF PrintT("n") THEN 2 ELSE 0"#, ""),
+    ] {
+        for (name, predicate) in FIXED {
+            for (k, exit) in [(1, 0), (2, 12)] {
+                let read = |text: &str| {
+                    text.replace("{L}", "TLCGet(\"level\")")
+                        .replace("{K}", &k.to_string())
+                };
+                let defs = format!("{FIXED_DEFS}\nN == {}", read(body));
+                let init = LAST.replace("{P}", &read(predicate));
+                let file = dir.write(&format!("{kind}{name}{k}"), &defs, &init);
+                let config = file.with_extension("cfg");
+                let text = std::fs::read_to_string(&config).expect("cfg");
+                std::fs::write(&config, format!("{text}CONSTANT C = 1\n{line}")).expect("cfg");
+                for compat in [false, true] {
+                    let doc = check(&file, compat, 1, "");
+                    assert_eq!(doc["exit"], exit, "{kind} {name} {k} {compat}: {doc:#}");
+                }
+            }
+        }
+    }
+}
+
 /// A value bound outside the query that reads the level and prints would
 /// print again in the query. Core refuses `ENABLED` in an instance beside an
 /// effect, and so an instance given the level.

@@ -2137,6 +2137,15 @@ evaluates `Soon` once, at level 1, so `INVARIANT Soon` holds at every depth.
 
 With `TLCGet("level") < 3` written in `Soon` itself, TLC and dive agree.
 
+TLC also keeps the value of a definition that the configuration names. Take
+`Lv == TLCGet("level")` and the line `CONSTANT C <- Lv`. TLC then reads `Lv` as
+1 in `Init` and in every state, so `INVARIANT Low` with `Low == Lv < 2` holds at
+every depth. It still reads `C` and `TLCGet("level")` at the level of the state,
+which is 0 in `Init`. Without the configuration line, it reads `Lv` that way
+too. dive always reads `Lv` at the level of the state, by default and with
+`--compat=tlc`, so `INVARIANT Low` fails at level 2. The same holds for a
+property such as `[](Lv < 2)`, and where a property passes `Lv` to an operator.
+
 ## D-089: A variable named through a selector
 
 ```tla
