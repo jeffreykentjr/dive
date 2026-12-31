@@ -25,6 +25,7 @@ use crate::core_engine::{CoreOutcome, CoreRun, Prepared, Search};
 use crate::core_native_graph::{NativeGraph, NativeSink};
 use crate::core_native_values::NativeValues;
 
+mod initial_note;
 mod label_error;
 
 /// The completed-level schedule and which properties it searches. `None`
@@ -787,6 +788,26 @@ fn check_configured_inner(
             return error;
         }
         let checks = graph_check.periodic_checks();
+        let state_atoms: Vec<_> = graph_check.native_predicates().collect();
+        let note = match initial_note::find(
+            &model,
+            &initial_note::Reported {
+                property: Some(&word.property),
+                error: None,
+            },
+            None,
+            &control,
+            (&graph, &mut values),
+            &state_atoms,
+        ) {
+            Ok(note) => note,
+            Err(verdict) => {
+                return CoreOutcome::TemporalFailure(Box::new(crate::temporal::core_capture_stop(
+                    verdict, &safety, false, started, checks,
+                )));
+            }
+        };
+        drop(state_atoms);
         drop(atoms);
         drop(values);
         drop(graph);
@@ -804,7 +825,8 @@ fn check_configured_inner(
                 checks,
                 started,
                 Some((document, validation)),
-            ),
+            )
+            .map(|report| report.with_notes(note)),
             options,
             ir,
         );
@@ -887,6 +909,22 @@ fn check_configured_inner(
             );
         };
         let checks = graph_check.periodic_checks();
+        let state_atoms: Vec<_> = graph_check.native_predicates().collect();
+        let note = match initial_note::find(
+            &model,
+            &initial_note::Reported {
+                property: Some(&property),
+                error: None,
+            },
+            None,
+            &control,
+            (&graph, &mut values),
+            &state_atoms,
+        ) {
+            Ok(note) => note,
+            Err(verdict) => return stop(verdict, &safety),
+        };
+        drop(state_atoms);
         drop(atoms);
         drop(values);
         drop(graph);
@@ -905,7 +943,8 @@ fn check_configured_inner(
                 checks,
                 started,
                 None,
-            ),
+            )
+            .map(|report| report.with_notes(note)),
             options,
             ir,
         );
@@ -971,7 +1010,6 @@ fn check_configured_inner(
         all_initial.then_some((&graph, &mut values)),
         &state_atoms,
     );
-    drop(state_atoms);
     if model.evaluator.options().is_tlc() {
         dive_runtime::capture::refuse_unproved_temporal_next_error(&model, &mut safety);
         dive_runtime::capture::refuse_next_error_behind_initial_tableau_error(&model, &mut safety);
@@ -984,6 +1022,14 @@ fn check_configured_inner(
         &control,
         all_initial.then_some((&graph, &mut values)),
     );
+    initial_note::add(
+        &model,
+        &mut safety,
+        &control,
+        (&graph, &mut values),
+        &state_atoms,
+    );
+    drop(state_atoms);
     if safety.verdict != Verdict::Success {
         record_metrics(run, &graph, &values, &atoms);
         safety.symmetry_liveness = Some(model.symmetry_liveness().clone());

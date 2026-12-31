@@ -15,7 +15,7 @@ use dive_eval::{Ec, ErrorClass, EvalError, HostControl, St};
 use dive_model::{Model, Named};
 use dive_value::Value;
 
-use crate::temporal::TemporalError;
+use crate::temporal::{TemporalError, TemporalRole};
 use crate::validate::TraceHost;
 use crate::{Check, ErrorEndpoint, ErrorPlace, Failure, State, Validation};
 
@@ -105,12 +105,29 @@ pub fn temporal_error_matters(
     ec: &str,
     endpoint: &ErrorEndpoint,
 ) -> Result<bool, TemporalError> {
+    temporal_error_role(model, states, ec, endpoint, &|_| true).map(|role| role.is_some())
+}
+
+/// The temporal property, among those of [`Model::implied_temporals`] whose
+/// index `asks` accepts, or the fairness condition with the part that
+/// [`temporal_error_matters`] finds.
+///
+/// # Errors
+/// As [`temporal_error_matters`].
+pub fn temporal_error_role(
+    model: &Model,
+    states: &[State],
+    ec: &str,
+    endpoint: &ErrorEndpoint,
+    asks: &dyn Fn(usize) -> bool,
+) -> Result<Option<TemporalRole>, TemporalError> {
     let step = endpoint.place() == ErrorPlace::TemporalStep;
-    crate::temporal::demands(model, states, step, &|error| {
+    let claims = |error: &EvalError| {
         error.class() == ErrorClass::Eval
             && error.ec().name() == ec
             && endpoint.matches(&model.ir, error)
-    })
+    };
+    crate::temporal::demands(model, states, step, &claims, asks)
 }
 
 /// How far a list of checks that stops at the first false one gets.

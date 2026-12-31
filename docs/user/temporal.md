@@ -431,6 +431,15 @@ neither, dive reports the property's error with a trace, as for
 cases by name, except that it reports an invariant violated on an initial state
 where no such `S` fails.
 
+When a property has no value on an initial state and dive reports something
+else, such as a deadlock, a violation or an error in `Next`, a note says so in
+the text and in `notes` of the JSON report. It names the property or the
+fairness condition, the position of the part that fails, its error and the
+state. There is no note where the property has its value without that part, as
+in `(x = 1) \/ <>Bad` with `x = 1`, or where the report is about the same error,
+as for `WF_x(Next)` when `Next` fails there. An invariant violated on an initial state ends
+the search, so later initial states are not looked at.
+
 ## Language support
 
 Temporal operators, finite quantification and `WF`/`SF` over pure state and

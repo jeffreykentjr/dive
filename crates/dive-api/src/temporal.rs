@@ -112,8 +112,19 @@ pub struct Report {
     periodic: Option<Checks>,
     memory_samples: Option<dive_runtime::budget::MemorySamples>,
     configuration: Option<Configuration>,
+    notes: Vec<String>,
 }
 impl Report {
+    pub(crate) fn with_notes(mut self, notes: impl IntoIterator<Item = String>) -> Self {
+        self.notes.extend(notes);
+        self
+    }
+
+    /// Notes on what the report does not cover.
+    pub(crate) fn notes(&self) -> &[String] {
+        &self.notes
+    }
+
     /// Whether the run reached a verdict: a temporal result, or a safety
     /// ending that is not a refusal, a stop or an internal error.
     pub(crate) fn decided(&self) -> bool {
@@ -1176,6 +1187,7 @@ pub(crate) fn core_report(
             periodic: periodic.then_some(checks),
             configuration: Some(file_configuration()),
             memory_samples: options.budget.memory_samples(),
+            notes: Vec::new(),
         }),
         Err(mut failure) => {
             failure.elapsed = started.elapsed();
