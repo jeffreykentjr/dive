@@ -420,6 +420,60 @@ Within == {i + 1 : i \in 1..100000} \subseteq 1..200000
     }
 }
 
+/// Sets nested 40 deep that share their parts hold 2^40 values written out, so
+/// only a stop inside a comparison ends these. At a depth that ends, a stop at
+/// any place leaves nothing behind: the next evaluation gives the same result as
+/// one that was never stopped.
+#[test]
+fn comparisons_of_nested_sets_stop_and_keep_nothing() {
+    let source = r"---- MODULE Deep ----
+EXTENDS Integers, FiniteSets
+RECURSIVE Nest(_)
+Nest(n) == IF n = 0 THEN {{1}, {2}} ELSE LET p == Nest(n - 1) IN {p, p \cup {{n + 5}}}
+More(n, k) == Nest(n) \cup (1..k)
+Pair(n) == Cardinality({Nest(n), More(n, 3)}) = 2
+Equal(n) == More(n, 3) # More(n, 4)
+Member(n) == More(n, 3) \notin {Nest(n), More(n, 4)}
+Choice(n) == Cardinality(CHOOSE e \in {Nest(n), More(n, 3)} : e # {}) > 0
+Pair40 == Pair(40)
+Equal40 == Equal(40)
+Member40 == Member(40)
+Choice40 == Choice(40)
+LowPair == Pair(13)
+LowEqual == Equal(10)
+LowMember == Member(10)
+LowChoice == Choice(13)
+====
+";
+    let analysis = dive_sema::analyze_source("Deep.tla", source, &dive_sema::Options::default());
+    assert!(analysis.accepted(), "{:?}", analysis.diagnostics());
+    let ir = Arc::new(dive_ir::lower(&analysis).expect("lower"));
+    let fresh = || Evaluator::new(Model::new(ir.clone()), Options::dive()).expect("evaluator");
+    for name in ["Pair", "Equal", "Member", "Choice"] {
+        let ev = fresh();
+        let control = Arc::new(StopAt(AtomicUsize::new(20)));
+        let _scope = ev.host_control(Some(control)).expect("owner");
+        interrupted(&ev, &format!("{name}40"));
+
+        let name = format!("Low{name}");
+        let (ev, control) = (fresh(), Control::new(false));
+        let scope = ev.host_control(Some(control.clone())).expect("owner");
+        let undisturbed = format!("{:?}", run(&ev, &name));
+        drop(scope);
+        let polls = control.calls.load(Ordering::Relaxed);
+        assert!(polls > 4, "{name}: {polls} polls");
+        for at in [1, polls / 4, polls / 2, polls * 3 / 4, polls - 2] {
+            let ev = fresh();
+            let control = Arc::new(StopAt(AtomicUsize::new(at)));
+            let scope = ev.host_control(Some(control)).expect("owner");
+            interrupted(&ev, &name);
+            drop(scope);
+            let after = format!("{:?}", run(&ev, &name));
+            assert_eq!(after, undisturbed, "{name} after a stop at {at}");
+        }
+    }
+}
+
 #[test]
 fn startup_register_precompute_has_no_writer_and_preserves_errors_and_stops() {
     for options in [Options::tlc(), Options::dive()] {

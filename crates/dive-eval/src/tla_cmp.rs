@@ -67,6 +67,33 @@ fn materialized(core: &Core, value: &Value) -> Result<Value> {
     listed
 }
 
+/// Runs `run`, which keeps no state, so that the run's stop ends the
+/// comparisons in it too ([`dive_value::stop`]).
+fn stoppable<T>(core: &Core, run: impl FnOnce() -> Result<T>) -> Result<T> {
+    let host: std::sync::Arc<dyn dive_value::stop::Ask> = core.host.clone();
+    dive_value::stop::stoppable(&host, run).unwrap_or_else(|| Err(core.host.stopped()))
+}
+
+/// Whether `v` is nested three deep, so that a walk through it may be longer
+/// than the value: its parts may share theirs.
+fn nested(v: &Value) -> bool {
+    holds(v, &|part| {
+        holds(part, &|v| matches!(v, Value::Set(_) | Value::Fcn(_)))
+    })
+}
+
+/// Whether `test` holds for an element, argument or value of `v`, or `v` is a
+/// set whose elements are not listed.
+fn holds(v: &Value, test: &dyn Fn(&Value) -> bool) -> bool {
+    match v {
+        Value::Set(s) => unbuilt_elements(s)
+            .or_else(|| s.stored_elements())
+            .is_none_or(|elems| elems.iter().any(test)),
+        Value::Fcn(f) => f.iter().any(|(k, x)| test(&k) || test(x)),
+        _ => false,
+    }
+}
+
 /// Runs an operation on values that checks in at each step, ended at the
 /// run's stop.
 pub(crate) fn polled<T>(
@@ -139,6 +166,15 @@ pub(crate) fn equals(core: &Core, a: &Value, b: &Value) -> Result<bool> {
         // Model values: TLC's answer or TLC's error.
         return Ok(tlc::equals(a, b, core.ctx)?);
     }
+    if nested(a) && nested(b) {
+        return stoppable(core, || equal_values(core, a, b));
+    }
+    equal_values(core, a, b)
+}
+
+/// [`equals`] for values that are not model values.
+fn equal_values(core: &Core, a: &Value, b: &Value) -> Result<bool> {
+    let (ca, cb) = (class(a), class(b));
     let (a, b) = (kernel_operand(core, a)?, kernel_operand(core, b)?);
     if a == b {
         return Ok(true);
@@ -187,6 +223,13 @@ fn has_unbuilt(v: &Value, depth: u32) -> bool {
 /// `x \in` the sorted explicit elements `elems`, through the kernel. An
 /// element that is `x` itself is found without reading the others.
 pub(crate) fn member_of(core: &Core, x: &Value, elems: &[Value]) -> Result<bool> {
+    if nested(x) {
+        return stoppable(core, || member_of_values(core, x, elems));
+    }
+    member_of_values(core, x, elems)
+}
+
+fn member_of_values(core: &Core, x: &Value, elems: &[Value]) -> Result<bool> {
     let order = core.ctx.order;
     if elems.binary_search_by(|e| e.cmp_with(x, order)).is_ok() {
         return Ok(true);
@@ -210,6 +253,13 @@ fn canonical(core: &Core, values: Vec<Value>) -> Result<Value> {
 /// A set built canonically from `values`, refused when its identity
 /// depends on an equality TLA+ leaves open (ADR 0172 rule 1).
 pub(crate) fn checked_set(core: &Core, values: Vec<Value>) -> Result<Value> {
+    if values.iter().any(nested) {
+        return stoppable(core, || checked_values(core, values));
+    }
+    checked_values(core, values)
+}
+
+fn checked_values(core: &Core, values: Vec<Value>) -> Result<Value> {
     let set = canonical(core, values)?;
     if let Value::Set(s) = &set
         && let Some(elems) = s.stored_elements()
@@ -239,7 +289,14 @@ pub(crate) fn reading_fcn(pairs: Vec<(Value, Value)>, ctx: dive_value::Ctx) -> R
 /// A set literal `{e1, ..., en}`: built as [`checked_set`] does, or, when its
 /// identity depends on an equality TLA+ leaves open or the user's typing
 /// forbids, left unbuilt (ADR 0172 rule 1).
-pub(crate) fn literal_set(core: &Core, mut values: Vec<Value>) -> Result<Value> {
+pub(crate) fn literal_set(core: &Core, values: Vec<Value>) -> Result<Value> {
+    if values.iter().any(nested) {
+        return stoppable(core, || literal_values(core, values));
+    }
+    literal_values(core, values)
+}
+
+fn literal_values(core: &Core, mut values: Vec<Value>) -> Result<Value> {
     let ctx = core.ctx;
     if values.iter().any(|v| has_unbuilt(v, 0)) {
         // An element holding an unbuilt literal is kept as written, and so
@@ -250,6 +307,7 @@ pub(crate) fn literal_set(core: &Core, mut values: Vec<Value>) -> Result<Value> 
         return Ok(Value::deferred(
             std::sync::Arc::new(Unbuilt {
                 elems: values.into(),
+                host: core.host.clone(),
             }),
             ctx,
         ));
@@ -270,6 +328,7 @@ pub(crate) fn literal_set(core: &Core, mut values: Vec<Value>) -> Result<Value> 
     Ok(Value::deferred(
         std::sync::Arc::new(Unbuilt {
             elems: elems.into(),
+            host: core.host.clone(),
         }),
         ctx,
     ))
@@ -282,6 +341,8 @@ pub(crate) fn literal_set(core: &Core, mut values: Vec<Value>) -> Result<Value> 
 pub(crate) struct Unbuilt {
     /// The written elements, distinct as values, in canonical order.
     pub(crate) elems: Box<[Value]>,
+    /// What may stop the run while the elements are compared.
+    host: std::sync::Arc<crate::host::HostSlot>,
 }
 
 impl std::fmt::Debug for Unbuilt {
@@ -321,6 +382,10 @@ impl dive_value::DeferredSet for Unbuilt {
             })
         });
         Some(answer.map_err(crate::lazy::to_value_error))
+    }
+
+    fn ask(&self) -> Option<std::sync::Arc<dyn dive_value::stop::Ask>> {
+        Some(self.host.clone())
     }
 
     /// [`Self::elements`] has decided which elements are one value. TLC's

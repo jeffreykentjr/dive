@@ -275,6 +275,12 @@ pub trait DeferredSet: Send + Sync + fmt::Debug + std::any::Any {
     fn identity_settled(&self) -> bool {
         false
     }
+    /// For a source that keeps no state while it lists or tests elements, what
+    /// may end that work ([`crate::stop`]). The default, `None`, is a source
+    /// that a stop must not cut short.
+    fn ask(&self) -> Option<Arc<dyn crate::stop::Ask>> {
+        None
+    }
     /// An upper bound on the elements [`Self::elements`] visits, found
     /// without computing them ([`Set::enumeration_bound`]). The default,
     /// `None`, is unknown.
@@ -525,7 +531,15 @@ impl Set {
             // TLC's `toSetEnum` sizes the set first: its size errors come first.
             crate::enumerate::size(self, ctx)?;
         }
-        let e = self.cached_elements(ctx, proceed)?;
+        let ask = match &self.0.repr {
+            SetRepr::Deferred(source) if self.0.elems.get().is_none() => source.ask(),
+            _ => None,
+        };
+        let e = match ask {
+            None => self.cached_elements(ctx, proceed)?,
+            Some(ask) => crate::stop::stoppable(&ask, || self.cached_elements(ctx, proceed))
+                .ok_or_else(|| ask.error())??,
+        };
         self.mark_normalized();
         Ok(e)
     }

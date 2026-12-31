@@ -151,7 +151,7 @@ pub(crate) struct Core {
     /// Exclusive simulation entry on this shared core, including evaluator clones.
     pub(crate) simulation_active: std::sync::atomic::AtomicBool,
     /// The run hosting the evaluator, and TLC's register file.
-    pub(crate) host: crate::host::HostSlot,
+    pub(crate) host: std::sync::Arc<crate::host::HostSlot>,
     /// How many names were interned at start-up
     /// ([`crate::Evaluator::seal_startup_names`]).
     pub(crate) startup_names: std::sync::atomic::AtomicUsize,
@@ -335,7 +335,7 @@ impl Core {
             printed: std::sync::atomic::AtomicBool::new(false),
             startup_names: std::sync::atomic::AtomicUsize::new(0),
             config_read: std::sync::atomic::AtomicBool::new(false),
-            host: crate::host::HostSlot::default(),
+            host: std::sync::Arc::default(),
             simulation_active: std::sync::atomic::AtomicBool::new(false),
         }
     }

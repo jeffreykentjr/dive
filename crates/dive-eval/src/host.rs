@@ -681,7 +681,26 @@ pub(crate) struct HostSlot {
     unrestricted: AtomicBool,
 }
 
+/// The run's stop, for work inside operations on values.
+impl dive_value::stop::Ask for HostSlot {
+    fn stop(&self) -> bool {
+        self.check_stopping().is_err()
+    }
+
+    fn error(&self) -> dive_value::ValueError {
+        crate::error::stash(self.stopped())
+    }
+}
+
 impl HostSlot {
+    /// The error of a unit that [`dive_value::stop::Ask::stop`] ended.
+    pub(crate) fn stopped(&self) -> EvalError {
+        match self.check_stopping() {
+            Err(stop) => stop,
+            Ok(()) => EvalError::interrupted(Interrupted::new(0)),
+        }
+    }
+
     // Depends on the separately merged operative binding foundation. This
     // concrete token owns only references to validated integer cursor storage.
     pub(crate) fn commit_subset_position(&self, position: dive_value::SubsetCommit<'_>) -> bool {
