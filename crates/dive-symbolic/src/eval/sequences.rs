@@ -33,6 +33,8 @@ use crate::value::{Atom, Value};
 
 use super::structural;
 
+mod positions;
+
 /// The most positions a sequence search may visit.
 pub const SEQUENCE_LIMIT: usize = 16_384;
 
@@ -420,6 +422,26 @@ impl Slices {
     }
 }
 
+/// The positions, from 0, of the slice from `first` to `last` of a sequence of
+/// `length` elements: none where `first > last`, whatever they are. `None` if
+/// the slice is not inside the sequence.
+fn range(
+    name: &str,
+    length: usize,
+    first: &Key,
+    last: &Key,
+) -> Result<Option<std::ops::Range<usize>>, Error> {
+    let (Key::Int(first), Key::Int(last)) = (first, last) else {
+        return Err(Error::refusal(format!("integer operands for {name}")));
+    };
+    if first > last {
+        return Ok(Some(0..0));
+    }
+    let start = usize::try_from(*first).ok().and_then(|i| i.checked_sub(1));
+    let end = usize::try_from(*last).ok().filter(|&end| end <= length);
+    Ok(start.zip(end).map(|(start, end)| start..end))
+}
+
 /// `SubSeq(s, lower, upper)`, or the slice kept from an earlier reading.
 fn sub_seq(cx: &mut Cx<'_>, name: &str, args: &[Value]) -> Result<Value, Error> {
     if let Some(kept) = cx.model.slices.find(args) {
@@ -430,7 +452,11 @@ fn sub_seq(cx: &mut Cx<'_>, name: &str, args: &[Value]) -> Result<Value, Error> 
         }
         return Ok(kept.value);
     }
-    let read = sequence_args(cx, StdOp::SequencesSubSeq, args)?
+    let read = sequence_args(cx, StdOp::SequencesSubSeq, args)?;
+    if let [Value::Sequence(sequence), lower, upper] = read.as_slice() {
+        return positions::sub_seq(cx, name, sequence, lower, upper);
+    }
+    let read = read
         .iter()
         .map(|arg| structural::whole(cx, arg))
         .collect::<Result<Vec<_>, _>>()?;
@@ -453,28 +479,13 @@ fn sub_seq(cx: &mut Cx<'_>, name: &str, args: &[Value]) -> Result<Value, Error> 
                 if cx.manager.is_false(&both) {
                     continue;
                 }
-                let (Key::Int(first), Key::Int(last)) = (first, last) else {
-                    return Err(Error::refusal(format!("integer operands for {name}")));
+                let Some(range) = range(name, items.len(), first, last)? else {
+                    ops::partial(cx, &both, OUTSIDE)?;
+                    outside.push(both);
+                    continue;
                 };
-                let slice = if first > last {
-                    Vec::new()
-                } else {
-                    let within = usize::try_from(*first)
-                        .ok()
-                        .filter(|&index| index >= 1)
-                        .zip(
-                            usize::try_from(*last)
-                                .ok()
-                                .filter(|&index| index <= items.len()),
-                        );
-                    let Some((start, end)) = within else {
-                        ops::partial(cx, &both, OUTSIDE)?;
-                        outside.push(both);
-                        continue;
-                    };
-                    items[start - 1..end].to_vec()
-                };
-                join(cx, &mut out, &mut held, Key::Tuple(slice), &both)?;
+                let slice = Key::Tuple(items[range].to_vec());
+                join(cx, &mut out, &mut held, slice, &both)?;
             }
         }
     }
@@ -599,15 +610,24 @@ pub fn is_prefix(cx: &mut Cx<'_>, name: &str, args: &[Value]) -> Result<Value, E
 }
 
 /// [`apply`] with a structural sequence operand: `Len`, `Head`, `Tail` and
-/// `Append` work on its positions, and the other operators on its tuple
-/// alternatives.
+/// `Append` work on its positions, as `\o` does if the other operand is a
+/// sequence too. The other operators work on its tuple alternatives.
 fn on_positions(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Result<Value, Error> {
     match (op, args) {
         (StdOp::SequencesLen, [Value::Sequence(s)]) => Ok(structural::len(s)),
         (StdOp::SequencesHead, [Value::Sequence(s)]) => structural::head(cx, s, name),
         (StdOp::SequencesTail, [Value::Sequence(s)]) => structural::tail(cx, s, name),
-        (StdOp::SequencesAppend, [Value::Sequence(s), e]) => structural::append(cx, s, e),
+        (StdOp::SequencesAppend, [Value::Sequence(s), e]) => {
+            let element = structural::whole(cx, e)?;
+            structural::append(cx, s, &element)
+        }
         _ => {
+            if let (StdOp::SequencesConcat, [left, right]) = (op, args)
+                && let Some(left) = structural::as_sequence(cx, left)?
+                && let Some(right) = structural::as_sequence(cx, right)?
+            {
+                return positions::concat(cx, &left, &right);
+            }
             let whole = args
                 .iter()
                 .map(|arg| structural::whole(cx, arg))
@@ -626,8 +646,8 @@ fn on_positions(cx: &mut Cx<'_>, op: StdOp, name: &str, args: &[Value]) -> Resul
 ///
 /// A refusal of a test that is not a user operator of one argument,
 /// the sequence's and the test's refusals, or the size refusal. A resource stop propagates to the caller.
-pub fn select_seq(
-    cx: &mut Cx<'_>,
+pub fn select_seq<'a>(
+    cx: &mut Cx<'a>,
     args: &[Arg],
     env: &Env,
     assigned: &Assigned,
@@ -645,6 +665,15 @@ pub fn select_seq(
         ));
     };
     let s = eval::eval(cx, *expr, env, assigned)?;
+    // Where the test holds of an element.
+    let mut test = |cx: &mut Cx<'a>, item: &Key| {
+        let item = ops::bound_value(cx, item)?;
+        let value = super::core::apply_values(cx, test, vec![item], env, assigned)?;
+        crate::dialect::boolean(cx, &value)
+    };
+    if let Value::Sequence(sequence) = &s {
+        return positions::filter(cx, sequence, &mut test);
+    }
     let s = structural::whole(cx, &s)?;
     let mut out: OrderedMap<Key, Bdd> = OrderedMap::new();
     let mut held = Held::default();
@@ -652,11 +681,7 @@ pub fn select_seq(
         // The elements kept so far, and where exactly those are.
         let mut partial = vec![(Vec::new(), guard.clone())];
         for item in items {
-            let item_value = ops::bound_value(cx, item)?;
-            let keep = ops::narrowed(cx, guard, |cx| {
-                let value = super::core::apply_values(cx, test, vec![item_value], env, assigned)?;
-                crate::dialect::boolean(cx, &value)
-            })?;
+            let keep = ops::narrowed(cx, guard, |cx| test(cx, item))?;
             let drop = cx.manager.not(&keep)?;
             let mut next = Vec::with_capacity(partial.len());
             let mut split = Held::default();

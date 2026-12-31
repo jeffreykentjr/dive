@@ -6,7 +6,8 @@
 //! `Head`, `Tail`, `Append`, `s[i]`, equality and `IF` work on the
 //! positions. A sequence of tuple alternatives (a literal, or what another
 //! operator built) converts to positions exactly, because the alternatives
-//! of a scalar hold on disjoint states. The other operators convert a
+//! of a scalar hold on disjoint states. `SubSeq`, `SelectSeq` and `\o` work on
+//! the positions too ([`super::sequences`]). The other operators convert a
 //! structural sequence back to its alternatives ([`to_atom`]), up to
 //! [`ALTERNATIVES`] of them, or more within the check's
 //! [`Limits::large_values`](crate::limits::Limits::large_values).
@@ -34,7 +35,7 @@ use crate::value::{Atom, Enumeration, Function, Members, Sequence, Value};
 pub(crate) const SIZE: &str = "sequence operator exceeds 16384 alternatives";
 const ELEMENT: &str = "structural sequence element that is not a scalar";
 
-fn length_key(length: usize) -> Result<Key, Error> {
+pub(super) fn length_key(length: usize) -> Result<Key, Error> {
     i64::try_from(length)
         .map(Key::Int)
         .map_err(|_| Error::Bug("a sequence length beyond 2^63".to_owned()))
@@ -66,7 +67,7 @@ fn add(
 }
 
 /// The live, non-padding lengths of `sequence`.
-fn lengths(cx: &Cx<'_>, sequence: &Sequence) -> Result<Vec<(usize, Bdd)>, Error> {
+pub(super) fn lengths(cx: &Cx<'_>, sequence: &Sequence) -> Result<Vec<(usize, Bdd)>, Error> {
     let mut out = Vec::new();
     for (key, guard) in sequence.len.0.iter() {
         if key.is_padding() || cx.manager.is_false(guard) {
