@@ -80,6 +80,8 @@ mod host_inputs;
 mod instance_naturals;
 #[path = "../invariant_certification.rs"]
 mod invariant_certification;
+#[path = "../invariant_error_claim.rs"]
+mod invariant_error_claim;
 #[path = "../java_time.rs"]
 mod java_time;
 #[path = "../support/layout.rs"]

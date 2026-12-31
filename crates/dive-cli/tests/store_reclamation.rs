@@ -99,14 +99,14 @@ fn command_and_fresh_process_recovery_reclaim_values() -> Result<(), Box<dyn std
 }
 
 /// The set of state 20 has no order (#2853), also after its values moved to
-/// another store. The error is refused by name, because the validator does not
-/// confirm one in a state that holds such a set.
+/// another store. The invariant that chooses from it ends the check with its
+/// error and a trace to that state (#2940).
 #[test]
 fn a_set_without_an_order_is_found_after_reclamation_and_recovery()
 -> Result<(), Box<dyn std::error::Error>> {
     let folder = std::env::temp_dir().join(format!("dive-cli-order-{}", std::process::id()));
     std::fs::create_dir_all(&folder)?;
-    for (last, expected) in [(19, 0), (30, 3)] {
+    for (last, expected) in [(19, 0), (30, 76)] {
         let file = folder.join("Sets.tla");
         std::fs::write(
             &file,
@@ -145,10 +145,11 @@ fn a_set_without_an_order_is_found_after_reclamation_and_recovery()
         let (exit, rest) = check(&file, &rest, false)?;
         assert_eq!(exit, expected, "{rest}");
         for report in [&whole, &rest] {
-            let refused = report
-                .to_string()
-                .contains("the validator confirms this error");
-            assert_eq!(refused, expected == 3, "{report}");
+            if expected == 76 {
+                assert_eq!(report["error_site"], "invariant", "{report}");
+                assert_eq!(report["counterexample"]["length"], 21, "{report}");
+                assert_eq!(report["counterexample"]["validation"], "valid", "{report}");
+            }
         }
     }
     std::fs::remove_dir_all(folder)?;
