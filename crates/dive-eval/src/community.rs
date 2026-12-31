@@ -136,7 +136,7 @@ impl Core {
                         ));
                     };
                     let pairs = elems.iter().map(|x| (x.clone(), Value::Int(1))).collect();
-                    Ok(Value::fcn(pairs, self.ctx)?)
+                    self.fcn_of(pairs)
                 }
                 StdOp::BagsExtFoldBag => self.fold_bag(env, st, op, o(0)?, v(1)?, v(2)?, e),
 
@@ -763,7 +763,7 @@ impl Core {
             }
         }
         let pairs = acc.into_iter().map(|(d, n)| (d, Value::int(n))).collect();
-        Ok(Value::fcn(pairs, self.ctx)?)
+        self.fcn_of(pairs)
     }
 
     fn bag_diff(&self, op: StdOp, b1: &Value, b2: &Value) -> Result<Value> {
@@ -790,7 +790,7 @@ impl Core {
                 out.push((d, Value::int(n)));
             }
         }
-        Ok(Value::fcn(out, self.ctx)?)
+        self.fcn_of(out)
     }
 
     fn bag_union(&self, op: StdOp, s: &Value) -> Result<Value> {
@@ -830,7 +830,7 @@ impl Core {
             }
         }
         let pairs = acc.into_iter().map(|(d, n)| (d, Value::int(n))).collect();
-        Ok(Value::fcn(pairs, self.ctx)?)
+        self.fcn_of(pairs)
     }
 
     fn sq_subseteq(&self, op: StdOp, b1: &Value, b2: &Value) -> Result<Value> {
@@ -927,7 +927,7 @@ impl Core {
             }
         }
         let pairs = acc.into_iter().map(|(d, n)| (d, Value::int(n))).collect();
-        Ok(Value::fcn(pairs, self.ctx)?)
+        self.fcn_of(pairs)
     }
 
     /// Whether applying an operator value may have side effects.
@@ -1691,16 +1691,15 @@ impl Core {
         })
     }
 
-    /// A graph's nodes as a set, as `nodes(g)` builds it. Under a reading
-    /// of TLA+ comparisons it is built canonically, with the reading's
-    /// identifications, as a literal is; TLC's ordering errors on nodes of
-    /// mixed kinds that the reading keeps apart.
-    fn node_set(&self, nodes: &[Value]) -> Result<Value> {
-        if self.opts.comparisons == crate::options::Comparisons::Tla && crate::eq3::reading_active()
-        {
-            return crate::tla_cmp::checked_set(self, nodes.to_vec());
+    /// A set an operator builds from `values`. TLA+ comparisons build it as a
+    /// literal is built, whatever the kinds of its elements: in canonical
+    /// order, once they are certainly different (or, under a reading, with
+    /// its identifications). TLC's order fails between two kinds.
+    fn set_of(&self, values: Vec<Value>) -> Result<Value> {
+        if self.opts.comparisons == crate::options::Comparisons::Tla {
+            return crate::tla_cmp::checked_set(self, values);
         }
-        Ok(Value::set(nodes.to_vec(), self.ctx)?)
+        Ok(Value::set(values, self.ctx)?)
     }
 
     fn uncertain_edge(&self, edge: &Value) -> EvalError {
@@ -1725,7 +1724,7 @@ impl Core {
         let nodes = nodes.elements(self.ctx)?;
         // nodes(g) returns a SetEnumValue even for an interval input. Preserve
         // that receiver's membership errors rather than using Interval.member.
-        let nodes_set = self.node_set(&nodes)?;
+        let nodes_set = self.set_of(nodes.to_vec())?;
         if !self.member(m, &nodes_set)? || !self.member(n, &nodes_set)? {
             return Ok(Value::FALSE);
         }
@@ -1744,7 +1743,7 @@ impl Core {
         let directed = op.module() == "Graphs";
         let (nodes, edges) = self.to_graph(op, "first", g)?;
         let nodes = nodes.elements(self.ctx)?;
-        let nodes_set = self.node_set(&nodes)?;
+        let nodes_set = self.set_of(nodes.to_vec())?;
         let edges = self.graph_edges(&edges)?;
         let adj = self.certain_adjacency(directed, &nodes_set, &edges)?;
         let mut paths = Vec::new();
@@ -1766,7 +1765,7 @@ impl Core {
         if nodes.is_empty() {
             return Ok(Value::TRUE);
         }
-        let nodes_set = self.node_set(&nodes)?;
+        let nodes_set = self.set_of(nodes.to_vec())?;
         let root = &nodes[0];
         let edges = self.graph_edges(&edges)?;
         let (adj, uncertain) = self.adjacency(true, false, &nodes_set, &edges)?;
@@ -1783,7 +1782,7 @@ impl Core {
     fn connected_components(&self, op: StdOp, g: &Value) -> Result<Value> {
         let (nodes, edges) = self.to_graph(op, "first", g)?;
         let nodes = nodes.elements(self.ctx)?;
-        let nodes_set = self.node_set(&nodes)?;
+        let nodes_set = self.set_of(nodes.to_vec())?;
         let index: HashMap<&Value, usize> = nodes.iter().enumerate().map(|(i, v)| (v, i)).collect();
         let mut parent: Vec<usize> = (0..nodes.len()).collect();
         let edges = self.graph_edges(&edges)?;
@@ -1815,9 +1814,9 @@ impl Core {
         }
         let sets = comps
             .into_iter()
-            .map(|(_, c)| Value::set(c, self.ctx))
-            .collect::<dive_value::Result<Vec<_>>>()?;
-        Ok(Value::set(sets, self.ctx)?)
+            .map(|(_, c)| self.set_of(c))
+            .collect::<Result<Vec<_>>>()?;
+        self.set_of(sets)
     }
 }
 

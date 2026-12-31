@@ -38,6 +38,22 @@ fn check(name: &str, claim: &str, exit: i32) -> TestResult {
 
 /// The run of [`check`], with more arguments.
 fn run(name: &str, claim: &str, args: &[&str]) -> Result<Output, Box<dyn std::error::Error>> {
+    command(name, claim, "check", args)
+}
+
+/// The exit of `validate-trace` for the trace in which `claim` fails.
+fn replay(name: &str, claim: &str) -> Result<Option<i32>, Box<dyn std::error::Error>> {
+    let output = command(name, claim, "validate-trace", &["--trace", "trace.json"])?;
+    Ok(output.status.code())
+}
+
+/// A command of dive on the model of [`check`].
+fn command(
+    name: &str,
+    claim: &str,
+    command: &str,
+    args: &[&str],
+) -> Result<Output, Box<dyn std::error::Error>> {
     let folder = Folder(std::env::temp_dir().join(format!(
         "dive-lazy-union-kinds-{name}-{}",
         std::process::id()
@@ -53,6 +69,7 @@ fn run(name: &str, claim: &str, args: &[&str]) -> Result<Output, Box<dyn std::er
              P == {{<<<<{{\"a\", TRUE}}>>, 9>>, <<{{1}}, 2>>}}\n\
              Q == {{<<1, 2>>, <<\"a\", 3>>}}\n\
              Ch(s) == CHOOSE e \\in s : TRUE\n\
+             UG == INSTANCE UndirectedGraphs\n\
              A == {{[p |-> 1, q |-> 1, r |-> \"a\"], [p |-> \"a\", q |-> 2, r |-> 1]}}\n\
              B == A \\cup {{[p |-> 2, q |-> \"a\", r |-> 2]}}\n\
              F == FoldFunction(LAMBDA e, acc : acc * 10 + e, 0, [e \\in Q |-> e[2]])\n\
@@ -64,10 +81,16 @@ fn run(name: &str, claim: &str, args: &[&str]) -> Result<Output, Box<dyn std::er
         folder.0.join("M.cfg"),
         "INIT Init\nNEXT Next\nINVARIANT Inv\nCHECK_DEADLOCK FALSE\nCONSTANT C = C\n",
     )?;
+    fs::write(
+        folder.0.join("trace.json"),
+        r#"{"format": "dive-trace", "version": 1, "variables": ["x"],
+            "states": [{"values": {"x": 0}}, {"values": {"x": 1}}],
+            "ending": {"kind": "invariant", "name": "Inv"}}"#,
+    )?;
     Ok(Command::new(env!("CARGO_BIN_EXE_dive"))
         .current_dir(&folder.0)
         .env_remove("DIVE_COMPAT")
-        .args(["check", "M.tla", "--config", "M.cfg", "--output", "json"])
+        .args([command, "M.tla", "--config", "M.cfg", "--output", "json"])
         .args(args)
         .output()?)
 }
@@ -282,6 +305,72 @@ fn an_order_within_one_kind_gives_a_result() -> TestResult {
     Ok(())
 }
 
+/// An operator that builds a function or a set of its own from the elements
+/// needs no order between them, in the search and in the replay alike. TLC
+/// stops with exit 76 at every claim but the one with a single update.
+#[test]
+fn an_operator_builds_its_result_from_values_of_different_kinds() -> TestResult {
+    let p = "<<1, 2>>";
+    let q = r#"<<"a", 3>>"#;
+    for (i, claim) in [
+        "SetToBag(Q)[PP] = 1",
+        "SetToBag({PP}) (+) SetToBag({QQ}) = SetToBag(Q)",
+        "SetToBag(Q) (-) SetToBag({<<5, 5>>}) = SetToBag(Q)",
+        "BagUnion({SetToBag({PP}), SetToBag({QQ})}) = SetToBag(Q)",
+        "BagOfAll(LAMBDA e : e, SetToBag(Q)) = SetToBag(Q)",
+        "UG!ConnectedComponents([node |-> Q, edge |-> {}]) = {{QQ}, {PP}}",
+        "UG!ConnectedComponents([node |-> Q, edge |-> {Q}]) = {Q}",
+        r"UG!AreConnectedIn(PP, QQ, [node |-> Q, edge |-> {Q}])",
+        r"[[e \in Q |-> 1] EXCEPT ![PP] = 5][PP] = 5",
+        r"[[e \in Q |-> 1] EXCEPT ![PP] = 5, ![QQ] = 6] = [e \in Q |-> IF e = PP THEN 5 ELSE 6]",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let claim = claim.replace("PP", p).replace("QQ", q);
+        check(&format!("builds-{i}"), &claim, 0)?;
+        check(&format!("builds-not-{i}"), &format!("~({claim})"), 12)?;
+    }
+    Ok(())
+}
+
+/// A state holds such a bag. The report's trace, read back, is confirmed.
+#[test]
+fn a_trace_whose_state_holds_a_bag_of_values_of_different_kinds_is_read_back() -> TestResult {
+    let folder = Folder(std::env::temp_dir().join(format!(
+        "dive-lazy-union-kinds-state-{}",
+        std::process::id()
+    )));
+    fs::create_dir_all(&folder.0)?;
+    fs::write(
+        folder.0.join("M.tla"),
+        "---- MODULE M ----\nEXTENDS Integers, Bags\nVARIABLE y\n\
+         Init == y = SetToBag({<<1, 2>>, <<\"a\", 3>>})\n\
+         Next == y' = [y EXCEPT ![<<\"a\", 3>>] = @ + 1]\n\
+         Inv == y[<<\"a\", 3>>] < 3\n====\n",
+    )?;
+    fs::write(
+        folder.0.join("M.cfg"),
+        "INIT Init\nNEXT Next\nINVARIANT Inv\n",
+    )?;
+    let dive = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_dive"))
+            .current_dir(&folder.0)
+            .env_remove("DIVE_COMPAT")
+            .args(args)
+            .args(["--config", "M.cfg", "--output", "json"])
+            .output()
+    };
+    let found = dive(&["check", "M.tla"])?;
+    assert_eq!(found.status.code(), Some(12), "{found:?}");
+    let report: serde_json::Value = serde_json::from_slice(&found.stdout)?;
+    let trace = serde_json::to_vec(&report["counterexample"]["trace"])?;
+    fs::write(folder.0.join("trace.json"), trace)?;
+    let read = dive(&["validate-trace", "M.tla", "--trace", "trace.json"])?;
+    assert_eq!(read.status.code(), Some(0), "{read:?}");
+    Ok(())
+}
+
 /// Only an order that reads `zq` before `ap` sorts these records, and dive's
 /// order of the names reads `ap` first and puts `1` before `"a"`. TLC takes
 /// `zq` first, as the module does, and gives the record with `zq = 1`, so an
@@ -311,6 +400,11 @@ fn an_order_that_only_other_names_give_is_refused() -> TestResult {
         let claim = claim.replace("TWO", two);
         check(&format!("names-{i}"), &claim, 3)?;
         check(&format!("names-not-{i}"), &format!("~({claim})"), 3)?;
+        assert_eq!(
+            replay(&format!("names-replay-{i}"), &claim)?,
+            Some(3),
+            "{claim}"
+        );
     }
     // One element satisfies the predicate, or a function's argument is alone.
     for (i, claim) in [

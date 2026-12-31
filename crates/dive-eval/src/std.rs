@@ -1012,7 +1012,7 @@ impl Core {
                 return Ok(v);
             }
             let elems = s.elements(self.ctx)?;
-            return Ok(Value::set(elems.to_vec(), self.ctx)?);
+            return self.filtered_set(elems.to_vec());
         }
         Ok(v)
     }
@@ -1328,7 +1328,7 @@ impl Core {
             let pairs: Vec<(Value, Value)> = (0..len)
                 .map(|i| (domain[i].clone(), domain[idx[i]].clone()))
                 .collect();
-            fcns.push(Value::fcn(pairs, self.ctx)?);
+            fcns.push(self.fcn_of(pairs)?);
             let mut i = len;
             loop {
                 if i == 0 {

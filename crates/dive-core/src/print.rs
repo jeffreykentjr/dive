@@ -203,7 +203,8 @@ fn function_value(
             .collect();
         Value::record(fields, ctx).map_err(|e| e.to_string())
     } else {
-        Value::fcn(pairs, ctx).map_err(|e| e.to_string())
+        // Core built it, so its arguments differ, whatever their kinds.
+        Value::fcn_canonical(pairs, ctx).map_err(|e| e.to_string())
     }
 }
 

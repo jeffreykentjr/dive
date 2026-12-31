@@ -178,7 +178,9 @@ pub fn from_json(j: &J, names: &Interner, ctx: Ctx) -> Result<Value, String> {
                             _ => Err("a fcn entry is a [argument, value] pair".to_owned()),
                         })
                         .collect::<Result<Vec<_>, String>>()?;
-                    Value::fcn(pairs, ctx).map_err(|e| e.message().to_owned())
+                    // As for a set, the kinds of the arguments may differ: a
+                    // state can hold `SetToBag({<<1, 2>>, <<"a", 3>>})`.
+                    Value::fcn_canonical(pairs, ctx).map_err(|e| e.message().to_owned())
                 }
                 (tag, _) => Err(format!(
                     "`{tag}` is not a value tag, or its body has the wrong type"
@@ -216,7 +218,8 @@ mod tests {
         let names = Interner::new();
         let text = r#"{"record":{"a":{"set":[1,2]},"b":{"seq":["x",{"model":"m1"}]},
             "c":{"fcn":[[{"model":"m1"},true],[{"model":"m2"},false]]},
-            "d":{"int":"123456789012345678901234567890"},"e":{"seq":[]}}}"#;
+            "d":{"int":"123456789012345678901234567890"},"e":{"seq":[]},
+            "f":{"fcn":[[{"seq":[1,2]},1],[{"seq":["a",3]},2]]}}}"#;
         let j: J = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let v = from_json(&j, &names, ctx)?;
         let back = to_json(&v, ctx)?;
