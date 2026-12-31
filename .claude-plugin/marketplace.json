@@ -1,0 +1,22 @@
+{
+  "name": "dive",
+  "description": "Check TLA+ specs with Dive, which gives the same answers as TLC without Java.",
+  "owner": {
+    "name": "Jeffrey Kent",
+    "url": "https://jeffreykent.dev/software/dive/"
+  },
+  "plugins": [
+    {
+      "name": "dive",
+      "source": "./skills",
+      "description": "Check TLA+ specs with Dive, which gives the same answers as TLC without Java.",
+      "homepage": "https://jeffreykent.dev/software/dive/",
+      "repository": "https://github.com/jeffreykentjr/dive",
+      "license": "MIT",
+      "category": "formal-verification",
+      "skills": [
+        "./dive"
+      ]
+    }
+  ]
+}
