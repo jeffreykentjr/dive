@@ -262,7 +262,7 @@ fn sq_subseteq(m: &mut Machine, op: StdOp, b1: Handle, b2: Handle) -> Result<Han
     };
     counts(m, op, &v1)?;
     counts(m, op, &v2)?;
-    for (d, n1) in k1.into_iter().zip(v1) {
+    for (i, (&d, n1)) in k1.iter().zip(v1).enumerate() {
         let mut n = n1;
         for (&d2, &n2) in k2.iter().zip(&v2) {
             if compare::equals(&m.heap, d, d2)? {
@@ -271,6 +271,14 @@ fn sq_subseteq(m: &mut Machine, op: StdOp, b1: Handle, b2: Handle) -> Result<Han
             }
         }
         if positive(m, n) {
+            if m.values_move(b1) || m.values_move(b2) {
+                m.try_rest(&k1[i + 1..], |m, d| {
+                    for &d2 in &k2 {
+                        compare::equals(&m.heap, d, d2)?;
+                    }
+                    Ok(())
+                })?;
+            }
             return Ok(Handle::FALSE);
         }
     }

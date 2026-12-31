@@ -1813,6 +1813,9 @@ pub(crate) fn view_safety_capture(
         && crate::core_temporal::static_refusal(ir, config, options, prepared).is_none()
 }
 
+/// Why a `VIEW` is not certified for a model with a `SYMMETRY` reduction.
+pub(crate) const VIEW_WITH_SYMMETRY: &str = "the VIEW certificate does not cover SYMMETRY";
+
 /// The verdict that replaces a safety success under a `VIEW` whose classes
 /// are not certified for `atoms`: the uncertified-`VIEW` refusal, or the
 /// run budget's stop. `None` without a `VIEW` or when the
@@ -1830,7 +1833,7 @@ pub(crate) fn view_safety_refusal(
     // The certificate's matching successors cover both.
     model.view.as_ref()?;
     let reason = if model.symmetry.is_some() {
-        "the VIEW certificate does not cover SYMMETRY".to_owned()
+        VIEW_WITH_SYMMETRY.to_owned()
     } else {
         match crate::core_view::certify_safety(model, atoms, options, captured) {
             Ok(()) => return None,
@@ -2024,6 +2027,13 @@ fn ended_result(
         // TLC's rebuild and error report re-evaluate only what the search
         // evaluated, so they print nothing either (a `Print` in a disjunct
         // reached only after a violation, as in a trace export).
+        //
+        // A refusal may come from a dependence on the order of the permuted
+        // values that was discarded, which the search without the reduction
+        // does not have.
+        if let Some(refused) = discarded_dependence(store) {
+            return searched_result(refused);
+        }
         let v = match out.verdict {
             dive_explore::Verdict::Unsupported { feature } => unsupported(feature),
             dive_explore::Verdict::Internal { message } => Verdict::InternalError { message },
@@ -2190,8 +2200,12 @@ fn ended_result(
         verdict = unsupported("TLC initial-predecessor random counterexample replay is not proved");
         trace = None;
     }
-    if verdict == Verdict::Success
-        && let Some(refused) = discarded_dependence(store)
+    // What discarded the dependence may also have made another error of it.
+    if match &verdict {
+        Verdict::Success | Verdict::EvaluationError { .. } => true,
+        Verdict::Unsupported { feature } => !feature.contains(dive_core::PERMUTED_ORDER),
+        _ => false,
+    } && let Some(refused) = discarded_dependence(store)
     {
         verdict = refused;
     }

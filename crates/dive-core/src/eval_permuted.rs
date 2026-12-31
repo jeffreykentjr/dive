@@ -9,6 +9,12 @@
 //! state left out, it does in the kept one as well, so testing the evaluations
 //! that take place is enough.
 //!
+//! An evaluation that stops early over elements in canonical order is a choice
+//! too. `\E p \in P : F(p)` is TRUE at its first witness, and an element after
+//! it may have no value. In a renamed state that element can come first, and
+//! the evaluation fails. So where the order of the elements can move, those
+//! after the one that decided are tried as well ([`Machine::attempt`]).
+//!
 //! A dependence ends the evaluation with a refusal that starts with
 //! [`PERMUTED_ORDER`], and is recorded on the store
 //! ([`crate::Store::order_of_permuted_used`]), as some evaluations discard an
@@ -83,6 +89,49 @@ fn always_has_value(code: &Code, p: P) -> bool {
     }
 }
 
+/// Whether `h` may hold a model value that the run's reduction permutes.
+pub(crate) fn holds_permuted(heap: &Heap, h: Handle) -> bool {
+    heap.store()
+        .permuted()
+        .is_some_and(|ids| holds(heap, ids, h, 0))
+}
+
+/// The refusal for `what`, recorded on the store.
+pub(crate) fn refusal(heap: &Heap, what: &str) -> Error {
+    heap.store().note_permuted_order();
+    Error::unsupported(format!("{PERMUTED_ORDER}{what}"))
+}
+
+/// Whether `e` ends the evaluation whatever the order of the values: a stop
+/// of the run, a bug, or the refusal of another choice.
+pub(crate) fn ends_anyway(e: &Error) -> bool {
+    matches!(e.kind(), ErrorKind::Stop | ErrorKind::Internal)
+        || e.message().contains(PERMUTED_ORDER)
+}
+
+/// What an element after the one that decided does when it fails.
+pub(crate) const FAILS_BEHIND: &str = "an expression that fails for some element";
+
+/// Where there are more of them than are tried.
+pub(crate) const TOO_MANY_BEHIND: &str = "part of a set too large to list";
+
+/// What a machine held when an element decided an evaluation, to go on from
+/// once the elements after it have been tried.
+#[derive(Debug)]
+pub(crate) struct Decided {
+    /// How much had been printed, and what counts towards its limits.
+    printed: usize,
+    output_used: (usize, usize),
+    /// How many warnings had been given.
+    warnings: usize,
+    /// In a model that prints, the frame and the number of
+    /// `Machine::transient_slots`: a `LET` value that a tried element computes
+    /// is computed again where the plain evaluation needs it, and prints there.
+    frame: Option<(Vec<Handle>, usize)>,
+    /// How many more elements may be tried.
+    pub(super) left: usize,
+}
+
 impl Machine {
     /// Whether this machine tests its choices against a reduction.
     pub(crate) fn tests_permuted(&self) -> bool {
@@ -91,15 +140,131 @@ impl Machine {
 
     /// Whether `h` may hold a model value that the reduction permutes.
     fn holds_permuted(&self, h: Handle) -> bool {
-        self.heap
-            .store()
-            .permuted()
-            .is_some_and(|ids| holds(&self.heap, ids, h, 0))
+        holds_permuted(&self.heap, h)
+    }
+
+    /// Whether an evaluation that stops early must look at what it skips.
+    /// The compiler's folding has no reduction to test: what it folds holds
+    /// in every state.
+    pub(crate) fn looks_behind(&self) -> bool {
+        self.fuel == u64::MAX && self.tests_permuted()
+    }
+
+    /// [`Self::looks_behind`] for elements in canonical order: a permutation
+    /// can only move them when one holds a permuted value.
+    pub(crate) fn order_moves(&self, elems: &[Handle]) -> bool {
+        self.looks_behind() && elems.iter().any(|&e| self.holds_permuted(e))
+    }
+
+    /// [`Self::order_moves`] for the values of the function `f`, which stand
+    /// in the order of its domain.
+    pub(crate) fn values_move(&self, f: Handle) -> bool {
+        self.looks_behind()
+            && self.heap.kind(f) == Some(Kind::Fcn)
+            && self
+                .heap
+                .view(f)
+                .keys()
+                .iter()
+                .any(|&k| self.holds_permuted(k))
+    }
+
+    /// What the machine holds now that an element has decided.
+    pub(crate) fn decided(&self) -> Decided {
+        Decided {
+            printed: self.printed.len(),
+            output_used: self.output_used,
+            warnings: self.warnings.len(),
+            frame: self
+                .heap
+                .store()
+                .prints()
+                .then(|| (self.frame.clone(), self.transient_slots.len())),
+            left: self.heap.set_limit.streamed,
+        }
+    }
+
+    /// Drops what the elements tried since `decided` left behind, where
+    /// `reading` was the state of the assumed reading before them.
+    ///
+    /// # Errors
+    /// The refusal when they left something that cannot be taken back.
+    fn undo(&mut self, decided: &Decided, reading: crate::eq3::ReadingMark) -> Result<(), Error> {
+        self.printed.truncate(decided.printed);
+        self.output_used = decided.output_used;
+        if let Some((frame, transient)) = &decided.frame {
+            for (slot, &value) in self.frame.iter_mut().zip(frame) {
+                *slot = value;
+            }
+            self.transient_slots.truncate(*transient);
+        }
+        if self.warnings.len() > decided.warnings {
+            self.warnings.truncate(decided.warnings);
+            return Err(self.permuted_order("an expression that warns for some element"));
+        }
+        if crate::eq3::reading_mark() != reading {
+            return Err(self.permuted_order("a comparison that TLA+ leaves open"));
+        }
+        Ok(())
+    }
+
+    /// Runs `test` for an element after the one that `decided`. The plain
+    /// evaluation does not reach that element, so its value and its effects
+    /// are dropped. When it fails, a permutation can put it in front.
+    ///
+    /// The elements tried inside `test` count too. Past the number of elements
+    /// that a set is streamed for at once, the reduction is refused.
+    ///
+    /// # Errors
+    /// The refusal, or a stop of the run.
+    pub(crate) fn attempt<T>(
+        &mut self,
+        decided: &mut Decided,
+        test: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<(), Error> {
+        self.charge(1)?;
+        let outer = self.tries;
+        let Some(left) = outer.unwrap_or(decided.left).checked_sub(1) else {
+            return Err(self.permuted_order(TOO_MANY_BEHIND));
+        };
+        self.tries = Some(left);
+        let reading = crate::eq3::reading_mark();
+        let result = test(self);
+        decided.left = self.tries.unwrap_or(0);
+        self.tries = outer.map(|_| decided.left);
+        // A successor for an enclosing `ENABLED` is an answer.
+        let found = self.take_found(&result);
+        let undone = self.undo(decided, reading);
+        match result {
+            Err(e) if !found && ends_anyway(&e) => Err(e),
+            Err(_) if !found => Err(self.permuted_order(FAILS_BEHIND)),
+            _ => undone,
+        }
+    }
+
+    /// Whether `result` is the stop of an `ENABLED` that has its successor
+    /// ([`Machine::found`]), which this takes. Any other stop ends the run.
+    pub(crate) fn take_found<T>(&mut self, result: &Result<T, Error>) -> bool {
+        matches!(result, Err(e) if e.kind() == ErrorKind::Stop) && std::mem::take(&mut self.found)
+    }
+
+    /// [`Self::attempt`] for each of `rest`, the elements after the one that
+    /// decided.
+    pub(crate) fn try_rest<T>(
+        &mut self,
+        rest: &[Handle],
+        mut test: impl FnMut(&mut Self, Handle) -> Result<T, Error>,
+    ) -> Result<(), Error> {
+        let mut decided = self.decided();
+        for &e in rest {
+            self.attempt(&mut decided, |m| test(m, e))?;
+        }
+        Ok(())
     }
 
     /// The refusal for `what`. The compiler's bounded folding only leaves
     /// the expression for the search to evaluate, so it records nothing.
-    fn permuted_order(&self, what: &str) -> Error {
+    pub(crate) fn permuted_order(&self, what: &str) -> Error {
         if self.fuel == u64::MAX {
             self.heap.store().note_permuted_order();
         }
@@ -126,7 +291,8 @@ impl Machine {
         if is_scalar(chosen) || !self.holds_permuted(domain) {
             return Ok(result);
         }
-        let output = (self.printed.len(), self.warnings.len());
+        let decided = self.decided();
+        let reading = crate::eq3::reading_mark();
         let mut permuted = self.holds_permuted(chosen);
         let mut differs = false;
         loop {
@@ -159,8 +325,7 @@ impl Machine {
                 self.heap.rollback(before);
             }
         }
-        self.printed.truncate(output.0);
-        self.warnings.truncate(output.1);
+        self.undo(&decided, reading)?;
         Ok(result)
     }
 
@@ -244,7 +409,8 @@ impl Machine {
         if !self.tests_permuted() || always_has_value(code, conjunct.p) {
             return Ok(());
         }
-        let output = (self.printed.len(), self.warnings.len());
+        let decided = self.decided();
+        let reading = crate::eq3::reading_mark();
         let state = self.s1.clone();
         let mut row = state.clone();
         for index in 0..=symmetry.len() {
@@ -259,25 +425,25 @@ impl Machine {
             std::mem::swap(&mut self.s0, &mut row);
             match value {
                 Ok(_) => {}
-                Err(e)
-                    if matches!(e.kind(), ErrorKind::Stop | ErrorKind::Internal)
-                        || e.message().contains(PERMUTED_ORDER) =>
-                {
-                    return Err(e);
-                }
+                Err(e) if ends_anyway(&e) => return Err(e),
                 Err(_) => {
                     return Err(self.permuted_order("a VIEW that fails in some permuted state"));
                 }
             }
         }
-        self.printed.truncate(output.0);
-        self.warnings.truncate(output.1);
+        self.undo(&decided, reading)?;
         Ok(())
     }
 
     /// Refuses a library call that reads the order or the names of permuted
-    /// values in `args`.
+    /// values in `args`. In an element that is only tried, also one with an
+    /// effect that [`Self::undo`] does not take back, such as a random draw or a
+    /// register write. The binder lets no reduction pass a model with one.
     pub(crate) fn permuted_call(&self, op: StdOp, args: &[Handle]) -> Result<(), Error> {
+        let kept = !matches!(op, StdOp::TlcPrint | StdOp::TlcPrintT | StdOp::TlcTLCGet);
+        if self.tries.is_some() && op.impure() && kept {
+            return Err(self.permuted_order(&op.qualified_name()));
+        }
         if !self.tests_permuted() || op.renaming() != Renaming::UnlessMoved {
             return Ok(());
         }
@@ -300,5 +466,62 @@ impl Machine {
             return Err(self.permuted_order(&op.qualified_name()));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, reason = "small explicit machine controls")]
+
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::memo::Memo;
+    use crate::{Opts, Store};
+
+    #[test]
+    fn a_tried_element_has_no_effect_that_stays() {
+        let store = Arc::new(Store::default());
+        store.note_prints();
+        let mut m = Machine::new(store, 1, Opts::default(), Memo::default());
+        m.output_limits = Some((10, 100));
+        m.frame = vec![Handle::EMPTY];
+        m.print("before".into()).expect("a line");
+        let used = m.output_used;
+        let mut decided = m.decided();
+        // Lines, their count and a value computed on the way are taken back.
+        let tried = m.attempt(&mut decided, |m| {
+            m.print("tried".into())?;
+            m.frame[0] = Handle::TRUE;
+            m.transient_slots.push(0);
+            Ok(())
+        });
+        assert!(tried.is_ok());
+        assert_eq!(m.printed, ["before"]);
+        assert_eq!((m.output_used, m.output_failure), (used, None));
+        assert_eq!(m.frame, [Handle::EMPTY]);
+        assert_eq!(m.thunk_mark(), 0);
+        // A warning drops the reduction.
+        let tried = m.attempt(&mut decided, |m| {
+            m.warnings.push((0, 0));
+            Ok(())
+        });
+        assert!(tried.expect_err("a warning").message().contains("warns"));
+        assert_eq!(m.warnings, []);
+        // A draw or a register write does so before it takes place.
+        let one = Handle::int(1).expect("a number");
+        let set = m.heap.set_sorted(&[one]);
+        for (op, args) in [
+            (StdOp::TlcRandomElement, vec![set]),
+            (StdOp::RandomizationRandomSubset, vec![one, set]),
+            (StdOp::TlcTLCSet, vec![one, one]),
+        ] {
+            let tried = m.attempt(&mut decided, |m| crate::stdlib::call(m, op, &args));
+            let error = tried.expect_err("an effect");
+            assert!(error.message().contains(PERMUTED_ORDER), "{error:?}");
+            assert!(error.message().contains(op.name()), "{error:?}");
+        }
+        assert_eq!(m.draws, 0);
+        assert!(m.heap.store().order_of_permuted_used());
     }
 }

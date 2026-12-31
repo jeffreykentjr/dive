@@ -1087,17 +1087,22 @@ choice was met. Remove `SYMMETRY`, or run without these options.
 The declared permutations count together with all that they generate, so a set
 that is not closed under composition is safe too.
 
-As in TLC, the reduction can still hide an evaluation error that only a state
-left out has. An evaluation often stops at the first element that settles its
-value, and a permutation changes which element comes first. For example,
-`\E p \in P : IF p \in s THEN TRUE ELSE 1 \div 0 = 1` is true at `s = {p1}` and
-fails at `s = {p2}`. Besides quantifiers, membership in a set of functions and
-folds with `/\` or `\/` can do this. A failed `Assert` can be hidden in the same
-way. The formula has the value dive found, so no state and no violation of a
-property is lost behind such an error.
+dive also reports an evaluation error that only a state left out has, which
+TLC with `SYMMETRY` does not. An evaluation often stops at the first element that
+settles its value, and a permutation changes which element comes first. For
+example, `\E p \in P : IF p \in s THEN TRUE ELSE 1 \div 0 = 1` is true at
+`s = {p1}` and fails at `s = {p2}`. So where such an evaluation stops among
+permuted values, dive tries the other elements too: in quantifiers, `ENABLED`,
+`\subseteq`, equality, membership in `SUBSET S` and in sets of functions, and
+folds with `/\` or `\/`. The search starts again without the reduction, and
+reports what it finds there, when one of them fails, when one compares values
+that TLA+ leaves open, or when an evaluation has more than 65,536 of them to try.
+Elements that no permutation moves are not tried. What the other elements print
+is dropped. A `\A` over permuted values that sets variables also ends the
+reduction.
 
-An error of the `VIEW` is not hidden. dive evaluates a `VIEW` that could fail in
-every permuted state, and searches without the reduction when one fails.
+dive evaluates a `VIEW` that could fail in every permuted state, and searches
+without the reduction when one fails.
 
 To keep the reduction, write the model without the named value: quantify over
 the set, or permute only the values the model never names. With temporal

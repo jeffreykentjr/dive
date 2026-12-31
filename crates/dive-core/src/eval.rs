@@ -27,6 +27,9 @@ mod lazy;
 #[path = "eval_permuted.rs"]
 mod permuted;
 pub use permuted::PERMUTED_ORDER;
+pub(crate) use permuted::{
+    Decided, FAILS_BEHIND, TOO_MANY_BEHIND, ends_anyway, holds_permuted, refusal,
+};
 #[path = "eval_product.rs"]
 mod product;
 use product::Extent;
@@ -201,6 +204,14 @@ pub struct Machine {
     /// values the run's `SYMMETRY` permutes (`eval_permuted.rs`). Off only while
     /// the compiler evaluates start-up constant definitions.
     pub(crate) test_permuted: bool,
+    /// While an element is tried ([`Machine::attempt`]), how many more may be.
+    tries: Option<usize>,
+    /// Whether the innermost `ENABLED` has its successor, so that a stop only
+    /// ends its search ([`Machine::take_found`]).
+    pub(crate) found: bool,
+    /// Whether the elements being visited are in an order that a permutation
+    /// can move (`eval_large.rs`).
+    pub(crate) among_permuted: bool,
     /// Summaries of the stored sets this machine has unioned
     /// ([`compare::union_settled`]).
     union_memo: compare::UnionMemo,
@@ -548,6 +559,7 @@ impl Machine {
                 } else {
                     Some(self.member(e, y)?)
                 };
+                // Integers are in the same order under every permutation.
                 if held == Some(false) {
                     return Ok(Handle::FALSE);
                 }
@@ -679,6 +691,9 @@ impl Machine {
             debugger: None,
             calls: None,
             test_permuted: true,
+            tries: None,
+            found: false,
+            among_permuted: false,
             union_memo: compare::UnionMemo::default(),
             transient_bound: usize::MAX,
         }
@@ -3211,6 +3226,10 @@ impl Machine {
         for i in 0..n {
             let e = self.heap.view(x).values()[i];
             if !self.member(e, rng)? {
+                if self.values_move(x) {
+                    let rest = self.heap.view(x).values()[i + 1..].to_vec();
+                    self.try_rest(&rest, |m, e| m.member(e, rng))?;
+                }
                 return Ok(Some(false));
             }
         }
@@ -3415,6 +3434,12 @@ impl Machine {
                 let mut elements = self.work_cursor(x)?;
                 while let Some(e) = self.work_next(&mut elements)? {
                     if !self.member(e, base)? {
+                        if self.order_moves(&[x]) {
+                            let mut decided = self.decided();
+                            while let Some(e) = self.work_next(&mut elements)? {
+                                self.attempt(&mut decided, |m| m.member(e, base))?;
+                            }
+                        }
                         return Ok(false);
                     }
                 }
@@ -3486,8 +3511,11 @@ impl Machine {
                 let Some(vals) = self.fcn_set_values(x, dom, &mut |_: &mut Self| Ok(rng))? else {
                     return Ok(false);
                 };
-                for e in vals {
+                for (i, &e) in vals.iter().enumerate() {
                     if !self.member(e, rng)? {
+                        if self.values_move(x) {
+                            self.try_rest(&vals[i + 1..], |m, e| m.member(e, rng))?;
+                        }
                         return Ok(false);
                     }
                 }
@@ -3907,7 +3935,7 @@ impl Machine {
         pred: P,
         subset: Option<P>,
     ) -> Result<Handle, Error> {
-        if let Some(mut cur) = self.subset_cursor(code, subset)? {
+        if let Some((mut cur, _)) = self.subset_cursor(code, subset)? {
             let room = self.heap.room();
             let mut out = Vec::new();
             while let Some(e) = self.work_next(&mut cur)? {
@@ -3981,7 +4009,7 @@ impl Machine {
         }
     }
 
-    /// The cursor over `SUBSET F` of a proven filter rewrite
+    /// The cursor over `SUBSET F`, and `F`, of a proven filter rewrite
     /// (`Node::Filter::subset`), whose elements are exactly the filter's,
     /// in the same canonical order (the subsets of `F` keep their relative
     /// order among those of its superset). An evaluation error while
@@ -3992,7 +4020,7 @@ impl Machine {
         &mut self,
         code: &Code,
         subset: Option<P>,
-    ) -> Result<Option<Cursor>, Error> {
+    ) -> Result<Option<(Cursor, Handle)>, Error> {
         let Some(set) = subset else {
             return Ok(None);
         };
@@ -4008,7 +4036,8 @@ impl Machine {
             }
             Ok(f) => {
                 let powerset = self.heap.symbolic(Kind::Subset, 0, &[f]);
-                self.work_cursor(powerset).map(Some)
+                let cursor = self.work_cursor(powerset)?;
+                Ok(Some((cursor, f)))
             }
             Err(e) if e.kind() == crate::ErrorKind::Eval => {
                 if self.thunks_released(forced) {
@@ -4243,7 +4272,9 @@ impl Machine {
     }
 
     /// Runs `f` under each combination of `units`' elements, the first unit
-    /// varying fastest; `f` returns `false` to stop.
+    /// varying fastest; `f` returns `false` to stop. Where a permutation can
+    /// move the elements, `f` also runs, without effect, for those after a
+    /// `false` ([`Self::attempt`]).
     pub(crate) fn each_unit_binding(
         &mut self,
         binds: &[Bind],
@@ -4254,18 +4285,25 @@ impl Machine {
             return Ok(true);
         }
         let mut idx = vec![0usize; units.len()];
+        let mut decided: Option<Decided> = None;
         loop {
             self.charge(1)?;
             for (k, (u, elems)) in units.iter().enumerate() {
                 self.bind_unit(binds, *u, elems[idx[k]])?;
             }
-            if !f(self)? {
-                return Ok(false);
+            if let Some(decided) = &mut decided {
+                self.attempt(decided, &mut *f)?;
+            } else if !f(self)? {
+                let last = units.iter().zip(&idx).all(|((_, e), &i)| i + 1 == e.len());
+                if last || !units.iter().any(|(_, e)| self.order_moves(e)) {
+                    return Ok(false);
+                }
+                decided = Some(self.decided());
             }
             let mut k = 0;
             loop {
                 if k == units.len() {
-                    return Ok(true);
+                    return Ok(decided.is_none());
                 }
                 idx[k] += 1;
                 if idx[k] < units[k].1.len() {
@@ -4294,7 +4332,8 @@ impl Machine {
                 Err(e) if e.kind() == crate::ErrorKind::Unsupported => None,
                 result => result?,
             };
-            if let Some(mut cursor) = cursor {
+            if let Some((mut cursor, base)) = cursor {
+                let mut decided: Option<Decided> = None;
                 loop {
                     let before = self.heap.mark();
                     let Some(element) = self.work_next(&mut cursor)? else {
@@ -4302,14 +4341,19 @@ impl Machine {
                     };
                     let forced = self.thunk_mark();
                     self.bind_one(bind, element)?;
-                    if !visit(self)? {
-                        return Ok(false);
+                    if let Some(decided) = &mut decided {
+                        self.attempt(decided, &mut *visit)?;
+                    } else if !visit(self)? {
+                        if !self.order_moves(&[base]) {
+                            return Ok(false);
+                        }
+                        decided = Some(self.decided());
                     }
                     if self.thunks_released(forced) {
                         self.heap.rollback(before);
                     }
                 }
-                return Ok(true);
+                return Ok(decided.is_none());
             }
         }
         if self.fuel != u64::MAX {
@@ -4406,7 +4450,6 @@ impl Machine {
                 let chosen = self
                     .choose_large(code, &binds[0], body)?
                     .ok_or_else(no_choice)?;
-                self.settled_large_choice(chosen)?;
                 return field.map_or(Ok(chosen), |f| self.select(chosen, f));
             }
             d => d?,
@@ -4677,12 +4720,17 @@ impl Machine {
         };
         self.charge(elems.len())?;
         let mut open = Open::default();
-        for e in elems {
-            let member = |m: &mut Self| match &y {
-                Ok(y) => m.member(e, *y),
-                Err(built) => m.member_of(code, e, built),
-            };
-            if self.kleene_try(&mut open, member)? == Some(false) {
+        let member = |m: &mut Self, e: Handle| match &y {
+            Ok(y) => m.member(e, *y),
+            Err(built) => m.member_of(code, e, built),
+        };
+        for (i, &e) in elems.iter().enumerate() {
+            if self.kleene_try(&mut open, |m| member(m, e))? == Some(false) {
+                if self.order_moves(&elems) {
+                    self.try_rest(&elems[i + 1..], |m, e| {
+                        m.kleene_try(&mut Open::default(), |m| member(m, e))
+                    })?;
+                }
                 return Ok(Handle::FALSE);
             }
         }

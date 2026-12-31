@@ -730,11 +730,9 @@ fn a_declared_set_that_is_not_a_group_is_judged_by_what_it_generates() {
 }
 
 #[test]
-fn an_error_that_the_reduction_hides_stands_in_front_of_no_violation() {
+fn an_error_that_only_a_removed_state_has_is_reported_everywhere() {
     // `One` fails for `{p2}` and holds for `{p1}`, the state that stands for
-    // both. The reduction hides that where the formula has one value. The
-    // search then goes on and finds the violation at three elements. Where
-    // every element or every successor is tried, it meets the error too.
+    // both.
     let one = "One(t) == Cardinality(t) = 1 => \\E p \\in P : IF p \\in t THEN TRUE ELSE Head(<<>>) = 1\n";
     let grow = "Init == s = {}\n";
     let next = |guard: &str| {
@@ -744,7 +742,6 @@ fn an_error_that_the_reduction_hides_stands_in_front_of_no_violation() {
     };
     let plain = next("");
     let check = CHECK.to_owned();
-    let mut found = Vec::new();
     for (place, body, cfg) in [
         ("guard", next("One(s) /\\ "), check.clone()),
         ("later guard", next("One(s') /\\ "), check.clone()),
@@ -782,34 +779,523 @@ fn an_error_that_the_reduction_hides_stands_in_front_of_no_violation() {
         let text = module(&format!("{one}{body}"));
         let files = [("M.tla", text.as_str())];
         let cfg = format!("{VALUES}{cfg}");
-        let full = run(&files, &cfg, 1, false);
-        let reduced = run(&files, &format!("{cfg}SYMMETRY Sym\n"), 1, false);
-        assert_eq!(reduced["symmetry_use"]["effective"], "reduced", "{reduced}");
-        // Several workers may keep another state, which fails.
-        let many = run(&files, &format!("{cfg}SYMMETRY Sym\n"), 4, false);
-        assert_ne!(many["verdict"], "success", "{many}");
-        found.push(format!(
-            "{place}: {} without, {} {} with",
-            full["verdict"], reduced["verdict"], reduced["property"]
-        ));
+        for workers in [1, 4] {
+            let full = run(&files, &cfg, workers, false);
+            assert_eq!(full["verdict"], "evaluation-error", "{place}: {full}");
+            let checked = run(&files, &format!("{cfg}SYMMETRY Sym\n"), workers, false);
+            assert_eq!(checked["verdict"], full["verdict"], "{place}: {checked}");
+            assert_eq!(
+                checked["exit_code"], full["exit_code"],
+                "{place}: {checked}"
+            );
+        }
     }
-    let error = "\"evaluation-error\"";
-    let met = |place: &str| format!("{place}: {error} without, {error} null with");
-    let hidden =
-        |place: &str| format!("{place}: {error} without, \"invariant-violation\" \"Inv\" with");
-    assert_eq!(
-        found,
-        [
-            met("guard"),
-            met("later guard"),
-            hidden("ENABLED"),
-            hidden("chosen value"),
-            met("constraint"),
-            met("action constraint"),
-            hidden("invariant"),
-            met("property"),
-        ]
+}
+
+/// The reason of a run that found an error behind an early stop.
+const BEHIND: &str = "an expression that fails for some element";
+
+/// The run with `SYMMETRY Sym` drops the reduction and stops with the error of
+/// the run without it.
+fn fails(files: &[(&str, &str)], cfg: &str, reason: &str) {
+    for workers in [1, 4] {
+        let full = run(files, cfg, workers, false);
+        assert_ne!(full["exit_code"], 0, "{full}");
+        let checked = run(files, &format!("{cfg}SYMMETRY Sym\n"), workers, false);
+        let used = &checked["symmetry_use"];
+        assert_eq!(used["effective"], "unreduced", "{checked}");
+        let given = used["reason"].as_str().expect("reason");
+        assert!(given.contains(reason), "{given}");
+        assert_eq!(checked["exit_code"], full["exit_code"], "{checked}");
+        assert_eq!(checked["message"], full["message"], "{checked}");
+    }
+}
+
+#[test]
+fn an_early_stop_over_permuted_values_tries_the_elements_it_skips() {
+    // At `s = {p1}` the first element decides and a later one fails; at
+    // `s = {p2}` the one that fails comes first. Each twin has a value there.
+    let cfg = format!("{VALUES}CONSTANT a = A_x\n{CHECK}");
+    let text = |inv: &str| {
+        module(&format!(
+            "{GROW}Inv == Cardinality(s) = 1 => ({inv}) \\in BOOLEAN"
+        ))
+        .replace("TLC\n", "TLC, Functions, FiniteSetsExt, SequencesExt\n")
+        .replace("P, p1, p2", "P, p1, p2, a")
+    };
+    let none = "1 \\div 0 = 1";
+    for (inv, bad, good) in [
+        ("\\E p \\in P : IF p \\in s THEN TRUE ELSE @", none, "FALSE"),
+        ("\\A p \\in P : IF p \\in s THEN FALSE ELSE @", none, "TRUE"),
+        (
+            "\\E p, q \\in P : IF p \\in s THEN TRUE ELSE @",
+            none,
+            "FALSE",
+        ),
+        (
+            "\\E <<p, q>> \\in P \\X P : IF p \\in s THEN TRUE ELSE @",
+            none,
+            "FALSE",
+        ),
+        (
+            "\\E S \\in SUBSET P : S # {} /\\ IF S \\cap s # {} THEN TRUE ELSE @",
+            none,
+            "FALSE",
+        ),
+        (
+            "[p \\in P |-> IF p \\in s THEN {-1} ELSE @] \\in [P -> SUBSET Nat]",
+            "Nat",
+            "{1}",
+        ),
+        (
+            "{<<p, IF p \\in s THEN 3 ELSE @>> : p \\in P} \\in SUBSET (P \\X {1})",
+            "a",
+            "1",
+        ),
+        (
+            "{<<p, IF p \\in s THEN 3 ELSE @>> : p \\in P} \\subseteq (P \\X {1})",
+            "a",
+            "1",
+        ),
+        (
+            "[p \\in P |-> IF p \\in s THEN 1 ELSE @] = [p \\in P |-> 2]",
+            "a",
+            "2",
+        ),
+        (
+            "{<<p, IF p \\in s THEN 1 ELSE @>> : p \\in P} = {<<p, 2>> : p \\in P}",
+            "a",
+            "2",
+        ),
+        (
+            "FoldSet(LAMBDA p, held : held \\/ (IF p \\in s THEN TRUE ELSE @), FALSE, P)",
+            none,
+            "FALSE",
+        ),
+        (
+            "FoldFunctionOnSet(LAMBDA v, held : held /\\ v + 1 = 3, TRUE, \
+             [p \\in P |-> IF p \\in s THEN 1 ELSE @], P)",
+            "TRUE",
+            "2",
+        ),
+        (
+            "ENABLED (\\E p \\in P : (IF p \\in s THEN TRUE ELSE @) /\\ s' = s)",
+            none,
+            "FALSE",
+        ),
+        (
+            "ENABLED (s' \\in {t \\in SUBSET P : t # {} /\\ IF t \\cap s # {} THEN TRUE ELSE @})",
+            none,
+            "FALSE",
+        ),
+        (
+            "ENABLED ((\\A p \\in P : IF p \\in s THEN FALSE ELSE @) /\\ s' = s)",
+            none,
+            "TRUE",
+        ),
+    ] {
+        fails(&[("M.tla", &text(&inv.replace('@', bad)))], &cfg, BEHIND);
+        keeps(&[("M.tla", &text(&inv.replace('@', good)))], &cfg);
+    }
+}
+
+#[test]
+fn library_calls_and_lazy_sets_try_the_elements_they_skip() {
+    // As above, with two elements in `s` where a pair of them decides.
+    let cfg = format!("{VALUES}CONSTANT a = A_x\n{CHECK}");
+    let text = |size: usize, inv: &str| {
+        module(&format!(
+            "{GROW}Inv == Cardinality(s) = {size} => ({inv}) \\in BOOLEAN"
+        ))
+        .replace("TLC\n", "TLC, Functions, SequencesExt, BagsExt\n")
+        .replace("P, p1, p2", "P, p1, p2, a")
+    };
+    for (size, inv, bad, good) in [
+        (
+            2,
+            "IsInjective([p \\in P |-> IF p \\in s THEN 1 ELSE @])",
+            "a",
+            "2",
+        ),
+        (
+            2,
+            "LongestCommonPrefix({<<p, 1, 0>> : p \\in P} \\cup {<<p, @, 1>> : p \\in P \\ s}) = <<>>",
+            "TRUE",
+            "2",
+        ),
+        (
+            1,
+            "[d \\in P \\X {1} |-> 1] \\sqsubseteq \
+             [d \\in {<<p, IF p \\in s THEN 2 ELSE @>> : p \\in P} |-> 1]",
+            "a",
+            "1",
+        ),
+        (
+            1,
+            "FoldFunction(LAMBDA v, held : held /\\ v + 1 = 3, TRUE, \
+             [p \\in P |-> IF p \\in s THEN 1 ELSE @])",
+            "TRUE",
+            "2",
+        ),
+        (
+            1,
+            "FoldBag(LAMBDA held, d : held /\\ d[2] + 1 = 3, TRUE, \
+             [d \\in {<<p, IF p \\in s THEN 1 ELSE @>> : p \\in P} |-> 1])",
+            "TRUE",
+            "2",
+        ),
+        (
+            1,
+            "[d \\in P \\X {1} |-> IF d[1] \\in s THEN 3 ELSE @] \\in [P \\X {1} -> {1}]",
+            "a",
+            "1",
+        ),
+        (
+            1,
+            "[p \\in P |-> IF p \\in s THEN p ELSE @] \\in [P -> {x \\in {1, TRUE} : x = 1}]",
+            "a",
+            "1",
+        ),
+        (
+            1,
+            "\\E f \\in [1..3 -> 0..400], p \\in P : IF p \\in s THEN f[1] = 0 ELSE @",
+            "1 \\div 0 = 1",
+            "TRUE",
+        ),
+        (
+            1,
+            "{[q \\in P |-> IF q = p THEN 1 ELSE 0] : p \\in P} \\in \
+             SUBSET {f \\in [P -> 0..400] : \\A q \\in P : f[q] = 1 => IF q \\in s THEN @ ELSE FALSE}",
+            "1 \\div 0 = 1",
+            "TRUE",
+        ),
+    ] {
+        fails(
+            &[("M.tla", &text(size, &inv.replace('@', bad)))],
+            &cfg,
+            BEHIND,
+        );
+        keeps(&[("M.tla", &text(size, &inv.replace('@', good)))], &cfg);
+    }
+}
+
+#[test]
+fn a_powerset_restricted_by_its_guard_tries_the_subsets_it_skips() {
+    // Only the subsets that satisfy the first conjunct are enumerated.
+    let text = |last: &str| {
+        module(&format!(
+            "Init == s = {{[n |-> p, k |-> 1, up |-> FALSE] : p \\in P}}\n\
+             Next == \\E r \\in s : ~r.up /\\ s' = (s \\ {{r}}) \\cup {{[r EXCEPT !.up = TRUE]}}\n\
+             Inv == Cardinality({{r \\in s : r.up}}) = 1 =>\n  \
+             (\\E S \\in SUBSET s : /\\ \\A e \\in S : e.k = 1\n                       \
+                                  /\\ S # {{}}\n                       \
+                                  /\\ IF \\E e \\in S : e.up THEN TRUE ELSE {last}) \\in BOOLEAN"
+        ))
+    };
+    let cfg = format!("{VALUES}{CHECK}");
+    fails(&[("M.tla", &text("1 \\div 0 = 1"))], &cfg, BEHIND);
+    keeps(&[("M.tla", &text("FALSE"))], &cfg);
+}
+
+#[test]
+fn a_refusal_that_became_another_error_ends_the_reduction() {
+    // Whether a set or a tuple is the number 1 is open. dive tries both
+    // answers, and the refusal in one of them leaves the whole undecided, as
+    // the search without the reduction does too.
+    let text = module(&format!(
+        "{GROW}Inv == Cardinality(s) = 1 => (ENABLED (\\E p \\in P : \
+         FoldFunctionOnSet(LAMBDA v, held : held /\\ v = 1, TRUE, \
+         [q \\in P |-> IF q \\in s THEN {{2}} ELSE <<1>>], P) /\\ s' = s)) \\in BOOLEAN"
+    ))
+    .replace("TLC\n", "TLC, Functions\n");
+    let cfg = format!("{VALUES}{CHECK}");
+    let discarded = "an expression whose value was discarded";
+    loses(&[("M.tla", &text)], &cfg, 3, discarded);
+}
+
+#[test]
+fn an_early_stop_over_values_that_no_permutation_moves_keeps_the_reduction() {
+    // The error behind it is behind it in every state, as in TLC.
+    let cfg = format!("{VALUES}{CHECK}");
+    let text = |inv: &str| module(&format!("{GROW}Inv == Cardinality(s) = 1 => {inv}"));
+    for inv in [
+        "\\E n \\in 0..2 : n = 0 \\/ 1 \\div (n - 1) = 1",
+        "(\\E p \\in P : p \\in s) \\/ 1 \\div 0 = 1",
+        "<<0, Nat>> \\notin {1} \\X SUBSET Nat",
+    ] {
+        keeps(&[("M.tla", &text(inv))], &cfg);
+    }
+}
+
+#[test]
+fn elements_after_an_early_stop_leave_no_output() {
+    // The reduction stays, and the skipped elements print nothing.
+    let text = module(&format!(
+        "{GROW}Inv == Cardinality(s) = 1 => \\E p \\in P : PrintT(<<\"tried\", p>>)"
+    ));
+    let files = [("M.tla", text.as_str())];
+    let cfg = format!("{VALUES}{CHECK}");
+    keeps(&files, &cfg);
+    let reduced = run(&files, &format!("{cfg}SYMMETRY Sym\n"), 1, false);
+    let printed = reduced.to_string().matches("tried").count();
+    let source = 1;
+    assert!(printed <= source, "{reduced}");
+}
+
+#[test]
+fn a_question_that_a_part_of_a_huge_set_answers_ends_the_reduction() {
+    // More functions than can be tried in each state follow the first one.
+    let text = |over: &str| {
+        module(&format!(
+            "{GROW}Inv == Cardinality(s) = 1 => \\E f \\in [{over} -> 0..400] : s # {{}} /\\ \\A x \\in {over} : f[x] = 0"
+        ))
+    };
+    let cfg = format!("{VALUES}{CHECK}");
+    let part = "part of a set too large to list";
+    loses(&[("M.tla", &text("P"))], &cfg, 0, part);
+    keeps(&[("M.tla", &text("1..3"))], &cfg);
+}
+
+/// `test`, asked in every state with one element.
+fn at_one(test: &str) -> String {
+    module(&format!("{GROW}Inv == Cardinality(s) = 1 => ({test})"))
+}
+
+#[test]
+fn an_enabled_tries_only_the_choices_that_a_permutation_moves() {
+    let cfg = format!("{VALUES}{CHECK}");
+    for huge in ["[1..40 -> 0..1]", "SUBSET (1..22)", "1..2000000000"] {
+        for test in [
+            format!("ENABLED (s' \\in {huge})"),
+            format!("ENABLED (\\E x \\in {huge} : s' = x)"),
+            format!("ENABLED (s' \\in {{x \\in {huge} : x # 0}})"),
+            // Each of the few choices that move has its own first successor.
+            format!("ENABLED (\\E p \\in P : p \\notin s /\\ s' \\in {huge})"),
+        ] {
+            keeps(&[("M.tla", &at_one(&test))], &cfg);
+        }
+    }
+    // The order of a disjunction stays.
+    keeps(
+        &[("M.tla", &at_one("ENABLED (s' = s \\/ s' = 1 \\div 0)"))],
+        &cfg,
     );
+    let fails_behind = "ENABLED (\\E p \\in P : s' = IF p \\in s THEN 1 ELSE 1 \\div 0)";
+    fails(&[("M.tla", &at_one(fails_behind))], &cfg, BEHIND);
+}
+
+#[test]
+fn more_choices_than_can_be_tried_end_the_reduction() {
+    let cfg = format!("{VALUES}{CHECK}");
+    let part = "part of a set too large to list";
+    for test in [
+        "ENABLED (s' \\in [P -> 0..400])",
+        "ENABLED (\\E f \\in [P -> 0..400] : s' = f)",
+        "ENABLED (s' \\in {f \\in [P -> 0..400] : s # {}})",
+        // Few at each level, and many together.
+        "ENABLED (\\E a, b, c, d, e, f \\in P : \\E g, h, i, j, k, l \\in P : s' = <<a, l>>)",
+        "\\E a, b, c, d, e, f \\in P : \\E g, h, i, j, k, l \\in P : s # {}",
+        "\\E p \\in P, n \\in 1..100000 : p \\in s \\/ n > 0",
+    ] {
+        loses(&[("M.tla", &at_one(test))], &cfg, 0, part);
+    }
+}
+
+#[test]
+fn a_time_limit_met_among_the_tried_elements_is_no_success() {
+    let endless = "\\A i, j \\in 1..1000000 : i + j > 0";
+    let cfg = format!("{VALUES}{CHECK}SYMMETRY Sym\n");
+    for test in [
+        format!("\\E p \\in P : p \\in s \\/ {endless}"),
+        format!("ENABLED (\\E p \\in P : (p \\in s \\/ {endless}) /\\ s' = s)"),
+    ] {
+        let dir = Scratch::new();
+        std::fs::write(dir.0.join("M.tla"), at_one(&test)).expect("module");
+        std::fs::write(dir.0.join("M.cfg"), &cfg).expect("configuration");
+        let stopped = dive_api::check_file(&CheckRequest {
+            time_limit: BudgetSetting::Explicit(std::time::Duration::from_secs(1)),
+            ..request(&dir, 1, false)
+        })
+        .expect("check")
+        .to_json_with_exit_convention(ExitConvention::Tlc);
+        assert_eq!(stopped["exit_code"], 5, "{stopped}");
+    }
+}
+
+#[test]
+fn a_value_that_a_tried_element_computes_still_prints_at_its_use() {
+    let cfg = format!("{VALUES}{CHECK}");
+    for (test, lines) in [
+        (
+            "LET v == PrintT(\"seen\") IN (\\E p \\in P : p \\in s \\/ v) /\\ v",
+            1,
+        ),
+        (
+            "LET v == PrintT(\"seen\") IN (\\E p \\in P : p \\in s \\/ v)",
+            0,
+        ),
+        (
+            "LET v == PrintT(\"seen\") IN (\\E p \\in P : p \\in s \\/ v) /\\ v /\\ v",
+            1,
+        ),
+        (
+            "LET v == Print(\"seen\", 1) IN (\\E p \\in P : p \\in s \\/ v = 1) /\\ v = 1",
+            1,
+        ),
+        (
+            "ENABLED (\\E p \\in P : (p \\in s \\/ PrintT(\"seen\")) /\\ s' = s)",
+            0,
+        ),
+        (
+            "LET v == PrintT(\"seen\") IN (CHOOSE p \\in P : p \\in s \\/ (v /\\ FALSE)) \\in s /\\ v",
+            1,
+        ),
+    ] {
+        let text = at_one(test);
+        let files = [("M.tla", text.as_str())];
+        keeps(&files, &cfg);
+        for workers in [1, 4] {
+            let reduced = run(&files, &format!("{cfg}SYMMETRY Sym\n"), workers, false);
+            let printed = reduced["output"].as_array().expect("output").len();
+            assert_eq!(printed, lines, "{test}: {reduced}");
+        }
+    }
+}
+
+#[test]
+fn a_tried_element_changes_no_level_or_kept_value() {
+    let cfg = format!("{VALUES}{CHECK}");
+    for test in [
+        "ENABLED (\\E p \\in P : (p \\in s \\/ TLCGet(\"level\") = 2) /\\ s' = s) /\\ TLCGet(\"level\") = 2",
+        "LET c == Cardinality(SUBSET s) IN (\\E p \\in P : p \\in s \\/ c = 2) /\\ c = 2",
+    ] {
+        keeps(&[("M.tla", &at_one(test))], &cfg);
+    }
+}
+
+#[test]
+fn a_model_with_draws_or_registers_has_no_reduction_to_test() {
+    let cfg = format!("{VALUES}{CHECK}");
+    let text = |effect: &str| {
+        module(&format!(
+            "Init == s = {{}}\nNext == \\E p \\in P \\ s : {effect} /\\ s' = s \\cup {{p}}\nInv == TRUE"
+        ))
+    };
+    loses(&[("M.tla", &text("TLCSet(1, 0)"))], &cfg, 0, "TLCSet");
+    // A draw is refused beside `SYMMETRY`.
+    let draws = text("RandomElement({1}) = 1");
+    let report = run(
+        &[("M.tla", &draws)],
+        &format!("{cfg}SYMMETRY Sym\n"),
+        1,
+        false,
+    );
+    assert_eq!(report["exit_code"], 3, "{report}");
+    assert!(
+        report.to_string().contains("randomness under SYMMETRY"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_tried_element_that_leaves_something_behind_ends_the_reduction() {
+    let cfg = format!("{VALUES}{CHECK}");
+    // A comparison that TLA+ leaves open is not an error of the model.
+    loses(
+        &[(
+            "M.tla",
+            &at_one("~({IF p \\in s THEN 0 - 1 ELSE \"a\" : p \\in P} \\X P \\subseteq Nat \\X P)"),
+        )],
+        &cfg,
+        0,
+        "",
+    );
+    // `UNCHANGED` of a variable that has another value warns, while a later
+    // one has none.
+    let text =
+        at_one("ENABLED (\\E p \\in P : s' = {p} /\\ (p \\in s \\/ UNCHANGED s) /\\ w' = w)")
+            .replace("VARIABLE s", "VARIABLES s, w")
+            .replace("Init == s = {}", "Init == s = {} /\\ w = 0")
+            .replace("s' = s \\cup {p}", "s' = s \\cup {p} /\\ w' = w");
+    let warns = "an expression that warns for some element";
+    loses(&[("M.tla", &text)], &cfg, 0, warns);
+    // One whose value was discarded ends the reduction in a model that has
+    // printed too.
+    let printing = at_one(
+        "PrintT(1) /\\ ~({IF p \\in s THEN 0 - 1 ELSE \"a\" : p \\in P} \\X P \\subseteq Nat \\X P)",
+    );
+    loses(&[("M.tla", &printing)], &cfg, 0, "");
+}
+
+#[test]
+fn a_quantified_assignment_ends_the_reduction() {
+    let text = |over: &str| {
+        module(&format!(
+            "Init == s = {{}}\nNext == \\E p \\in P \\ s : \\A q \\in {over} : s' = s \\cup {{p}}\nInv == TRUE"
+        ))
+    };
+    let cfg = format!("{VALUES}{CHECK}");
+    loses(
+        &[("M.tla", &text("P"))],
+        &cfg,
+        0,
+        "a \\A that sets variables",
+    );
+    keeps(&[("M.tla", &text("1..3"))], &cfg);
+    // A `\A` whose body only tests is tried for each element instead.
+    let guard = |last: &str| {
+        module(&format!(
+            "Init == s = {{}}\nNext == \\E p \\in P \\ s :\n  \
+             /\\ \\A q \\in P : \\E n \\in 1..2 : IF Cardinality(s) # 1 THEN n = 1\n    \
+                                          ELSE IF q \\in s THEN FALSE ELSE {last}\n  \
+             /\\ s' = s \\cup {{p}}\nInv == TRUE"
+        ))
+    };
+    keeps(&[("M.tla", &guard("TRUE"))], &cfg);
+    fails(&[("M.tla", &guard("1 \\div 0 = 1"))], &cfg, BEHIND);
+    // One later element ends the branch before another is reached.
+    let second = module(
+        "Init == s = <<>>\nNext == \\E p \\in P :\n  \
+         /\\ \\A q \\in P : \\E n \\in 1..2 : IF Len(s) # 2 THEN n = 1\n    \
+                                      ELSE IF q = s[1] THEN TRUE\n    \
+                                      ELSE IF q = s[2] THEN 1 \\div 0 = 1 ELSE FALSE\n  \
+         /\\ s' = Append(s, p)\nInv == TRUE",
+    );
+    fails(&[("M.tla", &second)], &cfg, BEHIND);
+}
+
+#[test]
+fn an_assert_that_the_order_of_the_values_can_skip_is_met() {
+    let one = |inv: &str| module(&format!("{GROW}Inv == Cardinality(s) = 1 => {inv}"));
+    let cfg = format!("{VALUES}{CHECK}");
+    // `p1` is tried first, so with the reduction only `p1` would be tested.
+    let named = module(
+        "Init == s = 0\nNext == s = 0 /\\ s' \\in P\n\
+         Inv == s # 0 => \\E p \\in P : Assert(p = s, \"no\")",
+    );
+    fails(&[("M.tla", &named)], &cfg, BEHIND);
+    // `p1` comes first and is in the kept `{p1}`, but not in `{p2}`.
+    let seen = module(&format!(
+        "{GROW}Inv == s # {{}} => \\E p \\in P : IF p \\in s THEN TRUE ELSE Assert(FALSE, \"seen\")"
+    ));
+    fails(&[("M.tla", &seen)], &cfg, BEHIND);
+    keeps(
+        &[("M.tla", &one("\\E p \\in P : Assert(p \\in P, \"no\")"))],
+        &cfg,
+    );
+    // `Next` tries every element, so a failure is met in each state.
+    let next = module(
+        "Init == s = {}\nGrow(p) == s' = s \\cup {p} /\\ Assert(Cardinality(s) < 2, \"no\")\n\
+         Next == \\E p \\in P \\ s : Grow(p)\nInv == TRUE",
+    );
+    let stopped = run(
+        &[("M.tla", &next)],
+        &format!("{cfg}SYMMETRY Sym\n"),
+        1,
+        false,
+    );
+    assert_eq!(stopped["symmetry_use"]["effective"], "reduced", "{stopped}");
+    assert_ne!(stopped["exit_code"], 0, "{stopped}");
 }
 
 #[test]
@@ -993,6 +1479,21 @@ fn a_recovered_search_still_tests_the_choices() {
 }
 
 #[test]
+fn the_reason_for_checking_without_a_view_holds_once_the_reduction_is_dropped() {
+    let cfg = format!("{VALUES}{CHECK}VIEW Vw\n");
+    let text = module(&format!(
+        "{GROW}Inv == p1 \\in s => Cardinality(s) > 0\nVw == s"
+    ));
+    let files = [("M.tla", text.as_str())];
+    loses(&files, &cfg, 0, "depends on p1");
+    let checked = run(&files, &format!("{cfg}SYMMETRY Sym\n"), 1, false);
+    assert_eq!(
+        checked["view_liveness"]["uncertified"],
+        "the VIEW certificate is not tried for a model that declares SYMMETRY"
+    );
+}
+
+#[test]
 fn a_view_that_fails_in_a_state_left_out_is_not_passed_over() {
     // The `VIEW` has a value for `p1`, the state that stands for all three.
     let text = |last: &str| {
@@ -1002,12 +1503,7 @@ fn a_view_that_fails_in_a_state_left_out_is_not_passed_over() {
         ))
     };
     let cfg = format!("{VALUES}{CHECK}VIEW Vw\n");
-    loses(
-        &[("M.tla", &text("Head(<<>>) = 1"))],
-        &cfg,
-        255,
-        "a VIEW that fails in some permuted state",
-    );
+    loses(&[("M.tla", &text("Head(<<>>) = 1"))], &cfg, 255, BEHIND);
     keeps(&[("M.tla", &text("FALSE"))], &cfg);
     // Here it fails only behind `s = p2` and `s = p3`, which are met but not
     // searched, so no search with the reduction reaches such a state.
@@ -1022,11 +1518,6 @@ fn a_view_that_fails_in_a_state_left_out_is_not_passed_over() {
             )
             .replace("<<s, s = 0", "<<s, t, t = 0")
     };
-    loses(
-        &[("M.tla", &behind("Head(<<>>) = 1"))],
-        &cfg,
-        255,
-        "a VIEW that fails in some permuted state",
-    );
+    loses(&[("M.tla", &behind("Head(<<>>) = 1"))], &cfg, 255, BEHIND);
     keeps(&[("M.tla", &behind("FALSE"))], &cfg);
 }

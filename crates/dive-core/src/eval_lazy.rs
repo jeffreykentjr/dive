@@ -1087,9 +1087,14 @@ impl Machine {
                     return Ok(false);
                 };
                 let mut held = true;
-                for value in values {
+                for (i, &value) in values.iter().enumerate() {
                     if !self.member_of_built(code, value, range, asked)? {
                         held = false;
+                        if self.values_move(x) {
+                            self.try_rest(&values[i + 1..], |m, value| {
+                                m.member_of_built(code, value, range, asked)
+                            })?;
+                        }
                         break;
                     }
                 }

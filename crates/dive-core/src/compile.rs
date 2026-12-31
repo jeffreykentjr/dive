@@ -3297,6 +3297,11 @@ impl Compiler<'_> {
         self.code.reads.insert(id, Arc::new(reads));
     }
 
+    fn note_prints(&mut self) {
+        self.effects.prints = true;
+        self.m.heap.store().note_prints();
+    }
+
     /// Refuses a plan of [`MAX_NODES`], and looks at the run's limits once
     /// every [`NODES_PER_LOOK`] nodes.
     fn within_limits(&self) -> Result<(), Error> {
@@ -3341,7 +3346,7 @@ impl Compiler<'_> {
         }
         if let Node::Lib { op, .. } = &n {
             match op {
-                StdOp::TlcPrint | StdOp::TlcPrintT => self.effects.prints = true,
+                StdOp::TlcPrint | StdOp::TlcPrintT => self.note_prints(),
                 op if crate::stdlib::random_op(*op) => self.effects.draws = true,
                 StdOp::TlcTLCSet => {
                     self.effects.registers = true;

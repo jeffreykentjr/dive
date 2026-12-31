@@ -1,9 +1,9 @@
 //! Pure mathematical composition, using the ordinary generator for each
 //! stage. Intermediate rows are private and never count as final successors.
 
-use crate::eval::Machine;
+use crate::eval::{Decided, Machine};
 use crate::plan::{Code, G};
-use crate::{Error, ErrorKind, Handle, Sink};
+use crate::{Error, Handle, Sink};
 
 impl Machine {
     fn composition_intermediates(
@@ -125,13 +125,28 @@ impl Machine {
                 held: &held,
                 sink,
             };
-            for row in rows {
-                self.charge(row.len() + 1)?;
-                self.s0 = row;
-                self.clear_thunks(reset);
-                self.run_action(code, then, &mut output)?;
+            let mut step = |m: &mut Self, row: &[Handle]| {
+                m.charge(row.len() + 1)?;
+                m.s0 = row.to_vec();
+                m.clear_thunks(reset);
+                m.run_action(code, then, &mut output)
+            };
+            let mut decided: Option<Decided> = None;
+            for row in &rows {
+                if let Some(decided) = &mut decided {
+                    self.attempt(decided, |m| step(m, row))?;
+                    continue;
+                }
+                let r = step(self, row);
+                if !self.goes_on(r)? {
+                    // The rows stand in the order of the first stage's choices.
+                    if !rows.iter().any(|row| self.order_moves(row)) {
+                        return self.chosen(Ok(false));
+                    }
+                    decided = Some(self.decided());
+                }
             }
-            Ok(())
+            self.chosen(Ok(decided.is_none()))
         })();
         self.restore_thunks(reset, &held);
         self.s0 = source;
@@ -151,7 +166,6 @@ impl Machine {
     ) -> Result<Handle, Error> {
         struct Match {
             target: Vec<Handle>,
-            found: bool,
         }
         impl Sink for Match {
             fn emit(&mut self, machine: &mut Machine, _: &Code) -> Result<(), Error> {
@@ -160,7 +174,7 @@ impl Machine {
                         return Ok(());
                     }
                 }
-                self.found = true;
+                machine.found = true;
                 Err(Error::stop())
             }
         }
@@ -171,12 +185,15 @@ impl Machine {
         }
         let mut matched = Match {
             target: self.s1.clone(),
-            found: false,
         };
-        match self.composition(code, first, then, reset, &mut matched) {
-            Ok(()) => Ok(Handle::bool(matched.found)),
-            Err(error) if matched.found && error.kind() == ErrorKind::Stop => Ok(Handle::TRUE),
+        let outer = std::mem::take(&mut self.found);
+        let result = self.composition(code, first, then, reset, &mut matched);
+        let found = self.take_found(&result);
+        self.found = outer;
+        match result {
+            Err(_) if found => Ok(Handle::TRUE),
             Err(error) => Err(error),
+            Ok(()) => Ok(Handle::FALSE),
         }
     }
 }
@@ -190,7 +207,7 @@ mod tests {
     use crate::eval::WorkControl;
     use crate::memo::Memo;
     use crate::plan::{GNode, Node};
-    use crate::{Opts, Store};
+    use crate::{ErrorKind, Opts, Store};
 
     use super::*;
 

@@ -221,7 +221,13 @@ fn transient(heap: &mut Heap, v: &Value, ctx: Ctx, remaining: &mut usize) -> Res
         Value::Int(i) => Ok(heap.int_from_i64(*i)),
         Value::BigInt(b) => Ok(heap.int_from_big(b)),
         Value::Str(a) => heap.string(a.as_str()),
-        Value::Model(a) => Ok(Handle::model(heap.store().strings().intern(a.as_str())?)),
+        Value::Model(a) => {
+            let model = Handle::model(heap.store().strings().intern(a.as_str())?);
+            if crate::compare::mv_type(heap, model).is_some() {
+                heap.store().note_typed_model();
+            }
+            Ok(model)
+        }
         Value::Set(s) => match s.kind() {
             SetKind::Interval => {
                 let Some((lo, hi)) = s.as_interval() else {

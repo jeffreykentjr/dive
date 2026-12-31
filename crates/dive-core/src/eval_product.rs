@@ -267,8 +267,12 @@ impl Machine {
         }
         for (size, listed, other) in [(left, d, dom), (right, dom, d)] {
             if size == Listed {
-                for element in self.work_elements(listed)? {
+                let elements = self.work_elements(listed)?;
+                for (i, &element) in elements.iter().enumerate() {
                     if !self.member(element, other)? {
+                        if self.order_moves(&elements) {
+                            self.try_rest(&elements[i + 1..], |m, e| m.member(e, other))?;
+                        }
                         return Ok(Some(false));
                     }
                 }
