@@ -5,6 +5,7 @@ are in git history.
 
 ## Unreleased
 
+- `dive check` no longer ends with `internal error: a stale value handle was read` (exit 4) where a library operator such as `LongestCommonPrefix` follows a membership that TLA+ leaves open in the subsets of an infinite set, as in `1 \in SUBSET Nat => Len(LongestCommonPrefix({<<x, -1>>, <<x, TRUE>>})) = 1`. It refuses by name what it cannot decide there.
 - Every row of a symbolic strategy whose answer or error Core found has `witness_strategy: "core"`, and text output prints `Found by: core`. Only some rows of `--strategy compiled` had it. While Core confirms such an error, only the `--time-limit` and `--max-memory` of the run apply: Core stopped at half of the physical memory although `--max-memory` allowed more.
 - `dive check` and `dive validate-trace` read `TLCGet("level")` as 1 in an `ENABLED` of `Init`, as TLC does, also where the read is in a definition, a `LET` value or an argument around the `ENABLED`. They read 0, the level in the rest of `Init`, which could lead to a false success or a false violation. A read in an argument of a recursive operator that contains the `ENABLED` is refused by name.
 - `dive check` stops when a `CASE` guard inside `ENABLED` leaves it unspecified whether an arm fails. A later `TRUE` in the disjunction could hide the failure and lead to a false success or a false violation.

@@ -2954,7 +2954,9 @@ impl Machine {
                 let only_empty = self.member_set_empty(base, 0)?;
                 (vec![self.heap.tuple(&[])], only_empty)
             }
-            Some(Kind::Subset) if !self.heap.is_finite(set) => (vec![Handle::EMPTY], false),
+            // `{}` as a value: `Handle::EMPTY` names no value, and a library
+            // call under the reading writes the candidate into its arguments.
+            Some(Kind::Subset) if !self.heap.is_finite(set) => (vec![self.heap.empty_set()], false),
             _ if !self.heap.is_finite(set) => return Err(undecided()),
             _ => {
                 let mut cursor = self.work_cursor(set)?;

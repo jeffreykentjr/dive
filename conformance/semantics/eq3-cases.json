@@ -2332,6 +2332,31 @@
    "expect": "TRUE",
    "level": 5,
    "why": "TRUE = 1 follows, and {<<1>>} would hold itself"
+  },
+  {
+   "id": "m-infinite-subset-then-prefix",
+   "expr": "1 \\in SUBSET Nat => Len(SE!LongestCommonPrefix({<<v + 1, -1>>, <<v + 1, TRUE>>})) = 1",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "the two tuples are one if -1 = TRUE",
+   "now": "unsupported",
+   "due": "library calls whose result depends on a second open equality"
+  },
+  {
+   "id": "m-infinite-subset-then-prefix-or",
+   "expr": "~(1 \\in SUBSET Int) \\/ Len(SE!LongestCommonPrefix({<<1, -1>>, <<1, TRUE>>})) = 1",
+   "expect": "unspecified-value",
+   "level": 5,
+   "why": "the two tuples are one if -1 = TRUE",
+   "now": "unsupported",
+   "due": "library calls whose result depends on a second open equality"
+  },
+  {
+   "id": "m-infinite-subset-then-reverse",
+   "expr": "1 \\in SUBSET Nat => SE!Reverse(<<v + 1, 2>>) = <<2, 1>>",
+   "expect": "TRUE",
+   "level": 5,
+   "why": "1 written as {} is still the same value"
   }
  ]
 }
