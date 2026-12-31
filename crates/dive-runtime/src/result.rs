@@ -39,6 +39,12 @@ pub enum ErrorSite {
     /// Evaluating a temporal property's state predicate on an initial
     /// state, after Init and before any successor.
     InitialTemporal,
+    /// Evaluating a state predicate of a temporal property or a fairness
+    /// condition on a state of the behavior graph.
+    TemporalState,
+    /// Evaluating an action of a temporal property or a fairness condition
+    /// on a step of the behavior graph.
+    TemporalStep,
 }
 
 impl ErrorSite {
@@ -59,6 +65,8 @@ impl ErrorSite {
             Self::ImpliedAction => "implied-action",
             Self::Postcondition => "postcondition",
             Self::InitialTemporal => "temporal-initial-state",
+            Self::TemporalState => "temporal-state",
+            Self::TemporalStep => "temporal-step",
         }
     }
 }

@@ -927,6 +927,13 @@ impl<'a> Run<'a> {
             &trace.ending,
             Ending::EvaluationError { endpoint, .. } if endpoint.place().checks_last_state()
         );
+        // A captured graph ends a state's row with a step to itself, which is
+        // no step of Next.
+        let stuttering_end = matches!(
+            &trace.ending,
+            Ending::EvaluationError { endpoint, .. }
+                if endpoint.place() == crate::ErrorPlace::TemporalStep
+        );
         let behavior =
             matches!(goal, Goal::Behavior) && matches!(self.finite_scope, FiniteScope::Behavior);
         let initial_temporal = matches!(trace.ending, Ending::InitialTemporalError { .. });
@@ -1063,7 +1070,9 @@ impl<'a> Run<'a> {
                     self.seal(false);
                 }
                 Some(step) => {
-                    if !(named_lasso && trace.states[k - 1] == trace.states[k]) {
+                    if !((named_lasso || (stuttering_end && k == last))
+                        && trace.states[k - 1] == trace.states[k])
+                    {
                         // Otherwise the implicit full-state stuttering closure.
                         self.next(step, k, "the step into this state")?;
                     }
@@ -1076,9 +1085,10 @@ impl<'a> Run<'a> {
             if behavior || (claimed_check && is_last) {
                 continue;
             }
-            let constrained_step = step
-                .as_ref()
-                .filter(|_| !(named_lasso && trace.states[k - 1] == trace.states[k]));
+            let constrained_step = step.as_ref().filter(|_| {
+                !((named_lasso || (stuttering_end && k == last))
+                    && trace.states[k - 1] == trace.states[k])
+            });
             // TLC's simulator checks invariants and step properties on a
             // successor before it reads the constraints, so a constraint
             // without a value there leaves the violation standing.

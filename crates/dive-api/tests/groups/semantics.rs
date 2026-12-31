@@ -144,6 +144,8 @@ mod symmetry_default;
 mod symmetry_orbit_census;
 #[path = "../symmetry_startup.rs"]
 mod symmetry_startup;
+#[path = "../temporal_error_claim.rs"]
+mod temporal_error_claim;
 #[path = "../tlc_coverage.rs"]
 mod tlc_coverage;
 #[path = "../tlcget_config.rs"]

@@ -740,7 +740,14 @@ fn check_case(dir: &std::path::Path, case: &Case) -> Result<bool, Box<dyn std::e
         })?;
         let json = report.to_json();
         let verdict = match verdict {
-            "unsupported" if !compat_tlc && json["verdict"] == "unsupported" => {
+            // A constant part that is not a Boolean ends the check before
+            // Init, as in TLC.
+            "unsupported"
+                if !compat_tlc
+                    && (json["verdict"] == "unsupported"
+                        || (json["verdict"] == "evaluation-error"
+                            && json["statistics"].is_null())) =>
+            {
                 refused = true;
                 continue;
             }

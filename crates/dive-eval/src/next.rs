@@ -2217,6 +2217,11 @@ impl Core {
     /// anything else is evaluated (`OpValue.eval`, with the control the
     /// generator uses).
     pub(crate) fn op_target(self: &Arc<Self>, env: &Env, st: &St, e: ExprId) -> Result<OpTarget> {
+        self.op_target_inner(env, st, e)
+            .map_err(|error| error.at(e))
+    }
+
+    fn op_target_inner(self: &Arc<Self>, env: &Env, st: &St, e: ExprId) -> Result<OpTarget> {
         let node = self.ir.node(e);
         let mut env = env.clone();
         match &node.expr {
@@ -3611,6 +3616,17 @@ impl Enab {
 
     /// `enabled(pred, acts, c, s0, s1)`.
     fn enabled(
+        &self,
+        e: ExprId,
+        acts: &Acts,
+        env: &Env,
+        s1: EnabledState,
+    ) -> Result<Option<EnabledState>> {
+        self.enabled_inner(e, acts, env, s1)
+            .map_err(|error| error.at(e))
+    }
+
+    fn enabled_inner(
         &self,
         e: ExprId,
         acts: &Acts,

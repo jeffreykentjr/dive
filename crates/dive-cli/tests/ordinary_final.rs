@@ -40,8 +40,8 @@ fn actual_ordinary_compat_statuses_and_schema_match_the_selected_backend()
     std::fs::create_dir(&directory)?;
     let spec = Spec(directory);
     let file = spec.0.join("Ordinary.tla");
-    // TLC reports `<>1` as an evaluation error (exit 255); Core
-    // refuses, and its message names that error.
+    // TLC reports `<>1` as an evaluation error (exit 255), and so does the
+    // default profile; --compat=tlc refuses, and its message names that error.
     for (property, status) in [("[]<>(x<=2)", 0), ("<>(x=3)", 13), ("<>1", 3)] {
         std::fs::write(
             &file,
@@ -86,7 +86,10 @@ fn actual_ordinary_compat_statuses_and_schema_match_the_selected_backend()
         assert!(explicit["message"].as_str().is_some_and(|message| message
             .ends_with("bounded final checking (--lncheck final --lasso short) is not implemented on Core")));
         let native = run(&file, "dive", 1, &[])?;
-        assert_eq!(native.status.code(), Some(status));
+        assert_eq!(
+            native.status.code(),
+            Some(if status == 3 { 255 } else { status })
+        );
         let native: serde_json::Value = serde_json::from_slice(&native.stdout)?;
         assert_eq!(native["schema_version"], 5);
         assert_eq!(native["options"]["profile"], "dive");

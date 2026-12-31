@@ -15,6 +15,7 @@ use dive_eval::{Ec, ErrorClass, EvalError, HostControl, St};
 use dive_model::{Model, Named};
 use dive_value::Value;
 
+use crate::temporal::TemporalError;
 use crate::validate::TraceHost;
 use crate::{Check, ErrorEndpoint, ErrorPlace, Failure, State, Validation};
 
@@ -63,7 +64,13 @@ pub(crate) fn confirm(
             claim.first(&model.constraints, &here, states.len())? == Reached::All
                 && claim.first(&model.action_constraints, &step, before.len())? == Reached::Claimed
         }
-        (ErrorPlace::ActionProperty | ErrorPlace::ActionConstraint, None) => false,
+        (ErrorPlace::TemporalState, _) | (ErrorPlace::TemporalStep, Some(_)) => {
+            claim.temporal(states)?
+        }
+        (
+            ErrorPlace::ActionProperty | ErrorPlace::ActionConstraint | ErrorPlace::TemporalStep,
+            None,
+        ) => false,
     };
     poll(control)?;
     Ok(match claim.open {
@@ -77,6 +84,32 @@ pub(crate) fn confirm(
                 endpoint.place().text()
             ),
         }),
+    })
+}
+
+/// Whether some temporal property depends on a part that raises the error
+/// `ec` at `endpoint` in the last of `states`, or on the last step when the
+/// endpoint's place is [`ErrorPlace::TemporalStep`].
+///
+/// A part that the behavior up to that state does not need, such as the
+/// conclusion of an implication that is already true, does not matter: the
+/// property has its value without it. The state the last step leads to counts
+/// too: where it makes the property true, the step does not matter. This
+/// checks neither the initial state nor the steps.
+///
+/// # Errors
+/// What the validator does not decide, an interruption or a bug.
+pub fn temporal_error_matters(
+    model: &Model,
+    states: &[State],
+    ec: &str,
+    endpoint: &ErrorEndpoint,
+) -> Result<bool, TemporalError> {
+    let step = endpoint.place() == ErrorPlace::TemporalStep;
+    crate::temporal::demands(model, states, step, &|error| {
+        error.class() == ErrorClass::Eval
+            && error.ec().name() == ec
+            && endpoint.matches(&model.ir, error)
     })
 }
 
@@ -106,7 +139,7 @@ impl Claim<'_> {
     /// Refuses unsupported features, and side effects of the actions this
     /// claim runs again.
     fn preflight(&self) -> Result<Option<Validation>, EvalError> {
-        if self.endpoint.place().checks_last_state() {
+        if !matches!(self.endpoint.place(), ErrorPlace::Next | ErrorPlace::View) {
             return Ok(crate::next_error::feature_preflight(self.model));
         }
         crate::next_error::effects_preflight(self.model, false, self.control, Some(self.host))
@@ -211,6 +244,19 @@ impl Claim<'_> {
             }
         }
         Ok(false)
+    }
+
+    /// Whether the temporal properties need the part that raises the error.
+    fn temporal(&mut self, states: &[State]) -> Result<bool, EvalError> {
+        match temporal_error_matters(self.model, states, self.ec, self.endpoint) {
+            Ok(matters) => Ok(matters),
+            Err(TemporalError::Interrupted(error)) => Err(error),
+            Err(TemporalError::Fault(message)) => Err(EvalError::bug(message)),
+            Err(error) => {
+                self.open.get_or_insert_with(|| error.to_string());
+                Ok(false)
+            }
+        }
     }
 
     /// Runs `action` from `source` and stops at the first complete successor

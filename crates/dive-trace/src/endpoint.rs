@@ -249,6 +249,12 @@ pub enum ErrorPlace {
     ActionProperty,
     /// The `VIEW` of a state that `Next` generates from the last state.
     View,
+    /// A state predicate of a temporal property or a fairness condition in
+    /// the last state.
+    TemporalState,
+    /// An action of a temporal property or a fairness condition on the last
+    /// step, which may leave the state unchanged.
+    TemporalStep,
 }
 
 impl ErrorPlace {
@@ -259,6 +265,8 @@ impl ErrorPlace {
             Self::ActionConstraint => "action-constraint",
             Self::ActionProperty => "action-property",
             Self::View => "view",
+            Self::TemporalState => "temporal-state",
+            Self::TemporalStep => "temporal-step",
         }
     }
 
@@ -270,13 +278,18 @@ impl ErrorPlace {
             Self::ActionConstraint => "the action constraints on the last step",
             Self::ActionProperty => "the action properties on the last step",
             Self::View => "the VIEW of the last state's successors",
+            Self::TemporalState => "the temporal properties in the last state",
+            Self::TemporalStep => "the temporal properties on the last step",
         }
     }
 
     /// Whether the search evaluates the place while it generates or checks
     /// the last state, before it expands it.
     pub(crate) const fn checks_last_state(self) -> bool {
-        !matches!(self, Self::Next | Self::View)
+        matches!(
+            self,
+            Self::Constraint | Self::ActionConstraint | Self::ActionProperty
+        )
     }
 
     fn parse(name: &str) -> Option<Self> {
@@ -286,6 +299,8 @@ impl ErrorPlace {
             Self::ActionConstraint,
             Self::ActionProperty,
             Self::View,
+            Self::TemporalState,
+            Self::TemporalStep,
         ]
         .into_iter()
         .find(|place| place.name() == name)

@@ -248,8 +248,8 @@ fn unreached_binder_domain_errors_are_not_atom_failures() {
             assert_eq!((c.stats.generated, c.stats.distinct), (3, 3));
         }
     }
-    // The state-label error retains its cause. An unsupported domain
-    // application still uses the ordinary refusal.
+    // The reached error is reported with its path in the default profile. An
+    // unsupported domain application is refused.
     let reached = "SPECIFICATION Spec\nPROPERTY Reached\nCHECK_DEADLOCK FALSE\n";
     for (source, cause) in [
         (src, "liveness atom for Reached"),
@@ -258,7 +258,12 @@ fn unreached_binder_domain_errors_are_not_atom_failures() {
             "applying a multi-argument lazy function outside its domain",
         ),
     ] {
-        for opts in [CheckOptions::tlc(0, 0), CheckOptions::dive(0)] {
+        refuses(source, reached, &CheckOptions::tlc(0, 0), cause);
+        let opts = CheckOptions::dive(0);
+        if source == src {
+            let json = core_final::run(source, reached, &opts).to_json();
+            refused::assert_error_with_trace(&json, "temporal-state", "CHOOSE");
+        } else {
             refuses(source, reached, &opts, cause);
         }
     }

@@ -214,7 +214,7 @@ fn actual_default_exhaustion_is_required_for_holds_and_final_words() -> TestResu
 #[test]
 fn actual_default_typed_planning_error_retains_null_counts_and_exact_status() -> TestResult {
     let spec = Spec::new("<>1", CHAIN)?;
-    let value = recorded_after_core_refusal(&spec.report(1)?, "periodic-planning-false")?;
+    let value = spec.report(1)?;
     assert_eq!(value["verdict"], "evaluation-error");
     assert_eq!(value["diagnostics"][0]["code"], "DIVE-L0023");
     assert_eq!(value["execution"]["stage"], "planning");

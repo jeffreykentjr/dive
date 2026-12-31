@@ -1,4 +1,5 @@
-//! Ordinary temporal state-row errors: TLC's report, Core's named refusal.
+//! Ordinary temporal state-row errors: the default profile reports them, and
+//! `--compat=tlc` refuses by name.
 use serde_json::Value;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -25,10 +26,10 @@ fn command(
         .output()
 }
 #[test]
-fn pinned_row_errors_are_named_core_refusals() -> TestResult {
+fn pinned_row_errors_are_reported_and_refused_under_compat() -> TestResult {
     // TLC reports each of these as a temporal state-row evaluation error
-    // (exit 255, see the goldens). Core does not build that report yet and
-    // refuses by name instead of approximating it.
+    // (exit 255, see the goldens). So does the default profile, with a path
+    // that independent validation confirms. --compat=tlc refuses by name.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for (corpus, name) in [
         ("selectseq-concat-type-capability", "ConcatFirstTypeError"),
@@ -62,8 +63,24 @@ fn pinned_row_errors_are_named_core_refusals() -> TestResult {
                     String::from_utf8_lossy(&output.stderr)
                 )
             })?;
-            assert_eq!(output.status.code(), Some(3), "{name}/{profile}: {report}");
             assert_eq!(report["schema_version"], 5);
+            if profile == "dive" {
+                assert_eq!(output.status.code(), Some(255), "{name}: {report}");
+                assert_eq!(report["verdict"], "evaluation-error", "{name}");
+                assert_eq!(report["error_site"], "temporal-state", "{name}");
+                assert_eq!(report["counterexample"]["validation"], "valid", "{name}");
+                assert_eq!(report["tlc"]["verified"], false, "{name}");
+                // Two parts of the last model fail in the same state, and TLC
+                // meets the other one first.
+                if name != "CurrentStateBinPriority" {
+                    assert_eq!(
+                        report["tlc"]["code"], oracle["result"]["verdict_code"],
+                        "{name}"
+                    );
+                }
+                continue;
+            }
+            assert_eq!(output.status.code(), Some(3), "{name}/{profile}: {report}");
             assert_eq!(report["verdict"], "unsupported", "{name}/{profile}");
             assert_eq!(report["diagnostics"][0]["code"], "DIVE-L0033");
             assert!(

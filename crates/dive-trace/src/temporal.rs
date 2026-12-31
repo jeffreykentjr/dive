@@ -21,6 +21,7 @@ mod membership;
 mod prefix;
 pub mod shift;
 mod truth;
+pub(crate) use prefix::demands;
 pub use prefix::refutes_prefix;
 use truth::Truth;
 
@@ -189,6 +190,7 @@ pub(crate) fn evaluate_lasso_in(
         membership: membership::Membership::default(),
         levels: WalkMemo::default(),
         contexts: WalkMemo::default(),
+        fault: None,
     };
     let truth = cx
         .eval(formula.expr, &formula.scope, 0)
@@ -242,6 +244,7 @@ pub(crate) fn check_periodic_context(model: &Model, pred: &Pred) -> Result<(), T
         membership: membership::Membership::default(),
         levels: WalkMemo::default(),
         contexts: WalkMemo::default(),
+        fault: None,
     }
     .check_atom_context(pred.expr, &pred.scope)
 }
@@ -423,6 +426,8 @@ struct Word<'a> {
     membership: membership::Membership,
     levels: WalkMemo<Level>,
     contexts: WalkMemo<()>,
+    /// The error a claim places in the last position, for [`demands`].
+    fault: Option<prefix::Fault<'a>>,
 }
 
 impl Word<'_> {
@@ -435,6 +440,13 @@ impl Word<'_> {
             &self.states[i + 1]
         } else {
             self.closing.unwrap_or(&self.states[self.back_to])
+        }
+    }
+
+    /// Keeps an error of a part of the formula for the claim, if any.
+    fn note(&self, error: &dive_eval::EvalError) {
+        if let Some(fault) = &self.fault {
+            fault.note(error);
         }
     }
 
@@ -872,6 +884,7 @@ impl Word<'_> {
                     }
                 })
                 .map_err(|e: dive_eval::EvalError| {
+                    self.note(&e);
                     TemporalError::evaluation(e, &format!("temporal subscript at position {i}: "))
                 })?;
                 if let Some(cycle) = self.cycle {
@@ -907,10 +920,13 @@ impl Word<'_> {
                 "temporal action at position {i} is {}, not boolean",
                 v.kind_name()
             ))),
-            Err(e) => Err(TemporalError::evaluation(
-                e,
-                &format!("temporal action at position {i}: "),
-            )),
+            Err(e) => {
+                self.note(&e);
+                Err(TemporalError::evaluation(
+                    e,
+                    &format!("temporal action at position {i}: "),
+                ))
+            }
         }
     }
 
@@ -936,6 +952,7 @@ impl Word<'_> {
                     )));
                 }
                 Err(e) => {
+                    self.note(&e);
                     return Err(TemporalError::evaluation(
                         e,
                         &format!("temporal atom at position {i}: "),

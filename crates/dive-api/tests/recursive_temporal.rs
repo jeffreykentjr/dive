@@ -69,13 +69,17 @@ fn state_level_recursive_calls_are_evaluation_leaves() {
             assert_eq!(doc["statistics"]["generated"], 7, "{property}: {doc}");
             assert_eq!(doc["statistics"]["depth"], 3, "{property}: {doc}");
         }
-        // An unbounded CHOOSE reaches the evaluator unchanged. The existing
-        // liveness-atom error boundary remains an explicit refusal, never a
-        // successful verdict (TLC reports an evaluation error there).
-        // Core reports the reached state-label cause.
+        // An unbounded CHOOSE reaches the evaluator unchanged. TLC reports an
+        // evaluation error there, and so does the default profile;
+        // --compat=tlc refuses.
         let doc = check(&directory, "Opaque", compat_tlc);
-        assert_eq!(doc["verdict"], "unsupported", "{doc}");
-        assert!(doc["counterexample"].is_null(), "{doc}");
+        if compat_tlc {
+            assert_eq!(doc["verdict"], "unsupported", "{doc}");
+            assert!(doc["counterexample"].is_null(), "{doc}");
+        } else {
+            assert_eq!(doc["verdict"], "evaluation-error", "{doc}");
+            assert_eq!(doc["counterexample"]["validation"], "valid", "{doc}");
+        }
         assert!(
             doc["message"]
                 .as_str()

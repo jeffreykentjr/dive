@@ -65,6 +65,24 @@ pub const RECORD_WITH_TUPLE: &str =
 pub const UNREPRODUCED_ERROR: &str =
     "an evaluation error that independent validation does not reproduce";
 
+/// Asserts that `report` is an evaluation error at `site` (a temporal
+/// property's part) whose message contains `cause`, with a trace that
+/// independent validation confirms and no claim about TLC's class (#2940).
+///
+/// # Panics
+///
+/// Panics when the report is not that error.
+pub fn assert_error_with_trace(report: &Value, site: &str, cause: &str) {
+    assert_eq!(report["verdict"], "evaluation-error", "{report}");
+    assert_eq!(report["error_site"], site, "{report}");
+    assert_eq!(report["tlc"]["verified"], false, "{report}");
+    assert_eq!(report["counterexample"]["validation"], "valid", "{report}");
+    assert!(
+        format!("{} {}", report["tlc"]["name"], report["message"]).contains(cause),
+        "expected an error naming {cause:?}: {report}"
+    );
+}
+
 /// Asserts that `report` (a report's JSON) with process exit `exit` is
 /// Core's named refusal of `feature`.
 ///

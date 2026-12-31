@@ -73,6 +73,24 @@ fn the_five_pinned_row_errors_match_original_cause_prefix_and_finite_word() -> T
         let expected = &oracle["result"];
         for tlc in [false, true] {
             let actual = report(corpus, name, tlc)?;
+            if actual["error_site"] == "temporal-state" {
+                // The default profile reports TLC's class with its own path
+                // and counts (D-053).
+                assert!(!tlc, "{name}: {actual}");
+                refused::assert_error_with_trace(&actual, "temporal-state", "");
+                // Two parts fail here, and TLC meets the other one first.
+                let code = if name == "CurrentStateBinPriority" {
+                    &serde_json::json!(2182)
+                } else {
+                    &expected["verdict_code"]
+                };
+                assert_eq!(&actual["tlc"]["code"], code, "{name}");
+                assert_eq!(
+                    actual["tlc"]["exit_status"], expected["exit_code"],
+                    "{name}"
+                );
+                continue;
+            }
             if actual["verdict"] == "unsupported" {
                 let exit = u8::try_from(actual["exit_code"].as_u64().unwrap_or(255))?;
                 refused::assert_refused(&actual, exit, "DIVE-L0033: liveness atom for P");
@@ -122,8 +140,8 @@ fn the_five_pinned_row_errors_match_original_cause_prefix_and_finite_word() -> T
             assert!(actual["counterexample"]["trace"]["properties"].is_null());
         }
     }
-    // Today Core refuses all five in both profiles.
-    assert_eq!(refusals.len(), 10, "{refusals:?}");
+    // --compat=tlc refuses all five.
+    assert_eq!(refusals.len(), 5, "{refusals:?}");
     Ok(())
 }
 
@@ -144,6 +162,10 @@ fn tautology_startup_and_tableau_init_are_not_relabeled_as_certified_rows() -> T
                 assert_eq!(actual["tlc"]["code"], 2253, "{name}/{tlc}: {actual}");
                 assert!(actual["error_site"].is_null());
                 assert!(actual["counterexample"].is_null());
+                continue;
+            }
+            if !tlc {
+                refused::assert_error_with_trace(&actual, "temporal-state", "");
                 continue;
             }
             assert_eq!(actual["verdict"], "unsupported", "{name}/{tlc}: {actual}");
@@ -276,7 +298,15 @@ fn an_owned_budget_stop_never_becomes_a_semantic_row_error() -> TestResult {
         assert!(json["counterexample"].is_null(), "{json}");
         // Without the stop, the state label reaches the division.
         let report = core_final::run(&source, &row_config(""), &options);
-        assert_core_refused(&report, "TLC_MODULE_DIVISION_BY_ZERO");
+        if options.profile == dive_eval::Profile::Tlc {
+            assert_core_refused(&report, "TLC_MODULE_DIVISION_BY_ZERO");
+        } else {
+            refused::assert_error_with_trace(
+                &report.to_json(),
+                "temporal-state",
+                "TLC_MODULE_DIVISION_BY_ZERO",
+            );
+        }
     }
     Ok(())
 }

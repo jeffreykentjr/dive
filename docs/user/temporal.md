@@ -275,8 +275,8 @@ Errors that final checking reports:
   ([D-055](../divergences.md#d-055-early-stop-on-a-safety-only-property)).
   This applies in both profiles.
 
-Synthetic nonboolean results and uncertain compound or multiple-property action
-errors refuse. Some residual-tableau constructor errors refuse during replay
+Synthetic nonboolean results refuse, and so do uncertain compound or
+multiple-property action errors under `--compat=tlc`. Some residual-tableau constructor errors refuse during replay
 instead of reproducing TLC's model error, with no counterexample. Action
 predicates use the first generated successor for each destination at a source;
 later constructor aliases and the implicit stutter do not replace it, which
@@ -284,13 +284,23 @@ matters when TLC tells a function constructor from a record.
 
 ### Errors while labeling states
 
-If a state predicate raises an evaluation error while Core labels the graph,
-both profiles return `unsupported` (exit 3) with diagnostic `DIVE-L0033`.
+If a part of a temporal property or of a fairness condition raises an
+evaluation error in a state or on a step of the graph, dive reports
+`evaluation-error` with a shortest behavior to that state or step, as for
+`<>(r.typo = 1)`. `error_site` is `temporal-state` or `temporal-step`. The
+trace claims that its steps are valid and that the part raises the error at its
+end; see [error endpoints](traces.md#error-endpoints). `tlc.verified` is false,
+because TLC may meet another error first. A constant part that fails ends the
+check before the initial states, without a trace.
+
+dive returns `unsupported` (exit 3) with diagnostic `DIVE-L0033` instead when
+no property needs the value of the part on that behavior, as in
+`(n = 9) => <>P` where `n` starts at 0, when `VIEW` or `SYMMETRY` reduces the
+graph, when the part is not a Boolean, and under `--compat=tlc`.
 The diagnostic names the temporal property and its predicate's source span.
 The evaluator's message can identify a narrower failing expression.
 `execution.stage` is `atoms`; `capture_completed` distinguishes an exhausted
-graph from a prefix. Statistics describe the captured graph. A state-label
-error alone supplies no counterexample to replay.
+graph from a prefix. Statistics describe the captured graph.
 
 On the two-node CheckpointCoordination configuration, Core captured 32 states
 and generated 337 occurrences through depth 5. While labeling
@@ -375,12 +385,12 @@ takes priority. Unknown source order, targets other than the source itself,
 effects, `VIEW` or symmetry, cached values and any other action error with pending temporal obligations refuse, with their counters,
 output and context. `WF` and `SF` syntax alone gives no classification.
 
-Of the four models in the `liveness-atom-error-timing` corpus, dive matches
-`DelayedSiblingStateError` (2179, exit 255, with 4 distinct and generated
-states, 2 queued and depth 3) and the bare action after `<>` that SANY rejects
-(3002, exit 150). `CombinedUnusedAtom`, where TLC still evaluates the failing
-atom (2179, exit 255, 2 states, depth 2), and `TableauInitAtomError` (GENERAL
-1000, exit 255, 1 state, depth 1) refuse. In the
+Of the four models in the `liveness-atom-error-timing` corpus, dive rejects the
+bare action after `<>` as SANY does (3002, exit 150). It reports the division by
+zero of `DelayedSiblingStateError` and `TableauInitAtomError` with a trace (exit
+255, as TLC), and `--compat=tlc` refuses them. `CombinedUnusedAtom` refuses: TLC
+evaluates the failing part (2179, exit 255), whose value the property does not
+need. In the
 `liveness-atom-action-error-order` corpus, `<<ActionBad>>_x` makes TLC report
 the state concatenation error (2182, exit 255) with 2 states, 1 queued and
 depth 2; that formula sets no general priority between action and state

@@ -328,6 +328,13 @@ impl CsrActions<'_> {
         }
     }
 
+    /// The action of `edge`, or `None` for a stutter, an unnamed action and
+    /// an edge outside the graph.
+    #[must_use]
+    pub fn get(self, edge: usize) -> Option<u32> {
+        (edge < self.len()).then(|| self.at(edge)).flatten()
+    }
+
     // Structural checks bind every access to the shared physical edge range.
     fn at(self, edge: usize) -> Option<u32> {
         match self {

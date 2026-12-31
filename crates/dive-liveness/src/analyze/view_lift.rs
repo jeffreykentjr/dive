@@ -222,6 +222,7 @@ impl Lifter<'_> {
                 errors: self.errors,
                 control: self.control,
                 attribution: true,
+                position: None,
             };
             for (a, pred) in plan.atoms.iter().enumerate() {
                 if pred.kind == AtomKind::Action {

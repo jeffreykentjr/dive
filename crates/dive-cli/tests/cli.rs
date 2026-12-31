@@ -954,10 +954,10 @@ fn final_binding_errors_preserve_primary_periodic_classes_and_exits() {
 }
 
 #[test]
-fn numeric_temporal_operand_is_a_named_core_refusal() {
+fn a_numeric_temporal_operand_is_an_error_and_a_named_refusal_under_compat() {
     // Pinned TLC 2026.10.06.014338 reports 2215 / TLC_EXPECTED_VALUE and
     // exits 255 for this complete input, before generating initial states.
-    // Core does not build that temporal failure report yet and refuses it.
+    // So does the default profile; --compat=tlc refuses.
     let spec = temp_file(
         "BadTemporal.tla",
         "---- MODULE BadTemporal ----\nVARIABLE x\nInit == x = TRUE\nNext == x' = ~x\nBad == <>1\n====\n",
@@ -977,14 +977,21 @@ fn numeric_temporal_operand_is_a_named_core_refusal() {
             "--seed=0",
             profile,
         ]);
-        assert_eq!(output.status.code(), Some(3));
         let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
-        assert_eq!(report["verdict"], "unsupported");
+        if profile == "--compat=tlc" {
+            assert_eq!(output.status.code(), Some(3));
+            assert_eq!(report["verdict"], "unsupported");
+            assert!(report["tlc"].is_null());
+        } else {
+            assert_eq!(output.status.code(), Some(255));
+            assert_eq!(report["verdict"], "evaluation-error");
+            assert_eq!(report["tlc"]["code"], 2215);
+            assert_eq!(report["tlc"]["exit_status"], 255);
+        }
         assert_eq!(
             report["message"],
             "DIVE-L0023 at line 5, col 10 to line 5, col 10 of module BadTemporal: TLC_EXPECTED_VALUE (2215): TLC expected a boolean value, but did not find one.\n1"
         );
-        assert!(report["tlc"].is_null());
         assert!(report["statistics"].is_null());
         assert!(report["counterexample"].is_null());
     }
