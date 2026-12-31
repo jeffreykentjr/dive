@@ -52,12 +52,16 @@ CCF's `MCccfraft` needs a TLC JVM property for action composition. The other 25
 have TLC goldens, and 26 modules have SANY goldens. These corpora are measured,
 not developed against.
 
-Core alone, in the default profile at one worker, agrees on 24 of the 25 models
-(13 safety successes, 3 liveness checks that hold, 3 safety violations, 4 deadlocks and
-1 evaluation error), refuses 1, and disagrees on none. All 26 modules agree
-with SANY. The refusal is `TLCExt!PickSuccessor` (`BlockingQueueDebug`).
+Core alone, in the default profile at one worker, agrees on 23 of the 25 models
+(13 safety successes, 3 liveness checks that hold, 3 safety violations, 3 deadlocks and
+1 evaluation error), differs as registered on 1, refuses 1, and disagrees on
+none. All 26 modules agree with SANY. The registered difference is the counts of
+`BookKeeperProtocol`, a deadlock searched without its `SYMMETRY`
+([D-016](tlc-differences.md#d-016-symmetry-applies-only-to-a-model-it-preserves)).
+The refusal is `TLCExt!PickSuccessor` (`BlockingQueueDebug`).
 Measured on 2026-11-08 with `--tlc-budgets`; TiDB
-`DistributedTransaction/Test3` on 2026-12-28.
+`DistributedTransaction/Test3` on 2026-12-28 and `BookKeeperProtocol` on
+2026-12-31.
 
 Run it with `--impl dive:core --impl-profile dive --tier all` and
 `--corpus holdout-ccf --corpus holdout-etcd-raft --corpus holdout-tidb

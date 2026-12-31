@@ -1084,6 +1084,11 @@ A search with `--checkpoint` or `--recover` does not start again. It is refused
 with the reason instead (exit 3), and no checkpoint is written once such a
 choice was met. Remove `SYMMETRY`, or run without these options.
 
+The public model `BookKeeperProtocol` loses the reduction to a `CHOOSE` that
+several of the permuted values satisfy. dive and TLC both report its deadlock at
+depth 4, dive after 136 distinct and 136 generated states and TLC after 42 and
+69. TLC gives dive's counts when `SYMMETRY` is removed from the configuration.
+
 The declared permutations count together with all that they generate, so a set
 that is not closed under composition is safe too.
 
