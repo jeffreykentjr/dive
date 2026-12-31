@@ -506,7 +506,9 @@ invariant immediately with exit 12.
   are all read primed. A recursive call passed as an operator argument is
   evaluated in each disjunct's next state.
 - An enclosing operator parameter used by a LET-recursive function can be bound
-  to a pure nonrecursive operator, including a `LAMBDA` or forwarded parameter.
+  to an operator without an effect, including a `LAMBDA`, a forwarded parameter
+  and one that calls a recursive operator or function. It can read names bound
+  around it, as in `\A z \in S : MapThenSumSet(LAMBDA m : m.size + z, Msgs) > 0`.
 - Mutually recursive top-level operators keep separate frames, and self and
   mutually recursive operators keep different `INSTANCE` substitutions apart.
 - An applied recursive Boolean function can act as a predicate in `Next` when
@@ -527,9 +529,10 @@ primed by a recursive definition applied unprimed; mixed plain and primed self
 calls; effectful primed functions; mutually nested recursion; mutually
 recursive local definitions with lexical captures; general recursive operators
 with enclosing operator parameters; substitutions that need effectful or
-recursive evaluation or a caller local outside the function; and a callback
-that captures a local outside its activation, reaches an effect or an unproved
-recursive call, or is applied as an action inside the recursive function.
+recursive evaluation or a caller local outside the function; and an operator
+argument that has an effect, or is applied as an action, inside the recursive
+function. An operator argument or an enclosing value that calls a recursive
+definition refuses when the call can have an effect.
 
 A temporal property or fairness condition refuses by name when it calls a
 recursive operator that is defined in a `LET`, has an effect such as `PrintT`,

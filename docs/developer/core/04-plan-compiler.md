@@ -235,8 +235,9 @@ section 4 decide.
      through the existing lambda-lifting mechanism; no caller frame offset is
      reused in the callee frame.
      External substitution expressions are compiled inside that callee frame;
-     proved constants can be reused. Non-lexical captures and effectful or
-     recursive substitutions refuse rather than borrowing caller thunk slots.
+     proved constants can be reused. Captures of a top-level function and
+     effectful or recursive substitutions refuse rather than borrowing caller
+     thunk slots.
      Every compiled function records this runtime-frame boundary, including
      top-level recursive functions with no lexical parent.
      Primed applications compile the domain and body against the candidate
@@ -706,11 +707,14 @@ applies it there. The compiler reproduces this by inlining.
   A LET-recursive function's `Sb::Enclosing` view may also resolve to this
   metadata. Following it preserves the original argument environment; the
   callback is inlined into the function, with value references still checked
-  by `local` and `capture`. Pure non-recursive `LAMBDA`s work without being
-  top-level. Unreachable lexical captures, effects and unproved recursive
-  calls refuse. Captured thunks containing unproved calls are also refused
-  before speculative forcing, since a call can hide an effect. No operator
-  value is added to the runtime frame.
+  by `local` and `capture`. `LAMBDA`s work without being top-level: a capture
+  names its environment, which can be one the operator was passed in and not a
+  lexical one of the function. An effect of the operator refuses. A call can
+  hide one, so `Compiler::late_calls` records an operator whose own source can
+  have an effect (`Effects`) and that calls a compiled function, and every
+  capture that calls one; such a plan refuses when it has any effect. The calls
+  in the arguments, as `it[s \ {y}]` in `op(y, it[s \ {y}])`, are the
+  function's own. No operator value is added to the runtime frame.
 - **Application.** The argument is applied the same way in expressions
   (`apply_param`) and in actions (`g_apply_op`). The call's arguments are
   compiled at the application site. A `LAMBDA` or `LET` operator's body is
