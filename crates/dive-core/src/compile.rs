@@ -71,6 +71,11 @@ mod contexts;
 
 /// The largest plan the compiler builds (inlining blow-up guard).
 const MAX_NODES: usize = 4_000_000;
+
+/// How many nodes are compiled between two looks at the run's limits. A plan
+/// of fewer nodes is compiled whatever the limits are, so that what it refuses
+/// is reported.
+const NODES_PER_LOOK: usize = 1 << 17;
 const MAX_GUARD_DEPTH: usize = 32;
 
 /// The most loop iterations one constant fold may spend. A larger
@@ -3284,12 +3289,25 @@ impl Compiler<'_> {
         self.code.reads.insert(id, Arc::new(reads));
     }
 
-    fn push(&mut self, n: Node) -> Result<P, Error> {
+    /// Refuses a plan of [`MAX_NODES`], and looks at the run's limits once
+    /// every [`NODES_PER_LOOK`] nodes.
+    fn within_limits(&self) -> Result<(), Error> {
         if self.code.nodes.len() >= MAX_NODES {
             return Err(Error::unsupported(
                 "a plan larger than the M0 core's inlining limit",
             ));
         }
+        if (self.code.nodes.len() + 1).is_multiple_of(NODES_PER_LOOK)
+            && let Some(control) = &self.h.startup_control
+            && !control.proceed()
+        {
+            return Err(Error::stop());
+        }
+        Ok(())
+    }
+
+    fn push(&mut self, n: Node) -> Result<P, Error> {
+        self.within_limits()?;
         let info = self.info_of(&n);
         if !self.m.heap.store().lazy_sets() && self.builds_lazy_set(&n) {
             self.m.heap.store().note_lazy_sets();
