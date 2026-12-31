@@ -2762,6 +2762,11 @@ needs the value of that part: with `(n = 9) => <>P` and `n = 0` at the start,
 TLC reports an error in `P` and dive refuses by name (exit 3). `--compat=tlc`
 refuses all of these by name.
 
+A specification with such an error can also have a deadlock or violate an
+invariant. With `x` in `{0, 1}` at the start, no step and the property
+`(1 \div x = 1) ~> (x = 1)`, TLC reports the division by zero and dive the
+deadlock, with its trace.
+
 ## D-049: Inductive-safety proofs
 
 ```sh

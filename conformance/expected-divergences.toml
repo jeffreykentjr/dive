@@ -1018,6 +1018,64 @@ fields = ["counts.states_left_on_queue", "trace.length"]
 justification = "D-053: TLC names the division by zero of <>(1 \\div x = 1) on the successor of x = 3 before it expands x = 0; Core reports Next's division by zero at x = 0 with the 2-state behavior and an empty queue. Error class 2179, exit 255, 2 generated/2 distinct/depth 2 and independent trace validation are unchanged."
 link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
 
+# D-053: the search's own ending beside a temporal property that has no value
+# on an initial state, where Core cannot place that error in TLC's order.
+
+[[divergence]]
+id = "d053-initial-bigdead"
+pattern = "specifications/BigDead/BigDead.cfg"
+profile = "dive"
+expected_verdict = "deadlock"
+exit_code_pair = { expected = 255, actual = 11 }
+error_class_pair = { expected = "GENERAL", actual = "TLC_DEADLOCK_REACHED" }
+fields = ["verdict", "trace.length", "trace.ending"]
+justification = "D-053: TLC reports that the property has no value on an initial state (GENERAL, exit 255). Core reports the deadlock its search finds, with a validated trace."
+link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+[[divergence]]
+id = "d053-initial-inst"
+pattern = "specifications/Inst/Inst.cfg"
+profile = "dive"
+expected_verdict = "deadlock"
+exit_code_pair = { expected = 255, actual = 11 }
+error_class_pair = { expected = "GENERAL", actual = "TLC_DEADLOCK_REACHED" }
+fields = ["verdict", "trace.length", "trace.ending"]
+justification = "D-053: TLC reports that the property has no value on an initial state (GENERAL, exit 255). Core reports the deadlock its search finds, with a validated trace."
+link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+[[divergence]]
+id = "d053-initial-leadsto"
+pattern = "specifications/LeadsTo/LeadsTo.cfg"
+profile = "dive"
+expected_verdict = "deadlock"
+exit_code_pair = { expected = 255, actual = 11 }
+error_class_pair = { expected = "GENERAL", actual = "TLC_DEADLOCK_REACHED" }
+fields = ["verdict", "trace.length", "trace.ending"]
+justification = "D-053: TLC reports that the property has no value on an initial state (GENERAL, exit 255). Core reports the deadlock its search finds, with a validated trace."
+link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+[[divergence]]
+id = "d053-initial-opargs"
+pattern = "specifications/OpArgs/OpArgs.cfg"
+profile = "dive"
+expected_verdict = "deadlock"
+exit_code_pair = { expected = 255, actual = 11 }
+error_class_pair = { expected = "GENERAL", actual = "TLC_DEADLOCK_REACHED" }
+fields = ["verdict", "trace.length", "trace.ending"]
+justification = "D-053: TLC reports that the property has no value on an initial state (GENERAL, exit 255). Core reports the deadlock its search finds, with a validated trace."
+link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
+[[divergence]]
+id = "d053-initial-wfimplies"
+pattern = "specifications/WfImplies/WfImplies.cfg"
+profile = "dive"
+expected_verdict = "safety-violation"
+exit_code_pair = { expected = 255, actual = 12 }
+error_class_pair = { expected = "GENERAL", actual = "TLC_INVARIANT_VIOLATED_BEHAVIOR" }
+fields = ["verdict", "violated_property", "counts.*", "trace.length", "trace.ending"]
+justification = "D-053: TLC reports that the property has no value on an initial state (GENERAL, exit 255). Core reports the violation of Inv its search finds, with a validated trace."
+link = "docs/divergences.md#d-053-a-later-next-error-under-a-temporal-property"
+
 # D-058: liveness under an uncertified VIEW is checked on the concrete graph
 # (owner-approved default via the coordinator, 2026-12-14). TLC checks the
 # states its VIEW keeps; on these controls that answer is wrong by construction.
