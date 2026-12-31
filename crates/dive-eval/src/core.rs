@@ -72,6 +72,9 @@ pub(crate) struct Core {
     pub(crate) redirects: HashMap<DefId, DefId>,
     pub(crate) def_values: HashMap<DefId, Value>,
     pub(crate) configured_effects: OnceLock<Option<Vec<dive_ir::Effects>>>,
+    /// The effects of each expression when the definitions that start-up fixed
+    /// are values; built on first use, after start-up.
+    pub(crate) effects_after_startup: OnceLock<Vec<dive_ir::Effects>>,
     /// Each instance declaration's substituted expressions across the IR,
     /// or `None` when some substitution passes it an operator; built on first
     /// use by the start-up effect walk.
@@ -212,8 +215,7 @@ impl Core {
         let names = model.names;
         let (frame_owners, frame_required) = crate::context::frame_metadata(&ir);
         let n = ir.nodes().len();
-        let mut lits = Vec::with_capacity(n);
-        let mut fields = Vec::with_capacity(n);
+        let (mut lits, mut fields) = (Vec::with_capacity(n), Vec::with_capacity(n));
         for node in ir.nodes() {
             lits.push(match &node.expr {
                 Expr::Bool(b) => Lit::Val(Value::Bool(*b)),
@@ -300,6 +302,7 @@ impl Core {
             startup,
             startup_eager,
             configured_effects: OnceLock::new(),
+            effects_after_startup: OnceLock::new(),
             subst_bindings: OnceLock::new(),
             sink,
             printed: std::sync::atomic::AtomicBool::new(false),

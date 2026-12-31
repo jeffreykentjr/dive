@@ -1411,6 +1411,74 @@ impl Ir {
         out
     }
 
+    /// The names of the frames around `expr` that it reads or applies, with
+    /// [`LocalRef::up`] counted from the frame `expr` is evaluated in, whose
+    /// definition is `def`. A `LET` value defined in `expr` is left out.
+    /// `None` when `expr` applies a `LET` operator defined around it, whose
+    /// body may read more names.
+    #[must_use]
+    pub fn outer_names(&self, def: DefId, expr: ExprId) -> Option<Vec<LocalRef>> {
+        let mut names = Vec::new();
+        let mut inside = Vec::new();
+        let mut operators = Vec::new();
+        analysis::walk_from(self, def, expr, |e, stack| {
+            let Some(node) = self.exprs.get(e.index()) else {
+                return;
+            };
+            if let Expr::Let { defs, .. } = &node.expr {
+                inside.extend_from_slice(defs);
+            }
+            let mut name = |r: &LocalRef| {
+                if let Some(up) = (r.up as usize + 1).checked_sub(stack.len()) {
+                    #[allow(clippy::cast_possible_truncation, reason = "at most `r.up`")]
+                    let up = up as u32;
+                    names.push(LocalRef { up, slot: r.slot });
+                }
+            };
+            match &node.expr {
+                Expr::Local(r) => name(r),
+                Expr::Def(d) => operators.push(*d),
+                _ => {}
+            }
+            for op in node.expr.op_refs() {
+                match op {
+                    OpRef::Param(r) => name(r),
+                    OpRef::Def(d) => operators.push(*d),
+                    _ => {}
+                }
+            }
+        });
+        let around = operators.iter().any(|d| {
+            !inside.contains(d)
+                && self
+                    .defs
+                    .get(d.index())
+                    .is_none_or(|def| matches!(def.scope, DefScope::Local { .. }))
+        });
+        if around {
+            return None;
+        }
+        let mut frames = vec![Some(def)];
+        names.retain(|r| {
+            while frames.len() <= r.up as usize {
+                let parent = frames.last().copied().flatten().and_then(|d| {
+                    match self.defs.get(d.index())?.scope {
+                        DefScope::Local { parent } | DefScope::Inline { parent } => Some(parent),
+                        DefScope::TopLevel | DefScope::LetValue { .. } => None,
+                    }
+                });
+                frames.push(parent);
+            }
+            let slot = frames
+                .get(r.up as usize)
+                .copied()
+                .flatten()
+                .and_then(|d| self.defs.get(d.index())?.frame.get(r.slot.index()));
+            !matches!(slot, Some(SlotInfo { kind: SlotKind::LetValue(d), .. }) if inside.contains(d))
+        });
+        Some(names)
+    }
+
     /// A deterministic, human-readable dump of the whole IR, for debugging
     /// and snapshot tests.
     #[must_use]

@@ -147,6 +147,43 @@ impl Evaluator {
             .as_deref()
     }
 
+    /// The effects of each expression when every definition whose value
+    /// start-up fixed ([`Self::startup_fixed`]) is that value. A definition
+    /// that reads `TLCGet("level")` is not fixed (D-086), unless the
+    /// configuration gives its value.
+    pub(crate) fn effects_after_startup(&self) -> &[Effects] {
+        self.core.effects_after_startup.get_or_init(|| {
+            let ir = self.ir();
+            let fixed: std::collections::BTreeSet<DefId> = ir
+                .defs()
+                .iter()
+                .enumerate()
+                .filter(|(_, def)| {
+                    def.std.is_none()
+                        && def.params.is_empty()
+                        && def.effects.intersects(Effects::CHANGES)
+                })
+                .filter_map(|(i, _)| u32::try_from(i).ok().map(DefId))
+                .filter(|&id| self.startup_fixed(id))
+                .collect();
+            if fixed.is_empty() {
+                return ir.nodes().iter().map(|node| node.effects).collect();
+            }
+            ir.effects_with_fixed_definitions(&fixed)
+        })
+    }
+
+    /// Which of [`Effects::CHANGES`] the source expression `expr` has once
+    /// start-up is over: a definition whose value start-up fixed is a value.
+    /// What the names bound around it hold is not looked at
+    /// ([`Self::keeps_value`]). Call it after start-up.
+    #[must_use]
+    pub fn changes_after_startup(&self, expr: ExprId) -> Effects {
+        self.effects_after_startup()
+            .get(expr.index())
+            .map_or(Effects::CHANGES, |effects| effects.host())
+    }
+
     /// Whether the source expression is marked impure after accounting for
     /// plain scalar configuration assignments. Use the evaluator's separate
     /// scope and callable checks for dynamically supplied arguments.

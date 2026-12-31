@@ -116,7 +116,7 @@ pub(crate) fn result(verdict: Verdict, opts: &CheckOptions, ir: &Ir) -> CheckRes
 const PASSED_OPERATOR: &str = "a property that passes an operator to one of its operators (core)";
 
 /// Resolves a split slot to a value: chases lazy arguments, evaluating a
-/// constant-level one.
+/// constant-level one that keeps its value during the search.
 fn slot_value(model: &dive_model::Model, view: SlotView) -> Result<Option<Value>, String> {
     match view {
         SlotView::Unset => Ok(None),
@@ -127,6 +127,9 @@ fn slot_value(model: &dive_model::Model, view: SlotView) -> Result<Option<Value>
                 if !matches!(inner, SlotView::Unset) {
                     return slot_value(model, inner);
                 }
+            }
+            if !model.evaluator.keeps_value(&scope, expr) {
+                return Err("a property that passes an expression with TLCGet, a random value or another effect to one of its operators (core)".into());
             }
             model
                 .evaluator
@@ -244,12 +247,17 @@ fn argument(
             return argument(model, &inner, role, depth + 1);
         }
     }
-    if !scope.encloses_substitutions(role) || node.effects.intersects(dive_ir::Effects::IMPURE) {
+    let changes = model.evaluator.changes_after_startup(*expr);
+    if !scope.encloses_substitutions(role) || changes.intersects(dive_ir::Effects::IMPURE) {
         return Ok(None);
     }
     let value = written_in(model, *expr, scope, role, depth)?;
-    // An expression over a parameter may have the level of a constant.
-    if node.level == dive_ir::Level::Constant && value.args.is_empty() {
+    // An expression over a parameter may have the level of a constant, as may
+    // one that reads `TLCGet("level")`.
+    if node.level == dive_ir::Level::Constant
+        && value.args.is_empty()
+        && changes == dive_ir::Effects::NONE
+    {
         // An operator parameter hides the level of what it stands for.
         let hidden = value
             .others

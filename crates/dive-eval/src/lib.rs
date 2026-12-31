@@ -341,12 +341,47 @@ impl Evaluator {
     /// effects when public Rust callers supply a predicate's scope themselves.
     #[must_use]
     pub fn scope_has_effects(&self, scope: &Scope) -> bool {
-        use dive_ir::{Effects, StdSupport};
-        if self.validate_scope(scope).is_err() {
-            return true;
-        }
-        let native = |op: dive_ir::StdOp| {
-            op.impure() || matches!(op.support(), StdSupport::Io | StdSupport::Introspection)
+        let forbidden = dive_ir::Effects::IMPURE | dive_ir::Effects::LIVE_TLCGET;
+        self.validate_scope(scope).is_err()
+            || env::scope_has_effects(&self.core.ir, &scope.env, forbidden, &|operator| {
+                self.callable_has_effects(operator, forbidden, None)
+            })
+    }
+
+    /// Whether `expr`, read in `scope`, has the same value during the whole
+    /// run and no effect: neither it nor a name it reads takes
+    /// `TLCGet("level")`, a register or counter of `TLCGet`, or a random
+    /// value ([`Self::changes_after_startup`]). `false` where that is not
+    /// proved. Constant level alone does not prove it.
+    #[must_use]
+    pub fn keeps_value(&self, scope: &Scope, expr: dive_ir::ExprId) -> bool {
+        let effects = self.effects_after_startup();
+        self.validate_scope(scope).is_ok()
+            && env::keeps_value(
+                &self.core.ir,
+                expr,
+                &scope.env,
+                &|operator| {
+                    self.callable_has_effects(operator, dive_ir::Effects::CHANGES, Some(effects))
+                },
+                effects,
+            )
+    }
+
+    /// Whether calling `operator` may have one of the effects `forbidden`.
+    /// What it captures is not looked at. `effects` are the effects of each
+    /// expression, where they are not those of the IR.
+    fn callable_has_effects(
+        &self,
+        operator: &env::OpVal,
+        forbidden: dive_ir::Effects,
+        effects: Option<&[dive_ir::Effects]>,
+    ) -> bool {
+        use dive_ir::{Effects, StdOp, StdSupport};
+        let native = |op: StdOp| {
+            op.impure()
+                || (op == StdOp::TlcExtTLCGetOrDefault && forbidden.contains(Effects::READS_LEVEL))
+                || matches!(op.support(), StdSupport::Io | StdSupport::Introspection)
         };
         let definition = |id: dive_ir::DefId| {
             let Some(def) = self.core.ir.defs().get(self.core.redirect(id).index()) else {
@@ -359,14 +394,16 @@ impl Evaluator {
                         .nodes()
                         .get(def.body.index())
                         .is_none_or(|node| {
-                            node.effects
-                                .intersects(Effects::IMPURE | Effects::LIVE_TLCGET)
+                            effects
+                                .and_then(|es| es.get(def.body.index()).copied())
+                                .unwrap_or(node.effects)
+                                .intersects(forbidden)
                         })
                 },
                 native,
             )
         };
-        env::scope_has_effects(&self.core.ir, &scope.env, &|operator| match operator {
+        match operator {
             env::OpVal::Std(op) => native(*op),
             env::OpVal::Def { def, .. } => definition(*def),
             env::OpVal::Const(id) => {
@@ -377,7 +414,7 @@ impl Evaluator {
             }
             env::OpVal::Builtin(_) => false,
             env::OpVal::Unbound(_) => true,
-        })
+        }
     }
 
     /// An evaluator with its own `Print` sink, admitted before any sink call.
