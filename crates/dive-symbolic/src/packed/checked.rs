@@ -21,11 +21,34 @@ pub(super) struct Failure {
     pub(super) reason: String,
     pub(super) dag: Dag,
     pub(super) root: Edge,
+    /// How many of the program's properties TLC reads first: the failure
+    /// counts only on rows where they all hold.
+    pub(super) after: usize,
 }
 
-pub(super) fn check<W: Packed>(failures: &[Failure], row: W, depth: u64) -> Result<(), Error> {
+impl Failure {
+    /// Whether TLC reads this far on `row`. Out of line: it is asked on few
+    /// rows, and the search checks every row it generates.
+    #[cold]
+    #[inline(never)]
+    fn read<W: Packed>(&self, properties: &[Property], row: W) -> bool {
+        properties
+            .iter()
+            .take(self.after)
+            .all(|property| property.dag.holds(property.holds, row))
+    }
+}
+
+/// Refuses the first of `failures` that `row` meets, given the program's
+/// `properties`.
+pub(super) fn check<W: Packed>(
+    failures: &[Failure],
+    properties: &[Property],
+    row: W,
+    depth: u64,
+) -> Result<(), Error> {
     for failure in failures {
-        if failure.dag.holds(failure.root, row) {
+        if failure.dag.holds(failure.root, row) && failure.read(properties, row) {
             let error = Error::refusal(format!(
                 "compiled search with a partial operator that can fail: {}",
                 failure.reason

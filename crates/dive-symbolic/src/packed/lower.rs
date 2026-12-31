@@ -330,6 +330,18 @@ impl Lowering {
             checks.permutations = permutation::compile(self, manager, group)?;
         }
         checks.invariant = self.failures(manager, &model.invariant_partials)?;
+        for partial in &model.ordered_partials {
+            // The program leaves out the properties that hold everywhere.
+            let after = model.properties.iter().take(partial.after);
+            let after = after.filter(|(_, holds)| !manager.is_true(holds)).count();
+            let (dag, root) = self.predicate(manager, &partial.bad)?;
+            checks.invariant.push(Failure {
+                reason: partial.reason.clone(),
+                dag,
+                root,
+                after,
+            });
+        }
         checks.action = self.failures(manager, &model.action_partials)?;
         checks.initial = self.properties(manager, &model.init_properties)?;
         require(
@@ -372,6 +384,7 @@ impl Lowering {
                     reason: reason.clone(),
                     dag,
                     root,
+                    after: 0,
                 });
             }
         }

@@ -1307,9 +1307,34 @@ fn quant_walk(
     Ok(result)
 }
 
+/// The bindings with their guards in TLC's order: the members ascending, the
+/// first bound variable varying fastest. False when a member has no
+/// [`order_of`].
+pub(crate) fn ordered_bindings(
+    cx: &mut Cx<'_>,
+    binder: &Binder<'_>,
+    env: &Env,
+    assigned: &Assigned,
+) -> Result<(Vec<(Bdd, Env)>, bool), Error> {
+    let mut all = Vec::new();
+    dialect::bindings(cx, binder, env, assigned, &mut |_cx, keys, guard, scope| {
+        let order: Vec<_> = keys.iter().rev().map(order_of).collect();
+        all.push((order, guard, scope.clone()));
+        Ok(())
+    })?;
+    let ordered = all
+        .iter()
+        .all(|(order, ..)| order.iter().all(Option::is_some));
+    if ordered {
+        all.sort_by(|left, right| left.0.cmp(&right.0));
+    }
+    let all = all.into_iter().map(|(_, guard, scope)| (guard, scope));
+    Ok((all.collect(), ordered))
+}
+
 /// [`quant_walk`] with each body read only where no earlier binding has
-/// decided the result, the bindings taken in TLC's order: the members
-/// ascending, the first bound variable varying fastest.
+/// decided the result, the bindings taken in TLC's order
+/// ([`ordered_bindings`]).
 fn stopping_walk(
     cx: &mut Cx<'_>,
     forall: bool,
@@ -1318,15 +1343,9 @@ fn stopping_walk(
     env: &Env,
     assigned: &Assigned,
 ) -> Result<Bdd, Error> {
-    let mut all = Vec::new();
-    dialect::bindings(cx, binder, env, assigned, &mut |_cx, keys, guard, scope| {
-        let order: Vec<_> = keys.iter().rev().map(order_of).collect();
-        all.push((order, guard, scope.clone()));
-        Ok(())
-    })?;
-    all.sort_by(|left, right| left.0.cmp(&right.0));
+    let (all, _) = ordered_bindings(cx, binder, env, assigned)?;
     let mut result = cx.manager.constant(forall);
-    for (_, guard, scope) in all {
+    for (guard, scope) in all {
         let undecided = if forall {
             result.clone()
         } else {

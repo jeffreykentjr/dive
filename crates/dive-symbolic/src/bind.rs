@@ -34,7 +34,7 @@ use crate::error::{Coord, Error, require, require_index_permutation};
 use crate::eval;
 use crate::input::{InputFormat, SymbolicInput, Symmetry, VIEW_OBLIGATION};
 use crate::limits::Limits;
-use crate::model::{Assigned, Bits, Bound, Cx, Deferred, Env, Model};
+use crate::model::{Assigned, Bits, Bound, Cx, Deferred, Env, Model, OrderedPartial};
 use crate::ops;
 use crate::partition::{self, Update};
 use crate::refine;
@@ -335,10 +335,17 @@ fn invariants(
             && doc.symmetry.is_none()
             && let Some(conjuncts) = conjuncts::read(cx, invariant.expr, env, unassigned)?
         {
-            let named = conjuncts
-                .into_iter()
-                .map(|holds| (invariant.name.clone(), holds));
-            cx.model.properties.extend(named);
+            for step in conjuncts {
+                for (reason, bad) in step.fails {
+                    cx.model.ordered_partials.push(OrderedPartial {
+                        after: cx.model.properties.len(),
+                        reason,
+                        bad,
+                    });
+                }
+                let name = invariant.name.clone();
+                cx.model.properties.push((name, step.holds));
+            }
             continue;
         }
         let value = eval::eval(cx, invariant.expr, env, unassigned)?;

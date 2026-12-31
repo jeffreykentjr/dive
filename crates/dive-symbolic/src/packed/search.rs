@@ -443,10 +443,21 @@ impl<'a, W: Packed> Wave<'a, W> {
         }
     }
 
+    /// Refuses a generated row on which TLC cannot evaluate an invariant.
+    fn check(&self, row: W) -> Result<(), Error> {
+        let properties = &self.program.properties;
+        checked::check(
+            self.checks.invariant,
+            properties,
+            row,
+            self.checks.depth + 1,
+        )
+    }
+
     fn emit(&mut self, row: W, weight: u64) -> Result<(), Error> {
         // Invariants and constraints run on a generated row even when
         // it is subsequently excluded by the constraint.
-        checked::check(self.checks.invariant, row, self.checks.depth + 1)?;
+        self.check(row)?;
         self.generated += u128::from(weight);
         if self.checks.depth == 0 {
             // TLC reads these on every initial state, excluded or not.
@@ -478,7 +489,7 @@ impl<'a, W: Packed> Wave<'a, W> {
     }
 
     fn expand(&mut self, row: W) -> Result<(), Error> {
-        checked::check(self.checks.action, row, self.checks.depth)?;
+        checked::check(self.checks.action, &[], row, self.checks.depth)?;
         if self.program.leaves(row) {
             self.left = true;
             return Ok(());
@@ -508,7 +519,7 @@ impl<'a, W: Packed> Wave<'a, W> {
         }
         for action in self.checks.excluded {
             if let Some(next) = action.successor(row, self.program.word) {
-                checked::check(self.checks.invariant, next, self.checks.depth + 1)?;
+                self.check(next)?;
                 self.generated += 1;
                 let failure = self.program.failed_property(next);
                 self.invariant = Failed::merge(self.invariant, failure.map(Failed::One));
