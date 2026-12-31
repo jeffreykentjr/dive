@@ -80,7 +80,8 @@ models with exact counts.
 
 ## Documentation
 
-Start with [getting started](docs/user/getting-started.md) and the
+Read the [Dive book](https://jeffreykent.dev/docs/dive/), or start with
+[getting started](docs/user/getting-started.md) and the
 [user manual](docs/user/README.md). The [changelog](CHANGELOG.md) lists
 changes by release. Maintainer documentation starts at [AGENTS.md](AGENTS.md).
 
