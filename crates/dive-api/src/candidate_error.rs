@@ -94,14 +94,27 @@ pub(super) fn certify_view(
     }
 }
 
-/// Certify a successor invariant error's named word and deciding class.
+/// The most states of a word whose class is worth proving: the ordered replay
+/// keeps at most 64 states and the word's last one.
+const CLASS_STATES: usize = 65;
+
+/// Certify a successor invariant error's named word, and its deciding class
+/// where that is cheap.
 ///
-/// A verified class must be reproduced by fresh ordered diagnostic replay, or
-/// the result is refused. An unverified class stays unverified: that replay
-/// does not model every TLC diagnostic wrapper (a tuple error it classifies as
-/// 2103 is TLC's 2147), so it never promotes one. Its word is published only if
-/// ordinary independent validation accepts it; a word it rejects is an internal
-/// error, and a word it cannot check is withheld with the reason in the notes.
+/// The claim is that every step of the word is valid and the invariant raises
+/// the reported error in its last state. Ordinary independent validation, as
+/// `dive validate-trace` runs it, decides that for a state space of any size.
+/// A word it rejects is an internal error.
+///
+/// Which class TLC prints also depends on the order of its search. A verified
+/// class stays verified only if fresh ordered diagnostic replay reproduces it.
+/// That replay is bounded, and it does not model every TLC diagnostic wrapper
+/// (a tuple error it classifies as 2103 is TLC's 2147), so it never promotes
+/// an unverified class, and what it cannot prove says nothing about the word
+/// (D-061).
+///
+/// When validation cannot check the word, an error whose class the search
+/// itself could not verify is published without it, and any other is refused.
 pub(super) fn certify_invariant(
     report: &mut CheckReport,
     ir: &Arc<dive_ir::Ir>,
@@ -151,65 +164,75 @@ pub(super) fn certify_invariant(
                 options.no_deadlock,
             )
             .with_symmetry_liveness(options.symmetry_liveness);
-            if !verified {
-                // The class stays unverified: publish the word only if the
-                // ordinary validator, as `dive validate-trace` runs it, accepts it.
-                return match validate_document(&document, recipe, options, &control)? {
-                    Checked::Read(Validation::Valid) => Ok(Word::Valid),
-                    Checked::Read(Validation::Unsupported(reason)) => Ok(Word::Withheld(reason)),
-                    Checked::Broken(why) => Ok(Word::Broken(why)),
-                    Checked::Read(open) => Err(unsupported(format!(
-                        "independent validation cannot read the invariant error word: {open:?}"
-                    ))),
-                };
+            if verified
+                && document.states.len() <= CLASS_STATES
+                && class_proved(&document, recipe.clone(), options, deciding, &control)?
+            {
+                return Ok(Word::Classified);
             }
-            let validation = std::thread::scope(|scope| {
-                dive_core::spawn_worker(scope, || {
-                    Session::new(recipe, Some(run_config(options)))
-                        .with_java_time(options.java_time)
-                        .invariant_error_class(&document, Some(control.clone()))
-                })
-                .map_err(|error| Verdict::InternalError {
-                    message: error.to_string(),
-                })?
-                .join()
-                .map_err(|_| Verdict::InternalError {
-                    message: "invariant diagnostic validation thread panicked".into(),
-                })
-            })?;
-            match validation {
-                Ok((report, Some(class)))
-                    if report.validation.is_valid()
-                        && class.reported_code() == 2111
-                        && class.deciding_code() == deciding =>
-                {
-                    checkpoint(&control)?;
-                    Ok(Word::Valid)
+            match validate_document(&document, recipe, options, &control)? {
+                Checked::Read(Validation::Valid) => Ok(Word::Valid),
+                Checked::Read(Validation::Unsupported(reason)) if !verified => {
+                    Ok(Word::Withheld(reason))
                 }
-                Ok((report, _)) => match broken(&report) {
-                    Some(why) => Ok(Word::Broken(why)),
-                    None => Err(unsupported(format!(
-                        "invariant diagnostic identity is unproved: {:?}",
-                        report.validation
-                    ))),
-                },
-                Err(error) => Err(failed(&control, error)),
+                Checked::Broken(why) => Ok(Word::Broken(why)),
+                Checked::Read(open) => Err(unsupported(format!(
+                    "independent validation cannot read the invariant error word: {open:?}"
+                ))),
             }
         })();
     let Phase::Checked(result) = &mut report.phase else {
         return;
     };
-    let valid = matches!(verification, Ok(Word::Valid));
+    let valid = matches!(verification, Ok(Word::Valid | Word::Classified));
     publish(result, verification);
     if valid {
         report.replay = Some(super::replay::Replay::Valid);
     }
 }
 
+/// Whether ordered diagnostic replay proves that TLC reports the invariant
+/// error of `document` with the class `deciding`.
+fn class_proved(
+    document: &TraceDoc,
+    recipe: dive_model::Recipe,
+    options: &CheckOptions,
+    deciding: u32,
+    control: &Arc<EvaluationControl>,
+) -> Result<bool, Verdict> {
+    let replayed = std::thread::scope(|scope| {
+        dive_core::spawn_worker(scope, || {
+            Session::new(recipe, Some(run_config(options)))
+                .with_java_time(options.java_time)
+                .invariant_error_class(document, Some(control.clone()))
+        })
+        .map_err(|error| Verdict::InternalError {
+            message: error.to_string(),
+        })?
+        .join()
+        .map_err(|_| Verdict::InternalError {
+            message: "invariant diagnostic validation thread panicked".into(),
+        })
+    })?;
+    checkpoint(control)?;
+    match replayed {
+        Ok((report, class)) => Ok(report.validation.is_valid()
+            && class.is_some_and(|class| {
+                class.reported_code() == 2111 && class.deciding_code() == deciding
+            })),
+        Err(error) => Err(failed(control, error)),
+    }
+}
+
 /// Apply what independent validation established to the published result.
 fn publish(result: &mut CheckResult, verification: Result<Word, Verdict>) {
     match verification {
-        Ok(Word::Valid) => {}
+        Ok(Word::Classified) => {}
+        Ok(Word::Valid) => {
+            if let Verdict::EvaluationError { verified, .. } = &mut result.verdict {
+                *verified = false;
+            }
+        }
         Ok(Word::Withheld(reason)) => {
             result.notes.push(format!(
                 "Counterexample withheld: independent validation cannot check it: {reason}"
@@ -239,7 +262,9 @@ fn publish(result: &mut CheckResult, verification: Result<Word, Verdict>) {
 
 /// What independent validation established about an invariant error word.
 enum Word {
-    /// The word validates, with its verified class when it claims one.
+    /// The word validates, and TLC's class for its error is proved.
+    Classified,
+    /// The word validates.
     Valid,
     /// The validator cannot check the word, so it is not published.
     Withheld(String),

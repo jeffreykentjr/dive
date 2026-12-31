@@ -1571,6 +1571,16 @@ in both profiles.
 | `IeoTupleErr3` | 2147, 3 | 2103, 1 |
 | `IeoScalarApply` | 2147, 3 | 2103, 1 |
 
+An invariant that fails on a state `Next` reaches keeps the class of the
+search's first error (2111, exit 76). Its claim is that every step of the
+trace is valid and the invariant raises that error in the last state;
+ordinary validation decides it for a state space of any size and any values.
+The claim does not depend on the search's order. TLC's class does, because TLC
+runs the step again before it reports. `Session::invariant_error_class`
+replays that pass over at most 64 states with simple values. Where it proves
+the class, `tlc.verified` is true; elsewhere it is false, in both profiles,
+and the harness refuses the class as above.
+
 See [the user explanation](tlc-differences.md#d-061-general-class-at-an-initial-invariant-error).
 
 ## D-060: ENABLED of a subscripted action that leaves a primed variable free

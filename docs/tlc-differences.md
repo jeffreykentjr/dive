@@ -74,6 +74,10 @@ reproduce TLC:
   reports `TLC_FINGERPRINT_EXCEPTION` (2147); dive reports its general class,
   `TLC_NESTED_EXPRESSION` (2103), with TLC's message, state and exit
   ([D-061](#d-061-general-class-at-an-initial-invariant-error)).
+- When an invariant fails to evaluate in a later state, dive reports the first
+  error its search met. `tlc.verified` is false where dive has not proved that
+  TLC prints the same class
+  ([D-061](#d-061-general-class-at-an-initial-invariant-error)).
 - `Cardinality` of a set that holds values of different shapes, such as
   `{<<1, TRUE>>, <<1, 3>>}`, refuses by name, where TLC's checked comparison
   may fail or answer by its asymmetric rules; TLC stops with an evaluation
@@ -162,9 +166,6 @@ reproduce TLC:
   2213 and 2214, refuse by name instead of reporting TLC's error. The `<=>`
   and `<><<A>>_v` shapes of
   [D-048](#d-048-temporal-formulas-tlc-refuses-at-start-up) do report it.
-- `Cardinality(s) * 2147483647 <= 2147483647` in an invariant refuses by name
-  ("candidate primary/diagnostic lifecycle is unproved") instead of reporting
-  TLC's integer overflow.
 
 None of these gaps can produce a false verdict or weaken counterexample
 validation. Where an entry below says dive matches TLC exactly, this list
@@ -2055,6 +2056,8 @@ Inv == s[1] = 1
 **What TLC does.** `Inv` fails to evaluate on `s = <<>>`. To report the error, TLC generates the initial states a second time (see [D-056](#d-056-counts-at-an-initial-invariant-error)). When the error comes from a tuple, record or function value built in that second pass, TLC reports `TLC_FINGERPRINT_EXCEPTION` (2147) with the original error inside it. Which class TLC reports depends on how it built the value, not on the specification.
 
 **What dive does.** dive reports the error as `TLC_NESTED_EXPRESSION` (2103), with TLC's message, the initial state, and exit 75, as TLC's. The verdict is `evaluation-error` in both cases. In the JSON report, `tlc.verified` is false, because 2103 is not the class TLC reports here. Under `--compat=tlc` a note says so; this is a [compat gap](#compat-gaps).
+
+**After the first states.** An invariant that fails to evaluate in a state that `Next` reaches is reported as `TLC_INVARIANT_EVALUATION_FAILED` (2111), exit 76, with a validated trace: every step is right and the invariant raises the error in the last state. TLC evaluates the step and the invariant again before it reports, and prints the class of what that second pass raises. dive reproduces the pass only on short searches over simple values. Elsewhere `tlc.verified` is false: dive prints the first error its search met and does not claim that TLC prints the same class.
 
 **Reproduce.** `IeoTupleErr`, `IeoTupleErr3` and `IeoScalarApply` of `init-error-order`.
 
