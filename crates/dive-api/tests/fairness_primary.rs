@@ -175,11 +175,22 @@ fn a_candidate_error_lifecycle_does_not_borrow_source_row_authority() {
         for workers in [1, 2, 8] {
             let report = check_file(&request(name, tlc, workers)).expect("actual boundary");
             let json = report.to_json();
-            assert_eq!(json["verdict"], "unsupported", "{tlc}/{workers}: {json}");
-            assert!(
-                json["tlc"].is_null(),
-                "unproved first-primary/ending contract cannot verify a class"
-            );
+            if tlc {
+                assert_eq!(json["verdict"], "unsupported", "{workers}: {json}");
+                assert!(
+                    json["tlc"].is_null(),
+                    "unproved first-primary/ending contract cannot verify a class"
+                );
+            } else {
+                // The constraint raises its error on the word's last step
+                // (D-053); which error TLC reports first stays unproved.
+                assert_eq!(json["verdict"], "evaluation-error", "{workers}: {json}");
+                assert_eq!(json["tlc"]["verified"], false);
+                assert_eq!(json["counterexample"]["validation"], "valid");
+                let endpoint = &json["counterexample"]["trace"]["ending"]["endpoint"];
+                assert_eq!(endpoint["stage"], "evaluation-error");
+                assert_eq!(endpoint["place"], "action-constraint");
+            }
             assert_ne!(
                 json["counterexample"]["trace"]["ending"]["endpoint"]["stage"],
                 "temporal-source-row",

@@ -7,7 +7,7 @@ use dive_eval::{HostControl, Interrupted, RunConfig};
 use dive_runtime::budget::{EvaluationControl, Phase as BudgetPhase};
 use dive_runtime::{CheckOptions, CheckResult, Verdict};
 use dive_trace::stream::{StateSource, Streamed};
-use dive_trace::{Check, Ending, Session, TraceDoc, Validation, ValidationRunError};
+use dive_trace::{Check, Ending, ErrorPlace, Session, TraceDoc, Validation, ValidationRunError};
 use serde_json::Value;
 
 use super::{CheckReport, Phase, trace_doc};
@@ -58,16 +58,16 @@ impl Replay {
     }
 }
 
-/// Confirms an error of `Next` as the search reports it, or, where the order
+/// Confirms an evaluation error as the search reports it, or, where the order
 /// of the search cannot be replayed, by the claim that needs no order: the
-/// path is valid and `Next` raises the error in its last state (D-061). That
-/// claim has no limit but the run's own budget. A refuted one becomes an
-/// internal error; one that stays open is left to the caller.
+/// path is valid and the error's place raises it in the last state (D-061).
+/// A refuted error becomes an internal error; one that stays open is left to
+/// the caller.
 ///
 /// `ordered` is false where `dive validate-trace` cannot replay the order: the
 /// configuration names a `VIEW` or `SYMMETRY`, though this search may not have
 /// applied it.
-pub(super) fn confirm_next(
+pub(super) fn confirm_error(
     report: &mut CheckReport,
     ir: &Arc<dive_ir::Ir>,
     config: &dive_config::ModelConfig,
@@ -77,37 +77,73 @@ pub(super) fn confirm_next(
     if report.core.is_none() || report.replay.is_some() {
         return;
     }
-    let Phase::Checked(result) = &report.phase else {
+    let Some((place, length, _)) = error_place(report, ir) else {
         return;
     };
-    let (
-        Verdict::EvaluationError {
-            site: dive_runtime::ErrorSite::Next,
-            cause,
-            ..
-        },
-        Some(path),
-    ) = (&result.verdict, &result.counterexample)
-    else {
-        return;
+    // The ending of a constraint's error names no place and needs no order.
+    let first = match place {
+        ErrorPlace::Next => ordered && report.next_error_endpoint.is_some(),
+        ErrorPlace::Constraint => true,
+        _ => false,
     };
-    let Some(endpoint) =
-        dive_trace::ErrorEndpoint::from_error(ir, cause, dive_trace::ErrorPlace::Next)
-    else {
-        return;
-    };
-    let limit = WORK_LIMIT.saturating_add(u64::try_from(path.states.len()).unwrap_or(u64::MAX));
-    if ordered && report.next_error_endpoint.is_some() {
+    if first {
+        let limit = WORK_LIMIT.saturating_add(u64::try_from(length).unwrap_or(u64::MAX));
         match attempt(report, ir, config, options, limit, Scope::Claim) {
             Replay::Undecided(_) => {}
             decided => return apply(report, decided),
         }
     }
+    confirm_place(report, ir, config, options);
+}
+
+/// Confirms an evaluation error by the claim that needs no order. It has no
+/// limit but the run's own budget. Whether the validator decides it.
+pub(super) fn confirm_place(
+    report: &mut CheckReport,
+    ir: &Arc<dive_ir::Ir>,
+    config: &dive_config::ModelConfig,
+    options: &CheckOptions,
+) -> bool {
+    let Some((_, _, endpoint)) = error_place(report, ir) else {
+        return false;
+    };
     report.error_endpoint = Some(endpoint);
     match attempt(report, ir, config, options, u64::MAX, Scope::Claim) {
-        Replay::Undecided(_) => report.error_endpoint = None,
-        decided => apply(report, decided),
+        Replay::Undecided(_) => {
+            report.error_endpoint = None;
+            false
+        }
+        decided => {
+            apply(report, decided);
+            true
+        }
     }
+}
+
+/// The place of the reported evaluation error, the length of its
+/// counterexample, and the claim. An invariant's error has its own ending.
+fn error_place(
+    report: &CheckReport,
+    ir: &dive_ir::Ir,
+) -> Option<(ErrorPlace, usize, dive_trace::ErrorEndpoint)> {
+    use dive_runtime::ErrorSite;
+    let Phase::Checked(result) = &report.phase else {
+        return None;
+    };
+    let Verdict::EvaluationError { site, cause, .. } = &result.verdict else {
+        return None;
+    };
+    let place = match site {
+        ErrorSite::Next => ErrorPlace::Next,
+        ErrorSite::Constraint => ErrorPlace::Constraint,
+        ErrorSite::ActionConstraint => ErrorPlace::ActionConstraint,
+        ErrorSite::ImpliedAction => ErrorPlace::ActionProperty,
+        ErrorSite::View => ErrorPlace::View,
+        _ => return None,
+    };
+    let length = result.counterexample.as_ref()?.states.len();
+    let endpoint = dive_trace::ErrorEndpoint::from_error(ir, cause, place)?;
+    Some((place, length, endpoint))
 }
 
 /// Replays the counterexample of a Core verdict that no earlier rule has

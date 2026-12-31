@@ -23,6 +23,10 @@ pub(super) fn certify(
     };
     let validation = verify(result, endpoint, ir, config, options);
     if let Err(verdict) = validation {
+        report.candidate_error_endpoint = None;
+        if place_confirmed(report, ir, config, options, &verdict) {
+            return;
+        }
         let Phase::Checked(result) = &mut report.phase else {
             return;
         };
@@ -36,7 +40,6 @@ pub(super) fn certify(
         result.verdict = verdict;
         result.counterexample = None;
         result.tlc_prints_stats = false;
-        report.candidate_error_endpoint = None;
     } else {
         report.replay = Some(super::replay::Replay::Valid);
     }
@@ -78,6 +81,10 @@ pub(super) fn certify_view(
             verify_document(&wire, ir, config, options, &control)
         })();
     if let Err(verdict) = verification {
+        report.view_error_endpoint = None;
+        if place_confirmed(report, ir, config, options, &verdict) {
+            return;
+        }
         let Phase::Checked(result) = &mut report.phase else {
             return;
         };
@@ -88,10 +95,33 @@ pub(super) fn certify_view(
         result.verdict = verdict;
         result.counterexample = None;
         result.tlc_prints_stats = false;
-        report.view_error_endpoint = None;
     } else {
         report.replay = Some(super::replay::Replay::Valid);
     }
+}
+
+/// Whether the validator decides, without the order of the search, an error
+/// whose ordered replay ended in `refusal`. TLC's class for it stays unproved
+/// (D-061), so `--compat=tlc` keeps the refusal.
+fn place_confirmed(
+    report: &mut CheckReport,
+    ir: &Arc<dive_ir::Ir>,
+    config: &dive_config::ModelConfig,
+    options: &CheckOptions,
+    refusal: &Verdict,
+) -> bool {
+    if report.profile == dive_eval::Profile::Tlc
+        || !matches!(refusal, Verdict::Unsupported { .. })
+        || !super::replay::confirm_place(report, ir, config, options)
+    {
+        return false;
+    }
+    if let Phase::Checked(result) = &mut report.phase
+        && let Verdict::EvaluationError { verified, .. } = &mut result.verdict
+    {
+        *verified = false;
+    }
+    true
 }
 
 /// The most states of a word whose class is worth proving: the ordered replay

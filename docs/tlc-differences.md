@@ -2057,7 +2057,7 @@ Inv == s[1] = 1
 
 **What dive does.** dive reports the error as `TLC_NESTED_EXPRESSION` (2103), with TLC's message, the initial state, and exit 75, as TLC's. The verdict is `evaluation-error` in both cases. In the JSON report, `tlc.verified` is false, because 2103 is not the class TLC reports here. Under `--compat=tlc` a note says so; this is a [compat gap](#compat-gaps).
 
-**After the first states.** An invariant that fails to evaluate in a state that `Next` reaches is reported as `TLC_INVARIANT_EVALUATION_FAILED` (2111), exit 76, with a validated trace: every step is right and the invariant raises the error in the last state. TLC evaluates the step and the invariant again before it reports, and prints the class of what that second pass raises. dive reproduces the pass only on short searches over simple values. Elsewhere `tlc.verified` is false: dive prints the first error its search met and does not claim that TLC prints the same class.
+**After the first states.** An invariant that fails to evaluate in a state that `Next` reaches is reported as `TLC_INVARIANT_EVALUATION_FAILED` (2111), exit 76, with a validated trace: every step is right and the invariant raises the error in the last state. TLC evaluates the step and the invariant again before it reports, and prints the class of what that second pass raises. dive reproduces the pass only on short searches over simple values. Elsewhere `tlc.verified` is false: dive prints the first error its search met and does not claim that TLC prints the same class. The same holds for an error of a constraint, an action constraint, an action property or a `VIEW`; `--compat=tlc` refuses some of these by name instead.
 
 **Reproduce.** `IeoTupleErr`, `IeoTupleErr3` and `IeoScalarApply` of `init-error-order`.
 
@@ -2704,8 +2704,8 @@ state. Otherwise it refuses by name, as it does for this example; see
 
 A successor that leaves a variable unassigned (2109) follows
 the same rules, and so does an error of a constraint or of a step property
-`[][A]_v` on a step from a later state. A step property is never an error on a
-step that changes nothing: `[A]_v` is `TRUE` there.
+`[][A]_v`. As in TLC, that includes an error of `A` on a step that changes
+nothing.
 
 ## D-049: Inductive-safety proofs
 

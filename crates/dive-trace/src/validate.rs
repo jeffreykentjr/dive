@@ -908,6 +908,12 @@ impl<'a> Run<'a> {
                 | Goal::ImpliedAction(_)
                 | Goal::ErrorEnd(_)
         );
+        // `error_claim` evaluates the claimed check of the last state, and the
+        // claim says nothing about its other checks.
+        let claimed_check = matches!(
+            &trace.ending,
+            Ending::EvaluationError { endpoint, .. } if endpoint.place().checks_last_state()
+        );
         let behavior =
             matches!(goal, Goal::Behavior) && matches!(self.finite_scope, FiniteScope::Behavior);
         let initial_temporal = matches!(trace.ending, Ending::InitialTemporalError { .. });
@@ -1053,10 +1059,10 @@ impl<'a> Run<'a> {
                     }
                 }
             }
-            if behavior {
+            let is_last = k == last;
+            if behavior || (claimed_check && is_last) {
                 continue;
             }
-            let is_last = k == last;
             let constrained_step = step
                 .as_ref()
                 .filter(|_| !(named_lasso && trace.states[k - 1] == trace.states[k]));
@@ -1229,6 +1235,7 @@ impl<'a> Run<'a> {
         let mode = match &goal {
             Goal::Invariant(_) => Some(Last::Checked),
             Goal::ImpliedAction(_) => Some(Last::Successor),
+            Goal::NextStateError if claimed_check => Some(Last::Successor),
             Goal::NextStateError => Some(Last::Expanded),
             _ => None,
         };
@@ -3966,6 +3973,12 @@ pub(crate) fn replay_next_controlled(
     } else {
         last
     };
+    let mode = match &trace.ending {
+        Ending::EvaluationError { endpoint, .. } if endpoint.place().checks_last_state() => {
+            Last::Successor
+        }
+        _ => Last::Expanded,
+    };
     let level = (source > 0 && !trace.simulation).then(|| LevelWatch::new(Arc::clone(&run.host)));
     let replay = match &trace.ending {
         Ending::ViewSourceError { ec, endpoint } => crate::ordered_prefix::view(
@@ -4014,8 +4027,7 @@ pub(crate) fn replay_next_controlled(
         ),
         Ending::EvaluationError { ec, endpoint } => crate::error_claim::confirm(
             model,
-            state,
-            last,
+            &trace.states,
             ec,
             endpoint,
             &run.host,
@@ -4055,7 +4067,7 @@ pub(crate) fn replay_next_controlled(
     drop(level);
     if read && validation == Validation::Valid {
         let proved = run
-            .bfs_levels(trace, source, Last::Expanded)
+            .bfs_levels(trace, source, mode)
             .map(|why| why.map_or(Validation::Valid, Validation::Unsupported));
         validation = controlled_result(&mut run, proved)?;
     }

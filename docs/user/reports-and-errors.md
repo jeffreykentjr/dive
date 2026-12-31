@@ -88,8 +88,9 @@ The same holds wherever dive replays what a search found: `--path-bound`,
 an evaluation error in an invariant, a constraint or a `VIEW`. A bug in dive or
 a replay that contradicts the search ends with exit 4.
 
-An evaluation error is `valid` when a `CONSTRAINT` of the last state raises it.
-One that another check or `Next` raises can be `undecided`.
+An evaluation error is `valid` when the steps are right and the check that
+failed, or `Next`, raises the same error in the last state. One whose
+evaluation has side effects can be `undecided`.
 
 `unsupported` names a feature that was not checked. A resource limit, timeout, incomplete bound, storage failure or internal error
 is never a successful result, and counters or worker details dive did not
@@ -285,12 +286,18 @@ order, then runs the diagnostic itself.
 
 The ending covers assertions (2132), division by zero, also inside `ENABLED`
 (2179), and TLC-mode integer overflow (2178); none becomes a nested error. If
-the diagnostic run differs or cannot be proved, the report is `unsupported`
-(exit 3), omits the formal word and TLC class, and keeps the search statistics,
-output and the observed error in its notes. A TLC output with physical exit 255
-can stay unclassified even when the dive word validates, because division and
+neither this word nor the plainer one below can be confirmed, the report is
+`unsupported` (exit 3), omits the formal word and TLC class, and keeps the
+search statistics, output and the observed error in its notes. A TLC output with
+physical exit 255 can stay unclassified even when the dive word validates,
+because division and
 overflow share that exit. The assertion classifier also requires the expected
 message types and severities.
+
+Where the order of the search or the diagnostic run cannot be proved, the
+default profile still reports the error, with a version-11 word: its steps are valid and the
+constraint, action constraint or property raises the error in the last state.
+`tlc.verified` is then false. See [error endpoints](traces.md#error-endpoints).
 
 ```sh
 dive check crates/dive-api/tests/fixtures/checker/errors/specs/ErActConstrDivZero/ErActConstrDivZero.tla --compat=tlc --workers 1 --seed 0 --fp 0 --output json
@@ -328,11 +335,12 @@ source rows; validate the whole `counterexample.trace`. The same ending covers
 proved assertion, division, `ENABLED` and TLC-overflow failures: `ErViewDivZero`
 reports deciding 2179 and TLC status 255.
 
-VIEW proofs support scalar states and scalar or tuple VIEW keys (64 key nodes,
+These proofs of TLC's class support scalar states and scalar or tuple VIEW keys (64 key nodes,
 tuple depth eight), at most 64 admitted keys and 256 emissions. More VIEW Init
 emissions, mutable effects, symmetry, ALIAS, temporal roles and unproved
-diagnostic histories refuse. A compound state is refused before a VIEW that
-ignores part of it can certify a failure.
+diagnostic histories have no such proof. The default profile then reports the error with a
+version-11 word, whose claim is that `VIEW` raises the error on a state that
+`Next` generates from the last one, for states of any kind and number.
 
 ### Errors in temporal rows
 
