@@ -1153,8 +1153,13 @@ impl Machine {
             || dive_value::memory_allows(bytes) == Some(false)
             || merged.try_reserve_exact(elems.len()).is_err()
         {
-            self.heap.sort_distinct(elems);
-            return Ok(());
+            let (Some(&first), Some(&last)) = (elems.first(), elems.last()) else {
+                return Ok(());
+            };
+            return self.heap.stoppable(&[first, last], || {
+                self.heap.sort_distinct(elems);
+                Ok(())
+            });
         }
         for part in elems.chunks_mut(PART) {
             self.poll_work()?;

@@ -542,13 +542,17 @@ pub(crate) fn materialized_identity(
                     }
                     listed
                 }
-                SetRepr::Deferred(source) => source.elements(ctx).map_err(|error| {
-                    if error.kind() == ErrorKind::NotEnumerable {
-                        not_materialized()
-                    } else {
-                        error.into()
-                    }
-                })?,
+                SetRepr::Deferred(source) => {
+                    crate::stop::of_source(&**source, |source| source.elements(ctx)).map_err(
+                        |error| {
+                            if error.kind() == ErrorKind::NotEnumerable {
+                                not_materialized()
+                            } else {
+                                error.into()
+                            }
+                        },
+                    )?
+                }
                 _ => return Err(not_materialized()),
             };
             let mut out = Vec::new();

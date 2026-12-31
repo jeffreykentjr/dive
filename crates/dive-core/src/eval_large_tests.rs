@@ -741,6 +741,34 @@ impl WorkControl for Work {
     }
 }
 
+/// Two copies of a set nested 60 deep, in which each set holds the one before
+/// twice, are equal after 2^60 comparisons. Only a stop inside one ends that.
+#[test]
+fn a_comparison_of_nested_sets_stops_at_the_limit() {
+    let mut m = machine(false, None);
+    let mut nest = |last: i64| {
+        let mut set = m.heap.set_from(&mut vec![Handle::int(last).unwrap()]);
+        for _ in 0..60 {
+            let mut more = m.heap.view(set).data.to_vec();
+            more.push(Handle::int(5).unwrap());
+            let other = m.heap.set_from(&mut more);
+            set = m.heap.set_from(&mut vec![set, other]);
+        }
+        set
+    };
+    let mut copies = vec![nest(1), nest(1)];
+    let work = Work::new(3);
+    m.set_work_control(Some(work.clone()));
+    let stop = crate::compare::equals(&m.heap, copies[0], copies[1]);
+    assert!(matches!(stop, Err(e) if e.kind() == crate::ErrorKind::Stop));
+    assert!(work.polls() >= 4);
+    let work = Work::new(3);
+    m.set_work_control(Some(work.clone()));
+    let stop = m.sort_distinct(&mut copies);
+    assert!(matches!(stop, Err(e) if e.kind() == crate::ErrorKind::Stop));
+    assert_eq!(work.polls(), 4);
+}
+
 const ELEMENTS: i64 = 20_000;
 
 /// The count of `{i \in 1..ELEMENTS : i > ELEMENTS - 3}`, and whether it is

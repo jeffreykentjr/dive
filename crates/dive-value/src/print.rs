@@ -554,6 +554,7 @@ impl Drop for Expansion {
     reason = "one arm per TLC toString method of a set, kept together for comparison"
 )]
 fn write_set(s: &crate::Set, ctx: Ctx, mode: Mode, out: &mut String) -> Result<()> {
+    crate::stop::tick();
     let expand = |decide: Result<bool>| -> Result<bool> {
         match decide {
             Ok(b) => Ok(b),

@@ -262,6 +262,7 @@ pub(crate) fn semantic_eq(a: &Value, b: &Value) -> bool {
     }
     let mut work: Vec<(&Value, &Value)> = vec![(a, b)];
     while let Some((x, y)) = work.pop() {
+        crate::stop::tick();
         let equal = match scalar_eq(x, y) {
             Some(r) => r,
             None => match (x, y) {
@@ -590,6 +591,7 @@ fn cmp_into(a: &Value, b: &Value, order: ValueOrder, tie: &mut Ordering) -> Orde
     }
     let mut work: Vec<(&Value, &Value)> = vec![(a, b)];
     while let Some((x, y)) = work.pop() {
+        crate::stop::tick();
         let c = cmp_step(x, y, order, &mut work, tie);
         if c != Ordering::Equal {
             return c;

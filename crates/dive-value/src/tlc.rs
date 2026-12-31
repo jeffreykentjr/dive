@@ -1033,7 +1033,8 @@ fn member_settled(elem: &Value, set: &Value, ctx: Ctx) -> Result<bool> {
             }
             Ok(true)
         }
-        SetRepr::Deferred(src) => match src.member(elem, ctx) {
+        SetRepr::Deferred(src) => match crate::stop::of_source(&**src, |src| src.member(elem, ctx))
+        {
             Some(r) => r,
             None => binary_search(elem, &s.elements(ctx)?, own(s, ctx)),
         },

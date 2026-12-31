@@ -68,6 +68,7 @@ pub mod readings;
 mod receiver;
 mod room;
 pub mod sortable;
+pub mod stop;
 mod stream;
 pub mod tlc;
 mod value;

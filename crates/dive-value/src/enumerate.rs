@@ -303,7 +303,7 @@ pub(crate) fn enumerate(
         SetRepr::Enum => Ok(Vec::new()),
         SetRepr::Raw(raw) => crate::order::normalize_set_controlled(raw.to_vec(), ctx, proceed),
         SetRepr::Deferred(src) => {
-            let elems = src.elements(ctx)?;
+            let elems = crate::stop::of_source(&**src, |src| src.elements(ctx))?;
             if src.identity_settled() {
                 Ok(crate::order::sort_canonical(elems, ctx.order))
             } else {

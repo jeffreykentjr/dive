@@ -157,6 +157,8 @@ pub struct Heap {
     /// Which of this heap's sets have an order (`mixed.rs`).
     pub(crate) known: crate::mixed::Known,
     work_control: Option<Arc<dyn crate::eval::WorkControl>>,
+    /// [`Self::work_control`] for comparisons ([`Self::stoppable`]).
+    work_ask: Option<Arc<dyn dive_value::stop::Ask>>,
     work_steps: std::cell::Cell<u32>,
     work_interrupted: std::cell::Cell<bool>,
     /// This heap's copy of the string table's texts and ranks, by id,
@@ -258,6 +260,16 @@ pub(crate) fn push_in_room(out: &mut Vec<Handle>, e: Handle) -> Result<(), Error
     Ok(())
 }
 
+/// The caller's stop as [`dive_value::stop`] asks for it.
+#[derive(Debug)]
+struct AskControl(Arc<dyn crate::eval::WorkControl>);
+
+impl dive_value::stop::Ask for AskControl {
+    fn stop(&self) -> bool {
+        !self.0.proceed()
+    }
+}
+
 impl Heap {
     /// A heap over `store` with a fresh arena.
     #[must_use]
@@ -280,6 +292,7 @@ impl Heap {
             sym_images: crate::symmetry::ImageCache::default(),
             known: crate::mixed::Known::default(),
             work_control: None,
+            work_ask: None,
             work_steps: std::cell::Cell::new(0),
             work_interrupted: std::cell::Cell::new(false),
             names: std::cell::RefCell::new(Names::default()),
@@ -679,6 +692,7 @@ impl Heap {
         {
             return false;
         }
+        dive_value::stop::tick();
         va.data.iter().zip(vb.data).all(|(&x, &y)| self.eq(x, y))
     }
 
@@ -805,6 +819,7 @@ impl Heap {
     }
 
     fn cmp_compound(&self, a: Handle, b: Handle, tie: &mut Ordering) -> Ordering {
+        dive_value::stop::tick();
         let (va, vb) = (self.view(a), self.view(b));
         if va.is_lazy() || vb.is_lazy() {
             self.lazy_misuse();
@@ -2310,7 +2325,39 @@ impl Heap {
     }
 
     pub(crate) fn set_work_control(&mut self, control: Option<Arc<dyn crate::eval::WorkControl>>) {
+        self.work_ask = control
+            .clone()
+            .map(|control| Arc::new(AskControl(control)) as Arc<dyn dive_value::stop::Ask>);
         self.work_control = control;
+    }
+
+    /// Runs `run`, which keeps no state, so that the caller's stop ends the
+    /// comparisons in it too ([`dive_value::stop`]). A unit is opened only
+    /// when one of `values` is nested three deep: a walk through any other is
+    /// no longer than the value.
+    pub(crate) fn stoppable<T>(
+        &self,
+        values: &[Handle],
+        run: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let children = |h: Handle| {
+            let data = if h.is_compound() {
+                self.view(h).data
+            } else {
+                &[]
+            };
+            data.iter().copied()
+        };
+        let nested =
+            |&h: &Handle| children(h).any(|child| children(child).any(Handle::is_compound));
+        match &self.work_ask {
+            Some(ask) if values.iter().any(nested) => dive_value::stop::stoppable(ask, run)
+                .unwrap_or_else(|| {
+                    self.mark_work_interrupted();
+                    Err(Error::stop())
+                }),
+            _ => run(),
+        }
     }
 
     pub(crate) fn mark_work_interrupted(&self) {

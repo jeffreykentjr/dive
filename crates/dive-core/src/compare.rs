@@ -239,7 +239,7 @@ pub(crate) fn equals(heap: &Heap, a: Handle, b: Handle) -> Result<bool, Error> {
         if a == b {
             return Ok(true);
         }
-        return equals3(heap, a, b);
+        return heap.stoppable(&[a, b], || equals3(heap, a, b));
     }
     require_materialized(heap, &[a, b])?;
     if a == b {
@@ -285,6 +285,10 @@ pub(crate) fn miss(heap: &Heap, x: Handle, elems: &[Handle]) -> Result<(), Error
 /// # Errors
 /// As [`member3`].
 pub(crate) fn reading_key(heap: &Heap, x: Handle, keys: &[Handle]) -> Result<Option<usize>, Error> {
+    heap.stoppable(&[x], || reading_key_values(heap, x, keys))
+}
+
+fn reading_key_values(heap: &Heap, x: Handle, keys: &[Handle]) -> Result<Option<usize>, Error> {
     if !crate::eq3::reading_active() {
         return Ok(None);
     }
@@ -380,6 +384,10 @@ fn equals3(heap: &Heap, a: Handle, b: Handle) -> Result<bool, Error> {
 /// open, a named refusal when the kernel cannot decide, or TLC's error for
 /// a typed model value outside its type.
 pub(crate) fn member3(heap: &Heap, x: Handle, elems: &[Handle]) -> Result<bool, Error> {
+    heap.stoppable(&[x], || member3_values(heap, x, elems))
+}
+
+fn member3_values(heap: &Heap, x: Handle, elems: &[Handle]) -> Result<bool, Error> {
     if let Some(answer) = scalar_miss(heap, x, elems) {
         return Ok(answer);
     }
@@ -598,6 +606,10 @@ fn show_set(heap: &Heap, elems: &[Handle]) -> String {
 /// cannot decide or two representations are equal in TLA+. A typed model
 /// value beside a value outside its type leaves the size open too.
 pub(crate) fn check_identity(heap: &Heap, elems: &[Handle]) -> Result<Option<Vec<Handle>>, Error> {
+    heap.stoppable(elems, || check_identity_values(heap, elems))
+}
+
+fn check_identity_values(heap: &Heap, elems: &[Handle]) -> Result<Option<Vec<Handle>>, Error> {
     if elems.len() < 2 {
         return Ok(None);
     }
