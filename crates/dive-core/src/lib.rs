@@ -67,6 +67,7 @@ pub mod key;
 mod label_guard;
 mod member_index;
 pub mod memo;
+mod mixed;
 pub mod node;
 pub mod opts;
 pub mod owned_exchange;
@@ -135,6 +136,9 @@ pub struct ErrorData {
     /// Whether it refuses to build a set for the memory left
     /// ([`Error::no_room`]).
     pub no_room: bool,
+    /// The rule that made the error, where other code must know it
+    /// ([`Error::cause`]).
+    pub cause: Option<dive_value::Cause>,
 }
 
 /// How TLC raises an evaluation error: its `EC` code and whether it is an
@@ -176,6 +180,7 @@ impl Error {
             opened: None,
             too_large: false,
             no_room: false,
+            cause: None,
         }))
     }
 
@@ -256,6 +261,7 @@ impl Error {
             opened: None,
             too_large: false,
             no_room: false,
+            cause: None,
         }))
     }
 
@@ -286,6 +292,27 @@ impl Error {
     #[must_use]
     pub fn tlc(&self) -> Option<TlcClass> {
         self.0.tlc
+    }
+
+    /// This error, made by the rule `cause`.
+    ///
+    /// ```
+    /// use dive_core::Error;
+    /// use dive_value::Cause;
+    /// let e = Error::eval("no order").caused_by(Cause::NoOrder);
+    /// assert_eq!(e.cause(), Some(Cause::NoOrder));
+    /// assert_eq!(Error::eval("no order").cause(), None);
+    /// ```
+    #[must_use]
+    pub fn caused_by(mut self, cause: dive_value::Cause) -> Self {
+        self.0.cause = Some(cause);
+        self
+    }
+
+    /// The rule that made this error, whatever its text says.
+    #[must_use]
+    pub fn cause(&self) -> Option<dive_value::Cause> {
+        self.0.cause
     }
 
     /// An internal error.

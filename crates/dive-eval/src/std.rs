@@ -22,7 +22,7 @@
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
-use dive_ir::{Arg, Expr, ExprId, OpRef, StdKind, StdOp, StdSupport};
+use dive_ir::{Arg, Expr, ExprId, OpRef, OrderRead, StdKind, StdOp, StdSupport};
 use dive_value::{Atom, DeferredKind, Int, IntMode, Set, SetKind, Value, print, tlc};
 
 use crate::core::{Core, is_enumerable, java_class};
@@ -370,13 +370,17 @@ impl Core {
                 op.qualified_name()
             ));
         };
-        EvalError::coded(
+        let wrapped = EvalError::coded(
             Ec::JavaMethodOverride,
             format!(
                 "Attempted to apply the operator overridden by the Java method\npublic static tlc2.value.impl.Value {method}(tlc2.tool.impl.Tool,tla2sany.semantic.ExprOrOpArgNode[],tlc2.util.Context,tlc2.tool.TLCState,tlc2.tool.TLCState,int,tlc2.tool.coverage.CostModel),\nbut it produced the following error:\n{}",
                 err.tool_text()
             ),
-        )
+        );
+        match err.cause() {
+            Some(cause) => wrapped.caused_by(cause),
+            None => wrapped,
+        }
     }
 
     /// A value override under an assumed reading: an operator with effects
@@ -504,8 +508,59 @@ impl Core {
         }
     }
 
-    #[allow(clippy::too_many_lines, reason = "one arm per Java method")]
+    /// [`Self::value_op`] where the order of the elements it reads compares
+    /// only values of one kind (ADR 0172). [`StdOp::order_read`] says what it
+    /// reads, for every operator. Core's `stdlib::in_order` is the same.
     fn call_value_op(
+        self: &Arc<Self>,
+        env: &mut Env,
+        st: &St,
+        op: StdOp,
+        args: &[StdArg],
+        e: ExprId,
+    ) -> Result<Value> {
+        use dive_value::sortable::SortOrder;
+        let read = op.order_read();
+        let (OrderRead::Elements(i)
+        | OrderRead::Domain(i)
+        | OrderRead::Preimages(i)
+        | OrderRead::Text(i)) = read
+        else {
+            return self.value_op(env, st, op, args, e);
+        };
+        let arg = match args.get(i) {
+            Some(StdArg::V(v)) if self.opts.comparisons == crate::options::Comparisons::Tla => v,
+            _ => return self.value_op(env, st, op, args, e),
+        };
+        if !matches!(read, OrderRead::Text(_)) {
+            // The operator lists a set, and that error comes first.
+            let order = match arg {
+                Value::Set(set) if matches!(read, OrderRead::Elements(_)) => {
+                    match self.to_set_enum(arg)? {
+                        None => SortOrder::Exists,
+                        Some(_) if crate::mixed::of_set(set, self.ctx)? == SortOrder::Exists => {
+                            SortOrder::Exists
+                        }
+                        Some(elems) => crate::mixed::of_elements(&elems, self.ctx)?,
+                    }
+                }
+                _ => crate::mixed::of_argument(read, arg, self.ctx)?,
+            };
+            crate::mixed::require(order)?;
+            return self.value_op(env, st, op, args, e);
+        }
+        let text = self.value_op(env, st, op, args, e)?;
+        let order = crate::mixed::of_argument(read, arg, self.ctx)?;
+        // Under a reading the text is open, so that `e = e` still holds for it.
+        if order != SortOrder::Exists && crate::eq3::reading_active() {
+            return Err(crate::eq3::undecided("the text of a set without an order"));
+        }
+        crate::mixed::require(order)?;
+        Ok(text)
+    }
+
+    #[allow(clippy::too_many_lines, reason = "one arm per Java method")]
+    fn value_op(
         self: &Arc<Self>,
         env: &mut Env,
         st: &St,

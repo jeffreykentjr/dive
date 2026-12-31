@@ -1808,6 +1808,20 @@ TLC's text. Likewise `IsFiniteSet("")` is `TRUE`, as for `<<>>`, where TLC
 reports an error. `CHOOSE`, `SetToSeq` and `FoldFunction` read `{"", "a"}` and
 `{<<>>, "a"}` in one order.
 
+An operator that reads a set in order gives no result where ordering the set
+needs a comparison of values of different kinds, at any depth: `CHOOSE`,
+`SetToSeq`, `FoldSet`, `FoldFunctionOnSet`, `FoldFunction`, `FoldSeq`,
+`FoldBag`, `AntiFunction` and `ToString` stop with an evaluation error for `{<<1, 3>>, <<"a", 2>>}` and
+`{{1, "a"}, {3}}`, and `ToJson` is refused. If `"a" = 1`, the first set is
+`{<<1, 3>>, <<1, 2>>}`, whose order is the other way round. TLC stops at the
+same comparison. TLC compares record fields in the order in which the module
+first names them, and dive in alphabetical order. Where only another order than
+dive's avoids the comparison, as for `{[a |-> 1, b |-> 2], [a |-> "x", b |-> 1]}`
+with `b` first, dive refuses the set by name, and TLC may give a result. A
+`CHOOSE` that one element satisfies still
+gives that element, where TLC stops. `Cardinality`, `\in`, `\E` and `\A` do not
+read the order.
+
 The same rule gives `Append("", 1) = <<1>>`, `DOMAIN "" = {}` and
 `<<>> \in STRING`. Concatenating a tuple and a string in either order works
 when one is empty. For example, `<<>> \o "a"` is `"a"`. The other operand

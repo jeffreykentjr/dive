@@ -4332,6 +4332,7 @@ impl Machine {
         body: P,
         field: Option<Handle>,
     ) -> Result<Handle, Error> {
+        use dive_value::sortable::SortOrder::{Exists, Missing};
         if binds.len() != 1 || (!binds[0].tuple && binds[0].slots.len() != 1) {
             return Err(Error::unsupported("CHOOSE with several bound variables"));
         }
@@ -4362,6 +4363,10 @@ impl Machine {
             MAX_ENUMERATE,
         );
         let mut cur = self.choice_cursor(d)?;
+        let tlc = self.heap.store().semantics().tlc_comparisons;
+        // The elements that satisfy the body, where the set's order compares
+        // two kinds: their own order must not.
+        let mut found: Vec<Handle> = Vec::new();
         loop {
             cap.take()?;
             // Free a rejected candidate, and the predicate's
@@ -4374,16 +4379,45 @@ impl Machine {
             let forced = self.thunk_mark();
             self.bind_one(&binds[0], e)?;
             if self.eval_bool(code, body)? {
-                if self.tests_permuted() {
-                    return self.settled_choice(code, (&binds[0], body), (d, e), &mut cur, field);
+                match found.last() {
+                    None if tlc || crate::mixed::of_set(&self.heap, d)? == Exists => {
+                        if self.tests_permuted() {
+                            let bind = (&binds[0], body);
+                            return self.settled_choice(code, bind, (d, e), &mut cur, field);
+                        }
+                        return field.map_or(Ok(e), |f| self.select(e, f));
+                    }
+                    None if self
+                        .heap
+                        .listed_size(d, 0)
+                        .is_some_and(|n| n > self.heap.set_limit.listed as u128) =>
+                    {
+                        return Err(crate::mixed::no_order_large());
+                    }
+                    Some(&last)
+                        if crate::mixed::of_elements(&self.heap, &[last, e])? == Missing =>
+                    {
+                        return Err(crate::mixed::no_order());
+                    }
+                    _ => found.push(e),
                 }
-                return field.map_or(Ok(e), |f| self.select(e, f));
-            }
-            if self.thunks_released(forced) {
+            } else if self.thunks_released(forced) {
                 self.heap.rollback(before);
             }
         }
-        Err(no_choice())
+        crate::mixed::require(crate::mixed::of_elements(&self.heap, &found)?)?;
+        let chosen = found.first().copied().ok_or_else(no_choice)?;
+        if self.tests_permuted() && found.len() > 1 {
+            // Again from the element after the first witness.
+            let mut rest = self.choice_cursor(d)?;
+            while let Some(e) = self.next_choice(&mut rest)? {
+                if self.heap.eq(e, chosen) {
+                    break;
+                }
+            }
+            return self.settled_choice(code, (&binds[0], body), (d, chosen), &mut rest, field);
+        }
+        field.map_or(Ok(chosen), |f| self.select(chosen, f))
     }
 
     /// `CHOOSE x \in d : body` under an assumed reading that identifies

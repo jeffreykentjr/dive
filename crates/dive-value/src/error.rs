@@ -2,6 +2,19 @@
 
 use std::fmt;
 
+/// Which rule of dive made an evaluation error, for the code that treats that
+/// error apart from others.
+///
+/// The evaluators' errors carry it as a field, through every wrapper. A
+/// message is no evidence: `Assert` prints any text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Cause {
+    /// The order of a set needs a comparison of values of different kinds
+    /// ([`crate::sortable`], ADR 0172).
+    NoOrder,
+}
+
 /// The class of a value-layer error.
 ///
 /// Specification error classes map to TLC's error codes (`tlc2.output.EC`), see

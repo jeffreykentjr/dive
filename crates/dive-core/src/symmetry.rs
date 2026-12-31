@@ -137,9 +137,9 @@ enum RootImage {
     Elems(Box<[Handle]>),
 }
 
-/// A multiplicative hasher for [`ImageCache`] keys, which are words.
+/// A multiplicative hasher for keys that are words, as those of [`ImageCache`].
 #[derive(Default)]
-struct KeyHasher(u64);
+pub(crate) struct KeyHasher(u64);
 
 impl Hasher for KeyHasher {
     fn finish(&self) -> u64 {

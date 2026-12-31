@@ -306,6 +306,8 @@ struct Inner {
     not_enumerable: bool,
     /// See [`EvalError::opened_by`].
     opened: Option<EvalError>,
+    /// See [`EvalError::cause`].
+    cause: Option<dive_value::Cause>,
 }
 
 const ANALYSIS_ONLY: &str = "analysis-only binder has no runtime value";
@@ -333,6 +335,7 @@ impl EvalError {
             lazy_elements: false,
             not_enumerable: false,
             opened: None,
+            cause: None,
         }))
     }
 
@@ -443,6 +446,7 @@ impl EvalError {
         error.0.override_cause = Some((operator, cause.ec()));
         error.0.lazy_elements = cause.0.lazy_elements;
         error.0.not_enumerable = cause.0.not_enumerable;
+        error.0.cause = cause.0.cause;
         error
     }
 
@@ -471,6 +475,28 @@ impl EvalError {
     /// ([`Self::failing`]).
     pub(crate) fn is_failing(&self) -> bool {
         self.0.refusal == Refusal::Failure
+    }
+
+    /// This error, made by the rule `cause`.
+    ///
+    /// ```
+    /// use dive_eval::EvalError;
+    /// use dive_value::Cause;
+    /// let e = EvalError::general("no order").caused_by(Cause::NoOrder);
+    /// assert_eq!(e.cause(), Some(Cause::NoOrder));
+    /// assert_eq!(EvalError::general("no order").cause(), None);
+    /// ```
+    #[must_use]
+    pub fn caused_by(mut self, cause: dive_value::Cause) -> Self {
+        self.0.cause = Some(cause);
+        self
+    }
+
+    /// The rule that made this error, whatever its text says. A library
+    /// operator's wrapper keeps it.
+    #[must_use]
+    pub fn cause(&self) -> Option<dive_value::Cause> {
+        self.0.cause
     }
 
     /// The original operator and error code retained by native wrapping.

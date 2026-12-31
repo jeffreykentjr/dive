@@ -65,6 +65,7 @@ pub mod hidden;
 mod host;
 mod json;
 mod lazy;
+mod mixed;
 mod named_state;
 pub mod next;
 mod options;

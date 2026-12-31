@@ -319,6 +319,10 @@ Level 3's enumeration, and Level 5's witness, come from one search
      give F, and equal lengths give U.
    - *Deferred to its own ADR:* a character value kind (`"abc"[2]`, `DOMAIN s`,
      `\o`, Head and Tail on strings), ranked by the refusal histogram.
+   - *Order:* an operator that reads a set's elements in canonical order gives
+     no result where that order compares values of different kinds, at any
+     depth. `1` before `"a"` is dive's convention, and a reading in which
+     `"a" = 1` can reverse it.
 7. **CHOOSE audit.** An opt-in `--choice-audit` reruns with the reverse
    chooser. Its label is "checked under a second chooser", never "independent
    of the choice".
