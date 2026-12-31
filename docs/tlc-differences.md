@@ -2986,7 +2986,8 @@ Sets with no stated distribution keep a named refusal: `SUBSET Nat`, a union
 or filter with an infinite part, `STRING`, and function sets with an infinite
 domain. A boolean quantifier over an infinite set, such as
 `~(\E n \in Nat : P(n))` or `\A n \in Nat : P(n)`, is never sampled,
-because one draw cannot decide it: it reports TLC's error, as in TLC.
+because one draw cannot decide it: it reports TLC's error, as in TLC. An
+infinite set inside `ENABLED` is not sampled either.
 
 ## D-041: Constructed initial states in simulation
 

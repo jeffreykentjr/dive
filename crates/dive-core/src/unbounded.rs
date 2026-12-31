@@ -6,8 +6,8 @@
 //! sampler draws one member of `S` instead. Only generator positions draw:
 //! they are positive, so the drawn member yields states that satisfy the
 //! action, and every sampled trace is a behavior of the specification.
-//! Boolean quantifiers, `\A` and negated contexts never draw and keep their
-//! errors. Nothing is concluded from a draw that leads to no state: the
+//! Boolean quantifiers, `\A`, negated contexts and `ENABLED` never draw and
+//! keep their errors. Nothing is concluded from a draw that leads to no state: the
 //! driver must not report a deadlock or an empty Init for a step that drew.
 //!
 //! **Distributions** (`mean` is `m`, `p = 1 / (m + 1)`):
@@ -134,14 +134,18 @@ impl Machine {
         }
     }
 
-    /// One member of the infinite set `set`, or `None` without a sampler (the
-    /// caller then keeps its "not enumerable" error).
+    /// One member of the infinite set `set`, or `None` without a sampler and
+    /// inside `ENABLED`, whose value one draw cannot decide (the caller then
+    /// keeps its "not enumerable" error).
     ///
     /// # Errors
     /// A set with no supported distribution, or, in probe mode, any draw.
     pub(crate) fn sample_member(&mut self, set: Handle) -> Result<Option<Handle>, Error> {
         if self.heap.holds_minus(set) {
             return Err(crate::heap::minus_enumerated());
+        }
+        if self.in_enabled > 0 {
+            return Ok(None);
         }
         let Some(unbounded) = &mut self.unbounded else {
             return Ok(None);
