@@ -746,16 +746,72 @@ pub(crate) fn filter_has_unproved_captures(
 pub(crate) fn scope_has_effects(
     ir: &dive_ir::Ir,
     env: &Env,
+    forbidden: dive_ir::Effects,
     callable_effects: &dyn Fn(&OpVal) -> bool,
 ) -> bool {
-    captures_with_effects(
-        ir,
-        env,
-        dive_ir::Effects::IMPURE.union(dive_ir::Effects::LIVE_TLCGET),
-        false,
-        Some(callable_effects),
-        None,
-    )
+    captures_with_effects(ir, env, forbidden, false, Some(callable_effects), None)
+}
+
+/// Whether `expr`, read in `env`, has none of [`dive_ir::Effects::CHANGES`],
+/// neither of its own nor through a name it reads. `effects` are the effects
+/// of each expression.
+pub(crate) fn keeps_value(
+    ir: &dive_ir::Ir,
+    expr: ExprId,
+    env: &Env,
+    callable_effects: &dyn Fn(&OpVal) -> bool,
+    effects: &[dive_ir::Effects],
+) -> bool {
+    let changes = |frames, svs, dyns| {
+        captures_from(
+            ir,
+            (frames, svs, dyns),
+            dive_ir::Effects::CHANGES,
+            false,
+            Some(callable_effects),
+            Some(effects),
+        )
+    };
+    let mut seen = std::collections::HashSet::new();
+    let mut todo = vec![(expr, env)];
+    while let Some((expr, env)) = todo.pop() {
+        if effects
+            .get(expr.index())
+            .is_none_or(|e| e.intersects(dive_ir::Effects::CHANGES))
+            || changes(vec![], vec![], vec![&env.dynamic])
+        {
+            return false;
+        }
+        let Some(names) = ir.outer_names(env.frame.def, expr) else {
+            if changes(vec![&env.frame], vec![], vec![]) {
+                return false;
+            }
+            continue;
+        };
+        for r in &names {
+            let Some(slot) = env
+                .frame_up(r.up)
+                .and_then(|frame| frame.slots.get(r.slot.index()))
+            else {
+                return false;
+            };
+            match slot {
+                // Names can share an argument: each is followed once.
+                Sv::Thunk(t) => {
+                    if seen.insert(Arc::as_ptr(t)) {
+                        todo.push((t.expr, &t.env));
+                    }
+                }
+                Sv::Fcn(_) | Sv::Op(_) => {
+                    if changes(vec![], vec![slot], vec![]) {
+                        return false;
+                    }
+                }
+                Sv::Unset | Sv::Val(_) | Sv::AnalysisBound | Sv::AnalysisConstant => {}
+            }
+        }
+    }
+    true
 }
 
 /// Everything `env` binds, through its frames and its dynamic context.
@@ -828,10 +884,26 @@ fn captures_with_effects(
     callable_effects: Option<&dyn Fn(&OpVal) -> bool>,
     effects: Option<&[dive_ir::Effects]>,
 ) -> bool {
+    let from = (vec![&env.frame], Vec::new(), vec![&env.dynamic]);
+    captures_from(
+        ir,
+        from,
+        forbidden,
+        reject_operators,
+        callable_effects,
+        effects,
+    )
+}
+
+fn captures_from<'a>(
+    ir: &dive_ir::Ir,
+    (mut frames, mut svs, mut dyns): (Vec<&'a Arc<Frame>>, Vec<&'a Sv>, Vec<&'a Dyn>),
+    forbidden: dive_ir::Effects,
+    reject_operators: bool,
+    callable_effects: Option<&dyn Fn(&OpVal) -> bool>,
+    effects: Option<&[dive_ir::Effects]>,
+) -> bool {
     let mut seen = std::collections::HashSet::new();
-    let mut frames: Vec<&Arc<Frame>> = vec![&env.frame];
-    let mut svs: Vec<&Sv> = Vec::new();
-    let mut dyns: Vec<&Dyn> = vec![&env.dynamic];
     let impure = |e: ExprId| {
         effects
             .and_then(|es| es.get(e.index()).copied())

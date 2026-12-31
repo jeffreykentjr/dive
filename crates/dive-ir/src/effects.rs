@@ -47,6 +47,13 @@ impl Effects {
     /// run: what reads it has no single value.
     pub const READS_LEVEL: Effects = Effects(64);
 
+    /// What gives an expression more than one value or an effect of its own
+    /// during a run, although its level may be that of a constant: the level,
+    /// the registers and counters of `TLCGet`, random values and output.
+    pub const CHANGES: Effects = Effects::IMPURE
+        .union(Effects::LIVE_TLCGET)
+        .union(Effects::READS_LEVEL);
+
     /// Whether every flag of `other` is set.
     #[must_use]
     pub fn contains(self, other: Effects) -> bool {
@@ -65,8 +72,10 @@ impl Effects {
         Effects(self.0 | other.0)
     }
 
-    /// The flags that say evaluation acts on the host or reads its state.
-    pub(crate) fn host(self) -> Effects {
+    /// The flags that say evaluation acts on the host or reads its state:
+    /// those of [`Self::CHANGES`].
+    #[must_use]
+    pub fn host(self) -> Effects {
         Effects(self.0 & (Effects::IMPURE.0 | Effects::LIVE_TLCGET.0 | Effects::READS_LEVEL.0))
     }
 

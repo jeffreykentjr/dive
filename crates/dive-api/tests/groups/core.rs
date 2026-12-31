@@ -130,6 +130,8 @@ mod core_primed_arguments;
 mod core_primed_memo;
 #[path = "../core_primed_selectseq.rs"]
 mod core_primed_selectseq;
+#[path = "../core_property_argument.rs"]
+mod core_property_argument;
 #[path = "../core_random.rs"]
 mod core_random;
 #[path = "../core_receiver_consumers.rs"]

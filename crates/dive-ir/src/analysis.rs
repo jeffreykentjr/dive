@@ -24,6 +24,12 @@ pub(crate) fn walk_frames(ir: &Ir, mut visit: impl FnMut(ExprId, &[DefId])) {
     }
 }
 
+/// As [`walk_frames`], from the expression `e` in the frame of `def`, which
+/// is the first of the stack.
+pub(crate) fn walk_from(ir: &Ir, def: DefId, e: ExprId, mut visit: impl FnMut(ExprId, &[DefId])) {
+    walk(ir, e, &mut vec![def], &mut visit);
+}
+
 fn walk(ir: &Ir, e: ExprId, stack: &mut Vec<DefId>, visit: &mut impl FnMut(ExprId, &[DefId])) {
     // An explicit work list keeps deep expressions off the call stack. Each
     // item carries the frame-stack length it runs at.
