@@ -410,9 +410,8 @@ report's `error_witness` (trace format version 9) names the initial state and
 the error's source. Before reporting, `dive-trace` evaluates the properties on
 a freshly bound model and must reach the same error on that state.
 
-dive reports the error only when exactly one such `S` fails, on exactly one
-initial state. With several, TLC reports the first it reaches while it
-enumerates Init, and dive refuses by name. An initial state that a
+This holds when exactly one such `S` fails, on exactly one initial state. With
+several, TLC reports the first it reaches while it enumerates Init. An initial state that a
 `CONSTRAINT` excludes is neither counted nor checked, as in TLC.
 
 An invariant violation on an earlier initial state still wins. When the error
@@ -420,15 +419,17 @@ falls on the violating state or an earlier one, TLC reports the error and also
 prints the violating state, and so does dive: the verdict is the error, exit
 255, and `counterexample` holds that state, validated, with the invariant's name
 in `trace.ending`. When `Init` reads strings, model values or records, TLC's
-order of the initial states is not known and dive refuses by name.
+order of the initial states is not known.
 
-A state predicate that fails on an initial state in any other shape is refused
-by name rather than reported with the check's own ending. That covers a predicate under another
-temporal operator, such as `(x = 1) \/ <>Bad`, `P ~> Q` or
-`WF_x(Next) => <>Bad`, an operator with arguments, an `INSTANCE`d property,
-and an `S` that is not a Boolean. When the search itself succeeds, the
-liveness check meets such a failure on its own and reports or refuses it. When an
-initial state violates an invariant, dive reports that violation.
+Other shapes are a predicate under another temporal operator, such as
+`(x = 1) \/ <>Bad`, `P ~> Q` or `WF_x(Next) => <>Bad`, an operator with
+arguments, an `INSTANCE`d property, and an `S` that is not a Boolean. For these,
+and where TLC's order is not known, dive reports the invariant violation or the
+`Next` error that the search finds, with its trace. When the search finds
+neither, dive reports the property's error with a trace, as for
+[any other state](#errors-while-labeling-states). `--compat=tlc` refuses these
+cases by name, except that it reports an invariant violated on an initial state
+where no such `S` fails.
 
 ## Language support
 

@@ -56,7 +56,7 @@ fn constraint_excluded_initial_states_are_skipped() -> TestResult {
 /// failing state predicate in a shape other than `<>S` are refused by name,
 /// never reported with the check's own ending.
 #[test]
-fn errors_core_does_not_order_are_refused() -> TestResult {
+fn errors_core_does_not_order_are_refused_under_compat() -> TestResult {
     for (name, feature) in [
         ("TwoPropsSame", SEVERAL),
         ("BigDead", UNORDERED),
@@ -72,7 +72,23 @@ fn errors_core_does_not_order_are_refused() -> TestResult {
             for workers in [1, 4] {
                 let actual = report(name, tlc, workers)?;
                 let exit = u8::try_from(actual["exit_code"].as_u64().unwrap_or(255))?;
-                refused::assert_refused(&actual, exit, feature);
+                match name {
+                    _ if tlc => refused::assert_refused(&actual, exit, feature),
+                    // The default profile reports the ending of the search.
+                    "BigDead" | "OpArgs" | "Inst" | "LeadsTo" | "WfImplies" => {
+                        let ending = if name == "WfImplies" {
+                            "invariant-violation"
+                        } else {
+                            "deadlock"
+                        };
+                        assert_eq!(actual["verdict"], ending, "{actual}");
+                        assert_eq!(actual["counterexample"]["validation"], "valid", "{actual}");
+                    }
+                    // A label that is not a Boolean.
+                    "NonBool" => refused::assert_refused(&actual, exit, "liveness atom"),
+                    // It finds the error while it labels the states.
+                    _ => refused::assert_error_with_trace(&actual, "temporal-state", ""),
+                }
             }
         }
     }
@@ -82,7 +98,7 @@ fn errors_core_does_not_order_are_refused() -> TestResult {
 /// Errors on several initial states (exit 75 in TLC, which the harness keeps
 /// no golden for) are refused by name.
 #[test]
-fn errors_on_several_initial_states_are_refused() -> TestResult {
+fn errors_on_several_initial_states_are_refused_under_compat() -> TestResult {
     let dir = std::env::temp_dir().join(format!("dive-1729-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     for (name, properties, defs) in [
@@ -120,7 +136,16 @@ fn errors_on_several_initial_states_are_refused() -> TestResult {
                 })?
                 .to_json_with_exit_convention(ExitConvention::Tlc);
                 let exit = u8::try_from(actual["exit_code"].as_u64().unwrap_or(255))?;
-                refused::assert_refused(&actual, exit, SEVERAL);
+                if tlc {
+                    refused::assert_refused(&actual, exit, SEVERAL);
+                } else {
+                    refused::assert_error_with_trace(
+                        &actual,
+                        "temporal-state",
+                        "TLC_MODULE_DIVISION_BY_ZERO",
+                    );
+                    assert_eq!(actual["counterexample"]["length"], 1, "{actual}");
+                }
             }
         }
     }
@@ -419,7 +444,7 @@ fn the_first_violated_predicate_is_named() -> TestResult {
 /// TLC orders the strings of a module by where they first appear, so which
 /// state comes first is not known. Errors on two states end TLC with exit 75.
 #[test]
-fn an_unknown_order_beside_an_initial_violation_is_refused() -> TestResult {
+fn an_unknown_order_beside_an_initial_violation_is_refused_under_compat() -> TestResult {
     let config = "SPECIFICATION Spec\nINVARIANT Inv\nPROPERTY Live\n";
     for (module, feature) in [
         (
@@ -435,7 +460,12 @@ fn an_unknown_order_beside_an_initial_violation_is_refused() -> TestResult {
     ] {
         for actual in reports(module, config)? {
             let exit = u8::try_from(actual["exit_code"].as_u64().unwrap_or(255))?;
-            refused::assert_refused(&actual, exit, feature);
+            if actual["options"]["profile"] == "tlc" {
+                refused::assert_refused(&actual, exit, feature);
+            } else {
+                assert_eq!(actual["verdict"], "invariant-violation", "{actual}");
+                assert_eq!(actual["counterexample"]["validation"], "valid", "{actual}");
+            }
         }
     }
     Ok(())

@@ -2251,6 +2251,12 @@ reduced by `VIEW` or `SYMMETRY` has no such path and refuses, as does
 longer than TLC's, which checks a successor before it adds it
 (`crates/dive-api/tests/temporal_error_claim.rs`).
 
+A deadlock or an invariant violation that the search finds is reported too when
+a temporal property has no value on an initial state and Core cannot place that
+error in TLC's order. TLC reports the property's error (exit 255) there. The
+`temporal-init-error-order` models `BigDead`, `OpArgs`, `Inst`, `LeadsTo` and
+`WfImplies` show this (`crates/dive-api/tests/initial_temporal_error.rs`).
+
 `--compat=tlc` reports a later `Next` error only when no other error can come
 first: the erroring state is the only state outside Init, and every temporal
 formula, fairness included, evaluates to a Boolean on it and on every initial

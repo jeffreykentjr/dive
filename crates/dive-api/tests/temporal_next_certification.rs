@@ -776,10 +776,7 @@ fn incomplete_successors_follow_tlcs_initial_temporal_order() -> TestResult {
             refused.push(case.0);
         }
     }
-    assert_eq!(
-        refused,
-        ["NonBooleanSecond", "EnabledErr", "LeadsErr", "BoxOrErr"]
-    );
+    assert_eq!(refused, ["NonBooleanSecond"]);
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }

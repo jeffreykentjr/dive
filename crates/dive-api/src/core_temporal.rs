@@ -1262,6 +1262,26 @@ pub(crate) const LATER_INCOMPLETE_SUCCESSOR_REFUSAL: &str = "an incomplete succe
 /// The named refusal of a later Next error behind unproved tableau predicates.
 pub(crate) const LATER_NEXT_ERROR_REFUSAL: &str = "a later Next error where the state predicates of the temporal properties are not proved total on the erroring state";
 
+/// [`place_initial_temporal_error`]. Where TLC's order is not known, the
+/// default profile keeps the check's own ending, which the report confirms, or
+/// finds the error while it labels the graph (D-053); `--compat=tlc` refuses.
+fn report_initial_temporal_error(
+    model: &dive_model::Model,
+    result: &mut CheckResult,
+    control: &Arc<EvaluationControl>,
+    capture: Option<(&NativeGraph, &mut NativeValues<'_>)>,
+    atoms: &[&dive_liveness::plan::PredicateAtom],
+) {
+    let refused = matches!(result.verdict, Verdict::Unsupported { .. });
+    let ending = (!refused && !model.evaluator.options().is_tlc()).then(|| result.clone());
+    place_initial_temporal_error(model, result, control, capture, atoms);
+    if let Some(ending) = ending
+        && matches!(result.verdict, Verdict::Unsupported { .. })
+    {
+        *result = ending;
+    }
+}
+
 /// TLC's error in a temporal property's state predicate on an initial state
 /// comes before the check's own ending (#1716). The state is kept as
 /// diagnostic context, never a behavior; the report confirms it on a freshly
@@ -1272,7 +1292,7 @@ pub(crate) const LATER_NEXT_ERROR_REFUSAL: &str = "a later Next error where the 
 /// one `<>S` part errs on exactly one of them. Several errors, an error in
 /// another shape, or one the walk cannot place end in a named refusal, never
 /// the check's own ending.
-fn report_initial_temporal_error(
+fn place_initial_temporal_error(
     model: &dive_model::Model,
     result: &mut CheckResult,
     control: &Arc<EvaluationControl>,

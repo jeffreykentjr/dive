@@ -331,9 +331,6 @@ fn a_next_error_behind_a_failing_property_predicate_of_the_initial_state() {
             assert_eq!(
                 refused,
                 [
-                    // The property has no value on the initial state.
-                    "((1 \\div x) = 1) ~> (x = 1)",
-                    "<>([]<>((1 \\div x) = 1))",
                     // TLC rejects these at startup.
                     "<>(x = 5 /\\ 1 \\div 0 = 1)",
                     "[]<>(1 \\div 0 = 1)",
@@ -366,7 +363,6 @@ fn golden(name: &str) -> Value {
 /// every worker count.
 #[test]
 fn a_next_error_behind_a_failing_initial_tableau_predicate_is_the_same_at_every_worker_count() {
-    let mut refused = Vec::new();
     for (name, code) in [
         ("RowBehindTableauError", 1000),
         ("TableauInitNextError", 1000),
@@ -403,9 +399,7 @@ fn a_next_error_behind_a_failing_initial_tableau_predicate_is_the_same_at_every_
                 continue;
             }
             if !tlc {
-                if next_refused(&one, &file, name) {
-                    refused.push(name);
-                }
+                assert!(!next_refused(&one, &file, name), "{name}: {one}");
                 continue;
             }
             assert_refusal(&one, &file);
@@ -418,7 +412,6 @@ fn a_next_error_behind_a_failing_initial_tableau_predicate_is_the_same_at_every_
             );
         }
     }
-    assert_eq!(refused, ["TableauInitNextError", "TableauNonBooleanNext"]);
 }
 
 /// Parts TLC does not evaluate before Next keep the Next error: quantified
