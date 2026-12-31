@@ -1278,7 +1278,7 @@ dive refuses by name where it cannot match TLC. These are the refusals.
   - a TLC `-dumpTrace json` document written under an `ALIAS` whose records do not contain the variables, and one too ambiguous to search exhaustively when no interpretation tried validates;
   - traces whose states leave variables unassigned (partial implementation traces), which need a search;
   - Rust typed states with names whose text and token do not match the model's interner (`DIVE-V0041`), opaque deferred values whose names cannot be inspected without running caller code (`DIVE-V0042`), or sets, records and functions sorted in the other profile's value order (`DIVE-V0043`). Build values with the model's interner and value order, or decode a trace document against that model;
-  - whatever the evaluator refuses, and reads of the live counters, which depend on the search, not on the trace. `TLCGet("level")` is the level of the state being checked (a primed `TLCGet("level")`, which TLC evaluates at the successor's level, refuses), and `TLCGet("config")` is provided when the run's `-seed` and `-fp` are known. Register reads and writes, including `TLCGet("all")` and `TLCGet("all:named")`, refuse during evaluation, because their values can depend on evaluations outside the trace. Untaken calls are fine, and validation leaves caller registers unchanged;
+  - whatever the evaluator refuses, and reads of the live counters, which depend on the search, not on the trace. `TLCGet("level")` is the level of the state being checked (a primed `TLCGet("level")`, which TLC evaluates at the successor's level, refuses), and `TLCGet("config")` is provided when the run's `-seed` and `-fp` are known. Register reads, including `TLCGet("all")` and `TLCGet("all:named")`, and writes of a named register refuse during evaluation, because their values can depend on evaluations outside the trace. `TLCSet` of an integer register evaluates its arguments and writes nothing. Untaken calls are fine, and validation leaves caller registers unchanged;
   - every random draw made while checking the trace, even with the run's `-seed` and `-fp`: only the successor generator determines its stream position.
 
   A step label that names an operator with parameters is noted and not checked.
@@ -2257,6 +2257,36 @@ or a refusal in both modes.
 
 ---
 
+## D-090: Printed lines of a run that ends in a violation
+
+```tla
+Init == x = 0
+Next == PrintT(<<"from", x>>) /\ x' = x + 1
+Inv == x < 2
+```
+
+`Inv` fails at `x = 2`. The search evaluates `Next` in the states 0 and 1, so
+it prints two lines. To show the counterexample, TLC evaluates the steps of the
+trace again and prints their lines again, six in all. dive rebuilds and confirms
+the counterexample without printing.
+
+| Mode | Behavior |
+|---|---|
+| **Default** and `--compat=tlc` | Each line is printed once, when the search evaluates it, in the order of one worker. The verdict, the violated property, the exit code and the counts are TLC's. |
+
+A run that prints and also warns, such as about a variable changed under
+`UNCHANGED`, lists the printed lines first and the warnings after them. TLC
+writes them as they occur.
+
+`TLCSet(i, v)` with an integer `i` follows the same rule. When no check reads
+the register, the violation or deadlock is reported once the independent
+validator has confirmed its counterexample. These are refused by name: a run
+that ends in a violation after it read a register that the search can write, or
+used a string key such as `"s:n"`; and a run that printed or uses `TLCSet` and
+ends in an evaluation error.
+
+---
+
 ## D-066: Symbolic checks print nothing
 
 TLC writes a line each time it evaluates `Print` or `PrintT`, as in a PlusCal
@@ -2270,8 +2300,8 @@ Next == /\ x < 2
 
 The symbolic strategies work on sets of states and print nothing. The verdict
 and counts are TLC's. A symbolic search can report an action assertion
-and replay its counterexample silently. Ordinary Core still refuses a
-failing run when it cannot reproduce the order of printed lines.
+and replay its counterexample silently. For the lines of a Core run, see
+[D-090](#d-090-printed-lines-of-a-run-that-ends-in-a-violation).
 
 ---
 

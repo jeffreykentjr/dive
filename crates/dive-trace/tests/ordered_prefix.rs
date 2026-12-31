@@ -249,7 +249,7 @@ fn invariant_history_does_not_waive_other_initial_errors_effects_or_temporal_dem
         for (init, next, invariant, property) in [
             ("x \\in {0,2}", "x'=1", "x#2 /\\ (x#1 \\/ 1 \\div 0=0)", ""),
             ("x \\in 0..64", "x'=1", "x#1 \\/ 1 \\div 0=0", ""),
-            ("x=0", "TLCSet(1,1) /\\ x'=1", "x#1 \\/ 1 \\div 0=0", ""),
+            ("x=0", "TLCGet(1)=1 /\\ x'=1", "x#1 \\/ 1 \\div 0=0", ""),
             (
                 "x=0",
                 "RandomElement({TRUE,FALSE}) /\\ x'=1",

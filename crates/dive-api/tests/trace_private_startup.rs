@@ -183,9 +183,11 @@ fn effectful_init_determines_values_before_comparing_the_witness() {
 }
 
 #[test]
-fn every_register_access_after_init_and_generic_startup_effects_stay_refused() {
+fn every_register_read_after_init_and_generic_startup_effects_stay_refused() {
     for (next, inv, extra) in [
-        ("x'=x+1 /\\ TLCSet(1,x')", "x<2", ""),
+        ("x'=x+1 /\\ TLCSet(1,x') /\\ TLCGet(1)=x'", "x<2", ""),
+        ("x'=x+1 /\\ TLCSet(1,x')", "TLCGet(1)>x", ""),
+        ("x'=x+1 /\\ TLCSet(\"s:n\",x')", "x<2", ""),
         ("x'=IF TLCGet(1)=42 THEN x+1 ELSE x", "x<2", ""),
         ("x'=x+1", "TLCGet(1)=42", ""),
         ("x'=x+1", "x<2", "Unused == RandomElement({7})"),
@@ -201,6 +203,19 @@ fn every_register_access_after_init_and_generic_startup_effects_stay_refused() {
                 "{next}; {inv}; {extra}"
             );
         }
+    }
+    // A register that is only written has no influence on the behavior.
+    let m = model(
+        "ASSUME TLCSet(1,42)",
+        "x=0",
+        "x'=x+1 /\\ TLCSet(1,x')",
+        "x<2",
+        "",
+    );
+    for lossy in [false, true] {
+        let word = |xs: &[i64]| m.validate(&doc(xs, lossy)).validation;
+        assert_eq!(word(&[0, 1, 2]), Validation::Valid);
+        assert!(matches!(word(&[0, 2]), Validation::Invalid(_)));
     }
     let m = model("ASSUME TLCGet(\"generated\")=0", "x=0", "x'=x+1", "x<2", "");
     assert!(matches!(
@@ -331,7 +346,7 @@ fn assumptions_keep_false_and_undefined_error_identity_and_raw_api_refuses() {
 fn conservative_fallback_claims_only_the_word_and_grants_no_register_authority() {
     let m = model(
         "",
-        "(x=0 /\\ TRUE) \\/ (x=1 /\\ TLCSet(1,43))",
+        "(x=0 /\\ TRUE) \\/ (x=1 /\\ TLCSet(1,43)) \\/ (x=2 /\\ TLCGet(1)=43)",
         "x'=x",
         "x<0",
         "Seed == x=0 /\\ TLCSet(1,99)\nRead == IF x=0 THEN TLCGet(1) ELSE 0",
@@ -341,8 +356,9 @@ fn conservative_fallback_claims_only_the_word_and_grants_no_register_authority()
         for _ in 0..2 {
             // Conservative predicate membership makes no register-schedule claim.
             assert_eq!(m.validate(&doc(&[0], lossy)).validation, Validation::Valid);
+            assert_eq!(m.validate(&doc(&[1], lossy)).validation, Validation::Valid);
             assert!(matches!(
-                m.validate(&doc(&[1], lossy)).validation,
+                m.validate(&doc(&[2], lossy)).validation,
                 Validation::Unsupported(_)
             ));
         }

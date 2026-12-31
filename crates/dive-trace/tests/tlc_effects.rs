@@ -109,7 +109,7 @@ fn scoring_never_draws_from_the_inherited_host() {
 }
 
 #[test]
-fn register_reads_writes_and_aggregates_refuse_without_changing_caller_registers() {
+fn register_reads_refuse_and_no_access_changes_the_callers_registers() {
     for tlc in [false, true] {
         for lossy in [false, true] {
             for inherited in [false, true] {
@@ -138,9 +138,14 @@ fn register_reads_writes_and_aggregates_refuse_without_changing_caller_registers
                     }
                     assert!(!m.has_runtime_names());
                     let report = validate_doc(&m, &document(&[0], lossy), &[]).0;
+                    // The search never sees what an integer `TLCSet` writes.
+                    let expected = if access == "TLCSet(0,2)" {
+                        Validation::Valid
+                    } else {
+                        registers_refused()
+                    };
                     assert_eq!(
-                        report.validation,
-                        registers_refused(),
+                        report.validation, expected,
                         "{access}; inherited={inherited}; tlc={tlc}; lossy={lossy}"
                     );
                     let read = m.ir.root_def("Read").expect("Read");
@@ -196,6 +201,48 @@ fn swallowed_optional_label_errors_still_refuse_the_whole_verdict() {
                 validate_doc(&m, &doc, &[]).0.validation,
                 registers_refused()
             );
+        }
+    }
+}
+
+/// `body` after `EXTENDS Naturals, TLC` and the declaration of `x`, with `Inv`
+/// as the invariant.
+fn checked(body: &str) -> dive_trace::Validation {
+    let source =
+        format!("---- MODULE Effects ----\nEXTENDS Naturals, TLC\nVARIABLE x\n{body}\n====\n");
+    let analysis =
+        dive_sema::analyze_source("Effects.tla", &source, &dive_sema::Options::default());
+    let ir = Arc::new(dive_ir::lower(&analysis).expect("IR"));
+    let cfg = dive_config::parse("INIT Init\nNEXT Next\nINVARIANT Inv\n")
+        .into_config()
+        .expect("config");
+    let m = dive_model::bind(ir, &cfg, &dive_model::BindOptions::dive()).expect("bind");
+    let doc = document(&[0, 1], false).with_ending(Ending::Invariant("Inv".to_owned()));
+    let report = validate_doc(&m, &doc, &[]).0;
+    assert_eq!(m.take_output(), Vec::<String>::new());
+    report.validation
+}
+
+const EFFECTS: [&str; 3] = ["PrintT(ARG)", "Print(ARG, TRUE)", "TLCSet(1, ARG)"];
+
+/// Where the effect `<E>` stands: `Init`, `Next`, the invariant, and a guard
+/// under `ENABLED`.
+const PLACES: [&str; 4] = [
+    "Init == <E> /\\ x = 0\nNext == x' = x + 1\nInv == x < 1",
+    "Init == x = 0\nNext == <E> /\\ x' = x + 1\nInv == x < 1",
+    "Init == x = 0\nNext == x' = x + 1\nInv == <E> /\\ x < 1",
+    "Init == x = 0\nNext == ENABLED (<E> /\\ x' = 7) /\\ x' = x + 1\nInv == x < 1",
+];
+
+#[test]
+fn replay_evaluates_the_arguments_of_an_effect_and_does_nothing_else() {
+    for effect in EFFECTS {
+        for place in PLACES {
+            let body = |argument| place.replace("<E>", &effect.replace("ARG", argument));
+            assert_eq!(checked(&body("7")), Validation::Valid, "{}", body("7"));
+            let failing = checked(&body("1 \\div 0"));
+            assert_ne!(failing, Validation::Valid, "{}", body("1 \\div 0"));
+            assert!(format!("{failing:?}").contains("div"), "{failing:?}");
         }
     }
 }

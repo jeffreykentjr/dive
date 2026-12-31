@@ -36,6 +36,9 @@ pub(crate) struct CoreRun {
     /// Whether the plan reads or writes TLC registers: a counterexample is
     /// then reported only once the independent validator accepts it.
     pub(crate) registers: bool,
+    /// Whether the plan writes them: a violation or deadlock without a
+    /// counterexample to validate is then refused.
+    pub(crate) register_changes: bool,
 }
 
 /// What a core run produced: a safety result, or a temporal report.
@@ -1998,35 +2001,34 @@ fn ended_result(
         dive_explore::Verdict::Unsupported { feature }
             if dive_value::refused_for_memory(feature)
     ) || storage_failed;
+    let failed = out.verdict == dive_explore::Verdict::Failed;
+    let ended_by_check = matches!(
+        out.verdict,
+        dive_explore::Verdict::InvariantViolated { .. }
+            | dive_explore::Verdict::PropertyViolatedInitially { .. }
+            | dive_explore::Verdict::ActionPropertyViolated { .. }
+            | dive_explore::Verdict::Deadlock
+    );
     // A reached owned budget publishes observed prefix facts, not a model
     // verdict or an effect/replay parity claim. Preserve that stop and output.
-    if (plan.effects.register_changes || store.register_read_after_init())
-        && !owned_budget
-        && out.verdict != dive_explore::Verdict::Success
+    //
+    // Evaluating a step again reads what the search left in a register, not
+    // what the search read there. A register that is only written, or keeps
+    // its start-up value and is read in `Init`, does not matter: the
+    // independent validator then decides whether the violation is reported
+    // (`certify_register_word`). An evaluation error is also replayed in the
+    // order of the search, which would write the registers again.
+    if !owned_budget
+        && (ended_by_check && (store.register_read_after_init() || store.registers_vary())
+            || failed && (plan.effects.register_changes || store.register_read_after_init()))
     {
-        // TLC writes and reads its registers again while it rebuilds a
-        // trace or replays an error; the core does not reproduce that yet.
-        // A plan that only reads integer registers in `Init`, which keep
-        // their start-up values, reads the same values again, and the
-        // independent validator reads them too.
-        let v = match out.verdict {
-            dive_explore::Verdict::Unsupported { feature } => unsupported(feature),
-            dive_explore::Verdict::Internal { message } => Verdict::InternalError { message },
-            _ => unsupported("TLCSet or TLCGet in a run that does not end in success (M1 core)"),
-        };
-        return searched_result(v);
+        return searched_result(unsupported(
+            "TLCSet or TLCGet in a run that does not end in success (M1 core)",
+        ));
     }
-    if plan.effects.prints
-        && !owned_budget
-        && !out.printed.is_empty()
-        && (out.verdict != dive_explore::Verdict::Success || !out.warnings.is_empty())
-    {
-        // TLC prints again while it rebuilds a trace or reports an error,
-        // and interleaves warnings with the output; the core does not
-        // reproduce either yet. A search that printed nothing is exempt:
-        // TLC's rebuild and error report re-evaluate only what the search
-        // evaluated, so they print nothing either (a `Print` in a disjunct
-        // reached only after a violation, as in a trace export).
+    if failed && plan.effects.prints && !owned_budget && !out.printed.is_empty() {
+        // The replay of an evaluation error does not reproduce its printed
+        // lines yet. A search that printed nothing is exempt.
         //
         // A refusal may come from a dependence on the order of the permuted
         // values that was discarded, which the search without the reduction
@@ -2034,14 +2036,9 @@ fn ended_result(
         if let Some(refused) = discarded_dependence(store) {
             return searched_result(refused);
         }
-        let v = match out.verdict {
-            dive_explore::Verdict::Unsupported { feature } => unsupported(feature),
-            dive_explore::Verdict::Internal { message } => Verdict::InternalError { message },
-            _ => unsupported(
-                "Print or PrintT in a run that does not end in success, or that warns (M1 core)",
-            ),
-        };
-        return searched_result(v);
+        return searched_result(unsupported(
+            "Print or PrintT in a run that ends in an evaluation error (M1 core)",
+        ));
     }
     if let dive_explore::Verdict::InvariantViolated { property, .. } = &out.verdict
         && model
@@ -2051,7 +2048,6 @@ fn ended_result(
     {
         return false_constant_invariant(property, options, ir, &model.output);
     }
-    let failed = out.verdict == dive_explore::Verdict::Failed;
     let verdict = match out.verdict {
         dive_explore::Verdict::Success => Verdict::Success,
         dive_explore::Verdict::InvariantViolated { property, initial } => {
@@ -2485,6 +2481,7 @@ fn check_once(
         searched: false,
         sample: Json::Null,
         registers: false,
+        register_changes: false,
     };
     let finish = |mut r: CheckResult| {
         r.elapsed = started.elapsed();
@@ -2544,6 +2541,7 @@ fn check_once(
         }
     };
     run.registers = prepared.plan.effects.registers;
+    run.register_changes = prepared.plan.effects.register_changes;
     if (options.store_compact_bytes.is_some() || options.independent_frontier)
         && (prepared.plan.effects.any || !prepared.model.implied_temporals.is_empty())
     {

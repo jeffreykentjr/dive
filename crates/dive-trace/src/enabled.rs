@@ -14,8 +14,6 @@ use dive_value::{Ctx, Value};
 
 use crate::State;
 
-const DEADLOCK_PRINT: &str = "Print/PrintT executed during deadlock reconstruction";
-
 /// Why `ENABLED` could not be decided. A refusal is never a decision.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -146,14 +144,15 @@ fn enabled_query(
             .effects
             .intersects(dive_ir::Effects::IMPURE)
     };
-    let guarded_prints = deadlock
-        && impure(action.expr)
-        && crate::diagnostic::closed_action(model, action.expr, &action.scope);
+    // What the search for a deadlock's missing successor prints or writes to
+    // a register changes neither the answer nor what this replay reports.
+    let silent =
+        deadlock && impure(action.expr) && crate::silent::only_silent(&model.ir, action.expr);
     // A simulation's `TLCGet("diameter")` is the trace's number, the same
     // for every successor the search considers (D-057): a read, refused by
     // the host wherever it does not know the number.
     let reads_diameter_only = |e: dive_ir::ExprId| impure_only_by_diameter(&model.ir, e);
-    if (impure(action.expr) && !guarded_prints && !reads_diameter_only(action.expr))
+    if (impure(action.expr) && !silent && !reads_diameter_only(action.expr))
         || nonstuttering.is_some_and(impure)
         || model.evaluator.scope_shares_side_effects(&action.scope)
     {
@@ -161,7 +160,7 @@ fn enabled_query(
             "side effects or dynamically bound constants in ENABLED".into(),
         ));
     }
-    let guard = ComposeGuard::with_print_guard(model, guarded_prints);
+    let guard = ComposeGuard::with_effects(model, silent);
     let evaluator = &model.evaluator;
     let result = if deadlock {
         evaluator.has_step(&action.scope, action.expr, state.clone())
@@ -170,11 +169,7 @@ fn enabled_query(
     };
     let composed = guard.composed();
     let drew = guard.drew();
-    let printed = guard
-        .host
-        .print_attempt
-        .as_ref()
-        .is_some_and(|flag| flag.load(Ordering::Relaxed));
+    let register = guard.host.register.load(Ordering::Relaxed);
     drop(guard);
     if let Err(error) = &result
         && error.class() == dive_eval::ErrorClass::Interrupted
@@ -186,8 +181,10 @@ fn enabled_query(
     if drew {
         return Err(EnabledError::Unsupported(ENABLED_DRAW.into()));
     }
-    if printed {
-        return Err(EnabledError::Unsupported(DEADLOCK_PRINT.into()));
+    if register {
+        return Err(EnabledError::Unsupported(
+            crate::REGISTERS_UNSUPPORTED.into(),
+        ));
     }
     // A declined composition remains refused even if an inner query or label
     // swallowed its error; accepted bounded composition never sets this flag.
@@ -336,7 +333,10 @@ pub(crate) fn source_enabled(
 /// A prior consumer's cached value never substitutes for this replay.
 #[derive(Debug)]
 struct ComposeGuardHost {
-    print_attempt: Option<AtomicBool>,
+    /// Printing and integer `TLCSet` are allowed and do nothing.
+    silent: bool,
+    /// A [`Self::silent`] evaluation read a register, or wrote a named one.
+    register: AtomicBool,
     inner: Option<Arc<dyn Host>>,
     composition: AtomicBool,
     /// A random operator was applied during the evaluation.
@@ -356,16 +356,11 @@ impl Host for ComposeGuardHost {
     }
 
     fn print_output(&self, text: &str) -> Result<bool, HostError> {
-        if let Some(attempt) = &self.print_attempt {
-            attempt.store(true, Ordering::Relaxed);
-            return Err(HostError {
-                code: 0,
-                message: DEADLOCK_PRINT.into(),
-            });
-        }
-        self.inner
+        let shown = self
+            .inner
             .as_ref()
-            .map_or(Ok(true), |h| h.print_output(text))
+            .map_or(Ok(true), |h| h.print_output(text))?;
+        Ok(shown && !self.silent)
     }
 
     fn check_tlc_access(&self, key: &str, write: bool) -> Result<(), HostError> {
@@ -392,7 +387,22 @@ impl Host for ComposeGuardHost {
             .and_then(|h| h.random_at(site, op, args, ctx))
     }
 
+    fn check_register_write(&self) -> Result<bool, HostError> {
+        let stored = self
+            .inner
+            .as_ref()
+            .map_or(Ok(true), |h| h.check_register_write())?;
+        Ok(stored && !self.silent)
+    }
+
     fn check_register_access(&self) -> Result<(), HostError> {
+        if self.silent {
+            self.register.store(true, Ordering::Relaxed);
+            return Err(HostError {
+                code: 0,
+                message: crate::REGISTERS_UNSUPPORTED.to_owned(),
+            });
+        }
         self.inner
             .as_ref()
             .map_or(Ok(()), |h| h.check_register_access())
@@ -465,10 +475,10 @@ pub(crate) struct ComposeGuard<'a> {
 
 impl<'a> ComposeGuard<'a> {
     pub(crate) fn install(model: &'a Model) -> Self {
-        Self::with_print_guard(model, false)
+        Self::with_effects(model, false)
     }
 
-    fn with_print_guard(model: &'a Model, refuse_prints: bool) -> Self {
+    fn with_effects(model: &'a Model, silent: bool) -> Self {
         let inner = model.evaluator.host();
         let cache_domain = inner
             .as_ref()
@@ -476,7 +486,8 @@ impl<'a> ComposeGuard<'a> {
             .filter(|domain| *domain != 0)
             .unwrap_or_else(crate::validate::next_cache_domain);
         let host = Arc::new(ComposeGuardHost {
-            print_attempt: refuse_prints.then(|| AtomicBool::new(false)),
+            silent,
+            register: AtomicBool::new(false),
             inner: inner.clone(),
             composition: AtomicBool::new(false),
             drew: AtomicBool::new(false),

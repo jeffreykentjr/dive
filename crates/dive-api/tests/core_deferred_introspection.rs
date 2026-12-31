@@ -132,7 +132,8 @@ fn unreached_trace_introspection_is_not_refused_and_reached_names_it() {
 }
 
 /// A failing run whose `Print` (here, a trace export's) is never reached
-/// gives the agreed result; one that prints still refuses.
+/// gives the agreed result; one that prints gives its result too, with the
+/// line printed once (D-090).
 #[test]
 fn failing_run_that_never_prints_is_not_refused() {
     let dir = std::env::temp_dir().join(format!("dive-core-unprinted-{}", std::process::id()));
@@ -145,18 +146,17 @@ fn failing_run_that_never_prints_is_not_refused() {
         ),
         ("PrintedFail", "x < 2 \\/ Print(x, FALSE)", true),
     ];
-    for (name, inv, refused) in cases {
+    for (name, inv, prints) in cases {
         let spec = write(&dir, name, inv);
         for compat in [false, true] {
             let at = format!("{name} compat={compat}");
             let core = run(&spec, compat);
             assert_eq!(core["engine"], "core", "{at}: {core:#}");
-            if refused {
-                assert_eq!(core["verdict"], "unsupported", "{at}: {core:#}");
-                let message = core["message"].as_str().unwrap_or_default();
-                assert!(message.contains("Print or PrintT"), "{at}: {core:#}");
+            assert_eq!(core["verdict"], "invariant-violation", "{at}: {core:#}");
+            if prints {
+                let lines = serde_json::json!(["2  FALSE"]);
+                assert_eq!(core["output"], lines, "{at}: {core:#}");
             } else {
-                assert_eq!(core["verdict"], "invariant-violation", "{at}: {core:#}");
                 let reference = run(&spec, compat);
                 agreed::check_eq(
                     AGREED,

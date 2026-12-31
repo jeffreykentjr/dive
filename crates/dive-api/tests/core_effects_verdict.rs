@@ -1,0 +1,252 @@
+//! D-090: a violation or a deadlock in a specification that prints or writes
+//! TLC registers. Core reports what it reports without the effect, the
+//! independent validator confirms the counterexample, and each line is
+//! printed once.
+#![allow(clippy::expect_used, reason = "finite model controls")]
+
+use dive_api::trace::{SpecModel, TraceDoc, TraceOptions, Validation};
+use dive_api::{CheckRequest, ExitConvention, check_file};
+use serde_json::{Value, json};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const CFG: &str = "INIT Init\nNEXT Next\nINVARIANT Inv\nPROPERTY Prop\n";
+
+/// The model, with one place each for an effect in `Init`, the next-state
+/// relation, a guard under `ENABLED`, and the invariant.
+struct Spec<'a> {
+    init: &'a str,
+    next: &'a str,
+    guard: &'a str,
+    inv: &'a str,
+    /// The invariant, the action property's formula and the bound of `x`.
+    ending: (&'a str, &'a str, &'a str),
+}
+
+impl Spec<'_> {
+    fn text(&self) -> String {
+        let Self {
+            init,
+            next,
+            guard,
+            inv,
+            ending: (invariant, step, bound),
+        } = self;
+        format!(
+            "---- MODULE M ----\nEXTENDS Naturals, TLC\nVARIABLE x\n\
+             Init == {init} /\\ x = 0\n\
+             Next == /\\ ENABLED ({guard} /\\ x' = 7)\n        /\\ {next}\n        /\\ {bound}\n        \
+             /\\ x' \\in {{x + 1, x + 2}}\n\
+             Inv == {inv} /\\ {invariant}\nProp == [][{step}]_x\n====\n"
+        )
+    }
+}
+
+fn run(text: &str, cfg: &str, workers: usize, tlc: bool) -> Value {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "dive-effects-verdict-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).expect("directory");
+    std::fs::write(dir.join("M.tla"), text).expect("module");
+    std::fs::write(dir.join("M.cfg"), cfg).expect("configuration");
+    let report = check_file(&CheckRequest {
+        file: dir.join("M.tla"),
+        compat_tlc: tlc,
+        seed: Some(0),
+        fp: Some(0),
+        workers: Some(workers),
+        ..Default::default()
+    })
+    .expect("check")
+    .to_json_with_exit_convention(ExitConvention::Tlc);
+    std::fs::remove_dir_all(dir).expect("cleanup");
+    report
+}
+
+fn result(report: &Value) -> Value {
+    json!({
+        "verdict": report["verdict"],
+        "property": report["property"],
+        "exit": report["exit_code"],
+        "statistics": report["statistics"],
+        "states": report["counterexample"]["states"],
+    })
+}
+
+fn confirmed(text: &str, report: &Value) -> Validation {
+    let model =
+        SpecModel::from_source("M.tla", text, CFG, &TraceOptions::default()).expect("model");
+    let trace = TraceDoc::from_json(&report["counterexample"]["trace"]).expect("trace");
+    model.validate(&trace).validation
+}
+
+const NONE: &str = "TRUE";
+const ENDINGS: [((&str, &str, &str), &str); 4] = [
+    (("x < 3", "TRUE", "TRUE"), "invariant-violation"),
+    (("x # 0", "TRUE", "TRUE"), "invariant-violation"),
+    (("TRUE", "x' # 3", "TRUE"), "action-property-violation"),
+    (("TRUE", "TRUE", "x < 3"), "deadlock"),
+];
+
+#[test]
+fn an_effect_leaves_a_violation_and_a_deadlock_as_they_are() {
+    for (ending, verdict) in ENDINGS {
+        let plain = Spec {
+            init: NONE,
+            next: NONE,
+            guard: NONE,
+            inv: NONE,
+            ending,
+        };
+        let expected = result(&run(&plain.text(), CFG, 1, false));
+        assert_eq!(expected["verdict"], verdict, "{expected}");
+        for effect in ["PrintT(<<\"x\", 1>>)", "Print(1, TRUE)", "TLCSet(1, 5)"] {
+            for spec in [
+                Spec {
+                    init: effect,
+                    ..plain
+                },
+                Spec {
+                    next: effect,
+                    ..plain
+                },
+                Spec {
+                    guard: effect,
+                    ..plain
+                },
+                Spec {
+                    inv: effect,
+                    ..plain
+                },
+            ] {
+                let text = spec.text();
+                let mut lines = None;
+                for tlc in [false, true] {
+                    for workers in [1, 4] {
+                        let at = format!("{text}\n{workers} {tlc}");
+                        let report = run(&text, CFG, workers, tlc);
+                        assert_eq!(result(&report), expected, "{at}{report:#}");
+                        assert_eq!(confirmed(&text, &report), Validation::Valid, "{at}");
+                        // In the order of one worker, at any number of them.
+                        let lines = lines.get_or_insert_with(|| report["output"].clone());
+                        assert_eq!(&report["output"], lines, "{at}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn each_line_is_printed_once_as_the_search_evaluated_it() {
+    let text = "---- MODULE M ----\nEXTENDS Naturals, TLC\nVARIABLE x\nInit == x = 0\n\
+                Next == PrintT(<<\"from\", x>>) /\\ x' = x + 1\n\
+                Inv == PrintT(<<\"at\", x>>) /\\ x < 2\nProp == [][TRUE]_x\n====\n";
+    for tlc in [false, true] {
+        for workers in [1, 4] {
+            let report = run(text, CFG, workers, tlc);
+            assert_eq!(report["verdict"], "invariant-violation", "{report:#}");
+            // TLC prints the last three lines again for the trace.
+            assert_eq!(
+                report["output"],
+                json!([
+                    "<<\"at\", 0>>",
+                    "<<\"from\", 0>>",
+                    "<<\"at\", 1>>",
+                    "<<\"from\", 1>>",
+                    "<<\"at\", 2>>"
+                ]),
+                "{report:#}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_run_that_prints_and_warns_reports_both() {
+    let text = "---- MODULE M ----\nEXTENDS Naturals, TLC\nVARIABLES x, y\nInit == x = 0 /\\ y = 0\n\
+                Next == PrintT(x) /\\ x' = 1 - x /\\ UNCHANGED x /\\ y' = 1\n====\n";
+    // Of the same width, since the warning gives the column.
+    let plain = text.replace("PrintT(x)", "TRUE     ");
+    let cfg = "INIT Init\nNEXT Next\nCHECK_DEADLOCK FALSE\n";
+    for workers in [1, 4] {
+        let expected = run(&plain, cfg, workers, false);
+        let report = run(text, cfg, workers, false);
+        assert_eq!(report["verdict"], "success", "{report:#}");
+        assert_eq!(result(&report), result(&expected), "{report:#}");
+        let mut output = vec![json!("0")];
+        output.extend(expected["output"].as_array().expect("output").clone());
+        assert!(output.len() > 1, "{expected:#}");
+        assert_eq!(report["output"], json!(output), "{report:#}");
+    }
+}
+
+/// A string is not a register: `TLCSet` of one acts on the run, or is read
+/// by name. Each keeps its refusal, or TLC's error for a name TLC does not
+/// know.
+#[test]
+fn a_string_key_is_never_taken_for_a_register() {
+    for (key, value, named) in [
+        ("exit", "TRUE", "TLCSet(\"exit\")"),
+        ("exit", "FALSE", "TLCSet(\"exit\")"),
+        ("pause", "TRUE", "TLCSet(\"pause\")"),
+        ("pause", "FALSE", "TLCSet(\"pause\")"),
+        ("-Dtlc2.x", "1", "TLCSet(\"-Dtlc2.x\")"),
+        ("s:slot", "1", "TLCSet or TLCGet in a run"),
+        ("level", "1", ""),
+        ("config", "1", ""),
+        ("all", "1", ""),
+    ] {
+        let text = format!(
+            "---- MODULE M ----\nEXTENDS Naturals, TLC\nVARIABLE x\nInit == x = 0\n\
+             Next == TLCSet(\"{key}\", {value}) /\\ x' = x + 1\nInv == x < 2\n\
+             Prop == [][TRUE]_x\n====\n"
+        );
+        for tlc in [false, true] {
+            let report = run(&text, CFG, 1, tlc);
+            assert!(
+                ["unsupported", "evaluation-error"]
+                    .contains(&report["verdict"].as_str().unwrap_or("")),
+                "{key} {tlc}: {report:#}"
+            );
+            assert!(report["counterexample"]["trace"].is_null(), "{report:#}");
+            assert!(
+                report["message"]
+                    .as_str()
+                    .is_some_and(|m| m.contains(named)),
+                "{key} {tlc}: {report:#}"
+            );
+        }
+    }
+}
+
+/// A run that reads a register it can have written keeps its refusal, also
+/// where the index is not a constant.
+#[test]
+fn a_register_read_after_start_up_keeps_the_refusal() {
+    for (init, next, inv) in [
+        (NONE, "TLCSet(1, x) /\\ TLCGet(1) = x", NONE),
+        (NONE, "TLCSet(1, x)", "TLCGet(1) \\in Nat"),
+        (NONE, "TLCSet(1, x) /\\ TLCGet(x + 1) \\in Nat", NONE),
+        (
+            NONE,
+            "TLCSet(1, x) /\\ TLCGet(\"all\") = TLCGet(\"all\")",
+            NONE,
+        ),
+        ("TLCGet(1) = 0", "TLCSet(1, 1)", NONE),
+    ] {
+        let text = format!(
+            "---- MODULE M ----\nEXTENDS Naturals, TLC\nVARIABLE x\nASSUME TLCSet(1, 0)\n\
+             Init == {init} /\\ x = 0\nNext == {next} /\\ x' = x + 1\n\
+             Inv == {inv} /\\ x < 2\nProp == [][TRUE]_x\n====\n"
+        );
+        for tlc in [false, true] {
+            let report = run(&text, CFG, 1, tlc);
+            assert_eq!(report["verdict"], "unsupported", "{text}{report:#}");
+            assert_eq!(report["exit_code"], 3, "{report:#}");
+            assert!(report["counterexample"].is_null(), "{report:#}");
+        }
+    }
+}

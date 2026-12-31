@@ -619,6 +619,10 @@ struct RunFacts {
     /// Whether a register was read outside `Init`
     /// ([`Store::register_read_after_init`]).
     register_read_after_init: AtomicBool,
+    /// Whether a register was read, at any level, and whether one was
+    /// written ([`Store::registers_vary`]).
+    register_read: AtomicBool,
+    register_written: AtomicBool,
     /// The names a `SYMMETRY` reduction permutes ([`Store::set_permuted`]).
     permuted: OnceLock<std::collections::HashSet<u32>>,
     /// Whether an evaluation depended on them
@@ -866,11 +870,27 @@ impl Store {
         self.run.registers.get()
     }
 
-    /// Records that `TLCGet` read a register outside `Init`.
-    pub fn note_register_read_after_init(&self) {
-        self.run
-            .register_read_after_init
-            .store(true, Ordering::Relaxed);
+    /// Records that `TLCGet` read a register at `level` (0 in `Init`).
+    pub fn note_register_read(&self, level: i64) {
+        self.run.register_read.store(true, Ordering::Relaxed);
+        if level != 0 {
+            self.run
+                .register_read_after_init
+                .store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Records that the search wrote a register with `TLCSet`.
+    pub fn note_register_write(&self) {
+        self.run.register_written.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether the search both read and wrote registers, so that evaluating
+    /// a step again can read another value than the search did.
+    #[must_use]
+    pub fn registers_vary(&self) -> bool {
+        self.run.register_read.load(Ordering::Relaxed)
+            && self.run.register_written.load(Ordering::Relaxed)
     }
 
     /// Whether `TLCGet` read a register outside `Init` (at a level other

@@ -142,12 +142,12 @@ fn incomplete_assignment_demand_cannot_borrow_the_supplied_state() {
 }
 
 #[test]
-fn random_and_register_prefixes_remain_explicitly_unproved() {
+fn random_prefixes_that_read_a_register_remain_explicitly_unproved() {
     large_stack(|| {
         for tlc in [false, true] {
             for init in [
-                "a=RandomElement({0,1}) /\\ TLCSet(0,a)",
-                "TLCSet(0,1) /\\ a=RandomElement({0,1})",
+                "a=RandomElement({0,1}) /\\ TLCSet(0,a) /\\ TLCGet(0)=a",
+                "TLCSet(0,1) /\\ TLCGet(0)=1 /\\ a=RandomElement({0,1})",
             ] {
                 let source = format!(
                     "---- MODULE Choices ----\nEXTENDS TLC\nVARIABLE a\nInit=={init}\nNext==UNCHANGED a\n====\n"

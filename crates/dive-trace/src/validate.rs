@@ -12,8 +12,9 @@
 //! ([`RANDOM_UNSUPPORTED`]). Fresh native finite sessions can independently
 //! prove bounded `RandomElement` support by rebinding the entire source runtime
 //! per alternative. No producer RNG position or cached answer supplies proof.
-//! Register reads and writes are also refused ([`REGISTERS_UNSUPPORTED`]):
-//! the evaluator may retain values written by off-trace checker evaluations.
+//! Register reads are also refused ([`REGISTERS_UNSUPPORTED`]): the evaluator
+//! may retain values written by off-trace checker evaluations. `TLCSet` of an
+//! integer register is evaluated and writes nothing.
 //!
 //! **Runtime names.** Under TLC's value or exploration order, strings and
 //! model values compare by the order in which they were first encountered.
@@ -354,7 +355,7 @@ const PATH_LEVEL: &str =
 pub const RANDOM_UNSUPPORTED: &str = "a random draw: the value depends on the checking run's stream position, which only the successor generator determines, so the independent validator cannot check it";
 
 /// The reason given when a check accesses search-dependent TLC registers.
-pub const REGISTERS_UNSUPPORTED: &str = "TLCGet/TLCSet registers: their contents depend on evaluations outside the trace, so the independent validator cannot read or write them";
+pub const REGISTERS_UNSUPPORTED: &str = "TLCGet/TLCSet registers: their contents depend on evaluations outside the trace, so the independent validator cannot read them";
 
 /// Composition outside independent replay's pure, complete, deterministic-tail slice.
 pub const COMPOSITION_UNSUPPORTED: &str = "action composition: independent replay requires TLA mode, pure finite complete intermediates and at most one complete tail successor";
@@ -3320,6 +3321,14 @@ impl Host for TraceHost {
         }
         Ok(())
     }
+    fn check_register_write(&self) -> Result<bool, HostError> {
+        if self.startup.load(Ordering::Relaxed) || self.next_error.load(Ordering::Relaxed) {
+            return self.check_register_access().map(|()| true);
+        }
+        // Every read after start-up is refused, so no check sees this value.
+        Ok(false)
+    }
+
     fn check_register_access(&self) -> Result<(), HostError> {
         if let Some(choices) = &self.choices
             && choices.drew()
