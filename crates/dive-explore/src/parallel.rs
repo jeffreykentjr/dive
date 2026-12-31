@@ -510,8 +510,8 @@ impl Sink for WorkerSink<'_, '_> {
             return Err(Error::stop());
         }
         let r = self.record(m);
-        if m.heap.poisoned() {
-            return Err(Error::internal("a stale value handle was read"));
+        if let Some(what) = m.heap.poison() {
+            return Err(Error::internal(what));
         }
         r
     }

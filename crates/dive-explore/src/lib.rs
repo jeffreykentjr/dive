@@ -1560,8 +1560,8 @@ impl Explorer<'_> {
         if r.is_ok() && m.thunks_released(forced) {
             m.heap.rollback(before);
         }
-        if m.heap.poisoned() {
-            return Err(Error::internal("a stale value handle was read"));
+        if let Some(what) = m.heap.poison() {
+            return Err(Error::internal(what));
         }
         if r.is_ok()
             && self.initial
