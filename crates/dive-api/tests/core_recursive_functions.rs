@@ -1,5 +1,6 @@
 //! Operator arguments and enclosing values that a recursive `LET` function
-//! reads, as in the folds of the community modules (#2946, #2947).
+//! reads, as in the folds of the community modules (#2946, #2947), and
+//! recursive functions used as values (#2945).
 //!
 //! Every value and exit code was run on pinned TLC tlc-2026.10.06.014338, jar
 //! SHA-256 7beec0f04818732a62fa193731711a99aa4f11279499b2360a7d156c519ea78d,
@@ -9,7 +10,7 @@
 use dive_api::{CheckRequest, ExitConvention, check_file_core_opts};
 
 const MODULE: &str = r#"---- MODULE M ----
-EXTENDS Integers, FiniteSets, Sequences, FiniteSetsExt, SequencesExt, TLC
+EXTENDS Integers, FiniteSets, Sequences, FiniteSetsExt, SequencesExt, Functions, TLC
 VARIABLE x
 I1 == INSTANCE Inner WITH K <- x, Op <- LAMBDA q : q * 2
 I2 == INSTANCE Inner WITH K <- 7, Op <- LAMBDA q : q + x
@@ -46,6 +47,12 @@ From(a, S) ==
         IF s = {} THEN a ELSE LET y == CHOOSE y \in s : TRUE IN y + it[s \ {y}]
   IN it[S]
 Outer[n \in 0..3] == IF n = 0 THEN 1 ELSE F2(LAMBDA a, b : a + b + Outer[n - 1], {1, n})
+Dyn[n \in 0..(x + 3)] == IF n = 0 THEN x ELSE n + Dyn[n - 1]
+Fact[n \in Nat] == IF n = 0 THEN 1 ELSE n * Fact[n - 1]
+Bad[n \in 0..4] == IF n = 0 THEN x ELSE IF n = 3 THEN 1 \div (n - 3) ELSE n + Bad[n - 1]
+Unending[n \in 0..4] == IF n = 0 THEN 1 ELSE Unending[n]
+Printing[n \in 0..4] == IF n = 0 THEN x ELSE IF PrintT(n) THEN n + Printing[n - 1] ELSE 0
+Twice(f, n) == f[f[n]]
 Flat[n \in 0..3] == IF n = 0 THEN <<1>> ELSE FlattenSeq(<<Flat[n - 1], <<n>>>>)
 "#;
 
@@ -54,6 +61,7 @@ EXTENDS Integers
 CONSTANT K, Op(_)
 IMap(f(_), n) ==
   LET g[i \in 0..4] == IF i = 0 THEN K ELSE Op(i) + f(i) + g[i - 1] IN g[n]
+ITotal[n \in 0..4] == IF n = 0 THEN K ELSE Op(n) + ITotal[n - 1]
 ====
 ";
 
@@ -302,6 +310,95 @@ fn a_recursion_without_end_is_refused() {
                 "{value}: {}",
                 got.message
             );
+        }
+    }
+}
+
+/// Values at `x = 1` of expressions that use a recursive function as a value.
+const AS_VALUES: &[(&str, &str)] = &[
+    ("[Total EXCEPT ![2] = @ + 1][3]", "6"),
+    ("[Total EXCEPT ![2] = @ + 1][2]", "4"),
+    (
+        "[Total EXCEPT ![2] = @ + 1]",
+        "(0 :> 0 @@ 1 :> 1 @@ 2 :> 4 @@ 3 :> 6 @@ 4 :> 10)",
+    ),
+    ("DOMAIN Dyn", "0..4"),
+    ("Range(Dyn)", "{1, 2, 4, 7, 11}"),
+    ("Total \\in [0..4 -> Int]", "TRUE"),
+    ("Dyn", "[n \\in 0..4 |-> 1 + (n * (n + 1)) \\div 2]"),
+    ("Total = Dyn", "FALSE"),
+    (
+        "Total @@ (9 :> 1)",
+        "(0 :> 0 @@ 1 :> 1 @@ 2 :> 3 @@ 3 :> 6 @@ 4 :> 10 @@ 9 :> 1)",
+    ),
+    ("SumFunction(Dyn)", "25"),
+    ("Twice(Dyn, 1)", "4"),
+    ("Twice(Fact, 3)", "720"),
+    ("[f |-> Total].f[3]", "6"),
+    ("<<Total, Dyn>>[2][3]", "7"),
+    ("LET f == Dyn IN f[3] + f[4]", "18"),
+    ("LET f == Fact IN f[4]", "24"),
+    (
+        "LET f[n \\in 0..3] == IF n = 0 THEN x ELSE n + f[n - 1] IN f",
+        "(0 :> 1 @@ 1 :> 2 @@ 2 :> 4 @@ 3 :> 7)",
+    ),
+    (
+        "LET f[n \\in Nat] == IF n = 0 THEN x ELSE n + f[n - 1] IN Twice(f, 2)",
+        "11",
+    ),
+    ("(IF x = 1 THEN Total ELSE Dyn)[4]", "10"),
+    ("Cardinality({Total, Dyn})", "2"),
+    ("I1!ITotal[2]", "7"),
+    ("I2!ITotal[3]", "16"),
+    ("[I2!ITotal EXCEPT ![2] = 9][3]", "16"),
+    // Entries that nobody reads are not evaluated.
+    ("Twice(Bad, 1)", "4"),
+    ("AntiFunction(Dyn)[7]", "3"),
+    ("DOMAIN Bad", "0..4"),
+    ("LET f == Bad IN f[2]", "4"),
+    ("DOMAIN Unending", "0..4"),
+    ("LET f == Unending IN f[0]", "1"),
+];
+
+#[test]
+fn recursive_functions_are_values() {
+    for (i, (value, is)) in AS_VALUES.iter().enumerate() {
+        holds(&format!("w{i}-"), 0, &format!("({value}) = ({is})"));
+    }
+}
+
+#[test]
+fn recursive_functions_are_values_in_every_place() {
+    for place in 1..PLACES.len() {
+        for (i, claim) in ["Twice(Total, 2) = 6", "[Total EXCEPT ![2] = 9][3] = 6"]
+            .into_iter()
+            .enumerate()
+        {
+            holds(&format!("q{place}-{i}-"), place, claim);
+        }
+    }
+}
+
+/// dive builds a value whole. An effect, an error or a recursion without end
+/// in an entry that TLC may not evaluate is refused.
+#[test]
+fn an_entry_that_tlc_may_not_evaluate_is_refused() {
+    for (i, (claim, named)) in [
+        (
+            "Printing # [Printing EXCEPT ![2] = 1]",
+            "in a plan with effects",
+        ),
+        ("Bad # Total", "evaluates lazily"),
+        ("[Bad EXCEPT ![3] = 1][1] = 1", "evaluates lazily"),
+        ("Unending # Total", "recursive-call depth limit"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for compat in [false, true] {
+            let got = run(&format!("r{i}{compat}"), 0, claim, compat);
+            assert_eq!(got.exit, 3, "{claim}: {}", got.message);
+            assert!(got.message.contains(named), "{claim}: {}", got.message);
         }
     }
 }

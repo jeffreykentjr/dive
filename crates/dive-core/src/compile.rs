@@ -1168,6 +1168,7 @@ fn compile_once(
         recursive_action_predicate: false,
         instance_query_calls: false,
         late_calls: false,
+        rec_values: std::collections::HashSet::new(),
         composition: composition::State::Absent,
         frame: 0,
         frames: 0,
@@ -1457,6 +1458,8 @@ struct Compiler<'a> {
     /// calls a compiled function or runs a query that can have an effect. It
     /// is evaluated early or more than once, so the plan must have none.
     late_calls: bool,
+    /// The `Node::FcnCons` nodes of recursive functions used as values.
+    rec_values: std::collections::HashSet<P>,
     /// The uses of each thunk, by frame and slot, that [`Compiler::kept_effect`]
     /// found an effect in.
     kept_uses: HashMap<(u32, u32), u32>,
@@ -2747,6 +2750,7 @@ impl Compiler<'_> {
         let a = self.p(arg, env, Mode::Plain)?;
         let value = if let Some(fc) = self.lambda(f)
             && let Some(Node::FcnCons { binds, .. }) = self.code.nodes.get(fc as usize)
+            && !self.rec_values.contains(&fc)
             && !binds.iter().any(|b| self.red(b.domain) == Red::No)
         {
             if let [bind] = &binds[..]
@@ -2773,7 +2777,8 @@ impl Compiler<'_> {
 
     /// `f[a]`. TLC evaluates `f` with `KEEP_LAZY`, so a function
     /// constructor reached directly, or through a definition, stays lazy,
-    /// and so does one over a non-reducible domain. One reached through a
+    /// and so does one over a non-reducible domain, or a recursive one
+    /// ([`Self::rec_value`]). One reached through a
     /// `LET` value or an operator argument (a `LazyValue`) over reducible
     /// domains is built eagerly (fixture `LzApplyDef`). A lazy one whose
     /// bound variables have no tuple pattern is applied without being built
@@ -2790,7 +2795,8 @@ impl Compiler<'_> {
         // binds each from its argument (several from a tuple) and evaluates
         // the body for that argument alone.
         let plain = binds.iter().all(|b| !b.tuple && !b.slots.is_empty());
-        let non_reducible = binds.iter().any(|b| self.red(b.domain) == Red::No);
+        let non_reducible =
+            self.rec_values.contains(&fc) || binds.iter().any(|b| self.red(b.domain) == Red::No);
         let mut thunk = false;
         let mut p = f;
         while let Some(
@@ -2835,7 +2841,7 @@ impl Compiler<'_> {
         let Some(Node::FcnCons { binds, .. }) = self.code.nodes.get(fc as usize) else {
             return Ok(None);
         };
-        if !binds.iter().any(|b| self.red(b.domain) == Red::No) {
+        if !self.rec_values.contains(&fc) && !binds.iter().any(|b| self.red(b.domain) == Red::No) {
             return Ok(None);
         }
         if binds.len() == 1 && (binds[0].tuple || binds[0].slots.len() == 1) {
@@ -2939,7 +2945,8 @@ impl Compiler<'_> {
     ) -> Result<u32, Error> {
         let (_, mode, _, owner, _) = key;
         let def = self.ir.def(d);
-        let Expr::RecFcn { name, bounds, body } = &self.ir.node(def.body).expr else {
+        let Expr::RecFcn { name, bounds, body } = &self.ir.node(self.instance_body(def.body)).expr
+        else {
             return Err(Error::internal("not a recursive function definition"));
         };
         let (name, body) = (*name, *body);
@@ -3022,6 +3029,61 @@ impl Compiler<'_> {
         })?;
         self.complete_fun(id, checked, frame);
         Ok(id)
+    }
+
+    /// The expression of a definition's body inside the substitutions of its
+    /// instance.
+    fn instance_body(&self, mut e: ExprId) -> ExprId {
+        while let Expr::Subst { body, .. } = &self.ir.node(e).expr {
+            e = *body;
+        }
+        e
+    }
+
+    /// `f[x \in S] == e` as a value: `[x \in S |-> f[x]]`. TLC keeps it lazy
+    /// (`FcnLambdaValue.makeRecursive`) and evaluates the entries that are
+    /// read, so an application reads one entry ([`Self::apply_value`]) and
+    /// an error of the whole may be one TLC never raises (`Node::Spec`).
+    fn rec_value(
+        &mut self,
+        e: ExprId,
+        bounds: &[Bound],
+        env: usize,
+        mode: Mode,
+    ) -> Result<P, Error> {
+        // The copies of an instance can share the body: `env` tells them
+        // apart.
+        let d = (0u32..).map(DefId).zip(self.ir.defs()).find(|&(d, def)| {
+            self.instance_body(def.body) == e
+                && match def.scope {
+                    DefScope::LetValue { parent, .. } => self.find_env(env, parent).is_some(),
+                    _ => self.envs[env].def == d,
+                }
+        });
+        let Some((d, def)) = d else {
+            return Err(Error::unsupported(
+                "a recursive function used other than applied (M1 core)",
+            ));
+        };
+        let fun = self.recfun(d, env, mode)?;
+        let (binds, saved) = self.binds(bounds, env, mode)?;
+        let args = binds
+            .iter()
+            .flat_map(|b| b.slots.iter())
+            .map(|&s| self.push(Node::Slot(s)))
+            .collect::<Result<Vec<P>, Error>>();
+        let body = args.and_then(|args| self.fun_call(fun, args));
+        self.unbind_bounds(saved);
+        let body = body?;
+        // It is built early, or for an entry nobody reads.
+        self.note_calls(body, Some(def.effects));
+        let p = self.push(Node::FcnCons {
+            binds: binds.into(),
+            body,
+        })?;
+        self.rec_values.insert(p);
+        self.stats.speculative += 1;
+        self.push(Node::Spec(p))
     }
 
     /// The node under any `Node::Spec` wrappers.
@@ -5116,9 +5178,7 @@ impl Compiler<'_> {
                     body: b,
                 })
             }
-            Expr::RecFcn { .. } => Err(Error::unsupported(
-                "a recursive function used other than applied (M1 core)",
-            )),
+            Expr::RecFcn { bounds, .. } => self.rec_value(e, bounds, env, mode),
             Expr::SetEnum(items) => {
                 let ps = self.ps(items, env, mode)?;
                 self.push(Node::SetEnum(ps.into()))
@@ -7213,13 +7273,19 @@ impl Compiler<'_> {
                 "an enclosing operator argument with effects inside a recursive function (M1 core)",
             ));
         }
-        // `Info` does not follow a call; the effects of the source do.
+        self.note_calls(body, effects);
+        Ok(())
+    }
+
+    /// Records in [`Self::late_calls`] that `p` calls a compiled function
+    /// that can have an effect. `Info` does not follow the call; `effects`,
+    /// those of the source, do.
+    fn note_calls(&mut self, p: P, effects: Option<dive_ir::Effects>) {
         let acts = dive_ir::Effects::IMPURE
             .union(dive_ir::Effects::LIVE_TLCGET)
             .union(dive_ir::Effects::OPEN);
-        self.late_calls |= self.info[body as usize].calls
+        self.late_calls |= self.info[p as usize].calls
             && (!self.h.redirects.is_empty() || effects.is_none_or(|e| e.intersects(acts)));
-        Ok(())
     }
 
     /// Applies an operator parameter: the operator argument bound to it.
